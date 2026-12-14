@@ -67,9 +67,11 @@ async function start(config: Options, scripted: boolean) {
     return [paint('muted', '  ' + line), ...Array.from(statuses.values(), text =>
       truncateToWidth(clean(text).replace(/\s+/g, ' '), width))];
   });
+  const outsideDialog = () => !dialog.active;
   ui.setLayoutRoot(new VStack([
-    { component: viewport, grow: 1, basis: 0 }, progress, previews, dialog.panel,
-    { component: editor, visible: () => !dialog.active }, footer,
+    { component: viewport, grow: 1, basis: 0 },
+    { component: dialog.panel, visible: () => dialog.active, shrink: 0 },
+    ...[progress, previews, editor, footer].map(component => ({ component, visible: outsideDialog })),
   ]));
   function header() {
     chat.addChild(lines(width => ['', paint('accent', '  π   pi-hand') +
@@ -266,7 +268,7 @@ async function start(config: Options, scripted: boolean) {
   ui.addInputListener(data => {
     if (dialog.active) {
       if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) dialog.cancel();
-      else return;
+      else if (dialog.readable()) return;
     } else if (matchesKey(data, 'ctrl+o')) chat.toggle();
     else if (matchesKey(data, 'ctrl+d') && !editor.getText()) exit();
     else if (matchesKey(data, 'ctrl+c')) {

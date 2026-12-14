@@ -32,7 +32,7 @@ Attaching a file is explicit. It is sent with the next ordinary prompt (not a sl
 
 After handled commands the client reconciles Pi’s active messages, even for branch changes within one session. If that refresh fails, submission stays blocked. Use `/sync` to retry.
 
-Pi extension commands returned by `get_commands` are available. Confirmation requires typing `yes`; Esc cancels a dialog. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels, `!` commands and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
+Pi extension commands returned by `get_commands` are available. Confirmation requires typing `yes`; Esc cancels a dialog. While a dialog is open, the normal editor, progress, staged previews and footer give it room. If the whole prompt and its input cannot fit, the client shows a resize notice and ignores typing, including Enter. Enlarge the terminal to review the full prompt or press Esc to cancel. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels, `!` commands and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
 
 ## Evidence
 
