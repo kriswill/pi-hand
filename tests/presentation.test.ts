@@ -28,35 +28,53 @@ test('auto yields to an editor, not to a similarly named prompt', () => {
 test('footer distinguishes zero from unknown, fits narrow widths and preserves wide characters', () => {
   expect(footerLine(60, 'Model', null)).toContain('context ?');
   expect(footerLine(60, 'Model', 0)).toEndWith('0%');
-  expect(footerLine(60, 'Model', 50)).toContain('━━━━━━────── 50%');
+  expect(footerLine(60, 'Model', 50)).toContain('━━━━━━━━─────── 50%');
   for (const width of [1, 2, 9, 24, 40, 55, 80]) {
     expect(visibleWidth(footerLine(width, '🐈猫'.repeat(30), 100))).toBeLessThanOrEqual(width);
   }
 });
 
+function activeUI() {
+  const handlers = new Map<string, (event: object, ctx: ExtensionContext) => void>();
+  const pi = {
+    registerFlag() {}, registerMarkdownTransformer() {},
+    getFlag: (name: string) => name === 'hand' ? true : 'on',
+    on: handlers.set.bind(handlers),
+  } as unknown as ExtensionAPI;
+  const summaries: string[] = [];
+  const ctx = {
+    mode: 'tui',
+    ui: {
+      setHeader() {}, setFooter() {}, setWorkingIndicator() {},
+      getEditorComponent: () => undefined, setEditorComponent() {},
+      notify(text: string) { summaries.push(text); },
+    },
+  } as unknown as ExtensionContext;
+  const group = setupPresentation(pi).start(ctx)!;
+  return { handlers, ctx, group, summaries };
+}
+
+test('empty text and thinking blocks preserve grouping, prose breaks it', () => {
+  const { handlers, ctx, group } = activeUI();
+  handlers.get('agent_start')!({}, ctx);
+  const previous = { hidden: false };
+  group.complete(previous, () => {});
+  const content = [{ type: 'text', text: '  ' }, { type: 'thinking', thinking: '' }, { type: 'toolCall' }];
+  handlers.get('message_end')!({ message: { role: 'assistant', content } }, ctx);
+  const second = { hidden: false };
+  group.complete(second, () => {});
+  expect(previous.hidden).toBe(true);
+  handlers.get('message_end')!({ message: { role: 'assistant', content: [{ type: 'text', text: 'Update' }] } }, ctx);
+  group.complete({}, () => {});
+  expect(second.hidden).toBe(false);
+});
+
 test('a length stop is incomplete unless recovered before the single settlement', () => {
   for (const recovered of [false, true]) {
-    const handlers = new Map<string, (event: object, ctx: ExtensionContext) => void>();
-    const pi = {
-      registerFlag() {},
-      getFlag: (name: string) => name === 'hand' ? true : 'on',
-      on: handlers.set.bind(handlers),
-    } as unknown as ExtensionAPI;
-    const summaries: string[] = [];
-    const ctx = {
-      mode: 'tui',
-      ui: {
-        setHeader() {}, setFooter() {}, setWorkingIndicator() {},
-        setWidget(_key: string, factory?: (tui: object, theme: object) => { render(w: number): string[] }) {
-          const theme = { fg: (_color: string, text: string) => text };
-          if (factory) summaries.push(factory({}, theme).render(100).join('').trim());
-        },
-      },
-    } as unknown as ExtensionContext;
-    setupPresentation(pi).start(ctx);
+    const { handlers, ctx, summaries } = activeUI();
     for (const stopReason of recovered ? ['length', 'stop'] : ['length']) {
       handlers.get('agent_start')!({}, ctx);
-      handlers.get('message_end')!({ message: { role: 'assistant', stopReason } }, ctx);
+      handlers.get('message_end')!({ message: { role: 'assistant', content: [], stopReason } }, ctx);
       expect(summaries).toHaveLength(0);
     }
     handlers.get('agent_settled')!({ aborted: false }, ctx);

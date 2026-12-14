@@ -8,6 +8,7 @@ function session(on: boolean, initial: string[]) {
   let active = initial;
   piHand({
     registerCommand() {},
+    registerMarkdownTransformer() {},
     registerFlag() {},
     getFlag: () => on,
     getActiveTools: () => active,

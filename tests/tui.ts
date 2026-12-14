@@ -66,27 +66,33 @@ try {
   await waitFor('UI auto → pi-hand');
   keys('test task', 'Enter');
   const collapsed = await waitFor('Worked for');
-  once(collapsed, '├─ ✓ Show sample output');
+  once(collapsed, '├─ Show sample output');
   assert.ok(!collapsed.includes('SAMPLE_RESULT'));
+  once(collapsed, '› test task');
+  once(collapsed, '├─ OK');
+  once(collapsed, 'Ask anything');
   const active = await snapshot(session);
   keys('C-o');
   const expanded = await waitFor('printf SAMPLE_RESULT');
   once(expanded, 'Exit code: 0');
-  once(expanded, 'Worked for');
+  once(collapsed, 'Worked for');
   tmux('resize-window', '-x', '36');
   await waitFor('context 0%');
   tmux('resize-window', '-x', '100');
   await waitFor('context ─');
   keys('C-o');
+  await writeFile(join(agent, 'keybindings.json'), JSON.stringify({ 'app.tools.expand': ['ctrl+g'] }));
   keys('/reload', 'Enter');
   const reload = await waitFor('Reloaded');
-  once(reload, '╭─ pi-hand');
-  once(reload, 'fixture · off');
+  once(reload, 'pi-hand  v');
+  once(reload, 'ctrl+g details');
   requests.length = 0;
-  fixture.bashCall = { description: 'Test failure', command: 'exit 7' };
+  fixture.bashCall = { description: 'Test failure', command: 'for i in {1..10}; do echo item-$i; done; exit 7' };
   keys('exercise error', 'Enter');
   const error = await waitFor('Exit code: 7');
-  once(error, '├─ ✗ Test failure');
+  once(error, '├─ Test failure');
+  once(error, 'item-10');
+  once(error, 'earlier lines (ctrl+g)');
   await waitFor('Worked for');
   requests.length = 0;
   fixture.bashCall = { description: 'Wait for interruption', command: 'sleep 6' };
@@ -95,7 +101,7 @@ try {
   keys('Escape');
   const interrupted = await waitFor('Interrupted after');
   once(interrupted, 'Interrupted after');
-  assert.ok(!interrupted.includes('Worked for'));
+  assert.ok(interrupted.lastIndexOf('Interrupted after') > interrupted.lastIndexOf('Worked for'));
   tmux('kill-server');
 
   fixture.bashCall = { description: 'Show sample output', command: 'printf SAMPLE_RESULT' };
@@ -104,13 +110,13 @@ try {
   await waitFor('UI off → off');
   keys('test task', 'Enter');
   const plain = await waitFor(' OK');
-  assert.ok(!plain.includes('╭─ pi-hand'));
+  assert.ok(!plain.includes('pi-hand  v'));
   assert.deepEqual(await snapshot(off), active);
   tmux('kill-server');
 
   const stock = await launch('stock', '--tools', 'bash');
   const stockScreen = screen();
-  assert.ok(!stockScreen.includes('╭─ pi-hand'));
+  assert.ok(!stockScreen.includes('pi-hand  v'));
   fixture.bashCall = { command: 'printf STOCK_OUTPUT' };
   keys('test task', 'Enter');
   await waitFor(' OK');
@@ -121,7 +127,7 @@ try {
   await launch('inert', '-e', root, '--hand-ui', 'on');
   keys('/hand', 'Enter');
   const inert = await waitFor('pi-hand off');
-  assert.ok(!inert.includes('╭─ pi-hand'));
+  assert.ok(!inert.includes('pi-hand  v'));
   tmux('kill-server');
 
   await launch('settle', '-e', root, '--hand');
@@ -140,7 +146,7 @@ try {
   keys('exercise retry', 'Enter');
   const retry = await waitFor('Worked for');
   once(retry, 'Worked for');
-  assert.ok(!retry.includes('Failed after'));
+  assert.ok(retry.lastIndexOf('Worked for') > retry.lastIndexOf('Failed after'));
   assert.ok(requests.length >= 3);
   tmux('kill-server');
 
@@ -152,6 +158,19 @@ try {
   const queued = await waitFor('Worked for');
   once(queued, 'Worked for');
   assert.ok(JSON.stringify(requests.at(-1)?.messages).includes('follow up task'));
+  tmux('kill-server');
+
+  await launch('group', '-e', root, '--hand');
+  fixture.bashCall = { description: 'Sample grouped action', command: 'printf grouped_result' };
+  fixture.repeat = 3;
+  keys('test grouping', 'Enter');
+  const grouped = await waitFor('Worked for');
+  once(grouped, 'Ran 3 shell commands');
+  assert.ok(!grouped.includes('Sample grouped action'));
+  keys('C-g');
+  const details = await waitFor('Tool output: expanded');
+  assert.equal(details.split('printf grouped_result').length, 4);
+  fixture.repeat = undefined;
   tmux('kill-server');
 
   const other = join(cwd, 'other.ts');
@@ -169,14 +188,14 @@ try {
     const auto = await waitFor('UI auto → off (pi-open-tui)');
     once(auto, 'OTHER_HEADER');
     once(auto, 'OTHER_STATUS');
-    assert.ok(!auto.includes('╭─ pi-hand'));
+    assert.ok(!auto.includes('pi-hand  v'));
     tmux('kill-server');
   }
   await launch('force', '-e', other, '-e', root, '--hand', '--hand-ui', 'on');
   keys('/hand', 'Enter');
   const forced = await waitFor('UI on → pi-hand');
   once(forced, 'OTHER_STATUS');
-  once(forced, '╭─ pi-hand');
+  once(forced, 'pi-hand  v');
   tmux('kill-server');
   const openTui = process.env.PI_HAND_TEST_OPEN_TUI;
   if (openTui) {
@@ -184,7 +203,7 @@ try {
       await launch('real' + i, '-e', args[0]!, '-e', args[1]!, '--hand');
       keys('/hand', 'Enter');
       const real = await waitFor('UI auto → off (pi-open-tui)');
-      assert.ok(!real.includes('╭─ pi-hand'));
+      assert.ok(!real.includes('pi-hand  v'));
       tmux('kill-server');
     }
     console.log('pi-open-tui: yielded in both load orders.');

@@ -16,7 +16,7 @@ type RequestBody = {
 };
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { bashCall?: BashCall; failOnce?: number; truncate?: boolean } = {};
+export const fixture: { bashCall?: BashCall; repeat?: number; failOnce?: number; truncate?: boolean } = {};
 export const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -30,9 +30,9 @@ export const server = Bun.serve({
       fixture.failOnce = undefined;
       return Response.json({ error: { message: 'Synthetic failure' } }, { status });
     }
-    const call = fixture.bashCall && requests.length === 1;
+    const call = fixture.bashCall && requests.length <= (fixture.repeat ?? 1);
     const tool = {
-      index: 0, id: 'call_fixture', type: 'function',
+      index: 0, id: `call_fixture_${requests.length}`, type: 'function',
       function: { name: 'bash', arguments: JSON.stringify(fixture.bashCall) },
     };
     const chunks = [

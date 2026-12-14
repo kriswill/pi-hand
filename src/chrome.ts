@@ -1,0 +1,47 @@
+import { homedir } from 'node:os';
+import { CustomEditor, type ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { stripTerminalSequences, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
+import pkg from '../package.json' with { type: 'json' };
+
+export function mountChrome(ctx: ExtensionContext) {
+  ctx.ui.setHeader((_tui, theme) => ({
+    invalidate() {},
+    render(width) {
+      const title = theme.bold('pi-hand') + theme.fg('dim', `  v${pkg.version}`);
+      const model = [ctx.model?.id, ctx.thinkingLevel, ctx.model?.provider].filter(Boolean).join(' · ');
+      const path = ctx.cwd.startsWith(homedir() + '/') ? '~' + ctx.cwd.slice(homedir().length) : ctx.cwd;
+      const lines = [title, theme.italic('A terminal and a free hand.'), '', model, stripTerminalSequences(path)];
+      const mark = [' ⢀⣀⣀⣀⣀⡀ ', ' ⠉⡏⠉⢹⠉⠁ ', '  ⡇  ⢸  ', ' ⢀⡇  ⢸⡀ ', ' ⠈⠁  ⠈⠁ '];
+      return lines.map((line, i) => {
+        const logo = width < 46 ? '' : theme.fg(i < 2 ? 'accent' : 'muted', mark[i]!) + '  ';
+        return truncateToWidth(` ${logo}${i ? theme.fg('muted', line) : line}`, width);
+      });
+    },
+  }));
+  // Use the native editor's padding for the prompt. No changes to cursor coordinates,
+  // completion rows, pasted text or key handling.
+  let expandKey = () => '';
+  if (!ctx.ui.getEditorComponent()) {
+    ctx.ui.setEditorComponent((tui, theme, keys) => {
+      expandKey = () => keys.getKeys('app.tools.expand').join('/');
+      return new class extends CustomEditor {
+        override setPaddingX(padding: number) { super.setPaddingX(Math.max(2, padding)); }
+        override render(width: number) {
+          const lines = super.render(width);
+          const first = lines[1];
+          if (!first?.startsWith('  ') || width < 6) return lines;
+          let body = first.slice(2);
+          if (!this.getText() && !this.isShowingAutocomplete()) {
+            const hint = truncateToWidth('Ask anything · / commands · @ files', width - this.getPaddingX() - 2);
+            const cells = visibleWidth(hint);
+            if (cells && body.endsWith(' '.repeat(cells))) body = body.slice(0, -cells).trimEnd() +
+              ctx.ui.theme.fg('dim', hint);
+          }
+          lines[1] = ctx.ui.theme.fg('accent', '› ') + body;
+          return lines;
+        }
+      }(tui, theme, keys);
+    });
+  }
+  return expandKey;
+}

@@ -1,31 +1,58 @@
 import type { ToolDefinition, BashToolDetails } from '@earendil-works/pi-coding-agent';
 import { Text, stripTerminalSequences, truncateToWidth } from '@earendil-works/pi-tui';
-
 import type { BashParameters } from './bash.ts';
 
+type Row = { count?: number; hidden?: boolean };
 type Renderers = Pick<ToolDefinition<BashParameters, BashToolDetails | undefined>,
   'renderShell' | 'renderCall' | 'renderResult'>;
 
-/** Applied only to our own Bash definition. Never interpret a command as a file operation. */
-export const compactBash = (defaultTimeout: number): Renderers => ({
+// Only keep the last live success. Older rows still expand individually with Ctrl+O.
+export function activity() {
+  let last: { row: Row; redraw: () => void } | undefined;
+  return {
+    break() { last = undefined; },
+    complete(row: Row, redraw: () => void) {
+      if (row.count) return;
+      row.count = (last?.row.count ?? 0) + 1;
+      if (last) {
+        last.row.hidden = true;
+        last.redraw();
+      }
+      last = { row, redraw };
+    },
+  };
+}
+
+export const compactBash = (defaultTimeout: number, group: ReturnType<typeof activity>): Renderers => ({
   renderShell: 'self',
   renderCall(args, theme, ctx) {
     const label = typeof args?.description === 'string' ? args.description : 'Bash';
-    const color = ctx.isError ? 'error' : ctx.isPartial ? 'accent' : 'success';
-    const icon = ctx.isError ? '✗' : ctx.isPartial ? '…' : '✓';
     const title = stripTerminalSequences(label).replace(/\s+/g, ' ');
+    const rail = theme.fg('dim', '├─ ');
+    if (ctx.executionStarted && !ctx.isPartial && !ctx.isError) group.complete(ctx.state, ctx.invalidate);
+    if (!ctx.expanded && !ctx.isError) {
+      if (ctx.state.hidden) return new Text('', 0, 0);
+      const n = ctx.state.count ?? 1;
+      const text = n > 1 ? `Ran ${n} shell commands` : title;
+      return new Text(rail + theme.fg(ctx.isPartial ? 'accent' : 'muted', text), ctx.outputPad, 0);
+    }
     const timer = ctx.durationMs === undefined ? '' : ` · ${(ctx.durationMs / 1000).toFixed(1)}s`;
     const timeout = typeof args?.timeout === 'number' ? args.timeout : defaultTimeout;
-    const detail = ctx.expanded
-      ? ` · timeout ${timeout}s\n│ $ ${stripTerminalSequences(String(args?.command ?? ''))}` : '';
-    const text = theme.fg('dim', '├─ ') + theme.fg(color, icon) + ` ${title}`;
-    return new Text(text + theme.fg('dim', timer + detail), ctx.outputPad, 0);
+    const command = stripTerminalSequences(String(args?.command ?? ''));
+    const preview = ctx.expanded ? command : truncateToWidth(command.replace(/\s+/g, ' '), 64);
+    const text = rail + theme.fg(ctx.isError ? 'error' : 'muted', title) +
+      `\n│  $ ${preview}` + theme.fg('dim', ` · timeout ${timeout}s${timer}`);
+    return new Text(text, ctx.outputPad, 0);
   },
   renderResult(result, options, theme, ctx) {
     if (options.isPartial || (!options.expanded && !ctx.isError)) return new Text('', 0, 0);
     const output = result.content.map((part) => part.type === 'text' ? part.text : '').join('\n');
-    const text = stripTerminalSequences(output);
-    const body = options.expanded ? text : truncateToWidth(text.trimEnd().split('\n').at(-1) || 'Failed', 160);
-    return new Text(theme.fg(ctx.isError ? 'error' : 'toolOutput', `│  ${body}`), ctx.outputPad, 0);
+    const lines = stripTerminalSequences(output).trimEnd().split('\n');
+    const body = options.expanded ? lines : lines.slice(-7).map((line) => truncateToWidth(line, 120));
+    if (body.length < lines.length) {
+      const key = ctx.keyText('app.tools.expand');
+      body.unshift(`… +${lines.length - body.length} earlier lines${key ? ` (${key})` : ''}`);
+    }
+    return new Text(theme.fg(ctx.isError ? 'error' : 'toolOutput', '│    ' + body.join('\n│    ')), ctx.outputPad, 0);
   },
 });

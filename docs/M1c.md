@@ -1,18 +1,17 @@
 # M1c: Terminal presentation
 
-The default interactive `--hand` view uses Pi’s header, working indicator, tool rows, a named outcome widget and footer. A synthetic turn at 100 columns, with blank lines and startup notices omitted:
+The interactive `--hand` view adds a startup banner, a native `CustomEditor` with a prompt and empty-input hint, a working indicator and a responsive context meter. A synthetic turn, omitting startup notices and blank lines:
 
 ```text
- ╭─ pi-hand  /hand for status
- test task
- ├─ ✓ Show sample output · 0.0s
- OK
+ › test task
+ ├─ Show sample output
+ ├─ OK
  ╰─ ✓ Worked for 0.0s
 ```
 
-Pi retains control of input, shortcuts, user and assistant messages, and terminal reporting. Each Bash call gets its own expandable row; no guessing file operations from shell text. A failed command and a failed run are different: an agent can recover from a nonzero exit. An unrecovered length stop reads “Reply cut short”, not success. The latest assistant stop reason and Pi's final `agent_settled` signal determine the summary. A widget keeps that summary visible when expanding results without adding messages to the session.
+Consecutive successful Bash calls fold into a count. Ctrl+O reveals each description, command, timeout and result. Failures show a bounded command preview and output tail even when collapsed. No guessing file operations from shell text. A failed command and a failed run are different: an agent can recover from a nonzero exit. An unrecovered length stop reads “Reply cut short”, not success. The latest assistant stop reason and Pi's final `agent_settled` signal determine the summary. A native notification puts completion below the reply rather than at the bottom of a tall window. Subsequent Pi status messages (including tool expansion) can replace it. No presentation messages are saved.
 
-The timeline is partial. Pi can rebuild older rows before `session_start`, so history after reload or resume may use Pi's native renderer. Only new calls owned by pi-hand get compact rows. The footer caches the context estimate by model and session leaf. `?` means unknown, not zero. Detailed accounting belongs to M2.
+The timeline is partial. A display-only Markdown transformer marks ordinary prose with `›` or `├─`, skipping block syntax. Pi owns user-message backgrounds, gaps, wrapping and startup resource notices. Pi can rebuild older rows before `session_start`, so history after reload or resume may use Pi's native renderer. Only new calls owned by pi-hand get compact rows. The footer caches the context estimate by model and session leaf. `?` means unknown, not zero. Detailed accounting belongs to M2.
 
 ## Reproduce
 
