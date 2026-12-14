@@ -121,3 +121,22 @@ test('restored A becoming ineligible does not disable B or prevent undoing B', (
   decide('id-1', 'exclude');
   expect(() => readView(s)).toThrow('stale');
 });
+
+test('pictx bounds pages and descriptions and denies missing session identity', async () => {
+  const { discovery } = await import('../src/context/pictx.ts');
+  const batch = Array.from({ length: 7 }, (_, i) => [
+    { ...assistant, content: [{ ...call, id: `k${i}`, arguments: { description: 'x'.repeat(300) } }] },
+    { ...result, toolCallId: `k${i}` },
+  ]).flat();
+  const manager = state([user, ...batch, stop, user]);
+  const ctx = { sessionManager: manager, isProjectTrusted: () => true } as unknown as ExtensionContext;
+  const helper = discovery({ getActiveTools: () => ['bash'] } as unknown as ExtensionAPI);
+  const page = async (n: number) => helper(`pictx list ${n}`, 'tool', ctx);
+  const first = (await page(1)).content[0]!.text.split('\n');
+  expect(first.length).toBe(7);
+  expect(JSON.parse(first[1]!).description.length).toBe(160);
+  expect((await page(2)).content[0]!.text.split('\n').length).toBe(2);
+  expect((await page(3)).isError).toBe(true);
+  manager.getSessionId = () => '';
+  expect((await page(1)).isError).toBe(true);
+});

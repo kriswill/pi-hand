@@ -1,3 +1,4 @@
+import { discovery, hint } from './context/pictx.ts';
 import { setupRollover } from './context/rollover.ts';
 import { setupContext } from './context/commands.ts';
 import { setupFeedback } from './feedback.ts';
@@ -21,6 +22,7 @@ export default function piHand(pi: ExtensionAPI): void {
   pi.registerFlag('hand-pictx', { type: 'boolean', default: false, description: 'Enable protected automatic rollover and pictx' });
   const pictx = () => enabled() && pi.getFlag('hand-pictx') === true;
   setupRollover(pi, pictx);
+  let installed = false;
   const feedback = setupFeedback(pi, enabled);
 
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
@@ -43,18 +45,19 @@ export default function piHand(pi: ExtensionAPI): void {
     mcpStatus(ctx);
     const tools = shellOnly(pi.getActiveTools());
     const bash = tools.length && pi.getAllTools().find((tool) => tool.name === 'bash');
-    if (bash && bash.sourceInfo.source === 'builtin') registerBash(pi, ctx.cwd, compact, feedback.completed);
+    installed = !!bash && bash.sourceInfo.source === 'builtin';
+    if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi) : undefined);
     pi.setActiveTools(tools);
     if (ctx.hasUI)
       ctx.ui.setStatus('pi-hand', tools.length ? 'pi-hand · bash' : 'pi-hand · no tools');
   });
 
-  pi.on('before_agent_start', (event) => {
+  pi.on('before_agent_start', (event, ctx) => {
     if (!enabled()) return;
     const options = event.systemPromptOptions;
     options.selectedTools = shellOnly(options.selectedTools);
     if (options.forceSystemPrompt === undefined && options.customPrompt === undefined) {
-      options.customPrompt = PREAMBLE;
+      options.customPrompt = PREAMBLE + (installed && pictx() && ctx.isProjectTrusted() && options.selectedTools.includes('bash') ? `\n${hint}` : '');
     }
   });
 

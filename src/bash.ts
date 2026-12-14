@@ -3,6 +3,8 @@ import { Type } from 'typebox';
 import { activity, compactBash } from './tool-view.ts';
 import { ShellOutput } from './output.ts';
 
+import type { Helper } from './context/pictx.ts';
+
 const defaultTimeout = 120;
 const parameters = Type.Object({
   description: Type.String({
@@ -19,7 +21,7 @@ const parameters = Type.Object({
 export type BashParameters = typeof parameters;
 
 export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<typeof activity>,
-  completed?: (id: string) => void) {
+  completed?: (id: string) => void, helper?: Helper) {
   const builtin = createBashToolDefinition(cwd);
   pi.registerTool({
     name: 'bash', label: 'Bash', parameters,
@@ -34,6 +36,9 @@ export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<t
     renderResult: builtin.renderResult,
     ...(group ? compactBash(defaultTimeout, group) : {}),
     async execute(id, { command, timeout = defaultTimeout }, signal, update, ctx) {
+      if (helper && /^pictx(?![\w-])/.test(command.trimStart())) {
+        return helper(command.trimStart(), id, ctx, signal);
+      }
       const { shellPath, shellCommandPrefix } = pi.getSettings();
       const local = createLocalBashOperations({ shellPath });
       const output = new ShellOutput();
