@@ -1,0 +1,56 @@
+# pi-hand specification
+
+Status: experimental. Only the baseline below ships today. Reference points: FreeHand 0.1.5 and Pi 1.8.0. This is an independent extension, not a source port or a promise of parity.
+
+## Question
+
+Can a minimal Pi profile preserve the quality and autonomy of a long FreeHand session while using Pi's existing providers, lifecycle, session tree and terminal integration? Test the simple profile before adding machinery. One long FreeHand observation had 192 calls, roughly 96% cached input and **zero** transcript edits. That is motivation for a controlled comparison, not evidence that editing or any other individual feature caused good outcomes.
+
+## Design rules
+
+- Keep Pi responsible for the provider, transport, streaming, authentication, permissions, steering, follow-ups, persistence, retries, terminal and native OSC 7501. Use documented extension APIs first. No global monkey patches or downstream fork.
+- Keep the model-facing interface small. Prefer ordinary local tools, project instructions, skills and `--help` over a permanent registry of action schemas. Do not prescribe a planner, delegation system or coding workflow.
+- Off means ordinary Pi. Turning the profile on must never enable a disabled capability. Keep project trust, operator instructions and host boundaries intact. Bash-only is a presentation choice, not isolation.
+- Separate the person's display, the request sent to the model and the durable session. Verify each where relevant. Never modify Pi session files directly.
+- Prefer one convention over a settings matrix. Make experimental features independently testable. No required coordinator, memory store, background service or extra database.
+
+## Baseline (implemented)
+
+Pi discovers `src/index.ts` via the package manifest. At `session_start`, `--hand` intersects the active tools with `bash`. At `before_agent_start` it repeats the intersection for the structured prompt and sets `customPrompt` only if there is no explicit custom or forced prompt. This trims Pi's default preamble and built-in guidance without dropping its other structured context. With Bash unavailable, expose no tools. Use a stable prefix; never put counters or time there. `/hand` reports the mode, tools and `ctx.getContextUsage()`; unknown is not zero. No changes to automatic compaction.
+
+## Planned capabilities
+
+### 1. Shell result and human display
+
+Keep a single `bash` declaration. Require a concise, plain-language description of the action in the person's language, a command, and support a bounded timeout with clearly documented units. The human sees the description, can inspect details and sees completion status. Preserve normal Pi cwd, environment policy, command prefixes, interruption and timeout handling. Don't override user-entered `!` commands as a side effect.
+
+The model should see combined command output, exit status or termination reason, elapsed time, and both ends of long results. Target a 40,000-character text budget **including** the omission marker; adjust against the actual Pi serialization limit. Preserve Unicode boundaries. Stream large outputs with bounded memory. Retain complete overflow output in a private local artifact, report its path or a truthful write error, and document ownership, cleanup and retention. Do not copy logs into telemetry. A `tool_result` hook alone cannot recover a prefix Pi has already discarded. Inspect `createBashTool`, `BashOperations` and supported overrides before choosing a hook.
+
+### 2. Telemetry
+
+Separate per-call, per-run and session totals. Track available context occupancy, input, cache reads/writes, generated tokens, elapsed time, tool durations, turn count and cost when known. Explain provider-specific accounting; do not double-count cache reads. Separate user-visible status from an optional short model-facing update near the changing suffix. Avoid inserting a new system prefix on every call. Unknown/unpriced must not appear as zero/free. Keep raw commands, prompts, file contents and provider headers out of metrics.
+
+Use `agent_settled` for final idle, not `agent_end`: queued work, retries and compaction can lead to another attempt. Test aborted, failed and resumed runs. Do not duplicate Pi's terminal status reports.
+
+### 3. Reversible working context
+
+```text
+Pi session tree (authoritative) + branch-local edit decisions
+               -> validated projection -> next model request
+```
+
+Use the pre-call `context` copy and persist versioned decisions with `pi.appendEntry()` outside model-visible messages. Reconstruct from the active branch on resume, switch and fork. First prove that entries can be mapped unambiguously to messages. Never use a transient array offset as durable identity. Do not store a second full transcript.
+
+Explore a small `pictx` shell interface for status/list/inspect, summarize, exclude, restore and verify, not a second suite of declared tools. This is a proposal, not a shipped executable. Start with read-only inspection and reversible manual edits. Model-initiated edits require validation and a clear authorization boundary. Preserve governing instructions, user decisions, unresolved requests, recent work, new messages and complete tool-call/result groups. Reject malformed, stale, cross-branch or ambiguous edits; fall back to a known-good view and expose the reason. Undo must not rewrite history. Verify provider acceptance and avoid repeating executed actions on recovery.
+
+Retain Pi's emergency compaction/recovery path until alternatives pass near-window tests. Investigate `session_before_compact` for deliberate summaries and explicit rollover, including existing summaries and post-compaction ID mapping. An unchanged projection should leave the request alone for cache reuse.
+
+### 4. Optional recovery and integrations
+
+- Evaluate workspace checkpoints separately from conversation branches. Never silently overwrite uncommitted work or another process's changes. Prefer existing isolated worktrees if sufficient; explicit, conflict-detecting restore only.
+- Verify native steering, follow-up, interruption, resume and terminal reporting before adding integration code. An optional coordinator adapter could consume sanitized settled events. No changes to shared hosts, workers or journal contracts here.
+- Optional recall could run at `before_agent_start` only with explicit approval, a verified role/store and scoped results. Standalone operation must work without it. No implicit sharing across projects.
+
+## Evidence and scope
+
+Use small synthetic fixtures, a controlled loopback provider and joined comparisons of equivalent tasks. Measure what the provider actually receives. Test raw session retention separately. Never store production request bodies or private material in fixtures. Linux first; verify macOS independently before claiming support. Treat Windows shell semantics as an open compatibility question. Distribution remains local until explicitly approved.

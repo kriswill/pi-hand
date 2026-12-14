@@ -1,0 +1,12 @@
+node_modules/
+.pi/
+.freehand/
+.env
+.env.*
+*.log
+*.tsbuildinfo
+dist/
+coverage/
+*.tgz
+.DS_Store
+.scratch/
