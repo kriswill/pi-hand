@@ -1,3 +1,4 @@
+import { reviewPrefix, response } from '../src/context/batch.ts';
 import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from '@earendil-works/pi-coding-agent';
 import { Container, Text, truncateToWidth, visibleWidth, type Component, type TUI } from '@earendil-works/pi-tui';
 import { clean, paint } from './view.ts';
@@ -52,7 +53,10 @@ export function dialogs(ui: TUI, send: (reply: RpcExtensionUIResponse) => void, 
     input.onSubmit = (value) => {
       if (pending !== q || !readable()) return;
       const base = { type: 'extension_ui_response' as const, id: q.id };
-      if (q.method === 'confirm') send({ ...base, confirmed: value === 'yes' });
+      if (q.method === 'input' && q.placeholder?.startsWith(reviewPrefix)) {
+        if (value !== 'yes' || clean(q.title) !== q.title) send({ ...base, cancelled: true });
+        else send({ ...base, value: response(q.placeholder, q.title) });
+      } else if (q.method === 'confirm') send({ ...base, confirmed: value === 'yes' });
       else if (q.method === 'select') {
         const option = q.options[Number(value) - 1];
         if (option === undefined) return;

@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from 'node:util';
+import { canReview, reviewBatch, type Batch } from './batch.ts';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { setupProposals } from './proposals.ts';
 import { decisions, kind, project, readView, resetDecision, validSummary, type Decision } from './projection.ts';
@@ -20,7 +22,7 @@ function list(view: View, page: number) {
   ].join('\n');
 }
 
-function proposal(view: View, args: string): Decision | string {
+function proposal(view: View, args: string): Decision | Batch | string {
   if (args === 'undo') return view.undo ?? 'No decision to undo';
   const match = /^(inspect|restore|exclude|summarize) (\S+)(?: (.+))?$/.exec(args);
   if (!match) return help;
@@ -29,6 +31,8 @@ function proposal(view: View, args: string): Decision | string {
   if (!pair) return 'Protected or unknown ID. Choose an eligible Bash pair.';
   const { id, digest } = pair;
   const current = view.active.get(id);
+  const group = view.groups.get(id);
+  if (group) return op === 'restore' && !text ? group : 'Batch member: restore the entire group first.';
   if (op === 'summarize') {
     if (!validSummary(text)) return 'Supply a single-line summary (1–500 characters).';
     return { v: 1, id, digest, action: 'summary', text };
@@ -41,7 +45,7 @@ function proposal(view: View, args: string): Decision | string {
 }
 
 export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals?: ReturnType<typeof setupProposals>) {
-  let pending = false;
+  let pending = false, reviewing = false;
   let warning = '';
   let revision = 0;
   const reset = (ctx: ExtensionContext) => {
@@ -95,6 +99,21 @@ export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals
       if (args === 'verify') return notify(warning || `Valid decisions · ${view.active.size} active · checked again before each request`);
       const decision = proposal(view, args);
       if (typeof decision === 'string') return notify(decision);
+      if (decision.v === 2) {
+        if (!canReview(pi, ctx)) return notify('Reopen in the standalone pi-hand client to reverse this batch.');
+        const valid = () => enabled() && canReview(pi, ctx) && ctx.isProjectTrusted() && !ctx.signal?.aborted &&
+          ctx.isIdle() && !ctx.hasPendingMessages() && version === revision && manager.getSessionId() === session &&
+          manager.getLeafId() === leaf && isDeepStrictEqual(proposal(readView(manager), args), decision);
+        if (reviewing || !session || !leaf || !valid()) return notify('Batch reversal unavailable.');
+        reviewing = true;
+        try {
+          if (!await reviewBatch(ctx, decision, view.pairs)) return notify('Batch reversal cancelled.');
+          if (!valid()) return notify('Session changed; preview again.');
+          pi.appendEntry(kind, decision);
+          reset(ctx);
+          return notify(`Context saved: batch ${decision.action} (${decision.targets.length})`);
+        } finally { reviewing = false; }
+      }
       const pair = view.pairs.get(decision.id)!;
       const detail = decision.action === 'summary' ? `Replace output with: ${decision.text}` :
         decision.action === 'exclude' ? 'Omit both call and result from model requests.' : 'Show the original call and output to the model.';

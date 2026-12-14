@@ -107,6 +107,8 @@ Use **FreeHand** as a behavioral reference on comparable work, not as another pi
 
 **Guidance is not permission.** Keep M3d’s protection, confirmation, revocation and undo rules unchanged. Investigate whether fewer operator interruptions would justify broader, reversible delegation over eligible Bash pairs. Any expansion requires a separate design, explicit operator opt-in and independent authorization review before implementation. No automatic approvals or unrestricted history editing.
 
+**Opt-in grouped proposals.** The standalone trusted RPC client may additionally enable `--hand-batch` with discovery and proposals. Only 2–3 distinct untouched pairs may be excluded together. Require the review-v1 protocol, every target and effect visible, fresh challenge-bound typed confirmation and all single-proposal revalidation rules. No grant authorizes a group. Persist one versioned record or none. Reject overlaps. Restore by any active member or undo as one unit; bind the inverse to the exact prior record and ordered members, and preserve manual ownership. Permit operator recovery without enabling new proposals. See [controls](M3.md#optional-grouped-exclusions-standalone-client).
+
 ### 4. Optional recovery and integrations
 
 - Evaluate workspace checkpoints separately from conversation branches. Never silently overwrite uncommitted work or another process's changes. Prefer existing isolated worktrees if sufficient; explicit, conflict-detecting restore only.

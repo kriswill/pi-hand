@@ -1,0 +1,139 @@
+import { expect, test } from 'bun:test';
+import { buildSessionProjection, type ExtensionAPI, type ExtensionContext, type SessionEntry } from '@earendil-works/pi-coding-agent';
+import { response, type Batch } from '../src/context/batch.ts';
+import { setupContext } from '../src/context/commands.ts';
+import { kind, readView, resetDecision } from '../src/context/projection.ts';
+import { setupProposals } from '../src/context/proposals.ts';
+
+function history() {
+  const entries: SessionEntry[] = [];
+  const append = (e: object) => entries.push({ id: `s${entries.length}`, parentId: entries.at(-1)?.id ?? null, ...e } as SessionEntry);
+  const message = (m: object) => append({type:'message', message:m});
+  const user = {role:'user',content:'keep'};
+  const tool = (id: string, command: string) => message({role:'assistant',stopReason:'toolUse',content:[
+    {type:'toolCall', name:'bash', id, arguments:{command, description:`Description ${id}`}}]});
+  const result = (toolCallId: string, text: string) => message({role:'toolResult',toolName:'bash',toolCallId,
+    content:[{type:'text',text}],isError:false});
+  message(user);
+  for (const id of ['a','b','c','d','e']) { tool(id,'printf sample'); result(id, 'output'); }
+  message({role:'assistant', stopReason:'stop', content:[]});
+  message(user);
+  const manager = {getSessionId:()=>'session',getLeafId:()=>entries.at(-1)!.id,getBranch:()=>entries,
+    getEntry:(id:string)=>entries.find(e=>e.id===id),buildSessionProjection:()=>buildSessionProjection(entries)};
+  const {pairs} = readView(manager);
+  const target = (id: string) => ({id,digest:pairs.get(id)!.digest});
+  const group = (...ids:string[]): Batch => ({v:2, action:'exclude',origin:'model',authorization:'confirmed',targets:ids.map(target)});
+  const record = (data:unknown) => append({type:'custom', customType:kind, data});
+  const view = () => readView(manager);
+  return {manager,append,tool,result,record,group,view,target};
+}
+
+test('two groups, unrelated manual edits and whole-unit inverses survive replay; restored members stay protected', async () => {
+  const h = history();
+  h.record(h.group('s1','s3'));
+  h.record(h.group('s5','s7'));
+  h.record({v:1,...h.target('s9'),action:'summary',text:'retain'});
+  let prompts = 0;
+  const pi = { on(){}, getFlag:()=>true, appendEntry:(_:string,d:unknown)=>h.record(d) } as unknown as ExtensionAPI;
+  const command = setupContext(pi,()=>true);
+  const ctx = {mode:'rpc',hasUI:true,isIdle:()=>true,isProjectTrusted:()=>true,hasPendingMessages:()=>false,
+    sessionManager:h.manager,ui:{notify(){},input:async (text:string,c:string)=>{prompts++;return response(c,text);}}} as unknown as ExtensionContext;
+  await command('summarize s3 individual',ctx);
+  await command('restore s3',{...ctx,mode:'tui'} as ExtensionContext);
+  expect(prompts).toBe(0);
+  await command('restore s3',ctx);
+  expect([...h.view().active.keys()]).toEqual(['s5','s7','s9']);
+  expect([...h.view().manual]).toEqual(['s9','s1','s3']);
+  const inverse = h.view().undo;
+  await command('undo',ctx);
+  expect(h.view().active.size).toBe(5);
+  await command('undo',ctx);
+  expect(prompts).toBe(3);
+  expect(h.view().active.size).toBe(3);
+  h.record({v:1,...h.target('s1'),action:'exclude'});
+  h.record(inverse);
+  expect(h.view).toThrow();
+  h.record(resetDecision);
+  expect(h.view().active.size).toBe(0);
+});
+
+test('invalid, overlapping, split or stale active groups fail closed; retired members do not invalidate unrelated edits', () => {
+  const h = history();
+  const group = h.group('s1','s3');
+  for (const bad of [h.group('s1','s1'),h.group('s1'),h.group('s1','s3','s5','s7'),
+    {...group,authorization:'delegated'}, {...group,action:'restore'}, {...group,targets:[null,null]}]) {
+    h.record(bad); expect(h.view).toThrow(); h.record(resetDecision);
+  }
+  for (const bad of [h.group('s1','s5'),{v:1,...h.target('s1'),action:'restore'}]) {
+    h.record(group); h.record(bad); expect(h.view).toThrow(); h.record(resetDecision);
+  }
+  h.record(group);
+  const undo = h.view().undo!;
+  h.record({...undo,targets:[...group.targets].reverse()});
+  expect(h.view).toThrow();
+  h.record(resetDecision);
+  h.record(group);
+  const restore = h.view().undo;
+  h.append({type:'context_edit',targetId:'s2',replacement:{content:'changed'}});
+  expect(h.view).toThrow();
+  h.record(restore);
+  expect(h.view().undo).toBeUndefined();
+  h.record(h.group('s5','s7'));
+  expect(h.view().active.size).toBe(2);
+  h.append({type:'compaction',firstKeptEntryId:'s12',summary:'summary',tokensBefore:100});
+  expect(h.view().active.size).toBe(0);
+});
+
+async function trial(mode: string, ids = 's1 s3 s5') {
+  const h = history();
+  const handlers = new Map<string,()=>void>();
+  const controller = new AbortController();
+  const notices: string[] = [];
+  let queued = false, trust = true, writes = 0, asked = 0;
+  const pi = {on:handlers.set.bind(handlers),getFlag:(name:string)=>mode!==name,getActiveTools:()=>['bash'],
+    appendEntry:(_:string,d:unknown)=>{writes++;h.record(d);}} as unknown as ExtensionAPI;
+  const p = setupProposals(pi,()=>true);
+  const ctx = {mode:mode==='native'?'tui':'rpc',hasUI:mode!=='headless',isProjectTrusted:()=>trust,
+    signal:controller.signal,hasPendingMessages:()=>queued,isIdle:()=>false,sessionManager:h.manager,
+    ui:{notify:(note:string)=>notices.push(note),input:async (title:string,c:string)=>{
+      if (title.startsWith('Delegate ONE')) return 'yes';
+      asked++;
+      if (mode==='grant') { expect(title).toContain('Omit ALL 3'); return ''; }
+      if (mode==='cancel') return 'yes';
+      if (mode==='wrong') return response(c,title+'wrong');
+      if (mode==='stale') return response('old',title);
+      if (mode==='queue') queued=true;
+      if (mode==='trust') trust=false;
+      if (mode==='revoke') {
+        await p.permission('revoke',ctx);
+        expect(notices.at(-1)).toContain('pending proposal revoked');
+      }
+      if (mode==='abort') controller.abort();
+      if (mode==='branch') h.manager.getSessionId=()=>'other';
+      if (mode==='arrival') h.append({type:'custom',customType:'extra'});
+      handlers.get(mode)?.();
+      return response(c,title);
+    }}} as unknown as ExtensionContext;
+  if (mode==='grant') {
+    await p.permission('grant exclude s1',ctx);
+    expect(notices.at(-1)).toContain('One exclusion granted: s1');
+  }
+  if (mode==='manual') h.record({v:1,...h.target('s3'),action:'restore'});
+  const cmd = 'pictx exclude '+ids;
+  h.tool('propose',cmd);
+  const r = await p.offer(cmd,'propose',ctx);
+  h.result('propose',mode==='forged'?'yes':r.content[0]!.text);
+  const messages = h.manager.buildSessionProjection().messages;
+  await p.commit(messages,ctx); await p.commit(messages,ctx);
+  return {asked,writes,active:h.view().active.size};
+}
+
+test('batches need a dedicated trusted client, fresh full approval and exactly one write',async()=>{
+  expect(await trial('yes')).toEqual({asked:1,writes:1,active:3});
+  for (const mode of ['hand-review-v1','hand-client','hand-batch','native','headless','manual','forged'])
+    expect(await trial(mode)).toEqual({asked:0,writes:0,active:0});
+  for (const ids of ['s1 s1','s1 s3 s5 s7','s1 unknown','s1 s2'])
+    expect(await trial('yes',ids)).toEqual({asked:0,writes:0,active:0});
+  for (const mode of ['grant','queue','revoke','abort','branch','arrival','trust','wrong','stale','cancel','session_compact','session_tree'])
+    expect(await trial(mode)).toEqual({asked:1,writes:0,active:0});
+});

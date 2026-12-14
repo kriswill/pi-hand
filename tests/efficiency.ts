@@ -1,4 +1,5 @@
-// All single-target approvals run in Pi. Only batch operations remain offline estimates.
+import { batchHint } from '../src/context/batch.ts';
+// Replay verifies actual single and batch requests apart from the explicit batch hint.
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -76,13 +77,13 @@ async function measure(old: boolean) {
   const ranked = rows.slice().sort((a,b) => b.bytes - a.bytes).slice(0,6);
   assert.equal(ranked[0]!.description, keep.description);
   assert.deepEqual(ranked.filter(r => r.description.startsWith('Obsolete')).map(r => r.id), targets);
-  // Rebuild calls with the fixture’s wire IDs. Never dispatch a batch.
+  // Rebuild calls with the fixture’s wire IDs. Use identical IDs across forks.
   const receipt = actual.output;
   assert.match(receipt, /not an approval/);
   const first = actual.calls[1]!.messages.at(-1)!;
   assert.ok('tool_call_id' in first && typeof first.tool_call_id === 'string');
   const firstId = Number(first.tool_call_id.split('_').at(-1));
-  function replay(list: string[], commands: string[], batch = false) {
+  function replay(list: readonly string[], commands: readonly string[], batch = false) {
     const bodies: unknown[] = [actual.first];
     const tail: unknown[] = [];
     const edits = batch ? [`pictx exclude ${targets.join(' ')}`] : plan.slice(pages);
@@ -123,8 +124,62 @@ async function measure(old: boolean) {
     if (old) assert.ok(total(test.calls) < total(actual.calls));
     report(`actual ${name}`, test.calls);
   }
-  report('offline paged batch', replay(metadata, plan.slice(0, pages), true));
-  report('offline filtered batch', replay(matches, ['pictx find Obsolete'], true));
+  const batch = `pictx exclude ${targets.join(' ')}`;
+  const enabled = [...flags, '--hand-batch'];
+  for (const [name, discovery, listings] of [
+    ['paged', plan.slice(0, pages), metadata], ['filtered', ['pictx find Obsolete'], matches],
+  ] as const) {
+    requests.length = before;
+    const branch = fork();
+    const test = await rpcTurn({ cwd, env, path: branch, flags: enabled, message: review, approve: true,
+      command: [...discovery, batch].map(helper) });
+    assert.equal(test.errors, 0);
+    assert.equal(test.dialogs, 1);
+    assert.equal(test.previews.length, 1);
+    for (const id of targets) assert.ok(test.previews[0]!.includes(id));
+    assert.match(test.previews[0]!, /24624 original output bytes/);
+    assert.equal(open(branch).getBranch().filter(e => e.type === 'custom' && e.customType === 'pi-hand:context').length, 1);
+    const expected = replay(listings, discovery, true);
+    const clean = test.calls.map(body => {
+      const copy = structuredClone(body);
+      const system = copy.messages[0]!;
+      assert.ok(system.content.includes(batchHint));
+      system.content = system.content.replace(' ' + batchHint, '');
+      return copy;
+    });
+    assert.ok(JSON.stringify(clean) === JSON.stringify(expected), 'batch changed more than the hint');
+    report(`actual ${name} batch`, test.calls);
+    const session = open(branch);
+    const child = session.createBranchedSession(session.getLeafId()!)!;
+    const resumed = await rpcTurn({ cwd, env, path: child, flags, message: 'Check inherited projection.' });
+    assert.deepEqual(resumed.first.messages.slice(0, projection(2).length), projection(2));
+    const split = await rpcTurn({ cwd, env, path: child, flags, message: 'No split.',
+      command: `pictx restore ${targets[0]}`, approve: true });
+    assert.equal(split.dialogs, 0);
+    assert.deepEqual(split.last.messages.slice(0, projection(2).length), projection(2));
+    const undo = await rpcTurn({ cwd, env, path: branch, flags: [], message: '/hand context undo', approve: true });
+    assert.equal(undo.dialogs, 1);
+    assert.ok(undo.notes.some(n => n.includes('batch restore')));
+    const restored = await rpcTurn({ cwd, env, path: branch, flags, message: 'Check recovery.' });
+    assert.deepEqual(restored.first.messages.slice(0, original.length), original);
+    const isolated = await rpcTurn({ cwd, env, path: child, flags, message: 'Keep inherited projection.' });
+    assert.deepEqual(isolated.first.messages.slice(0, projection(2).length), projection(2));
+  }
+  const granted = fork();
+  const declined = await rpcTurn({ cwd, env, path: granted, flags: enabled, message: review,
+    command: batch, grant: {id: targets[0]!} }); // fixture accepts only the grant
+  assert.equal(declined.errors, 0);
+  assert.ok(declined.notes.some(n => n.includes(`One exclusion granted: ${targets[0]}`)));
+  assert.equal(declined.dialogs, 2);
+  assert.match(declined.previews[0]!, /^Delegate ONE/);
+  assert.match(declined.previews[1]!, /Omit ALL 2/);
+  assert.deepEqual(declined.last.messages.slice(1, original.length), original.slice(1));
+  assert.ok(!open(granted).getBranch().some(e => e.type === 'custom' && e.customType === 'pi-hand:context'));
+  for (const options of [flags, enabled, ['--hand-pictx', '--hand-batch'], [...enabled, '--no-approve']]) {
+    const denied = await rpcTurn({ cwd, env, path: fork(), flags: options, message: review, command: batch });
+    assert.equal(denied.dialogs, Number(options === enabled));
+    assert.deepEqual(denied.last.messages.slice(1, original.length), original.slice(1));
+  }
   for (let i = 1; i >= 0; i--) {
     const message = i === 1 ? '/hand context undo' : `/hand context restore ${targets[0]}`;
     const recovery = await rpcTurn({ cwd, env, path: edited, flags, message, approve: true });

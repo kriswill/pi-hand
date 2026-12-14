@@ -9,6 +9,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
+  --hand-batch      With --hand-pictx and --hand-proposals, review 2-3 exclusions together
   --hand-proposals  With --hand-pictx, allow individual context proposals
   --hand-pictx      Protect user messages across automatic compaction
   --hand-feedback   Show estimated context use to the model after Bash
@@ -25,7 +26,7 @@ export function options(argv: string[]): Options {
       if (arg === '--hand-strategy' && !strategies.includes(value))
         throw new Error(`Expected one of ${strategies.join(', ')} for --hand-strategy`);
       args.push(arg, value);
-    } else if (['--no-tools', '--continue', '--no-session', '--no-mcp', '--no-extensions', '--hand-feedback', '--hand-pictx', '--hand-proposals'].includes(arg)) {
+    } else if (['--no-tools', '--continue', '--no-session', '--no-mcp', '--no-extensions', '--hand-feedback', '--hand-batch', '--hand-pictx', '--hand-proposals'].includes(arg)) {
       args.push(arg);
     } else throw new Error(`Unsupported option: ${arg}\n${usage}`);
   }

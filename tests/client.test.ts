@@ -28,6 +28,8 @@ test('client honors Pi selection flags and does not accept mode changes or impli
   const args = ['--tools', 'read', '--no-session', '--no-mcp', '--hand-strategy', 'pressure-aware'];
   expect(() => options(['--hand-strategy', 'invalid'])).toThrow(/size-aware, adaptive/);
   expect(options(args).args).toEqual(args);
+  expect(options(['--hand-batch']).args).toEqual(['--hand-batch']);
+  expect(() => options(['--hand-review-v1'])).toThrow();
   for (const mode of ['adaptive', 'size-aware'])
     expect(options(['--hand-strategy', mode]).args).toEqual(['--hand-strategy', mode]);
   for (const flag of ['--mode', '--approve', '--demo', '--model']) expect(() => options([flag])).toThrow();

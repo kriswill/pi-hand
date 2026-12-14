@@ -1,3 +1,4 @@
+import { response, reviewPrefix } from '../src/context/batch.ts';
 // One isolated Pi process per turn. The loopback fixture is shared, so run turns serially.
 import assert from 'node:assert/strict';
 import { connect, type Event } from '../tui/rpc.ts';
@@ -46,7 +47,9 @@ export async function rpcTurn({ cwd, env, path, command, flags, message, approve
         if (e.method === 'input' || e.method === 'confirm') dialogs++;
         if (e.method === 'input') {
           previews.push(e.title);
-          rpc.send({ type: 'extension_ui_response', id: e.id, value: (approve || (grant && e.title.startsWith('Delegate ONE'))) ? 'yes' : '' });
+          const yes = approve || (grant && e.title.startsWith('Delegate ONE'));
+          const reply = e.placeholder?.startsWith(reviewPrefix) ? response(e.placeholder, e.title) : 'yes';
+          rpc.send({ type: 'extension_ui_response', id: e.id, value: yes ? reply : '' });
         }
         if (e.method === 'confirm') {
           rpc.send({ type: 'extension_ui_response', id: e.id, confirmed: approve });

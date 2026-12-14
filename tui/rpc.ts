@@ -8,7 +8,7 @@ export type Options = { args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin
 
 export function connect(options: Options, receive: (event: Event) => void) {
   const child = Bun.spawn([options.bin, '--mode', 'rpc', '-e', join(import.meta.dir, '..'),
-    '--hand', '--hand-client', ...options.args], {
+    '--hand', '--hand-client', '--hand-review-v1', ...options.args], {
     cwd: options.cwd, env: options.env, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
   });
   let seq = 0;

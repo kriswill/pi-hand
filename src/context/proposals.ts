@@ -1,3 +1,4 @@
+import { canReview, reviewBatch, type Batch } from './batch.ts';
 import { exclusionGrant } from './grant.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { ContextEvent, ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
@@ -7,14 +8,20 @@ import type { Helper } from './pictx.ts';
 export const proposalHint = 'To propose one change alone, use pictx exclude ID, summarize ID TEXT, or restore ID (model edits only). Never assume approval.';
 const receipt = 'Proposal queued for pre-call validation, not an approval. Check pictx inspect before relying on it.';
 type View = ReturnType<typeof readView>;
-type Pending = { decision: Decision; session: string; leaf: string; call: string; command: string };
+type Pending = { decision: Decision | Batch; session: string; leaf: string; call: string; command: string };
 
-function parse(view: View, command: string): Decision | undefined {
+function parse(view: View, command: string, batches: boolean): Decision | Batch | undefined {
+  if (batches && /^pictx exclude [\w-]{1,64}(?: [\w-]{1,64}){1,2}$/.test(command)) {
+    const ids = command.split(' ').slice(2);
+    if (new Set(ids).size !== ids.length || ids.some(id => !view.pairs.has(id) || view.manual.has(id) || view.active.has(id))) return;
+    return { v: 2, action: 'exclude', origin: 'model', authorization: 'confirmed',
+      targets: ids.map(id => ({ id, digest: view.pairs.get(id)!.digest })) };
+  }
   const match = /^pictx (exclude|summarize|restore) ([\w-]{1,64})(?: (.+))?$/.exec(command);
   if (!match) return;
   const [, op, id, text] = match;
   const pair = view.pairs.get(id!);
-  if (!pair || view.manual.has(pair.id)) return;
+  if (!pair || view.manual.has(pair.id) || view.groups.has(pair.id)) return;
   const current = view.active.get(pair.id);
   const base = { v: 1 as const, id: pair.id, digest: pair.digest };
   if (op === 'restore' && !text && current?.origin === 'model') return { ...base, action: 'restore' };
@@ -36,6 +43,7 @@ function uniqueCall(view: View, p: Pending) {
 
 export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
   const grant = exclusionGrant();
+  const batches = (ctx: ExtensionContext) => pi.getFlag('hand-batch') === true && canReview(pi, ctx);
   let pending: Pending | undefined;
   let epoch = 0;
   const expire = () => { grant.clear(); pending = undefined; epoch++; };
@@ -62,7 +70,7 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     if (!allowed(ctx) || signal?.aborted || !call) return reject;
     const manager = ctx.sessionManager;
     const view = readView(manager);
-    const decision = parse(view, command);
+    const decision = parse(view, command, batches(ctx));
     const session = manager.getSessionId(), leaf = manager.getLeafId();
     if (!decision || !session || !leaf) return reject;
     const p = { decision, session, leaf, call, command };
@@ -87,13 +95,22 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
       if (r.role !== 'toolResult' || r.toolCallId !== p.call || r.toolName !== 'bash' || r.isError !== false ||
           !isDeepStrictEqual(r.content, [{ type: 'text', text: receipt }])) return;
       const view = readView(manager);
-      if (!uniqueCall(view, p) || !isDeepStrictEqual(parse(view, p.command), decision) ||
+      if (!uniqueCall(view, p) || !isDeepStrictEqual(parse(view, p.command, batches(ctx)), decision) ||
           !isDeepStrictEqual(view.rows.map(row => row.message), messages)) return;
-      return view.pairs.get(decision.id);
+      return view;
     };
     const stale = () => { ctx.ui.notify('Context proposal expired; no change. A fresh proposal is required.', 'warning'); return false; };
-    const pair = verify();
-    if (!pair) return stale();
+    const view = verify();
+    if (!view) return stale();
+    if (decision.v === 2) {
+      grant.clear();
+      if (!await reviewBatch(ctx, decision, view.pairs)) return false;
+      if (!verify()) return stale();
+      pi.appendEntry(kind, decision);
+      ctx.ui.notify(`Model context saved: batch exclude (${decision.targets.length}) · /hand context undo`, 'info');
+      return true;
+    }
+    const pair = view.pairs.get(decision.id)!;
     const effect = decision.action === 'summary' ? `Replace output with model summary: ${JSON.stringify(decision.text)}` :
       decision.action === 'exclude' ? 'Omit the call and output from requests.' : 'Restore original call and output.';
     const prompt = `Model proposal: ${decision.action} ${pair.id} + ${pair.result}?\n` +

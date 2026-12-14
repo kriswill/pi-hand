@@ -102,11 +102,11 @@ This varies simulated occupancy independently of result size, not the number of 
 | Actual: IDs already known, two approvals | 3 / 124,760 | 3 / 124,754 |
 | Actual: six largest first | 4 / 182,956 | 4 / 182,950 |
 | Actual: description filter | 4 / 181,504 | 4 / 181,498 |
-| Replay: existing pages, grouped proposal | 5 / 259,022 | 3 / 142,713 |
-| Replay: filter and grouped proposal | 3 / 141,759 | 3 / 141,755 |
+| Actual: existing pages, grouped proposal | 5 / 259,297 | 3 / 142,878 |
+| Actual: filter and grouped proposal | 3 / 141,924 | 3 / 141,920 |
 
 The real `pictx list largest` and `pictx find Obsolete` arms each require **two** confirmations, matching the paged previews. The scripted driver knows the IDs; the test checks that both appear in the helper response and the largest result (current evidence) stays intact. The filter is a case-insensitive literal substring over the displayed description. Compared with the original offline predictions (182,964 and 181,512 bytes for buried targets), both totals are eight bytes lower: the revised hint is two bytes shorter on each of four requests. The test reconstructs the real paged, ranked and filtered bodies exactly after JSON reserialization.
 
-Only the grouped variants are hypothetical. They combine IDs and remove both pairs at once with one existing-length receipt. No batch is authorized or executed. These estimates exclude any new system guidance, retries or denials. Grouped edits would need separate approval, revalidation and undo design.
+The grouped arms opt into `--hand-batch` in the trusted RPC fixture. They make **one** confirmed request to exclude both IDs. The group hint adds 55 bytes per request, explaining the difference from the earlier offline estimates (141,759 bytes for filtered buried targets plus 3 × 55). The fixture checks exact replay after removing only that hint, including one decision, two removed pairs and the untouched larger current decision. It also resumes a fork, rejects individual restore, undoes the whole parent group with the flags off, checks sibling isolation, and tests denial and missing permissions. Approval clicks and model choices are scripted. For human approval and recovery tests use `bun run client`.
 
 When the targets are buried, a single ranked or filtered call avoids two page turns. For recent targets, ranking adds 15 bytes and filtering saves 1,437 bytes without changing the call count. Keep newest-first as the default. Ambiguous descriptions or competing large results can require more pages. Even the shortest edit path sends more bytes than retention during this turn. These totals omit future savings and say nothing about model judgment, tokens or billing.

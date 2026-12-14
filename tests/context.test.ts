@@ -147,7 +147,7 @@ async function trial(mode: string, during?: string) {
   const handlers = new Map<string, () => void>();
   const controller = new AbortController();
   let writes = 0, confirmed = 0, queued = false;
-  const pi = { on: handlers.set.bind(handlers), getActiveTools: () => ['bash'], appendEntry: () => writes++ } as unknown as ExtensionAPI;
+  const pi = { on: handlers.set.bind(handlers), getFlag: () => false, getActiveTools: () => ['bash'], appendEntry: () => writes++ } as unknown as ExtensionAPI;
   const ctx = { sessionManager: manager, hasUI: mode !== 'no-ui', isProjectTrusted: () => true,
     signal: controller.signal, hasPendingMessages: () => queued, ui: { notify() {}, input: async () => {
       confirmed++;

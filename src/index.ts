@@ -1,3 +1,4 @@
+import { batchHint, canReview } from './context/batch.ts';
 import { setupProposals, proposalHint } from './context/proposals.ts';
 import { discovery, hint } from './context/pictx.ts';
 import { setupRollover } from './context/rollover.ts';
@@ -23,6 +24,8 @@ export default function piHand(pi: ExtensionAPI): void {
   pi.registerFlag('hand-pictx', { type: 'boolean', default: false, description: 'Enable protected automatic rollover and pictx' });
   const pictx = () => enabled() && pi.getFlag('hand-pictx') === true;
   pi.registerFlag('hand-proposals', { type: 'boolean', default: false, description: 'Allow pictx to ask for confirmation of a proposed context change' });
+  pi.registerFlag('hand-batch', { type: 'boolean', default: false, description: 'Allow confirmed 2-3 pair exclusions in the standalone client' });
+  pi.registerFlag('hand-review-v1', { type: 'boolean', default: false, description: 'Trusted client supports batch previews' });
   const writes = () => pictx() && pi.getFlag('hand-proposals') === true;
   const proposals = setupProposals(pi, writes);
   const context = setupContext(pi, enabled, proposals);
@@ -70,6 +73,7 @@ export default function piHand(pi: ExtensionAPI): void {
       options.customPrompt = PREAMBLE;
       if (installed && pictx() && ctx.isProjectTrusted() && options.selectedTools.includes('bash')) {
         options.customPrompt += `\n${hint}${writes() ? ' ' + proposalHint : ''}`;
+        if (writes() && pi.getFlag('hand-batch') === true && canReview(pi, ctx)) options.customPrompt += ' ' + batchHint;
         const strategy = feedback.active() ? pi.getFlag('hand-strategy') : 'passive';
         const mode = dynamic.find(name => name === strategy);
         if (mode) {

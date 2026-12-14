@@ -1,3 +1,4 @@
+import type { Batch } from './batch.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { ContextEvent, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
 import { inventory } from './inventory.ts';
@@ -39,9 +40,38 @@ export function readView(manager: Pick<ExtensionContext['sessionManager'], 'buil
   const { rows, pairs } = inventory(manager.buildSessionProjection());
   const active = new Map<string, Decision>();
   const manual = new Set<string>();
-  let undo: Decision | undefined;
+  const groups = new Map<string, Batch>(); // exact inverse for each active member
+  let undo: Decision | Batch | undefined;
   for (const entry of decisions(manager.getBranch())) {
+    if ((entry.data as { v?: number })?.v === 2) {
+      const batch = entry.data as Batch;
+      const { targets, action } = batch;
+      const bad = () => { throw new Error('invalid or overlapping batch decision'); };
+      if (!Array.isArray(targets) || targets.length < 2 || targets.length > 3 ||
+          targets.some(t => !t || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id) ||
+            typeof t.digest !== 'string' || !/^[a-f0-9]{64}$/.test(t.digest) ||
+            !isDeepStrictEqual(t, { id: t.id, digest: t.digest })) ||
+          new Set(targets.map(t => t.id)).size !== targets.length) bad();
+      const inverse: Batch = { v: 2, previous: entry.id, targets, action: action === 'exclude' ? 'restore' : 'exclude' };
+      if ('previous' in batch) {
+        // Restore by any active member; re-exclusion only as an immediate undo.
+        if (action === 'restore' ? !targets.every(t => isDeepStrictEqual(groups.get(t.id), batch)) :
+            !isDeepStrictEqual(undo, batch)) bad();
+      } else if (!isDeepStrictEqual(batch, { v: 2, targets, action: 'exclude', origin: 'model', authorization: 'confirmed' }) ||
+          targets.some(t => active.has(t.id) || manual.has(t.id))) bad();
+      for (const t of targets) {
+        if ('previous' in batch) manual.add(t.id);
+        if (action === 'restore') { active.delete(t.id); groups.delete(t.id); }
+        else {
+          active.set(t.id, { v: 1, ...t, action: 'exclude' });
+          groups.set(t.id, inverse);
+        }
+      }
+      undo = inverse;
+      continue;
+    }
     const d = validate(entry.data);
+    if (groups.has(d.id)) throw new Error('individual edit overlaps batch');
     if (d.origin === 'model' && manual.has(d.id)) throw new Error('manual decision conflict');
     if (!d.origin) manual.add(d.id);
     if (active.has(d.id) && active.get(d.id)?.digest !== d.digest) throw new Error('stale context fingerprint');
@@ -54,8 +84,8 @@ export function readView(manager: Pick<ExtensionContext['sessionManager'], 'buil
   for (const d of active.values()) {
     if (pairs.get(d.id)?.digest !== d.digest) throw new Error('invalid or stale context decision');
   }
-  if (undo && pairs.get(undo.id)?.digest !== undo.digest) undo = undefined;
-  return { rows, pairs, active, undo, manual };
+  if (undo && (undo.v === 2 ? undo.targets : [undo]).some(t => pairs.get(t.id)?.digest !== t.digest)) undo = undefined;
+  return { rows, pairs, active, undo, manual, groups };
 }
 
 export function project(view: ReturnType<typeof readView>, messages: ContextEvent['messages']) {

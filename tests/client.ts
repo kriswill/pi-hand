@@ -384,6 +384,67 @@ try {
   resize(106, 46);
   keys('C-d');
   await waitFor('EXIT=0');
+  // A batch is one fully visible input, never an approval via ordinary yes/digest text.
+  requests.length = 0;
+  const savedBatch = launch.replace('test.jsonl', 'batch.jsonl');
+  restart(savedBatch + ' --hand-pictx --hand-proposals --hand-batch');
+  await waitFor('fixture · off');
+  await waitFor('Starting Pi', true);
+  fixture.sequence = ['ALPHA', 'BETA'].map(name => ({ command: `printf ${name}`, description: `Read ${name}` }));
+  fixture.repeat = 2;
+  fixture.reply = 'Batch seeded';
+  keys('build', 'Enter');
+  await waitFor('Batch seeded');
+  fixture.sequence = undefined;
+  fixture.reply = 'Batch now eligible';
+  keys('next', 'Enter');
+  await waitFor('Batch now eligible');
+  keys('/hand context', 'Enter');
+  const list = await waitFor('2 eligible');
+  const ids = [...list.matchAll(/(\w+) +assistant +Bash pair/g)].map(m => m[1]!);
+  assert.equal(ids.length, 2);
+  await waitFor('Loading session', true);
+  fixture.bashCall = { command: 'pictx exclude ' + ids.join(' '), description: 'Review as a group' };
+  const present = () => requests.at(-1)!.messages.filter(m => m.role === 'tool' && /^(ALPHA|BETA)/.test(m.content)).length;
+  for (const choice of ['Escape', 'yes:forged', 'yes']) {
+    fixture.reply = `Batch handled ${choice}!`;
+    fixture.repeat = requests.length + 1;
+    resize(36, 9);
+    keys('group', 'Enter');
+    await waitFor('Resize');
+    const before = requests.length;
+    keys('yes', 'Enter');
+    await Bun.sleep(150);
+    assert.equal(requests.length, before);
+    if (choice === 'Escape') {
+      keys('Escape');
+      resize(106, 46);
+    } else {
+      resize(106, 46);
+      const preview = await waitFor('Omit ALL 2');
+      for (const value of [...ids, 'Read ALPHA', 'Read BETA', 'original output bytes', 'Type yes to confirm'])
+        assert.ok(preview.includes(value));
+      keys(choice, 'Enter');
+    }
+    await waitFor(fixture.reply);
+    assert.equal(present(), choice === 'yes' ? 0 : 2);
+  }
+  keys('C-d');
+  await waitFor('EXIT=0');
+  restart(savedBatch);
+  await waitFor('Batch handled yes!');
+  await waitFor('Loading session', true);
+  keys(`/hand context restore ${ids[0]}`, 'Enter');
+  await waitFor('Restore ALL 2');
+  keys('yes', 'Enter');
+  await waitFor('Context saved: batch restore');
+  await waitFor('Loading session', true);
+  fixture.reply = 'Whole batch restored';
+  keys('verify', 'Enter');
+  await waitFor('Whole batch restored');
+  assert.equal(present(), 2);
+  keys('C-d');
+  await waitFor('EXIT=0');
   fixture.repeat = undefined;
   restart('"$CLIENT" --demo');
   const demo = await waitFor('Worked for');
