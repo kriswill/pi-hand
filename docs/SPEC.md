@@ -62,7 +62,7 @@ Use `agent_settled` for final idle, not `agent_end`: queued work, retries and co
 
 ### 3. Reversible working context
 
-[Manual inventory and projection](M3.md) use `/hand context` in both interfaces. Only an older unambiguous Bash pair can be selected, and writes require human confirmation. A native checkpoint retires earlier decisions. Automatic overflow can replace the latest user request with a summary. Model authorization and reliable rollover remain open.
+[Manual inventory and projection](M3.md) use `/hand context` in both interfaces. Only an older unambiguous Bash pair can be selected, and writes require human confirmation. A native checkpoint retires earlier decisions. Automatic overflow can replace the latest user request with a summary. M3d below adds opt-in protection and authorization.
 
 ```text
 Pi session tree (authoritative) + branch-local edit decisions
@@ -71,13 +71,13 @@ Pi session tree (authoritative) + branch-local edit decisions
 
 Use the pre-call `context` copy and persist versioned decisions with `pi.appendEntry()` outside model-visible messages. Reconstruct from the active branch on resume, switch and fork. First prove that entries can be mapped unambiguously to messages. Never use a transient array offset as durable identity. Do not store a second full transcript.
 
-### 3d. Model-directed working context (planned, disabled by default)
+### 3d. Model-directed working context (disabled by default)
 
 Let the model identify expensive older Bash results and propose a smaller view for the next request. The operator controls whether proposals can take effect. Neither `--hand`, `--hand-feedback`, project trust nor permission to run Bash grants editing authority. The existing manual controls remain available independently.
 
 **Preserve unresolved work first.** [M3c](M3.md) showed that Pi can retry with only a summary of the latest request. Keep governing instructions, user decisions, unresolved user messages and new arrivals intact through threshold compaction and overflow. Treat uncertain work as unresolved. Preserve message roles, content and order, including steering and attachments; a mention in a summary is not equivalent. If protected content exceeds the entire usable window, stop visibly and ask the operator how to proceed rather than silently dropping or summarizing it. Keep Pi’s emergency recovery enabled. If documented APIs cannot ensure this, stop at read-only inspection: do not enable model-initiated writes, silently replay a prompt or repeat a tool call.
 
-**Interface and authority.** Evaluate a small `pictx` interface through already-enabled Bash, not a new collection of tool schemas. It is a proposal, not an installed command. Start with bounded status/list/inspect/verify results using active-branch IDs, sizes, sanitized descriptions and decision state. Do not expose raw history, sibling branches or a writable transcript. Treat all helper input, model text and tool output as untrusted data. Only pi-hand may validate and append a decision through Pi’s API.
+**Interface and authority.** Use a small `pictx` interface through already-enabled Bash, not a new collection of tool schemas. It is a reserved Bash invocation, not an installed command. Start with bounded status/list/inspect/verify results using active-branch IDs, sizes, sanitized descriptions and decision state. Do not expose raw history, sibling branches or a writable transcript. Treat all helper input, model text and tool output as untrusted data. Only pi-hand may validate and append a decision through Pi’s API.
 
 - Start with a proposal for one eligible M3 pair: exclude it, summarize its result or restore an earlier model edit. Show the operator the target, effect and exact proposed summary. Require explicit confirmation of that proposal unless the operator separately delegates a bounded set of targets, actions and edit count for the current run and branch. No implicit approval in noninteractive mode.
 - Keep grants revocable and in memory. Invalidate them and outstanding proposals on settlement, cancellation, restart, session or branch change, fork and compaction. Bind each proposal to its source IDs, fingerprints and branch revision. Allow the proposing tool’s own matching result to advance that revision once. Any other arrival requires a fresh preview and authorization; reject ambiguous matches. Reject stale, repeated, ambiguous or out-of-scope requests. Never override a manual decision. Undo and reset remain operator-only.

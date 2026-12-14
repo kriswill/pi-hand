@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is next; model-driven editing remains disabled. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is implemented with opt-in proposals and single-use exclusions. No milestone authorizes changes to other projects.
 
 ## M0 — Bootstrap (done)
 
@@ -35,11 +35,11 @@ Each milestone is independently reviewable. Keep the smallest version that earns
 ## M3 — Context projection
 
 - **M3a–b: [manual controls](M3.md)** — source-ID inventory, confirmed summaries and whole-pair exclusions, undo, restore, reset, real request comparison, branch and checkpoint tests.
-- **M3c: [automatic recovery tested](M3.md)** — Pi can summarize the latest user request on overflow. Keep model-initiated edits disabled pending a reliable rollover policy and explicit authorization.
+- **M3c: [automatic recovery tested](M3.md)** — Pi can summarize the latest user request on overflow. M3d adds a guarded path and explicit authorization.
 
-### M3d — Model-directed working context (planned)
+### M3d — Model-directed working context (opt-in)
 
-Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-planned-disabled-by-default). Review each step separately. A passing inventory test does not authorize writes.
+Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disabled-by-default). Review each step separately. A passing inventory test does not authorize writes.
 
 1. **Prove rollover safety.** Reproduce M3c on edited and control forks. Test Pi’s documented compaction and pre-call hooks with short requests, requests larger than the retention budget but still within the usable window, multiple unresolved messages, steering, queued follow-ups and attachments. Compare complete user-role content and ordering on the actual retry and next ordinary request, not just markers. Separately test protected content too large for the whole usable window: require a visible stop for operator intervention, not a summary-only retry. Check governing instructions, summary boundaries and exactly-once execution. If preservation cannot be guaranteed, document the gap and stop at read-only inspection.
 2. **Prototype read-only discovery.** Evaluate `pictx` using the existing Bash path. Verify bounded metadata, stable identity after resume, branch isolation and no changes to tool schemas or requests when disabled. Reject access when Bash is disabled or the session cannot be identified. Measure request overhead and common-prefix changes against M2b and manual M3.

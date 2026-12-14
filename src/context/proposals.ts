@@ -1,3 +1,4 @@
+import { exclusionGrant } from './grant.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { ContextEvent, ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { kind, readView, validSummary, type Decision } from './projection.ts';
@@ -34,9 +35,11 @@ function uniqueCall(view: View, p: Pending) {
 }
 
 export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
+  const grant = exclusionGrant();
   let pending: Pending | undefined;
   let epoch = 0;
-  const expire = () => { pending = undefined; epoch++; };
+  const expire = () => { grant.clear(); pending = undefined; epoch++; };
+  pi.on('agent_start', expire);
   pi.on('session_start', expire);
   pi.on('session_tree', expire);
   pi.on('session_shutdown', expire);
@@ -45,6 +48,13 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
   pi.on('agent_settled', expire);
   const allowed = (ctx: ExtensionContext) => enabled() && ctx.hasUI && ctx.isProjectTrusted() &&
     !ctx.signal?.aborted && !ctx.hasPendingMessages() && pi.getActiveTools().includes('bash');
+  async function permission(args: string, ctx: ExtensionContext) {
+    expire();
+    if (args === 'revoke') return ctx.ui.notify('Grant and pending proposal revoked.', 'info');
+    try {
+      await grant.authorize(args, ctx, () => allowed(ctx));
+    } catch { ctx.ui.notify('Grant unavailable. Check /hand context verify.', 'warning'); }
+  }
   const offer: Helper = async (command, call, ctx, signal) => {
     const reject = { content: [{ type: 'text' as const, text: 'No proposal: invalid, unavailable or protected. Do not retry automatically.' }],
       isError: true, details: undefined };
@@ -89,11 +99,13 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     const prompt = `Model proposal: ${decision.action} ${pair.id} + ${pair.result}?\n` +
       `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}\n${effect}\n` +
       'History stays on this branch. /hand context undo reverses the change. Type yes to confirm.';
-    if (await ctx.ui.input(prompt, 'yes', { signal: ctx.signal }) !== 'yes') return false;
+    const delegated = grant.consume(ctx, decision, p.leaf);
+    if (!delegated && await ctx.ui.input(prompt, 'yes', { signal: ctx.signal }) !== 'yes') return false;
     if (!verify()) return stale();
-    pi.appendEntry(kind, { ...decision, origin: 'model', authorization: 'confirmed' });
-    ctx.ui.notify(`Model context saved: ${decision.action} ${decision.id} · /hand context undo`, 'info');
+    const authorization = delegated ? 'delegated' : 'confirmed';
+    pi.appendEntry(kind, { ...decision, origin: 'model', authorization });
+    ctx.ui.notify(`Model context saved: ${decision.action} ${decision.id} (${authorization}) · /hand context undo`, 'info');
     return true;
   }
-  return { offer, commit };
+  return { offer, commit, permission };
 }

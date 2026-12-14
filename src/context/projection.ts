@@ -4,7 +4,7 @@ import { inventory } from './inventory.ts';
 
 export const kind = 'pi-hand:context';
 export const resetDecision = { v: 1, action: 'reset' } as const;
-export type Decision = { origin?: 'model'; authorization?: 'confirmed'; v: 1; id: string; digest: string } & (
+export type Decision = { origin?: 'model'; authorization?: 'confirmed' | 'delegated'; v: 1; id: string; digest: string } & (
   { action: 'exclude' | 'restore' } | { action: 'summary'; text: string; author?: 'model' }
 );
 export const validSummary = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 &&
@@ -27,7 +27,8 @@ export function decisions(branch: SessionEntry[]) {
 function validate(data: unknown): Decision {
   const d = data as Partial<Decision> | undefined;
   if (d?.v !== 1 || ((d.origin !== undefined || d.authorization !== undefined) &&
-      !(d.origin === 'model' && d.authorization === 'confirmed')) || typeof d.id !== 'string' || !d.id ||
+      !(d.origin === 'model' && (d.authorization === 'confirmed' ||
+        (d.authorization === 'delegated' && d.action === 'exclude')))) || typeof d.id !== 'string' || !d.id ||
       typeof d.digest !== 'string' || !/^[a-f0-9]{64}$/.test(d.digest) ||
       !(d.action === 'exclude' || d.action === 'restore' || (d.action === 'summary' && validSummary(d.text))))
     throw new Error('invalid or stale context decision');

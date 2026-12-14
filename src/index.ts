@@ -68,6 +68,8 @@ export default function piHand(pi: ExtensionAPI): void {
   pi.registerCommand('hand', {
     description: 'Show status, usage (/hand stats) or manage working context (/hand context)',
     handler: async (args, ctx) => {
+      if (writes() && installed && /^context (grant(?: |$)|revoke$)/.test(args.trim()))
+        return proposals.permission(args.trim().slice(8), ctx);
       if (enabled() && /^context(?:\s|$)/.test(args.trim())) return context(args.trim().slice(7).trim(), ctx);
       if (enabled() && args.trim() === 'stats') {
         ctx.ui.notify(metrics(ctx), 'info');

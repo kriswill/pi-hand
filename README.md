@@ -26,7 +26,9 @@ In `./pi-hand`, **`/status`** opens a local overview of the current Pi model, pr
 
 **Manual working context:** `/hand context` lists older Bash pairs. Confirm an exclusion, manual summary, restore or undo to change future requests without deleting original messages. See [M3 controls and recovery](docs/M3.md). This is not a redaction mechanism.
 
-**Not yet implemented:** model-driven context editing, workspace checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
+**Model proposals (opt-in):** `./pi-hand --hand-pictx` enables protected automatic rollover and read-only Bash discovery. Add `--hand-proposals` to let the model propose edits. Type `yes` to approve a preview. During a run, `/hand context grant exclude ID` can preauthorize one exclusion for the next assistant step; `/hand context revoke` cancels unused permission. See [limits and recovery](docs/M3.md).
+
+**Not yet implemented:** workspace checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
 
 ## Terminal presentation
 
@@ -78,6 +80,7 @@ pi remove -l . --approve         # only when you want to uninstall
 bun install --frozen-lockfile --ignore-scripts
 bun run check                    # strict types, unit tests and host Pi smoke test
 bun run context                  # loopback branch, checkpoint and recovery checks
+bun run pictx                    # discovery, proposals, delegation and provider rejection
 bun run tui                      # interactive extension tests (requires tmux)
 bun run client                   # standalone RPC terminal tests (requires tmux)
 bun run preview                  # one-turn local RPC rendering experiment

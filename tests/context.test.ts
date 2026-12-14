@@ -187,3 +187,28 @@ test('intervening state changes during confirmation invalidate the pending edit'
   for (const event of ['arrival','queue','abort','agent_settled','session_start','session_tree','session_shutdown','session_before_compact'])
     expect(await trial('ok',event)).toEqual({writes:0,confirmed:1});
 });
+
+test('a grant allows exactly one matching exclusion on the same live branch', async () => {
+  const { exclusionGrant } = await import('../src/context/grant.ts');
+  for (const mode of ['match', 'abort', 'fork', 'restart', 'other', 'digest', 'arrival', 'decline', 'idle', 'manual']) {
+    const s = state();
+    const grant = exclusionGrant();
+    const controller = new AbortController();
+    const pair = readView(s).pairs.get('id-1')!;
+    const decision = { v: 1, action: 'exclude', id: pair.id, digest: pair.digest } as const;
+    if (mode === 'manual') s.append({ type: 'custom', customType: kind, data: {...decision, action:'restore'} });
+    const manager = { ...s, getEntry: (id: string) => s.getBranch().find(e => e.id === id) };
+    const ctx = { sessionManager: manager, signal: controller.signal, isIdle: () => mode === 'idle',
+      ui: { notify() {}, input: async () => mode === 'decline' ? '' : 'yes' } } as unknown as ExtensionContext;
+    await grant.authorize('grant exclude id-1', ctx, () => true);
+    if (mode === 'abort') controller.abort();
+    if (mode === 'fork') manager.getSessionId = () => 'other';
+    if (mode === 'arrival') s.append({type:'message',message:user});
+    s.append({type:'message',message:assistant});
+    const instance = mode === 'restart' ? exclusionGrant() : grant;
+    const attempted = {...decision, id: mode === 'other' ? 'id-3' : decision.id,
+      digest: mode === 'digest' ? 'changed' : decision.digest};
+    expect(instance.consume(ctx, attempted, s.getLeafId()!)).toBe(mode === 'match');
+    expect(instance.consume(ctx, decision, s.getLeafId()!)).toBe(false);
+  }
+});
