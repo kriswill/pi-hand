@@ -3,7 +3,7 @@ import { Type } from 'typebox';
 import { activity, compactBash } from './tool-view.ts';
 import { ShellOutput } from './output.ts';
 
-import type { Helper } from './context/pictx.ts';
+import { reserved, type Helper } from './context/pictx.ts';
 
 const defaultTimeout = 120;
 const parameters = Type.Object({
@@ -36,7 +36,7 @@ export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<t
     renderResult: builtin.renderResult,
     ...(group ? compactBash(defaultTimeout, group) : {}),
     async execute(id, { command, timeout = defaultTimeout }, signal, update, ctx) {
-      if (helper && /^pictx(?![\w-])/.test(command.trimStart())) {
+      if (helper && reserved(command)) {
         return helper(command.trimStart(), id, ctx, signal);
       }
       const { shellPath, shellCommandPrefix } = pi.getSettings();

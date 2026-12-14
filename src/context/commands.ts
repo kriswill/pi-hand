@@ -1,3 +1,4 @@
+import type { setupRecall } from './recall.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { canReview, reviewBatch, type Batch } from './batch.ts';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
@@ -44,7 +45,7 @@ function proposal(view: View, args: string): Decision | Batch | string {
   return { v: 1, id, digest, action: op === 'restore' ? 'restore' : 'exclude' };
 }
 
-export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals?: ReturnType<typeof setupProposals>) {
+export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals?: ReturnType<typeof setupProposals>, recall?: ReturnType<typeof setupRecall>) {
   let pending = false, reviewing = false;
   let warning = '';
   let revision = 0;
@@ -60,11 +61,14 @@ export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals
     if (!enabled()) return;
     try {
       if (proposals && await proposals.commit(messages, ctx)) reset(ctx);
-      if (!pending && !proposals?.hasOutcome()) return;
-      const result = project(readView(ctx.sessionManager), messages);
+      if (!pending && !proposals?.hasOutcome() && !recall?.pending()) return;
+      const view = readView(ctx.sessionManager);
+      const result = project(view, messages);
       warning = '';
-      return proposals?.report(result?.messages ?? messages, ctx) ?? result;
+      const projected = result?.messages ?? messages;
+      return recall?.report(view, projected, ctx) ?? proposals?.report(projected, ctx) ?? result;
     } catch (error) {
+      recall?.expire();
       const reason = `Working context unchanged: ${String(error)}`;
       if (reason !== warning && ctx.hasUI) ctx.ui.notify(reason, 'warning');
       warning = reason;

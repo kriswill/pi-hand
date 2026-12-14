@@ -70,7 +70,7 @@ Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disable
 
 1. **Discovery clarity.** Return filtered counts separately from page numbers, state the description-only boundary and reproduce two small same-description results across a real user-turn boundary. Recheck the cost of repeated headers.
 2. **Read-only impact estimates.** Reuse the active projector for gross and currently visible pair sizes and surrounding positions. Test identical content, summary, exclusion, restoration, manual/batch locks, reset, stale and sibling targets. Measure serialized overhead. See [M3 controls](M3.md#decision-support).
-3. **Not authorized by this milestone:** content retrieval, broader edit authority, automatic impact probes or recommendations based on estimated cache savings. Require separate review before widening access.
+3. **Bounded evidence recall.** With separate design and implementation review, permit only `--hand-recall` under trusted `--hand-pictx` per [M3f](SPEC.md#3f-context-decision-support). Test consent, limits, same-leaf retries, changed copies, eligibility, session/model changes, wire delivery and no duplicate persistence. No broader edits, automatic probes, external recall or cache recommendations.
 
 ## M4 — Optional integrations
 

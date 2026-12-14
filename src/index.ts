@@ -1,3 +1,5 @@
+import { recallDestination, setupRecall } from './context/recall.ts';
+import { recallHint } from './context/excerpt.ts';
 import { setupTelemetry } from './telemetry.ts';
 import { batchHint, canReview } from './context/batch.ts';
 import { setupProposals, proposalHint } from './context/proposals.ts';
@@ -29,7 +31,10 @@ export default function piHand(pi: ExtensionAPI): void {
   pi.registerFlag('hand-review-v1', { type: 'boolean', default: false, description: 'Trusted client supports batch previews' });
   const writes = () => pictx() && pi.getFlag('hand-proposals') === true;
   const proposals = setupProposals(pi, writes);
-  const context = setupContext(pi, enabled, proposals);
+  pi.registerFlag('hand-recall', { type: 'boolean', default: false, description: 'Let the current provider receive excerpts of model-excluded Bash results, including on resume (requires --hand-pictx)' });
+  const reads = () => pictx() && pi.getFlag('hand-recall') === true;
+  const recall = setupRecall(pi, reads);
+  const context = setupContext(pi, enabled, proposals, recall);
   setupRollover(pi, pictx);
   let installed = false;
   pi.registerFlag('hand-strategy', { type: 'string', default: 'passive',
@@ -60,7 +65,7 @@ export default function piHand(pi: ExtensionAPI): void {
     const tools = shellOnly(pi.getActiveTools());
     const bash = tools.length && pi.getAllTools().find((tool) => tool.name === 'bash');
     installed = !!bash && bash.sourceInfo.source === 'builtin';
-    if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi, writes() ? proposals.offer : undefined) : undefined);
+    if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi, writes() ? proposals.offer : undefined, reads() ? recall.offer : undefined) : undefined);
     pi.setActiveTools(tools);
     if (ctx.hasUI)
       ctx.ui.setStatus('pi-hand', tools.length ? 'pi-hand · bash' : 'pi-hand · no tools');
@@ -76,6 +81,7 @@ export default function piHand(pi: ExtensionAPI): void {
       if (installed && pictx() && ctx.isProjectTrusted() && options.selectedTools.includes('bash')) {
         options.customPrompt += `\n${hint}${writes() ? ' ' + proposalHint : ''}`;
         if (writes() && pi.getFlag('hand-batch') === true && canReview(pi, ctx)) options.customPrompt += ' ' + batchHint;
+        if (reads() && recallDestination(ctx)) options.customPrompt += ' ' + recallHint;
         const strategy = feedback.active() ? pi.getFlag('hand-strategy') : 'passive';
         const mode = dynamic.find(name => name === strategy);
         if (mode) {

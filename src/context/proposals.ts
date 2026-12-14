@@ -31,7 +31,7 @@ function parse(view: View, command: string, batches: boolean): Decision | Batch 
     return { ...base, action: 'summary', text, author: 'model' };
 }
 
-function uniqueCall(view: View, p: Pending) {
+export function uniqueCall(view: View, p: Pick<Pending, 'leaf' | 'call' | 'command'>) {
   const row = view.rows.find(r => r.id === p.leaf);
   if (!row?.original || row.message.role !== 'assistant' || row.message.stopReason !== 'toolUse') return false;
   const calls = row.message.content.filter(c => c.type === 'toolCall');
