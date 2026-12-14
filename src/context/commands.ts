@@ -1,4 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import type { setupProposals } from './proposals.ts';
 import { decisions, kind, project, readView, resetDecision, validSummary, type Decision } from './projection.ts';
 
 const help = '/hand context [list [page] | inspect ID | exclude ID | summarize ID text | restore ID | undo | verify | reset]';
@@ -39,7 +40,7 @@ function proposal(view: View, args: string): Decision | string {
   return { v: 1, id, digest, action: op === 'restore' ? 'restore' : 'exclude' };
 }
 
-export function setupContext(pi: ExtensionAPI, enabled: () => boolean) {
+export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals?: ReturnType<typeof setupProposals>) {
   let pending = false;
   let warning = '';
   let revision = 0;
@@ -51,9 +52,11 @@ export function setupContext(pi: ExtensionAPI, enabled: () => boolean) {
   pi.on('session_start', (_, ctx) => { reset(ctx); });
   pi.on('session_tree', (_, ctx) => { reset(ctx); });
   pi.on('session_compact', (_, ctx) => { reset(ctx); });
-  pi.on('context', ({ messages }, ctx) => {
-    if (!pending || !enabled()) return;
+  pi.on('context', async ({ messages }, ctx) => {
+    if (!enabled()) return;
     try {
+      if (proposals && await proposals.commit(messages, ctx)) reset(ctx);
+      if (!pending) return;
       const result = project(readView(ctx.sessionManager), messages);
       warning = '';
       return result;
@@ -99,7 +102,8 @@ export function setupContext(pi: ExtensionAPI, enabled: () => boolean) {
         `Description: ${pair.description}\n${pair.bytes} output bytes. ${detail}\nOriginal history stays on this branch. The decision is saved.`);
       if (!confirmed) return;
       if (readView(manager).pairs.get(pair.id)?.digest !== pair.digest) return notify('Session changed; preview again.');
-      pi.appendEntry(kind, decision);
+      const { origin, authorization, ...manual } = decision;
+      pi.appendEntry(kind, manual);
       revision++;
       pending = true;
       warning = '';

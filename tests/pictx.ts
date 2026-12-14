@@ -12,12 +12,14 @@ const agent = join(home, 'agent'), cwd = join(home, 'project');
 const env = { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1' };
 const session = join(home, 'test.jsonl');
 const flags = ['--hand-pictx'];
-async function run(path: string, command?: string, extras = flags, message = 'MORE') {
+async function run(path: string, command?: string, extras = flags, message = 'MORE', approve = false) {
   const events: Event[] = [];
   const rpc = connect({ bin: pi!, cwd, env, args: ['--no-extensions', '--no-mcp', '--provider', 'localtest',
     '--model', 'fixture', '--session', path, ...extras] }, e => events.push(e));
   const running = rpc.run();
   try {
+    const previews: string[] = [];
+    const notes: string[] = [];
     const start = requests.length;
     fixture.bashCall = command ? { command, description: 'Inspect data' } : undefined;
     fixture.repeat = start + 1;
@@ -28,11 +30,22 @@ async function run(path: string, command?: string, extras = flags, message = 'MO
       const e = events.shift();
       if (!e) { await Bun.sleep(10); continue; }
       if (e.type === 'extension_error' || (e.type === 'response' && !e.success)) throw new Error(e.error);
-      if (e.type === 'agent_settled') break;
+      if (e.type === 'extension_ui_request') {
+        if (e.method === 'input') {
+          previews.push(e.title);
+          rpc.send({ type: 'extension_ui_response', id: e.id, value: approve ? 'yes' : '' });
+        }
+        if (e.method === 'confirm') {
+          rpc.send({ type: 'extension_ui_response', id: e.id, confirmed: approve });
+        }
+        if (e.method === 'notify') notes.push(e.message);
+      }
+      if (e.type === 'agent_settled' || (e.type === 'response' && e.command === 'prompt' && e.data.disposition === 'handled')) break;
     }
     const calls = requests.slice(start);
-    assert.equal(calls.length, command ? 2 : 1);
-    return { first: calls[0]!, last: calls.at(-1)!, output: calls.at(-1)!.messages.at(-1)!.content };
+    if (message.startsWith('/')) assert.equal(calls.length, 0);
+    else assert.equal(calls.length, command ? 2 : 1);
+    return { previews, notes, first: calls[0]!, last: calls.at(-1)!, output: calls.at(-1)?.messages.at(-1)?.content ?? '' };
   } finally { rpc.close(); await running; }
 }
 try {
@@ -72,5 +85,34 @@ try {
   assert.match((await run(fork(), 'pictx status')).output, /status: 1 eligible/);
   assert.match((await run(fork(), 'pictx list; echo NOT_EXECUTED')).output, /standalone Bash/);
   assert.equal(open(branch).getBranch().filter(e => e.type === 'custom' && e.customType === 'pi-hand:context').length, 0);
+  const writes = [...flags, '--hand-proposals'];
+  const target = fork();
+  const records = () => open(target).getBranch().filter(e => e.type === 'custom' && e.customType === 'pi-hand:context');
+  const proposal = (operation: string, yes = false, path = target) => run(path, `pictx ${operation}`, writes, 'PROPOSE', yes);
+  const originalPresent = (r: Awaited<ReturnType<typeof run>>) => r.last.messages.some(m => m.role === 'tool' && m.content.includes('PRIVATE_RESULT'));
+  const readonly = await run(target, `pictx exclude ${id}`, flags, 'READ_ONLY', true);
+  assert.equal(readonly.previews.length, 0);
+  const denied = await proposal(`exclude ${id}`);
+  assert.equal(denied.previews.length, 1, JSON.stringify(denied));
+  assert.ok(originalPresent(denied));
+  assert.equal(records().length, 0);
+  const accepted = await proposal(`exclude ${id}`, true);
+  assert.equal(accepted.previews.length, 1);
+  assert.ok(!originalPresent(accepted));
+  assert.equal(records().length, 1);
+  assert.ok(accepted.notes.some(n => n.includes('Model context saved')));
+  assert.equal((await proposal(`exclude ${id}`, true)).previews.length, 0);
+  assert.ok(originalPresent(await proposal(`restore ${id}`, true)));
+  const summary = await proposal(`summarize ${id} Replaced output`, true);
+  assert.match(summary.previews[0]!, /Replaced output/);
+  assert.ok(summary.last.messages.some(m => m.content === '[Model summary of Bash output] Replaced output'));
+  assert.equal(records().length, 3);
+  assert.ok(originalPresent(await proposal(`restore ${id}`, true)));
+  await run(target, undefined, writes, '/hand context undo', true);
+  const undone = await proposal(`restore ${id}`, true);
+  assert.equal(undone.previews.length, 0);
+  assert.ok(undone.last.messages.some(m => m.content === '[Model summary of Bash output] Replaced output'));
+  assert.equal(records().length, 5);
+  console.log('Confirmed projection: denial, approval, resume, restore and summary passed');
   console.log('pictx: discovery, unchanged tools, disabled Bash, resume and sibling isolation passed');
 } finally { server.stop(true); await rm(home, {recursive:true,force:true}); }

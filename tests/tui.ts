@@ -126,6 +126,31 @@ try {
   assert.deepEqual(await snapshot(off), active);
   tmux('kill-server');
 
+  await launch('proposals', '-e', root, '--hand', '--hand-pictx', '--hand-proposals');
+  fixture.bashCall = { command: 'printf PROPOSAL_RESULT', description: 'Print sample output' };
+  keys('first', 'Enter');
+  await waitFor('Worked for');
+  fixture.reply = 'Task complete';
+  keys('second', 'Enter');
+  await waitFor('Task complete');
+  keys('/hand context', 'Enter');
+  const pair = (await waitFor('1 eligible')).match(/(\w+) +assistant +Bash pair/)?.[1];
+  assert.ok(pair);
+  fixture.bashCall = { command: `pictx exclude ${pair}`, description: 'Propose exclusion' };
+  for (const [answer, label] of [['Enter', 'Blank declined'], ['Escape', 'Escape declined'], ['yes', 'Approval checked']] as const) {
+    fixture.repeat = requests.length + 1;
+    fixture.reply = label;
+    keys('third', 'Enter');
+    await waitFor('Type yes to confirm');
+    if (answer === 'yes') keys('yes','Enter');
+    else keys(answer);
+    await waitFor(label);
+    assert.equal(JSON.stringify(requests.at(-1)!.messages).includes('PROPOSAL_RESULT'), answer !== 'yes');
+  }
+  fixture.repeat = undefined;
+  fixture.reply = undefined;
+  tmux('kill-server');
+
   const stock = await launch('stock', '--tools', 'bash');
   const stockScreen = screen();
   assert.ok(!stockScreen.includes('pi-hand  v'));

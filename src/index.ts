@@ -1,3 +1,4 @@
+import { setupProposals, proposalHint } from './context/proposals.ts';
 import { discovery, hint } from './context/pictx.ts';
 import { setupRollover } from './context/rollover.ts';
 import { setupContext } from './context/commands.ts';
@@ -18,9 +19,12 @@ export default function piHand(pi: ExtensionAPI): void {
   const ui = setupPresentation(pi);
   const enabled = () => pi.getFlag('hand') === true;
   const metrics = setupMetrics(pi, enabled);
-  const context = setupContext(pi, enabled);
   pi.registerFlag('hand-pictx', { type: 'boolean', default: false, description: 'Enable protected automatic rollover and pictx' });
   const pictx = () => enabled() && pi.getFlag('hand-pictx') === true;
+  pi.registerFlag('hand-proposals', { type: 'boolean', default: false, description: 'Allow pictx to ask for confirmation of a proposed context change' });
+  const writes = () => pictx() && pi.getFlag('hand-proposals') === true;
+  const proposals = setupProposals(pi, writes);
+  const context = setupContext(pi, enabled, proposals);
   setupRollover(pi, pictx);
   let installed = false;
   const feedback = setupFeedback(pi, enabled);
@@ -46,7 +50,7 @@ export default function piHand(pi: ExtensionAPI): void {
     const tools = shellOnly(pi.getActiveTools());
     const bash = tools.length && pi.getAllTools().find((tool) => tool.name === 'bash');
     installed = !!bash && bash.sourceInfo.source === 'builtin';
-    if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi) : undefined);
+    if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi, writes() ? proposals.offer : undefined) : undefined);
     pi.setActiveTools(tools);
     if (ctx.hasUI)
       ctx.ui.setStatus('pi-hand', tools.length ? 'pi-hand · bash' : 'pi-hand · no tools');
@@ -57,7 +61,7 @@ export default function piHand(pi: ExtensionAPI): void {
     const options = event.systemPromptOptions;
     options.selectedTools = shellOnly(options.selectedTools);
     if (options.forceSystemPrompt === undefined && options.customPrompt === undefined) {
-      options.customPrompt = PREAMBLE + (installed && pictx() && ctx.isProjectTrusted() && options.selectedTools.includes('bash') ? `\n${hint}` : '');
+      options.customPrompt = PREAMBLE + (installed && pictx() && ctx.isProjectTrusted() && options.selectedTools.includes('bash') ? `\n${hint}${writes() ? ' ' + proposalHint : ''}` : '');
     }
   });
 

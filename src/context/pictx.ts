@@ -8,7 +8,7 @@ export type Helper = (command: string, id: string, ctx: ExtensionContext, signal
 const result = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], details: undefined, isError });
 const unavailable = () => result('pictx unavailable: check session, enabled Bash and /hand context verify.', true);
 
-export function discovery(pi: ExtensionAPI): Helper {
+export function discovery(pi: ExtensionAPI, offer?: Helper): Helper {
   return async (command, _id, ctx, signal) => {
     try {
       const manager = ctx.sessionManager;
@@ -16,6 +16,7 @@ export function discovery(pi: ExtensionAPI): Helper {
       if (command.length > 700 || /[\p{Cc}\p{Cf}]/u.test(command)) return result('Invalid pictx input', true);
       if (!command.startsWith('pictx ')) return result(hint, true);
       const args = command.slice(6);
+      if (offer && /^(exclude|summarize|restore) /.test(args)) return await offer(command, _id, ctx, signal);
       const view = readView(manager);
       const entries = [...view.pairs.values()].reverse();
       if (args === 'status' || args === 'verify') return result(`${args}: ${entries.length} eligible Bash pairs, ${view.active.size} active decisions; metadata only.`);

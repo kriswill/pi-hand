@@ -4,8 +4,8 @@ import { inventory } from './inventory.ts';
 
 export const kind = 'pi-hand:context';
 export const resetDecision = { v: 1, action: 'reset' } as const;
-export type Decision = { v: 1; id: string; digest: string } & (
-  { action: 'exclude' | 'restore' } | { action: 'summary'; text: string }
+export type Decision = { origin?: 'model'; authorization?: 'confirmed'; v: 1; id: string; digest: string } & (
+  { action: 'exclude' | 'restore' } | { action: 'summary'; text: string; author?: 'model' }
 );
 export const validSummary = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 &&
   s.length <= 500 && !/[\x00-\x1f\x7f-\x9f]/.test(s);
@@ -26,7 +26,8 @@ export function decisions(branch: SessionEntry[]) {
 
 function validate(data: unknown): Decision {
   const d = data as Partial<Decision> | undefined;
-  if (d?.v !== 1 || typeof d.id !== 'string' || !d.id ||
+  if (d?.v !== 1 || ((d.origin !== undefined || d.authorization !== undefined) &&
+      !(d.origin === 'model' && d.authorization === 'confirmed')) || typeof d.id !== 'string' || !d.id ||
       typeof d.digest !== 'string' || !/^[a-f0-9]{64}$/.test(d.digest) ||
       !(d.action === 'exclude' || d.action === 'restore' || (d.action === 'summary' && validSummary(d.text))))
     throw new Error('invalid or stale context decision');
@@ -36,9 +37,12 @@ function validate(data: unknown): Decision {
 export function readView(manager: Pick<ExtensionContext['sessionManager'], 'buildSessionProjection' | 'getBranch'>) {
   const { rows, pairs } = inventory(manager.buildSessionProjection());
   const active = new Map<string, Decision>();
+  const manual = new Set<string>();
   let undo: Decision | undefined;
   for (const entry of decisions(manager.getBranch())) {
     const d = validate(entry.data);
+    if (d.origin === 'model' && manual.has(d.id)) throw new Error('manual decision conflict');
+    if (!d.origin) manual.add(d.id);
     if (active.has(d.id) && active.get(d.id)?.digest !== d.digest) throw new Error('stale context fingerprint');
     undo = active.get(d.id) ?? { v: 1, id: d.id, digest: d.digest, action: 'restore' };
     if (d.action === 'restore') active.delete(d.id);
@@ -50,7 +54,7 @@ export function readView(manager: Pick<ExtensionContext['sessionManager'], 'buil
     if (pairs.get(d.id)?.digest !== d.digest) throw new Error('invalid or stale context decision');
   }
   if (undo && pairs.get(undo.id)?.digest !== undo.digest) undo = undefined;
-  return { rows, pairs, active, undo };
+  return { rows, pairs, active, undo, manual };
 }
 
 export function project(view: ReturnType<typeof readView>, messages: ContextEvent['messages']) {
@@ -62,7 +66,7 @@ export function project(view: ReturnType<typeof readView>, messages: ContextEven
   for (const d of view.active.values()) {
     const pair = view.pairs.get(d.id)!;
     if (d.action === 'exclude') { skip.add(pair.id); skip.add(pair.result); }
-    if (d.action === 'summary') replace.set(pair.result, `[Manual summary of Bash output] ${d.text}`);
+    if (d.action === 'summary') replace.set(pair.result, `[${d.origin === 'model' || d.author === 'model' ? 'Model' : 'Manual'} summary of Bash output] ${d.text}`);
   }
   const output: ContextEvent['messages'] = [];
   for (const [i, { id }] of view.rows.entries()) {
