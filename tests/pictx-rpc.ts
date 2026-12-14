@@ -1,10 +1,10 @@
 // One isolated Pi process per turn. The loopback fixture is shared, so run turns serially.
 import assert from 'node:assert/strict';
 import { connect, type Event } from '../tui/rpc.ts';
-import { fixture, pi, requests } from './fixture.ts';
+import { fixture, pi, requests, type BashCall } from './fixture.ts';
 
 export async function rpcTurn({ cwd, env, path, command, flags, message, approve = false, grant, inputs, description = 'Inspect data' }: {
-  cwd: string; env: NodeJS.ProcessEnv; path: string; command?: string; flags: string[]; message: string;
+  cwd: string; env: NodeJS.ProcessEnv; path: string; command?: string | BashCall[]; flags: string[]; message: string;
   inputs?: number[]; approve?: boolean; grant?: {id: string; revoke?: boolean}; description?: string;
 }) {
   const events: Event[] = [];
@@ -18,8 +18,9 @@ export async function rpcTurn({ cwd, env, path, command, flags, message, approve
     const notes: string[] = [];
     let errors = 0, dialogs = 0;
     const start = requests.length;
-    fixture.bashCall = command ? { command, description } : undefined;
-    const steps = inputs?.length ?? 1;
+    fixture.sequence = Array.isArray(command) ? command.slice() : undefined;
+    fixture.bashCall = typeof command === 'string' ? { command, description } : undefined;
+    const steps = fixture.sequence?.length ?? inputs?.length ?? 1;
     fixture.inputSequence = inputs?.slice();
     fixture.repeat = start + steps;
     rpc.send({ type: 'prompt', message });
@@ -58,5 +59,5 @@ export async function rpcTurn({ cwd, env, path, command, flags, message, approve
     if (message.startsWith('/')) assert.equal(calls.length, 0);
     else assert.equal(calls.length, command ? steps + 1 : 1);
     return { previews, notes, errors, dialogs, calls, first: calls[0]!, last: calls.at(-1)!, output: calls.at(-1)?.messages.at(-1)?.content ?? '' };
-  } finally { fixture.inputSequence = undefined; release(); fixture.hold = undefined; rpc.close(); await running; }
+  } finally { fixture.sequence = undefined; fixture.inputSequence = undefined; release(); fixture.hold = undefined; rpc.close(); await running; }
 }

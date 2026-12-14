@@ -16,7 +16,7 @@ type RequestBody = {
 };
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { hold?: Promise<void>; rejectAt?: number; bashCall?: BashCall; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; inputSequence?: number[]; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
+export const fixture: { hold?: Promise<void>; rejectAt?: number; bashCall?: BashCall; sequence?: BashCall[]; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; inputSequence?: number[]; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
 export const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -44,10 +44,11 @@ export const server = Bun.serve({
       } }, { status: 400 });
       return Response.json({ error: { message: 'Synthetic failure' } }, { status });
     }
-    const call = fixture.bashCall && requests.length <= (fixture.repeat ?? 1);
+    const command = fixture.sequence ? fixture.sequence.shift() : fixture.bashCall;
+    const call = command && requests.length <= (fixture.repeat ?? 1);
     const tool = {
       index: 0, id: `call_fixture_${fixture.demo ? body.messages.length : requests.length}`, type: 'function',
-      function: { name: 'bash', arguments: JSON.stringify(fixture.bashCall) },
+      function: { name: 'bash', arguments: JSON.stringify(command) },
     };
     const reply = !body.tools?.length && fixture.summaryReply ? fixture.summaryReply : fixture.reply;
     const chunks = [

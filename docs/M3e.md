@@ -88,3 +88,21 @@ The second fixture starts with one eligible log per fork and nine Bash samples a
 | 36,864 B | 70%, 72% | 8% | 8%, 70% |
 
 This varies simulated occupancy independently of result size, not the number of remaining requests. The earlier hint is an opportunity to review, not proof of lower cost or better decisions. Large results may be the most useful evidence in a task. Neither new mode automatically calls `pictx` or changes the confirmation policy.
+
+## Discovery versus proposal overhead
+
+`bun run eval:efficiency` is an optional, synthetic **one-turn** comparison. Seed 14 eligible pairs: two obsolete logs (16 and 8 KiB), 11 short warnings and a larger current decision (24 KiB). Place the obsolete pair IDs on page three or page one. Fork the same history within each placement, with feedback, discovery and confirmed proposals enabled. Count all review requests, including receipts and the request producing the final reply. Exclude seeding, unscored catalog probes and recovery. The scripted driver knows the answer key: stop after the page containing both IDs, then exclude the larger stale result first. Known IDs skip discovery, not confirmation. Passive keeps everything. Check both actual projections, preserved evidence and single execution. On the paged branch undo the second decision and explicitly restore the first (another undo would reverse the undo).
+
+| Review path | Buried: requests / JSON bytes | Recent: requests / JSON bytes |
+|---|---:|---:|
+| Actual: keep everything | 1 / 55,168 | 1 / 55,168 |
+| Actual: newest-first pages, two approvals | 6 / 300,756 | 4 / 182,943 |
+| Actual: IDs already known, two approvals | 3 / 124,766 | 3 / 124,760 |
+| Replay: six largest first | 4 / 182,964 | 4 / 182,958 |
+| Replay: description filter | 4 / 181,512 | 4 / 181,506 |
+| Replay: existing pages, grouped proposal | 5 / 259,032 | 3 / 142,719 |
+| Replay: filter and grouped proposal | 3 / 141,765 | 3 / 141,761 |
+
+Replay is offline arithmetic on captured bodies, **not supported commands**. The test first reconstructs every current paged request byte-for-byte after JSON reserialization. It then substitutes a size-ranked page or a case-sensitive description prefix filter (`Obsolete`), or combines the two IDs and removes both pairs at once with one existing-length receipt. It assumes the same preamble, no new tool schema, no retries, no denial, and no overhead for teaching the new syntax. No batch is authorized or executed. Listing content and costs could differ with ambiguous descriptions, competing large logs or actual provider caching.
+
+For buried targets, skipping two page turns dominates the difference; for recent targets, ranking alone saves nothing. Keep newest-first available. If extending discovery, prototype a bounded metadata query before changing authorization. Grouped edits would need their own all-or-nothing confirmation, revalidation and undo design. Even the shortest edit path sends more bytes than retention during this turn. These totals omit future savings and say nothing about model judgment, tokens or billing.
