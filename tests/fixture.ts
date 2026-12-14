@@ -16,7 +16,7 @@ type RequestBody = {
 };
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { bashCall?: BashCall; repeat?: number; failOnce?: number; truncate?: boolean; reply?: string } = {};
+export const fixture: { bashCall?: BashCall; repeat?: number; failOnce?: number; truncate?: boolean; reply?: string; intro?: string } = {};
 export const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -36,7 +36,7 @@ export const server = Bun.serve({
       function: { name: 'bash', arguments: JSON.stringify(fixture.bashCall) },
     };
     const chunks = [
-      { delta: { role: 'assistant', ...(call ? { tool_calls: [tool] } : { content: fixture.reply ?? 'OK' }) }, finish_reason: null },
+      { delta: { role: 'assistant', ...(call ? { content: fixture.intro, tool_calls: [tool] } : { content: fixture.reply ?? 'OK' }) }, finish_reason: null },
       { delta: {}, finish_reason: call ? 'tool_calls' : fixture.truncate ? 'length' : 'stop' },
     ].map((choice) =>
       JSON.stringify({

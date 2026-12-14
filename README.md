@@ -16,6 +16,10 @@ Interactive `--hand` shows a pi-hand banner, compact activity and a model/reason
 
 These flags do not activate `--hand` or change requests, saved messages or noninteractive output. See [M1c evidence and limitations](docs/M1c.md).
 
+### Standalone stream experiment
+
+`bun run preview` renders one scripted loopback turn from a Pi RPC subprocess. It owns the full transcript area, including the prompt background and every connecting line. It clears the current terminal display when run interactively. This is a visual test, **not** a live interactive client or a change to `pi --hand`. See [RPC preview](docs/RPC-PREVIEW.md).
+
 ## Bash with `--hand`
 
 When active Bash is Pi’s built-in tool at session start, pi-hand replaces its model-facing definition. It leaves a pre-existing third-party Bash definition alone. The replacement requires a short description and command. Expand the tool row to see the command. Timeout is in seconds (0.001–3,600; default 120). Pi handles the working directory, shell path, command prefix, environment and interruption. User-entered `!` commands are unchanged.
@@ -52,6 +56,7 @@ pi remove -l . --approve         # only when you want to uninstall
 bun install --frozen-lockfile --ignore-scripts
 bun run check                    # strict types, unit tests and host Pi smoke test
 bun run tui                      # interactive loopback suite (requires tmux)
+bun run preview                  # one-turn local RPC rendering experiment
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
 npm pack --dry-run --ignore-scripts   # inspect the future package boundary only
 ```

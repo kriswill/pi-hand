@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "smoke": "bun run tests/smoke.ts",
     "tui": "bun run tests/tui.ts",
+    "preview": "bun run tests/rpc-preview.ts",
     "check": "bun run typecheck && bun run test && bun run smoke"
   },
   "peerDependencies": {
