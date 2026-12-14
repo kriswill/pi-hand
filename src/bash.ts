@@ -18,7 +18,8 @@ const parameters = Type.Object({
 
 export type BashParameters = typeof parameters;
 
-export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<typeof activity>) {
+export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<typeof activity>,
+  completed?: (id: string) => void) {
   const builtin = createBashToolDefinition(cwd);
   pi.registerTool({
     name: 'bash', label: 'Bash', parameters,
@@ -65,6 +66,7 @@ export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<t
       const elapsed = ((performance.now() - start) / 1000).toFixed(3);
       const artifact = path ? `Full output: ${path}` : error ? `Could not save full output: ${error}` : '';
       const body = [text, artifact, `${status} · ${elapsed}s`].filter(Boolean).join('\n\n');
+      if (!signal?.aborted) completed?.(id);
       return { content: [{ type: 'text', text: body }], details: undefined, isError };
     },
   });

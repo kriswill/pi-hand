@@ -70,6 +70,49 @@ async function handCall(root: string, args: BashCall) {
   return toolText();
 }
 
+async function feedbackProbe(root: string, enabled: boolean) {
+  const session = join(home, `feedback-${enabled}.jsonl`);
+  requests.length = 0;
+  fixture.bashCall = { command: 'printf RESULT_MARK', description: 'Show a sample marker' };
+  fixture.repeat = 2;
+  fixture.usage = true;
+  await run('--no-extensions', '--no-mcp', '--tools', 'bash', '-e', root, '--hand',
+    ...(enabled ? ['--hand-feedback'] : []), '--provider', 'localtest', '--model', 'fixture',
+    '--session', session, '-p', 'USER_MARK');
+  fixture.bashCall = undefined;
+  fixture.repeat = undefined;
+  fixture.usage = false;
+  const history = await readFile(session, 'utf8');
+  assert.ok(history.includes('RESULT_MARK'));
+  assert.ok(!history.includes('[pi-hand: context'));
+  assert.equal(requests.length, 3);
+  const note = /\n\n\[pi-hand: context ~(\d+)\/100000 tokens\]$/;
+  const overhead: number[] = [];
+  const comparable = requests.map(({ messages, tools }, i) => {
+    const original = JSON.stringify(messages);
+    if (i) {
+      const previous = JSON.stringify(requests[i - 1]!.messages);
+      const suffix = previous.lastIndexOf('\\n\\n[pi-hand: context');
+      const prefix = previous.slice(0, suffix < 0 ? -1 : suffix);
+      assert.ok(original.startsWith(prefix), `request ${i + 1} changed the earlier serialized prefix`);
+    }
+    const last = messages.at(-1)!;
+    assert.equal(original.split('[pi-hand: context').length - 1, Number(enabled && i > 0));
+    if (enabled && i > 0) {
+      assert.equal(last.role, 'tool');
+      assert.match(last.content, note);
+      assert.ok(Number(last.content.match(note)![1]) >= 112);
+    }
+    const stripped = messages.map(m => m.role === 'tool' ? { ...m, content: m.content.replace(note, '') } : m);
+    overhead.push(Buffer.byteLength(original) - Buffer.byteLength(JSON.stringify(stripped)));
+    if (i) assert.deepEqual(stripped.slice(0, requests[0]!.messages.length), requests[0]!.messages);
+    return JSON.parse(JSON.stringify({ messages: stripped, tools }).replace(/Exit code: 0 · [\d.]+s/g, 'Exit code: 0'));
+  });
+  assert.ok(overhead.every(n => n <= 70));
+  console.log(`Feedback ${enabled ? 'on' : 'off'}: added JSON bytes per request: ${overhead.join(', ')}`);
+  return comparable;
+}
+
 async function probeBash(root: string, log: string, exit: number, stockTail?: string) {
   await writeFile(join(cwd, 'fixture.log'), log);
   const command = `cat fixture.log; exit ${exit}`;
@@ -131,6 +174,12 @@ try {
   const forced = await probe('--no-extensions', '--tools', 'bash', '-e', root, '--hand', '--hand-ui', 'on');
   assert.ok(forced.prompt.includes(PREAMBLE));
   assert.deepEqual(requests[0]!.tools, handTools);
+  const control = await feedbackProbe(root, false);
+  assert.deepEqual(await feedbackProbe(root, true), control);
+  fixture.bashCall = { command: 'printf INERT_MARK' };
+  await probe('--no-extensions', '--tools', 'bash', '-e', root, '--hand-feedback');
+  assert.equal(toolText(), 'INERT_MARK');
+  fixture.bashCall = undefined;
   const custom = join(cwd, 'custom-bash.ts');
   await writeFile(custom, `
     import { Type } from 'typebox';
@@ -143,7 +192,7 @@ try {
     }
   `);
   fixture.bashCall = { command: 'printf stock' };
-  const thirdParty = await probe('--no-extensions', '--tools', 'bash', '-e', custom, '-e', root, '--hand');
+  const thirdParty = await probe('--no-extensions', '--tools', 'bash', '-e', custom, '-e', root, '--hand', '--hand-feedback');
   fixture.bashCall = undefined;
   assert.ok(thirdParty.prompt.includes(PREAMBLE));
   assert.deepEqual(thirdParty.tools, ['bash']);

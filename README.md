@@ -22,7 +22,9 @@ In `./pi-hand`, **`/status`** opens a local overview of the current Pi model, pr
 
 **Working today:** `--hand` narrows the active tool list to Bash if already enabled and uses a short default preamble. Pi still supplies trusted project files, skills, appended instructions and the working directory. Explicit custom or forced prompts win. `/hand` shows mode, active tools and context usage, without calling a model. Without the flag, the extension registers the flag and command but does not change tools or prompts.
 
-**Not yet implemented:** model-facing telemetry, editable context, checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
+**Optional model feedback:** `./pi-hand --hand-feedback` or `pi -e . --hand --hand-feedback` adds a short context estimate to the latest pi-hand Bash result in the next model request only. Off by default. No extra system or user message, saved note or change to `/status`. See [M2b scope](docs/M2.md#m2b--optional-model-feedback).
+
+**Not yet implemented:** editable context, checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
 
 ## Terminal presentation
 

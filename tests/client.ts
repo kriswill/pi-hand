@@ -37,7 +37,7 @@ async function click(text: string) {
   tmux('send-keys', '-l', `\x1b[<0;10;${row}M\x1b[<0;10;${row}m`);
 }
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-const launch = '"$CLIENT" --provider localtest --model fixture --no-mcp --session "$HOME/test.jsonl"';
+const launch = '"$CLIENT" --hand-feedback --provider localtest --model fixture --no-mcp --session "$HOME/test.jsonl"';
 try {
   await mkdir(cwd);
   await mkdir(join(agent, 'extensions'), { recursive: true });
@@ -103,8 +103,10 @@ try {
   const priced = await waitFor('in 200 (70.0% cached) · out 24 · ~$0.00038');
   assert.match(priced, /model calls 2 · tool calls 1/);
   assert.equal(requests.length, 2);
+  assert.match(requests[1]!.messages.at(-1)!.content, /\[pi-hand: context ~\d+\/100000 tokens\]$/);
   await click('Read a sample');
-  assert.ok(!(await waitFor('TOOL_OUTPUT')).includes('END_SCRIPT'));
+  const expanded = await waitFor('TOOL_OUTPUT');
+  assert.ok(!expanded.includes('END_SCRIPT') && !expanded.includes('[pi-hand: context'));
   await click('Read a sample');
   await waitFor('TOOL_OUTPUT', true);
   await click('click to expand');
@@ -166,6 +168,7 @@ try {
     await waitFor('1 queued');
     await waitFor('Worked for');
     assert.ok(JSON.stringify(requests.at(-1)?.messages).includes(queued));
+    assert.ok(!JSON.stringify(requests.at(-1)?.messages).includes('[pi-hand: context'));
     keys('C-d');
     await waitFor('EXIT=0');
   }

@@ -8,6 +8,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
+  --hand-feedback   Show estimated context use to the model after Bash
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
 export function options(argv: string[]): Options {
@@ -18,7 +19,7 @@ export function options(argv: string[]): Options {
       const value = argv[++i];
       if (!value || value.startsWith('-')) throw new Error(`Missing value for ${arg}`);
       args.push(arg, value);
-    } else if (['--no-tools', '--continue', '--no-session', '--no-mcp', '--no-extensions'].includes(arg)) {
+    } else if (['--no-tools', '--continue', '--no-session', '--no-mcp', '--no-extensions', '--hand-feedback'].includes(arg)) {
       args.push(arg);
     } else throw new Error(`Unsupported option: ${arg}\n${usage}`);
   }

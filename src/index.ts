@@ -1,3 +1,4 @@
+import { setupFeedback } from './feedback.ts';
 import { setupMetrics } from './metrics.ts';
 import { setupPresentation } from './presentation.ts';
 import { registerBash } from './bash.ts';
@@ -14,6 +15,7 @@ export default function piHand(pi: ExtensionAPI): void {
   const ui = setupPresentation(pi);
   const enabled = () => pi.getFlag('hand') === true;
   const metrics = setupMetrics(pi, enabled);
+  const feedback = setupFeedback(pi, enabled);
 
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
     if (ctx.mode !== 'rpc' || !enabled() || pi.getFlag('hand-client') !== true) return;
@@ -35,7 +37,7 @@ export default function piHand(pi: ExtensionAPI): void {
     mcpStatus(ctx);
     const tools = shellOnly(pi.getActiveTools());
     const bash = tools.length && pi.getAllTools().find((tool) => tool.name === 'bash');
-    if (bash && bash.sourceInfo.source === 'builtin') registerBash(pi, ctx.cwd, compact);
+    if (bash && bash.sourceInfo.source === 'builtin') registerBash(pi, ctx.cwd, compact, feedback.completed);
     pi.setActiveTools(tools);
     if (ctx.hasUI)
       ctx.ui.setStatus('pi-hand', tools.length ? 'pi-hand · bash' : 'pi-hand · no tools');
@@ -59,7 +61,7 @@ export default function piHand(pi: ExtensionAPI): void {
       }
       const tools = pi.getActiveTools().join(', ') || 'none';
       ctx.ui.notify(
-        `pi-hand ${enabled() ? 'on' : 'off'} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}`,
+        `pi-hand ${enabled() ? 'on' : 'off'} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? ' · feedback requested' : ''}`,
         'info',
       );
     },
