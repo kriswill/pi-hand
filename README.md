@@ -86,6 +86,7 @@ bun run check                    # types, unit tests and loopback suites includi
 bun run context                  # loopback branch, checkpoint and recovery checks
 bun run eval:m3e                 # local search, feedback and context-edit comparisons
 bun run eval:efficiency          # measure discovery paths and confirmed grouped proposals
+bun run eval:recall              # compare one-helper evidence retrieval with full restoration
 bun run pictx                    # discovery, proposals, delegation and provider rejection
 bun run tui                      # interactive extension tests (requires tmux)
 bun run client                   # standalone RPC terminal tests (requires tmux)
