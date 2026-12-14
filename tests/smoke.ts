@@ -2,55 +2,12 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { join } from 'node:path';
 import { headTail } from '../src/head-tail.ts';
 import { PREAMBLE } from '../src/profile.ts';
 
-// Bun prepends node_modules/.bin, which contains the pinned SDK CLI. Test the host by default.
-const hostPath = (process.env.PATH ?? '')
-  .split(delimiter)
-  .filter((dir) => !dir.endsWith('node_modules/.bin'))
-  .join(delimiter);
-const pi = process.env.PI_HAND_TEST_BIN ?? Bun.which('pi', { PATH: hostPath });
-if (!pi) throw new Error('Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.');
-console.log(`Testing ${pi}`);
+import { configure, fixture, pi, requests, server, type BashCall } from './fixture.ts';
 
-type RequestBody = {
-  messages: { role: string; content: string }[];
-  tools?: { function: { name: string; parameters: { required: string[] } } }[];
-};
-const requests: RequestBody[] = [];
-let bashCall: { command: string; description?: string; timeout?: number } | undefined;
-const server = Bun.serve({
-  hostname: '127.0.0.1',
-  port: 0,
-  async fetch(req) {
-    if (req.method !== 'POST' || new URL(req.url).pathname !== '/v1/chat/completions') {
-      return new Response(null, { status: 404 });
-    }
-    requests.push((await req.json()) as RequestBody);
-    const call = bashCall && requests.length === 1;
-    const tool = {
-      index: 0, id: 'call_fixture', type: 'function',
-      function: { name: 'bash', arguments: JSON.stringify(bashCall) },
-    };
-    const chunks = [
-      { delta: { role: 'assistant', ...(call ? { tool_calls: [tool] } : { content: 'OK' }) }, finish_reason: null },
-      { delta: {}, finish_reason: call ? 'tool_calls' : 'stop' },
-    ].map((choice) =>
-      JSON.stringify({
-        id: 'test',
-        object: 'chat.completion.chunk',
-        model: 'fixture',
-        created: 1,
-        choices: [{ index: 0, ...choice }],
-      }),
-    );
-    return new Response([...chunks, '[DONE]'].map((c) => `data: ${c}\n\n`).join(''), {
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
-  },
-});
 const home = await mkdtemp(join(tmpdir(), 'pi-hand-'));
 const agent = join(home, 'agent');
 const cwd = join(home, 'project');
@@ -88,7 +45,7 @@ async function probe(...args: string[]) {
     'hello',
   );
   assert.match(out, /OK/);
-  assert.equal(requests.length, bashCall ? 2 : 1);
+  assert.equal(requests.length, fixture.bashCall ? 2 : 1);
   const body = requests[0]!;
   const prompt = body.messages
     .filter((m) => ['system', 'developer'].includes(m.role))
@@ -104,10 +61,10 @@ function toolText() {
   return results[0]!.content;
 }
 
-async function handCall(root: string, args: NonNullable<typeof bashCall>) {
-  bashCall = args;
+async function handCall(root: string, args: BashCall) {
+  fixture.bashCall = args;
   const profile = await probe('--no-extensions', '--tools', 'bash', '-e', root, '--hand');
-  bashCall = undefined;
+  fixture.bashCall = undefined;
   assert.ok(profile.prompt.includes(PREAMBLE));
   assert.deepEqual(profile.tools, ['bash']);
   return toolText();
@@ -117,9 +74,9 @@ async function probeBash(root: string, log: string, exit: number, stockTail?: st
   await writeFile(join(cwd, 'fixture.log'), log);
   const command = `cat fixture.log; exit ${exit}`;
   if (stockTail) {
-    bashCall = { command };
+    fixture.bashCall = { command };
     await probe('--no-extensions', '--tools', 'bash');
-    bashCall = undefined;
+    fixture.bashCall = undefined;
     const text = toolText();
     const marker = text.indexOf('\n\n[Showing ');
     assert.ok(marker > 0, `missing truncation notice: ${text.slice(-250)}`);
@@ -148,19 +105,7 @@ try {
   await mkdir(agent);
   await mkdir(cwd);
   await writeFile(join(cwd, 'AGENTS.md'), 'PROJECT_MARK');
-  await writeFile(
-    join(agent, 'models.json'),
-    JSON.stringify({
-      providers: {
-        localtest: {
-          baseUrl: `http://127.0.0.1:${server.port}/v1`,
-          api: 'openai-completions',
-          apiKey: 'fixture-only',
-          models: [{ id: 'fixture', contextWindow: 100000, maxTokens: 1000 }],
-        },
-      },
-    }),
-  );
+  await configure(agent);
   const root = join(import.meta.dir, '..');
   await run('install', '-l', root);
   const ordinary = await probe();
@@ -176,10 +121,16 @@ try {
   const stock = requests[0]!.tools;
   await probe('--no-extensions', '--tools', 'bash', '-e', root);
   assert.deepEqual(requests[0]!.tools, stock);
+  await probe('--no-extensions', '--tools', 'bash', '-e', root, '--hand-ui', 'on');
+  assert.deepEqual(requests[0]!.tools, stock);
   const dev = await probe('--no-extensions', '--tools', 'bash', '-e', root, '--hand');
   assert.deepEqual(dev.tools, ['bash']);
   assert.ok(dev.prompt.includes(PREAMBLE));
   assert.ok(requests[0]!.tools![0]!.function.parameters.required.includes('description'));
+  const handTools = requests[0]!.tools;
+  const forced = await probe('--no-extensions', '--tools', 'bash', '-e', root, '--hand', '--hand-ui', 'on');
+  assert.ok(forced.prompt.includes(PREAMBLE));
+  assert.deepEqual(requests[0]!.tools, handTools);
   const custom = join(cwd, 'custom-bash.ts');
   await writeFile(custom, `
     import { Type } from 'typebox';
@@ -191,9 +142,9 @@ try {
       });
     }
   `);
-  bashCall = { command: 'printf stock' };
+  fixture.bashCall = { command: 'printf stock' };
   const thirdParty = await probe('--no-extensions', '--tools', 'bash', '-e', custom, '-e', root, '--hand');
-  bashCall = undefined;
+  fixture.bashCall = undefined;
   assert.ok(thirdParty.prompt.includes(PREAMBLE));
   assert.deepEqual(thirdParty.tools, ['bash']);
   assert.equal(toolText(), 'CUSTOM_RESULT');

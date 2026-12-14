@@ -1,0 +1,70 @@
+import { writeFile } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
+
+// Bun prepends node_modules/.bin, which contains the pinned SDK CLI. Test the host by default.
+const hostPath = (process.env.PATH ?? '')
+  .split(delimiter)
+  .filter((dir) => !dir.endsWith('node_modules/.bin'))
+  .join(delimiter);
+export const pi = process.env.PI_HAND_TEST_BIN ?? Bun.which('pi', { PATH: hostPath });
+if (!pi) throw new Error('Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.');
+console.log(`Testing ${pi}`);
+
+type RequestBody = {
+  messages: { role: string; content: string }[];
+  tools?: { function: { name: string; parameters: { required: string[] } } }[];
+};
+export const requests: RequestBody[] = [];
+export type BashCall = { command: string; description?: string; timeout?: number };
+export const fixture: { bashCall?: BashCall; failOnce?: number; truncate?: boolean } = {};
+export const server = Bun.serve({
+  hostname: '127.0.0.1',
+  port: 0,
+  async fetch(req) {
+    if (req.method !== 'POST' || new URL(req.url).pathname !== '/v1/chat/completions') {
+      return new Response(null, { status: 404 });
+    }
+    requests.push((await req.json()) as RequestBody);
+    if (fixture.failOnce) {
+      const status = fixture.failOnce;
+      fixture.failOnce = undefined;
+      return Response.json({ error: { message: 'Synthetic failure' } }, { status });
+    }
+    const call = fixture.bashCall && requests.length === 1;
+    const tool = {
+      index: 0, id: 'call_fixture', type: 'function',
+      function: { name: 'bash', arguments: JSON.stringify(fixture.bashCall) },
+    };
+    const chunks = [
+      { delta: { role: 'assistant', ...(call ? { tool_calls: [tool] } : { content: 'OK' }) }, finish_reason: null },
+      { delta: {}, finish_reason: call ? 'tool_calls' : fixture.truncate ? 'length' : 'stop' },
+    ].map((choice) =>
+      JSON.stringify({
+        id: 'test',
+        object: 'chat.completion.chunk',
+        model: 'fixture',
+        created: 1,
+        choices: [{ index: 0, ...choice }],
+      }),
+    );
+    return new Response([...chunks, '[DONE]'].map((c) => `data: ${c}\n\n`).join(''), {
+      headers: { 'Content-Type': 'text/event-stream' },
+    });
+  },
+});
+
+export async function configure(agent: string) {
+  await writeFile(
+    join(agent, 'models.json'),
+    JSON.stringify({
+      providers: {
+        localtest: {
+          baseUrl: `http://127.0.0.1:${server.port}/v1`,
+          api: 'openai-completions',
+          apiKey: 'fixture-only',
+          models: [{ id: 'fixture', contextWindow: 100000, maxTokens: 1000 }],
+        },
+      },
+    }),
+  );
+}

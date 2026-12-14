@@ -1,6 +1,6 @@
 # pi-hand specification
 
-Status: experimental. The baseline and opt-in shell ship today. Reference points: FreeHand 0.1.5 and Pi 1.8.0. This is an independent extension, not a source port or a promise of parity.
+Status: experimental. The baseline, opt-in shell and terminal presentation ship today. Reference points: FreeHand 0.1.5 and Pi 1.8.0. This is an independent extension, not a source port or a promise of parity.
 
 ## Question
 
@@ -26,7 +26,9 @@ Keep a single `bash` declaration. Require a concise, plain-language description 
 
 The model should see combined command output, exit status or termination reason, elapsed time, and both ends of long results. Target a 40,000-character text budget **including** the omission marker; adjust against the actual Pi serialization limit. Preserve Unicode boundaries. Stream large outputs with bounded memory. Retain complete overflow output in a private local artifact, report its path or a truthful write error, and document ownership, cleanup and retention. Do not copy logs into telemetry. A `tool_result` hook alone cannot recover a prefix Pi has already discarded. Inspect `createBashTool`, `BashOperations` and supported overrides before choosing a hook.
 
-### 1c. Terminal presentation (planned)
+### 1c. Terminal presentation
+
+Implemented in [M1c](M1c.md) as a partial timeline around native Pi messages and input.
 
 Make the conversation the focus, using FreeHand as a visual reference. Keep the prompt, tool execution, telemetry and session history independent of presentation. The following modes apply only to interactive Pi with `--hand`; without it, even `--hand-ui on` must leave Pi alone.
 

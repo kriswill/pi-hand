@@ -6,12 +6,14 @@
       "name": "pi-hand",
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.8.0",
+        "@earendil-works/pi-tui": "1.8.0",
         "@types/bun": "1.4.5",
         "typebox": "1.3.27",
         "typescript": "~6.0.3",
       },
       "peerDependencies": {
         "@earendil-works/pi-coding-agent": "*",
+        "@earendil-works/pi-tui": "*",
         "typebox": "^1.3.27",
       },
     },

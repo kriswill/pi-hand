@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 and the M1a–M1b shell work are complete. M1c is next. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M2 is next. No milestone authorizes changes to other projects.
 
 ## M0 — Bootstrap (done)
 
@@ -14,9 +14,9 @@ Each milestone is independently reviewable. Keep the smallest version that earns
 2. **M1b: opt-in override ([results](M1b.md)).** Prove registration timing and schema isolation with `--hand` off and Bash unavailable. Reuse Pi's execution backend where feasible. Preserve command prefix, timeout, cancellation, exit status and errors. Add concise descriptions, display, full-output artifact handling and retention policy. Verify that another round of Pi truncation does not defeat the formatter. If public API gaps prevent parity, report them before considering patches.
 3. **Acceptance:** no changed off-mode schema or tool set, no widening, valid short/long/multibyte/single-line results, complete recoverable overflow, truthful failure on disk errors, cancellation cleanup and no repeated execution. Verify the second serialized request, not only a unit-test string.
 
-## M1c — FreeHand-style terminal UX (next)
+## M1c — FreeHand-style terminal UX (done, [results](M1c.md))
 
-1. **Prove coexistence first.** Implement the [presentation modes](SPEC.md#1c-terminal-presentation-planned) and `/hand` diagnostics. Check `pi.getCommands()` and `ctx.ui.getEditorComponent()` at startup. Test both extension load orders and a synthetic competing UI. Yield in `auto` without taking over the editor, header, footer or tool rows. Keep noninteractive runs unchanged.
+1. **Prove coexistence first.** Implement the [presentation modes](SPEC.md#1c-terminal-presentation) and `/hand` diagnostics. Check `pi.getCommands()` and `ctx.ui.getEditorComponent()` at startup. Test both extension load orders and a synthetic competing UI. Yield in `auto` without taking over the editor, header, footer or tool rows. Keep noninteractive runs unchanged.
 2. **Prototype the display.** Start with Pi's tool renderers, widgets and footer. Try a connected progression from request to settled outcome, compact activity summaries, expandable details and a quiet input area. Change the editor or header only where needed. Document any limits on rendering native messages; prefer a partial timeline to patching Pi or replaying the transcript.
 3. **Compare in a real terminal.** Use disposable projects and synthetic loopback turns. Compare stock Pi, M1b (`--hand --hand-ui off`), isolated pi-hand (`pi --no-extensions --no-mcp -e . --hand`) and pi-hand alongside pi-open-tui. Leave pi-open-tui installed. Exercise `auto`, `off` and `on`, narrow and wide layouts, resize, expansion, errors, cancellation, queued work, retry and reload. Record sanitized observations, not private terminal captures.
 4. **Acceptance.** Verify that `--hand-ui on` without `--hand` leaves ordinary Pi unchanged and that noninteractive `--hand --hand-ui on` retains M1b behavior without mounting UI components. Confirm readable progress and a single truthful completion, no duplicate components after reload, working input and shortcuts, and no lost extension statuses. Compare prompt, tool schemas, calls, results and retained session messages across UI modes, accounting for volatile IDs, paths and timings. No presentation-only messages in requests or history. Run `bun run check` and obtain independent review before integration.

@@ -13,13 +13,16 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "smoke": "bun run tests/smoke.ts",
+    "tui": "bun run tests/tui.ts",
     "check": "bun run typecheck && bun run test && bun run smoke"
   },
   "peerDependencies": {
+    "@earendil-works/pi-tui": "*",
     "typebox": "^1.3.27",
     "@earendil-works/pi-coding-agent": "*"
   },
   "devDependencies": {
+    "@earendil-works/pi-tui": "1.8.0",
     "typebox": "1.3.27",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/bun": "1.4.5",

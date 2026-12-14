@@ -6,6 +6,16 @@ A private, local [Pi](https://pi.dev/) extension for testing a FreeHand-style co
 
 **Not yet implemented:** model-facing telemetry, editable context, checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
 
+## Terminal presentation
+
+Interactive `--hand` uses a small header, compact Bash activity and a model/reasoning/context footer. **Ctrl+O** (Pi's default) expands commands, timeouts and results. The latest run's outcome and elapsed time appear above Pi's editor until the next run. `/hand` explains which presentation was selected.
+
+- `--hand-ui auto` (default) yields at startup if the `/open-tui` extension command or an existing custom editor is detected.
+- `--hand-ui off` keeps the shell and prompt profile without the new presentation.
+- `--hand-ui on` requests the presentation even with a competing extension. The last extension setting a header or footer wins. For a clean comparison, use the isolated command below instead of uninstalling other packages.
+
+These flags do not activate `--hand` or change requests, saved messages or noninteractive output. See [M1c evidence and limitations](docs/M1c.md).
+
 ## Bash with `--hand`
 
 When active Bash is Pi’s built-in tool at session start, pi-hand replaces its model-facing definition. It leaves a pre-existing third-party Bash definition alone. The replacement requires a short description and command. Expand the tool row to see the command. Timeout is in seconds (0.001–3,600; default 120). Pi handles the working directory, shell path, command prefix, environment and interruption. User-entered `!` commands are unchanged.
@@ -16,7 +26,7 @@ The result shows combined stdout/stderr, exit code or termination reason, and el
 
 ## Run it
 
-Run commands from this checkout in a normal shell. Tested with Pi 1.8.0, Bun 1.4.5 on Linux. Pi loads TypeScript directly; the extension has no runtime dependencies beyond Pi and its bundled TypeBox.
+Run commands from this checkout in a normal shell. Tested with Pi 1.8.0, Bun 1.4.5 on Linux. Pi loads TypeScript directly; the extension has no runtime dependencies beyond Pi and its bundled pi-tui and TypeBox.
 
 ```sh
 # One session, no settings changes. Explicitly load just this extension.
@@ -41,6 +51,7 @@ pi remove -l . --approve         # only when you want to uninstall
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run check                    # strict types, unit tests and host Pi smoke test
+bun run tui                      # interactive loopback suite (requires tmux)
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
 npm pack --dry-run --ignore-scripts   # inspect the future package boundary only
 ```

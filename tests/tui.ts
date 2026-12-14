@@ -1,0 +1,197 @@
+// Real Pi in an isolated PTY. No existing tmux server, home or account is used.
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { configure, fixture, pi, requests, server } from './fixture.ts';
+
+const home = await mkdtemp(join(tmpdir(), 'hand-tui-'));
+const agent = join(home, 'agent');
+const cwd = join(home, 'project');
+const root = join(import.meta.dir, '..');
+let socket = '';
+const env = { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent,
+  PI_OFFLINE: '1', LANG: 'C.UTF-8', SHELL: Bun.which('bash')! };
+function tmux(...args: string[]) {
+  const result = Bun.spawnSync(['tmux', '-S', socket, '-f', '/dev/null', ...args], { env, cwd });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  return result.stdout.toString();
+}
+const keys = (...args: string[]) => tmux('send-keys', ...args);
+const screen = () => tmux('capture-pane', '-p');
+async function waitFor(mark: string) {
+  const until = Date.now() + 6000;
+  while (Date.now() < until) {
+    const text = screen();
+    if (text.includes(mark)) return text;
+    await Bun.sleep(60);
+  }
+  throw new Error(`Missing ${mark}:\n${screen()}`);
+}
+async function launch(name: string, ...args: string[]) {
+  socket = join(home, name + '.sock');
+  requests.length = 0;
+  const session = join(home, name + '.jsonl');
+  tmux('new-session', '-d', '-x', '100', '-y', '40', pi!, '--no-extensions', '--no-mcp',
+    '--provider', 'localtest', '--model', 'fixture', '--session', session, ...args);
+  await waitFor('fixture');
+  return session;
+}
+function once(text: string, marker: string) {
+  assert.equal(text.split(marker).length, 2, `${marker} should appear once:\n${text}`);
+}
+
+// Compare what Pi sent and retained, not transient IDs or timestamps.
+async function snapshot(path: string) {
+  assert.equal(requests.length, 2);
+  const entries = (await readFile(path, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+  const messages = entries.filter((e) => e.type === 'message').map(({ message: m }) => ({
+    role: m.role, content: m.content, isError: m.isError,
+  }));
+  assert.deepEqual(messages.map((m) => m.role), ['system', 'user', 'assistant', 'toolResult', 'assistant']);
+  const wire = requests.map(({ tools, messages }) => ({ tools, messages }));
+  const json = JSON.stringify({ messages, wire }).replace(/Exit code: 0 · [\d.]+s/g, 'Exit code: 0');
+  assert.doesNotMatch(json, /Worked for|UI auto|╭─ pi-hand/);
+  return JSON.parse(json);
+}
+
+try {
+  await mkdir(agent);
+  await mkdir(cwd);
+  await configure(agent);
+  await writeFile(join(agent, 'settings.json'), JSON.stringify({ retry: { baseDelayMs: 100 } }));
+  fixture.bashCall = { description: 'Show sample output', command: 'printf SAMPLE_RESULT' };
+  const session = await launch('active', '-e', root, '--hand');
+  keys('/hand', 'Enter');
+  await waitFor('UI auto → pi-hand');
+  keys('test task', 'Enter');
+  const collapsed = await waitFor('Worked for');
+  once(collapsed, '├─ ✓ Show sample output');
+  assert.ok(!collapsed.includes('SAMPLE_RESULT'));
+  const active = await snapshot(session);
+  keys('C-o');
+  const expanded = await waitFor('printf SAMPLE_RESULT');
+  once(expanded, 'Exit code: 0');
+  once(expanded, 'Worked for');
+  tmux('resize-window', '-x', '36');
+  await waitFor('context 0%');
+  tmux('resize-window', '-x', '100');
+  await waitFor('context ─');
+  keys('C-o');
+  keys('/reload', 'Enter');
+  const reload = await waitFor('Reloaded');
+  once(reload, '╭─ pi-hand');
+  once(reload, 'fixture · off');
+  requests.length = 0;
+  fixture.bashCall = { description: 'Test failure', command: 'exit 7' };
+  keys('exercise error', 'Enter');
+  const error = await waitFor('Exit code: 7');
+  once(error, '├─ ✗ Test failure');
+  await waitFor('Worked for');
+  requests.length = 0;
+  fixture.bashCall = { description: 'Wait for interruption', command: 'sleep 6' };
+  keys('exercise abort', 'Enter');
+  await waitFor('Wait for interruption');
+  keys('Escape');
+  const interrupted = await waitFor('Interrupted after');
+  once(interrupted, 'Interrupted after');
+  assert.ok(!interrupted.includes('Worked for'));
+  tmux('kill-server');
+
+  fixture.bashCall = { description: 'Show sample output', command: 'printf SAMPLE_RESULT' };
+  const off = await launch('off', '-e', root, '--hand', '--hand-ui', 'off');
+  keys('/hand', 'Enter');
+  await waitFor('UI off → off');
+  keys('test task', 'Enter');
+  const plain = await waitFor(' OK');
+  assert.ok(!plain.includes('╭─ pi-hand'));
+  assert.deepEqual(await snapshot(off), active);
+  tmux('kill-server');
+
+  const stock = await launch('stock', '--tools', 'bash');
+  const stockScreen = screen();
+  assert.ok(!stockScreen.includes('╭─ pi-hand'));
+  fixture.bashCall = { command: 'printf STOCK_OUTPUT' };
+  keys('test task', 'Enter');
+  await waitFor(' OK');
+  assert.ok((await readFile(stock, 'utf8')).includes('STOCK_OUTPUT'));
+  assert.equal(requests[1]?.messages.find((m) => m.role === 'tool')?.content, 'STOCK_OUTPUT');
+  tmux('kill-server');
+
+  await launch('inert', '-e', root, '--hand-ui', 'on');
+  keys('/hand', 'Enter');
+  const inert = await waitFor('pi-hand off');
+  assert.ok(!inert.includes('╭─ pi-hand'));
+  tmux('kill-server');
+
+  await launch('settle', '-e', root, '--hand');
+  fixture.bashCall = undefined;
+  fixture.truncate = true;
+  keys('exercise truncated reply', 'Enter');
+  const truncated = await waitFor('Reply cut short after');
+  once(truncated, 'Reply cut short after');
+  assert.ok(!truncated.includes('Worked for'));
+  fixture.truncate = false;
+  requests.length = 0;
+  fixture.failOnce = 400;
+  keys('exercise provider error', 'Enter');
+  once(await waitFor('Failed after'), 'Failed after');
+  fixture.failOnce = 503;
+  keys('exercise retry', 'Enter');
+  const retry = await waitFor('Worked for');
+  once(retry, 'Worked for');
+  assert.ok(!retry.includes('Failed after'));
+  assert.ok(requests.length >= 3);
+  tmux('kill-server');
+
+  await launch('queue', '-e', root, '--hand');
+  fixture.bashCall = { description: 'Wait for input', command: 'sleep 1' };
+  keys('first task', 'Enter');
+  await waitFor('Wait for input');
+  keys('follow up task', 'Enter');
+  const queued = await waitFor('Worked for');
+  once(queued, 'Worked for');
+  assert.ok(JSON.stringify(requests.at(-1)?.messages).includes('follow up task'));
+  tmux('kill-server');
+
+  const other = join(cwd, 'other.ts');
+  await writeFile(other, `export default function(pi) {
+    pi.registerCommand('open-tui', { description: 'Test UI signal', handler: async () => {} });
+    pi.on('session_start', (_, ctx) => {
+      ctx.ui.setStatus('other', 'OTHER_STATUS');
+      ctx.ui.setHeader(() => ({render: () => ['OTHER_HEADER'], invalidate() {}}));
+    });
+  }`);
+  for (const first of [true, false]) {
+    const args = first ? [root, other] : [other, root];
+    await launch('auto' + first, '-e', args[0]!, '-e', args[1]!, '--hand');
+    keys('/hand', 'Enter');
+    const auto = await waitFor('UI auto → off (pi-open-tui)');
+    once(auto, 'OTHER_HEADER');
+    once(auto, 'OTHER_STATUS');
+    assert.ok(!auto.includes('╭─ pi-hand'));
+    tmux('kill-server');
+  }
+  await launch('force', '-e', other, '-e', root, '--hand', '--hand-ui', 'on');
+  keys('/hand', 'Enter');
+  const forced = await waitFor('UI on → pi-hand');
+  once(forced, 'OTHER_STATUS');
+  once(forced, '╭─ pi-hand');
+  tmux('kill-server');
+  const openTui = process.env.PI_HAND_TEST_OPEN_TUI;
+  if (openTui) {
+    for (const [i, args] of [[root, openTui], [openTui, root]].entries()) {
+      await launch('real' + i, '-e', args[0]!, '-e', args[1]!, '--hand');
+      keys('/hand', 'Enter');
+      const real = await waitFor('UI auto → off (pi-open-tui)');
+      assert.ok(!real.includes('╭─ pi-hand'));
+      tmux('kill-server');
+    }
+    console.log('pi-open-tui: yielded in both load orders.');
+  }
+  console.log('Pi TUI: tool rows, resize, reload, interruption, request/session parity and coexistence passed.');
+} finally {
+  try { tmux('kill-server'); } catch { /* already stopped */ }
+  server.stop(true);
+  await rm(home, { recursive: true, force: true });
+}

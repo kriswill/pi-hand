@@ -1,7 +1,9 @@
 import { createBashToolDefinition, createLocalBashOperations, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { Type } from 'typebox';
+import { compactBash } from './tool-view.ts';
 import { ShellOutput } from './output.ts';
 
+const defaultTimeout = 120;
 const parameters = Type.Object({
   description: Type.String({
     description: "Briefly describe the action in plain words in the person's language. Don't repeat the command.",
@@ -9,12 +11,14 @@ const parameters = Type.Object({
   }),
   command: Type.String({ description: 'Bash command to execute' }),
   timeout: Type.Optional(Type.Number({
-    description: 'Timeout in seconds (default 120, maximum 3600)',
+    description: `Timeout in seconds (default ${defaultTimeout}, maximum 3600)`,
     minimum: 0.001, maximum: 3600,
   })),
 });
 
-export function registerBash(pi: ExtensionAPI, cwd: string) {
+export type BashParameters = typeof parameters;
+
+export function registerBash(pi: ExtensionAPI, cwd: string, compact = false) {
   const builtin = createBashToolDefinition(cwd);
   pi.registerTool({
     name: 'bash', label: 'Bash', parameters,
@@ -27,7 +31,8 @@ export function registerBash(pi: ExtensionAPI, cwd: string) {
       return builtin.renderCall!({ command, timeout: args.timeout }, theme, ctx);
     },
     renderResult: builtin.renderResult,
-    async execute(id, { command, timeout = 120 }, signal, update, ctx) {
+    ...(compact ? compactBash(defaultTimeout) : {}),
+    async execute(id, { command, timeout = defaultTimeout }, signal, update, ctx) {
       const { shellPath, shellCommandPrefix } = pi.getSettings();
       const local = createLocalBashOperations({ shellPath });
       const output = new ShellOutput();
