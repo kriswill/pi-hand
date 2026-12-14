@@ -1,0 +1,55 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { Options } from './rpc.ts';
+
+export const usage = `pi-hand [--demo | Pi session options]
+  --demo            Scripted loopback model in a disposable project
+  --provider NAME   --model ID   --thinking LEVEL   --tools LIST
+  --session PATH    --continue   --no-session       --no-tools
+  --no-mcp          --no-extensions
+Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
+
+export function options(argv: string[]): Options {
+  const args: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (['--provider', '--model', '--thinking', '--tools', '--session'].includes(arg)) {
+      const value = argv[++i];
+      if (!value || value.startsWith('-')) throw new Error(`Missing value for ${arg}`);
+      args.push(arg, value);
+    } else if (['--no-tools', '--continue', '--no-session', '--no-mcp', '--no-extensions'].includes(arg)) {
+      args.push(arg);
+    } else throw new Error(`Unsupported option: ${arg}\n${usage}`);
+  }
+  return { bin: 'pi', cwd: process.cwd(), args, env: process.env };
+}
+
+export async function demo() {
+  const { configure, fixture, pi, server } = await import('../tests/fixture.ts');
+  const home = await mkdtemp(join(tmpdir(), 'pi-hand-demo-'));
+  const cwd = join(home, 'sample');
+  const agent = join(home, 'agent');
+  async function dispose() {
+    server.stop(true);
+    await rm(home, { recursive: true, force: true });
+  }
+  try {
+    await mkdir(cwd);
+    await mkdir(agent);
+    await configure(agent);
+    await writeFile(join(cwd, 'results.txt'), 'PASS editor\nPASS timeline\nFAIL narrow footer\n');
+    fixture.demo = true;
+    fixture.intro = 'I’ll read the sample report and count the passing checks.';
+    fixture.bashCall = { description: 'Check the sample report', command: [
+      '# Synthetic report in a disposable project', 'sleep 1', 'cat results.txt',
+      'echo', 'echo "Passed:"', 'grep -c ^PASS results.txt',
+    ].join('\n') };
+    fixture.reply = 'Two of three checks passed.\n\n- **Editor** and **timeline** passed.\n- **Narrow footer** failed.\n\nClick the shell row to see the command and output.';
+    return { dispose, config: {
+      bin: pi!, cwd,
+      args: ['--no-extensions', '--no-mcp', '--no-session', '--provider', 'localtest', '--model', 'fixture'],
+      env: { HOME: home, PATH: process.env.PATH, TMPDIR: home, PI_OFFLINE: '1', PI_CODING_AGENT_DIR: agent },
+    } };
+  } catch (error) { await dispose(); throw error; }
+}

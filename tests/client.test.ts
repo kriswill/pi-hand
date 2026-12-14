@@ -1,0 +1,28 @@
+import { expect, test } from 'bun:test';
+import { getCapabilities, setCapabilities } from '@earendil-works/pi-tui';
+import { image } from '../tui/view.ts';
+import { options } from '../tui/options.ts';
+
+const pixel = {
+  type: 'image' as const, mimeType: 'image/png',
+  data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+};
+
+test('Pi image component emits graphics for Kitty and iTerm2, dimensions elsewhere', () => {
+  const caps = getCapabilities();
+  try {
+    for (const images of ['kitty', 'iterm2'] as const) {
+      setCapabilities({ ...caps, images });
+      const rows = image(pixel).render(80);
+      expect(rows.join('')).toContain(images === 'kitty' ? '\x1b_G' : '\x1b]1337;File=');
+    }
+    setCapabilities({ ...caps, images: null });
+    expect(image(pixel).render(80).join('')).toContain('1x1');
+  } finally { setCapabilities(caps); }
+});
+
+test('client honors Pi selection flags and does not accept mode changes or implicit trust', () => {
+  const args = ['--tools', 'read', '--no-session', '--no-mcp'];
+  expect(options(args).args).toEqual(args);
+  for (const flag of ['--mode', '--approve', '--demo', '--model']) expect(() => options([flag])).toThrow();
+});

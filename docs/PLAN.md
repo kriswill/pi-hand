@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M2 is next. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 is next. No milestone authorizes changes to other projects.
 
 ## M0 — Bootstrap (done)
 
@@ -20,6 +20,11 @@ Each milestone is independently reviewable. Keep the smallest version that earns
 2. **Prototype the display.** Start with Pi's tool renderers, widgets and footer. Try a connected progression from request to settled outcome, compact activity summaries, expandable details and a quiet input area. Change the editor or header only where needed. Document any limits on rendering native messages; prefer a partial timeline to patching Pi or replaying the transcript.
 3. **Compare in a real terminal.** Use disposable projects and synthetic loopback turns. Compare stock Pi, M1b (`--hand --hand-ui off`), isolated pi-hand (`pi --no-extensions --no-mcp -e . --hand`) and pi-hand alongside pi-open-tui. Leave pi-open-tui installed. Exercise `auto`, `off` and `on`, narrow and wide layouts, resize, expansion, errors, cancellation, queued work, retry and reload. Record sanitized observations, not private terminal captures.
 4. **Acceptance.** Verify that `--hand-ui on` without `--hand` leaves ordinary Pi unchanged and that noninteractive `--hand --hand-ui on` retains M1b behavior without mounting UI components. Confirm readable progress and a single truthful completion, no duplicate components after reload, working input and shortcuts, and no lost extension statuses. Compare prompt, tool schemas, calls, results and retained session messages across UI modes, accounting for volatile IDs, paths and timings. No presentation-only messages in requests or history. Run `bun run check` and obtain independent review before integration.
+
+## M1d — Separate RPC terminal (experimental)
+
+- Build from the [one-turn preview](RPC-PREVIEW.md) without replacing the extension path. Verify the [client](CLIENT.md) in isolated fullscreen terminals with loopback Pi. Test script folding, clicks, images, dialogs, steering, queueing, abort, session restore, disabled tools and shutdown.
+- Keep the normal Pi TUI available. Do not claim complete parity: preserve explicit trust and require separate testing for live providers, full keyboard customization and additional terminal protocols.
 
 ## M2 — Observability
 

@@ -2,6 +2,20 @@
 
 A private, local [Pi](https://pi.dev/) extension for testing a FreeHand-style coding workflow: a small prompt, one shell and enough feedback to manage a long conversation. No fork, daemon or provider of its own.
 
+## Standalone terminal (experimental)
+
+Run from this checkout after `bun install --frozen-lockfile --ignore-scripts`:
+
+```sh
+./pi-hand --demo         # scripted local turn, synthetic chart, no account
+./pi-hand --help         # supported startup options
+./pi-hand                # your normal Pi configuration; send only when ready
+```
+
+The standalone app owns the screen. Pi runs as a child in RPC mode with this extension and `--hand`. Use **Ctrl+O** or click tool rows and long scripts to toggle details. **`/image PATH`** stages a local image for the next prompt, **`/detach`** removes it. Enter steers during work, Alt+Enter queues a follow-up, Esc interrupts, and Ctrl+D on an empty line exits. See [client controls, privacy and limitations](docs/CLIENT.md).
+
+## Extension
+
 **Working today:** `--hand` narrows the active tool list to Bash if already enabled and uses a short default preamble. Pi still supplies trusted project files, skills, appended instructions and the working directory. Explicit custom or forced prompts win. `/hand` shows mode, active tools and context usage, without calling a model. Without the flag, the extension registers the flag and command but does not change tools or prompts.
 
 **Not yet implemented:** model-facing telemetry, editable context, checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
@@ -55,7 +69,8 @@ pi remove -l . --approve         # only when you want to uninstall
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run check                    # strict types, unit tests and host Pi smoke test
-bun run tui                      # interactive loopback suite (requires tmux)
+bun run tui                      # interactive extension tests (requires tmux)
+bun run client                   # standalone RPC terminal tests (requires tmux)
 bun run preview                  # one-turn local RPC rendering experiment
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
 npm pack --dry-run --ignore-scripts   # inspect the future package boundary only

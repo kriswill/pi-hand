@@ -16,7 +16,7 @@ type RequestBody = {
 };
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { bashCall?: BashCall; repeat?: number; failOnce?: number; truncate?: boolean; reply?: string; intro?: string } = {};
+export const fixture: { bashCall?: BashCall; repeat?: number; failOnce?: number; truncate?: boolean; reply?: string; intro?: string; demo?: boolean } = {};
 export const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -24,7 +24,10 @@ export const server = Bun.serve({
     if (req.method !== 'POST' || new URL(req.url).pathname !== '/v1/chat/completions') {
       return new Response(null, { status: 404 });
     }
-    requests.push((await req.json()) as RequestBody);
+    const body = (await req.json()) as RequestBody;
+    if (fixture.demo && body.messages.at(-1)?.role === 'user') requests.length = 0;
+    requests.push(body);
+    if (fixture.demo) await Bun.sleep(350);
     if (fixture.failOnce) {
       const status = fixture.failOnce;
       fixture.failOnce = undefined;
@@ -32,7 +35,7 @@ export const server = Bun.serve({
     }
     const call = fixture.bashCall && requests.length <= (fixture.repeat ?? 1);
     const tool = {
-      index: 0, id: `call_fixture_${requests.length}`, type: 'function',
+      index: 0, id: `call_fixture_${fixture.demo ? body.messages.length : requests.length}`, type: 'function',
       function: { name: 'bash', arguments: JSON.stringify(fixture.bashCall) },
     };
     const chunks = [
@@ -62,7 +65,7 @@ export async function configure(agent: string) {
           baseUrl: `http://127.0.0.1:${server.port}/v1`,
           api: 'openai-completions',
           apiKey: 'fixture-only',
-          models: [{ id: 'fixture', contextWindow: 100000, maxTokens: 1000 }],
+          models: [{ id: 'fixture', input: ['text', 'image'], contextWindow: 100000, maxTokens: 1000 }],
         },
       },
     }),

@@ -1,0 +1,36 @@
+# Standalone pi-hand terminal
+
+`./pi-hand` is an experimental local Bun client. It launches `pi --mode rpc -e <this checkout> --hand` in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
+
+## Start and stop
+
+- `./pi-hand --demo` uses a disposable home, project and loopback provider. It runs one scripted turn with a synthetic chart. Type `demo` to repeat the script. The sample results are invented. No live account is needed.
+- `./pi-hand` uses your Pi installation, credentials, active extensions and session settings. The client sends no startup prompt. Normal prompts may incur costs and may execute commands. `--hand` is not a sandbox. There is no implicit `--approve`. Use Pi itself to manage logins and trust.
+- `./pi-hand --help` lists supported flags, including `--continue`, `--session PATH`, `--no-session`, `--provider`, `--model`, `--tools`, `--no-tools`, `--no-extensions` and `--no-mcp`. Some options affect other extensions and permissions: choose them deliberately.
+- `/exit` or Ctrl+D on empty input exits. Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
+
+## Controls
+
+| Action | Control |
+| --- | --- |
+| Submit, or steer an active run | Enter |
+| Queue a follow-up | Alt+Enter (terminal support varies) |
+| Expand a tool group or long script | Click its row; Ctrl+O toggles all |
+| Navigate | Mouse wheel, Page Up/Down, End |
+| Stage one local PNG, JPEG, GIF or WebP up to 10 MiB | `/image PATH` (path as written, not shell syntax) |
+| Discard staged image | `/detach` |
+| Recover a rejected submission when a newer draft was present | `/recover` with an empty editor and no staged image |
+| Start another session when idle | `/new` |
+| Local help | `/help` |
+
+Attaching a file is explicit. It is sent with the next ordinary prompt (not a slash command) and may be persisted by Pi, including when using a remote provider. Replacing an image clears the previous attachment even if the new file cannot be loaded. Session changes clear staged images and rejected drafts. The client never reads image paths from model output. It previews image content supplied through RPC. Pi’s native image component handles Kitty and iTerm2 graphics; unsupported terminals and formats show a label instead. PNG is the most portable. Use a direct Ghostty window for graphics; tmux normally falls back to text.
+
+After handled commands the client reconciles Pi’s active messages, even for branch changes within one session. If that refresh fails, submission stays blocked. Use `/sync` to retry.
+
+Pi extension commands returned by `get_commands` are available. Confirmation requires typing `yes`; Esc cancels a dialog. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels, `!` commands and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
+
+## Evidence
+
+`bun run check` includes strict typing, protocol output tests and the extension smoke suite. `bun run client` tests the standalone executable in a private tmux server with a temporary project, a synthetic confirmation extension and a loopback provider. It checks transmitted image bytes, fallback dimensions, an actual tool result, independent mouse clicks, keyboard expansion, visible prose after folded scripts, resume without replay, queueing, cancellation and disabled Bash. Additional tests cover rapid input during session replacement, extension-initiated session changes and a deliberately stalled fake RPC process. It requires tmux and Pi on PATH. No live providers are needed.
+
+On Linux, a direct Ghostty 1.4.0 demo on Wayland showed the synthetic PNG. The chart’s green and red pixel values were verified in the demo window. The iTerm2 support check exercises emitted protocol bytes, not a macOS terminal.

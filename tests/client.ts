@@ -1,0 +1,218 @@
+// Drive the actual standalone executable and Pi through an isolated tmux server.
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { configure, fixture, pi, requests, server } from './fixture.ts';
+
+const home = await mkdtemp(join(tmpdir(), 'hand-client-'));
+const cwd = join(home, 'project');
+const agent = join(home, 'agent');
+const socket = join(home, 'tmux');
+const client = join(import.meta.dir, '..', 'pi-hand');
+const env = { CLIENT: client, HOME: home, TMPDIR: home, PATH: dirname(pi!) + delimiter + process.env.PATH, PI_CODING_AGENT_DIR: agent,
+  PI_OFFLINE: '1', LANG: 'C.UTF-8', SHELL: Bun.which('bash')! };
+function tmux(...args: string[]) {
+  const p = Bun.spawnSync(['tmux', '-S', socket, '-f', '/dev/null', ...args], { cwd, env });
+  if (p.exitCode) throw new Error(p.stderr.toString());
+  return p.stdout.toString();
+}
+function restart(command: string) {
+  tmux('respawn-pane', '-k', '-c', cwd, `${command}; echo EXIT=$?; exec bash --norc`);
+}
+const keys = (...args: string[]) => tmux('send-keys', ...args);
+async function waitFor(text: string, absent = false) {
+  const deadline = Date.now() + 8000;
+  let pane = '';
+  while (Date.now() < deadline) {
+    pane = tmux('capture-pane', '-p');
+    if (pane.includes(text) !== absent) return pane;
+    await Bun.sleep(50);
+  }
+  throw new Error(`Expected ${absent ? 'no ' : ''}${text}:\n${pane}`);
+}
+async function click(text: string) {
+  const pane = await waitFor(text);
+  const row = pane.split('\n').findIndex(line => line.includes(text)) + 1;
+  tmux('send-keys', '-l', `\x1b[<0;10;${row}M\x1b[<0;10;${row}m`);
+}
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+const launch = '"$CLIENT" --provider localtest --model fixture --no-mcp --session "$HOME/test.jsonl"';
+try {
+  await mkdir(cwd);
+  await mkdir(join(agent, 'extensions'), { recursive: true });
+  await configure(agent);
+  await writeFile(join(cwd, 'pixel.png'), Buffer.from(png, 'base64'));
+  await writeFile(join(agent, 'extensions', 'test.ts'), `export default function(pi) {
+    pi.registerCommand('oops', { description: 'Throw', handler: async () => {
+      throw new Error('Fixture extension failed');
+    }});
+    pi.registerCommand('replace', { description: 'Switch', handler: async (_, ctx) => {
+      await ctx.newSession();
+    }});
+    pi.on('session_before_switch', async () => { await new Promise(r => setTimeout(r, 250)); });
+    pi.registerCommand('question', { description: 'Fixture question', handler: async (_, ctx) => {
+      const confirmed = await ctx.ui.confirm('Synthetic confirmation', 'Continue?');
+      ctx.ui.notify(confirmed ? 'Accepted fixture' : 'Declined fixture');
+    }});
+  }`);
+  tmux('new-session', '-d', '-x', '106', '-y', '46', `${launch}; echo EXIT=$?; exec bash --norc`);
+  await waitFor('fixture · off');
+  await waitFor('Starting Pi', true);
+  assert.equal(requests.length, 0);
+  keys('/question', 'Enter');
+  await waitFor('Synthetic confirmation');
+  keys('Escape');
+  await waitFor('Declined fixture');
+  await waitFor('Loading session', true);
+  keys('  /question argument', 'Enter');
+  await waitFor('Synthetic confirmation');
+  keys('yes', 'Enter');
+  await waitFor('Accepted fixture');
+  await waitFor('Loading session', true);
+  keys('/oops', 'Enter');
+  await waitFor('Fixture extension failed');
+  await waitFor('Loading session', true);
+  assert.equal(requests.length, 0);
+  keys('/image pixel.png', 'Enter');
+  await waitFor('Attached: pixel.png');
+  keys('/image missing.png', 'Enter');
+  await waitFor('Attached: pixel.png', true);
+  keys('/image pixel.png', 'Enter');
+  await waitFor('Attached: pixel.png');
+  assert.equal(requests.length, 0);
+  fixture.bashCall = { description: 'Read a sample', command: 'printf TOOL_OUTPUT' };
+  fixture.intro = 'I will read a sample.';
+  fixture.reply = 'Example:\n```sh\n' + 'echo hi\n'.repeat(14) + 'echo END_SCRIPT\n```\n\nVisible conclusion.';
+  keys('show the sample', 'Enter');
+  const done = await waitFor('Worked for');
+  assert.ok(!done.includes('TOOL_OUTPUT') && !done.includes('END_SCRIPT'));
+  assert.ok(done.includes('Visible conclusion.'));
+  assert.ok(done.includes('image/png') && done.includes('click to expand'));
+  assert.equal(requests.length, 2);
+  assert.ok(JSON.stringify(requests[0]!.messages).includes(png));
+  assert.match(requests[1]!.messages.find(m => m.role === 'tool')!.content, /TOOL_OUTPUT/);
+  await click('Read a sample');
+  assert.ok(!(await waitFor('TOOL_OUTPUT')).includes('END_SCRIPT'));
+  await click('Read a sample');
+  await waitFor('TOOL_OUTPUT', true);
+  await click('click to expand');
+  assert.ok(!(await waitFor('END_SCRIPT')).includes('TOOL_OUTPUT'));
+  keys('C-o');
+  await waitFor('TOOL_OUTPUT');
+  keys('C-o');
+  await waitFor('END_SCRIPT', true);
+  tmux('resize-window', '-x', '56');
+  await waitFor('Read a sample');
+  tmux('resize-window', '-x', '106');
+  keys('C-d');
+  await waitFor('EXIT=0');
+  restart(launch);
+  await waitFor('Read a sample');
+  assert.equal(requests.length, 2, 'resume executed another request');
+  keys('/replace', 'Enter');
+  await waitFor('Read a sample', true);
+  await waitFor('Loading session', true);
+  keys('/new', 'Enter', 'not submitted', 'Enter');
+  await waitFor('not submitted');
+  await waitFor('Loading session', true);
+  assert.equal(requests.length, 2);
+  keys('C-c');
+  requests.length = 0;
+  fixture.bashCall = { command: 'sleep 5', description: 'Wait to be interrupted' };
+  keys('abort this', 'Enter');
+  await waitFor('Running…');
+  keys('Escape');
+  await waitFor('Interrupted after');
+  keys('C-d');
+  await waitFor('EXIT=0');
+  for (const follow of [false, true]) {
+    requests.length = 0;
+    fixture.reply = 'All done';
+    fixture.bashCall = { command: 'sleep 1', description: 'Testing queued messages' };
+    restart(launch);
+    await waitFor('fixture · off');
+    await waitFor('Starting Pi', true);
+    keys('start a task', 'Enter');
+    await waitFor('Running…');
+    const queued = follow ? 'my follow up' : 'my steering';
+    keys(queued, follow ? 'M-Enter' : 'Enter');
+    await waitFor('1 queued');
+    await waitFor('Worked for');
+    assert.ok(JSON.stringify(requests.at(-1)?.messages).includes(queued));
+    keys('C-d');
+    await waitFor('EXIT=0');
+  }
+  requests.length = 0;
+  fixture.bashCall = undefined;
+  restart(launch + ' --tools read');
+  await waitFor('fixture · off');
+  await waitFor('Starting Pi', true);
+  keys('no tools task', 'Enter');
+  await waitFor('Worked for');
+  assert.equal(requests[0]?.tools?.length ?? 0, 0);
+  keys('C-d');
+  await waitFor('EXIT=0');
+  restart('"$CLIENT" --demo');
+  const demo = await waitFor('Worked for');
+  assert.ok(demo.includes('408x116') && demo.includes('Check the sample report'));
+  keys('C-d');
+  await waitFor('EXIT=0');
+  // Synthetic RPC-only paths: deliberately rejected preflight and a stalled shutdown.
+  await writeFile(join(home, 'pi'), `#!/usr/bin/env bun
+process.on('SIGTERM', () => {});
+setInterval(() => {}, 1000);
+let branch = 'old view';
+for await (const line of console) {
+  if (!line.trim()) continue;
+  const c = JSON.parse(line);
+  const send = o => console.log(JSON.stringify(o));
+  if (c.type === 'prompt' && c.message.startsWith('/branch')) {
+    branch = c.message === '/branch fail' ? 'fail' : 'new view';
+    send({type:'response', command:c.type, id:c.id, success:true, data:{disposition:'handled'}});
+  } else if (c.type === 'get_messages' && branch === 'fail') {
+    send({type:'response', command:c.type, id:c.id, success:false, error:'History unavailable'});
+  } else if (c.type === 'prompt' && branch === 'fail') {
+    send({type:'extension_error', event:'test', error:'UNEXPECTED_SUBMISSION'});
+  } else if (c.type === 'prompt') {
+    setTimeout(() => send({type:'response', command:c.type, id:c.id, success:false, error:'Rejected fixture'}), 400);
+  } else {
+    const data = {sessionId:'one', model:{id:'probe',input:['image']}, commands:[{name:'branch'}], messages:[{role:'user',content:branch}], thinkingLevel:'off'};
+    send({type:'response', command:c.type, id:c.id, success:true, data});
+    if (c.type === 'get_commands') {
+      send({type:'thinking_level_changed',level:'high'});
+      send({type:'auto_retry_end',success:false,finalError:'Retries failed'});
+      send({type:'compaction_end',errorMessage:'Compaction failed'});
+    }
+  }
+}`, {mode: 0o700});
+  restart('PATH="$HOME:$PATH" "$CLIENT"');
+  await waitFor('probe · high');
+  await waitFor('Retries failed');
+  await waitFor('Compaction failed');
+  await waitFor('old view');
+  keys('/branch change', 'Enter');
+  assert.ok(!(await waitFor('new view')).includes('old view'));
+  await waitFor('Loading session', true);
+  keys('/image pixel.png', 'Enter');
+  await waitFor('Attached: pixel.png');
+  keys('recover this draft', 'Enter', 'newer text');
+  const rejection = await waitFor('Rejected fixture');
+  assert.ok(rejection.includes('newer text'));
+  keys('C-c', '/recover', 'Enter');
+  await waitFor('restored image');
+  await waitFor('recover this draft');
+  keys('C-c', '/branch fail', 'Enter');
+  await waitFor('History unavailable');
+  keys('blocked text', 'Enter');
+  const blocked = await waitFor('Press Enter again when ready');
+  assert.ok(!blocked.includes('UNEXPECTED_SUBMISSION') && blocked.includes('blocked text'));
+  keys('C-c', 'C-d');
+  await waitFor('forced exit');
+  await waitFor('EXIT=1');
+  console.log('RPC client: dialogs, images, clicks, resume, abort, queueing, disabled tools and demo passed.');
+} finally {
+  try { tmux('kill-server'); } catch { /* not started */ }
+  server.stop(true);
+  await rm(home, { recursive: true, force: true });
+}

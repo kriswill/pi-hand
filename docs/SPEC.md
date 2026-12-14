@@ -8,7 +8,7 @@ Can a minimal Pi profile preserve the quality and autonomy of a long FreeHand se
 
 ## Design rules
 
-- Keep Pi responsible for the provider, transport, streaming, authentication, permissions, steering, follow-ups, persistence, retries, terminal and native OSC 7501. Use documented extension APIs first. No global monkey patches or downstream fork.
+- Keep Pi responsible for the provider, transport, streaming, authentication, permissions, steering, follow-ups, persistence and retries. Pi owns the terminal and native OSC 7501 in extension mode; the optional RPC client uses Pi’s terminal library instead. Use documented extension APIs first. No global monkey patches or downstream fork.
 - Keep the model-facing interface small. Prefer ordinary local tools, project instructions, skills and `--help` over a permanent registry of action schemas. Do not prescribe a planner, delegation system or coding workflow.
 - Off means ordinary Pi. Turning the profile on must never enable a disabled capability. Keep project trust, operator instructions and host boundaries intact. Bash-only is a presentation choice, not isolation.
 - Separate the person's display, the request sent to the model and the durable session. Verify each where relevant. Never modify Pi session files directly.
@@ -43,6 +43,12 @@ Decide at startup. Let `/hand` report the requested mode, effective presentation
 - Connect the request, progress, tool activity and reply in a compact timeline. Prefer plain-language descriptions to raw commands. Group repetitive activity only when supported by actual events; never infer file edits from arbitrary shell text. Keep failures visible and individual calls, commands and results inspectable.
 - Mark success, failure or interruption once, with elapsed time, after `agent_settled`. Do not label intermediate retries or queued work as finished. Preserve Pi's native terminal reporting.
 - Keep the editor and footer minimal: model, reasoning effort and context occupancy when known. Show unknown usage honestly. Preserve input, shortcuts, completion, steering and other extensions' status messages. Put detailed metrics on demand in M2, not in a second permanent dashboard.
+
+### 1d. Standalone RPC terminal (experimental)
+
+The separate `./pi-hand` executable owns its fullscreen view without changing `pi --hand`. Launch one Pi RPC subprocess, request the same profile, and let Pi interpret session, model and tool selection. Never grant project trust or answer a confirmation implicitly. Preserve user drafts across RPC dialogs. Use authoritative completed messages, display deltas while streaming and settle only on `agent_settled`. Keep expansion state, viewport layout and status out of conversation history.
+
+Render a continuous rail after Markdown layout. Keep long fenced scripts and grouped shell details individually accessible by click or keyboard. Use Pi's native image protocol and a terminal-safe fallback. File attachments must be explicit and removable before submit. See [client scope](CLIENT.md).
 
 ### 2. Telemetry
 
