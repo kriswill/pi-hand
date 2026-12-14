@@ -1,3 +1,4 @@
+import { saveEdit } from './edit-display.ts';
 import { canReview, reviewBatch, type Batch } from './batch.ts';
 import { exclusionGrant } from './grant.ts';
 import { isDeepStrictEqual } from 'node:util';
@@ -108,14 +109,17 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     if (!view) return stale();
     const resolved = { session: p.session, result: resultId!, call: p.call };
     const declined = () => {
-      if (verify()) outcome = resolved;
+      if (verify()) {
+        outcome = resolved;
+        if (ctx.mode === 'rpc' && pi.getFlag('hand-client') === true) ctx.ui.notify('Context edit declined. No change.', 'info');
+      } else return stale();
       return false;
     };
     if (decision.v === 2) {
       grant.clear();
       if (!await reviewBatch(ctx, decision, view.pairs)) return declined();
       if (!verify()) return stale();
-      pi.appendEntry(kind, decision);
+      saveEdit(pi, ctx, decision, 'model');
       outcome = { ...resolved, saved: decision };
       ctx.ui.notify(`Model context saved: batch exclude (${decision.targets.length}) · /hand context undo`, 'info');
       return true;
@@ -131,7 +135,7 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     if (!verify()) return stale();
     const authorization = delegated ? 'delegated' : 'confirmed';
     const saved: Decision = { ...decision, origin: 'model', authorization };
-    pi.appendEntry(kind, saved);
+    saveEdit(pi, ctx, saved, 'model');
     outcome = { ...resolved, saved };
     ctx.ui.notify(`Model context saved: ${decision.action} ${decision.id} (${authorization}) · /hand context undo`, 'info');
     return true;

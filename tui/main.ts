@@ -1,3 +1,4 @@
+import { decodeEdit, editLine, editStage } from './edit-stage.ts';
 import { activity, activityClock } from './activity.ts';
 import { statusPanel, type Profile } from './status.ts';
 import { join, resolve } from 'node:path';
@@ -32,6 +33,7 @@ async function start(config: Options, scripted: boolean) {
   const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
   const redraw = () => ui.requestRender();
   const clock = activityClock(redraw);
+  const edit = editStage(redraw);
   const chat = new Conversation(redraw);
   const run = new Run(chat);
   const editor = makeEditor(ui, () => run.busy ? 'Write to the model; it reads this before its next step'
@@ -73,13 +75,14 @@ async function start(config: Options, scripted: boolean) {
     if (!ready) rows.push(state ? 'Loading session…' : 'Starting Pi…');
     if (run.queued) rows.push(`${run.queued} queued`);
     if (run.busy) rows.push(activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1));
-    return rows.map(s => truncateToWidth(' ' + s, width));
+    if (terminal.rows < 14 || width < 26) edit.finish();
+    return [...rows.map(s => truncateToWidth(' ' + s, width)), ...edit.render(width)];
   });
   const footer = lines(width => {
     if (menu.active) return menu.render(width);
     const name = [state?.model?.id ?? 'No model', state?.thinkingLevel].filter(Boolean).join(' · ');
     const hint = run.busy ? 'enter queues a message' : '? for shortcuts';
-    const line = footerLine(width - 4, name, usage, s => paint('accent', s), hint, s => paint('dim', s));
+    const line = edit.showing() ? truncateToWidth(`${name}   ${hint}`, width - 4) : footerLine(width - 4, name, usage, s => paint('accent', s), hint, s => paint('dim', s));
     return [paint('muted', '  ' + line), ...Array.from(statuses.values(), text =>
       truncateToWidth(clean(text).replace(/\s+/g, ' '), width))];
   });
@@ -144,7 +147,7 @@ async function start(config: Options, scripted: boolean) {
           }
           if (e.id !== syncing) break;
           const changed = state?.sessionId !== e.data.sessionId;
-          if (changed) observedSession = undefined;
+          if (changed) { observedSession = undefined; edit.finish(); }
           state = e.data;
           api.send({ type: 'get_session_stats' });
           changedSession ||= changed;
@@ -173,6 +176,7 @@ async function start(config: Options, scripted: boolean) {
             run.queued = 0;
             stage();
             rejected.length = 0;
+            edit.finish();
             chat.clear();
             header();
           });
@@ -228,7 +232,13 @@ async function start(config: Options, scripted: boolean) {
       switch (e.method) {
         case 'notify': chat.note(e.message, e.notifyType === 'error'); break;
         case 'setStatus':
-          if (e.statusKey === 'pi-hand:auth') profile.auth = e.statusText;
+          if (e.statusKey === 'pi-hand:edit-v1') {
+            const event = decodeEdit(e.statusText);
+            if (event && !closing) {
+              if (!dialog.active) edit.play(event, terminal.columns, terminal.rows);
+              chat.edit(width => edit.showing(event) ? [] : [editLine(event, width)]);
+            }
+          } else if (e.statusKey === 'pi-hand:auth') profile.auth = e.statusText;
           else if (e.statusKey === 'pi-hand:account') profile.account = e.statusText;
           else if (e.statusKey === 'pi-hand:mcp') profile.mcp = e.statusText;
           else if (e.statusKey !== 'pi-hand') {
@@ -242,12 +252,13 @@ async function start(config: Options, scripted: boolean) {
           break;
         case 'setTitle': break;
         case 'set_editor_text': if (!editor.getText()) editor.setText(e.text); break;
-        default: dialog.ask(e); status('blocked'); break;
+        default: edit.finish(); dialog.ask(e); status('blocked'); break;
       }
     } else {
       // First-turn interruption can close RPC before the settled state refresh.
       if (ready && e.type === 'message_end' && e.message.role === 'user') observedSession = state?.sessionId;
       if (e.type === 'thinking_level_changed' && state) state.thinkingLevel = e.level;
+      if (e.type === 'agent_settled' && e.aborted) edit.finish();
       const label = run.event(e);
       if (e.type === 'agent_start') status('working');
       if (label) {
@@ -261,6 +272,7 @@ async function start(config: Options, scripted: boolean) {
   function exit() {
     if (closing) return;
     closing = true;
+    edit.finish();
     clock(false);
     if (dialog.active) dialog.cancel();
     if (run.busy) api.send({ type: 'abort' });
@@ -367,6 +379,7 @@ async function start(config: Options, scripted: boolean) {
     refresh(true);
     await api.run();
   } finally {
+    edit.finish();
     clock(false);
     api.close();
     status('clear');

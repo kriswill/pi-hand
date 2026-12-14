@@ -1,9 +1,10 @@
+import { saveEdit } from './edit-display.ts';
 import type { setupRecall } from './recall.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { canReview, reviewBatch, type Batch } from './batch.ts';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { setupProposals } from './proposals.ts';
-import { decisions, kind, project, readView, resetDecision, validSummary, type Decision } from './projection.ts';
+import { decisions, project, readView, resetDecision, validSummary, type Decision } from './projection.ts';
 
 const help = '/hand context [list [page] | inspect ID | exclude ID | summarize ID text | restore ID | undo | verify | reset]';
 type View = ReturnType<typeof readView>;
@@ -93,7 +94,7 @@ export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals
       if (args === 'reset') {
         if (!decisions(manager.getBranch()).length) return notify('No context decisions to reset');
         if (!await confirm('Reset working context?', 'Show all original pairs on this branch and retire earlier decisions, including undo.')) return;
-        pi.appendEntry(kind, resetDecision);
+        saveEdit(pi, ctx, resetDecision, 'operator');
         reset(ctx);
         return notify('Context reset to Pi projection');
       }
@@ -113,7 +114,7 @@ export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals
         try {
           if (!await reviewBatch(ctx, decision, view.pairs)) return notify('Batch reversal cancelled.');
           if (!valid()) return notify('Session changed; preview again.');
-          pi.appendEntry(kind, decision);
+          saveEdit(pi, ctx, decision, 'operator');
           reset(ctx);
           return notify(`Context saved: batch ${decision.action} (${decision.targets.length})`);
         } finally { reviewing = false; }
@@ -126,7 +127,7 @@ export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals
       if (!confirmed) return;
       if (readView(manager).pairs.get(pair.id)?.digest !== pair.digest) return notify('Session changed; preview again.');
       const { origin, authorization, ...manual } = decision;
-      pi.appendEntry(kind, manual);
+      saveEdit(pi, ctx, manual, 'operator');
       revision++;
       pending = true;
       warning = '';

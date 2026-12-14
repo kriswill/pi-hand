@@ -220,6 +220,11 @@ export class Conversation extends Container {
     this.addChild(transcriptImage(pic));
   }
 
+  edit(render: (width: number) => string[]) {
+    this.group = undefined;
+    this.addChild(lines(render));
+  }
+
   note(text: string, error = false) {
     this.group = undefined;
     this.addChild(lines(width => wrapTextWithAnsi(clean(text), width - 2)
