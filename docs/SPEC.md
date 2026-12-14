@@ -111,6 +111,10 @@ Use **FreeHand** as a behavioral reference on comparable work, not as another pi
 
 **Opt-in grouped proposals.** The standalone trusted RPC client may additionally enable `--hand-batch` with discovery and proposals. Only 2–3 distinct untouched pairs may be excluded together. Require the review-v1 protocol, every target and effect visible, fresh challenge-bound typed confirmation and all single-proposal revalidation rules. No grant authorizes a group. Persist one versioned record or none. Reject overlaps. Restore by any active member or undo as one unit; bind the inverse to the exact prior record and ordered members, and preserve manual ownership. Permit operator recovery without enabling new proposals. See [controls](M3.md#optional-grouped-exclusions-standalone-client).
 
+### 3f. Context decision support
+
+Within trusted, opt-in `pictx` discovery only, label match counts, page numbers and current-turn exclusion. Describe what is searchable without revealing protected matches. `pictx impact ID` reports bounded numeric estimates for existing discoverable IDs only. Distinguish original and projected call/result sizes, manual and group locks, and disjoint before/pair/after positions. Unknown positions must not become zeros. Never equate projected non-system message estimates with provider cache losses, net savings, headroom or permission to edit. No new write path or raw content retrieval.
+
 ### 4. Optional recovery and integrations
 
 - Evaluate workspace checkpoints separately from conversation branches. Never silently overwrite uncommitted work or another process's changes. Prefer existing isolated worktrees if sufficient; explicit, conflict-detecting restore only.

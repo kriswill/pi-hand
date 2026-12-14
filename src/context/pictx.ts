@@ -1,3 +1,4 @@
+import { impact } from './impact.ts';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Pair } from './inventory.ts';
 import { readView } from './projection.ts';
@@ -17,7 +18,7 @@ function query(args: string, entries: Pair[]) {
     // Input is newest first. Stable sorting preserves this order for equal sizes.
     if (order === 'largest') entries.sort((a, b) => b.bytes - a.bytes);
     if (order === 'oldest') entries.reverse();
-    const title = order === 'largest' ? 'By size' : order === 'oldest' ? 'Oldest' : 'Bash pairs';
+    const title = order === 'largest' ? 'largest' : order === 'oldest' ? 'oldest' : 'newest';
     return { title, page: Number(list[2] ?? 1), entries };
   }
   const find = /^find (?:"([^"]+)"|'([^']+)'|([^"']+?))(?: --min-size ([1-9]\d{0,8})([Kk]?))?(?: --page ([1-9]\d{0,5}))?$/u.exec(args);
@@ -25,7 +26,7 @@ function query(args: string, entries: Pair[]) {
   const term = (find[1] ?? find[2] ?? find[3]!.replace(/ +/g, ' ')).trim().toLowerCase();
   if (!term || /(?:^|\s)--|[;|&<>`$]/.test(find[3] ?? '') || Array.from(term).length > 160) return;
   const min = Number(find[4] ?? 0) * (find[5] ? 1024 : 1);
-  return { title: 'Matches', page: Number(find[6] ?? 1),
+  return { title: 'find', page: Number(find[6] ?? 1),
     entries: entries.filter(p => p.bytes >= min && p.description.toLowerCase().includes(term)) };
 }
 
@@ -40,15 +41,25 @@ export function discovery(pi: ExtensionAPI, offer?: Helper): Helper {
       if (offer && /^(exclude|summarize|restore) /.test(args)) return await offer(command, _id, ctx, signal);
       const view = readView(manager);
       const entries = [...view.pairs.values()].reverse();
-      if (args === 'status' || args === 'verify') return result(`${args}: ${entries.length} eligible Bash pairs, ${view.active.size} active decisions; metadata only.`);
+      if (args === 'status' || args === 'verify') return result(`${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates.`);
       const describe = (p: typeof entries[number]) => JSON.stringify({ id: p.id, result: p.result,
         bytes: p.bytes, state: view.active.get(p.id)?.action ?? 'original', description: p.description });
       const selection = query(args, entries);
       if (selection) {
         const { title, entries: rows, page } = selection;
         const pages = Math.max(1, Math.ceil(rows.length / 6));
-        if (page > pages) return result('No such page', true);
-        return result([`${title} ${page}/${pages}`, ...rows.slice(6 * (page - 1), 6 * page).map(describe)].join('\n'));
+        const count = rows.length;
+        const label = title === 'find' ? `${count} ${count === 1 ? 'match' : 'matches'} (descriptions only)` :
+          `${count} Bash ${count === 1 ? 'pair' : 'pairs'} (${title})`;
+        if (page > pages) return result(`No such page. ${label}; ${count ? pages : 0} pages.`, true);
+        const header = `${label}${count ? ` · page ${page}/${pages}` : ''} · current turn excluded`;
+        return result([header, ...rows.slice(6 * (page - 1), 6 * page).map(describe)].join('\n'));
+      }
+      const estimate = /^impact ([\w-]{1,64})$/.exec(args);
+      if (estimate) {
+        const pair = view.pairs.get(estimate[1]!);
+        if (!pair) return result('Unknown or protected target', true);
+        return result(impact(view, pair, manager.getBranch().some(e => e.type === 'compaction')));
       }
       const inspect = /^inspect ([\w-]{1,64})$/.exec(args);
       if (inspect) {

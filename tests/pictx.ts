@@ -41,26 +41,48 @@ try {
   assert.doesNotMatch(JSON.stringify(untrusted.first.messages[0]), /pictx status/);
   const branch = fork();
   const list = await run(branch, 'pictx list');
-  assert.match(list.output, /Bash pairs 1\/1/);
+  assert.match(list.output, /1 Bash pair \(newest\) · page 1\/1 · current turn excluded/);
   assert.ok(list.output.includes(id));
   assert.doesNotMatch(list.output, /PRIVATE|printf|AGENTS/);
   assert.match(JSON.stringify(enabled.messages[0]), /list \[largest\|oldest\].*find TEXT/);
   const found = await run(fork(), 'pictx find "inspect data" --min-size 1');
   assert.equal((await run(fork(), 'pictx find inspect data --min-size 1')).output, found.output);
+  assert.equal(found.output.split('\n')[0], '1 match (descriptions only) · page 1/1 · current turn excluded');
+  assert.equal((await run(fork(), 'pictx find inspect data --min-size 8K')).output, '0 matches (descriptions only) · current turn excluded');
   assert.equal(JSON.parse(found.output.split('\n')[1]!).id, id);
   assert.doesNotMatch(found.output, /PRIVATE|printf|AGENTS/);
-  assert.equal((await run(fork(), 'pictx find PRIVATE')).output, 'Matches 1/1');
+  assert.equal((await run(fork(), 'pictx find PRIVATE')).output, '0 matches (descriptions only) · current turn excluded');
   assert.match((await run(fork(), 'pictx list largest', [...flags, '--no-approve'])).output, /unavailable/);
   assert.match((await run(fork(), 'pictx find data; echo BAD')).output, /standalone Bash/);
+  const sibling = open().createBranchedSession(pair.parentId!)!;
+  const impact = await run(branch, `pictx impact ${id}`);
+  assert.match(impact.output, /^original; lock: none.*before ~\d+, pair ~\d+, after ~\d+/);
+  assert.doesNotMatch(impact.output, /PRIVATE|printf|inspect data/i);
+  assert.ok(Buffer.byteLength(impact.output) <= 256);
+  assert.equal(impact.dialogs, 0);
+  const delta = Buffer.byteLength(JSON.stringify(impact.last)) - Buffer.byteLength(JSON.stringify(impact.first));
+  console.log(`Impact: ${impact.output}; ${Buffer.byteLength(impact.output)} B result, +${delta} B call and result`);
+  assert.match((await run(sibling, `pictx impact ${id}`)).output, /Unknown or protected/);
+  assert.match((await run(fork(), `pictx impact ${id}`, [...flags, '--no-approve'])).output, /unavailable/);
   const detail = await run(branch, `pictx inspect ${id}`);
   assert.equal(JSON.parse(detail.output).id, id);
-  const sibling = open().createBranchedSession(pair.parentId!)!;
   assert.match((await run(sibling, `pictx inspect ${id}`)).output, /Unknown or protected/);
   assert.match((await run(fork(), 'pictx verify')).output, /verify: 1 eligible/);
   assert.match((await run(fork(), 'pictx status')).output, /status: 1 eligible/);
   assert.match((await run(fork(), 'pictx list; echo NOT_EXECUTED')).output, /standalone Bash/);
   assert.equal(open(branch).getBranch().filter(e => e.type === 'custom' && e.customType === 'pi-hand:context').length, 0);
   const writes = [...flags, '--hand-proposals'];
+  // Same description and tiny output, before and after the user-turn boundary.
+  const lifecycle = fork();
+  const probes = await rpcTurn({ cwd, env, path: lifecycle, flags, message: 'Seed two small results', command: [
+    { command: 'printf A', description: 'Twin diagnostic' }, { command: 'printf B', description: 'Twin diagnostic' },
+    { command: 'pictx find twin diagnostic', description: 'Look now' },
+  ] });
+  assert.equal(probes.output, '0 matches (descriptions only) · current turn excluded');
+  const later = (await run(lifecycle, 'pictx find twin diagnostic')).output.split('\n');
+  assert.equal(later[0], '2 matches (descriptions only) · page 1/1 · current turn excluded');
+  assert.equal(later.length, 3);
+  assert.ok(later.slice(1).every(line => JSON.parse(line).bytes < 100));
   const target = fork();
   const records = () => open(target).getBranch().filter(e => e.type === 'custom' && e.customType === 'pi-hand:context');
   const proposal = (operation: string, yes = false, path = target) => run(path, `pictx ${operation}`, writes, 'PROPOSE', yes);
@@ -77,6 +99,10 @@ try {
   assert.doesNotMatch(JSON.stringify(accepted.first), /Not approved/);
   assert.equal(accepted.previews.length, 1);
   assert.ok(!originalPresent(accepted));
+  assert.equal(records().length, 1);
+  const excluded = await run(target, `pictx impact ${id}`, writes);
+  assert.match(excluded.output, /^exclude; lock: none.*pair ~0,/);
+  assert.equal(excluded.dialogs, 0);
   assert.equal(records().length, 1);
   assert.ok(accepted.notes.some(n => n.includes('Model context saved')));
   assert.equal((await proposal(`exclude ${id}`, true)).previews.length, 0);

@@ -1,3 +1,5 @@
+import { discovery } from '../src/context/pictx.ts';
+import { impact } from '../src/context/impact.ts';
 import { expect, test } from 'bun:test';
 import { buildSessionProjection, type ExtensionAPI, type ExtensionContext, type SessionEntry } from '@earendil-works/pi-coding-agent';
 import { response, type Batch } from '../src/context/batch.ts';
@@ -136,4 +138,31 @@ test('batches need a dedicated trusted client, fresh full approval and exactly o
     expect(await trial('yes',ids)).toEqual({asked:0,writes:0,active:0});
   for (const mode of ['grant','queue','revoke','abort','branch','arrival','trust','wrong','stale','cancel','session_compact','session_tree'])
     expect(await trial(mode)).toEqual({asked:1,writes:0,active:0});
+});
+
+test('impact distinguishes batch locks from manual recovery and loses positions at checkpoints', () => {
+  const h = history();
+  const inspect = (cut = false) => {
+    const view = h.view();
+    return impact(view, view.pairs.get('s1')!, cut);
+  };
+  const original = inspect();
+  h.record(h.group('s1', 's3'));
+  expect(inspect()).toMatch(/^exclude; lock: batch.*pair ~0,/);
+  h.record(h.view().undo);
+  expect(inspect()).toBe(original.replace('lock: none', 'lock: manual'));
+  expect(inspect(true)).toMatch(/before \?, pair ~[1-9]\d*, after \?/);
+  h.record({ v: 1, action: 'reset' });
+  expect(inspect()).toBe(original);
+});
+
+test('status and verify count edited pairs, not approvals', async () => {
+  const h = history();
+  h.record(h.group('s1', 's3'));
+  const ctx = { sessionManager: h.manager, isProjectTrusted: () => true } as unknown as ExtensionContext;
+  const helper = discovery({ getActiveTools: () => ['bash'] } as unknown as ExtensionAPI);
+  for (const command of ['status', 'verify']) {
+    const reply = await helper(`pictx ${command}`, 'tool', ctx);
+    expect(reply.content[0]!.text).toContain(`${command}: 5 eligible Bash pairs, 2 edited pairs;`);
+  }
 });

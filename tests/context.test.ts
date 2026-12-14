@@ -134,6 +134,9 @@ test('pictx bounds pages and descriptions and denies missing session identity', 
   const page = async (n: number) => helper(`pictx list ${n}`, 'tool', ctx);
   const first = (await page(1)).content[0]!.text.split('\n');
   expect(first.length).toBe(7);
+  expect(first[0]).toBe('7 Bash pairs (newest) · page 1/2 · current turn excluded');
+  const search = await helper('pictx find xxx --page 2', 'tool', ctx);
+  expect(search.content[0]!.text.split('\n')[0]).toBe('7 matches (descriptions only) · page 2/2 · current turn excluded');
   expect(JSON.parse(first[1]!).description.length).toBe(160);
   expect((await page(2)).content[0]!.text.split('\n').length).toBe(2);
   expect((await page(3)).isError).toBe(true);
@@ -293,4 +296,31 @@ test('pictx orders original byte sizes and searches only bounded descriptions be
   for (const query of ['find', 'find " "', 'find --page', 'find "unclosed', 'find log --page 0',
     'find log --page 3', 'find log --min-size -1', 'find log --min-size 8M', 'find x;echo', 'find two words | cat', 'find log --raw', 'find log --page 2 --min-size 1', 'find log --page 1 --page 2', 'list largest 0',
     'list oldest | cat', 'list size', 'find log --min-size 8K --page 2']) expect((await run(query)).isError).toBe(true);
+});
+
+test('impact anchors on IDs despite identical text, accounting for every visible summary and exclusion', async () => {
+  const { impact } = await import('../src/context/impact.ts');
+  const { estimateTokens } = await import('@earendil-works/pi-coding-agent');
+  const batch = ['a','b','c'].flatMap(id => [
+    { ...assistant, content: [{ ...call, id }] },
+    { ...result, toolCallId: id, content: [{ type: 'text', text: 'PRIVATE'.repeat(100) }] },
+  ]);
+  const manager = state([user, ...batch, stop, user]);
+  const entries = manager.buildSessionProjection().messages;
+  const tokens = (m: typeof entries) => m.reduce((total, row) => total + estimateTokens(row), 0);
+  const original = tokens(entries.slice(3, 5));
+  const edit = (id: string, action: string) => manager.append({ type: 'custom', customType: kind,
+    data: { v: 1, id, digest: readView(manager).pairs.get(id)!.digest, action, ...(action === 'summary' ? { text: 'MARK' } : {}) } });
+  const inspect = () => {
+    const view = readView(manager);
+    return impact(view, view.pairs.get('id-3')!, false);
+  };
+  expect(inspect()).toContain(`before ~${tokens(entries.slice(0,3))}, pair ~${original}, after ~${tokens(entries.slice(5))}`);
+  edit('id-1','exclude'); edit('id-3','summary'); edit('id-5','summary');
+  const projected = project(readView(manager), entries)!.messages;
+  const visible = tokens(projected.slice(1, 3));
+  expect(visible).toBeLessThan(original);
+  expect(inspect()).toContain(`summary; lock: manual. Gross original pair ~${original} tokens.`);
+  expect(inspect()).toContain(`before ~${tokens(projected.slice(0,1))}, pair ~${visible}, after ~${tokens(projected.slice(3))}`);
+  expect(inspect()).not.toMatch(/PRIVATE|MARK|echo/);
 });

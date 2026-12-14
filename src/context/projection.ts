@@ -93,6 +93,12 @@ export function project(view: ReturnType<typeof readView>, messages: ContextEven
   if (messages.length !== view.rows.length || view.rows.some((r, i) => !isDeepStrictEqual(r.message, messages[i])))
     throw new Error('request differs from Pi projection');
   if (!view.active.size) return;
+  return { messages: projectedRows(view, messages).map(r => r.message) };
+}
+
+// Keep source IDs available for read-only estimates. On the request path always
+// use Pi's request copy, not references to the durable session projection.
+export function projectedRows(view: ReturnType<typeof readView>, messages: ContextEvent['messages']) {
   const skip = new Set<string>();
   const replace = new Map<string, string>();
   for (const d of view.active.values()) {
@@ -100,12 +106,12 @@ export function project(view: ReturnType<typeof readView>, messages: ContextEven
     if (d.action === 'exclude') { skip.add(pair.id); skip.add(pair.result); }
     if (d.action === 'summary') replace.set(pair.result, `[${d.origin === 'model' || d.author === 'model' ? 'Model' : 'Manual'} summary of Bash output] ${d.text}`);
   }
-  const output: ContextEvent['messages'] = [];
+  const output: { id: string; message: ContextEvent['messages'][number] }[] = [];
   for (const [i, { id }] of view.rows.entries()) {
     if (skip.has(id)) continue;
     const text = replace.get(id);
     const m = messages[i]!;
-    output.push(text && m.role === 'toolResult' ? { ...m, content: [{ type: 'text', text }] } : m);
+    output.push({ id, message: text && m.role === 'toolResult' ? { ...m, content: [{ type: 'text', text }] } : m });
   }
-  return { messages: output };
+  return output;
 }

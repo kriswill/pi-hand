@@ -104,8 +104,8 @@ async function measure(old: boolean) {
   }
   assert.equal(JSON.stringify(replay(metadata, plan.slice(0, pages))) === JSON.stringify(actual.calls), true);
   const page = (header: string, items: typeof rows) => [header, ...items.map(r => JSON.stringify(r))].join('\n');
-  const top = [page('By size 1/3', ranked)];
-  const matches = [page('Matches 1/1', filtered)];
+  const top = [page('14 Bash pairs (largest) · page 1/3 · current turn excluded', ranked)];
+  const matches = [page('2 matches (descriptions only) · page 1/1 · current turn excluded', filtered)];
   const total = (bodies: unknown[]) => bodies.reduce<number>((s,b) => s + bytes(b), 0);
   const report = (name: string, bodies: unknown[]) => {
     console.log(`${name}: requests=${bodies.length}, total=${total(bodies)}, final=${bytes(bodies.at(-1))}`);

@@ -66,6 +66,12 @@ Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disable
 
 **Acceptance:** Document matched results, variation, failures and limitations. Stop on unauthorized edits, lost instructions or repeated execution. Recommend a change only for repeatable net benefit without worse correctness or recovery; retain passive M3d if results tie or are inconclusive.
 
+### M3f — Context decision support
+
+1. **Discovery clarity.** Return filtered counts separately from page numbers, state the description-only boundary and reproduce two small same-description results across a real user-turn boundary. Recheck the cost of repeated headers.
+2. **Read-only impact estimates.** Reuse the active projector for gross and currently visible pair sizes and surrounding positions. Test identical content, summary, exclusion, restoration, manual/batch locks, reset, stale and sibling targets. Measure serialized overhead. See [M3 controls](M3.md#decision-support).
+3. **Not authorized by this milestone:** content retrieval, broader edit authority, automatic impact probes or recommendations based on estimated cache savings. Require separate review before widening access.
+
 ## M4 — Optional integrations
 
 - Evaluate snapshots, steering and interruption behaviour on disposable worktrees. Check terminal state and user-visible progress on Linux and macOS. Keep native facilities unless a demonstrated gap warrants an extension.

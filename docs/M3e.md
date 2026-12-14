@@ -23,10 +23,10 @@ Handover with feedback on; the same six seed calls (124,919 bytes) precede every
 |---|---:|---:|---:|---:|
 | Disabled | 4 | 0 | 42,110 | 168,376 |
 | Passive | 4 | 0 | 42,378 | 169,448 |
-| Denied | 6 | 1 | 43,395 | 258,082 |
-| Approved | 6 | 1 | 24,659 | 201,883 |
+| Denied | 6 | 1 | 43,439 | 258,302 |
+| Approved | 6 | 1 | 24,703 | 202,103 |
 
-With feedback off the post-seed totals were each 41 bytes smaller: the last ordinary Bash result is the only eligible feedback site in that interval. `review-prefix` is the common byte prefix before and after the proposal tool call (42,088 denied vs 952 approved), **not** a cache-hit count. The approved arm saved 17,719 bytes on the first resumed request versus passive but sent 32,435 more over this short interval. Fewer bytes on a single request do not establish a net benefit.
+With feedback off the post-seed totals were each 41 bytes smaller: the last ordinary Bash result is the only eligible feedback site in that interval. `review-prefix` is the common byte prefix before and after the proposal tool call (42,132 denied vs 952 approved), **not** a cache-hit count. The approved arm saved 17,675 bytes on the first resumed request versus passive but sent 32,655 more over this short interval. Fewer bytes on a single request do not establish a net benefit.
 
 ## How many more requests justify an exclusion?
 
@@ -36,9 +36,9 @@ Example, Pi 1.8.0: cumulative **approved minus passive** JSON bytes since the se
 
 | Obsolete log | At handover | +5 requests | +10 | +20 | First smaller total after handover |
 |---:|---:|---:|---:|---:|---:|
-| 4,096 B | +46,464 | +28,134 | +9,804 | −26,856 | 13 requests |
-| 17,271 B | +32,415 | −56,180 | −144,775 | −321,965 | 2 requests |
-| 36,864 B | +11,517 | −181,568 | −374,653 | −760,823 | 1 request |
+| 4,096 B | +46,684 | +28,574 | +10,464 | −25,756 | 13 requests |
+| 17,271 B | +32,635 | −55,740 | −144,115 | −320,865 | 2 requests |
+| 36,864 B | +11,737 | −181,128 | −373,993 | −759,723 | 1 request |
 
 The 4 KiB guidance floor is not a recommendation to edit every eligible pair. A small exclusion can still increase cumulative traffic for many subsequent calls. The fixture never needs the omitted log again and has no intervening compaction. Reacquisition, prefix cache loss and real provider pricing can change the outcome. These are not token, latency or billing thresholds.
 
@@ -98,15 +98,15 @@ This varies simulated occupancy independently of result size, not the number of 
 | Review path | Buried: requests / JSON bytes | Recent: requests / JSON bytes |
 |---|---:|---:|
 | Actual: keep everything | 1 / 55,166 | 1 / 55,166 |
-| Actual: newest-first pages, two approvals | 6 / 300,668 | 4 / 182,859 |
+| Actual: newest-first pages, two approvals | 6 / 301,208 | 4 / 182,994 |
 | Actual: IDs already known, two approvals | 3 / 124,684 | 3 / 124,678 |
-| Actual: six largest first | 4 / 182,880 | 4 / 182,874 |
-| Actual: description filter | 4 / 181,428 | 4 / 181,422 |
-| Actual: existing pages, grouped proposal | 5 / 259,260 | 3 / 142,841 |
-| Actual: filter and grouped proposal | 3 / 141,887 | 3 / 141,883 |
+| Actual: six largest first | 4 / 183,027 | 4 / 183,021 |
+| Actual: description filter | 4 / 181,593 | 4 / 181,587 |
+| Actual: existing pages, grouped proposal | 5 / 259,665 | 3 / 142,931 |
+| Actual: filter and grouped proposal | 3 / 141,997 | 3 / 141,993 |
 
-The real `pictx list largest` and `pictx find Obsolete` arms each require **two** confirmations, matching the paged previews. The scripted driver knows the IDs; the test checks that both appear in the helper response and the largest result (current evidence) stays intact. The filter is a case-insensitive literal substring over the displayed description. Compared with the original offline predictions (182,964 and 181,512 bytes for buried targets), both totals are 84 bytes lower: the revised hint saves two bytes on each of four requests and each transient single-exclusion receipt saves 38 bytes. The test reconstructs the real paged, ranked and filtered bodies exactly after JSON reserialization.
+The real `pictx list largest` and `pictx find Obsolete` arms each require **two** confirmations, matching the paged previews. The scripted driver knows the IDs; the test checks that both appear in the helper response and the largest result (current evidence) stays intact. The filter is a case-insensitive literal substring over the displayed description. Compared with the previous headers, explicit counts and eligibility add 49 bytes per ranked occurrence and 55 per filtered occurrence in the buried fixture. The result is repeated three times for two single edits and twice for a batch. The test reconstructs the real paged, ranked and filtered bodies exactly after JSON reserialization.
 
-The grouped arms opt into `--hand-batch` in the trusted RPC fixture. They make **one** confirmed request to exclude both IDs. The group hint adds 55 bytes per request; the transient batch outcome saves 37 bytes (141,759 + 3 × 55 − 37 = 141,887 for filtered buried targets). The fixture checks exact replay after removing only that hint, including one decision, two removed pairs and the untouched larger current decision. It also resumes a fork, rejects individual restore, undoes the whole parent group with the flags off, checks sibling isolation, and tests denial and missing permissions. Approval clicks and model choices are scripted. For human approval and recovery tests use `bun run client`.
+The grouped arms opt into `--hand-batch` in the trusted RPC fixture. They make **one** confirmed request to exclude both IDs. The group hint adds 55 bytes per request; the transient batch outcome saves 37 bytes (141,759 + 3 × 55 − 37 + 2 × 55 for the clarified filter header = 141,997 for filtered buried targets). The fixture checks exact replay after removing only that hint, including one decision, two removed pairs and the untouched larger current decision. It also resumes a fork, rejects individual restore, undoes the whole parent group with the flags off, checks sibling isolation, and tests denial and missing permissions. Approval clicks and model choices are scripted. For human approval and recovery tests use `bun run client`.
 
-When the targets are buried, a single ranked or filtered call avoids two page turns. For recent targets, ranking adds 15 bytes and filtering saves 1,437 bytes without changing the call count. Keep newest-first as the default. Ambiguous descriptions or competing large results can require more pages. Even the shortest edit path sends more bytes than retention during this turn. These totals omit future savings and say nothing about model judgment, tokens or billing.
+When the targets are buried, a single ranked or filtered call avoids two page turns. For recent targets, ranking adds 27 bytes and filtering saves 1,407 bytes without changing the call count. Keep newest-first as the default. Ambiguous descriptions or competing large results can require more pages. Even the shortest edit path sends more bytes than retention during this turn. These totals omit future savings and say nothing about model judgment, tokens or billing.
