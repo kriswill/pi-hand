@@ -1,9 +1,10 @@
+import type { Keys } from './live.ts';
 import { homedir } from 'node:os';
 import { CustomEditor, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { stripTerminalSequences, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import pkg from '../package.json' with { type: 'json' };
 
-export function mountChrome(ctx: ExtensionContext) {
+export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
   ctx.ui.setHeader((_tui, theme) => ({
     invalidate() {},
     render(width) {
@@ -20,10 +21,10 @@ export function mountChrome(ctx: ExtensionContext) {
   }));
   // Use the native editor's padding for the prompt. No changes to cursor coordinates,
   // completion rows, pasted text or key handling.
-  let expandKey = () => '';
+  let binding: Keys = () => '';
   if (!ctx.ui.getEditorComponent()) {
     ctx.ui.setEditorComponent((tui, theme, keys) => {
-      expandKey = () => keys.getKeys('app.tools.expand').join('/');
+      binding = (id) => keys.getKeys(id).join('/');
       return new class extends CustomEditor {
         override setPaddingX(padding: number) { super.setPaddingX(Math.max(2, padding)); }
         override render(width: number) {
@@ -32,7 +33,9 @@ export function mountChrome(ctx: ExtensionContext) {
           if (!first?.startsWith('  ') || width < 6) return lines;
           let body = first.slice(2);
           if (!this.getText() && !this.isShowingAutocomplete()) {
-            const hint = truncateToWidth('Ask anything · / commands · @ files', width - this.getPaddingX() - 2);
+            const prompt = working() ? 'Write to the model; it reads this before its next step'
+              : 'Ask anything · / commands · @ files';
+            const hint = truncateToWidth(prompt, width - this.getPaddingX() - 2);
             const cells = visibleWidth(hint);
             if (cells && body.endsWith(' '.repeat(cells))) body = body.slice(0, -cells).trimEnd() +
               ctx.ui.theme.fg('dim', hint);
@@ -43,5 +46,5 @@ export function mountChrome(ctx: ExtensionContext) {
       }(tui, theme, keys);
     });
   }
-  return expandKey;
+  return binding;
 }

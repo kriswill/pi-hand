@@ -19,11 +19,11 @@ function tmux(...args: string[]) {
 }
 const keys = (...args: string[]) => tmux('send-keys', ...args);
 const screen = () => tmux('capture-pane', '-p');
-async function waitFor(mark: string) {
+async function waitFor(mark: string | RegExp) {
   const until = Date.now() + 6000;
   while (Date.now() < until) {
     const text = screen();
-    if (text.includes(mark)) return text;
+    if (typeof mark === 'string' ? text.includes(mark) : mark.test(text)) return text;
     await Bun.sleep(60);
   }
   throw new Error(`Missing ${mark}:\n${screen()}`);
@@ -98,9 +98,15 @@ try {
   fixture.bashCall = { description: 'Wait for interruption', command: 'sleep 6' };
   keys('exercise abort', 'Enter');
   await waitFor('Wait for interruption');
+  const live = await waitFor(/Running… +[1-9]\d*s/);
+  once(live, 'Write to the model');
+  once(live, 'enter queues a message');
+  once(live, 'escape to interrupt');
   keys('Escape');
   const interrupted = await waitFor('Interrupted after');
   once(interrupted, 'Interrupted after');
+  once(interrupted, 'Ask anything');
+  assert.ok(!interrupted.includes('queues a message'));
   assert.ok(interrupted.lastIndexOf('Interrupted after') > interrupted.lastIndexOf('Worked for'));
   tmux('kill-server');
 
@@ -171,6 +177,19 @@ try {
   const details = await waitFor('Tool output: expanded');
   assert.equal(details.split('printf grouped_result').length, 4);
   fixture.repeat = undefined;
+  tmux('kill-server');
+
+  await launch('prose', '-e', root, '--hand');
+  fixture.bashCall = undefined;
+  fixture.reply = 'This is a long response to demonstrate the look of a narrow terminal.\n\nAnother paragraph.';
+  keys('test prose', 'Enter');
+  const wide = await waitFor('Worked for');
+  once(wide, '│  Another paragraph.');
+  tmux('resize-window', '-x', '36');
+  const narrow = await waitFor('context 0%');
+  once(narrow, '│  demonstrate the look of a');
+  once(narrow, '│  Another paragraph.');
+  fixture.reply = undefined;
   tmux('kill-server');
 
   const other = join(cwd, 'other.ts');

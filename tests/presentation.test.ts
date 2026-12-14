@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { timeline } from '../src/timeline.ts';
+import { liveStatus } from '../src/live.ts';
 import { visibleWidth } from '@earendil-works/pi-tui';
 import { footerLine, presentation, setupPresentation } from '../src/presentation.ts';
 
@@ -45,7 +47,7 @@ function activeUI() {
   const ctx = {
     mode: 'tui',
     ui: {
-      setHeader() {}, setFooter() {}, setWorkingIndicator() {},
+      setHeader() {}, setFooter() {}, setWorkingIndicator() {}, setWorkingMessage() {},
       getEditorComponent: () => undefined, setEditorComponent() {},
       notify(text: string) { summaries.push(text); },
     },
@@ -80,5 +82,42 @@ test('a length stop is incomplete unless recovered before the single settlement'
     handlers.get('agent_settled')!({ aborted: false }, ctx);
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toContain(recovered ? '✓ Worked for' : '■ Reply cut short');
+  }
+});
+
+test('plain prose wraps inside a rail; leave block Markdown and inline code intact', () => {
+  expect(timeline('One two three\n\nNext.', 12, false)).toBe('├─ One two\n│  three\n│  \n│  Next.');
+  expect(timeline('One two three', 11, true)).toBe('› One two\n  three');
+  for (const block of ['# Heading', '```ts\ntrue\n```', '1. item', '| table |', 'Title\n===']) {
+    expect(timeline(block, 10, false)).toBe(block);
+  }
+  for (const text of ['Use `first\nsecond` here.', 'Para\n\nTitle\n===', 'Para\n\nTitle\n---']) {
+    expect(timeline(text, 10, false)).toBe(text);
+  }
+  expect(timeline('Use `one two three`.', 10, false)).toContain('`one two three`');
+});
+
+test('live state counts only reported output and clears on shutdown', () => {
+  const handlers = new Map<string, (event: object) => void>();
+  const pi = { on: handlers.set.bind(handlers) } as unknown as ExtensionAPI;
+  const live = liveStatus(pi);
+  const messages: string[] = [];
+  const ctx = { ui: { setWorkingMessage: (m: string) => messages.push(m) } } as unknown as ExtensionContext;
+  try {
+    live.start(ctx, performance.now());
+    expect(messages.at(-1)).toStartWith('Thinking…');
+    expect(messages.at(-1)).not.toContain('tokens');
+    handlers.get('message_update')!({ assistantMessageEvent: {
+      type: 'text_delta', partial: { usage: { output: 10 } },
+    } });
+    expect(messages.at(-1)).toStartWith('Writing…');
+    handlers.get('message_end')!({ message: { role: 'assistant', usage: { output: 12 } } });
+    handlers.get('tool_execution_start')!({});
+    expect(messages.at(-1)).toStartWith('Running…');
+    expect(messages.at(-1)).toContain('↓ 12 tokens');
+    handlers.get('session_shutdown')!({});
+    expect(live.active).toBe(false);
+  } finally {
+    live.reset();
   }
 });

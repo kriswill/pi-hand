@@ -1,4 +1,6 @@
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { liveStatus } from './live.ts';
+import { timeline } from './timeline.ts';
 import { activity } from './tool-view.ts';
 import { mountChrome } from './chrome.ts';
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
@@ -19,7 +21,7 @@ export function presentation(pi: ExtensionAPI, ctx: ExtensionContext) {
   return { active: true, label: `UI ${requested} → pi-hand` };
 }
 
-export function footerLine(width: number, model: string, percent: number | null, accent = (s: string) => s, expandKey = '') {
+export function footerLine(width: number, model: string, percent: number | null, accent = (s: string) => s, shortcut = '') {
   const known = percent !== null && Number.isFinite(percent) && percent >= 0;
   const level = known ? `${Math.round(percent)}%` : '?';
   const size = Math.max(12, Math.min(40, Math.floor(width / 4)));
@@ -28,14 +30,15 @@ export function footerLine(width: number, model: string, percent: number | null,
   const usage = width >= 24 ? `context ${bar}${level}` : level;
   const room = width - visibleWidth(usage);
   if (room < 3) return truncateToWidth(usage, width);
-  const hint = expandKey ? `   ${expandKey} details` : '';
+  const hint = shortcut ? `   ${shortcut}` : '';
   const left = truncateToWidth(visibleWidth(model + hint) + 4 <= room ? model + hint : model, room - 2);
   return left + ' '.repeat(room - visibleWidth(left)) + usage;
 }
 
-function mount(ctx: ExtensionContext) {
-  ctx.ui.setWorkingIndicator({ frames: ['├─ ·', '├─ •', '├─ ●', '├─ •'] });
-  const expandKey = mountChrome(ctx);
+function mount(ctx: ExtensionContext, live: ReturnType<typeof liveStatus>) {
+  ctx.ui.setWorkingIndicator({ frames: ['●', '●', '•', '●'] });
+  const key = mountChrome(ctx, () => live.active);
+  live.bind(key);
   ctx.ui.setFooter((_tui, theme, data) => {
     // getContextUsage builds the session projection. Avoid doing it per frame.
     let lastLeaf: string | null | undefined;
@@ -52,7 +55,11 @@ function mount(ctx: ExtensionContext) {
           lastModel = model;
         }
         const label = [model?.name ?? model?.id ?? 'No model', ctx.thinkingLevel].filter(Boolean).join(' · ');
-        const lines = [theme.fg('muted', footerLine(width, label, usage, (s) => theme.fg('accent', s), expandKey()))];
+        const binding = key(live.active ? 'tui.input.submit' : 'app.tools.expand');
+        const hint = binding ? `${binding} ${live.active ? 'queues a message' : 'details'}` : '';
+        const inset = width >= 60 ? '  ' : '';
+        const line = footerLine(width - inset.length * 2, label, usage, (s) => theme.fg('accent', s), hint);
+        const lines = [inset + theme.fg('muted', line)];
         for (const [key, status] of data.getExtensionStatuses()) {
           if (key !== 'pi-hand' && status) lines.push(truncateToWidth(status.replace(/\s+/g, ' '), width));
         }
@@ -68,19 +75,19 @@ export function setupPresentation(pi: ExtensionAPI) {
   });
   let state = { active: false, label: 'UI off (profile disabled)' };
   const group = activity();
+  const live = liveStatus(pi);
   pi.on('tool_execution_end', (event) => {
     if (event.isError || event.toolName !== 'bash') group.break();
   });
   let start: number | undefined;
   let outcome: 'error' | 'aborted' | 'length' | undefined;
-  pi.registerMarkdownTransformer((text, { messageType }) => {
-    // Never prefix block syntax (lists, headings, fences, tables, quotes or indentation).
-    if (!state.active || !/^[\p{L}\p{N}]/u.test(text) || /^[^\n]*\||^\d+[.)]\s|^[^\n]+\n[=-]+(?:\n|$)/.test(text)) return text;
-    return (messageType === 'user' ? '› ' : '├─ ') + text;
-  }, { messageTypes: ['user', 'assistant'] });
-  pi.on('agent_start', () => {
+  pi.registerMarkdownTransformer((text, { messageType, availableWidth }) =>
+    state.active ? timeline(text, availableWidth, messageType === 'user') : text,
+  { messageTypes: ['user', 'assistant'] });
+  pi.on('agent_start', (_event, ctx) => {
     if (!state.active) return;
     start ??= performance.now();
+    live.start(ctx, start);
   });
   pi.on('message_end', ({ message }) => {
     if (start === undefined) return;
@@ -94,6 +101,8 @@ export function setupPresentation(pi: ExtensionAPI) {
   });
   pi.on('agent_settled', (event, ctx) => {
     if (start === undefined) return;
+    live.reset();
+    ctx.ui.setWorkingMessage();
     group.break();
     const seconds = ((performance.now() - start) / 1000).toFixed(1);
     start = undefined;
@@ -108,7 +117,8 @@ export function setupPresentation(pi: ExtensionAPI) {
       start = undefined;
       outcome = undefined;
       state = presentation(pi, ctx);
-      if (state.active) mount(ctx);
+      live.reset();
+      if (state.active) mount(ctx, live);
       group.break();
       return state.active ? group : undefined;
     },

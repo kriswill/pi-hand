@@ -8,7 +8,7 @@ A private, local [Pi](https://pi.dev/) extension for testing a FreeHand-style co
 
 ## Terminal presentation
 
-Interactive `--hand` shows a pi-hand banner, compact activity and a model/reasoning/context footer. Consecutive successful shell calls fold into a count. Failed calls show a command preview and the last few output lines. **Ctrl+O** (Pi's default) expands commands, timeouts and results. The outcome and elapsed time appear below the reply as a transient Pi status. `/hand` explains which presentation was selected.
+Interactive `--hand` shows a pi-hand banner, compact activity and a model/reasoning/context footer. Consecutive successful shell calls fold into a count. Failed calls show a command preview and the last few output lines. **Ctrl+O** (Pi's default) expands commands, timeouts and results. While Pi works, the editor explains steering and the footer shows the configured submit key. The live indicator shows phase, elapsed time and reported output tokens when available. The outcome and elapsed time appear below the reply as a transient Pi status. `/hand` explains which presentation was selected.
 
 - `--hand-ui auto` (default) yields at startup if the `/open-tui` extension command or an existing custom editor is detected.
 - `--hand-ui off` keeps the shell and prompt profile without the new presentation.
