@@ -22,11 +22,11 @@ Handover with feedback on; the same six seed calls (124,919 bytes) precede every
 | Mode | Calls | Input/confirmation dialogs | First resumed request | Post-seed total |
 |---|---:|---:|---:|---:|
 | Disabled | 4 | 0 | 42,110 | 168,376 |
-| Passive | 4 | 0 | 42,380 | 169,456 |
-| Denied | 6 | 1 | 43,397 | 258,141 |
-| Approved | 6 | 1 | 24,661 | 201,933 |
+| Passive | 4 | 0 | 42,378 | 169,448 |
+| Denied | 6 | 1 | 43,395 | 258,129 |
+| Approved | 6 | 1 | 24,659 | 201,921 |
 
-With feedback off the post-seed totals were each 41 bytes smaller: the last ordinary Bash result is the only eligible feedback site in that interval. `review-prefix` is the common byte prefix before and after the proposal tool call (42,090 denied vs 954 approved), **not** a cache-hit count. The approved arm saved 17,719 bytes on the first resumed request versus passive but sent 32,477 more over this short interval. Fewer bytes on a single request do not establish a net benefit.
+With feedback off the post-seed totals were each 41 bytes smaller: the last ordinary Bash result is the only eligible feedback site in that interval. `review-prefix` is the common byte prefix before and after the proposal tool call (42,088 denied vs 952 approved), **not** a cache-hit count. The approved arm saved 17,719 bytes on the first resumed request versus passive but sent 32,473 more over this short interval. Fewer bytes on a single request do not establish a net benefit.
 
 ## How many more requests justify an exclusion?
 
@@ -36,9 +36,9 @@ Example, Pi 1.8.0: cumulative **approved minus passive** JSON bytes since the se
 
 | Obsolete log | At handover | +5 requests | +10 | +20 | First smaller total after handover |
 |---:|---:|---:|---:|---:|---:|
-| 4,096 B | +46,506 | +28,176 | +9,846 | −26,814 | 13 requests |
-| 17,271 B | +32,457 | −56,138 | −144,733 | −321,923 | 2 requests |
-| 36,864 B | +11,559 | −181,526 | −374,611 | −760,781 | 1 request |
+| 4,096 B | +46,502 | +28,172 | +9,842 | −26,818 | 13 requests |
+| 17,271 B | +32,453 | −56,142 | −144,737 | −321,927 | 2 requests |
+| 36,864 B | +11,555 | −181,530 | −374,615 | −760,785 | 1 request |
 
 The 4 KiB guidance floor is not a recommendation to edit every eligible pair. A small exclusion can still increase cumulative traffic for many subsequent calls. The fixture never needs the omitted log again and has no intervening compaction. Reacquisition, prefix cache loss and real provider pricing can change the outcome. These are not token, latency or billing thresholds.
 
@@ -95,14 +95,16 @@ This varies simulated occupancy independently of result size, not the number of 
 
 | Review path | Buried: requests / JSON bytes | Recent: requests / JSON bytes |
 |---|---:|---:|
-| Actual: keep everything | 1 / 55,168 | 1 / 55,168 |
-| Actual: newest-first pages, two approvals | 6 / 300,756 | 4 / 182,943 |
-| Actual: IDs already known, two approvals | 3 / 124,766 | 3 / 124,760 |
-| Replay: six largest first | 4 / 182,964 | 4 / 182,958 |
-| Replay: description filter | 4 / 181,512 | 4 / 181,506 |
-| Replay: existing pages, grouped proposal | 5 / 259,032 | 3 / 142,719 |
-| Replay: filter and grouped proposal | 3 / 141,765 | 3 / 141,761 |
+| Actual: keep everything | 1 / 55,166 | 1 / 55,166 |
+| Actual: newest-first pages, two approvals | 6 / 300,744 | 4 / 182,935 |
+| Actual: IDs already known, two approvals | 3 / 124,760 | 3 / 124,754 |
+| Actual: six largest first | 4 / 182,956 | 4 / 182,950 |
+| Actual: description filter | 4 / 181,504 | 4 / 181,498 |
+| Replay: existing pages, grouped proposal | 5 / 259,022 | 3 / 142,713 |
+| Replay: filter and grouped proposal | 3 / 141,759 | 3 / 141,755 |
 
-Replay is offline arithmetic on captured bodies, **not supported commands**. The test first reconstructs every current paged request byte-for-byte after JSON reserialization. It then substitutes a size-ranked page or a case-sensitive description prefix filter (`Obsolete`), or combines the two IDs and removes both pairs at once with one existing-length receipt. It assumes the same preamble, no new tool schema, no retries, no denial, and no overhead for teaching the new syntax. No batch is authorized or executed. Listing content and costs could differ with ambiguous descriptions, competing large logs or actual provider caching.
+The real `pictx list largest` and `pictx find Obsolete` arms each require **two** confirmations, matching the paged previews. The scripted driver knows the IDs; the test checks that both appear in the helper response and the largest result (current evidence) stays intact. The filter is a case-insensitive literal substring over the displayed description. Compared with the original offline predictions (182,964 and 181,512 bytes for buried targets), both totals are eight bytes lower: the revised hint is two bytes shorter on each of four requests. The test reconstructs the real paged, ranked and filtered bodies exactly after JSON reserialization.
 
-For buried targets, skipping two page turns dominates the difference; for recent targets, ranking alone saves nothing. Keep newest-first available. If extending discovery, prototype a bounded metadata query before changing authorization. Grouped edits would need their own all-or-nothing confirmation, revalidation and undo design. Even the shortest edit path sends more bytes than retention during this turn. These totals omit future savings and say nothing about model judgment, tokens or billing.
+Only the grouped variants are hypothetical. They combine IDs and remove both pairs at once with one existing-length receipt. No batch is authorized or executed. These estimates exclude any new system guidance, retries or denials. Grouped edits would need separate approval, revalidation and undo design.
+
+When the targets are buried, a single ranked or filtered call avoids two page turns. For recent targets, ranking adds 15 bytes and filtering saves 1,437 bytes without changing the call count. Keep newest-first as the default. Ambiguous descriptions or competing large results can require more pages. Even the shortest edit path sends more bytes than retention during this turn. These totals omit future savings and say nothing about model judgment, tokens or billing.

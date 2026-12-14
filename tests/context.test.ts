@@ -212,3 +212,34 @@ test('a grant allows exactly one matching exclusion on the same live branch', as
     expect(instance.consume(ctx, decision, s.getLeafId()!)).toBe(false);
   }
 });
+
+test('pictx orders original byte sizes and searches only bounded descriptions before paging', async () => {
+  const { discovery } = await import('../src/context/pictx.ts');
+  const batch = Array.from({ length: 8 }, (_, i) => [
+    { ...assistant, content: [{ ...call, id: `k${i}`, arguments: { command: 'echo HIDDEN_CMD',
+      description: i === 7 ? 'not relevant' : `Build log [${i}] ` + 'x'.repeat(160) + 'HIDDEN_DESC' } }] },
+    { ...result, toolCallId: `k${i}`, content: [{ type: 'text', text: i < 2 ? 'é'.repeat(4096) : 'HIDDEN_DATA' }] },
+  ]).flat();
+  const manager = state([user, ...batch, stop, user]);
+  const ctx = { sessionManager: manager, isProjectTrusted: () => true } as unknown as ExtensionContext;
+  const helper = discovery({ getActiveTools: () => ['bash'] } as unknown as ExtensionAPI);
+  const run = (q: string) => helper(`pictx ${q}`, 'tool', ctx);
+  async function ids(query: string) {
+    const response = await run(query);
+    expect(response.isError).toBe(false);
+    const text = response.content[0]!.text;
+    expect(text).not.toContain('HIDDEN');
+    return text.split('\n').slice(1).map(row => JSON.parse(row).id);
+  }
+  expect(await ids('list largest')).toEqual(['id-3', 'id-1', 'id-15', 'id-13', 'id-11', 'id-9']);
+  expect(await ids('list largest 2')).toEqual(['id-7', 'id-5']);
+  expect(await ids('list oldest 2')).toEqual(['id-13', 'id-15']);
+  expect(await ids('find "bUILD Log" --page 2')).toEqual(['id-1']);
+  expect(await ids("find 'log [0]' --min-size 8K")).toEqual(['id-1']);
+  expect(await ids('find log --min-size 8193')).toEqual([]);
+  expect(await ids('find HIDDEN')).toEqual([]);
+  expect(await ids('find .*')).toEqual([]);
+  for (const query of ['find', 'find " "', 'find --page', 'find "unclosed', 'find log --page 0',
+    'find log --page 3', 'find log --min-size -1', 'find log --min-size 8M', 'find x;echo', 'list largest 0',
+    'list oldest | cat', 'list size', 'find log --min-size 8K --page 2']) expect((await run(query)).isError).toBe(true);
+});

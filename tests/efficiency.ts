@@ -1,5 +1,4 @@
-// Only the existing paged, single-approval workflow runs in Pi. Alternative
-// request shapes below are byte estimates, never commands or authorizations.
+// All single-target approvals run in Pi. Only batch operations remain offline estimates.
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -36,6 +35,7 @@ async function measure(old: boolean) {
     .concat(targets.map(id => `pictx exclude ${id}`));
   const fork = () => open(path).createBranchedSession(base.getLeafId()!)!;
   const passive = await rpcTurn({ cwd, env, path: fork(), flags, message: review });
+  const before = requests.length;
   const edited = fork();
   const actual = await rpcTurn({ cwd, env, path: edited, flags, command: plan.map(helper), message: review, approve: true });
   assert.equal(actual.errors, 0);
@@ -76,7 +76,7 @@ async function measure(old: boolean) {
   const ranked = rows.slice().sort((a,b) => b.bytes - a.bytes).slice(0,6);
   assert.equal(ranked[0]!.description, keep.description);
   assert.deepEqual(ranked.filter(r => r.description.startsWith('Obsolete')).map(r => r.id), targets);
-  // Rebuild calls with the fixture's wire IDs and receipt, never dispatch these variants.
+  // Rebuild calls with the fixture’s wire IDs. Never dispatch a batch.
   const receipt = actual.output;
   assert.match(receipt, /not an approval/);
   const first = actual.calls[1]!.messages.at(-1)!;
@@ -109,8 +109,20 @@ async function measure(old: boolean) {
   report('actual passive', passive.calls);
   report('actual paged', actual.calls);
   report('actual known IDs', direct.calls);
-  report('offline ranked', replay(top, ['pictx list largest']));
-  report('offline filtered', replay(matches, ['pictx find Obsolete']));
+  for (const [name, cmd, expected] of [
+    ['ranked', 'pictx list largest', top], ['filtered', 'pictx find Obsolete', matches],
+  ] as const) {
+    requests.length = before; // use the same synthetic call IDs as replay
+    const test = await rpcTurn({ cwd, env, path: fork(), flags, message: review, approve: true,
+      command: [cmd, ...plan.slice(pages)].map(helper) });
+    assert.equal(test.errors, 0);
+    assert.equal(test.dialogs, 2);
+    assert.deepEqual(test.previews, actual.previews);
+    assert.equal(test.calls[1]!.messages.at(-1)!.content, expected[0]);
+    assert.ok(JSON.stringify(test.calls) === JSON.stringify(replay(expected, [cmd])), `${name} differs from replay`);
+    if (old) assert.ok(total(test.calls) < total(actual.calls));
+    report(`actual ${name}`, test.calls);
+  }
   report('offline paged batch', replay(metadata, plan.slice(0, pages), true));
   report('offline filtered batch', replay(matches, ['pictx find Obsolete'], true));
   for (let i = 1; i >= 0; i--) {

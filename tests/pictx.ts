@@ -44,6 +44,13 @@ try {
   assert.match(list.output, /Bash pairs 1\/1/);
   assert.ok(list.output.includes(id));
   assert.doesNotMatch(list.output, /PRIVATE|printf|AGENTS/);
+  assert.match(JSON.stringify(enabled.messages[0]), /list \[largest\|oldest\].*find TEXT/);
+  const found = await run(fork(), 'pictx find "inspect data" --min-size 1');
+  assert.equal(JSON.parse(found.output.split('\n')[1]!).id, id);
+  assert.doesNotMatch(found.output, /PRIVATE|printf|AGENTS/);
+  assert.equal((await run(fork(), 'pictx find PRIVATE')).output, 'Matches 1/1');
+  assert.match((await run(fork(), 'pictx list largest', [...flags, '--no-approve'])).output, /unavailable/);
+  assert.match((await run(fork(), 'pictx find data; echo BAD')).output, /standalone Bash/);
   const detail = await run(branch, `pictx inspect ${id}`);
   assert.equal(JSON.parse(detail.output).id, id);
   const sibling = open().createBranchedSession(pair.parentId!)!;

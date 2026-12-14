@@ -26,7 +26,7 @@ In `./pi-hand`, **`/status`** opens a local overview of the current Pi model, pr
 
 **Manual working context:** `/hand context` lists older Bash pairs. Confirm an exclusion, manual summary, restore or undo to change future requests without deleting original messages. See [M3 controls and recovery](docs/M3.md). This is not a redaction mechanism.
 
-**Model proposals (opt-in):** `./pi-hand --hand-pictx` enables protected automatic rollover and read-only Bash discovery. Add `--hand-proposals` to let the model propose edits. Type `yes` to approve a preview. During a run, `/hand context grant exclude ID` can preauthorize one exclusion for the next assistant step; `/hand context revoke` cancels unused permission. See [limits and recovery](docs/M3.md).
+**Model proposals (opt-in):** `./pi-hand --hand-pictx` enables protected automatic rollover and read-only Bash discovery. For example, `pictx list largest` ranks original result sizes and `pictx find "build log" --min-size 8K` filters descriptions. Add `--hand-proposals` to let the model propose edits. Type `yes` to approve a preview. During a run, `/hand context grant exclude ID` can preauthorize one exclusion for the next assistant step; `/hand context revoke` cancels unused permission. See [limits and recovery](docs/M3.md).
 
 **Review guidance (experimental):** `./pi-hand --hand-feedback --hand-pictx --hand-strategy pressure-aware` suggests reviewing expensive history under pressure. Use `size-aware` for large results independent of pressure or `adaptive` for one early size check plus pressure guidance. Use `instructed` for a fixed task-boundary hint or `passive` (default) for neither. Both prerequisites are explicit. Review does not authorize edits. See [measurements and limits](docs/M3e.md#review-guidance).
 
@@ -83,6 +83,7 @@ bun install --frozen-lockfile --ignore-scripts
 bun run check                    # types, unit tests and loopback suites including M3e
 bun run context                  # loopback branch, checkpoint and recovery checks
 bun run eval:m3e                 # local search, feedback and context-edit comparisons
+bun run eval:efficiency          # measure discovery paths and separately model hypothetical batching
 bun run pictx                    # discovery, proposals, delegation and provider rejection
 bun run tui                      # interactive extension tests (requires tmux)
 bun run client                   # standalone RPC terminal tests (requires tmux)

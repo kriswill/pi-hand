@@ -54,6 +54,8 @@ Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disable
 
 **Minimum local gate (implemented).** `bun run eval:m3e` is part of `bun run check`. Reuse M3c–d’s existing rollover, recovery and authorization tests. Add only a short control, matched selective search and a noisy handover on shared ancestry. Cross feedback off/on with M3d disabled, passive, denied and approved. Fail on wrong evidence, stale targeting, replay, failed undo or a changed call budget. See [protocol, results and limits](M3e.md).
 
+**[Discovery comparison](M3e.md#discovery-versus-proposal-overhead) implemented.** `bun run eval:efficiency` measures ranked and description-filtered discovery against newest-first pagination, keeping the same two individually confirmed targets. Batch proposals remain offline estimates only.
+
 **[Strategy delivery](M3e.md#review-guidance) implemented; live outcomes pending.** Local gate: matched ten-request ramps per CLI (pressure thresholds plus 4,096, 17,271 and 36,864-byte logs), at most two reminders and at most 96 extra JSON bytes per request. Test eligibility, hysteresis and rollover separately. No behavioral claim based on scripted calls.
 
 1. **Define the comparison.** Use the [M3e strategies](SPEC.md#3e-context-management-strategy-and-evaluation) and the [controlled comparison](#controlled-comparison-repeat-at-each-useful-milestone) below. Match tasks, model, reasoning effort, tools and permissions across pi-hand variants. Keep M2b alone as a cost control. Report unmatched FreeHand differences separately. Set thresholds, reminder limits, success criteria, repetitions and stop budgets before testing.
