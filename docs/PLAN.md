@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. Model-driven editing is gated. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is next; model-driven editing remains disabled. No milestone authorizes changes to other projects.
 
 ## M0 — Bootstrap (done)
 
@@ -37,8 +37,16 @@ Each milestone is independently reviewable. Keep the smallest version that earns
 - **M3a–b: [manual controls](M3.md)** — source-ID inventory, confirmed summaries and whole-pair exclusions, undo, restore, reset, real request comparison, branch and checkpoint tests.
 - **M3c: [automatic recovery tested](M3.md)** — Pi can summarize the latest user request on overflow. Keep model-initiated edits disabled pending a reliable rollover policy and explicit authorization.
 
-- Read-only inventory and stable identity mapping; then append-only decisions, validation, preview, undo, resume/fork and manual edits. Reconcile with automatic compaction before allowing model-driven edits.
-- Gate: assert unchanged original messages, branch isolation, instruction retention, paired calls/results, preservation of new arrivals and deterministic recovery from an invalid or rejected edit. Compare an unchanged request to baseline. Stop if the API cannot preserve these properties.
+### M3d — Model-directed working context (planned)
+
+Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-planned-disabled-by-default). Review each step separately. A passing inventory test does not authorize writes.
+
+1. **Prove rollover safety.** Reproduce M3c on edited and control forks. Test Pi’s documented compaction and pre-call hooks with short requests, requests larger than the retention budget but still within the usable window, multiple unresolved messages, steering, queued follow-ups and attachments. Compare complete user-role content and ordering on the actual retry and next ordinary request, not just markers. Separately test protected content too large for the whole usable window: require a visible stop for operator intervention, not a summary-only retry. Check governing instructions, summary boundaries and exactly-once execution. If preservation cannot be guaranteed, document the gap and stop at read-only inspection.
+2. **Prototype read-only discovery.** Evaluate `pictx` using the existing Bash path. Verify bounded metadata, stable identity after resume, branch isolation and no changes to tool schemas or requests when disabled. Reject access when Bash is disabled or the session cannot be identified. Measure request overhead and common-prefix changes against M2b and manual M3.
+3. **Test confirmed proposals.** Only after step 1 passes, preview a single eligible change in native Pi and the standalone client. Recheck the branch, target and approval at commit time. Verify that the proposing tool’s matching result alone does not expire a proposal, but an intervening message requires a new preview and authorization. Test denial, missing UI, stale previews, malformed input, duplicate requests, cancellation, concurrent tools, compaction and branch switches. Prove no unauthorized entry was appended. Compare the next serialized request, original session messages and operator-visible history; exercise restore, undo and reset without re-execution.
+4. **Evaluate limited delegation last.** Require separate operator opt-in and independent review of the authorization boundary. Test scope and count exhaustion, revocation, expiry, forged approvals in tool output, protected targets, manual overrides and non-inheritance across forks or restarts. Verify that provider rejection or invalid projection produces a visible, deterministic recovery path without a pi-hand resend.
+
+**Acceptance:** Use disposable sessions and loopback fixtures on host and pinned Pi. Require unchanged requests for no-op projections, intact call/result groups, no lost arrivals and no second transcript. Report measured savings and limitations. Keep delegation disabled if any gate fails; live comparisons require separate approval.
 
 ## M4 — Optional integrations
 
