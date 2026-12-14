@@ -4,7 +4,7 @@
 
 ## Start and stop
 
-- `./pi-hand --demo` uses a disposable home, project and loopback provider. It runs one scripted turn with a synthetic chart. Type `demo` to repeat the script. The sample results are invented. No live account is needed.
+- `./pi-hand --demo` uses a disposable home, project and loopback provider. It runs one scripted turn with a synthetic chart. Type `demo` to repeat the script. The sample results and token counts are invented. No live account is needed.
 - `./pi-hand` uses your Pi installation, credentials, active extensions and session settings. The client sends no startup prompt. Normal prompts may incur costs and may execute commands. `--hand` is not a sandbox. There is no implicit `--approve`. Use Pi itself to manage logins and trust.
 - `./pi-hand --help` lists supported flags, including `--continue`, `--session PATH`, `--no-session`, `--provider`, `--model`, `--tools`, `--no-tools`, `--no-extensions` and `--no-mcp`. Some options affect other extensions and permissions: choose them deliberately.
 - `/exit` or Ctrl+D on empty input exits. Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
@@ -21,6 +21,8 @@
 | Discard staged image | `/detach` |
 | Recover a rejected submission when a newer draft was present | `/recover` with an empty editor and no staged image |
 | Start another session when idle | `/new` |
+| Session overview, including while busy | `/status` |
+| Last call, run and branch accounting | `/hand stats` |
 | Local help | `/help` |
 
 Attaching a file is explicit. It is sent with the next ordinary prompt (not a slash command) and may be persisted by Pi, including when using a remote provider. Replacing an image clears the previous attachment even if the new file cannot be loaded. Session changes clear staged images and rejected drafts. The client never reads image paths from model output. Transcript images sit in the text column with the rail alongside every row. Staged previews remain beside the editor. Pi’s native image component handles Kitty and iTerm2 graphics; unsupported terminals and formats show a label instead. PNG is the most portable. Use a direct Ghostty window for graphics; tmux normally falls back to text.

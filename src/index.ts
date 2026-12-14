@@ -1,6 +1,7 @@
+import { setupMetrics } from './metrics.ts';
 import { setupPresentation } from './presentation.ts';
 import { registerBash } from './bash.ts';
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { contextLabel, PREAMBLE, shellOnly } from './profile.ts';
 
 export default function piHand(pi: ExtensionAPI): void {
@@ -9,12 +10,29 @@ export default function piHand(pi: ExtensionAPI): void {
     default: false,
     description: 'Use pi-hand: minimal default preamble and only already-enabled Bash',
   });
+  pi.registerFlag('hand-client', { type: 'boolean', default: false, description: 'Report auth mode to the standalone client' });
   const ui = setupPresentation(pi);
   const enabled = () => pi.getFlag('hand') === true;
+  const metrics = setupMetrics(pi, enabled);
 
+  const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
+    if (ctx.mode !== 'rpc' || !enabled() || pi.getFlag('hand-client') !== true) return;
+    const registry = ctx.modelRegistry;
+    const label = !model ? 'no model' : registry.isUsingOAuth(model) ? 'OAuth configured'
+      : registry.hasConfiguredAuth(model) ? 'configured' : 'not configured';
+    ctx.ui.setStatus('pi-hand:auth', label);
+    ctx.ui.setStatus('pi-hand:account', model ? registry.getProviderDisplayName(model.provider) : 'unknown');
+  };
+  const mcpStatus = (ctx: ExtensionContext) => {
+    if (ctx.mode === 'rpc' && enabled() && pi.getFlag('hand-client') === true)
+      ctx.ui.setStatus('pi-hand:mcp', String(pi.getMcpServers().length));
+  };
+  pi.on('model_select', ({ model }, ctx) => { authStatus(ctx, model); });
   pi.on('session_start', (_event, ctx) => {
     const compact = ui.start(ctx);
     if (!enabled()) return;
+    authStatus(ctx);
+    mcpStatus(ctx);
     const tools = shellOnly(pi.getActiveTools());
     const bash = tools.length && pi.getAllTools().find((tool) => tool.name === 'bash');
     if (bash && bash.sourceInfo.source === 'builtin') registerBash(pi, ctx.cwd, compact);
@@ -33,8 +51,12 @@ export default function piHand(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand('hand', {
-    description: 'Show pi-hand mode, active Pi tools and context usage (no model call)',
-    handler: async (_args, ctx) => {
+    description: 'Show pi-hand status or usage totals (/hand stats); no model call',
+    handler: async (args, ctx) => {
+      if (enabled() && args.trim() === 'stats') {
+        ctx.ui.notify(metrics(ctx), 'info');
+        return;
+      }
       const tools = pi.getActiveTools().join(', ') || 'none';
       ctx.ui.notify(
         `pi-hand ${enabled() ? 'on' : 'off'} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}`,

@@ -1,0 +1,62 @@
+import { expect, test } from 'bun:test';
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from '@earendil-works/pi-coding-agent';
+import { branchStats } from '../src/accounting.ts';
+import { setupMetrics } from '../src/metrics.ts';
+
+const usage = { input: 20, cacheRead: 60, cacheWrite: 20, cacheWrite1h: 10,
+  output: 12, reasoning: 4, totalTokens: 112, cost: { total: 0.01 } };
+const message = { role: 'assistant', usage, stopReason: 'stop', durationMs: 500, content: 'PRIVATE_MARK' };
+const entry = { type: 'message', message };
+const tool = { type: 'message', message: { role: 'toolResult', durationMs: 80, content: 'PRIVATE_MARK' } };
+const branch = (...entries: object[]) => branchStats(entries as SessionEntry[]);
+
+test('branch totals include pre-compaction ancestors, summary and auxiliary usage without counting subsets twice', () => {
+  const { session, last } = branch(entry, tool, { type: 'compaction', usage }, { type: 'usage', usage }, entry);
+  expect(session.describe('session')).toContain('calls 2 (1.00s) · tools 1 (0.08s) · aux 2');
+  expect(session.describe('session')).toContain('in 80 · read 240 (60.0%) · write 80 · out 48 · cost ~$0.04');
+  expect(last?.describe('call')).toContain('in 20 · read 60 (60.0%) · write 20 · out 12');
+  expect(JSON.stringify(session)).not.toContain('PRIVATE_MARK');
+  expect(branch().session.describe('session')).toContain('no calls');
+});
+
+test('local branch summaries and compactions do not invent auxiliary usage', () => {
+  const { session } = branch(entry, { type: 'branch_summary' }, { type: 'compaction' });
+  expect(session.extra).toBe(0);
+  expect(session.describe('branch')).toContain('cost ~$0.01');
+});
+
+test('unknown, partial, zero-priced catalog and explicit billed zero remain distinct', () => {
+  const unreported = { type: 'message', message: { role: 'assistant', stopReason: 'error' } };
+  expect(branch(unreported).session.describe('s')).toContain('calls 1 (?)\n  tokens unknown · cost unknown');
+  expect(branch(entry, unreported).session.describe('s')).toContain('partial in 20');
+  const priced = (cost: object) => branch({ type: 'usage', usage: { ...usage, cost } }).session.describe('s');
+  expect(priced({ total: 0 })).toContain('cost unknown');
+  expect(priced({ total: 0, totalFromProvider: true })).toContain('cost $0');
+});
+
+test('one observed run across retry, compaction and queued work; settlement freezes time and branch switches clear it', () => {
+  const events = new Map<string, (event: object) => void>();
+  const pi = { on: events.set.bind(events) } as unknown as ExtensionAPI;
+  const report = setupMetrics(pi, () => true);
+  const ctx = { getContextUsage: () => undefined, sessionManager: { getBranch: () => [entry] } } as unknown as ExtensionContext;
+  const fire = (name: string, event = {}) => events.get(name)?.(event);
+  fire('agent_start');
+  fire('session_compact', { compactionEntry: {} });
+  expect(report(ctx)).not.toContain('aux');
+  fire('message_end', { message: { role: 'assistant', stopReason: 'error' } });
+  fire('agent_end');
+  fire('session_compact', { compactionEntry: { usage } });
+  for (let i = 0; i < 2; i++) {
+    fire('agent_start');
+    fire('message_end', { message: { role: 'user' } });
+    fire('message_end', entry);
+    fire('message_end', tool);
+    fire('agent_end');
+  }
+  expect(report(ctx)).toContain('Run active');
+  fire('agent_settled', { aborted: true });
+  expect(report(ctx)).toMatch(/Run aborted · [\d.]+s wall · prompts 2 · calls 3 .*tools 2 .*aux 1/);
+  expect(report(ctx)).not.toContain('PRIVATE_MARK');
+  fire('session_tree');
+  expect(report(ctx)).toContain('Run · not observed');
+});

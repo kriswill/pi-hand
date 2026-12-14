@@ -52,6 +52,8 @@ Render a continuous rail after Markdown layout. Keep long fenced scripts and gro
 
 ### 2. Telemetry
 
+[M2a](M2.md) provides `/hand stats` on demand, plus a FreeHand-style `/status` grid in the standalone terminal. The latter uses read-only Pi RPC, not a slash prompt, and includes all session branches. Keep account details to a provider name and authentication mode; never display credentials or infer a subscription plan.
+
 Separate per-call, per-run and session totals. Track available context occupancy, input, cache reads/writes, generated tokens, elapsed time, tool durations, turn count and cost when known. Explain provider-specific accounting; do not double-count cache reads. Separate user-visible status from an optional short model-facing update near the changing suffix. Avoid inserting a new system prefix on every call. Unknown/unpriced must not appear as zero/free. Keep raw commands, prompts, file contents and provider headers out of metrics.
 
 Use `agent_settled` for final idle, not `agent_end`: queued work, retries and compaction can lead to another attempt. Test aborted, failed and resumed runs. Do not duplicate Pi's terminal status reports.

@@ -41,7 +41,8 @@ const launch = '"$CLIENT" --provider localtest --model fixture --no-mcp --sessio
 try {
   await mkdir(cwd);
   await mkdir(join(agent, 'extensions'), { recursive: true });
-  await configure(agent);
+  await configure(agent, true);
+  fixture.usage = true;
   await writeFile(join(cwd, 'pixel.png'), Buffer.from(png, 'base64'));
   await writeFile(join(agent, 'extensions', 'test.ts'), `export default function(pi) {
     pi.registerCommand('oops', { description: 'Throw', handler: async () => {
@@ -81,6 +82,12 @@ try {
   keys('/image pixel.png', 'Enter');
   await waitFor('Attached: pixel.png');
   assert.equal(requests.length, 0);
+  keys('/status', 'Enter');
+  const cold = await waitFor('no usage reported');
+  assert.ok(cold.includes('fixture · off · localtest') && cold.includes('Attached: pixel.png'));
+  assert.match(cold, /Credentials +configured/);
+  assert.ok(!cold.includes('fixture-only'));
+  assert.equal(requests.length, 0);
   fixture.bashCall = { description: 'Read a sample', command: 'printf TOOL_OUTPUT' };
   fixture.intro = 'I will read a sample.';
   fixture.reply = 'Example:\n```sh\n' + 'echo hi\n'.repeat(14) + 'echo END_SCRIPT\n```\n\nVisible conclusion.';
@@ -92,6 +99,10 @@ try {
   assert.equal(requests.length, 2);
   assert.ok(JSON.stringify(requests[0]!.messages).includes(png));
   assert.match(requests[1]!.messages.find(m => m.role === 'tool')!.content, /TOOL_OUTPUT/);
+  keys('/status', 'Enter');
+  const priced = await waitFor('in 200 (70.0% cached) · out 24 · ~$0.00038');
+  assert.match(priced, /model calls 2 · tool calls 1/);
+  assert.equal(requests.length, 2);
   await click('Read a sample');
   assert.ok(!(await waitFor('TOOL_OUTPUT')).includes('END_SCRIPT'));
   await click('Read a sample');
@@ -105,11 +116,23 @@ try {
   tmux('resize-window', '-x', '56');
   await waitFor('Read a sample');
   tmux('resize-window', '-x', '106');
+  keys('/hand stats', 'Enter');
+  const stats = (await waitFor('Session branch')).replace(/\s+/g, ' ');
+  assert.ok(stats.includes('in 30 · read 70 (70.0%) · write 0 · out 12 · cost ~$0.00019'));
+  assert.match(stats, /Run stop · [\d.]+s wall · prompts 1 · calls 2 .*tools 1/);
+  assert.ok(stats.includes('in 60 · read 140 (70.0%) · write 0 · out 24 · cost ~$0.00038'));
+  await waitFor('Loading session', true);
   keys('C-d');
   await waitFor('EXIT=0');
   restart(launch);
   await waitFor('Read a sample');
   assert.equal(requests.length, 2, 'resume executed another request');
+  keys('/hand stats', 'Enter');
+  const resumed = (await waitFor('Run · not observed')).replace(/\s+/g, ' ');
+  assert.ok(resumed.includes('Session branch · prompts 1 · calls 2'));
+  assert.ok(resumed.includes('out 24 · cost ~$0.00038'));
+  assert.equal(requests.length, 2);
+  await waitFor('Loading session', true);
   keys('/replace', 'Enter');
   await waitFor('Read a sample', true);
   await waitFor('Loading session', true);
@@ -122,6 +145,9 @@ try {
   fixture.bashCall = { command: 'sleep 5', description: 'Wait to be interrupted' };
   keys('abort this', 'Enter');
   await waitFor('Running…');
+  keys('/status', 'Enter');
+  await waitFor('model calls 1 · tool calls 1');
+  assert.equal(requests.length, 1);
   keys('Escape');
   await waitFor('Interrupted after');
   keys('C-d');
@@ -156,6 +182,9 @@ try {
   restart('"$CLIENT" --demo');
   const demo = await waitFor('Worked for');
   assert.ok(demo.includes('408x116') && demo.includes('Check the sample report'));
+  keys('/status', 'Enter');
+  const panel = await waitFor('in 200 (70.0% cached) · out 24 · cost unknown');
+  assert.match(panel, /0 MCP registered at start/);
   keys('C-d');
   await waitFor('EXIT=0');
   // Synthetic RPC-only paths: deliberately rejected preflight and a stalled shutdown.
@@ -163,6 +192,7 @@ try {
 process.on('SIGTERM', () => {});
 setInterval(() => {}, 1000);
 let branch = 'old view';
+let stateReads = 0;
 for await (const line of console) {
   if (!line.trim()) continue;
   const c = JSON.parse(line);
@@ -178,6 +208,8 @@ for await (const line of console) {
     setTimeout(() => send({type:'response', command:c.type, id:c.id, success:false, error:'Rejected fixture'}), 400);
   } else {
     const data = {sessionId:'one', model:{id:'probe',input:['image']}, commands:[{name:'branch'}], messages:[{role:'user',content:branch}], thinkingLevel:'off'};
+    if (c.type === 'get_state' && ++stateReads === 2) data.model = {id:'updated',provider:'test'};
+    if (c.type === 'get_session_stats') Object.assign(data, {tokens:{input:1,cacheRead:0,cacheWrite:0,output:1}, assistantMessages:1,toolCalls:0});
     send({type:'response', command:c.type, id:c.id, success:true, data});
     if (c.type === 'get_commands') {
       send({type:'thinking_level_changed',level:'high'});
@@ -191,6 +223,8 @@ for await (const line of console) {
   await waitFor('Retries failed');
   await waitFor('Compaction failed');
   await waitFor('old view');
+  keys('/status', 'Enter');
+  await waitFor('updated · off · test');
   keys('/branch change', 'Enter');
   assert.ok(!(await waitFor('new view')).includes('old view'));
   await waitFor('Loading session', true);

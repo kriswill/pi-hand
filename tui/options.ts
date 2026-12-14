@@ -40,6 +40,7 @@ export async function demo() {
     await configure(agent);
     await writeFile(join(cwd, 'results.txt'), 'PASS editor\nPASS timeline\nFAIL narrow footer\n');
     fixture.demo = true;
+    fixture.usage = true;
     fixture.intro = 'I’ll read the sample report and count the passing checks.';
     fixture.bashCall = { description: 'Check the sample report', command: [
       '# Synthetic report in a disposable project', 'sleep 1', 'cat results.txt',

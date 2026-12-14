@@ -14,6 +14,10 @@ Run from this checkout after `bun install --frozen-lockfile --ignore-scripts`:
 
 The standalone app owns the screen. Pi runs as a child in RPC mode with this extension and `--hand`. Use **Ctrl+O** or click tool rows and long scripts to toggle details. **`/image PATH`** stages a local image for the next prompt, **`/detach`** removes it. Enter steers during work, Alt+Enter queues a follow-up, Esc interrupts, and Ctrl+D on an empty line exits. See [client controls, privacy and limitations](docs/CLIENT.md).
 
+## Usage on demand
+
+In `./pi-hand`, **`/status`** opens a local overview of the current Pi model, provider, authentication mode, context, session usage and extras. It works during a run. In either interface with `--hand`, **`/hand stats`** breaks down the last model call, observed run and active branch. Neither requests a model response. Unknown prices and missing usage are not zero. See [accounting and limits](docs/M2.md).
+
 ## Extension
 
 **Working today:** `--hand` narrows the active tool list to Bash if already enabled and uses a short default preamble. Pi still supplies trusted project files, skills, appended instructions and the working directory. Explicit custom or forced prompts win. `/hand` shows mode, active tools and context usage, without calling a model. Without the flag, the extension registers the flag and command but does not change tools or prompts.

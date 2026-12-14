@@ -120,6 +120,9 @@ try {
   keys('test task', 'Enter');
   const plain = await waitFor(' OK');
   assert.ok(!plain.includes('pi-hand  v'));
+  keys('/hand stats', 'Enter');
+  const totals = await waitFor('Session branch');
+  assert.ok(totals.includes('tokens unknown · cost unknown'));
   assert.deepEqual(await snapshot(off), active);
   tmux('kill-server');
 
@@ -157,6 +160,8 @@ try {
   once(retry, 'Worked for');
   assert.ok(retry.lastIndexOf('Worked for') > retry.lastIndexOf('Failed after'));
   assert.ok(requests.length >= 3);
+  keys('/hand stats', 'Enter');
+  await waitFor('Run stop');
   tmux('kill-server');
 
   await launch('queue', '-e', root, '--hand');
@@ -167,6 +172,8 @@ try {
   const queued = await waitFor('Worked for');
   once(queued, 'Worked for');
   assert.ok(JSON.stringify(requests.at(-1)?.messages).includes('follow up task'));
+  keys('/hand stats', 'Enter');
+  await waitFor(/Run stop .*prompts 2/);
   tmux('kill-server');
 
   await launch('group', '-e', root, '--hand');

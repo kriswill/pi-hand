@@ -1,3 +1,4 @@
+import { statusPanel, type Profile } from './status.ts';
 import { join } from 'node:path';
 import { CombinedAutocompleteProvider, Container, ProcessTerminal, ScrollView, TuiAltScreen,
   VStack, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
@@ -10,7 +11,8 @@ import { connect, type Event, type Options } from './rpc.ts';
 import { demo, options, usage } from './options.ts';
 import { Run } from './run.ts';
 
-const help = `Enter: send or steer · Alt+Enter: follow up · Esc: interrupt · Ctrl+O: expand all
+const help = `/status: session overview · /hand stats: usage by call, run and branch
+Enter: send or steer · Alt+Enter: follow up · Esc: interrupt · Ctrl+O: expand all
 Click a script or tool to toggle details. Page Up/Down: scroll. Ctrl+D on empty input: exit.
 /recover: restore a rejected draft · /image PATH: stage an image · /detach: remove it · /new: new Pi session · /exit: quit`;
 
@@ -39,6 +41,9 @@ async function start(config: Options, scripted: boolean) {
   let outstanding = new Set<string>();
   let changedSession = false;
   let syncFailed = false;
+  const profile: Profile = {};
+  let skills = 0;
+  let statusRequest: { id?: string; state?: RpcSessionState } | undefined;
   const commands = new Set<string>();
   const viewport = new ScrollView(chat, { primary: true, follow: 'end' });
   const status = (s: ProgramStatus['state']) => terminal.setProgramStatus({ app: 'pi-hand', state: s });
@@ -89,7 +94,7 @@ async function start(config: Options, scripted: boolean) {
     }
   }
   function refresh(block = false) {
-    if (block) { ready = false; syncFailed = false; }
+    if (block) { statusRequest = undefined; ready = false; syncFailed = false; }
     syncing = api.send({ type: 'get_state' });
   }
   function receive(e: Event) {
@@ -101,6 +106,7 @@ async function start(config: Options, scripted: boolean) {
         submitting = undefined;
       }
       if (!e.success) {
+        if (e.id === statusRequest?.id) statusRequest = undefined;
         chat.note(e.error, true);
         if (e.command === 'new_session') refresh(true);
         if (!ready && ['get_state', 'get_messages', 'get_commands'].includes(e.command)) {
@@ -112,6 +118,10 @@ async function start(config: Options, scripted: boolean) {
           if (e.data.disposition === 'handled') refresh(true);
           break;
         case 'get_state': {
+          if (statusRequest && e.id === statusRequest.id) {
+            statusRequest = { state: e.data, id: api.send({ type: 'get_session_stats' }) };
+            break;
+          }
           if (e.id !== syncing) break;
           const changed = state?.sessionId !== e.data.sessionId;
           state = e.data;
@@ -125,7 +135,18 @@ async function start(config: Options, scripted: boolean) {
           }
           break;
         }
-        case 'get_session_stats': usage = e.data.contextUsage?.percent ?? null; break;
+        case 'get_session_stats':
+          if (statusRequest && e.id === statusRequest.id) {
+            const snapshot = statusRequest.state;
+            statusRequest = undefined;
+            if (snapshot && snapshot.sessionId === e.data.sessionId && snapshot.sessionId === state?.sessionId) {
+              state = snapshot;
+              chat.addChild(statusPanel(snapshot, e.data, profile, skills));
+              ui.scrollToBottom();
+            } else chat.note('Session changed. Retry /status.', true);
+          }
+          if (state?.sessionId === e.data.sessionId) usage = e.data.contextUsage?.percent ?? null;
+          break;
         case 'get_messages':
           run.reconcile(e.data.messages, changedSession, () => {
             run.queued = 0;
@@ -137,7 +158,8 @@ async function start(config: Options, scripted: boolean) {
           changedSession = false;
           break;
         case 'get_commands': {
-          const local = ['help', 'new', 'exit', 'image', 'detach', 'recover'];
+          const local = ['help', 'status', 'new', 'exit', 'image', 'detach', 'recover'];
+          skills = e.data.commands.filter(c => c.source === 'skill').length;
           commands.clear();
           for (const c of e.data.commands) commands.add(c.name);
           editor.setAutocompleteProvider(new CombinedAutocompleteProvider(
@@ -159,7 +181,10 @@ async function start(config: Options, scripted: boolean) {
       switch (e.method) {
         case 'notify': chat.note(e.message, e.notifyType === 'error'); break;
         case 'setStatus':
-          if (e.statusKey !== 'pi-hand') {
+          if (e.statusKey === 'pi-hand:auth') profile.auth = e.statusText;
+          else if (e.statusKey === 'pi-hand:account') profile.account = e.statusText;
+          else if (e.statusKey === 'pi-hand:mcp') profile.mcp = e.statusText;
+          else if (e.statusKey !== 'pi-hand') {
             if (e.statusText) statuses.set(e.statusKey, e.statusText);
             else statuses.delete(e.statusKey);
           }
@@ -199,7 +224,8 @@ async function start(config: Options, scripted: boolean) {
     if (!ready || submitting) { editor.setText(text); chat.note('Pi is busy preparing the session. Press Enter again when ready.'); return; }
     editor.addToHistory(text);
     ui.scrollToBottom();
-    if (input === '/help') chat.note(help);
+    if (cmd === '/status') statusRequest = { id: api.send({ type: 'get_state' }) };
+    else if (input === '/help') chat.note(help);
     else if (input === '/detach') stage();
     else if (input === '/recover') {
       const draft = rejected.pop();

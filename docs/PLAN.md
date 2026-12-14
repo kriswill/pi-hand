@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 is next. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2a accounting is implemented. M2b optional model feedback is next. No milestone authorizes changes to other projects.
 
 ## M0 — Bootstrap (done)
 
@@ -26,7 +26,7 @@ Each milestone is independently reviewable. Keep the smallest version that earns
 - Build from the [one-turn preview](RPC-PREVIEW.md) without replacing the extension path. Verify the [client](CLIENT.md) in isolated fullscreen terminals with loopback Pi. Test script folding, clicks, images, dialogs, steering, queueing, abort, session restore, disabled tools and shutdown.
 - Keep the normal Pi TUI available. Do not claim complete parity: preserve explicit trust and require separate testing for live providers, full keyboard customization and additional terminal protocols.
 
-## M2 — Observability
+## M2 — Observability ([M2a accounting](M2.md) done; optional model feedback next)
 
 - Keep accounting available with the M1c UI off. Offer details on demand rather than duplicating pi-open-tui’s footer or settled summary.
 - Counters and duration aggregation first; then optional model feedback. Test cold start, unknown usage, cached input, unpriced providers, a retry, compaction, queued prompts, cancellation, resume and final settle. Keep status messages short.
