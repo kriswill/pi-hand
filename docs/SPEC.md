@@ -26,6 +26,22 @@ Keep a single `bash` declaration. Require a concise, plain-language description 
 
 The model should see combined command output, exit status or termination reason, elapsed time, and both ends of long results. Target a 40,000-character text budget **including** the omission marker; adjust against the actual Pi serialization limit. Preserve Unicode boundaries. Stream large outputs with bounded memory. Retain complete overflow output in a private local artifact, report its path or a truthful write error, and document ownership, cleanup and retention. Do not copy logs into telemetry. A `tool_result` hook alone cannot recover a prefix Pi has already discarded. Inspect `createBashTool`, `BashOperations` and supported overrides before choosing a hook.
 
+### 1c. Terminal presentation (planned)
+
+Make the conversation the focus, using FreeHand as a visual reference. Keep the prompt, tool execution, telemetry and session history independent of presentation. The following modes apply only to interactive Pi with `--hand`; without it, even `--hand-ui on` must leave Pi alone.
+
+| Selection | Presentation |
+| --- | --- |
+| `--hand` or `--hand --hand-ui auto` | Default to pi-hand unless a recognized UI extension is present. |
+| `--hand --hand-ui off` | Skip M1c. Keep the M1b profile, including Bash descriptions and expandable results. |
+| `--hand --hand-ui on` | Explicitly request pi-hand presentation even when a competing extension is detected. |
+
+Decide at startup. Let `/hand` report the requested mode, effective presentation and reason for yielding. In `auto`, treat pi-open-tui's registered `/open-tui` command as a compatibility signal, not proof that its footer is active. Pi 1.8.0 exposes the custom editor factory but not the current header or footer. Do not promise universal detection or dynamically reset another extension's components. Use documented Pi hooks only; no dependency on pi-open-tui or edits to its settings.
+
+- Connect the request, progress, tool activity and reply in a compact timeline. Prefer plain-language descriptions to raw commands. Group repetitive activity only when supported by actual events; never infer file edits from arbitrary shell text. Keep failures visible and individual calls, commands and results inspectable.
+- Mark success, failure or interruption once, with elapsed time, after `agent_settled`. Do not label intermediate retries or queued work as finished. Preserve Pi's native terminal reporting.
+- Keep the editor and footer minimal: model, reasoning effort and context occupancy when known. Show unknown usage honestly. Preserve input, shortcuts, completion, steering and other extensions' status messages. Put detailed metrics on demand in M2, not in a second permanent dashboard.
+
 ### 2. Telemetry
 
 Separate per-call, per-run and session totals. Track available context occupancy, input, cache reads/writes, generated tokens, elapsed time, tool durations, turn count and cost when known. Explain provider-specific accounting; do not double-count cache reads. Separate user-visible status from an optional short model-facing update near the changing suffix. Avoid inserting a new system prefix on every call. Unknown/unpriced must not appear as zero/free. Keep raw commands, prompts, file contents and provider headers out of metrics.
