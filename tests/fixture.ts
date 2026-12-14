@@ -16,7 +16,7 @@ type RequestBody = {
 };
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { bashCall?: BashCall; repeat?: number; failOnce?: number | 'overflow'; nextInput?: number; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
+export const fixture: { bashCall?: BashCall; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
 export const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -28,6 +28,11 @@ export const server = Bun.serve({
     if (fixture.demo && body.messages.at(-1)?.role === 'user') requests.length = 0;
     requests.push(body);
     if (fixture.demo) await Bun.sleep(350);
+    if (fixture.summaryDelay && !body.tools?.length) await Bun.sleep(fixture.summaryDelay);
+    if (fixture.overflows && body.tools?.length) {
+      fixture.overflows--;
+      fixture.failOnce = 'overflow';
+    }
     if (fixture.failOnce) {
       const status = fixture.failOnce;
       fixture.failOnce = undefined;

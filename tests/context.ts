@@ -13,19 +13,29 @@ const cwd = join(home, 'project');
 const env = { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1' };
 const session = join(home, 'test.jsonl');
 const probe = join(home, 'probe.ts');
-async function client(path: string, test: (prompt: (text: string, confirm?: boolean) => Promise<string>) => Promise<void>) {
+type Input = { text: string; image?: boolean; during?: boolean; queue?: 'steer' | 'followUp' };
+const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+async function client(path: string, test: (prompt: (text: string | Input, confirm?: boolean) => Promise<string>) => Promise<void>, guarded = false) {
   const events: Event[] = [];
   const rpc = connect({ bin: pi!, cwd, env, args: ['--no-extensions', '--no-mcp', '--provider', 'localtest',
-    '--model', 'fixture', '--session', path, '-e', probe] }, e => events.push(e));
+    '--model', 'fixture', '--session', path, '-e', probe, ...(guarded ? ['--hand-pictx'] : [])] }, e => events.push(e));
   const running = rpc.run();
-  async function prompt(text: string, confirm = false) {
-    const id = rpc.send({ type: 'prompt', message: text });
+  async function prompt(input: string | Input, confirm = false) {
+    const { text, image, queue, during } = typeof input === 'string' ? { text: input } : input;
+    const id = rpc.send({ type: 'prompt', message: text,
+      images: image ? [{type:'image', mimeType:'image/png', data:png}] : undefined });
     const limit = Date.now() + 8000;
     const notes: string[] = [];
     let acknowledged = false, done = false;
     while (Date.now() < limit) {
       const e = events.shift();
       if (!e) { await Bun.sleep(10); continue; }
+      if (queue && e.type === (during ? 'compaction_start' : 'tool_execution_start')) {
+        if (during) await Bun.sleep(90);
+        rpc.send({ type: 'prompt', message: 'QUEUED_' + queue, streamingBehavior: queue });
+      }
+      if (e.type === 'response' && !e.success) throw new Error(e.error);
+      if (e.type === 'message_end' && e.message.role === 'assistant' && e.message.stopReason === 'error') notes.push('model error');
       if (e.type === 'extension_error') throw new Error(e.error);
       if (e.type === 'extension_ui_request') {
         if (e.method === 'notify') notes.push(e.message);
@@ -34,14 +44,13 @@ async function client(path: string, test: (prompt: (text: string, confirm?: bool
       if (e.type === 'compaction_end') notes.push(`compacted ${e.reason} retry=${e.willRetry} ok=${!!e.result}`);
       if (e.type === 'agent_settled') done = true;
       if (e.type === 'response' && e.id === id) {
-        if (!e.success) throw new Error(e.error);
         assert.equal(e.command, 'prompt');
         acknowledged = true;
         if (text.startsWith('/')) { assert.equal(e.data.disposition, 'handled'); done = true; }
       }
       if (done && acknowledged) return notes.join('\n');
     }
-    throw new Error(`Timed out: ${text}`);
+    throw new Error(`Timed out: ${text.slice(0,40)}`);
   }
   try { await test(prompt); } finally { rpc.close(); await running; }
 }
@@ -53,6 +62,10 @@ try {
   await writeFile(join(cwd, 'AGENTS.md'), 'PROJECT_MARK');
   await writeFile(probe, `import { isDeepStrictEqual } from 'node:util';
     export default function (pi) {
+      pi.on('session_before_compact', (event, ctx) => {
+        if (event.reason === 'overflow' && ctx.sessionManager.getBranch().some(e =>
+          e.type === 'message' && JSON.stringify(e.message).includes('CANCEL_ME'))) return { cancel: true };
+      });
       pi.on('context', ({ messages }, ctx) => {
         const visible = ctx.sessionManager.buildSessionProjection().messages.filter(m => m.role !== 'system');
         ctx.ui.notify('mapping ' + messages.length + '/' + visible.length + ' ' + isDeepStrictEqual(messages,visible));
@@ -185,6 +198,140 @@ try {
       console.log(`Auto ${reason}: edited=${modified}, latest=${words} words, primary requests=${primary.length}`);
     });
   }
+  const user = (text: string) => ({ role: 'user', content: [{type:'text', text}] });
+  const realUsers = (r: typeof requests[number]) => r.messages.filter(m => m.role === 'user' &&
+    !JSON.stringify(m.content).includes('SUMMARY_FIXTURE'));
+  const primarySince = (start: number) => requests.slice(start).filter(r => r.messages.some(m =>
+    m.role === 'system' && JSON.stringify(m.content).includes('PROJECT_MARK')));
+  for (const [reason, modified, words, image] of [
+    ['threshold', true, 100, false], ['overflow', true, 100, false],
+    ['overflow', false, 100, true], ['overflow', true, 5, false],
+  ] as const) {
+    const path = open().createBranchedSession(modified ? edit.id : edit.parentId!)!;
+    const start = requests.length;
+    await client(path, async prompt => {
+      if (reason === 'threshold') fixture.nextInput = 3900;
+      else fixture.failOnce = 'overflow';
+      const notes = await prompt({ text: 'GUARDED ' + 'word '.repeat(words) + 'END', image });
+      assert.doesNotMatch(notes, /Context stopped/);
+      const primary = primarySince(start);
+      assert.ok(notes.includes(`compacted ${reason} retry=${reason === 'overflow'} ok=true`));
+      assert.equal(primary.length, reason === 'overflow' ? 2 : 1);
+      const original = realUsers(primary[0]!);
+      assert.equal(original.length, 3);
+      if (image) assert.ok(JSON.stringify(original).includes(png));
+      if (reason === 'overflow') assert.deepEqual(realUsers(primary[1]!), original);
+      await prompt('NEXT_GUARDED');
+      assert.deepEqual(realUsers(requests.at(-1)!), [...original, user('NEXT_GUARDED')]);
+    }, true);
+    await client(path, async prompt => {
+      await prompt('RESUME_GUARDED');
+      assert.deepEqual(realUsers(requests.at(-1)!), [...realUsers(requests[start]!),
+        user('NEXT_GUARDED'), user('RESUME_GUARDED')]);
+      if (image) {
+        fixture.failOnce = 'overflow';
+        const index = requests.length;
+        const notes = await prompt('ANOTHER ' + 'x'.repeat(450));
+        assert.match(notes, /compacted overflow retry=true ok=true/);
+        const calls = primarySince(index);
+        assert.equal(calls.length, 2);
+        assert.deepEqual(realUsers(calls[1]!), realUsers(calls[0]!));
+      }
+    }, true);
+  }
+  await client(open().createBranchedSession(edit.id)!, async prompt => {
+    const start = requests.length;
+    const notes = await prompt('TOO_LARGE ' + 'word '.repeat(6000));
+    assert.match(notes, /Context stopped/);
+    assert.equal(requests.length, start);
+  }, true);
+  for (const queue of ['steer', 'followUp'] as const) {
+    const path = open().createBranchedSession(edit.id)!;
+    await client(path, async prompt => {
+      fixture.bashCall = { command: `echo ${queue} >> queued; sleep 0.4`, description: 'Wait for input' };
+      fixture.repeat = requests.length + 1;
+      const index = requests.length;
+      await prompt({ text: 'WORK_MARK', queue });
+      const prior = realUsers(requests.at(-1)!);
+      assert.deepEqual(userTexts(prior).slice(-2), ['WORK_MARK', 'QUEUED_' + queue]);
+      fixture.failOnce = 'overflow';
+      const notes = await prompt('NEXT_' + queue + 'x'.repeat(500));
+      assert.match(notes, /compacted overflow retry=true ok=true/);
+      const primary = primarySince(index);
+      assert.deepEqual(realUsers(primary.at(-1)!), realUsers(primary.at(-2)!));
+      assert.deepEqual(realUsers(primary.at(-1)!).slice(0,-1), prior);
+    }, true);
+  }
+  fixture.summaryDelay = 450;
+  for (const queue of ['steer', 'followUp'] as const) {
+    await client(open().createBranchedSession(edit.id)!, async prompt => {
+      const index = requests.length;
+      fixture.failOnce = 'overflow';
+      const notes = await prompt({ text: 'DURING_' + 'x'.repeat(400), during: true, queue });
+      const primary = primarySince(index);
+      assert.match(notes, /compacted overflow retry=true ok=true/);
+      assert.equal(primary.length, queue === 'steer' ? 2 : 3);
+      if (queue === 'followUp') assert.deepEqual(realUsers(primary[1]!), realUsers(primary[0]!));
+      const original = realUsers(primary[0]!);
+      const expected = [...original, user('QUEUED_' + queue)];
+      assert.deepEqual(realUsers(primary.at(-1)!), expected);
+      await prompt('after queue');
+      assert.deepEqual(realUsers(requests.at(-1)!), [...expected, user('after queue')]);
+    }, true);
+  }
+  fixture.summaryDelay = undefined;
+  await client(open().createBranchedSession(edit.id)!, async prompt => {
+    const index = requests.length;
+    fixture.overflows = 2;
+    const notes = await prompt('TWICE_' + 'x'.repeat(450));
+    const primary = primarySince(index);
+    assert.equal(primary.length, 2);
+    assert.deepEqual(realUsers(primary[1]!), realUsers(primary[0]!));
+    assert.equal(notes.match(/model error/g)?.length, 2);
+  }, true);
+  // A corrupt pre-checkpoint intent must block even when another extension
+  // has appended an entry and the branch ends at the native checkpoint.
+  const broken = open().createBranchedSession(edit.id)!;
+  const brokenManager = SessionManager.open(broken, home, cwd);
+  brokenManager.appendCustomEntry('pi-hand:rollover', { v: 1, ids: [first.id], digest: 'bad' });
+  brokenManager.appendCustomEntry('other-extension', {});
+  const checkpoint = brokenManager.appendCompaction('BROKEN', edit.id, 100);
+  const fork = brokenManager.createBranchedSession(checkpoint)!;
+  for (const path of [broken, fork, broken]) await client(path, async prompt => {
+    const count = requests.length;
+    assert.match(await prompt('MUST_STOP'), /Context stopped/);
+    assert.equal(requests.length, count);
+  }, true);
+  const cancelled = open().createBranchedSession(edit.id)!;
+  await client(cancelled, async prompt => {
+    fixture.failOnce = 'overflow';
+    assert.match(await prompt('CANCEL_ME ' + 'word '.repeat(90)), /compacted overflow retry=false ok=false/);
+  }, true);
+  const cancelledManager = SessionManager.open(cancelled, home, cwd);
+  const records = cancelledManager.getBranch().flatMap(e => e.type === 'custom' ? [e.customType] : []);
+  assert.deepEqual(records.slice(-2), ['pi-hand:rollover', 'pi-hand:rollover-cancelled']);
+  cancelledManager.appendCompaction('SUMMARY_FIXTURE', cancelledManager.getLeafId()!, 100);
+  await client(cancelled, async prompt => {
+    await prompt('MANUAL_BASE');
+    assert.deepEqual(realUsers(requests.at(-1)!), [user('MANUAL_BASE')]);
+  }, true);
+  const growing = open().createBranchedSession(edit.id)!;
+  await client(growing, async prompt => {
+    for (const turn of ['ONE', 'TWO']) {
+      fixture.failOnce = 'overflow';
+      assert.match(await prompt(turn + 'a'.repeat(3300)), /compacted overflow retry=true ok=true/);
+    }
+    const count = requests.length;
+    assert.match(await prompt('THREE' + 'b'.repeat(6500)), /Context stopped/);
+    assert.equal(requests.length, count);
+  }, true);
+  await configure(agent, false, 32768);
+  await client(growing, async prompt => {
+    await prompt('REVIEW');
+    assert.deepEqual(userTexts(realUsers(requests.at(-1)!)).slice(-4), [
+      'ONE' + 'a'.repeat(3300), 'TWO' + 'a'.repeat(3300), 'THREE' + 'b'.repeat(6500), 'REVIEW']);
+  }, true);
+  assert.equal(await readFile(join(cwd, 'queued'), 'utf8'), 'steer\nfollowUp\n');
   assert.equal(await readFile(join(cwd, 'counter'), 'utf8'), 'run\n');
   console.log('Context: mapping, cancellation, exclude, resume, forks, summary, undo, restore, checkpoint and fallback passed.');
 } finally {

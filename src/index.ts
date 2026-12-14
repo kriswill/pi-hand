@@ -1,3 +1,4 @@
+import { setupRollover } from './context/rollover.ts';
 import { setupContext } from './context/commands.ts';
 import { setupFeedback } from './feedback.ts';
 import { setupMetrics } from './metrics.ts';
@@ -17,6 +18,9 @@ export default function piHand(pi: ExtensionAPI): void {
   const enabled = () => pi.getFlag('hand') === true;
   const metrics = setupMetrics(pi, enabled);
   const context = setupContext(pi, enabled);
+  pi.registerFlag('hand-pictx', { type: 'boolean', default: false, description: 'Enable protected automatic rollover and pictx' });
+  const pictx = () => enabled() && pi.getFlag('hand-pictx') === true;
+  setupRollover(pi, pictx);
   const feedback = setupFeedback(pi, enabled);
 
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
