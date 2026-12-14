@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { getCapabilities, setCapabilities } from '@earendil-works/pi-tui';
-import { image } from '../tui/view.ts';
+import { image, paint, transcriptImage } from '../tui/view.ts';
 import { options } from '../tui/options.ts';
 
 const pixel = {
@@ -14,10 +14,13 @@ test('Pi image component emits graphics for Kitty and iTerm2, dimensions elsewhe
     for (const images of ['kitty', 'iterm2'] as const) {
       setCapabilities({ ...caps, images });
       const rows = image(pixel).render(80);
+      const framed = transcriptImage(pixel).render(84);
+      expect(framed.every(row => row.startsWith(paint('dim', ' │') + '  '))).toBe(true);
+      expect(framed.join('')).toContain(images === 'kitty' ? '\x1b_G' : '\x1b]1337;File=');
       expect(rows.join('')).toContain(images === 'kitty' ? '\x1b_G' : '\x1b]1337;File=');
     }
     setCapabilities({ ...caps, images: null });
-    expect(image(pixel).render(80).join('')).toContain('1x1');
+    expect(transcriptImage(pixel).render(80).join('')).toContain('1x1');
   } finally { setCapabilities(caps); }
 });
 

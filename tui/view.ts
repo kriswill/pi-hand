@@ -19,6 +19,14 @@ export type Picture = { type: 'image'; data: string; mimeType: string };
 export const image = (pic: Picture, maxHeightCells = 15) => new Image(pic.data, pic.mimeType,
   { fallbackColor: (text) => paint('muted', text) }, { maxHeightCells, maxWidthCells: 64 });
 
+export function transcriptImage(pic: Picture): Component {
+  const preview = image(pic);
+  return {
+    invalidate: () => preview.invalidate(),
+    render: width => width < 6 ? [] : preview.render(width - 4).map(row => indent + row),
+  };
+}
+
 export function lines(render: (width: number) => string[]): Component {
   return { render: (width) => width < 6 ? [] : render(width), invalidate() {} };
 }
@@ -141,8 +149,7 @@ export class Conversation extends Container {
 
   picture(pic: Picture) {
     this.group = undefined;
-    // Do not add a gutter to terminal image protocol lines.
-    this.addChild(image(pic));
+    this.addChild(transcriptImage(pic));
   }
 
   note(text: string, error = false) {
