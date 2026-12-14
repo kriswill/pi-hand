@@ -1,4 +1,5 @@
-import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext, Theme } from '@earendil-works/pi-coding-agent';
+import { ink } from './colors.ts';
 import { liveStatus } from './live.ts';
 import { timeline } from './timeline.ts';
 import { activity } from './tool-view.ts';
@@ -21,12 +22,12 @@ export function presentation(pi: ExtensionAPI, ctx: ExtensionContext) {
   return { active: true, label: `UI ${requested} → pi-hand` };
 }
 
-export function footerLine(width: number, model: string, percent: number | null, accent = (s: string) => s, shortcut = '') {
+export function footerLine(width: number, model: string, percent: number | null, accent = (s: string) => s, shortcut = '', track = (s: string) => s) {
   const known = percent !== null && Number.isFinite(percent) && percent >= 0;
   const level = known ? `${Math.round(percent)}%` : '?';
   const size = Math.max(12, Math.min(40, Math.floor(width / 4)));
   const filled = known ? Math.min(size, Math.round(percent * size / 100)) : 0;
-  const bar = known && width >= 55 ? accent('━'.repeat(filled)) + '─'.repeat(size - filled) + ' ' : '';
+  const bar = known && width >= 55 ? accent('━'.repeat(filled)) + track('─'.repeat(size - filled)) + ' ' : '';
   const usage = width >= 24 ? `context ${bar}${level}` : level;
   const room = width - visibleWidth(usage);
   if (room < 3) return truncateToWidth(usage, width);
@@ -58,7 +59,8 @@ function mount(ctx: ExtensionContext, live: ReturnType<typeof liveStatus>) {
         const binding = key(live.active ? 'tui.input.submit' : 'app.tools.expand');
         const hint = binding ? `${binding} ${live.active ? 'queues a message' : 'details'}` : '';
         const inset = width >= 60 ? '  ' : '';
-        const line = footerLine(width - inset.length * 2, label, usage, (s) => theme.fg('accent', s), hint);
+        const line = footerLine(width - inset.length * 2, label, usage,
+          (s) => ink(theme, 'accent', s), hint, (s) => ink(theme, 'dim', s));
         const lines = [inset + theme.fg('muted', line)];
         for (const [key, status] of data.getExtensionStatuses()) {
           if (key !== 'pi-hand' && status) lines.push(truncateToWidth(status.replace(/\s+/g, ' '), width));
@@ -74,6 +76,7 @@ export function setupPresentation(pi: ExtensionAPI) {
     type: 'string', default: 'auto', description: 'Terminal presentation with --hand: auto, on or off',
   });
   let state = { active: false, label: 'UI off (profile disabled)' };
+  let theme: Theme | undefined;
   const group = activity();
   const live = liveStatus(pi);
   pi.on('tool_execution_end', (event) => {
@@ -82,7 +85,7 @@ export function setupPresentation(pi: ExtensionAPI) {
   let start: number | undefined;
   let outcome: 'error' | 'aborted' | 'length' | undefined;
   pi.registerMarkdownTransformer((text, { messageType, availableWidth }) =>
-    state.active ? timeline(text, availableWidth, messageType === 'user') : text,
+    state.active ? timeline(text, availableWidth, messageType === 'user', theme) : text,
   { messageTypes: ['user', 'assistant'] });
   pi.on('agent_start', (_event, ctx) => {
     if (!state.active) return;
@@ -110,7 +113,10 @@ export function setupPresentation(pi: ExtensionAPI) {
       : outcome === 'length' ? '■ Reply cut short after'
       : outcome === 'error' ? '✗ Failed after' : '✓ Worked for';
     outcome = undefined;
-    ctx.ui.notify(`╰─ ${label} ${seconds}s`, 'info');
+    const paint = ctx.ui.theme;
+    const icon = label[0] === '✓' ? ink(paint, 'success', '✓')
+      : paint.fg(label[0] === '✗' ? 'error' : 'warning', label[0]!);
+    ctx.ui.notify(ink(paint, 'dim', '╰─ ') + icon + ink(paint, 'muted', `${label.slice(1)} ${seconds}s`), 'info');
   });
   return {
     start(ctx: ExtensionContext) {
@@ -118,6 +124,7 @@ export function setupPresentation(pi: ExtensionAPI) {
       outcome = undefined;
       state = presentation(pi, ctx);
       live.reset();
+      theme = state.active ? ctx.ui.theme : undefined;
       if (state.active) mount(ctx, live);
       group.break();
       return state.active ? group : undefined;

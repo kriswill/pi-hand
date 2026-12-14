@@ -1,5 +1,6 @@
 import type { ToolDefinition, BashToolDetails } from '@earendil-works/pi-coding-agent';
 import { Text, stripTerminalSequences, truncateToWidth } from '@earendil-works/pi-tui';
+import { ink } from './colors.ts';
 import type { BashParameters } from './bash.ts';
 
 type Row = { count?: number; hidden?: boolean };
@@ -28,13 +29,13 @@ export const compactBash = (defaultTimeout: number, group: ReturnType<typeof act
   renderCall(args, theme, ctx) {
     const label = typeof args?.description === 'string' ? args.description : 'Bash';
     const title = stripTerminalSequences(label).replace(/\s+/g, ' ');
-    const rail = theme.fg('dim', '├─ ');
+    const rail = ink(theme, 'dim', '├─ ');
     if (ctx.executionStarted && !ctx.isPartial && !ctx.isError) group.complete(ctx.state, ctx.invalidate);
     if (!ctx.expanded && !ctx.isError) {
       if (ctx.state.hidden) return new Text('', 0, 0);
       const n = ctx.state.count ?? 1;
       const text = n > 1 ? `Ran ${n} shell commands` : title;
-      return new Text(rail + theme.fg(ctx.isPartial ? 'accent' : 'muted', text), ctx.outputPad, 0);
+      return new Text(rail + ink(theme, ctx.isPartial ? 'accent' : 'muted', text), ctx.outputPad, 0);
     }
     const timer = ctx.durationMs === undefined ? '' : ` · ${(ctx.durationMs / 1000).toFixed(1)}s`;
     const timeout = typeof args?.timeout === 'number' ? args.timeout : defaultTimeout;

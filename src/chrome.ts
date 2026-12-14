@@ -1,3 +1,4 @@
+import { ink } from './colors.ts';
 import type { Keys } from './live.ts';
 import { homedir } from 'node:os';
 import { CustomEditor, type ExtensionContext } from '@earendil-works/pi-coding-agent';
@@ -38,9 +39,9 @@ export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
             const hint = truncateToWidth(prompt, width - this.getPaddingX() - 2);
             const cells = visibleWidth(hint);
             if (cells && body.endsWith(' '.repeat(cells))) body = body.slice(0, -cells).trimEnd() +
-              ctx.ui.theme.fg('dim', hint);
+              ink(ctx.ui.theme, 'muted', hint);
           }
-          lines[1] = ctx.ui.theme.fg('accent', '› ') + body;
+          lines[1] = ink(ctx.ui.theme, 'accent', '› ') + body;
           return lines;
         }
       }(tui, theme, keys);

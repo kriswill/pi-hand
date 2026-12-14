@@ -11,7 +11,7 @@ const cwd = join(home, 'project');
 const root = join(import.meta.dir, '..');
 let socket = '';
 const env = { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent,
-  PI_OFFLINE: '1', LANG: 'C.UTF-8', SHELL: Bun.which('bash')! };
+  PI_OFFLINE: '1', COLORTERM: 'truecolor', LANG: 'C.UTF-8', SHELL: Bun.which('bash')! };
 function tmux(...args: string[]) {
   const result = Bun.spawnSync(['tmux', '-S', socket, '-f', '/dev/null', ...args], { env, cwd });
   if (result.exitCode !== 0) throw new Error(result.stderr.toString());
@@ -66,6 +66,9 @@ try {
   await waitFor('UI auto → pi-hand');
   keys('test task', 'Enter');
   const collapsed = await waitFor('Worked for');
+  const styled = tmux('capture-pane', '-p', '-e');
+  assert.ok(styled.includes('38;2;88;88;88m├─'), 'missing subdued timeline color');
+  assert.ok(styled.includes('38;2;48;220;125m✓'), 'missing green success mark');
   once(collapsed, '├─ Show sample output');
   assert.ok(!collapsed.includes('SAMPLE_RESULT'));
   once(collapsed, '› test task');

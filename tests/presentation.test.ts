@@ -47,6 +47,7 @@ function activeUI() {
   const ctx = {
     mode: 'tui',
     ui: {
+      theme: { fg: (_tone: string, text: string) => text },
       setHeader() {}, setFooter() {}, setWorkingIndicator() {}, setWorkingMessage() {},
       getEditorComponent: () => undefined, setEditorComponent() {},
       notify(text: string) { summaries.push(text); },
