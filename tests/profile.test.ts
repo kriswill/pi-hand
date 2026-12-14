@@ -11,6 +11,7 @@ function session(on: boolean, initial: string[]) {
     registerFlag() {},
     getFlag: () => on,
     getActiveTools: () => active,
+    getAllTools: () => [],
     setActiveTools: (names: string[]) => {
       active = names;
     },

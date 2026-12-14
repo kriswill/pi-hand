@@ -1,6 +1,6 @@
 # pi-hand specification
 
-Status: experimental. Only the baseline below ships today. Reference points: FreeHand 0.1.5 and Pi 1.8.0. This is an independent extension, not a source port or a promise of parity.
+Status: experimental. The baseline and opt-in shell ship today. Reference points: FreeHand 0.1.5 and Pi 1.8.0. This is an independent extension, not a source port or a promise of parity.
 
 ## Question
 
@@ -18,9 +18,9 @@ Can a minimal Pi profile preserve the quality and autonomy of a long FreeHand se
 
 Pi discovers `src/index.ts` via the package manifest. At `session_start`, `--hand` intersects the active tools with `bash`. At `before_agent_start` it repeats the intersection for the structured prompt and sets `customPrompt` only if there is no explicit custom or forced prompt. This trims Pi's default preamble and built-in guidance without dropping its other structured context. With Bash unavailable, expose no tools. Use a stable prefix; never put counters or time there. `/hand` reports the mode, tools and `ctx.getContextUsage()`; unknown is not zero. No changes to automatic compaction.
 
-## Planned capabilities
+## Capabilities
 
-### 1. Shell result and human display
+### 1. Shell result and human display (implemented; see [M1b](M1b.md))
 
 Keep a single `bash` declaration. Require a concise, plain-language description of the action in the person's language, a command, and support a bounded timeout with clearly documented units. The human sees the description, can inspect details and sees completion status. Preserve normal Pi cwd, environment policy, command prefixes, interruption and timeout handling. Don't override user-entered `!` commands as a side effect.
 

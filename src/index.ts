@@ -1,3 +1,4 @@
+import { registerBash } from './bash.ts';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { contextLabel, PREAMBLE, shellOnly } from './profile.ts';
 
@@ -12,6 +13,8 @@ export default function piHand(pi: ExtensionAPI): void {
   pi.on('session_start', (_event, ctx) => {
     if (!enabled()) return;
     const tools = shellOnly(pi.getActiveTools());
+    const bash = tools.length && pi.getAllTools().find((tool) => tool.name === 'bash');
+    if (bash && bash.sourceInfo.source === 'builtin') registerBash(pi, ctx.cwd);
     pi.setActiveTools(tools);
     if (ctx.hasUI)
       ctx.ui.setStatus('pi-hand', tools.length ? 'pi-hand · bash' : 'pi-hand · no tools');

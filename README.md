@@ -4,11 +4,19 @@ A private, local [Pi](https://pi.dev/) extension for testing a FreeHand-style co
 
 **Working today:** `--hand` narrows the active tool list to Bash if already enabled and uses a short default preamble. Pi still supplies trusted project files, skills, appended instructions and the working directory. Explicit custom or forced prompts win. `/hand` shows mode, active tools and context usage, without calling a model. Without the flag, the extension registers the flag and command but does not change tools or prompts.
 
-**Not yet implemented:** custom shell output, model-facing telemetry, editable context, checkpointing and integrations. The current profile uses Pi's own Bash, persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
+**Not yet implemented:** model-facing telemetry, editable context, checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
+
+## Bash with `--hand`
+
+When active Bash is Pi’s built-in tool at session start, pi-hand replaces its model-facing definition. It leaves a pre-existing third-party Bash definition alone. The replacement requires a short description and command. Expand the tool row to see the command. Timeout is in seconds (0.001–3,600; default 120). Pi handles the working directory, shell path, command prefix, environment and interruption. User-entered `!` commands are unchanged.
+
+The result shows combined stdout/stderr, exit code or termination reason, and elapsed time. The first and last parts share 40,000 Unicode code points, including the omission marker. Status and file notices are extra. Output is collected during execution and displayed on completion, not streamed to the screen.
+
+**Overflow files can contain sensitive output.** The extension saves the full combined bytes in a new owner-only `pi-hand-<uuid>.log` under the system temporary directory. The model receives its path or a write error. You own the file: remove it once finished. No expiry or automatic cleanup on session exit; system temp cleanup can remove it independently. Timed-out commands retain captured overflow. Cancellation and write failures trigger best-effort removal; crashes can leave partial files. Disk use is not capped.
 
 ## Run it
 
-Run commands from this checkout in a normal shell. Tested with Pi 1.8.0, Bun 1.4.5 on Linux. Pi loads TypeScript directly; the extension has no runtime dependencies beyond Pi.
+Run commands from this checkout in a normal shell. Tested with Pi 1.8.0, Bun 1.4.5 on Linux. Pi loads TypeScript directly; the extension has no runtime dependencies beyond Pi and its bundled TypeBox.
 
 ```sh
 # One session, no settings changes. Explicitly load just this extension.
