@@ -31,6 +31,7 @@ async function client(path: string, test: (prompt: (text: string, confirm?: bool
         if (e.method === 'notify') notes.push(e.message);
         if (e.method === 'confirm') rpc.send({ type: 'extension_ui_response', id: e.id, confirmed: confirm });
       }
+      if (e.type === 'compaction_end') notes.push(`compacted ${e.reason} retry=${e.willRetry} ok=${!!e.result}`);
       if (e.type === 'agent_settled') done = true;
       if (e.type === 'response' && e.id === id) {
         if (!e.success) throw new Error(e.error);
@@ -57,7 +58,7 @@ try {
         ctx.ui.notify('mapping ' + messages.length + '/' + visible.length + ' ' + isDeepStrictEqual(messages,visible));
       });
     }`);
-  fixture.bashCall = { command: 'echo run >> counter; printf RESULT_MARK', description: 'Show sample result' };
+  fixture.bashCall = { command: "echo run >> counter; printf '%s%s' RESULT_ MARK", description: 'Show sample result' };
   const cmd = '/hand context';
   let id = '';
   const wire = () => requests.at(-1)!.messages;
@@ -65,7 +66,7 @@ try {
   await client(session, async prompt => {
     assert.match(await prompt('FIRST_MARK'), /mapping 1\/1 true\nmapping 3\/3 true/);
     assert.match(await prompt(cmd), /0 eligible/);
-    assert.match(await prompt('SECOND_MARK'), /mapping 5\/5 true/);
+    assert.match(await prompt('SECOND_MARK ' + 'older '.repeat(200)), /mapping 5\/5 true/);
     const list = await prompt(cmd);
     id = list.match(/(\w+)  assistant  Bash pair/)![1]!;
     assert.ok(!list.includes('RESULT_MARK'));
@@ -132,6 +133,58 @@ try {
     assert.match(await prompt(`${cmd} reset`, true), /reset to Pi projection/);
     assert.match(await prompt(`${cmd} verify`), /0 active/);
   });
+  await configure(agent, false, 4096);
+  await writeFile(join(agent, 'settings.json'), JSON.stringify({
+    compaction: { enabled: true, reserveTokens: 512, keepRecentTokens: 64 },
+  }));
+  fixture.usage = true;
+  fixture.reply = 'NORMAL_REPLY';
+  fixture.summaryReply = 'SUMMARY_FIXTURE';
+  const userTexts = (messages: typeof requests[number]['messages']) => messages
+    .filter(m => m.role === 'user').map(({ content }) => Array.isArray(content)
+      ? content.map(part => part.text).join('') : content);
+  assert.ok(!fixture.bashCall.command.includes('RESULT_MARK'));
+  for (const [reason, modified, words] of [
+    ['threshold', true, 100], ['overflow', true, 100], ['overflow', false, 100], ['overflow', true, 5],
+  ] as const) {
+    const path = open().createBranchedSession(modified ? edit.id : edit.parentId!)!;
+    await client(path, async prompt => {
+      const start = requests.length;
+      if (reason === 'threshold') fixture.nextInput = 3900;
+      else fixture.failOnce = 'overflow';
+      const latest = 'LATEST_MARK ' + 'word '.repeat(words) + 'END_MARK';
+      const notes = await prompt(latest);
+      const overflow = reason === 'overflow';
+      assert.ok(notes.includes(`compacted ${reason} retry=${overflow} ok=true`), notes);
+      assert.equal(notes.split('compacted ').length, 2);
+      const batch = requests.slice(start);
+      const primary = batch.filter(r => r.messages.some(m => m.role === 'system' &&
+        JSON.stringify(m.content).includes('PROJECT_MARK')));
+      assert.equal(primary.length, overflow ? 2 : 1, 'only overflow retries the primary request');
+      const firstRequest = JSON.stringify(primary[0]!.messages);
+      assert.equal(userTexts(primary[0]!.messages).at(-1), latest);
+      assert.equal(firstRequest.includes('RESULT_MARK'), !modified);
+      const summaries = batch.filter(r => !primary.includes(r)).flatMap(r => userTexts(r.messages));
+      // Native compaction is not a redaction boundary: it reads the original result.
+      assert.ok(summaries.some(s => s.includes('RESULT_MARK')));
+      if (overflow) {
+        const retry = userTexts(primary[1]!.messages);
+        assert.ok(retry.some(s => s.includes('SUMMARY_FIXTURE')));
+        if (words === 5) assert.equal(retry.at(-1), latest);
+        else {
+          assert.ok(summaries.some(s => s.includes(latest)));
+          assert.equal(retry.length, 1);
+          assert.ok(!retry[0]!.includes('LATEST_MARK'));
+        }
+      }
+      assert.match(await prompt(`${cmd} verify`), /0 active/);
+      assert.match(await prompt('AFTER_AUTO'), /true/);
+      const next = JSON.stringify(wire());
+      for (const mark of ['PROJECT_MARK', 'SUMMARY_FIXTURE', 'AFTER_AUTO']) assert.ok(next.includes(mark));
+      if (!overflow || words === 5) assert.ok(userTexts(wire()).includes(latest));
+      console.log(`Auto ${reason}: edited=${modified}, latest=${words} words, primary requests=${primary.length}`);
+    });
+  }
   assert.equal(await readFile(join(cwd, 'counter'), 'utf8'), 'run\n');
   console.log('Context: mapping, cancellation, exclude, resume, forks, summary, undo, restore, checkpoint and fallback passed.');
 } finally {

@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection is implemented; automatic compaction stress and model authorization are still open. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. Model-driven editing is gated. No milestone authorizes changes to other projects.
 
 ## M0 — Bootstrap (done)
 
@@ -35,7 +35,7 @@ Each milestone is independently reviewable. Keep the smallest version that earns
 ## M3 — Context projection
 
 - **M3a–b: [manual controls](M3.md)** — source-ID inventory, confirmed summaries and whole-pair exclusions, undo, restore, reset, real request comparison, branch and checkpoint tests.
-- **M3c: outstanding** — prove near-window automatic compaction and overflow recovery before considering authorized model-initiated edits.
+- **M3c: [automatic recovery tested](M3.md)** — Pi can summarize the latest user request on overflow. Keep model-initiated edits disabled pending a reliable rollover policy and explicit authorization.
 
 - Read-only inventory and stable identity mapping; then append-only decisions, validation, preview, undo, resume/fork and manual edits. Reconcile with automatic compaction before allowing model-driven edits.
 - Gate: assert unchanged original messages, branch isolation, instruction retention, paired calls/results, preservation of new arrivals and deterministic recovery from an invalid or rejected edit. Compare an unchanged request to baseline. Stop if the API cannot preserve these properties.

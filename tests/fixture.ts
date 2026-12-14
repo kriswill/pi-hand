@@ -16,7 +16,7 @@ type RequestBody = {
 };
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { bashCall?: BashCall; repeat?: number; failOnce?: number; truncate?: boolean; reply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
+export const fixture: { bashCall?: BashCall; repeat?: number; failOnce?: number | 'overflow'; nextInput?: number; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
 export const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -31,6 +31,10 @@ export const server = Bun.serve({
     if (fixture.failOnce) {
       const status = fixture.failOnce;
       fixture.failOnce = undefined;
+      if (status === 'overflow') return Response.json({ error: {
+        message: "This model's maximum context length is 4096 tokens. You requested 4200 tokens.",
+        code: 'context_length_exceeded',
+      } }, { status: 400 });
       return Response.json({ error: { message: 'Synthetic failure' } }, { status });
     }
     const call = fixture.bashCall && requests.length <= (fixture.repeat ?? 1);
@@ -38,8 +42,9 @@ export const server = Bun.serve({
       index: 0, id: `call_fixture_${fixture.demo ? body.messages.length : requests.length}`, type: 'function',
       function: { name: 'bash', arguments: JSON.stringify(fixture.bashCall) },
     };
+    const reply = !body.tools?.length && fixture.summaryReply ? fixture.summaryReply : fixture.reply;
     const chunks = [
-      { delta: { role: 'assistant', ...(call ? { content: fixture.intro, tool_calls: [tool] } : { content: fixture.reply ?? 'OK' }) }, finish_reason: null },
+      { delta: { role: 'assistant', ...(call ? { content: fixture.intro, tool_calls: [tool] } : { content: reply ?? 'OK' }) }, finish_reason: null },
       { delta: {}, finish_reason: call ? 'tool_calls' : fixture.truncate ? 'length' : 'stop' },
     ].map((choice) =>
       JSON.stringify({
@@ -50,9 +55,11 @@ export const server = Bun.serve({
         choices: [{ index: 0, ...choice }],
       }),
     );
+    const input = fixture.nextInput ?? 100;
+    fixture.nextInput = undefined;
     if (fixture.usage) chunks.push(JSON.stringify({
       id: 'test', object: 'chat.completion.chunk', model: 'fixture', choices: [],
-      usage: { prompt_tokens: 100, completion_tokens: 12, total_tokens: 112,
+      usage: { prompt_tokens: input, completion_tokens: 12, total_tokens: input + 12,
         prompt_tokens_details: { cached_tokens: 70 }, completion_tokens_details: { reasoning_tokens: 4 } },
     }));
     return new Response([...chunks, '[DONE]'].map((c) => `data: ${c}\n\n`).join(''), {
@@ -61,7 +68,7 @@ export const server = Bun.serve({
   },
 });
 
-export async function configure(agent: string, priced = false) {
+export async function configure(agent: string, priced = false, contextWindow = 100000) {
   await writeFile(
     join(agent, 'models.json'),
     JSON.stringify({
@@ -70,7 +77,7 @@ export async function configure(agent: string, priced = false) {
           baseUrl: `http://127.0.0.1:${server.port}/v1`,
           api: 'openai-completions',
           apiKey: 'fixture-only',
-          models: [{ id: 'fixture', input: ['text', 'image'], contextWindow: 100000, maxTokens: 1000,
+          models: [{ id: 'fixture', input: ['text', 'image'], contextWindow, maxTokens: 1000,
             ...(priced ? { cost: { input: 2, output: 5, cacheRead: 1, cacheWrite: 3 } } : {}) }],
         },
       },
