@@ -194,11 +194,21 @@ try {
   fixture.bashCall = { command: 'sleep 5', description: 'Wait to be interrupted' };
   keys('abort this', 'Enter');
   await waitFor('Running…');
+  const colors = () => tmux('capture-pane', '-pe').split('\n').find(line => line.includes('●'))?.match(/\x1b\[[0-9;]+m/g)?.join('');
+  const initial = colors();
+  assert.ok(initial, 'activity should have terminal colors');
+  await Bun.sleep(350);
+  assert.ok(colors() && colors() !== initial, 'activity colors should advance');
   keys('/status', 'Enter');
   await waitFor('model calls 1 · tool calls 1');
   assert.equal(requests.length, 1);
   keys('Escape');
   await waitFor('Interrupted after');
+  assert.equal(colors(), undefined);
+  await Bun.sleep(250);
+  const settled = tmux('capture-pane', '-pe');
+  await Bun.sleep(300);
+  assert.equal(tmux('capture-pane', '-pe'), settled, 'settled viewport should stay still');
   keys('C-d');
   await waitFor('EXIT=0');
   for (const follow of [false, true]) {

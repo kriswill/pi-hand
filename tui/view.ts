@@ -1,3 +1,4 @@
+import { monochrome } from './activity.ts';
 import { getMarkdownTheme } from '@earendil-works/pi-coding-agent';
 import { Container, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
   truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui';
@@ -7,7 +8,7 @@ export const palette = {
   success: rgbColor(48, 220, 125), error: rgbColor(255, 92, 95), text: rgbColor(204, 204, 204),
 };
 export function paint(key: keyof typeof palette, text: string) {
-  return styleText(text, { fg: palette[key] }, 'truecolor');
+  return monochrome ? text : styleText(text, { fg: palette[key] }, 'truecolor');
 }
 export function clean(text: string) {
   return stripTerminalSequences(text).replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ');
@@ -37,7 +38,7 @@ export class Conversation extends Container {
   private streaming = new Markdown('', 0, 0, getMarkdownTheme());
   private partial = '';
   private stream = lines((width) => this.partial ? [rail, ...this.streaming.render(width - 4)
-    .map((line, i) => (i ? indent : branch) + line)] : []);
+    .map((line, i) => (i ? indent : branch) + (monochrome ? stripTerminalSequences(line) : line))] : []);
   private group?: { calls: Call[] };
   private calls = new Map<string, Call>();
 
@@ -74,7 +75,7 @@ export class Conversation extends Container {
     this.group = undefined;
     this.addChild(lines(width => ['', ...wrapTextWithAnsi(clean(text), width - 4).map((line, i) => {
       const row = (i ? '   ' : ` ${paint('accent', '›')} `) + line;
-      return styleText(row + ' '.repeat(Math.max(0, width - visibleWidth(row))),
+      return monochrome ? row : styleText(row + ' '.repeat(Math.max(0, width - visibleWidth(row))),
         { bg: rgbColor(38, 38, 38) }, 'truecolor');
     })]));
   }
@@ -116,7 +117,7 @@ export class Conversation extends Container {
     const render = (width: number, open: boolean) => {
       const rendered = markdown.render(width - 4);
       const fold = foldable && !open && rendered.length > 8;
-      const body = (fold ? rendered.slice(0, 8) : rendered).map((line, i) => (i ? indent : branch) + line);
+      const body = (fold ? rendered.slice(0, 8) : rendered).map((line, i) => (i ? indent : branch) + (monochrome ? stripTerminalSequences(line) : line));
       if (fold) body.push(indent + paint('muted', truncateToWidth(
         `… ${rendered.length - 8} more lines · click to expand`, width - 4)));
       return [rail, ...body];

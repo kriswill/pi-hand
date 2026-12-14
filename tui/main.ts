@@ -1,3 +1,4 @@
+import { activity, activityClock } from './activity.ts';
 import { statusPanel, type Profile } from './status.ts';
 import { join } from 'node:path';
 import { CombinedAutocompleteProvider, Container, ProcessTerminal, ScrollView, TuiAltScreen,
@@ -17,6 +18,7 @@ async function start(config: Options, scripted: boolean) {
   const terminal = new ProcessTerminal();
   const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
   const redraw = () => ui.requestRender();
+  const clock = activityClock(redraw);
   const chat = new Conversation(redraw);
   const run = new Run(chat);
   const editor = makeEditor(ui, () => run.busy ? 'Write to the model; it reads this before its next step'
@@ -48,6 +50,7 @@ async function start(config: Options, scripted: boolean) {
   const status = (s: ProgramStatus['state']) => terminal.setProgramStatus({ app: 'pi-hand', state: s });
   const dialog = dialogs(ui, api.send, () => {
     ui.setFocus(editor);
+    clock(run.busy && !closing);
     status(run.busy ? 'working' : 'idle');
     redraw();
   });
@@ -55,7 +58,7 @@ async function start(config: Options, scripted: boolean) {
     const rows = [];
     if (!ready) rows.push(state ? 'Loading session…' : 'Starting Pi…');
     if (run.queued) rows.push(`${run.queued} queued`);
-    if (run.busy) rows.push(paint('accent', '● ') + paint('muted', run.progress));
+    if (run.busy) rows.push(activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1));
     return rows.map(s => truncateToWidth(' ' + s, width));
   });
   const footer = lines(width => {
@@ -235,11 +238,13 @@ async function start(config: Options, scripted: boolean) {
         refresh();
       }
     }
+    clock(run.busy && !dialog.active && !closing);
     redraw();
   }
   function exit() {
     if (closing) return;
     closing = true;
+    clock(false);
     if (dialog.active) dialog.cancel();
     if (run.busy) api.send({ type: 'abort' });
     api.close();
@@ -338,7 +343,6 @@ async function start(config: Options, scripted: boolean) {
     } else return;
     return { consume: true };
   });
-  const tick = setInterval(() => { if (run.busy) redraw(); }, 500);
   process.once('SIGTERM', exit);
   process.once('SIGINT', exit);
   try {
@@ -346,7 +350,7 @@ async function start(config: Options, scripted: boolean) {
     refresh(true);
     await api.run();
   } finally {
-    clearInterval(tick);
+    clock(false);
     api.close();
     status('clear');
     ui.stop();

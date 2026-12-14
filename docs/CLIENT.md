@@ -50,3 +50,12 @@ Pi extension commands returned by `get_commands` are available. Confirmation req
 `bun run check` includes strict typing, protocol output tests and the extension smoke suite. `bun run client` tests the standalone executable in a private tmux server with a temporary project, a synthetic confirmation extension and a loopback provider. It checks transmitted image bytes, fallback dimensions, an actual tool result, independent mouse clicks, keyboard expansion, visible prose after folded scripts, resume without replay, queueing, cancellation and disabled Bash. Additional tests cover rapid input during session replacement, extension-initiated session changes and a deliberately stalled fake RPC process. It requires tmux and Pi on PATH. No live providers are needed.
 
 On Linux, a direct Ghostty 1.4.0 demo on Wayland showed the synthetic PNG. The chart’s green and red pixel values were verified in the demo window. The iTerm2 support check exercises emitted protocol bytes, not a macOS terminal.
+
+## Activity and motion
+
+The standalone status line uses a pulsing violet dot and a three-second highlight across the phase label, based on an isolated FreeHand 0.1.5 loopback comparison. Thinking, shell execution, writing, retries and compaction use the actual Pi event stream. The activity clock requests a redraw every 100 ms while visible and stops at settlement, during dialogs and on exit. At narrow widths the interrupt hint takes priority over the token count.
+
+- `PI_HAND_REDUCED_MOTION=1 ./pi-hand --demo` keeps static colors and a once-per-second elapsed clock.
+- `NO_COLOR=1 ./pi-hand --demo` disables pi-hand text colors and motion. A dumb terminal selects the same fallback. This does not disable image protocols, terminal cursor styling or controls supplied by the terminal library.
+
+These are local presentation options, not Pi configuration changes. Streaming events can redraw between clock ticks. The effect approximates the reference, not its exact frame timing or terminal palette.

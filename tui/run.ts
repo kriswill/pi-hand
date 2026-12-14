@@ -16,11 +16,8 @@ export class Run {
 
   get busy() { return this.started !== undefined; }
   get elapsed() { return this.started === undefined ? 0 : (performance.now() - this.started) / 1000; }
-  get progress() {
-    const count = this.tokens + this.partial;
-    const phase = this.tools ? 'Running' : this.phase;
-    return `${phase}…  ${Math.floor(this.elapsed)}s${count ? ` · ↓ ${count} tokens` : ''} · esc to interrupt`;
-  }
+  get activityPhase() { return this.tools ? 'Running' : this.phase; }
+  get outputTokens() { return this.tokens + this.partial; }
 
   // A tree navigation can change the active messages without changing sessionId.
   // Keep fingerprints, not a second copy of the conversation or attachment data.
