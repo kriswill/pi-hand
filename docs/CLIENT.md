@@ -11,6 +11,17 @@
 - `./pi-hand --hand-feedback` opts into [M2b model-facing context estimates](M2.md#m2b--optional-model-feedback) after Bash. It is independent of `/status` and `/hand stats`.
 - `/exit` or Ctrl+D on empty input exits. Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
 
+## Command discovery
+
+Type `/` to browse up to eight commands at a time. Names match case-insensitively: exact, prefix, then substring. ↑/↓ move, Tab completes, Enter runs an exact or deliberately selected command. Unselected partial names complete first except for help and status. Esc dismisses the menu without dropping the draft. `?` on an empty line toggles shortcuts. `/help` groups the same catalog, including commands Pi reports; prompts and skills can invoke a model. `@` still uses Pi file completion.
+
+Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
+
+- Conversation: `/fork` uses Pi's clone operation. `/context` opens `/hand context` inventory, **not** a raw transcript editor. `/diff`, `/undo`, `/copy`, `/thinking` and `/export` are not built in here. Context undo does not revert files.
+- Session: `/new`, `/rename TITLE`, `/status`, `/quit` (also `/exit`). Use `--continue` or `--session PATH` at startup instead of a `/resume` browser.
+- Model: `/model` and `/effort` show Pi's available choices; type to filter, Enter selects and Esc cancels. `/usage` shows the session overview, not provider account limits. Model, effort, rename and fork changes are idle-only. Pi owns configuration and persistence.
+- Setup: `/skills` lists registered skill commands and `/help` shows supported keys. No local `/login`, `/logout`, `/mcp`, `/theme`, `/vim`, `/mouse`, `/init` or `/review`. A Pi extension can supply additional commands. Use Pi for authentication and trust.
+
 ## Controls
 
 | Action | Control |

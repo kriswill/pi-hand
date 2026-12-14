@@ -1,0 +1,162 @@
+import type { RpcResponse } from '@earendil-works/pi-coding-agent';
+import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
+import { clean, lines, paint } from './view.ts';
+
+type Remote = Extract<RpcResponse, {command: 'get_commands'; success: true}>['data']['commands'][number];
+export type Item = { name: string; description: string; group: string; source?: Remote['source'] };
+const local = [
+  ['Conversation', 'fork', 'copy the current conversation into a new session'],
+  ['Conversation', 'context', 'inspect older Bash pairs and reversible decisions'],
+  ['Conversation', 'image', 'stage a local image: /image PATH'],
+  ['Conversation', 'detach', 'remove the staged image'],
+  ['Conversation', 'recover', 'recover a rejected draft'],
+  ['Session', 'new', 'start a new session in this directory'],
+  ['Session', 'rename', 'give this session a title: /rename TITLE'],
+  ['Session', 'status', 'model, context, credentials and session cost'],
+  ['Session', 'quit', 'leave pi-hand (also /exit or Ctrl+D)'],
+  ['Model', 'model', 'choose an available Pi model'],
+  ['Model', 'effort', 'choose a supported reasoning effort'],
+  ['Model', 'usage', 'show session token usage and cost'],
+  ['Setup', 'skills', 'list skill commands available to this session'],
+  ['Setup', 'help', 'commands and keys'],
+] as const;
+
+const reserved = new Set<string>([...local.map(([, name]) => name), 'exit', 'sync']);
+export function localOnly(cmd: string) {
+  return cmd.startsWith('/') && reserved.has(cmd.slice(1));
+}
+
+export function catalog(remote: Remote[]) {
+  const names = new Set(remote.filter(c => c.source === 'extension').map(c => c.name));
+  const items: Item[] = local.filter(([,name]) => name !== 'context' || names.has('hand'))
+    .map(([group, name, description]) => ({ group, name, description }));
+  for (const c of remote) {
+    if (!/^[^\s\p{Cc}\p{Cf}]+$/u.test(c.name) || reserved.has(c.name) || items.some(i => i.name === c.name)) continue;
+    items.push({ group: 'Pi', name: c.name, source: c.source, description: `${c.source} · ${clean(c.description ?? '').replace(/\s+/g, ' ')}` });
+  }
+  return items;
+}
+
+const shortcuts = [
+  ['/', 'commands'], ['@', 'mention a file'], ['enter', 'send or steer'], ['alt+enter', 'queue follow-up'],
+  ['↑ ↓', 'history or select'], ['tab', 'complete'], ['esc', 'dismiss or stop'], ['ctrl+o', 'tool details'],
+  ['pgup pgdn', 'scroll'], ['ctrl+d', 'quit when empty'], ['?', 'shortcuts'],
+] as const;
+function keys(width: number) {
+  const cols = Math.min(3, Math.max(1, Math.floor(width / 31)));
+  const n = Math.ceil(shortcuts.length / cols), size = Math.floor(width / cols);
+  return Array.from({length: n}, (_, i) => Array.from({length: cols}, (_, j) => {
+    const entry = shortcuts[i + n * j];
+    if (!entry) return '';
+    const row = truncateToWidth('  ' + paint('accent', entry[0].padEnd(11)) + paint('muted', entry[1]), size);
+    return row + ' '.repeat(Math.max(0, size - visibleWidth(row)));
+  }).join(''));
+}
+export function helpPanel(items: Item[]) {
+  return lines(width => {
+    const out = [''];
+    let group = '';
+    const indent = width < 36 ? 4 : 16;
+    for (const item of items) {
+      if (group !== item.group) { group = item.group; out.push(paint('accent', '  ' + group)); }
+      const label = '    /' + item.name;
+      const stacked = visibleWidth(label) >= indent;
+      if (stacked) out.push(truncateToWidth(label, width));
+      wrapTextWithAnsi(item.description, width - indent).forEach((line,i) => out.push(
+        (!stacked && !i ? label : '').padEnd(indent) + paint('muted', line)));
+    }
+    return [...out, paint('accent', '  Keys'), ...keys(width), ''].map(row => truncateToWidth(row, width));
+  });
+}
+
+export function filter(items: Item[], text: string) {
+  const q = text.toLowerCase();
+  const rank = (item: Item) => {
+    const name = item.name.toLowerCase();
+    return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
+  };
+  return items.filter(item => rank(item) < 3).sort((a,b) => rank(a) - rank(b));
+}
+
+export class CommandMenu {
+  items: Item[] = [];
+  private shown: Item[] = [];
+  private index = 0;
+  private moved = false;
+  private shortcuts = false;
+  private choices?: { title: string; items: Item[]; choose: (name: string) => void };
+  constructor(private height: () => number) {}
+  get active() { return this.shortcuts || !!this.shown.length || !!this.choices; }
+  dismiss() {
+    this.shortcuts = false;
+    this.choices = undefined;
+    this.shown = [];
+    this.index = 0;
+    this.moved = false;
+  }
+  change(text: string) {
+    this.index = 0;
+    this.moved = this.shortcuts = false;
+    this.shown = this.choices ? filter(this.choices.items, text)
+      : /^\/[^/\s]*$/.test(text) ? filter(this.items, text.slice(1)) : [];
+  }
+  choose(title: string, items: Item[], choose: (name: string) => void) {
+    this.choices = { title, items: items.toSorted((a,b) => Number(b.description === 'current') - Number(a.description === 'current')), choose };
+    this.change('');
+  }
+  get choosing() { return !!this.choices; }
+  render(width: number) {
+    const limit = Math.max(1, this.height() - 7);
+    if (this.shortcuts) return keys(width).slice(0, limit);
+    if (!this.active) return [];
+    const rows: string[] = [];
+    if (this.choices) rows.push(' ' + this.choices.title);
+    const count = Math.min(8, Math.max(1, limit - rows.length - 1));
+    const start = Math.max(0, Math.min(this.index - Math.floor(count / 2), this.shown.length - count));
+    const prefix = this.choices ? '' : '/';
+    const labels = this.shown.slice(start, start + count).map(item => prefix + item.name);
+    const pad = Math.min(Math.floor(width / 2), Math.max(0, ...labels.map(visibleWidth)) + 3);
+    labels.forEach((label, i) => {
+      const selected = start + i === this.index;
+      const gap = ' '.repeat(Math.max(2, pad - visibleWidth(label)));
+      const desc = this.shown[start+i]!.description;
+      rows.push(selected ? paint('accent', ` ❯ ${label}${gap}${desc}`) : `   ${label}${gap}${paint('muted', desc)}`);
+    });
+    if (!labels.length) rows.push(' No matches · Esc to cancel');
+    else if (this.shown.length > count) rows.push(paint('muted', `   ${this.index+1} of ${this.shown.length} · ↑↓ for more`));
+    else if (this.choices) rows.push(paint('muted', ' ↑↓ move · enter select · esc cancel'));
+    return rows.slice(0, limit).map(row => truncateToWidth(row, width));
+  }
+  handle(data: string, text: string, set: (s: string) => void, submit: (s: string) => void) {
+    if (data === '?' && !text && !this.choices) { this.shortcuts = !this.shortcuts; return true; }
+    if (!this.active) return false;
+    if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) {
+      const clear = this.choosing || matchesKey(data, 'ctrl+c');
+      this.dismiss();
+      if (clear) set('');
+      return true;
+    }
+    if (this.shortcuts) return false;
+    if (matchesKey(data, 'up') || matchesKey(data, 'down')) {
+      const n = this.shown.length;
+      if (n) this.index = (this.index + (matchesKey(data, 'up') ? -1 : 1) + n) % n;
+      this.moved = true;
+      return true;
+    }
+    if (!matchesKey(data, 'enter') && !matchesKey(data, 'tab')) return false;
+    const choice = this.shown[this.index];
+    if (!choice) return true;
+    const name = choice.name;
+    if (this.choices) {
+      if (matchesKey(data, 'tab')) { set(name); return true; }
+      const { choose } = this.choices;
+      this.dismiss(); set(''); choose(name);
+    } else if (matchesKey(data, 'tab') || (!this.moved && text !== '/' + name && name !== 'status' && name !== 'help')) {
+      set('/' + name + ' ');
+      this.dismiss();
+    } else {
+      this.dismiss(); set(''); submit('/' + name);
+    }
+    return true;
+  }
+}

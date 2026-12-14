@@ -10,12 +10,7 @@ import { makeEditor, attachment } from './input.ts';
 import { connect, type Event, type Options } from './rpc.ts';
 import { demo, options, usage } from './options.ts';
 import { Run } from './run.ts';
-
-const help = `/status: session overview · /hand stats: usage by call, run and branch
-/hand context: inspect and manage older Bash pairs
-Enter: send or steer · Alt+Enter: follow up · Esc: interrupt · Ctrl+O: expand all
-Click a script or tool to toggle details. Page Up/Down: scroll. Ctrl+D on empty input: exit.
-/recover: restore a rejected draft · /image PATH: stage an image · /detach: remove it · /new: new Pi session · /exit: quit`;
+import { catalog, CommandMenu, helpPanel, localOnly } from './commands.ts';
 
 async function start(config: Options, scripted: boolean) {
   initTheme('dark');
@@ -26,6 +21,10 @@ async function start(config: Options, scripted: boolean) {
   const run = new Run(chat);
   const editor = makeEditor(ui, () => run.busy ? 'Write to the model; it reads this before its next step'
     : 'Ask anything · / commands · @ files');
+  const menu = new CommandMenu(() => terminal.rows);
+  let pickerRequest: string | undefined;
+  editor.onChange = text => { pickerRequest = undefined; menu.change(text); };
+  editor.setAutocompleteProvider(new CombinedAutocompleteProvider([], config.cwd));
   const previews = new Container();
   const statuses = new Map<string, string>();
   const api = connect(config, receive);
@@ -45,7 +44,6 @@ async function start(config: Options, scripted: boolean) {
   const profile: Profile = {};
   let skills = 0;
   let statusRequest: { id?: string; state?: RpcSessionState } | undefined;
-  const commands = new Set<string>();
   const viewport = new ScrollView(chat, { primary: true, follow: 'end' });
   const status = (s: ProgramStatus['state']) => terminal.setProgramStatus({ app: 'pi-hand', state: s });
   const dialog = dialogs(ui, api.send, () => {
@@ -61,8 +59,9 @@ async function start(config: Options, scripted: boolean) {
     return rows.map(s => truncateToWidth(' ' + s, width));
   });
   const footer = lines(width => {
+    if (menu.active) return menu.render(width);
     const name = [state?.model?.id ?? 'No model', state?.thinkingLevel].filter(Boolean).join(' · ');
-    const hint = run.busy ? 'enter queues a message' : '/help for shortcuts';
+    const hint = run.busy ? 'enter queues a message' : '? for shortcuts';
     const line = footerLine(width - 4, name, usage, s => paint('accent', s), hint, s => paint('dim', s));
     return [paint('muted', '  ' + line), ...Array.from(statuses.values(), text =>
       truncateToWidth(clean(text).replace(/\s+/g, ' '), width))];
@@ -97,6 +96,7 @@ async function start(config: Options, scripted: boolean) {
     }
   }
   function refresh(block = false) {
+    if (block) { pickerRequest = undefined; menu.dismiss(); }
     if (block) { statusRequest = undefined; ready = false; syncFailed = false; }
     syncing = api.send({ type: 'get_state' });
   }
@@ -111,7 +111,7 @@ async function start(config: Options, scripted: boolean) {
       if (!e.success) {
         if (e.id === statusRequest?.id) statusRequest = undefined;
         chat.note(e.error, true);
-        if (e.command === 'new_session') refresh(true);
+        if (e.command === 'new_session' || e.command === 'clone') refresh(true);
         if (!ready && ['get_state', 'get_messages', 'get_commands'].includes(e.command)) {
           syncFailed = true;
           chat.note('Session refresh failed. Enter /sync to retry or /exit to quit.', true);
@@ -161,14 +161,40 @@ async function start(config: Options, scripted: boolean) {
           changedSession = false;
           break;
         case 'get_commands': {
-          const local = ['help', 'status', 'new', 'exit', 'image', 'detach', 'recover'];
+          menu.items = catalog(e.data.commands);
           skills = e.data.commands.filter(c => c.source === 'skill').length;
-          commands.clear();
-          for (const c of e.data.commands) commands.add(c.name);
-          editor.setAutocompleteProvider(new CombinedAutocompleteProvider(
-            [...new Set([...local, ...commands])].map(name => ({ name })), config.cwd));
           break;
         }
+        case 'get_available_models': {
+          if (!pickerRequest || e.id !== pickerRequest || editor.getText() || run.busy || dialog.active || !ready) break;
+          pickerRequest = undefined;
+          const models = e.data.models.map(({ provider, id, name }) => ({ provider, id,
+            name: `${provider}/${id}`, group: 'Model',
+            description: provider === state?.model?.provider && id === state.model.id ? 'current' : clean(name),
+          })).filter(m => !/[\p{Cc}\p{Cf}]/u.test(m.name));
+          if (!models.length) chat.note('No models available. Configure providers in Pi.', true);
+          else menu.choose('Choose model', models, name => {
+            const model = models.find(m => m.name === name);
+            if (model && !run.busy && ready) api.send({ type: 'set_model', provider: model.provider, modelId: model.id });
+          });
+          break;
+        }
+        case 'get_available_thinking_levels': {
+          if (!pickerRequest || e.id !== pickerRequest || editor.getText() || run.busy || dialog.active || !ready) break;
+          pickerRequest = undefined;
+          const choices = e.data.levels.map(level => ({ name: level, group: 'Model',
+            description: level === state?.thinkingLevel ? 'current' : '' }));
+          if (!choices.length) chat.note('No reasoning levels available for this model.');
+          else menu.choose('Reasoning effort', choices, name => {
+            const level = e.data.levels.find(l => l === name);
+            if (level && !run.busy && ready) api.send({ type: 'set_thinking_level', level });
+          });
+          break;
+        }
+        case 'set_model': chat.note(`Model: ${e.data.provider}/${e.data.id}`); refresh(); break;
+        case 'set_thinking_level': chat.note('Reasoning effort updated.'); refresh(); break;
+        case 'set_session_name': chat.note('Session renamed.'); refresh(); break;
+        case 'clone':
         case 'new_session': refresh(true); break;
       }
       if (e.success && outstanding.delete(e.command) && outstanding.size === 0) {
@@ -222,13 +248,28 @@ async function start(config: Options, scripted: boolean) {
     const input = text.trim();
     if (!input) return;
     const cmd = input.split(/\s/, 1)[0]!;
-    if (input === '/exit') return exit();
+    if (input === '/exit' || input === '/quit') return exit();
     if (input === '/sync' && syncFailed && !ready && !submitting) return refresh(true);
     if (!ready || submitting) { editor.setText(text); chat.note('Pi is busy preparing the session. Press Enter again when ready.'); return; }
     editor.addToHistory(text);
     ui.scrollToBottom();
-    if (cmd === '/status') statusRequest = { id: api.send({ type: 'get_state' }) };
-    else if (input === '/help') chat.note(help);
+    if (localOnly(cmd) && input !== cmd && cmd !== '/image' && cmd !== '/rename') {
+      chat.note(`Use ${cmd} without arguments.`, true);
+    } else if (cmd === '/status' || cmd === '/usage') statusRequest = { id: api.send({ type: 'get_state' }) };
+    else if (input === '/help') chat.addChild(helpPanel(menu.items));
+    else if (input === '/skills') {
+      const list = menu.items.filter(item => item.source === 'skill');
+      chat.note(list.length ? list.map(item => `/${item.name}  ${item.description}`).join('\n') : 'No skill commands available.');
+    } else if (['/model', '/effort', '/rename', '/fork'].includes(cmd)) {
+      if (run.busy) chat.note('Wait for the run to finish first.', true);
+      else if (cmd === '/rename') {
+        const name = input.slice(cmd.length).trim();
+        if (name) api.send({ type: 'set_session_name', name });
+        else editor.setText('/rename ');
+      } else if (cmd === '/fork') { ready = false; api.send({ type: 'clone' }); }
+      else if (cmd === '/model') pickerRequest = api.send({ type: 'get_available_models' });
+      else pickerRequest = api.send({ type: 'get_available_thinking_levels' });
+    }
     else if (input === '/detach') stage();
     else if (input === '/recover') {
       const draft = rejected.pop();
@@ -245,10 +286,13 @@ async function start(config: Options, scripted: boolean) {
     } else if (input === '/new') {
       if (!run.busy) { ready = false; api.send({ type: 'new_session' }); }
       else chat.note('Wait for the run to finish before starting a new session.');
-    } else if (input.startsWith('!') || (cmd.startsWith('/') && !commands.has(cmd.slice(1)))) {
+    } else if (input === '/context' && menu.items.some(c => c.name === 'context' && !c.source)) {
+      const id = api.send({ type: 'prompt', message: '/hand context', streamingBehavior: 'steer' });
+      if (id) submitting = { id, text };
+    } else if (input.startsWith('!') || (cmd.startsWith('/') && !menu.items.some(c => c.source && c.name === cmd.slice(1)))) {
       chat.note('Unsupported command. Use /help for available controls.', true);
     } else {
-      if (pending && !state?.model?.input.includes('image')) {
+      if (pending && !cmd.startsWith('/') && !state?.model?.input.includes('image')) {
         chat.note('This model does not accept images. Use /detach.', true);
         editor.setText(text);
         return;
@@ -263,12 +307,22 @@ async function start(config: Options, scripted: boolean) {
     }
     redraw();
   }
-  editor.onSubmit = submit;
+  editor.onSubmit = text => {
+    if (menu.choosing) return;
+    menu.dismiss();
+    submit(text);
+  };
   ui.setFocus(editor);
   ui.addInputListener(data => {
     if (dialog.active) {
       if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) dialog.cancel();
       else if (dialog.readable()) return;
+    } else if (pickerRequest && matchesKey(data, 'escape')) {
+      pickerRequest = undefined;
+    } else if (menu.handle(data, editor.getText(), text => editor.setText(text), submit)) {
+      redraw();
+    } else if (menu.choosing && (matchesKey(data, 'alt+enter') || matchesKey(data, 'ctrl+d'))) {
+      menu.dismiss(); editor.setText(''); redraw();
     } else if (matchesKey(data, 'ctrl+o')) chat.toggle();
     else if (matchesKey(data, 'ctrl+d') && !editor.getText()) exit();
     else if (matchesKey(data, 'ctrl+c')) {
@@ -300,7 +354,7 @@ async function start(config: Options, scripted: boolean) {
 }
 
 const args = process.argv.slice(2);
-if (args.includes('--help')) console.log(usage + '\n' + help);
+if (args.includes('--help')) console.log(usage + '\nType / for commands, /help for controls or ? for shortcuts.');
 else if (!process.stdin.isTTY || !process.stdout.isTTY) {
   console.error('pi-hand requires an interactive terminal.');
   process.exitCode = 1;
