@@ -7,7 +7,7 @@
 - `./pi-hand --demo` uses a disposable home, project and loopback provider. It runs one scripted turn with a synthetic chart. Type `demo` to repeat the script. The sample results and token counts are invented. No live account is needed.
 - `./pi-hand` uses your Pi installation, credentials, active extensions and session settings. The client sends no startup prompt. Normal prompts may incur costs and may execute commands. `--hand` is not a sandbox. There is no implicit `--approve`. Use Pi itself to manage logins and trust.
 - `./pi-hand --help` lists supported flags, including `--continue`, `--session PATH`, `--no-session`, `--provider`, `--model`, `--tools`, `--no-tools`, `--no-extensions` and `--no-mcp`. Some options affect other extensions and permissions: choose them deliberately.
-- `--hand-strategy passive|instructed|pressure-aware` selects [review guidance](M3e.md#review-guidance). Add `--hand-feedback --hand-pictx` to activate it. Proposals remain a separate choice.
+- `--hand-strategy passive|instructed|pressure-aware|size-aware|adaptive` selects [review guidance](M3e.md#review-guidance). Add `--hand-feedback --hand-pictx` to activate it. Proposals remain a separate choice.
 - `./pi-hand --hand-feedback` opts into [M2b model-facing context estimates](M2.md#m2b--optional-model-feedback) after Bash. It is independent of `/status` and `/hand stats`.
 - `/exit` or Ctrl+D on empty input exits. Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
 

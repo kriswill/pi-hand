@@ -50,24 +50,41 @@ The 4 KiB guidance floor is not a recommendation to edit every eligible pair. A 
 pi -e . --hand --hand-feedback --hand-pictx --hand-strategy instructed
 ```
 
-Without `--hand-strategy` the default stays `passive`. Neither alternative enables missing flags. Both require a trusted project, pi-hand Bash, the default profile prompt, feedback and discovery. Explicit custom or forced system prompts take precedence. `pictx list` is read-only. Add `--hand-proposals` separately if you want to be asked about an edit. Nothing here automatically calls a tool or authorizes a decision.
+Without `--hand-strategy` the default stays `passive`. No strategy enables missing flags. All non-passive modes require a trusted project, pi-hand Bash, the default profile prompt, feedback and discovery. Explicit custom or forced system prompts take precedence. `pictx list` is read-only. Add `--hand-proposals` separately if you want to be asked about an edit. Nothing here automatically calls a tool or authorizes a decision.
 
 - `instructed` adds one stable sentence to the default system prompt: “At task boundaries, consider pictx list for large obsolete results.” Pi can record it with its system message. It never becomes user input.
 - `pressure-aware` adds “Consider pictx list for obsolete results.” to the transient M2b note only. Pi’s estimated occupancy must be at least 70% at a fresh Bash sample. The current view must have at least one eligible, original Bash pair of 4 KiB or more (UTF-8 result text including status), neither manually controlled nor already edited. Size does not establish obsolescence. An ambiguous inventory or unknown usage yields no reminder.
-- Start armed. After a reminder, a known Bash sample **below** 60% must occur before another can fire. At most two distinct results can carry one per loaded session. Retries of that result reuse the decision. Compaction, tree navigation and finishing a run do not replenish the budget. Reloading or reopening starts fresh; no reminder state is persisted. These are experimental limits, not optimal thresholds derived from FreeHand.
+- `size-aware` suggests review when a previously unseen eligible result reaches 16 KiB, even at low occupancy. One reminder covers all such results currently visible, tracked by pair fingerprint in memory. Multiple smaller results never add up to the threshold. This exploratory cutoff separates the small and medium logs in the horizon experiment; it is not an optimal price threshold.
+- `adaptive` permits one early size reminder below 60% if neither slot has been used. It also runs the existing pressure rule. After an early reminder, pressure can prompt a second review of the same history. If pressure fires first, the second slot stays pressure-only.
+- **All dynamic modes** require a known estimate and an eligible original pair with no active decision or manual ownership. They use identical transient review text; no size, target ID or description is added. The 4 KiB and 16 KiB floors apply to individual UTF-8 tool-result texts including status, not raw file sizes. To try either new mode, substitute its name for `pressure-aware` above.
+- Start armed (pressure rule only). After a pressure reminder, a known Bash sample **below** 60% must occur before another can fire. At most two distinct results can carry one per loaded session. Retries of that result reuse the decision. Compaction, tree navigation and finishing a run do not replenish the budget. Reloading or reopening starts fresh; no reminder state is persisted. These are experimental limits, not optimal thresholds derived from FreeHand.
 
 ### Matched delivery results
 
-`bun run eval:m3e` also runs `tests/strategy.ts`. Each variant forks the same completed build and runs nine scripted Bash calls (ten requests). The fixture calibrates Pi’s result overhead, then drives estimated occupancy through 69.999%, 70%, 74%, 60%, 70.001%, 59.999%, 71%, 58% and 72%. Compare full request bodies with passive after stripping only the expected guidance and normalizing volatile shell times. Check system stability, permissions, project trust, explicit prompts, missing flags, tiny results and manual ownership. `bun run context` also exercises real overflow compaction and the reminder budget across runs.
+`bun run eval:m3e` also runs `tests/strategy.ts`. Each variant within a ramp forks the same completed build and runs nine scripted Bash calls (ten requests). The fixture calibrates Pi’s result overhead, then drives estimated occupancy through 69.999%, 70%, 74%, 60%, 70.001%, 59.999%, 71%, 58% and 72%. Compare full request bodies with passive after stripping only the expected guidance and normalizing volatile shell times. Check system stability, permissions, project trust, explicit prompts, missing flags, tiny results and manual ownership. `bun run context` also exercises real overflow compaction and the reminder budget across runs.
 
 | Strategy | Extra JSON bytes by request | Total above passive |
 |---|---|---:|
 | Passive | none | 0 |
 | Instructed | 69 each | 690 |
 | Pressure-aware | 43 on requests 3 and 8 only | 86 |
+| Size-aware | 43 on request 2 only | 43 |
+| Adaptive | 43 on requests 3 and 8 only | 86 |
 
 The first version reminded even for the tiny result `CHECK`. The size floor removed that false positive. Shorter wording reduced the respective ten-request totals from 880 to 690 and 124 to 86 bytes. These numbers are incremental to the common M2b and M3d configuration; the repeated stable instruction may be cached, whereas a transient suffix can shorten the shared prefix. Bytes alone cannot select a winner.
 
 ## Not scored here
 
 The fixture emits scripted responses and fixed usage. It cannot establish spontaneous selection, actual recall, task correctness, real cache behavior or cost. Keep passive M3d as the default. The [remaining plan](PLAN.md#m3e-context-management-strategy-and-evaluation) requires matched repeated work, independent task grading and fresh authorization for live evaluation. No expanded edit authority is implied.
+
+### Size versus pressure
+
+The second fixture starts with one eligible log per fork and nine Bash samples at 8%, 35%, 60%, 69.999%, 70%, 74%, 58%, 72% and 73% of a synthetic window. Each row reports the **occupancies where reminders arrived**, not actual editing behavior. Each reminder adds 43 JSON bytes above passive. The initial request never changes.
+
+| Raw log | Pressure-aware | Size-aware | Adaptive |
+|---:|---|---|---|
+| 4,096 B | 70%, 72% | none | 70%, 72% |
+| 17,271 B | 70%, 72% | 8% | 8%, 70% |
+| 36,864 B | 70%, 72% | 8% | 8%, 70% |
+
+This varies simulated occupancy independently of result size, not the number of remaining requests. The earlier hint is an opportunity to review, not proof of lower cost or better decisions. Large results may be the most useful evidence in a task. Neither new mode automatically calls `pictx` or changes the confirmation policy.

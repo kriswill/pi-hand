@@ -2,7 +2,7 @@ import { setupProposals, proposalHint } from './context/proposals.ts';
 import { discovery, hint } from './context/pictx.ts';
 import { setupRollover } from './context/rollover.ts';
 import { setupContext } from './context/commands.ts';
-import { instruction } from './context/strategy.ts';
+import { dynamic, instruction, strategies, type Dynamic } from './context/strategy.ts';
 import { setupFeedback } from './feedback.ts';
 import { setupMetrics } from './metrics.ts';
 import { setupPresentation } from './presentation.ts';
@@ -29,9 +29,9 @@ export default function piHand(pi: ExtensionAPI): void {
   setupRollover(pi, pictx);
   let installed = false;
   pi.registerFlag('hand-strategy', { type: 'string', default: 'passive',
-    description: 'With --hand-feedback and --hand-pictx: passive, instructed or pressure-aware' });
-  let pressure: ((ctx: ExtensionContext) => boolean) | undefined;
-  const feedback = setupFeedback(pi, enabled, ctx => pressure?.(ctx) === true && pi.getActiveTools().includes('bash'));
+    description: `With --hand-feedback and --hand-pictx: ${strategies.join(', ')}` });
+  let guidance: ((ctx: ExtensionContext) => Dynamic | undefined) | undefined;
+  const feedback = setupFeedback(pi, enabled, ctx => guidance?.(ctx));
 
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
     if (ctx.mode !== 'rpc' || !enabled() || pi.getFlag('hand-client') !== true) return;
@@ -47,7 +47,7 @@ export default function piHand(pi: ExtensionAPI): void {
   };
   pi.on('model_select', ({ model }, ctx) => { authStatus(ctx, model); });
   pi.on('session_start', (_event, ctx) => {
-    pressure = undefined;
+    guidance = undefined;
     const compact = ui.start(ctx);
     if (!enabled()) return;
     authStatus(ctx);
@@ -63,7 +63,7 @@ export default function piHand(pi: ExtensionAPI): void {
 
   pi.on('before_agent_start', (event, ctx) => {
     if (!enabled()) return;
-    pressure = undefined;
+    guidance = undefined;
     const options = event.systemPromptOptions;
     options.selectedTools = shellOnly(options.selectedTools);
     if (options.forceSystemPrompt === undefined && options.customPrompt === undefined) {
@@ -71,12 +71,13 @@ export default function piHand(pi: ExtensionAPI): void {
       if (installed && pictx() && ctx.isProjectTrusted() && options.selectedTools.includes('bash')) {
         options.customPrompt += `\n${hint}${writes() ? ' ' + proposalHint : ''}`;
         const strategy = feedback.active() ? pi.getFlag('hand-strategy') : 'passive';
-        if (strategy === 'pressure-aware') {
+        const mode = dynamic.find(name => name === strategy);
+        if (mode) {
           // Later extensions can still change these shared options. Check the resolved
           // prompt as well, since Pi can refresh it between model calls.
           const preamble = options.customPrompt;
-          pressure = current => options.forceSystemPrompt === undefined && options.customPrompt === preamble &&
-            current.getSystemPrompt().startsWith(preamble);
+          guidance = current => options.forceSystemPrompt === undefined && options.customPrompt === preamble &&
+            current.getSystemPrompt().startsWith(preamble) && pi.getActiveTools().includes('bash') ? mode : undefined;
         }
         if (strategy === 'instructed') options.customPrompt += `\n${instruction}`;
       }

@@ -1,4 +1,4 @@
-import { hasCandidate, pressureGate } from './context/strategy.ts';
+import { candidates, reviewGate, type Dynamic } from './context/strategy.ts';
 import type { ContextEvent, ContextUsage, ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 
 // Only decorate a fresh, single-text result from our own Bash implementation.
@@ -19,14 +19,14 @@ export function withFeedback(messages: ContextEvent['messages'], id: string | un
   return { messages: [...messages.slice(0, -1), updated] };
 }
 
-export function setupFeedback(pi: ExtensionAPI, enabled: () => boolean, pressure: (ctx: ExtensionContext) => boolean = () => false) {
+export function setupFeedback(pi: ExtensionAPI, enabled: () => boolean, strategy: (ctx: ExtensionContext) => Dynamic | undefined = () => undefined) {
   pi.registerFlag('hand-feedback', { type: 'boolean', default: false,
     description: 'With --hand, show estimated context use to the model after Bash' });
   const active = () => enabled() && pi.getFlag('hand-feedback') === true;
-  let gate = pressureGate();
+  let gate = reviewGate();
   let latest: { id: string; guidance?: string } | undefined;
   const clear = () => { latest = undefined; };
-  pi.on('session_start', () => { clear(); gate = pressureGate(); });
+  pi.on('session_start', () => { clear(); gate = reviewGate(); });
   pi.on('session_tree', clear);
   pi.on('session_compact', clear);
   pi.on('agent_settled', clear);
@@ -39,9 +39,10 @@ export function setupFeedback(pi: ExtensionAPI, enabled: () => boolean, pressure
     const result = latest;
     if (!result || !active()) return;
     return withFeedback(messages, result.id, () => ctx.getContextUsage(), (tokens, window) => {
-      if (!pressure(ctx) || !ctx.isProjectTrusted()) return '';
+      const mode = strategy(ctx);
+      if (!mode || !ctx.isProjectTrusted()) return '';
       // Provider retries see the same suggestion without consuming a second slot.
-      return result.guidance ??= gate(tokens, window, () => hasCandidate(ctx));
+      return result.guidance ??= gate(mode, tokens, window, () => candidates(ctx));
     });
   });
   return { active, completed: (id: string) => { if (active()) latest = { id }; } };

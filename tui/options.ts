@@ -1,3 +1,4 @@
+import { strategies } from '../src/context/strategy.ts';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +12,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --hand-proposals  With --hand-pictx, allow individual context proposals
   --hand-pictx      Protect user messages across automatic compaction
   --hand-feedback   Show estimated context use to the model after Bash
-  --hand-strategy passive|instructed|pressure-aware  With --hand-feedback and --hand-pictx
+  --hand-strategy ${strategies.join('|')}  With --hand-feedback and --hand-pictx
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
 export function options(argv: string[]): Options {
@@ -21,8 +22,8 @@ export function options(argv: string[]): Options {
     if (['--provider', '--model', '--thinking', '--tools', '--session', '--hand-strategy'].includes(arg)) {
       const value = argv[++i];
       if (!value || value.startsWith('-')) throw new Error(`Missing value for ${arg}`);
-      if (arg === '--hand-strategy' && !['passive', 'instructed', 'pressure-aware'].includes(value))
-        throw new Error('Expected passive, instructed or pressure-aware for --hand-strategy');
+      if (arg === '--hand-strategy' && !strategies.includes(value))
+        throw new Error(`Expected one of ${strategies.join(', ')} for --hand-strategy`);
       args.push(arg, value);
     } else if (['--no-tools', '--continue', '--no-session', '--no-mcp', '--no-extensions', '--hand-feedback', '--hand-pictx', '--hand-proposals'].includes(arg)) {
       args.push(arg);

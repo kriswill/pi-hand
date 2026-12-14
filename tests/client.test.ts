@@ -26,7 +26,9 @@ test('Pi image component emits graphics for Kitty and iTerm2, dimensions elsewhe
 
 test('client honors Pi selection flags and does not accept mode changes or implicit trust', () => {
   const args = ['--tools', 'read', '--no-session', '--no-mcp', '--hand-strategy', 'pressure-aware'];
-  expect(() => options(['--hand-strategy', 'invalid'])).toThrow();
+  expect(() => options(['--hand-strategy', 'invalid'])).toThrow(/size-aware, adaptive/);
   expect(options(args).args).toEqual(args);
+  for (const mode of ['adaptive', 'size-aware'])
+    expect(options(['--hand-strategy', mode]).args).toEqual(['--hand-strategy', mode]);
   for (const flag of ['--mode', '--approve', '--demo', '--model']) expect(() => options([flag])).toThrow();
 });
