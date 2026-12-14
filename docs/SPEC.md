@@ -83,6 +83,20 @@ Let the model identify expensive older Bash results and propose a smaller view f
 - Keep grants revocable and in memory. Invalidate them and outstanding proposals on settlement, cancellation, restart, session or branch change, fork and compaction. Bind each proposal to its source IDs, fingerprints and branch revision. Allow the proposing tool’s own matching result to advance that revision once. Any other arrival requires a fresh preview and authorization; reject ambiguous matches. Reject stale, repeated, ambiguous or out-of-scope requests. Never override a manual decision. Undo and reset remain operator-only.
 - Revalidate at a documented safe boundary before the next request, after the complete tool batch. Never change an in-flight request. Reuse M3’s append-only branch decisions, record model origin and authorization mode, label model summaries as such, and make accepted changes visible and reversible in both interfaces. No direct session-file writes. On failure retain the last valid view or Pi’s original projection, explain the fallback and leave recovery to the operator. Exclusion is not redaction: native summaries may include original results.
 
+### 3e. Context-management strategy and evaluation (planned)
+
+Does encouraging the model to review its working context improve long tasks enough to justify extra calls and cache disruption? Measure **completed work**, not how often the model prunes. Leaving useful history alone is a valid outcome.
+
+Compare three pi-hand strategies with the same M2b feedback, M3d tools and approval policy:
+
+- **Passive:** keep the existing discovery hint and wait for the model to act.
+- **Instructed:** add one stable instruction to review older, expensive results at task boundaries when useful. Do not require an edit.
+- **Pressure-aware:** suggest review only when estimated occupancy crosses a predefined threshold and eligible results exist. Bound reminders, suppress repeats while pressure stays high, and stay silent when usage is unknown. Use the transient M2b suffix, never a changing system prefix or a saved user message.
+
+Use **FreeHand** as a behavioral reference on comparable work, not as a fourth pi-hand setting. Separate spontaneous use, strategy-induced use and explicitly prompted capability checks. Keep passive behavior as the default; respect explicit prompts, disabled tools and project trust.
+
+**Guidance is not permission.** Keep M3d’s protection, confirmation, revocation and undo rules unchanged. Investigate whether fewer operator interruptions would justify broader, reversible delegation over eligible Bash pairs. Any expansion requires a separate design, explicit operator opt-in and independent authorization review before implementation. No automatic approvals or unrestricted history editing.
+
 ### 4. Optional recovery and integrations
 
 - Evaluate workspace checkpoints separately from conversation branches. Never silently overwrite uncommitted work or another process's changes. Prefer existing isolated worktrees if sufficient; explicit, conflict-detecting restore only.

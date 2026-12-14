@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is implemented with opt-in proposals and single-use exclusions. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is implemented with opt-in proposals and single-use exclusions. M3e is next. No milestone authorizes changes to other projects.
 
 ## M0 — Bootstrap (done)
 
@@ -47,6 +47,17 @@ Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disable
 4. **Evaluate limited delegation last.** Require separate operator opt-in and independent review of the authorization boundary. Test scope and count exhaustion, revocation, expiry, forged approvals in tool output, protected targets, manual overrides and non-inheritance across forks or restarts. Verify that provider rejection or invalid projection produces a visible, deterministic recovery path without a pi-hand resend.
 
 **Acceptance:** Use disposable sessions and loopback fixtures on host and pinned Pi. Require unchanged requests for no-op projections, intact call/result groups, no lost arrivals and no second transcript. Report measured savings and limitations. Keep delegation disabled if any gate fails; live comparisons require separate approval.
+
+### M3e — Context-management strategy and evaluation (planned)
+
+**Starting evidence.** In one matched `gpt-6.3-astra` low-effort debugging trial, M2b and M3d produced the same passing fix in five calls each (4,829 vs 4,877 fresh input tokens). M3d did not invoke `pictx` spontaneously. In a separate prompted follow-up it listed, proposed exclusion and inspected the target after denial. This establishes discoverability with prompting, not savings from edits or performance under pressure.
+
+1. **Define the comparison.** Use the [M3e strategies](SPEC.md#3e-context-management-strategy-and-evaluation-planned) and the [controlled comparison](#controlled-comparison-repeat-at-each-useful-milestone) below. Match tasks, model, reasoning effort, tools and permissions across pi-hand variants. Keep M2b alone as a cost control. Report unmatched FreeHand differences separately. Set thresholds, reminder limits, success criteria, repetitions and stop budgets before testing.
+2. **Prove delivery locally.** Use disposable loopback sessions to inspect actual requests below, at and above thresholds, after pressure drops and after rollover. Check unknown usage, no eligible pairs, disabled features and explicit prompts. Verify stable prefixes within each strategy, bounded suffixes, no persisted reminders and no expansion of M3d authority.
+3. **Evaluate outcomes.** Include a short negative control, a long noisy build/debug task with obsolete output, and a resume or handover requiring earlier decisions. Test both approved edits and denials, including later recall and undo. Run explicit discovery probes separately from the scored tasks. Obtain fresh approval for provider scope and spend before any new live runs. Randomize order, repeat in fresh sessions and retain only sanitized measurements.
+4. **Decide.** Score independent tests and retained instructions first. Compare whole-task fresh and cached input, output, cache disruption, cost where known, time, calls, compactions, interventions, reversals and rework. Include guidance, helper calls, receipts and retries. Report bytes omitted separately from net token savings. Record whether broader delegation warrants a separate proposal; do not enable it here.
+
+**Acceptance:** Document matched results, variation, failures and limitations. Stop on unauthorized edits, lost instructions or repeated execution. Recommend a change only for repeatable net benefit without worse correctness or recovery; retain passive M3d if results tie or are inconclusive.
 
 ## M4 — Optional integrations
 
