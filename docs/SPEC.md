@@ -83,9 +83,13 @@ Let the model identify expensive older Bash results and propose a smaller view f
 - Keep grants revocable and in memory. Invalidate them and outstanding proposals on settlement, cancellation, restart, session or branch change, fork and compaction. Bind each proposal to its source IDs, fingerprints and branch revision. Allow the proposing tool’s own matching result to advance that revision once. Any other arrival requires a fresh preview and authorization; reject ambiguous matches. Reject stale, repeated, ambiguous or out-of-scope requests. Never override a manual decision. Undo and reset remain operator-only.
 - Revalidate at a documented safe boundary before the next request, after the complete tool batch. Never change an in-flight request. Reuse M3’s append-only branch decisions, record model origin and authorization mode, label model summaries as such, and make accepted changes visible and reversible in both interfaces. No direct session-file writes. On failure retain the last valid view or Pi’s original projection, explain the fallback and leave recovery to the operator. Exclusion is not redaction: native summaries may include original results.
 
-### 3e. Context-management strategy and evaluation (planned)
+### 3e. Context-management strategy and evaluation
 
 Does encouraging the model to review its working context improve long tasks enough to justify extra calls and cache disruption? Measure **completed work**, not how often the model prunes. Leaving useful history alone is a valid outcome.
+
+**Minimum evaluation contract.** Run the [local diagnostics](M3e.md) before comparing strategies. Separate selective acquisition (search versus full read), feedback (off/on), editing capability (off/on), and authorization (unused, denied, confirmed). Use identical synthetic inputs, an independent answer key and the actual serialized requests. Select by relevance first, then by measured bytes among stale results. A larger current result is not a better eviction target. Verify recovery on resume and undo. Track the whole comparison, including discovery, receipts, operator prompts and the prefix lost to edits, not just the smaller request afterward.
+
+These scripted choices test capability, not model judgment. For behavioral evaluation record first-edit occupancy, candidate age and size, targeted searches, later retrievals and the number of requests left to benefit. Report cumulative input, cache reads, fresh input, output, cost and quality independently. Never infer provider caching or token savings from JSON length.
 
 Compare three pi-hand strategies with the same M2b feedback, M3d tools and approval policy:
 

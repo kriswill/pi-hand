@@ -78,8 +78,9 @@ pi remove -l . --approve         # only when you want to uninstall
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bun run check                    # strict types, unit tests and host Pi smoke test
+bun run check                    # types, unit tests and loopback suites including M3e
 bun run context                  # loopback branch, checkpoint and recovery checks
+bun run eval:m3e                 # local search, feedback and context-edit comparisons
 bun run pictx                    # discovery, proposals, delegation and provider rejection
 bun run tui                      # interactive extension tests (requires tmux)
 bun run client                   # standalone RPC terminal tests (requires tmux)
@@ -92,6 +93,7 @@ npm pack --dry-run --ignore-scripts   # inspect the future package boundary only
 
 - [Specification](docs/SPEC.md) — design, invariants and proposed features.
 - [Implementation and comparison plan](docs/PLAN.md) — milestones and acceptance criteria.
+- [M3e local evaluations](docs/M3e.md) — measurements, controls and limitations.
 - [Agent conventions](AGENTS.md) · [FreeHand kickoff](docs/FREEHAND.md).
 
 Start `freehand` here and ask it to read and follow `docs/FREEHAND.md`, or run `freehand -p - < docs/FREEHAND.md` for the bounded noninteractive assignment. This starts real model work, unlike the smoke test.
