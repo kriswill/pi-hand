@@ -28,6 +28,20 @@ Handover with feedback on; the same six seed calls (124,919 bytes) precede every
 
 With feedback off the post-seed totals were each 41 bytes smaller: the last ordinary Bash result is the only eligible feedback site in that interval. `review-prefix` is the common byte prefix before and after the proposal tool call (42,090 denied vs 954 approved), **not** a cache-hit count. The approved arm saved 17,719 bytes on the first resumed request versus passive but sent 32,477 more over this short interval. Fewer bytes on a single request do not establish a net benefit.
 
+## How many more requests justify an exclusion?
+
+Run `bun run eval:horizon` separately from the short gate. It repeats the feedback-on passive and approved arms above for three sizes of obsolete log. The six seed requests are common to both arms. At zero extra requests, passive has made four post-seed calls and approval six, including discovery and the receipt. Both then resume with the same one user request and 19 small Bash results (20 further requests). The fixture checks the continuation messages after normalizing synthetic call IDs and shell durations, but scores the unmodified request bodies. Each request must preserve the current evidence and instruction, with exactly the expected presence or absence of the obsolete pair. Undo and the no-replay check run outside the scored interval.
+
+Example, Pi 1.8.0: cumulative **approved minus passive** JSON bytes since the seed. Negative means fewer bytes with approval. Log sizes are raw file bytes before status text and JSON escaping. This isolated run resets the fixture request counter for each fork, so ID lengths and totals can differ slightly from the full suite.
+
+| Obsolete log | At handover | +5 requests | +10 | +20 | First smaller total after handover |
+|---:|---:|---:|---:|---:|---:|
+| 4,096 B | +46,506 | +28,176 | +9,846 | −26,814 | 13 requests |
+| 17,271 B | +32,457 | −56,138 | −144,733 | −321,923 | 2 requests |
+| 36,864 B | +11,559 | −181,526 | −374,611 | −760,781 | 1 request |
+
+The 4 KiB guidance floor is not a recommendation to edit every eligible pair. A small exclusion can still increase cumulative traffic for many subsequent calls. The fixture never needs the omitted log again and has no intervening compaction. Reacquisition, prefix cache loss and real provider pricing can change the outcome. These are not token, latency or billing thresholds.
+
 ## Review guidance
 
 ```sh

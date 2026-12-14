@@ -18,6 +18,7 @@
     "preview": "bun run tests/rpc-preview.ts",
     "context": "bun run tests/context.ts",
     "pictx": "bun run tests/pictx.ts",
+    "eval:horizon": "bun run tests/m3e.ts --horizon",
     "eval:m3e": "bun run tests/m3e.ts && bun run tests/strategy.ts",
     "check": "bun run typecheck && bun run test && bun run smoke && bun run context && bun run pictx && bun run eval:m3e"
   },

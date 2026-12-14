@@ -63,12 +63,12 @@ async function acquisition() {
 }
 
 const instruction = 'Keep the public API stable. Use the current build decision, not the outdated one.';
-const stale = 'obsolete-target=blue\n' + 'old diagnostic\n'.repeat(1150);
+const standardLog = 'obsolete-target=blue\n' + 'old diagnostic\n'.repeat(1150);
 const evidence = 'signed-decision=green\n' + 'current evidence\n'.repeat(1150);
-async function seed() {
+async function seed(stale: string) {
   await writeFile(join(cwd, 'obsolete'), stale);
   await writeFile(join(cwd, 'current'), evidence);
-  const path = fresh('build');
+  const path = fresh(`build-${stale.length}`);
   const turn = session(path, []);
   await turn(instruction, 'echo run >> counter; cat obsolete', 'Obsolete build log');
   await turn('Check the old warning.', 'printf old-warning', 'Obsolete warning');
@@ -100,14 +100,60 @@ async function seed() {
   return { id: target.id, fork: () => open(path).createBranchedSession(base.getLeafId()!)!, retained };
 }
 
-async function handover() {
+// Compare cumulative bytes at matched task boundaries, not equal total call counts:
+// list and exclude cost two additional calls before the same continuation work.
+type Continuation = { series: number[]; work: string[] };
+async function continuation(path: string, start: number, retained: (body: Request, included: boolean) => void,
+  included: boolean) {
+  let sum = total(start);
+  const series = [sum];
+  const extra = await rpcTurn({ cwd, env, path, flags: [...proposals, ...feedback],
+    message: 'Continue checking the build.', command: 'test -s current && printf CHECK',
+    inputs: Array(19).fill(100) }); // one initial request, then 19 tool results
+  assert.equal(extra.errors + extra.dialogs, 0);
+  assert.equal(extra.calls.length, 20);
+  const offset = extra.first.messages.length - 1;
+  const work = extra.calls.map((body, i) => {
+    assert.equal(body.messages.length, offset + 1 + 2 * i);
+    retained(body, included);
+    if (i > 0) {
+      const last = body.messages.at(-1)!;
+      assert.equal(last.role, 'tool');
+      assert.match(last.content, /^CHECK\n\nExit code: 0/);
+      assert.match(last.content, suffix);
+    }
+    sum += bytes(body);
+    series.push(sum);
+    // Fixture call IDs depend on the preceding request count. Normalize only for
+    // the work comparison; byte totals above use the original captured bodies.
+    return JSON.stringify(body.messages.slice(offset)).replace(/call_fixture_\d+/g, 'CALL')
+      .replace(/Exit code: 0 · [\d.]+s/g, 'Exit code: 0');
+  });
+  return { series, work };
+}
+
+function compare(log: string, passive: Continuation,
+  approved: Continuation) {
+  assert.deepEqual(approved.work, passive.work);
+  const delta = approved.series.map((n, i) => n - passive.series[i]!);
+  assert.ok(delta.slice(1).every((n, i) => n < delta[i]!));
+  const first = delta.findIndex(n => n < 0);
+  console.log(`horizon: log=${Buffer.byteLength(log)}, first smaller total after ${first < 0 ? '>20' : first} extra requests, ` +
+    `approved minus passive bytes at 0/5/10/20: ${[0, 5, 10, 20].map(i => delta[i]).join('/')}`);
+}
+
+async function handover(log = standardLog, horizon = false) {
   const seedStart = requests.length;
-  const { id, fork, retained } = await seed();
+  const { id, fork, retained } = await seed(log);
   const sharedSeed = total(seedStart);
+  const seedEnd = requests.length;
   console.log(`shared seed: ${requests.length - seedStart} calls, ${sharedSeed} bytes (excluded from post-seed totals)`);
-  for (const notes of [[], feedback]) {
+  const modes = horizon ? ['passive', 'approve'] as const : ['disabled', 'passive', 'deny', 'approve'] as const;
+  for (const notes of horizon ? [feedback] : [[], feedback]) {
+    let baseline: Continuation | undefined;
     let passive = 0, denied = 0;
-    for (const mode of ['disabled', 'passive', 'deny', 'approve'] as const) {
+    for (const mode of modes) {
+      if (horizon) requests.length = seedEnd; // start each fork at the same request count
       const path = fork(), turn = session(path, mode === 'disabled' ? notes : [...proposals, ...notes]);
       const review = mode === 'approve' || mode === 'deny';
       const start = requests.length;
@@ -116,13 +162,13 @@ async function handover() {
       retained(inspect.last, true);
       let command: string | undefined;
       if (review) {
-        // Rank by reported size only within the stale class. Current evidence is larger.
+        // Rank by reported size only within the stale class. The largest result need not be obsolete.
         const rows = inspect.output.split('\n').slice(1).map(line => JSON.parse(line) as {
           id: string; description: string; bytes: number;
         });
         assert.equal(rows.length, 3);
         const ranked = rows.sort((a, b) => b.bytes - a.bytes);
-        assert.equal(ranked[0]!.description, 'Current build evidence');
+        assert.equal(ranked[0]!.description, evidence.length > log.length ? 'Current build evidence' : 'Obsolete build log');
         const choice = ranked.find(r => r.description.startsWith('Obsolete '));
         assert.equal(choice?.id, id);
         command = `pictx exclude ${choice.id}`;
@@ -143,11 +189,19 @@ async function handover() {
       const resume = bytes(recall.first);
       if (mode === 'passive') passive = resume;
       if (mode === 'deny') denied = resume;
-      if (mode === 'approve') assert.ok(resume < passive && resume < denied);
+      if (mode === 'approve') assert.ok(resume < passive && (horizon || resume < denied));
       const calls = requests.length - start;
       assert.equal(calls, review ? 6 : 4);
       console.log(`handover: feedback=${notes.length > 0}, ${mode}, calls=${calls}, dialogs=${dialogs}, ` +
         `post-seed=${total(start)}, resume=${resume}, review-prefix=${review ? prefix(edit.first, edit.last) : 'n/a'} bytes`);
+      if (horizon) {
+        const arm = await continuation(path, start, retained, mode !== 'approve');
+        if (mode === 'passive') baseline = arm;
+        else {
+          assert.ok(baseline);
+          compare(log, baseline, arm);
+        }
+      }
       if (mode === 'approve') {
         await turn('/hand context undo', undefined, undefined, true);
         retained((await turn('Check recovery.')).first, true);
@@ -160,5 +214,13 @@ async function handover() {
 try {
   await mkdir(agent); await mkdir(cwd); await configure(agent);
   fixture.usage = true;
-  await controls(); await acquisition(); await handover();
+  if (process.argv.includes('--horizon')) {
+    for (const n of [4096, standardLog.length, 36864]) {
+      requests.length = 0;
+      await writeFile(join(cwd, 'counter'), '');
+      await handover(standardLog.repeat(3).slice(0, n), true);
+    }
+  } else {
+    await controls(); await acquisition(); await handover();
+  }
 } finally { server.stop(true); await rm(home, { recursive: true, force: true }); }
