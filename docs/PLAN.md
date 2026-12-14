@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. Only M0 is complete; the other milestones are proposals, not authorization to change other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 and M1a are complete; the other milestones are proposals, not authorization to change other projects.
 
 ## M0 — Bootstrap (done)
 
@@ -8,9 +8,9 @@ Each milestone is independently reviewable. Keep the smallest version that earns
 - Opt-in `--hand`, structured minimal preamble, tools intersection and `/hand` status. No shell override.
 - `bun run check` covers unit cases and real serialized Pi requests to a disposable local provider. Baseline tests check off/on, explicit constraints, one-shot loading, project instructions and appended text. This does not measure real model quality.
 
-## M1 — Shell (next)
+## M1 — Shell (M1b next)
 
-1. **M1a: establish the actual limit.** Extend the fixture with one deterministic model-requested Bash call in the temporary project. Capture a synthetic large log with distinct start/end sentinels and the next request's tool result. Compare the stock tool, baseline profile and final serialization, including nonzero status. Record version and observed limits. Write the pure, bounded head/tail formatter with tests. No real shell override yet.
+1. **M1a: establish the actual limit (done, [measurements](M1a.md)).** Extend the fixture with one deterministic model-requested Bash call in the temporary project. Capture a synthetic large log with distinct start/end sentinels and the next request's tool result. Compare the stock tool, baseline profile and final serialization, including nonzero status. Record version and observed limits. Write the pure, bounded head/tail formatter with tests. No real shell override yet.
 2. **M1b: opt-in override.** Prove registration timing and schema isolation with `--hand` off and Bash unavailable. Reuse Pi's execution backend where feasible. Preserve command prefix, timeout, cancellation, exit status and errors. Add concise descriptions, display, full-output artifact handling and retention policy. Verify that another round of Pi truncation does not defeat the formatter. If public API gaps prevent parity, report them before considering patches.
 3. **Acceptance:** no changed off-mode schema or tool set, no widening, valid short/long/multibyte/single-line results, complete recoverable overflow, truthful failure on disk errors, cancellation cleanup and no repeated execution. Verify the second serialized request, not only a unit-test string.
 

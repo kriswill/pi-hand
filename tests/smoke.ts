@@ -1,6 +1,6 @@
 // Exercise the installed Pi CLI and its actual serialized request, not a mock ExtensionAPI.
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { PREAMBLE } from '../src/profile.ts';
@@ -19,6 +19,7 @@ type RequestBody = {
   tools?: { function: { name: string } }[];
 };
 const requests: RequestBody[] = [];
+let bashCommand: string | undefined;
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -27,9 +28,14 @@ const server = Bun.serve({
       return new Response(null, { status: 404 });
     }
     requests.push((await req.json()) as RequestBody);
+    const call = bashCommand && requests.length === 1;
+    const tool = {
+      index: 0, id: 'call_fixture', type: 'function',
+      function: { name: 'bash', arguments: JSON.stringify({ command: bashCommand }) },
+    };
     const chunks = [
-      { delta: { role: 'assistant', content: 'OK' }, finish_reason: null },
-      { delta: {}, finish_reason: 'stop' },
+      { delta: { role: 'assistant', ...(call ? { tool_calls: [tool] } : { content: 'OK' }) }, finish_reason: null },
+      { delta: {}, finish_reason: call ? 'tool_calls' : 'stop' },
     ].map((choice) =>
       JSON.stringify({
         id: 'test',
@@ -50,7 +56,7 @@ const cwd = join(home, 'project');
 async function run(...args: string[]) {
   const cmd = Bun.spawn([pi!, ...args], {
     cwd,
-    env: { HOME: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1' },
+    env: { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1' },
     stdout: 'pipe',
     stderr: 'pipe',
     stdin: 'ignore',
@@ -81,7 +87,7 @@ async function probe(...args: string[]) {
     'hello',
   );
   assert.match(out, /OK/);
-  assert.equal(requests.length, 1);
+  assert.equal(requests.length, bashCommand ? 2 : 1);
   const body = requests[0]!;
   const prompt = body.messages
     .filter((m) => ['system', 'developer'].includes(m.role))
@@ -90,6 +96,30 @@ async function probe(...args: string[]) {
   assert.ok(prompt.includes('PROJECT_MARK'), 'missing AGENTS.md');
   assert.ok(prompt.includes('APPEND_MARK'), 'missing appended prompt');
   return { prompt, tools: body.tools?.map((t) => t.function.name) ?? [] };
+}
+async function probeBash(root: string, log: string, expected: string, exit: number) {
+  await writeFile(join(cwd, 'fixture.log'), log);
+  bashCommand = `cat fixture.log; exit ${exit}`;
+  for (const hand of [false, true]) {
+    const extra = hand ? ['-e', root, '--hand'] : [];
+    const profile = await probe('--no-extensions', '--tools', 'bash', ...extra);
+    assert.equal(profile.prompt.includes(PREAMBLE), hand);
+    assert.deepEqual(profile.tools, ['bash']);
+    const results = requests[1]!.messages.filter((m) => m.role === 'tool');
+    assert.equal(results.length, 1);
+    const text = results[0]!.content;
+    const marker = text.indexOf('\n\n[Showing ');
+    assert.ok(marker > 0, `missing truncation notice: ${text.slice(-250)}`);
+    assert.ok(text.slice(0, marker) === expected, `unexpected tail: ${marker} characters`);
+    const notice = text.slice(marker);
+    const path = notice.match(/Full output: (.+)\]/)?.[1];
+    assert.ok(path && path.startsWith(`${home}/`), notice);
+    assert.ok((await readFile(path, 'utf8')) === log, 'incomplete overflow file');
+    assert.equal(notice.includes('Command exited with code'), exit !== 0);
+    if (exit) assert.ok(notice.endsWith(`Command exited with code ${exit}`));
+    console.log(`${hand ? 'hand' : 'stock'}: ${log.length} -> ${marker} + ${notice.length} chars, exit ${exit}`);
+  }
+  bashCommand = undefined;
 }
 try {
   await mkdir(agent);
@@ -122,6 +152,10 @@ try {
   const dev = await probe('--no-extensions', '--tools', 'bash', '-e', root, '--hand');
   assert.deepEqual(dev.tools, ['bash']);
   assert.ok(dev.prompt.includes(PREAMBLE));
+  const long = `BEGIN_MARK${'x'.repeat(60000)}END_MARK`;
+  await probeBash(root, long, long.slice(-51200), 7);
+  const lines = `BEGIN_MARK\n${'row\n'.repeat(2200)}END_MARK`;
+  await probeBash(root, lines, lines.split('\n').slice(-2000).join('\n'), 0);
   console.log(
     'Pi CLI: local install, defaults, --hand, constraints, removal and one-shot loading passed.',
   );
