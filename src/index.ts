@@ -1,3 +1,4 @@
+import { setupContext } from './context/commands.ts';
 import { setupFeedback } from './feedback.ts';
 import { setupMetrics } from './metrics.ts';
 import { setupPresentation } from './presentation.ts';
@@ -15,6 +16,7 @@ export default function piHand(pi: ExtensionAPI): void {
   const ui = setupPresentation(pi);
   const enabled = () => pi.getFlag('hand') === true;
   const metrics = setupMetrics(pi, enabled);
+  const context = setupContext(pi, enabled);
   const feedback = setupFeedback(pi, enabled);
 
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
@@ -53,8 +55,9 @@ export default function piHand(pi: ExtensionAPI): void {
   });
 
   pi.registerCommand('hand', {
-    description: 'Show pi-hand status or usage totals (/hand stats); no model call',
+    description: 'Show status, usage (/hand stats) or manage working context (/hand context)',
     handler: async (args, ctx) => {
+      if (enabled() && /^context(?:\s|$)/.test(args.trim())) return context(args.trim().slice(7).trim(), ctx);
       if (enabled() && args.trim() === 'stats') {
         ctx.ui.notify(metrics(ctx), 'info');
         return;

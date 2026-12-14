@@ -24,7 +24,9 @@ In `./pi-hand`, **`/status`** opens a local overview of the current Pi model, pr
 
 **Optional model feedback:** `./pi-hand --hand-feedback` or `pi -e . --hand --hand-feedback` adds a short context estimate to the latest pi-hand Bash result in the next model request only. Off by default. No extra system or user message, saved note or change to `/status`. See [M2b scope](docs/M2.md#m2b--optional-model-feedback).
 
-**Not yet implemented:** editable context, checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
+**Manual working context:** `/hand context` lists older Bash pairs. Confirm an exclusion, manual summary, restore or undo to change future requests without deleting original messages. See [M3 controls and recovery](docs/M3.md). This is not a redaction mechanism.
+
+**Not yet implemented:** model-driven context editing, workspace checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
 
 ## Terminal presentation
 
@@ -75,6 +77,7 @@ pi remove -l . --approve         # only when you want to uninstall
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run check                    # strict types, unit tests and host Pi smoke test
+bun run context                  # loopback branch, checkpoint and recovery checks
 bun run tui                      # interactive extension tests (requires tmux)
 bun run client                   # standalone RPC terminal tests (requires tmux)
 bun run preview                  # one-turn local RPC rendering experiment

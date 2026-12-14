@@ -16,7 +16,8 @@
     "tui": "bun run tests/tui.ts",
     "client": "bun run tests/client.ts",
     "preview": "bun run tests/rpc-preview.ts",
-    "check": "bun run typecheck && bun run test && bun run smoke"
+    "context": "bun run tests/context.ts",
+    "check": "bun run typecheck && bun run test && bun run smoke && bun run context"
   },
   "peerDependencies": {
     "@earendil-works/pi-tui": "*",

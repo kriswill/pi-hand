@@ -24,6 +24,7 @@
 | Start another session when idle | `/new` |
 | Session overview, including while busy | `/status` |
 | Last call, run and branch accounting | `/hand stats` |
+| [Manual context inventory and edits](M3.md) | `/hand context` |
 | Local help | `/help` |
 
 Attaching a file is explicit. It is sent with the next ordinary prompt (not a slash command) and may be persisted by Pi, including when using a remote provider. Replacing an image clears the previous attachment even if the new file cannot be loaded. Session changes clear staged images and rejected drafts. The client never reads image paths from model output. Transcript images sit in the text column with the rail alongside every row. Staged previews remain beside the editor. Pi’s native image component handles Kitty and iTerm2 graphics; unsupported terminals and formats show a label instead. PNG is the most portable. Use a direct Ghostty window for graphics; tmux normally falls back to text.

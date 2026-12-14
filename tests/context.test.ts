@@ -1,0 +1,123 @@
+import { expect, test } from 'bun:test';
+import { buildSessionProjection, type ExtensionAPI, type ExtensionContext, type SessionEntry } from '@earendil-works/pi-coding-agent';
+import { setupContext } from '../src/context/commands.ts';
+import { inventory } from '../src/context/inventory.ts';
+import { kind, project, readView, validSummary } from '../src/context/projection.ts';
+
+const user = { role: 'user', content: 'USER_MARK' };
+const stop = { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'FINAL_MARK' }] };
+const call = { type: 'toolCall', id: 'call', name: 'bash', arguments: { command: 'echo 1' } };
+const assistant = { role: 'assistant', stopReason: 'toolUse', content: [call] };
+const result = { role: 'toolResult', isError: false, toolName: 'bash', toolCallId: 'call', content: [{ type: 'text', text: 'ONE' }] };
+function state(messages = [user, assistant, result, stop, user, stop] as object[]) {
+  const entries: SessionEntry[] = [];
+  function append(e: object) {
+    entries.push({ id: `id-${entries.length}`, parentId: entries.at(-1)?.id ?? null, ...e } as SessionEntry);
+  }
+  for (const message of messages) append({ type: 'message', message });
+  return { getBranch: () => entries, buildSessionProjection: () => buildSessionProjection(entries), append,
+    getSessionId: () => 'session', getLeafId: () => entries.at(-1)?.id };
+}
+
+test('protect recent, incomplete, mixed, failed, multi-call and ambiguous exchanges', () => {
+  const cases = [
+    [user, assistant, result, stop], [user, assistant, result, user], [user, assistant, stop, user],
+    [user, { ...assistant, content: [call, ...stop.content] }, result, stop, user],
+    [user, { ...assistant, content: [call, call] }, result, result, stop, user],
+    [user, assistant, { ...result, isError: true }, stop, user],
+    [user, assistant, { ...result, toolCallId: 'other' }, stop, user],
+    [user, assistant, { ...result, content: [{ type: 'image' }] }, stop, user],
+    [user, assistant, result, stop, user, assistant, result, stop],
+  ];
+  for (const sequence of cases) expect(readView(state(sequence)).pairs.size).toBe(0);
+  const s = state();
+  s.append({ type: 'context_edit', targetId: 'id-2', replacement: { content: 'native' } });
+  expect(readView(s).pairs.size).toBe(0);
+  const projection = state().buildSessionProjection();
+  projection.entries.push(projection.entries[0]!);
+  expect(() => inventory(projection)).toThrow('ambiguous');
+});
+
+test('reject stale fingerprints and changed or newly extended request copies without mutating originals', () => {
+  const s = state();
+  const decision = { v: 1, id: 'id-1', action: 'exclude', digest: readView(s).pairs.get('id-1')!.digest };
+  const messages = s.buildSessionProjection().messages;
+  expect(project(readView(s), messages)).toBeUndefined();
+  s.append({ type: 'custom', customType: kind, data: decision });
+  const view = readView(s);
+  expect(project(view, structuredClone(messages))?.messages.map(m => m.role)).toEqual(['user','assistant','user','assistant']);
+  expect(() => project(view, [...messages, messages[0]!])).toThrow('differs');
+  expect(() => project(view, messages.toReversed())).toThrow('differs');
+  expect(s.buildSessionProjection().messages).toEqual(messages);
+  s.append({ type: 'custom', customType: kind, data: { ...decision, digest: 'stale' } });
+  expect(() => readView(s)).toThrow('stale');
+  for (const text of ['', 'a\nb', 'x'.repeat(501), '\x1b[0m', null]) expect(validSummary(text)).toBe(false);
+});
+
+test('refuse queued edits and revalidate leaf and revision after confirmation', async () => {
+  const s = state();
+  let writes = 0, prompts = 0, queued = true;
+  const handlers = new Map<string, (e: object, ctx: ExtensionContext) => void>();
+  const command = setupContext({ on: handlers.set.bind(handlers), appendEntry: () => writes++ } as unknown as ExtensionAPI, () => true);
+  const ctx = { sessionManager: s, hasUI: true, isIdle: () => true, hasPendingMessages: () => queued,
+    ui: { notify() {}, confirm: async () => {
+      if (++prompts === 1) s.append({ type: 'message', message: user });
+      else handlers.get('session_tree')!({}, ctx);
+      return true;
+    } } } as unknown as ExtensionContext;
+  await command('exclude id-1', ctx);
+  expect(prompts).toBe(0);
+  queued = false;
+  await command('exclude id-1', ctx);
+  await command('exclude id-1', ctx);
+  expect(prompts).toBe(2);
+  expect(writes).toBe(0);
+});
+
+function equalSizes() {
+  const pair = (id: string, description: string) => [
+    { ...assistant, content: [{ ...call, id, arguments: { command: 'PRIVATE', description } }] },
+    { ...result, toolCallId: id },
+  ];
+  return state([user, ...pair('a', 'Check alpha'), ...pair('b', '\x1b[31mCheck\nbeta\x1b[0m\u202e' + 'x'.repeat(300)), stop, user, stop]);
+}
+
+test('inspect and confirmation identify equal-sized pairs without leaking raw commands or control sequences', async () => {
+  const s = equalSizes();
+  const notices: string[] = [], previews: string[] = [];
+  const command = setupContext({ on() {} } as unknown as ExtensionAPI, () => true);
+  const ctx = { sessionManager: s, hasUI: true, isIdle: () => true, hasPendingMessages: () => false,
+    ui: { notify: (text: string) => notices.push(text), confirm: async (_: string, detail: string) => {
+      previews.push(detail); return false;
+    } } } as unknown as ExtensionContext;
+  for (const id of ['id-1', 'id-3']) {
+    await command(`inspect ${id}`, ctx);
+    await command(`exclude ${id}`, ctx);
+  }
+  expect(notices[0]).toContain('Check alpha');
+  expect(notices[2]).toContain('Check beta');
+  expect(previews[0]).toContain('Check alpha');
+  expect(previews[1]).toContain('Check beta');
+  expect([...notices, ...previews].join('')).not.toMatch(/PRIVATE|ONE|\x1b|\u202e|x{160}/);
+});
+
+test('restored A becoming ineligible does not disable B or prevent undoing B', () => {
+  const s = equalSizes();
+  const { pairs } = readView(s);
+  function decide(id: string, action: string) {
+    s.append({ type: 'custom', customType: kind, data: { v: 1, id, action, digest: pairs.get(id)!.digest } });
+  }
+  decide('id-1', 'exclude');
+  decide('id-1', 'restore');
+  decide('id-3', 'exclude');
+  s.append({ type: 'context_edit', targetId: 'id-2', replacement: { content: 'native' } });
+  const view = readView(s);
+  expect([...view.active.keys()]).toEqual(['id-3']);
+  const projected = project(view, s.buildSessionProjection().messages)!;
+  expect(projected.messages.filter(m => m.role === 'toolResult').map(m => m.toolCallId)).toEqual(['a']);
+  expect(view.undo).toMatchObject({ id: 'id-3', action: 'restore' });
+  s.append({ type: 'custom', customType: kind, data: view.undo });
+  expect(readView(s).active.size).toBe(0);
+  decide('id-1', 'exclude');
+  expect(() => readView(s)).toThrow('stale');
+});

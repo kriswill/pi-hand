@@ -12,6 +12,7 @@ import { demo, options, usage } from './options.ts';
 import { Run } from './run.ts';
 
 const help = `/status: session overview · /hand stats: usage by call, run and branch
+/hand context: inspect and manage older Bash pairs
 Enter: send or steer · Alt+Enter: follow up · Esc: interrupt · Ctrl+O: expand all
 Click a script or tool to toggle details. Page Up/Down: scroll. Ctrl+D on empty input: exit.
 /recover: restore a rejected draft · /image PATH: stage an image · /detach: remove it · /new: new Pi session · /exit: quit`;

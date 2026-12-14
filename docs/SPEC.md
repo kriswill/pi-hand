@@ -62,6 +62,8 @@ Use `agent_settled` for final idle, not `agent_end`: queued work, retries and co
 
 ### 3. Reversible working context
 
+[Manual inventory and projection](M3.md) use `/hand context` in both interfaces. Only an older unambiguous Bash pair can be selected, and writes require human confirmation. A native checkpoint retires earlier decisions. Model authorization and near-window compaction tests remain open.
+
 ```text
 Pi session tree (authoritative) + branch-local edit decisions
                -> validated projection -> next model request
