@@ -9,7 +9,8 @@
 - `./pi-hand --help` lists supported flags, including `--continue`, `--session PATH`, `--no-session`, `--provider`, `--model`, `--tools`, `--no-tools`, `--no-extensions` and `--no-mcp`. Some options affect other extensions and permissions: choose them deliberately.
 - `--hand-strategy passive|instructed|pressure-aware|size-aware|adaptive` selects [review guidance](M3e.md#review-guidance). Add `--hand-feedback --hand-pictx` to activate it. Proposals remain a separate choice.
 - `./pi-hand --hand-feedback` opts into [M2b model-facing context estimates](M2.md#m2b--optional-model-feedback) after Bash. It is independent of `/status` and `/hand stats`.
-- `/exit` or Ctrl+D on empty input exits. Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
+- `/exit`, `/quit` or Ctrl+D on empty input restores the previous shell screen without printing the transcript. For a saved conversation, a clean exit prints a shell-quoted command using the absolute launcher and Pi's current `--session` path. This resumes history, **not launch flags**: add any model, tool restrictions and `--hand-*` options you still want. No hint is printed for the demo, `--no-session`, empty or missing files, unsafe path characters, failed shutdown or an unresolved session change.
+- Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
 
 ## Command discovery
 

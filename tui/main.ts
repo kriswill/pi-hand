@@ -1,6 +1,7 @@
 import { activity, activityClock } from './activity.ts';
 import { statusPanel, type Profile } from './status.ts';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { statSync } from 'node:fs';
 import { CombinedAutocompleteProvider, Container, ProcessTerminal, ScrollView, TuiAltScreen,
   VStack, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
 import { initTheme, type RpcSessionState } from '@earendil-works/pi-coding-agent';
@@ -12,6 +13,18 @@ import { connect, type Event, type Options } from './rpc.ts';
 import { demo, options, usage } from './options.ts';
 import { Run } from './run.ts';
 import { catalog, CommandMenu, helpPanel, localOnly } from './commands.ts';
+
+function resume(file: string, cwd: string) {
+  const session = resolve(cwd, file);
+  const launcher = join(import.meta.dir, '..', 'pi-hand');
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(launcher + session)) return;
+  try {
+    const saved = statSync(session);
+    if (!saved.isFile() || !saved.size) return;
+  } catch { return; }
+  const quote = (path: string) => "'" + path.replaceAll("'", "'\\''") + "'";
+  console.log(`${quote(launcher)} --session ${quote(session)}`);
+}
 
 async function start(config: Options, scripted: boolean) {
   initTheme('dark');
@@ -31,6 +44,7 @@ async function start(config: Options, scripted: boolean) {
   const statuses = new Map<string, string>();
   const api = connect(config, receive);
   let state: RpcSessionState | undefined;
+  let observedSession: string | undefined;
   let usage: number | null = null;
   let ready = false;
   let closing = false;
@@ -130,6 +144,7 @@ async function start(config: Options, scripted: boolean) {
           }
           if (e.id !== syncing) break;
           const changed = state?.sessionId !== e.data.sessionId;
+          if (changed) observedSession = undefined;
           state = e.data;
           api.send({ type: 'get_session_stats' });
           changedSession ||= changed;
@@ -230,6 +245,8 @@ async function start(config: Options, scripted: boolean) {
         default: dialog.ask(e); status('blocked'); break;
       }
     } else {
+      // First-turn interruption can close RPC before the settled state refresh.
+      if (ready && e.type === 'message_end' && e.message.role === 'user') observedSession = state?.sessionId;
       if (e.type === 'thinking_level_changed' && state) state.thinkingLevel = e.level;
       const label = run.event(e);
       if (e.type === 'agent_start') status('working');
@@ -353,8 +370,11 @@ async function start(config: Options, scripted: boolean) {
     clock(false);
     api.close();
     status('clear');
-    ui.stop();
+    ui.stop({ preserveScreen: true });
   }
+  // Only after successful RPC shutdown, not during a switch or an unresolved command.
+  if (ready && !syncFailed && !submitting && !scripted && !config.args.includes('--no-session') &&
+      state?.sessionFile && (state.messageCount > 0 || observedSession === state.sessionId)) resume(state.sessionFile, config.cwd);
 }
 
 const args = process.argv.slice(2);

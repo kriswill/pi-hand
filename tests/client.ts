@@ -1,6 +1,6 @@
 // Drive the actual standalone executable and Pi through an isolated tmux server.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { configure, fixture, pi, requests, server } from './fixture.ts';
@@ -42,6 +42,7 @@ try {
   await mkdir(cwd);
   await mkdir(join(agent, 'extensions'), { recursive: true });
   await configure(agent, true);
+  await writeFile(join(agent, 'settings.json'), JSON.stringify({ defaultProvider: 'localtest', defaultModel: 'fixture' }));
   await mkdir(join(agent, 'prompts'));
   await writeFile(join(agent, 'prompts', 'context.md'), 'SYNTHETIC TEMPLATE $ARGUMENTS');
   fixture.usage = true;
@@ -59,7 +60,7 @@ try {
       ctx.ui.notify(confirmed ? 'Accepted fixture' : 'Declined fixture');
     }});
   }`);
-  tmux('new-session', '-d', '-x', '106', '-y', '46', `${launch}; echo EXIT=$?; exec bash --norc`);
+  tmux('new-session', '-d', '-x', '106', '-y', '46', `echo BEFORE_CLIENT; ${launch}; echo EXIT=$?; exec bash --norc`);
   await waitFor('fixture · off');
   await waitFor('Starting Pi', true);
   assert.equal(requests.length, 0);
@@ -179,9 +180,35 @@ try {
   await waitFor('Loading session', true);
   keys('C-d');
   await waitFor('EXIT=0');
+  const shell = tmux('capture-pane', '-pJ').trim().split('\n');
+  assert.equal(shell[0], 'BEFORE_CLIENT');
+  assert.equal(shell[1], `'${client}' --session '${home}/test.jsonl'`);
+  assert.equal(shell[2], 'EXIT=0');
   const history = await readFile(join(home, 'test.jsonl'), 'utf8');
   assert.match(history, /show the sample/);
   assert.doesNotMatch(history, /\/(status|usage)\b/);
+  const special = join(home, "a user's report.jsonl");
+  await copyFile(join(home, 'test.jsonl'), special);
+  restart(`"$CLIENT" --session "$HOME/a user's report.jsonl"`);
+  await waitFor('Read a sample');
+  await waitFor('Loading session', true);
+  keys('/quit', 'Enter');
+  await waitFor('EXIT=0');
+  const hint = tmux('capture-pane', '-pJ').trim().split('\n')[0]!;
+  assert.equal(hint, `'${client}' --session '${home}/a user'\\''s report.jsonl'`);
+  restart(hint);
+  await waitFor('Read a sample');
+  await waitFor('Loading session', true);
+  assert.equal(requests.length, 2, 'resume hint replayed work');
+  keys('/exit', 'Enter');
+  await waitFor('EXIT=0');
+  assert.equal(tmux('capture-pane', '-pJ').trim().split('\n')[0], hint);
+  restart(hint);
+  await waitFor('Read a sample');
+  await waitFor('Loading session', true);
+  await rm(special);
+  keys('C-d');
+  assert.doesNotMatch(await waitFor('EXIT=0'), /--session|Ask anything|for shortcuts/);
   restart(launch);
   await waitFor('Read a sample');
   assert.equal(requests.length, 2, 'resume executed another request');
@@ -220,6 +247,30 @@ try {
   assert.equal(tmux('capture-pane', '-pe'), settled, 'settled viewport should stay still');
   keys('C-d');
   await waitFor('EXIT=0');
+  const switched = tmux('capture-pane', '-pJ');
+  assert.ok(switched.includes(' --session ') && !switched.includes('test.jsonl'));
+  restart(launch.replace('test.jsonl', 'never-saved.jsonl'));
+  await waitFor('fixture · off');
+  await waitFor('Loading session', true);
+  keys('/exit', 'Enter');
+  assert.doesNotMatch(await waitFor('EXIT=0'), /--session|Ask anything|for shortcuts/);
+  requests.length = 0;
+  restart(launch.replace('test.jsonl', 'first.jsonl'));
+  await waitFor('fixture · off');
+  await waitFor('Starting Pi', true);
+  keys('interrupt first turn', 'Enter');
+  await waitFor('Running…');
+  keys('C-d');
+  await waitFor('EXIT=0');
+  const interruptedHint = tmux('capture-pane', '-pJ').trim().split('\n')[0]!;
+  assert.equal(interruptedHint, `'${client}' --session '${home}/first.jsonl'`);
+  assert.equal(requests.length, 1);
+  restart(interruptedHint);
+  await waitFor('interrupt first turn');
+  await waitFor('Loading session', true);
+  keys('/exit', 'Enter');
+  await waitFor('EXIT=0');
+  assert.equal(requests.length, 1, 'interrupted session replayed');
   for (const follow of [false, true]) {
     requests.length = 0;
     fixture.reply = 'All done';
@@ -277,7 +328,7 @@ try {
   keys('C-o');
   await waitFor('ORIGINAL_MARK');
   keys('C-d');
-  await waitFor('EXIT=0');
+  assert.doesNotMatch(await waitFor('EXIT=0'), /--session|Ask anything|for shortcuts/);
   requests.length = 0;
   fixture.reply = 'Ready for review';
   restart(launch.replace('--session "$HOME/test.jsonl"', '--no-session --hand-pictx --hand-proposals --hand-strategy instructed'));
@@ -341,7 +392,7 @@ try {
   const panel = await waitFor('in 200 (70.0% cached) · out 24 · cost unknown');
   assert.match(panel, /0 MCP registered at start/);
   keys('C-d');
-  await waitFor('EXIT=0');
+  assert.doesNotMatch(await waitFor('EXIT=0'), /--session|Ask anything|for shortcuts/);
   // Synthetic RPC-only paths: deliberately rejected preflight and a stalled shutdown.
   await writeFile(join(home, 'pi'), `#!/usr/bin/env bun
 process.on('SIGTERM', () => {});
