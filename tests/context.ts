@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect, type Event } from '../tui/rpc.ts';
+import { reminder } from '../src/context/strategy.ts';
 import { configure, fixture, pi, requests, server } from './fixture.ts';
 
 const home = await mkdtemp(join(tmpdir(), 'pi-hand-context-'));
@@ -15,10 +16,10 @@ const session = join(home, 'test.jsonl');
 const probe = join(home, 'probe.ts');
 type Input = { text: string; image?: boolean; during?: boolean; queue?: 'steer' | 'followUp' };
 const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-async function client(path: string, test: (prompt: (text: string | Input, confirm?: boolean) => Promise<string>) => Promise<void>, guarded = false) {
+async function client(path: string, test: (prompt: (text: string | Input, confirm?: boolean) => Promise<string>) => Promise<void>, guarded = false, extra: string[] = []) {
   const events: Event[] = [];
   const rpc = connect({ bin: pi!, cwd, env, args: ['--no-extensions', '--no-mcp', '--provider', 'localtest',
-    '--model', 'fixture', '--session', path, '-e', probe, ...(guarded ? ['--hand-pictx'] : [])] }, e => events.push(e));
+    '--model', 'fixture', '--session', path, '-e', probe, ...(guarded ? ['--hand-pictx'] : []), ...extra] }, e => events.push(e));
   const running = rpc.run();
   async function prompt(input: string | Input, confirm = false) {
     const { text, image, queue, during } = typeof input === 'string' ? { text: input } : input;
@@ -331,6 +332,33 @@ try {
     assert.deepEqual(userTexts(realUsers(requests.at(-1)!)).slice(-4), [
       'ONE' + 'a'.repeat(3300), 'TWO' + 'a'.repeat(3300), 'THREE' + 'b'.repeat(6500), 'REVIEW']);
   }, true);
+  // The same high usage must not recommend an output removed by real overflow recovery.
+  const strategyPath = join(home, 'pressure.jsonl');
+  await client(strategyPath, async prompt => {
+    async function step(message: string, command: string, input: number, expected: boolean) {
+      fixture.bashCall = { command, description: 'Check the build' };
+      fixture.repeat = requests.length + 1;
+      fixture.nextInput = input;
+      await prompt(message);
+      const tail = requests.at(-1)!.messages.at(-1)!;
+      assert.equal(tail.role, 'tool');
+      assert.match(tail.content, /pi-hand: context/);
+      assert.equal(tail.content.includes(reminder), expected);
+    }
+    await step('Old build', "printf '%06000d' 0", 100, false);
+    await step('High pressure', 'printf next', 25000, true);
+    await step('Lower pressure', 'printf next', 100, false);
+    fixture.failOnce = 'overflow';
+    const index = requests.length;
+    assert.match(await prompt('Checkpoint ' + 'word '.repeat(100)), /compacted overflow retry=true ok=true/);
+    assert.ok(requests.slice(index).every(r => !JSON.stringify(r).includes(reminder)));
+    await step('After rollover', 'printf next', 25000, false);
+    assert.ok(!JSON.stringify(requests.at(-1)).includes('0'.repeat(6000)));
+    await step('New build', "printf '%06000d' 1", 100, false);
+    await step('New pressure', 'printf next', 25000, true);
+    await step('Low again', 'printf next', 100, false);
+    await step('Budget spent', 'printf next', 25000, false);
+  }, true, ['--hand-feedback', '--hand-strategy', 'pressure-aware']);
   assert.equal(await readFile(join(cwd, 'queued'), 'utf8'), 'steer\nfollowUp\n');
   assert.equal(await readFile(join(cwd, 'counter'), 'utf8'), 'run\n');
   console.log('Context: mapping, cancellation, exclude, resume, forks, summary, undo, restore, checkpoint and fallback passed.');

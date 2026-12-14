@@ -28,6 +28,8 @@ In `./pi-hand`, **`/status`** opens a local overview of the current Pi model, pr
 
 **Model proposals (opt-in):** `./pi-hand --hand-pictx` enables protected automatic rollover and read-only Bash discovery. Add `--hand-proposals` to let the model propose edits. Type `yes` to approve a preview. During a run, `/hand context grant exclude ID` can preauthorize one exclusion for the next assistant step; `/hand context revoke` cancels unused permission. See [limits and recovery](docs/M3.md).
 
+**Review guidance (experimental):** `./pi-hand --hand-feedback --hand-pictx --hand-strategy pressure-aware` suggests reviewing expensive history under pressure. Use `instructed` for a fixed task-boundary hint or `passive` (default) for neither. Both prerequisites are explicit. Review does not authorize edits. See [measurements and limits](docs/M3e.md#review-guidance).
+
 **Not yet implemented:** workspace checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
 
 ## Terminal presentation

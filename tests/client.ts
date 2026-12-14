@@ -214,11 +214,12 @@ try {
   await waitFor('EXIT=0');
   requests.length = 0;
   fixture.reply = 'Ready for review';
-  restart(launch.replace('--session "$HOME/test.jsonl"', '--no-session --hand-pictx --hand-proposals'));
+  restart(launch.replace('--session "$HOME/test.jsonl"', '--no-session --hand-pictx --hand-proposals --hand-strategy instructed'));
   await waitFor('fixture · off');
   await waitFor('Starting Pi', true);
   keys('sample', 'Enter');
   await waitFor('Ready for review');
+  assert.match(JSON.stringify(requests[0]?.messages[0]), /At task boundaries/);
   fixture.reply = 'Target available';
   keys('more', 'Enter');
   await waitFor('Target available');

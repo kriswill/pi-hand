@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { connect, type Event } from '../tui/rpc.ts';
 import { fixture, pi, requests } from './fixture.ts';
 
-export async function rpcTurn({ cwd, env, path, command, flags, message, approve = false, grant, description = 'Inspect data' }: {
+export async function rpcTurn({ cwd, env, path, command, flags, message, approve = false, grant, inputs, description = 'Inspect data' }: {
   cwd: string; env: NodeJS.ProcessEnv; path: string; command?: string; flags: string[]; message: string;
-  approve?: boolean; grant?: {id: string; revoke?: boolean}; description?: string;
+  inputs?: number[]; approve?: boolean; grant?: {id: string; revoke?: boolean}; description?: string;
 }) {
   const events: Event[] = [];
   const rpc = connect({ bin: pi!, cwd, env, args: ['--no-extensions', '--no-mcp', '--provider', 'localtest',
@@ -19,7 +19,9 @@ export async function rpcTurn({ cwd, env, path, command, flags, message, approve
     let errors = 0, dialogs = 0;
     const start = requests.length;
     fixture.bashCall = command ? { command, description } : undefined;
-    fixture.repeat = start + 1;
+    const steps = inputs?.length ?? 1;
+    fixture.inputSequence = inputs?.slice();
+    fixture.repeat = start + steps;
     rpc.send({ type: 'prompt', message });
     const deadline = Date.now() + 8000;
     let action: string | undefined;
@@ -54,7 +56,7 @@ export async function rpcTurn({ cwd, env, path, command, flags, message, approve
     }
     const calls = requests.slice(start);
     if (message.startsWith('/')) assert.equal(calls.length, 0);
-    else assert.equal(calls.length, command ? 2 : 1);
-    return { previews, notes, errors, dialogs, first: calls[0]!, last: calls.at(-1)!, output: calls.at(-1)?.messages.at(-1)?.content ?? '' };
-  } finally { release(); fixture.hold = undefined; rpc.close(); await running; }
+    else assert.equal(calls.length, command ? steps + 1 : 1);
+    return { previews, notes, errors, dialogs, calls, first: calls[0]!, last: calls.at(-1)!, output: calls.at(-1)?.messages.at(-1)?.content ?? '' };
+  } finally { fixture.inputSequence = undefined; release(); fixture.hold = undefined; rpc.close(); await running; }
 }

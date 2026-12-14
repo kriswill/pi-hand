@@ -91,11 +91,11 @@ Does encouraging the model to review its working context improve long tasks enou
 
 These scripted choices test capability, not model judgment. For behavioral evaluation record first-edit occupancy, candidate age and size, targeted searches, later retrievals and the number of requests left to benefit. Report cumulative input, cache reads, fresh input, output, cost and quality independently. Never infer provider caching or token savings from JSON length.
 
-Compare three pi-hand strategies with the same M2b feedback, M3d tools and approval policy:
+Compare three pi-hand strategies with the same M2b feedback, M3d tools and approval policy. `--hand-strategy passive|instructed|pressure-aware` adds guidance only when both `--hand-feedback` and `--hand-pictx` are explicitly enabled in the trusted profile with pi-hand Bash and its default preamble:
 
 - **Passive:** keep the existing discovery hint and wait for the model to act.
 - **Instructed:** add one stable instruction to review older, expensive results at task boundaries when useful. Do not require an edit.
-- **Pressure-aware:** suggest review only when estimated occupancy crosses a predefined threshold and eligible results exist. Bound reminders, suppress repeats while pressure stays high, and stay silent when usage is unknown. Use the transient M2b suffix, never a changing system prefix or a saved user message.
+- **Pressure-aware:** suggest review only when estimated occupancy crosses a predefined threshold and eligible results exist. At an eligible Bash feedback sample, require at least 70% usage and one original pair with at least 4,096 result bytes and no active decision or manual ownership. Re-arm only below 60%. Allow at most two distinct reminders per loaded session, not per compaction. Stay silent when usage is unknown. Use the transient M2b suffix, never a changing system prefix or a saved user message.
 
 Use **FreeHand** as a behavioral reference on comparable work, not as a fourth pi-hand setting. Separate spontaneous use, strategy-induced use and explicitly prompted capability checks. Keep passive behavior as the default; respect explicit prompts, disabled tools and project trust.
 

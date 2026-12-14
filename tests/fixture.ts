@@ -16,7 +16,7 @@ type RequestBody = {
 };
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { hold?: Promise<void>; rejectAt?: number; bashCall?: BashCall; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
+export const fixture: { hold?: Promise<void>; rejectAt?: number; bashCall?: BashCall; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; inputSequence?: number[]; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
 export const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
@@ -62,7 +62,7 @@ export const server = Bun.serve({
         choices: [{ index: 0, ...choice }],
       }),
     );
-    const input = fixture.nextInput ?? 100;
+    const input = fixture.inputSequence?.shift() ?? fixture.nextInput ?? 100;
     fixture.nextInput = undefined;
     if (fixture.usage) chunks.push(JSON.stringify({
       id: 'test', object: 'chat.completion.chunk', model: 'fixture', choices: [],

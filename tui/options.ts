@@ -11,15 +11,18 @@ export const usage = `pi-hand [--demo | Pi session options]
   --hand-proposals  With --hand-pictx, allow individual context proposals
   --hand-pictx      Protect user messages across automatic compaction
   --hand-feedback   Show estimated context use to the model after Bash
+  --hand-strategy passive|instructed|pressure-aware  With --hand-feedback and --hand-pictx
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
 export function options(argv: string[]): Options {
   const args: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (['--provider', '--model', '--thinking', '--tools', '--session'].includes(arg)) {
+    if (['--provider', '--model', '--thinking', '--tools', '--session', '--hand-strategy'].includes(arg)) {
       const value = argv[++i];
       if (!value || value.startsWith('-')) throw new Error(`Missing value for ${arg}`);
+      if (arg === '--hand-strategy' && !['passive', 'instructed', 'pressure-aware'].includes(value))
+        throw new Error('Expected passive, instructed or pressure-aware for --hand-strategy');
       args.push(arg, value);
     } else if (['--no-tools', '--continue', '--no-session', '--no-mcp', '--no-extensions', '--hand-feedback', '--hand-pictx', '--hand-proposals'].includes(arg)) {
       args.push(arg);

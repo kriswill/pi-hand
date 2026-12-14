@@ -65,3 +65,9 @@ test('both flags required; branch, session, compaction and settle clear eligibil
     expect(project()).toBeUndefined();
   }
 });
+
+test('unknown estimates cannot invoke guidance or spend a reminder', () => {
+  const unexpected = (): never => { throw new Error('unexpected guidance'); };
+  expect(withFeedback(messages, 'owned', () => ({ ...usage(), tokens: null }), unexpected)).toBeUndefined();
+  expect(withFeedback(messages, 'owned', () => undefined, unexpected)).toBeUndefined();
+});
