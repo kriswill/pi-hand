@@ -22,6 +22,8 @@ In `./pi-hand`, **`/status`** opens a local overview of the current Pi model, pr
 
 **Working today:** `--hand` narrows the active tool list to Bash if already enabled and uses a short default preamble. Pi still supplies trusted project files, skills, appended instructions and the working directory. Explicit custom or forced prompts win. `/hand` shows mode, active tools and context usage, without calling a model. Without the flag, the extension registers the flag and command but does not change tools or prompts.
 
+**Per-call telemetry:** `./pi-hand --hand-telemetry` gives compatible models a transient context, branch usage, price and timing update on every agent call, including after `pictx`. Combine with `--hand-feedback` for the Bash fallback and M3e strategies. See [M2c](docs/M2.md#m2c--per-call-telemetry).
+
 **Optional model feedback:** `./pi-hand --hand-feedback` or `pi -e . --hand --hand-feedback` adds a short context estimate to the latest pi-hand Bash result in the next model request only. Off by default. No extra system or user message, saved note or change to `/status`. See [M2b scope](docs/M2.md#m2b--optional-model-feedback).
 
 **Manual working context:** `/hand context` lists older Bash pairs. Confirm an exclusion, manual summary, restore or undo to change future requests without deleting original messages. See [M3 controls and recovery](docs/M3.md). This is not a redaction mechanism.

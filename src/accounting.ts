@@ -65,6 +65,22 @@ export class Totals {
     this.add(usage);
   }
 
+  private price() {
+    if (this.unpriced || !this.calls && !this.extra) return '?';
+    return `${this.estimated ? '~' : ''}$${Number(this.cost.toPrecision(6))}`;
+  }
+
+  // Same active-branch accounting as /hand stats. Cache reads and writes are
+  // subsets of inclusive input. Recorded work is not wall time between prompts.
+  snapshot() {
+    const n = this.calls + this.extra;
+    const input = this.input + this.reads + this.writes;
+    const tokens = n && this.unknown === n ? 'tokens ?' :
+      `${this.unknown ? 'partial ' : ''}in ${input} (cached ${this.reads}, written ${this.writes}) out ${this.output}`;
+    const work = this.missingToolTime || this.missingModelTime ? '?' : seconds(this.toolMs + this.modelMs);
+    return `branch ${tokens} | cost ${this.price()} | work ${work}`;
+  }
+
   describe(label: string) {
     const lines = [label];
     if (this.prompts) lines.push(`prompts ${this.prompts}`);
@@ -73,7 +89,7 @@ export class Totals {
     if (this.extra) lines.push(`aux ${this.extra}`);
     const n = this.calls + this.extra;
     if (!n) return lines.length === 1 ? `${label} · no calls` : lines.join(' · ');
-    const price = this.unpriced ? 'unknown' : `${this.estimated ? '~' : ''}$${Number(this.cost.toPrecision(6))}`;
+    const price = this.unpriced ? 'unknown' : this.price();
     const prompt = this.input + this.reads + this.writes;
     const hit = prompt ? ` (${(100 * this.reads / prompt).toFixed(1)}%)` : '';
     const usage = n === this.unknown ? 'tokens unknown' :

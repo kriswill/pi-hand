@@ -48,6 +48,9 @@ try {
   fixture.usage = true;
   await writeFile(join(cwd, 'pixel.png'), Buffer.from(png, 'base64'));
   await writeFile(join(agent, 'extensions', 'test.ts'), `export default function(pi) {
+    pi.on('before_agent_start', event => {
+      if (event.prompt === 'force test') event.systemPromptOptions.forceSystemPrompt = 'FIXED';
+    });
     pi.registerCommand('oops', { description: 'Throw', handler: async () => {
       throw new Error('Fixture extension failed');
     }});
@@ -271,11 +274,12 @@ try {
   keys('/exit', 'Enter');
   await waitFor('EXIT=0');
   assert.equal(requests.length, 1, 'interrupted session replayed');
+  await configure(agent, true, 100000, true);
   for (const follow of [false, true]) {
     requests.length = 0;
     fixture.reply = 'All done';
     fixture.bashCall = { command: 'sleep 1', description: 'Testing queued messages' };
-    restart(launch);
+    restart(launch + ' --hand-telemetry');
     await waitFor('fixture · off');
     await waitFor('Starting Pi', true);
     keys('start a task', 'Enter');
@@ -285,12 +289,38 @@ try {
     await waitFor('1 queued');
     await waitFor('Worked for');
     assert.ok(JSON.stringify(requests.at(-1)?.messages).includes(queued));
+    assert.ok(requests.every(body => body.messages.at(-1)?.content.startsWith('[pi-hand: turn ')));
+    assert.ok(!(await readFile(join(home, 'test.jsonl'), 'utf8')).includes('[pi-hand: turn '));
     assert.ok(!JSON.stringify(requests.at(-1)?.messages).includes('[pi-hand: context'));
     keys('C-d');
     await waitFor('EXIT=0');
   }
   requests.length = 0;
   fixture.bashCall = undefined;
+  restart(launch + ' --hand-telemetry --tools read');
+  await waitFor('fixture · off');
+  await waitFor('Starting Pi', true);
+  fixture.reply = 'forced reply';
+  keys('force test', 'Enter');
+  await waitFor('forced reply');
+  await waitFor('Worked for');
+  keys('/hand', 'Enter');
+  await waitFor('telemetry unavailable');
+  assert.equal(requests.length, 1);
+  assert.equal(requests.at(-1)!.messages[0]?.content, 'FIXED');
+  assert.ok(!JSON.stringify(requests).includes('[pi-hand: turn '));
+  fixture.reply = 'normal reply';
+  keys('normal test', 'Enter');
+  await waitFor('normal reply');
+  keys('/hand', 'Enter');
+  await waitFor('telemetry per call');
+  assert.equal(requests.length, 2);
+  assert.ok(requests.at(-1)!.messages.at(-1)!.content.startsWith('[pi-hand: turn '));
+  keys('C-d');
+  await waitFor('EXIT=0');
+  requests.length = 0;
+  fixture.reply = 'All done';
+  await configure(agent, true);
   restart(launch + ' --tools read');
   await waitFor('fixture · off');
   await waitFor('Starting Pi', true);

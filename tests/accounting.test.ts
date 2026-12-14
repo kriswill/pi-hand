@@ -60,3 +60,14 @@ test('one observed run across retry, compaction and queued work; settlement free
   fire('session_tree');
   expect(report(ctx)).toContain('Run · not observed');
 });
+
+test('branch telemetry reports inclusive totals and distinguishes unknown from a zero balance', () => {
+  const missing = { type: 'message', message: { role: 'assistant', content: 'NEVER_SEND' } };
+  expect(branch(entry, tool, { type: 'compaction', usage }).session.snapshot())
+    .toBe('branch in 200 (cached 120, written 40) out 24 | cost ~$0.02 | work 0.58s');
+  expect(branch(missing).session.snapshot()).toBe('branch tokens ? | cost ? | work ?');
+  expect(branch(entry, missing).session.snapshot())
+    .toBe('branch partial in 100 (cached 60, written 20) out 12 | cost ? | work ?');
+  expect(branch({ type: 'usage', usage: { ...usage, cost: { total: 0, totalFromProvider: true } } }).session.snapshot())
+    .toContain('cost $0 |');
+});

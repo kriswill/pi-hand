@@ -4,7 +4,7 @@ import type { ContextEvent, ContextUsage, ExtensionAPI, ExtensionContext } from 
 // Only decorate a fresh, single-text result from our own Bash implementation.
 // The original message and every earlier message stay intact, including on retries.
 export function withFeedback(messages: ContextEvent['messages'], id: string | undefined,
-  usage: () => ContextUsage | undefined, guidance?: (tokens: number, window: number) => string) {
+  usage: () => ContextUsage | undefined, guidance?: (tokens: number, window: number) => string, separateStats = false) {
   const last = messages.at(-1);
   if (!id || last?.role !== 'toolResult' || last.toolCallId !== id || last.toolName !== 'bash' ||
       last.content.length !== 1) return;
@@ -14,12 +14,16 @@ export function withFeedback(messages: ContextEvent['messages'], id: string | un
   if (!current || current.tokens == null || !Number.isSafeInteger(current.tokens) || current.tokens < 0 ||
       !Number.isSafeInteger(current.contextWindow) || current.contextWindow <= 0) return;
   const extra = guidance?.(current.tokens, current.contextWindow);
-  const note = `\n\n[pi-hand: context ~${current.tokens}/${current.contextWindow} tokens${extra ? '; ' + extra : ''}]`;
+  if (separateStats && !extra) return;
+  const fields = separateStats ? extra : `context ~${current.tokens}/${current.contextWindow} tokens${extra ? '; ' + extra : ''}`;
+  const note = `\n\n[pi-hand: ${fields}]`;
   const updated = { ...last, content: [{ ...block, text: block.text + note }] };
   return { messages: [...messages.slice(0, -1), updated] };
 }
 
-export function setupFeedback(pi: ExtensionAPI, enabled: () => boolean, strategy: (ctx: ExtensionContext) => Dynamic | undefined = () => undefined) {
+export function setupFeedback(pi: ExtensionAPI, enabled: () => boolean,
+  strategy: (ctx: ExtensionContext) => Dynamic | undefined = () => undefined,
+  separateStats: (ctx: ExtensionContext) => boolean = () => false) {
   pi.registerFlag('hand-feedback', { type: 'boolean', default: false,
     description: 'With --hand, show estimated context use to the model after Bash' });
   const active = () => enabled() && pi.getFlag('hand-feedback') === true;
@@ -43,7 +47,7 @@ export function setupFeedback(pi: ExtensionAPI, enabled: () => boolean, strategy
       if (!mode || !ctx.isProjectTrusted()) return '';
       // Provider retries see the same suggestion without consuming a second slot.
       return result.guidance ??= gate(mode, tokens, window, () => candidates(ctx));
-    });
+    }, separateStats(ctx));
   });
   return { active, completed: (id: string) => { if (active()) latest = { id }; } };
 }

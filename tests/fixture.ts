@@ -76,7 +76,7 @@ export const server = Bun.serve({
   },
 });
 
-export async function configure(agent: string, priced = false, contextWindow = 100000) {
+export async function configure(agent: string, priced = false, contextWindow = 100000, midSystem = false) {
   await writeFile(
     join(agent, 'models.json'),
     JSON.stringify({
@@ -85,7 +85,7 @@ export async function configure(agent: string, priced = false, contextWindow = 1
           baseUrl: `http://127.0.0.1:${server.port}/v1`,
           api: 'openai-completions',
           apiKey: 'fixture-only',
-          models: [{ id: 'fixture', input: ['text', 'image'], contextWindow, maxTokens: 1000,
+          models: [{ id: 'fixture', ...(midSystem ? { compat: { supportsMidConvoSystemMessages: true } } : {}), input: ['text', 'image'], contextWindow, maxTokens: 1000,
             ...(priced ? { cost: { input: 2, output: 5, cacheRead: 1, cacheWrite: 3 } } : {}) }],
         },
       },

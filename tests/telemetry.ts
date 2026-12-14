@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { configure, fixture, requests, server } from './fixture.ts';
+import { rpcTurn } from './pictx-rpc.ts';
+
+const home = await mkdtemp(join(tmpdir(), 'hand-telemetry-'));
+const agent = join(home, 'agent'), cwd = join(home, 'project');
+const env = { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1' };
+const flags = ['--hand-pictx', '--hand-feedback', '--hand-telemetry'];
+const path = join(home, 'sample.jsonl');
+const command = ['printf READY', 'pictx status', 'pictx list largest', 'pictx find sample'].map(command => ({ command, description: 'Check sample' }));
+const marker = '[pi-hand: turn ';
+const next = (name: string) => join(home, name + '.jsonl');
+const clean = (value: unknown) => JSON.stringify(value).replace(/Exit code: 0 · [\d.]+s/g, 'Exit code: 0');
+try {
+  await mkdir(agent); await mkdir(cwd); await configure(agent, true, 100000, true);
+  fixture.usage = true;
+  const probe = { cwd, env, path, flags, message: 'Probe', command };
+  const control = await rpcTurn({ ...probe, flags: ['--hand-pictx'], path: next('control') });
+  requests.length = 0; // Repeat the exact call IDs.
+  const run = await rpcTurn(probe);
+  const sizes = run.calls.map((body, i) => {
+    const tail = body.messages.at(-1)!;
+    assert.equal(tail.role, 'system');
+    assert.ok(tail.content.startsWith(`${marker}${i + 1} | context ~`));
+    assert.ok(tail.content.includes(`branch in ${i * 100} (cached ${i * 70}, written 0) out ${i * 12} | cost ${i ? '~$' + i * 19 / 1e5 : '?'} |`));
+    assert.match(tail.content, /work [\d.]+s \| run \d+s\]$/);
+    const before = { ...body, messages: body.messages.slice(0, -1) };
+    assert.equal(clean(before), clean(control.calls[i]));
+    return Buffer.byteLength(JSON.stringify(body)) - Buffer.byteLength(JSON.stringify(before));
+  });
+  console.log(`Per-call JSON bytes, initial/Bash/status/list/find: ${sizes}`);
+  assert.ok(sizes.every(n => n > 0 && n < 240));
+  const resumed = await rpcTurn({ cwd, env, path, flags, message: 'Resume' });
+  assert.match(resumed.output, /turn 6 .*branch in 500 \(cached 350, written 0\) out 60/);
+  assert.ok(!(await readFile(path, 'utf8')).includes(marker));
+  assert.ok(!JSON.stringify(resumed.first.messages.slice(0, -1)).includes(marker));
+  const untrusted = await rpcTurn({ ...probe, flags: [...flags, '--no-approve'], path: next('untrusted'), command: undefined });
+  assert.ok(!JSON.stringify(untrusted.calls).includes(marker));
+  const disabled = await rpcTurn({ ...probe, flags: ['--hand-telemetry', '--no-tools'], path: next('disabled'), command: undefined });
+  assert.ok(disabled.output.startsWith(marker));
+  assert.equal(disabled.first.tools?.length ?? 0, 0);
+  const forced = join(home, 'forced.ts');
+  await writeFile(forced, `export default pi => pi.on('before_agent_start', e => { e.systemPromptOptions.forceSystemPrompt = 'FIXED'; });`);
+  const override = await rpcTurn({ ...probe, flags: [...flags, '-e', forced], path: next('forced'), command: 'printf READY' });
+  assert.equal(override.first.messages[0]?.content, 'FIXED');
+  assert.ok(!JSON.stringify(override.calls).includes(marker));
+  assert.ok(override.output.includes('[pi-hand: context ~'));
+  const large = next('large');
+  await writeFile(join(cwd, 'log'), 'x'.repeat(20000));
+  await rpcTurn({ ...probe, path: large, command: 'cat log' });
+  const review = await rpcTurn({ ...probe, path: large, flags: [...flags, '--hand-strategy', 'actionable'],
+    command: [command[0]!, command[0]!] });
+  assert.match(review.calls[1]!.messages.at(-2)!.content, /1 eligible Bash, .*pictx inspect/);
+  assert.ok(!JSON.stringify(review.last).includes('eligible Bash,'));
+  assert.ok(review.calls.every(b => b.messages.at(-1)!.content.startsWith(marker)));
+  fixture.usage = false;
+  const unknown = await rpcTurn({ ...probe, path: next('unknown'), command: 'printf READY' });
+  assert.match(unknown.output, /branch tokens \? \| cost \?/);
+  await configure(agent);
+  const fallback = await rpcTurn({ ...probe, path: next('fallback'), command: 'printf READY' });
+  assert.ok(!JSON.stringify(fallback.calls).includes(marker));
+  assert.match(fallback.output, /\[pi-hand: context ~/);
+} finally { server.stop(true); await rm(home, { recursive: true, force: true }); }

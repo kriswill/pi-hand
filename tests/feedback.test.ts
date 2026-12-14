@@ -71,3 +71,28 @@ test('unknown estimates cannot invoke guidance or spend a reminder', () => {
   expect(withFeedback(messages, 'owned', () => ({ ...usage(), tokens: null }), unexpected)).toBeUndefined();
   expect(withFeedback(messages, 'owned', () => undefined, unexpected)).toBeUndefined();
 });
+
+test('per-call telemetry requires explicit flags, trust and adapter support; unknown occupancy stays unknown', async () => {
+  const { setupTelemetry } = await import('../src/telemetry.ts');
+  const handlers = new Map<string, (event: object, ctx: object) => { messages: Messages } | undefined>();
+  let enabled = false, requested = true, trusted = true, compatible = true;
+  setupTelemetry({ registerFlag() {}, getFlag: () => requested, on: handlers.set.bind(handlers) } as unknown as ExtensionAPI, () => enabled);
+  const head = { role: 'system' as const, content: 'STATIC', timestamp: 1 };
+  const original = [head, ...messages];
+  const project = () => handlers.get('context_with_system')!({ messages: original }, {
+    isProjectTrusted: () => trusted, model: { compat: { supportsMidConvoSystemMessages: compatible } },
+    getContextUsage: () => ({ tokens: null, contextWindow: 1000 }), sessionManager: { getBranch: () => [] },
+  });
+  expect(project()).toBeUndefined();
+  enabled = true; requested = false;
+  expect(project()).toBeUndefined();
+  requested = true; trusted = false;
+  expect(project()).toBeUndefined();
+  trusted = true; compatible = false;
+  expect(project()).toBeUndefined();
+  compatible = true;
+  const result = project()!.messages;
+  expect(result.slice(0, -1)).toEqual(original);
+  expect(result.at(-1)).toMatchObject({ role: 'system', content: expect.stringContaining('turn 1 | context ? |') });
+  expect(project()!.messages).toHaveLength(4);
+});

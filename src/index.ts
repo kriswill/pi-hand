@@ -1,3 +1,4 @@
+import { setupTelemetry } from './telemetry.ts';
 import { batchHint, canReview } from './context/batch.ts';
 import { setupProposals, proposalHint } from './context/proposals.ts';
 import { discovery, hint } from './context/pictx.ts';
@@ -34,7 +35,8 @@ export default function piHand(pi: ExtensionAPI): void {
   pi.registerFlag('hand-strategy', { type: 'string', default: 'passive',
     description: `With --hand-feedback and --hand-pictx: ${strategies.join(', ')}` });
   let guidance: ((ctx: ExtensionContext) => Dynamic | undefined) | undefined;
-  const feedback = setupFeedback(pi, enabled, ctx => guidance?.(ctx));
+  const telemetry = setupTelemetry(pi, enabled);
+  const feedback = setupFeedback(pi, enabled, ctx => guidance?.(ctx), telemetry.active);
 
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
     if (ctx.mode !== 'rpc' || !enabled() || pi.getFlag('hand-client') !== true) return;
@@ -100,7 +102,7 @@ export default function piHand(pi: ExtensionAPI): void {
       }
       const tools = pi.getActiveTools().join(', ') || 'none';
       ctx.ui.notify(
-        `pi-hand ${enabled() ? 'on' : 'off'} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? ' · feedback requested' : ''}`,
+        `pi-hand ${enabled() ? 'on' : 'off'} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? ' · feedback requested' : ''}${telemetry.label(ctx)}`,
         'info',
       );
     },

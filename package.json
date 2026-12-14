@@ -13,6 +13,7 @@
     "test": "bun test",
     "typecheck": "tsc --noEmit",
     "smoke": "bun run tests/smoke.ts",
+    "telemetry": "bun run tests/telemetry.ts",
     "tui": "bun run tests/tui.ts",
     "client": "bun run tests/client.ts",
     "preview": "bun run tests/rpc-preview.ts",
@@ -21,7 +22,7 @@
     "eval:efficiency": "bun run tests/efficiency.ts",
     "eval:horizon": "bun run tests/m3e.ts --horizon",
     "eval:m3e": "bun run tests/m3e.ts && bun run tests/strategy.ts",
-    "check": "bun run typecheck && bun run test && bun run smoke && bun run context && bun run pictx && bun run eval:m3e"
+    "check": "bun run typecheck && bun run test && bun run smoke && bun run telemetry && bun run context && bun run pictx && bun run eval:m3e"
   },
   "peerDependencies": {
     "@earendil-works/pi-tui": "*",
