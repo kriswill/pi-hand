@@ -56,7 +56,8 @@ Without `--hand-strategy` the default stays `passive`. No strategy enables missi
 - `pressure-aware` adds “Consider pictx list for obsolete results.” to the transient M2b note only. Pi’s estimated occupancy must be at least 70% at a fresh Bash sample. The current view must have at least one eligible, original Bash pair of 4 KiB or more (UTF-8 result text including status), neither manually controlled nor already edited. Size does not establish obsolescence. An ambiguous inventory or unknown usage yields no reminder.
 - `size-aware` suggests review when a previously unseen eligible result reaches 16 KiB, even at low occupancy. One reminder covers all such results currently visible, tracked by pair fingerprint in memory. Multiple smaller results never add up to the threshold. This exploratory cutoff separates the small and medium logs in the horizon experiment; it is not an optimal price threshold.
 - `adaptive` permits one early size reminder below 60% if neither slot has been used. It also runs the existing pressure rule. After an early reminder, pressure can prompt a second review of the same history. If pressure fires first, the second slot stays pressure-only.
-- **All dynamic modes** require a known estimate and an eligible original pair with no active decision or manual ownership. They use identical transient review text; no size, target ID or description is added. The 4 KiB and 16 KiB floors apply to individual UTF-8 tool-result texts including status, not raw file sizes. To try either new mode, substitute its name for `pressure-aware` above.
+- `actionable` follows adaptive timing. It counts **all** eligible original, non-manual pairs, totals UTF-8 result bytes including status, and names the largest for inspection (newest on ties). For example: `2 eligible Bash, 20000 B; largest 17000 B: pictx inspect 1234abcd`. Invalid or over-budget IDs fall back to `pictx list largest`. This is not a recommendation to exclude the largest result or an estimate of net savings.
+- **All dynamic modes** require a known estimate and an eligible original pair with no active decision or manual ownership. Only `actionable` includes numerical inventory and a target ID. No description or output is interpolated. The 4 KiB and 16 KiB floors apply to individual UTF-8 tool-result texts including status, not raw file sizes. To try either new mode, substitute its name for `pressure-aware` above.
 - Start armed (pressure rule only). After a pressure reminder, a known Bash sample **below** 60% must occur before another can fire. At most two distinct results can carry one per loaded session. Retries of that result reuse the decision. Compaction, tree navigation and finishing a run do not replenish the budget. Reloading or reopening starts fresh; no reminder state is persisted. These are experimental limits, not optimal thresholds derived from FreeHand.
 
 ### Matched delivery results
@@ -70,6 +71,7 @@ Without `--hand-strategy` the default stays `passive`. No strategy enables missi
 | Pressure-aware | 43 on requests 3 and 8 only | 86 |
 | Size-aware | 43 on request 2 only | 43 |
 | Adaptive | 43 on requests 3 and 8 only | 86 |
+| Actionable | 67 on requests 3 and 8 only | 134 |
 
 The first version reminded even for the tiny result `CHECK`. The size floor removed that false positive. Shorter wording reduced the respective ten-request totals from 880 to 690 and 124 to 86 bytes. These numbers are incremental to the common M2b and M3d configuration; the repeated stable instruction may be cached, whereas a transient suffix can shorten the shared prefix. Bytes alone cannot select a winner.
 
@@ -79,7 +81,7 @@ The fixture emits scripted responses and fixed usage. It cannot establish sponta
 
 ### Size versus pressure
 
-The second fixture starts with one eligible log per fork and nine Bash samples at 8%, 35%, 60%, 69.999%, 70%, 74%, 58%, 72% and 73% of a synthetic window. Each row reports the **occupancies where reminders arrived**, not actual editing behavior. Each reminder adds 43 JSON bytes above passive. The initial request never changes.
+The second fixture starts with one eligible log per fork and nine Bash samples at 8%, 35%, 60%, 69.999%, 70%, 74%, 58%, 72% and 73% of a synthetic window. Each row reports the **occupancies where reminders arrived**, not actual editing behavior. Generic reminders add 43 JSON bytes above passive. Actionable follows the adaptive column with 65 bytes per reminder for the small result and 67 for the larger two. The initial request never changes.
 
 | Raw log | Pressure-aware | Size-aware | Adaptive |
 |---:|---|---|---|

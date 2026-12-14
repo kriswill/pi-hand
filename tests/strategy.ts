@@ -13,6 +13,7 @@ const agent = join(home, 'agent'), cwd = join(home, 'project');
 const env = { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1' };
 const flags = ['--hand-feedback', '--hand-pictx', '--hand-proposals'];
 const pressure = ['--hand-strategy', 'pressure-aware'];
+const actionable = ['--hand-strategy', 'actionable'];
 const size = ['--hand-strategy', 'size-aware'];
 const adaptive = ['--hand-strategy', 'adaptive'];
 const instructed = ['--hand-strategy', 'instructed'];
@@ -21,7 +22,7 @@ const run = async (path: string, strategy: string[], inputs: number[], base = fl
     message: 'Continue the build checks.', command: 'printf CHECK' });
   assert.equal(turn.errors + turn.dialogs, 0);
   const saved = await readFile(path, 'utf8');
-  assert.ok(!saved.includes(reminder));
+  assert.ok(!saved.includes(reminder) && !saved.includes('eligible Bash,'));
   for (const entry of SessionManager.open(path, home, cwd).getBranch()) {
     if (JSON.stringify(entry).includes(instruction)) {
       assert.ok(entry.type === 'message' && entry.message.role === 'system');
@@ -33,11 +34,11 @@ const run = async (path: string, strategy: string[], inputs: number[], base = fl
   for (const body of turn.calls) {
     assert.deepEqual(body.messages[0], first);
     assert.deepEqual(body.tools, turn.first.tools);
-    assert.ok(!JSON.stringify(body.messages.slice(0, -1)).includes(reminder));
+    assert.doesNotMatch(JSON.stringify(body.messages.slice(0, -1)), /eligible Bash,|Consider pictx list/);
   }
   const results = turn.calls.slice(1).map(b => b.messages.at(-1)!.content);
   const estimates = results.map(s => Number(s.match(/context ~(\d+)/)?.[1]));
-  const triggered = results.flatMap((s, i) => s.includes(reminder) ? [i] : []);
+  const triggered = results.flatMap((s, i) => s.includes(reminder) || s.includes('eligible Bash,') ? [i] : []);
   return { ...turn, triggered, estimates };
 };
 
@@ -65,10 +66,18 @@ try {
       for (const body of bodies) assert.equal(body.split(instruction).length - 1, Number(strategy === instructed));
       return bodies;
     };
+    const pair = session.getBranch().find(e => e.type === 'message' && e.message.role === 'assistant')!;
     const passive = await capture([], []);
+    const originalBytes = Buffer.byteLength(requests[count]!.messages.find(m => m.role === 'tool')!.content);
     for (const [strategy, expected] of variants) {
       const bodies = await capture(strategy, expected);
       const cost = bodies.map((body, i) => {
+        if (strategy === actionable && expected.includes(i - 1)) {
+          const n = originalBytes;
+          const note = `; 1 eligible Bash, ${n} B; largest ${n} B: pictx inspect ${pair.id}`;
+          assert.ok(body.replace(note, '') === passive[i], `wrong feedback: ${body.slice(-180)}`);
+          return Buffer.byteLength(note);
+        }
         const clean = body.replace('\\n' + instruction, '').replace('; ' + reminder, '');
         assert.ok(clean === passive[i], `unrelated change at request ${i}`);
         return Buffer.byteLength(body) - Buffer.byteLength(clean);
@@ -79,7 +88,7 @@ try {
   }
   const ramp = [69999, 70000, 74000, 60000, 70001, 59999, 71000, 58000, 72000];
   await compare('thresholds', base, ramp, [
-    [['--hand-strategy', 'passive'], []], [instructed, []], [pressure, [1, 6]], [size, [0]], [adaptive, [1, 6]],
+    [['--hand-strategy', 'passive'], []], [instructed, []], [pressure, [1, 6]], [size, [0]], [adaptive, [1, 6]], [actionable, [1, 6]],
   ]);
   const growth = [8000, 35000, 60000, 69999, 70000, 74000, 58000, 72000, 73000];
   for (const n of [4096, 17271, 36864]) {
@@ -89,21 +98,21 @@ try {
     assert.equal(prior.errors + prior.dialogs, 0);
     assert.ok(prior.output.startsWith('x'.repeat(n)));
     await compare(`${n} B`, SessionManager.open(seed, home, cwd), growth, [
-      [pressure, [4, 7]], [size, n === 4096 ? [] : [0]], [adaptive, n === 4096 ? [4, 7] : [0, 4]],
+      [pressure, [4, 7]], [size, n === 4096 ? [] : [0]], [adaptive, n === 4096 ? [4, 7] : [0, 4]], [actionable, n === 4096 ? [4, 7] : [0, 4]],
     ]);
   }
   const tiny = join(home, 'small.jsonl');
   assert.deepEqual((await run(tiny, pressure, [71000])).triggered, []);
   assert.deepEqual((await run(tiny, pressure, [71000])).triggered, []);
-  for (const strategy of [pressure, instructed, size, adaptive]) {
+  for (const strategy of [pressure, instructed, size, adaptive, actionable]) {
     for (const baseFlags of [['--hand-feedback'], ['--hand-pictx'], [...flags, '--no-approve'],
       [...flags, '--system-prompt', 'EXPLICIT'], [...flags, '--no-tools']]) {
-      const result = await run(fork(), strategy, [strategy === adaptive ? 8000 : 71000], baseFlags);
+      const result = await run(fork(), strategy, [strategy === adaptive || strategy === actionable ? 8000 : 71000], baseFlags);
       assert.deepEqual(result.triggered, []);
       assert.ok(!JSON.stringify(result.first).includes(instruction));
     }
   }
-  for (const mode of [pressure, size, adaptive]) for (const override of ['forceSystemPrompt', 'customPrompt']) {
+  for (const mode of [pressure, size, adaptive, actionable]) for (const override of ['forceSystemPrompt', 'customPrompt']) {
     const late = join(home, override + '.ts');
     await writeFile(late, `export default pi => { pi.on('before_agent_start', event => {
       event.systemPromptOptions.${override} = 'LATE_OVERRIDE';
@@ -117,7 +126,7 @@ try {
   // Strategy selection cannot grant proposal permission, even when a reminder was delivered.
   const discover = ['--hand-pictx', '--hand-feedback'];
   const target = base.getBranch().find(e => e.type === 'message' && e.message.role === 'assistant')!;
-  for (const mode of [pressure, size, adaptive]) {
+  for (const mode of [pressure, size, adaptive, actionable]) {
     const readOnly = fork();
     assert.deepEqual((await run(readOnly, mode, [mode === pressure ? 71000 : 8000], discover)).triggered, [0]);
     const denied = await rpcTurn({ cwd, env, path: readOnly, flags: [...discover, ...mode],
@@ -129,9 +138,9 @@ try {
   await run(changed, [], [100]); // supersede the seeded user turn
   const manual = (message: string) => rpcTurn({ cwd, env, path: changed, flags, message, approve: true });
   assert.ok((await manual(`/hand context exclude ${target.id}`)).notes.some(n => n.includes('saved')));
-  for (const mode of [pressure, size, adaptive])
+  for (const mode of [pressure, size, adaptive, actionable])
     assert.deepEqual((await run(changed, mode, [mode === pressure ? 71000 : 8000])).triggered, []);
   assert.ok((await manual('/hand context undo')).notes.some(n => n.includes('saved')));
-  for (const mode of [pressure, size, adaptive])
+  for (const mode of [pressure, size, adaptive, actionable])
     assert.deepEqual((await run(changed, mode, [mode === pressure ? 71000 : 8000])).triggered, []);
 } finally { server.stop(true); await rm(home, { recursive: true, force: true }); }

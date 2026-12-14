@@ -91,7 +91,7 @@ Does encouraging the model to review its working context improve long tasks enou
 
 These scripted choices test capability, not model judgment. For behavioral evaluation record first-edit occupancy, candidate age and size, targeted searches, later retrievals and the number of requests left to benefit. Report cumulative input, cache reads, fresh input, output, cost and quality independently. Never infer provider caching or token savings from JSON length.
 
-Compare five pi-hand strategies with the same M2b feedback, M3d tools and approval policy. `--hand-strategy passive|instructed|pressure-aware|size-aware|adaptive` adds guidance only when both `--hand-feedback` and `--hand-pictx` are explicitly enabled in the trusted profile with pi-hand Bash and its default preamble:
+Compare six pi-hand strategies with the same M2b feedback, M3d tools and approval policy. `--hand-strategy passive|instructed|pressure-aware|size-aware|adaptive|actionable` adds guidance only when both `--hand-feedback` and `--hand-pictx` are explicitly enabled in the trusted profile with pi-hand Bash and its default preamble:
 
 - **Passive:** keep the existing discovery hint and wait for the model to act.
 - **Instructed:** add one stable instruction to review older, expensive results at task boundaries when useful. Do not require an edit.
@@ -99,7 +99,9 @@ Compare five pi-hand strategies with the same M2b feedback, M3d tools and approv
 - **Size-aware:** at a known-usage Bash sample, suggest review for one or more previously unseen eligible results of at least 16,384 UTF-8 bytes each, independent of occupancy. A reminder covers all qualifying pairs then present. A new fingerprint can trigger the second reminder.
 - **Adaptive:** allow a single early size reminder only before any reminder and below 60% usage. Otherwise use the pressure rule. Reserve at least one of the two slots for pressure; a large result can qualify again at high pressure.
 
-All three dynamic modes use the same transient text, trusted prompt checks, eligibility protections and two-reminder budget per loaded session. Results are measured individually, including Bash status. Size is not a relevance signal or an instruction to remove anything.
+- **Actionable:** use adaptive timing but replace the generic reminder with the eligible original pair count, combined bytes and a bounded largest-ID inspection hint. Never interpolate descriptions or output.
+
+All dynamic modes use the same trusted prompt checks, eligibility protections and two-reminder budget per loaded session. Results are measured individually, including Bash status. Size is not a relevance signal or an instruction to remove anything.
 
 Use **FreeHand** as a behavioral reference on comparable work, not as another pi-hand setting. Separate spontaneous use, strategy-induced use and explicitly prompted capability checks. Keep passive behavior as the default; respect explicit prompts, disabled tools and project trust.
 
