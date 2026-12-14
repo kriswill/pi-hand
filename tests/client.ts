@@ -1,6 +1,6 @@
 // Drive the actual standalone executable and Pi through an isolated tmux server.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { configure, fixture, pi, requests, server } from './fixture.ts';
@@ -133,6 +133,9 @@ try {
   const cold = await waitFor('no usage reported');
   assert.ok(cold.includes('fixture · off · localtest') && cold.includes('Attached: pixel.png'));
   assert.match(cold, /Credentials +configured/);
+  assert.equal(cold.match(/› \/status/g)?.length, 1);
+  assert.match(cold, /› \/status\n +Model +fixture/);
+  assert.match(tmux('capture-pane', '-e', '-p'), /38;2;179;139;255m›[^\n]*38;2;204;204;204m\/status/);
   assert.ok(!cold.includes('fixture-only'));
   assert.equal(requests.length, 0);
   fixture.bashCall = { description: 'Read a sample', command: 'printf TOOL_OUTPUT' };
@@ -146,8 +149,11 @@ try {
   assert.equal(requests.length, 2);
   assert.ok(JSON.stringify(requests[0]!.messages).includes(png));
   assert.match(requests[1]!.messages.find(m => m.role === 'tool')!.content, /TOOL_OUTPUT/);
-  keys('/status', 'Enter');
+  keys('/usage', 'Enter');
   const priced = await waitFor('in 200 (70.0% cached) · out 24 · ~$0.00038');
+  assert.equal(priced.match(/› \/usage/g)?.length, 1);
+  assert.match(priced, /› \/usage\n +Model +fixture/);
+  assert.doesNotMatch(JSON.stringify(requests), /› \/status/);
   assert.match(priced, /model calls 2 · tool calls 1/);
   assert.equal(requests.length, 2);
   assert.match(requests[1]!.messages.at(-1)!.content, /\[pi-hand: context ~\d+\/100000 tokens\]$/);
@@ -173,6 +179,9 @@ try {
   await waitFor('Loading session', true);
   keys('C-d');
   await waitFor('EXIT=0');
+  const history = await readFile(join(home, 'test.jsonl'), 'utf8');
+  assert.match(history, /show the sample/);
+  assert.doesNotMatch(history, /\/(status|usage)\b/);
   restart(launch);
   await waitFor('Read a sample');
   assert.equal(requests.length, 2, 'resume executed another request');

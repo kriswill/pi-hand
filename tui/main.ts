@@ -45,7 +45,7 @@ async function start(config: Options, scripted: boolean) {
   let syncFailed = false;
   const profile: Profile = {};
   let skills = 0;
-  let statusRequest: { id?: string; state?: RpcSessionState } | undefined;
+  let statusRequest: { command: '/status' | '/usage'; id?: string; state?: RpcSessionState } | undefined;
   const viewport = new ScrollView(chat, { primary: true, follow: 'end' });
   const status = (s: ProgramStatus['state']) => terminal.setProgramStatus({ app: 'pi-hand', state: s });
   const dialog = dialogs(ui, api.send, () => {
@@ -125,7 +125,7 @@ async function start(config: Options, scripted: boolean) {
           break;
         case 'get_state': {
           if (statusRequest && e.id === statusRequest.id) {
-            statusRequest = { state: e.data, id: api.send({ type: 'get_session_stats' }) };
+            statusRequest = { ...statusRequest, state: e.data, id: api.send({ type: 'get_session_stats' }) };
             break;
           }
           if (e.id !== syncing) break;
@@ -143,11 +143,11 @@ async function start(config: Options, scripted: boolean) {
         }
         case 'get_session_stats':
           if (statusRequest && e.id === statusRequest.id) {
-            const snapshot = statusRequest.state;
+            const { state: snapshot, command } = statusRequest;
             statusRequest = undefined;
             if (snapshot && snapshot.sessionId === e.data.sessionId && snapshot.sessionId === state?.sessionId) {
               state = snapshot;
-              chat.addChild(statusPanel(snapshot, e.data, profile, skills));
+              chat.addChild(statusPanel(command, snapshot, e.data, profile, skills));
               ui.scrollToBottom();
             } else chat.note('Session changed. Retry /status.', true);
           }
@@ -260,7 +260,7 @@ async function start(config: Options, scripted: boolean) {
     ui.scrollToBottom();
     if (localOnly(cmd) && input !== cmd && cmd !== '/image' && cmd !== '/rename') {
       chat.note(`Use ${cmd} without arguments.`, true);
-    } else if (cmd === '/status' || cmd === '/usage') statusRequest = { id: api.send({ type: 'get_state' }) };
+    } else if (cmd === '/status' || cmd === '/usage') statusRequest = { command: cmd, id: api.send({ type: 'get_state' }) };
     else if (input === '/help') chat.addChild(helpPanel(menu.items));
     else if (input === '/skills') {
       const list = menu.items.filter(item => item.source === 'skill');

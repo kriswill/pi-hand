@@ -19,7 +19,7 @@ Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 
 - Conversation: `/fork` uses Pi's clone operation. `/context` opens `/hand context` inventory, **not** a raw transcript editor. `/diff`, `/undo`, `/copy`, `/thinking` and `/export` are not built in here. Context undo does not revert files.
 - Session: `/new`, `/rename TITLE`, `/status`, `/quit` (also `/exit`). Use `--continue` or `--session PATH` at startup instead of a `/resume` browser.
-- Model: `/model` and `/effort` show Pi's available choices; type to filter, Enter selects and Esc cancels. `/usage` shows the session overview, not provider account limits. Model, effort, rename and fork changes are idle-only. Pi owns configuration and persistence.
+- Model: `/model` and `/effort` show Pi's available choices; type to filter, Enter selects and Esc cancels. `/usage` shows the session overview, not provider account limits. The overview echoes `/status` or `/usage` above the grid, locally only; neither command adds a session message. Model, effort, rename and fork changes are idle-only. Pi owns configuration and persistence.
 - Setup: `/skills` lists registered skill commands and `/help` shows supported keys. No local `/login`, `/logout`, `/mcp`, `/theme`, `/vim`, `/mouse`, `/init` or `/review`. A Pi extension can supply additional commands. Use Pi for authentication and trust.
 
 ## Controls
