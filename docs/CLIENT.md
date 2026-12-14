@@ -62,3 +62,5 @@ The standalone status line uses a pulsing violet dot and a three-second highligh
 - `NO_COLOR=1 ./pi-hand --demo` disables pi-hand text colors and motion. A dumb terminal selects the same fallback. This does not disable image protocols, terminal cursor styling or controls supplied by the terminal library.
 
 These are local presentation options, not Pi configuration changes. Streaming events can redraw between clock ticks. The effect approximates the reference, not its exact frame timing or terminal palette.
+
+Standalone Markdown tables use the dim rail color (`#585858`) for grid rules and column separators, during streaming and after settlement. Cell content retains Pi’s native styling. Very narrow views keep Pi’s raw Markdown fallback. Literal box diagrams are left alone; if an identical top outline also occurs literally in the source, that grid conservatively retains native styling.

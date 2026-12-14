@@ -32,13 +32,80 @@ export function lines(render: (width: number) => string[]): Component {
   return { render: (width) => width < 6 ? [] : render(width), invalidate() {} };
 }
 
+// Pi caches rendered Markdown by text and width. Reuse the styled copy during
+// activity frames, without mutating Pi's rows or changing Markdown layout.
+class Reply extends Markdown {
+  private previous?: readonly string[];
+  private styled: readonly string[] = [];
+  constructor(private source: string) { super(source, 0, 0, getMarkdownTheme()); }
+  override setText(text: string) {
+    this.source = text;
+    super.setText(text);
+  }
+  override render(width: number) {
+    const rows = super.render(width);
+    if (rows !== this.previous) {
+      this.previous = rows;
+      this.styled = monochrome ? rows.map(line => stripTerminalSequences(line)) : tableGrid(rows, this.source);
+    }
+    return this.styled;
+  }
+}
+
+// Pi emits unstyled GFM borders. Use the top rule as a column ruler: a
+// literal │ inside a (possibly wide or ANSI-styled) cell is not a separator.
+function tableGrid(rows: readonly string[], source: string) {
+  if (!rows.some(row => row.startsWith('┌'))) return rows;
+  // A literal diagram can have the same shape as a grid. Prefer leaving an
+  // ambiguous outline unstyled over painting the user's artwork.
+  const literal = new Set(source.includes('┌') ? source.split('\n').map(line => line.trim()) : []);
+  const output = rows.slice();
+  for (let i = 0; i < rows.length; i++) {
+    const top = rows[i]!.trimEnd();
+    if (!/^┌─{3,}(?:┬─{3,})*┐$/.test(top) || literal.has(top)) continue;
+    const separator = top.replace('┌', '├').replaceAll('┬', '┼').replace('┐', '┤');
+    const bottom = top.replace('┌', '└').replaceAll('┬', '┴').replace('┐', '┘');
+    const columns = new Set(Array.from(top.matchAll(/[┌┬┐]/g), m => m.index));
+    const block: string[] = [];
+    let divided = false;
+    for (let j = i; j < rows.length; j++) {
+      const row = rows[j]!;
+      const rule = row.trimEnd();
+      if (j === i || rule === separator || rule === bottom) {
+        block.push(paint('dim', rule) + row.slice(rule.length));
+        if (rule === separator) divided = true;
+        if (rule === bottom) {
+          if (divided) block.forEach((line, offset) => { output[i + offset] = line; });
+          i = j;
+          break;
+        }
+        continue;
+      }
+      if (!row.startsWith('│') || !rule.endsWith('│')) break;
+      let from = 0, column = 0, count = 0;
+      const line = row.replaceAll('│', (bar, index: number) => {
+        column += visibleWidth(row.slice(from, index));
+        from = index + 1;
+        const border = columns.has(column);
+        column++;
+        if (!border) return bar;
+        count++;
+        return paint('dim', bar);
+      });
+      if (count !== columns.size) break;
+      block.push(line);
+    }
+  }
+  return output;
+}
+
 export class Conversation extends Container {
   private toggles: ((value: boolean) => void)[] = [];
   private expanded = false;
-  private streaming = new Markdown('', 0, 0, getMarkdownTheme());
+  private streaming = new Reply('');
   private partial = '';
   private stream = lines((width) => this.partial ? [rail, ...this.streaming.render(width - 4)
-    .map((line, i) => (i ? indent : branch) + (monochrome ? stripTerminalSequences(line) : line))] : []);
+    .map((line, i) => (i ? indent : branch) + line)] : []);
   private group?: { calls: Call[] };
   private calls = new Map<string, Call>();
 
@@ -113,11 +180,11 @@ export class Conversation extends Container {
 
   private markdown(text: string, foldable: boolean) {
     if (!text.trim()) return;
-    const markdown = new Markdown(text, 0, 0, getMarkdownTheme());
+    const markdown = new Reply(text);
     const render = (width: number, open: boolean) => {
       const rendered = markdown.render(width - 4);
       const fold = foldable && !open && rendered.length > 8;
-      const body = (fold ? rendered.slice(0, 8) : rendered).map((line, i) => (i ? indent : branch) + (monochrome ? stripTerminalSequences(line) : line));
+      const body = (fold ? rendered.slice(0, 8) : rendered).map((line, i) => (i ? indent : branch) + line);
       if (fold) body.push(indent + paint('muted', truncateToWidth(
         `… ${rendered.length - 8} more lines · click to expand`, width - 4)));
       return [rail, ...body];
