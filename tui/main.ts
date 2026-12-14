@@ -1,3 +1,4 @@
+import { pressureNotice, pressureWatch } from './pressure.ts';
 import { decodeEdit, editLine, editStage } from './edit-stage.ts';
 import { activity, activityClock } from './activity.ts';
 import { statusPanel, type Profile } from './status.ts';
@@ -34,6 +35,7 @@ async function start(config: Options, scripted: boolean) {
   const redraw = () => ui.requestRender();
   const clock = activityClock(redraw);
   const edit = editStage(redraw);
+  const pressure = pressureWatch();
   const chat = new Conversation(redraw);
   const run = new Run(chat);
   const editor = makeEditor(ui, () => run.busy ? 'Write to the model; it reads this before its next step'
@@ -116,6 +118,7 @@ async function start(config: Options, scripted: boolean) {
     }
   }
   function refresh(block = false) {
+    pressure.cancel();
     if (block) { pickerRequest = undefined; menu.dismiss(); }
     if (block) { statusRequest = undefined; ready = false; syncFailed = false; }
     syncing = api.send({ type: 'get_state' });
@@ -147,9 +150,9 @@ async function start(config: Options, scripted: boolean) {
           }
           if (e.id !== syncing) break;
           const changed = state?.sessionId !== e.data.sessionId;
-          if (changed) { observedSession = undefined; edit.finish(); }
+          if (changed) { observedSession = undefined; edit.finish(); pressure.reset(); }
           state = e.data;
-          api.send({ type: 'get_session_stats' });
+          pressure.link(e.data.sessionId, e.id, api.send({ type: 'get_session_stats' }));
           changedSession ||= changed;
           if (changedSession || !ready) {
             ready = false;
@@ -169,7 +172,11 @@ async function start(config: Options, scripted: boolean) {
               ui.scrollToBottom();
             } else chat.note('Session changed. Retry /status.', true);
           }
-          if (state?.sessionId === e.data.sessionId) usage = e.data.contextUsage?.percent ?? null;
+          if (state?.sessionId === e.data.sessionId) {
+            usage = e.data.contextUsage?.percent ?? null;
+            if (ready && !run.busy && !closing && pressure.sample(e.data.sessionId, e.id, usage) && usage !== null)
+              chat.addChild(pressureNotice(usage, menu.items.some(item => item.name === 'context' && !item.source)));
+          }
           break;
         case 'get_messages':
           run.reconcile(e.data.messages, changedSession, () => {
@@ -260,10 +267,12 @@ async function start(config: Options, scripted: boolean) {
       if (e.type === 'thinking_level_changed' && state) state.thinkingLevel = e.level;
       if (e.type === 'agent_settled' && e.aborted) edit.finish();
       const label = run.event(e);
-      if (e.type === 'agent_start') status('working');
+      if (e.type === 'agent_start') { pressure.cancel(); status('working'); }
+      if (e.type === 'compaction_end' && !e.errorMessage && !e.aborted) pressure.reset();
       if (label) {
         status(label === 'Failed after' ? 'error' : 'done');
         refresh();
+        if (label === 'Worked for' || label === 'Reply cut short after') pressure.settle(state?.sessionId, syncing);
       }
     }
     clock(run.busy && !dialog.active && !closing);

@@ -495,6 +495,29 @@ try {
   keys('C-d');
   await waitFor('EXIT=0');
   fixture.repeat = undefined;
+  fixture.bashCall = undefined;
+  requests.length = 0;
+  await writeFile(join(agent, 'settings.json'), JSON.stringify({compaction:{enabled:false}}));
+  restart(launch.replace('test.jsonl','pressure.jsonl'));
+  await waitFor('fixture · off');
+  await waitFor('Starting Pi', true);
+  const alert = 'The context is 86% full.';
+  for (const [i, level] of [86000, 89000, 72000, 86000].entries()) {
+    fixture.nextInput = level;
+    fixture.reply = `pressure reply ${i}`;
+    keys(`step ${i}`, 'Enter');
+    await waitFor(fixture.reply);
+    await waitFor(' '+ Math.round(level/1000)+'%');
+    const panel = await waitFor(alert);
+    assert.match(panel, /Worked for [^\n]+\n\s*\n +The context is 86% full\. Use \/context/);
+    assert.equal(panel.match(/The context is/g)?.length, i===3 ? 2 : 1, panel);
+    assert.equal(requests.length,i+1);
+  }
+  assert.match(tmux('capture-pane', '-pe'), /242;184;75m.*The context is/);
+  assert.ok(!JSON.stringify(requests).includes(alert));
+  keys('C-d');
+  await waitFor('EXIT=0');
+  assert.ok(!(await readFile(join(home, 'pressure.jsonl'),'utf8')).includes(alert));
   restart('"$CLIENT" --demo');
   const demo = await waitFor('Worked for');
   assert.ok(demo.includes('408x116') && demo.includes('Check the sample report'));
