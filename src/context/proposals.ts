@@ -45,8 +45,11 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
   const grant = exclusionGrant();
   const batches = (ctx: ExtensionContext) => pi.getFlag('hand-batch') === true && canReview(pi, ctx);
   let pending: Pending | undefined;
+  // A pending tool result is durable. Only its immediately following request
+  // (or a retry at that same leaf) can carry an authoritative outcome.
+  let outcome: { session: string; result: string; call: string; saved?: Decision | Batch } | undefined;
   let epoch = 0;
-  const expire = () => { grant.clear(); pending = undefined; epoch++; };
+  const expire = () => { grant.clear(); pending = undefined; outcome = undefined; epoch++; };
   pi.on('agent_start', expire);
   pi.on('session_start', expire);
   pi.on('session_tree', expire);
@@ -64,6 +67,7 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     } catch { ctx.ui.notify('Grant unavailable. Check /hand context verify.', 'warning'); }
   }
   const offer: Helper = async (command, call, ctx, signal) => {
+    outcome = undefined;
     const reject = { content: [{ type: 'text' as const, text: 'No proposal: invalid, unavailable or protected. Do not retry automatically.' }],
       isError: true, details: undefined };
     if (pending) { expire(); return reject; }
@@ -102,11 +106,17 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     const stale = () => { ctx.ui.notify('Context proposal expired; no change. A fresh proposal is required.', 'warning'); return false; };
     const view = verify();
     if (!view) return stale();
+    const resolved = { session: p.session, result: resultId!, call: p.call };
+    const declined = () => {
+      if (verify()) outcome = resolved;
+      return false;
+    };
     if (decision.v === 2) {
       grant.clear();
-      if (!await reviewBatch(ctx, decision, view.pairs)) return false;
+      if (!await reviewBatch(ctx, decision, view.pairs)) return declined();
       if (!verify()) return stale();
       pi.appendEntry(kind, decision);
+      outcome = { ...resolved, saved: decision };
       ctx.ui.notify(`Model context saved: batch exclude (${decision.targets.length}) · /hand context undo`, 'info');
       return true;
     }
@@ -117,12 +127,36 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
       `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}\n${effect}\n` +
       'History stays on this branch. /hand context undo reverses the change. Type yes to confirm.';
     const delegated = grant.consume(ctx, decision, p.leaf);
-    if (!delegated && await ctx.ui.input(prompt, 'yes', { signal: ctx.signal }) !== 'yes') return false;
+    if (!delegated && await ctx.ui.input(prompt, 'yes', { signal: ctx.signal }) !== 'yes') return declined();
     if (!verify()) return stale();
     const authorization = delegated ? 'delegated' : 'confirmed';
-    pi.appendEntry(kind, { ...decision, origin: 'model', authorization });
+    const saved: Decision = { ...decision, origin: 'model', authorization };
+    pi.appendEntry(kind, saved);
+    outcome = { ...resolved, saved };
     ctx.ui.notify(`Model context saved: ${decision.action} ${decision.id} (${authorization}) · /hand context undo`, 'info');
     return true;
   }
-  return { offer, commit, permission };
+  // Called only after successful replay/projection. Never replace matching
+  // text alone: bind the result and (if accepted) its exact decision child.
+  function report(messages: ContextEvent['messages'], ctx: ExtensionContext) {
+    if (!outcome || !allowed(ctx)) return;
+    const { session, result, call, saved } = outcome;
+    const manager = ctx.sessionManager;
+    if (manager.getSessionId() !== session) return;
+    const branch = manager.getBranch();
+    const leaf = branch.at(-1);
+    if (!leaf || manager.getLeafId() !== leaf.id) return;
+    if (saved && (leaf.type !== 'custom' || leaf.customType !== kind || leaf.parentId !== result ||
+        !isDeepStrictEqual(leaf.data, saved))) return;
+    const entry = branch.at(saved ? -2 : -1);
+    const last = messages.at(-1);
+    if (entry?.id !== result || entry.type !== 'message' || last?.role !== 'toolResult' ||
+        last.toolCallId !== call || !isDeepStrictEqual(entry.message, last)) return;
+    if (saved && (!('authorization' in saved) || !saved.authorization)) return;
+    const text = !saved ? 'Not approved. No change. Do not retry automatically.' :
+      `Applied: ${saved.action} (${saved.v === 2 ? saved.targets.length + ' Bash pairs' : '1 Bash pair'}, ${saved.authorization}). History preserved.`;
+    const content = [{ type: 'text' as const, text }];
+    return { messages: [...messages.slice(0, -1), { ...last, content }] };
+  }
+  return { offer, commit, permission, report, hasOutcome: () => !!outcome };
 }

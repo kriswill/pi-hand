@@ -89,9 +89,10 @@ export function readView(manager: Pick<ExtensionContext['sessionManager'], 'buil
 }
 
 export function project(view: ReturnType<typeof readView>, messages: ContextEvent['messages']) {
-  if (!view.active.size) return;
+  // Even a final restore or declined proposal needs a verified prefix before reporting.
   if (messages.length !== view.rows.length || view.rows.some((r, i) => !isDeepStrictEqual(r.message, messages[i])))
     throw new Error('request differs from Pi projection');
+  if (!view.active.size) return;
   const skip = new Set<string>();
   const replace = new Map<string, string>();
   for (const d of view.active.values()) {

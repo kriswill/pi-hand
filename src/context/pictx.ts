@@ -20,10 +20,10 @@ function query(args: string, entries: Pair[]) {
     const title = order === 'largest' ? 'By size' : order === 'oldest' ? 'Oldest' : 'Bash pairs';
     return { title, page: Number(list[2] ?? 1), entries };
   }
-  const find = /^find (?:"([^"]+)"|'([^']+)'|([^\s"']+))(?: --min-size ([1-9]\d{0,8})([Kk]?))?(?: --page ([1-9]\d{0,5}))?$/u.exec(args);
+  const find = /^find (?:"([^"]+)"|'([^']+)'|([^"']+?))(?: --min-size ([1-9]\d{0,8})([Kk]?))?(?: --page ([1-9]\d{0,5}))?$/u.exec(args);
   if (!find) return;
-  const term = (find[1] ?? find[2] ?? find[3]!).trim().toLowerCase();
-  if (!term || find[3]?.startsWith('--') || /[;|&<>`$]/.test(find[3] ?? '') || Array.from(term).length > 160) return;
+  const term = (find[1] ?? find[2] ?? find[3]!.replace(/ +/g, ' ')).trim().toLowerCase();
+  if (!term || /(?:^|\s)--|[;|&<>`$]/.test(find[3] ?? '') || Array.from(term).length > 160) return;
   const min = Number(find[4] ?? 0) * (find[5] ? 1024 : 1);
   return { title: 'Matches', page: Number(find[6] ?? 1),
     entries: entries.filter(p => p.bytes >= min && p.description.toLowerCase().includes(term)) };

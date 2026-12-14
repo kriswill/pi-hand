@@ -1,7 +1,7 @@
 // Isolated real RPC sessions; inspect the literal payload, not just the tool callback.
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { rpcTurn } from './pictx-rpc.ts';
@@ -46,6 +46,7 @@ try {
   assert.doesNotMatch(list.output, /PRIVATE|printf|AGENTS/);
   assert.match(JSON.stringify(enabled.messages[0]), /list \[largest\|oldest\].*find TEXT/);
   const found = await run(fork(), 'pictx find "inspect data" --min-size 1');
+  assert.equal((await run(fork(), 'pictx find inspect data --min-size 1')).output, found.output);
   assert.equal(JSON.parse(found.output.split('\n')[1]!).id, id);
   assert.doesNotMatch(found.output, /PRIVATE|printf|AGENTS/);
   assert.equal((await run(fork(), 'pictx find PRIVATE')).output, 'Matches 1/1');
@@ -67,17 +68,25 @@ try {
   const readonly = await run(target, `pictx exclude ${id}`, flags, 'READ_ONLY', true);
   assert.equal(readonly.previews.length, 0);
   const denied = await proposal(`exclude ${id}`);
+  assert.match(denied.output, /^Not approved\. No change/);
   assert.equal(denied.previews.length, 1, JSON.stringify(denied));
   assert.ok(originalPresent(denied));
   assert.equal(records().length, 0);
   const accepted = await proposal(`exclude ${id}`, true);
+  assert.equal(accepted.output, 'Applied: exclude (1 Bash pair, confirmed). History preserved.');
+  assert.doesNotMatch(JSON.stringify(accepted.first), /Not approved/);
   assert.equal(accepted.previews.length, 1);
   assert.ok(!originalPresent(accepted));
   assert.equal(records().length, 1);
   assert.ok(accepted.notes.some(n => n.includes('Model context saved')));
   assert.equal((await proposal(`exclude ${id}`, true)).previews.length, 0);
-  assert.ok(originalPresent(await proposal(`restore ${id}`, true)));
+  const restored = await proposal(`restore ${id}`, true);
+  assert.ok(originalPresent(restored));
+  assert.match(restored.output, /^Applied: restore/);
+  assert.doesNotMatch(JSON.stringify(restored.first), /Applied: exclude/);
   const summary = await proposal(`summarize ${id} Replaced output`, true);
+  assert.match(summary.output, /^Applied: summary/);
+  assert.doesNotMatch(await readFile(target, 'utf8'), /Applied: |Not approved/);
   assert.match(summary.previews[0]!, /Replaced output/);
   assert.ok(summary.last.messages.some(m => m.content === '[Model summary of Bash output] Replaced output'));
   assert.equal(records().length, 3);
@@ -94,6 +103,8 @@ try {
     assert.ok(result.notes.some(n=>n.includes('One exclusion granted')), JSON.stringify(result.notes));
     assert.equal(result.previews.length, mode === 'match' ? 1 : 2);
     assert.equal(originalPresent(result), mode !== 'match');
+    if (mode === 'match') assert.match(result.output, /Applied: exclude .*delegated/);
+    else assert.match(result.output, /^Not approved/);
     const edits = open(path).getBranch().flatMap(e=>e.type==='custom' && e.customType==='pi-hand:context' ? [e.data] : []);
     assert.equal(edits.length, mode === 'match' ? 1 : 0);
     if (mode === 'match') assert.equal((edits[0] as {authorization:string}).authorization, 'delegated');

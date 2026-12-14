@@ -78,8 +78,11 @@ async function measure(old: boolean) {
   assert.equal(ranked[0]!.description, keep.description);
   assert.deepEqual(ranked.filter(r => r.description.startsWith('Obsolete')).map(r => r.id), targets);
   // Rebuild calls with the fixture’s wire IDs. Use identical IDs across forks.
-  const receipt = actual.output;
+  // Only the immediate result reports application. The prior tool result
+  // reverts to its original, pre-approval text on the next request.
+  const receipt = actual.last.messages.at(-3)!.content;
   assert.match(receipt, /not an approval/);
+  assert.equal(actual.output, 'Applied: exclude (1 Bash pair, confirmed). History preserved.');
   const first = actual.calls[1]!.messages.at(-1)!;
   assert.ok('tool_call_id' in first && typeof first.tool_call_id === 'string');
   const firstId = Number(first.tool_call_id.split('_').at(-1));
@@ -94,7 +97,8 @@ async function measure(old: boolean) {
       const result = { role: 'tool', content: list[i] ?? receipt, tool_call_id: id };
       tail.push(call, result);
       const removed = i < list.length ? 0 : batch ? targets.length : i + 1 - list.length;
-      bodies.push({ ...actual.first, messages: [...projection(removed), ...tail] });
+      const content = list[i] ?? (batch ? 'Applied: exclude (2 Bash pairs, confirmed). History preserved.' : actual.output);
+      bodies.push({ ...actual.first, messages: [...projection(removed), ...tail.slice(0,-1), { ...result, content }] });
     }
     return bodies;
   }
@@ -168,6 +172,7 @@ async function measure(old: boolean) {
   const granted = fork();
   const declined = await rpcTurn({ cwd, env, path: granted, flags: enabled, message: review,
     command: batch, grant: {id: targets[0]!} }); // fixture accepts only the grant
+  assert.match(declined.output, /^Not approved\. No change/);
   assert.equal(declined.errors, 0);
   assert.ok(declined.notes.some(n => n.includes(`One exclusion granted: ${targets[0]}`)));
   assert.equal(declined.dialogs, 2);

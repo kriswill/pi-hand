@@ -60,10 +60,10 @@ export function setupContext(pi: ExtensionAPI, enabled: () => boolean, proposals
     if (!enabled()) return;
     try {
       if (proposals && await proposals.commit(messages, ctx)) reset(ctx);
-      if (!pending) return;
+      if (!pending && !proposals?.hasOutcome()) return;
       const result = project(readView(ctx.sessionManager), messages);
       warning = '';
-      return result;
+      return proposals?.report(result?.messages ?? messages, ctx) ?? result;
     } catch (error) {
       const reason = `Working context unchanged: ${String(error)}`;
       if (reason !== warning && ctx.hasUI) ctx.ui.notify(reason, 'warning');
