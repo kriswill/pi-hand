@@ -10,6 +10,10 @@ A Bash-first [Pi](https://pi.dev/) extension and standalone terminal for coding 
 
 [MIT license](LICENSE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
+![pi-hand reproduces a footer failure, repairs it, trims 300 measurements from working context, compacts the session and passes all three layout checks.](https://raw.githubusercontent.com/kriswill/pi-hand/main/media/demo.gif)
+
+**Try the demo:** `pi-hand --demo` runs offline with scripted replies, real Bash commands and real Pi compaction. The [self-playing walkthrough](docs/CLIENT.md#start-and-stop) shown above is in the source checkout; RC.5 ships the earlier demo.
+
 ## Install from npm
 
 The [first public release](https://www.npmjs.com/package/@kriswill/pi-hand/v/0.1.0-rc.2) is a **release candidate**. Use Node 24, npm and Bash (Git Bash on Windows).
