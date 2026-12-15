@@ -26,7 +26,19 @@ sha256sum dist/npm/pi-hand.tgz
 
 ## Registry setup and release
 
-- `0.1.0-rc.2` was staged from the [validated artifact](https://github.com/kriswill/pi-hand/actions/runs/49444690933) at `00aa24c` and approved interactively. `latest` was moved from npm’s empty `0.0.0-stage` placeholder to the RC; `next` initially pointed to it. Never republish this version. Subsequent prereleases update only `next`.
+- `0.1.0-rc.2` was staged from the [validated artifact](https://github.com/kriswill/pi-hand/actions/runs/49444690933) at `00aa24c` and approved interactively. `latest` was moved from npm’s empty `0.0.0-stage` placeholder to the RC; `next` initially pointed to it. Never republish this version. Subsequent prereleases default to `next`.
 - The GitHub `npm` environment requires owner approval and accepts only `v*` tags. Use npm 11.15.0+ for `npm trust` commands (OIDC publishing itself requires 11.5.1+). If no binding exists, configure the [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) with two-factor authentication: `npm trust github @kriswill/pi-hand --repo kriswill/pi-hand --file release.yml --env npm --allow-publish`. The [registry grants staging for new bindings](https://docs.npmjs.com/trusted-publishers/); `--allow-publish` requests direct publication. Verify effective permissions with `npm trust list @kriswill/pi-hand`. A new binding expires if it does not complete a successful publish within two days. Use GitHub-hosted runners. Enable `NPM_PUBLISH_ENABLED=true` only after binding and approval. Never store an npm token in CI.
 - Bump the source manifest to an unused semver, review, merge and wait for green CI. A manual **npm release** run always validates without publishing, even if run on a tag. Inspect its artifacts, version, integrity and printed digest. When authorized, push a signed `v<package.json version>` tag at the reviewed commit. No branch push or PR can trigger publishing.
-- `release.yml` requalifies the tag, checks its name against the packed version and reuses the tested tarball without rebuilding it. Only the publish job has OIDC write access. Prereleases go to `next`, stable releases to `latest`. Check provenance and dist-tags on npm after publication. The workflow does not create a GitHub Release. Never move a public tag or reuse a published version.
+- `release.yml` requalifies the tag, checks its name against the packed version and reuses the tested tarball without rebuilding it. Only the publish job has OIDC write access. Stable releases go to `latest`. Check provenance and dist-tags on npm after publication. The workflow does not create a GitHub Release. Never move a public tag or reuse a published version.
+
+## Choose the npm channel before tagging
+
+Leave `NPM_LATEST_TAG` unset for a normal prerelease (`next`). To make a particular prerelease the default install, set the **repository** variable to its exact upcoming Git tag before starting validation or pushing the tag. For example, for a hypothetical RC.5:
+
+```sh
+gh variable set NPM_LATEST_TAG --body v0.1.0-rc.5
+```
+
+The validation summary previews the channel. Check the version and channel in the publish job name before approving the `npm` deployment. Only a tag push can publish; a manual run cannot. The variable is read during validation, so changing it after validation does not redirect a pending approval. Reject an unexpected deployment.
+
+Publishing to `latest` leaves `next` unchanged. After publication, verify both with `npm view @kriswill/pi-hand dist-tags` and remove the override with `gh variable delete NPM_LATEST_TAG`. A stale value or wildcard cannot select a different release. This does not retag already published packages.

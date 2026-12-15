@@ -26,6 +26,8 @@ jobs:
           name: pi-hand-npm
       - name: Inspect the tested tarball; require an exact version tag on push
         id: manifest
+        env:
+          LATEST_TAG: ${{ vars.NPM_LATEST_TAG }}
         shell: bash
         run: |
           tar -xOzf pi-hand.tgz package/package.json > manifest.json
@@ -34,11 +36,15 @@ jobs:
           if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_NAME != "v$version" ]]; then
             echo "::error::Expected tag v$version"; exit 1
           fi
-          if [[ $version == *-* ]]; then channel=next; else channel=latest; fi
+          # An exact, version-scoped opt-in cannot promote a subsequent RC.
+          channel=latest
+          if [[ $version == *-* && "v$version" != "$LATEST_TAG" ]]; then channel=next; fi
+          echo "npm channel: **$channel**" >> "$GITHUB_STEP_SUMMARY"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           sha256sum pi-hand.tgz
 
   publish:
+    name: Publish ${{ github.ref_name }} to npm (${{ needs.validate.outputs.channel }})
     needs: validate
     if: github.repository == 'kriswill/pi-hand' && github.event_name == 'push' && github.ref_type == 'tag' && vars.NPM_PUBLISH_ENABLED == 'true'
     environment: npm
