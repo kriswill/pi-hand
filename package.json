@@ -1,6 +1,6 @@
 {
   "name": "@kriswill/pi-hand",
-  "version": "0.1.0-rc.3",
+  "version": "0.1.0-rc.4",
   "private": true,
   "description": "Bash-first Pi extension and standalone terminal with reversible working context and resource feedback",
   "license": "MIT",

@@ -25,7 +25,7 @@ The default command installs the `latest` tag. To try the newest prerelease, use
 
 For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. The CLI uses stock Pi 1.8.0 installed alongside the package by npm, not a customized `pi` on PATH. No Bun or Nix setup is required. Use `pi-hand` in place of `./pi-hand` in the examples below.
 
-**Already using Pi?** To load just the extension in your existing Pi, run `pi install -l npm:@kriswill/pi-hand@0.1.0-rc.3` in a trusted project, then start `pi --hand`. Alternatively, after a local npm install, try `pi -e ./node_modules/@kriswill/pi-hand --hand` without registering it. Choose one loading method to avoid duplicate extensions.
+**Already using Pi?** To load just the extension in your existing Pi, run `pi install -l npm:@kriswill/pi-hand@0.1.0-rc.4` in a trusted project, then start `pi --hand`. Alternatively, after a local npm install, try `pi -e ./node_modules/@kriswill/pi-hand --hand` without registering it. Choose one loading method to avoid duplicate extensions.
 
 **Trust boundary:** this is not a sandbox. Bash can read and change files. Use trusted projects, review commands, and don't treat context exclusion as redaction.
 
@@ -36,11 +36,11 @@ For a local install, omit `-g` and run `npx --no-install pi-hand` in that direct
 From this checkout or the extracted release archive, with **Pi 1.8.0** and **Bun 1.4.5** on PATH:
 
 ```sh
-./install.sh "$HOME/pi-hand-rc3"       # refuses an existing destination
-"$HOME/pi-hand-rc3/pi-hand" --demo    # local simulation, no model account
+./install.sh "$HOME/pi-hand-rc4"       # refuses an existing destination
+"$HOME/pi-hand-rc4/pi-hand" --demo    # local simulation, no model account
 ```
 
-Run `"$HOME/pi-hand-rc3/pi-hand"` in your project when ready. `/resume` browses saved sessions for that directory. Use `--workspace` for an optional single-file checkpoint, `/diff` and reviewed `/undo CODE`. See [installation, verification and benchmarks](docs/RELEASE.md) for requirements and limitations. No global install or host settings changes.
+Run `"$HOME/pi-hand-rc4/pi-hand"` in your project when ready. `/resume` browses saved sessions for that directory. Use `--workspace` for an optional single-file checkpoint, `/diff` and reviewed `/undo CODE`. See [installation, verification and benchmarks](docs/RELEASE.md) for requirements and limitations. No global install or host settings changes.
 
 ## Standalone terminal (experimental)
 
