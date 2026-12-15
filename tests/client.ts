@@ -20,6 +20,10 @@ function tmux(...args: string[]) {
 function restart(command: string) {
   tmux('respawn-pane', '-k', '-c', cwd, `${command}; echo EXIT=$?; exec bash --norc`);
 }
+function paste(text: string) {
+  tmux('set-buffer', '--', text);
+  tmux('paste-buffer', '-p', '-d');
+}
 const keys = (...args: string[]) => tmux('send-keys', ...args);
 async function waitFor(text: string, absent = false) {
   const deadline = Date.now() + 8000;
@@ -47,6 +51,9 @@ try {
   await writeFile(join(agent, 'prompts', 'context.md'), 'SYNTHETIC TEMPLATE $ARGUMENTS');
   fixture.usage = true;
   await writeFile(join(cwd, 'pixel.png'), Buffer.from(png, 'base64'));
+  await writeFile(join(home, 'wl-paste'), `#!/usr/bin/env bash
+[[ "$*" == '--no-newline --type image/png' ]] || exit 1
+cat pixel.png`, { mode: 0o700 });
   await writeFile(join(agent, 'extensions', 'test.ts'), `export default function(pi) {
     pi.on('before_agent_start', event => {
       if (event.prompt === 'force test') event.systemPromptOptions.forceSystemPrompt = 'FIXED';
@@ -63,7 +70,7 @@ try {
       ctx.ui.notify(confirmed ? 'Accepted fixture' : 'Declined fixture');
     }});
   }`);
-  tmux('new-session', '-d', '-x', '106', '-y', '46', `echo BEFORE_CLIENT; ${launch}; echo EXIT=$?; exec bash --norc`);
+  tmux('new-session', '-d', '-x', '106', '-y', '46', `echo BEFORE_CLIENT; WAYLAND_DISPLAY=fixture PATH="$HOME:$PATH" ${launch}; echo EXIT=$?; exec bash --norc`);
   await waitFor('fixture · off');
   await waitFor('Starting Pi', true);
   assert.equal(requests.length, 0);
@@ -126,6 +133,36 @@ try {
   await waitFor('Fixture extension failed');
   await waitFor('Loading session', true);
   assert.equal(requests.length, 0);
+  // Only explicit paste gestures may read the file or the clipboard.
+  const path = join(cwd, 'pixel.png');
+  keys('look at ' + path);
+  await waitFor('look at ' + path);
+  keys('C-c');
+  paste('mixed ' + path + ' ordinary text');
+  await waitFor('mixed ' + path + ' ordinary text');
+  keys('C-c');
+  paste(path);
+  await waitFor('Ctrl+A attach');
+  keys('Enter');
+  await waitFor('Ctrl+A attach');
+  keys('C-t');
+  await waitFor('› ' + path);
+  keys('C-c');
+  paste(path);
+  await waitFor('Ctrl+A attach');
+  keys('Escape');
+  await waitFor('Ctrl+A attach', true);
+  keys('C-v');
+  await waitFor('› [Image #1]');
+  keys('BSpace');
+  await waitFor('[Image #1]', true);
+  keys('draft text', 'C-v');
+  await waitFor('› [Image #2] draft text');
+  keys('C-_');
+  await waitFor('[Image #2]', true);
+  await waitFor('› draft text');
+  keys('C-c');
+  assert.equal(requests.length, 0);
   keys('/image pixel.png', 'Enter');
   await waitFor('Attached: pixel.png');
   keys('/image missing.png', 'Enter');
@@ -142,6 +179,12 @@ try {
   assert.match(tmux('capture-pane', '-e', '-p'), /38;2;179;139;255m›[^\n]*38;2;204;204;204m\/status/);
   assert.ok(!cold.includes('fixture-only'));
   assert.equal(requests.length, 0);
+  keys('/detach', 'Enter');
+  await waitFor('Attached: pixel.png', true);
+  paste(path);
+  await waitFor('Ctrl+A attach');
+  keys('C-a');
+  await waitFor('› [Image #5]');
   fixture.bashCall = { description: 'Read a sample', command: 'printf TOOL_OUTPUT' };
   fixture.intro = 'I will read a sample.';
   fixture.reply = 'Example:\n```sh\n' + 'echo hi\n'.repeat(14) + 'echo END_SCRIPT\n```\n\nVisible conclusion.';
@@ -151,7 +194,9 @@ try {
   assert.ok(done.includes('Visible conclusion.'));
   assert.ok(done.includes('image/png') && done.includes('click to expand'));
   assert.equal(requests.length, 2);
-  assert.ok(JSON.stringify(requests[0]!.messages).includes(png));
+  const original = JSON.stringify(requests[0]!.messages);
+  assert.ok(original.includes(png) && original.includes('show the sample'));
+  assert.ok(!original.includes('pixel.png') && !original.includes('[Image #'));
   assert.match(requests[1]!.messages.find(m => m.role === 'tool')!.content, /TOOL_OUTPUT/);
   keys('/usage', 'Enter');
   const priced = await waitFor('in 200 (70.0% cached) · out 24 · ~$0.00038');
@@ -518,6 +563,22 @@ try {
   keys('C-d');
   await waitFor('EXIT=0');
   assert.ok(!(await readFile(join(home, 'pressure.jsonl'),'utf8')).includes(alert));
+  requests.length = 0;
+  fixture.reply = 'Clipboard received';
+  restart('WAYLAND_DISPLAY=fixture PATH="$HOME:$PATH" ' + launch.replace('--session "$HOME/test.jsonl"','--no-session'));
+  await waitFor('fixture · off');
+  await waitFor('Starting Pi', true);
+  keys('caption', 'C-v');
+  await waitFor('› [Image #1] caption');
+  assert.equal(requests.length, 0);
+  keys('Enter');
+  await waitFor(fixture.reply);
+  assert.equal(requests.length, 1);
+  const transmitted = JSON.stringify(requests[0]!.messages.at(-1));
+  assert.ok(transmitted.includes(png) && transmitted.includes('caption'));
+  assert.doesNotMatch(transmitted, /Image #|pixel\.png/);
+  keys('C-d');
+  await waitFor('EXIT=0');
   restart('"$CLIENT" --demo');
   const demo = await waitFor('Worked for');
   assert.ok(demo.includes('408x116') && demo.includes('Check the sample report'));
@@ -557,7 +618,7 @@ for await (const line of console) {
     }
   }
 }`, {mode: 0o700});
-  restart('PATH="$HOME:$PATH" "$CLIENT"');
+  restart('WAYLAND_DISPLAY=fixture PATH="$HOME:$PATH" "$CLIENT"');
   await waitFor('probe · high');
   await waitFor('Retries failed');
   await waitFor('Compaction failed');
@@ -567,8 +628,8 @@ for await (const line of console) {
   keys('/branch change', 'Enter');
   assert.ok(!(await waitFor('new view')).includes('old view'));
   await waitFor('Loading session', true);
-  keys('/image pixel.png', 'Enter');
-  await waitFor('Attached: pixel.png');
+  keys('C-v');
+  await waitFor('Attached: clipboard');
   keys('recover this draft', 'Enter', 'newer text');
   const rejection = await waitFor('Rejected fixture');
   assert.ok(rejection.includes('newer text'));

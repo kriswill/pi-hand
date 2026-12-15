@@ -9,6 +9,7 @@ import { CombinedAutocompleteProvider, Container, ProcessTerminal, ScrollView, T
 import { initTheme, type RpcSessionState } from '@earendil-works/pi-coding-agent';
 import { footerLine } from '../src/presentation.ts';
 import { Conversation, clean, image, lines, paint, type Picture } from './view.ts';
+import { clipboardImage, pasteChoice } from './paste.ts';
 import { dialogs } from './dialog.ts';
 import { makeEditor, attachment } from './input.ts';
 import { connect, type Event, type Options } from './rpc.ts';
@@ -42,8 +43,12 @@ async function start(config: Options, scripted: boolean) {
     : 'Ask anything · / commands · @ files');
   const menu = new CommandMenu(() => terminal.rows);
   let pickerRequest: string | undefined;
-  editor.onChange = text => { pickerRequest = undefined; menu.change(text); };
+  let justStaged = false;
+  editor.onChange = text => { justStaged = false; pickerRequest = undefined; menu.change(text); };
   editor.setAutocompleteProvider(new CombinedAutocompleteProvider([], config.cwd));
+  const paste = pasteChoice(() => terminal);
+  let reading: AbortController | undefined;
+  let imageNumber = 0;
   const previews = new Container();
   const statuses = new Map<string, string>();
   const api = connect(config, receive);
@@ -75,6 +80,7 @@ async function start(config: Options, scripted: boolean) {
   const progress = lines(width => {
     const rows = [];
     if (!ready) rows.push(state ? 'Loading session…' : 'Starting Pi…');
+    if (reading) rows.push('Reading clipboard image… Esc cancels');
     if (run.queued) rows.push(`${run.queued} queued`);
     if (run.busy) rows.push(activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1));
     if (terminal.rows < 14 || width < 26) edit.finish();
@@ -88,9 +94,10 @@ async function start(config: Options, scripted: boolean) {
     return [paint('muted', '  ' + line), ...Array.from(statuses.values(), text =>
       truncateToWidth(clean(text).replace(/\s+/g, ' '), width))];
   });
-  const outsideDialog = () => !dialog.active;
+  const outsideDialog = () => !dialog.active && !paste.active;
   ui.setLayoutRoot(new VStack([
     { component: viewport, grow: 1, basis: 0 },
+    { component: paste.panel, visible: () => paste.active && !dialog.active, shrink: 0 },
     { component: dialog.panel, visible: () => dialog.active, shrink: 0 },
     ...[progress, previews, editor, footer].map(component => ({ component, visible: outsideDialog })),
   ]));
@@ -103,13 +110,30 @@ async function start(config: Options, scripted: boolean) {
   header();
   function stage(pic?: Picture, name = 'restored image') {
     pending = pic;
+    editor.marker = pic ? `[Image #${++imageNumber}]` : '';
+    justStaged = !!pic;
     previews.clear();
     if (!pic) return;
     previews.addChild(image(pic, 6));
-    previews.addChild(lines(width => [truncateToWidth(` Attached: ${clean(name)} · /detach to remove`, width)]));
+    previews.addChild(lines(width => [truncateToWidth(` ${width < 2 * editor.marker.length + 18 ? editor.marker + ' ' : ''}Attached: ${clean(name)} · /detach to remove`, width)]));
+  }
+  async function fromClipboard() {
+    const request = reading = new AbortController();
+    const original = state?.sessionId;
+    try {
+      const pic = await clipboardImage(request.signal);
+      if (request === reading && ready && !closing && !dialog.active && original === state?.sessionId) stage(pic, 'clipboard');
+    } catch {
+      if (request === reading) chat.note('No supported clipboard image (up to 10 MiB). Try /image PATH.', true);
+    } finally { if (request === reading) { reading = undefined; redraw(); } }
+  }
+  function cancelPaste() {
+    paste.cancel();
+    reading?.abort();
+    reading = undefined;
   }
   function restore(draft: Draft) {
-    if (editor.getText() || pending) {
+    if (editor.getText() || pending || reading || paste.active) {
       rejected.push(draft);
       chat.note('Rejected draft saved. Use /recover with an empty editor and no staged image.');
     } else {
@@ -119,8 +143,10 @@ async function start(config: Options, scripted: boolean) {
   }
   function refresh(block = false) {
     pressure.cancel();
-    if (block) { pickerRequest = undefined; menu.dismiss(); }
-    if (block) { statusRequest = undefined; ready = false; syncFailed = false; }
+    if (block) {
+      cancelPaste(); pickerRequest = undefined; menu.dismiss();
+      statusRequest = undefined; ready = false; syncFailed = false;
+    }
     syncing = api.send({ type: 'get_state' });
   }
   function receive(e: Event) {
@@ -150,7 +176,7 @@ async function start(config: Options, scripted: boolean) {
           }
           if (e.id !== syncing) break;
           const changed = state?.sessionId !== e.data.sessionId;
-          if (changed) { observedSession = undefined; edit.finish(); pressure.reset(); }
+          if (changed) { cancelPaste(); observedSession = undefined; edit.finish(); pressure.reset(); }
           state = e.data;
           pressure.link(e.data.sessionId, e.id, api.send({ type: 'get_session_stats' }));
           changedSession ||= changed;
@@ -258,8 +284,8 @@ async function start(config: Options, scripted: boolean) {
           else statuses.delete(e.widgetKey);
           break;
         case 'setTitle': break;
-        case 'set_editor_text': if (!editor.getText()) editor.setText(e.text); break;
-        default: edit.finish(); dialog.ask(e); status('blocked'); break;
+        case 'set_editor_text': if (!reading && !paste.active && !editor.getText()) editor.setText(e.text); break;
+        default: cancelPaste(); edit.finish(); dialog.ask(e); status('blocked'); break;
       }
     } else {
       // First-turn interruption can close RPC before the settled state refresh.
@@ -281,6 +307,7 @@ async function start(config: Options, scripted: boolean) {
   function exit() {
     if (closing) return;
     closing = true;
+    cancelPaste();
     edit.finish();
     clock(false);
     if (dialog.active) dialog.cancel();
@@ -360,6 +387,25 @@ async function start(config: Options, scripted: boolean) {
     if (dialog.active) {
       if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) dialog.cancel();
       else if (dialog.readable()) return;
+    } else if (paste.active) {
+      paste.handle(data, path => {
+        if (pending) return chat.note('One image at a time. Use /detach first.');
+        try { stage(attachment(path), path); }
+        catch (error) { chat.note(String(error), true); }
+      }, raw => editor.insertTextAtCursor(raw));
+      redraw();
+    } else if (reading) {
+      if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) { cancelPaste(); redraw(); }
+      else if (!matchesKey(data, 'enter') && !matchesKey(data, 'alt+enter') && !matchesKey(data, 'ctrl+v')) return;
+    } else if (ready && !menu.choosing && !/^\s*[!\/]/.test(editor.getText()) && matchesKey(data, 'ctrl+v')) {
+      if (pending) chat.note('One image at a time. Use /detach first.');
+      else { menu.dismiss(); pickerRequest = undefined; void fromClipboard(); }
+      redraw();
+    } else if (ready && !menu.choosing && !/^\s*[!\/]/.test(editor.getText()) && paste.offer(data)) {
+      menu.dismiss(); pickerRequest = undefined; redraw();
+    } else if (pending && !menu.choosing && ((matchesKey(data, 'backspace') && !editor.getCursor().line && !editor.getCursor().col)
+        || (justStaged && (matchesKey(data, 'ctrl+-') || data === '\x1f')))) {
+      stage(); redraw();
     } else if (pickerRequest && matchesKey(data, 'escape')) {
       pickerRequest = undefined;
     } else if (menu.handle(data, editor.getText(), text => editor.setText(text), submit)) {

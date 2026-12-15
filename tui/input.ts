@@ -5,23 +5,30 @@ import { paint, type Picture } from './view.ts';
 
 export function makeEditor(ui: TUI, hint: () => string) {
   return new class extends Editor {
+    marker = '';
     override render(width: number) {
+      const label = this.marker && width >= 2 * this.marker.length + 18 ? this.marker + ' ' : '';
+      this.setPaddingX(2 + label.length);
       const rows = super.render(width);
       if (width >= 8 && rows[1]?.startsWith('  ')) {
-        const line = rows[1].slice(2);
-        rows[1] = paint('accent', '› ') + (this.getText() ? line :
-          line.trimEnd() + paint('muted', truncateToWidth(hint(), width - 4)));
+        const line = rows[1].slice(2 + label.length);
+        rows[1] = paint('accent', '› ' + label) + (this.getText() ? line :
+          line.trimEnd() + paint('muted', truncateToWidth(hint(), width - 4 - 2 * label.length)));
       }
       return rows;
     }
   }(ui, { borderColor: (s) => paint('dim', s), selectList: getSelectListTheme() }, { paddingX: 2 });
 }
 
-const max = 10 * 1024 * 1024;
+export const maxImageBytes = 10 * 1024 * 1024;
 export function attachment(path: string): Picture {
   const file = statSync(path);
-  if (!file.isFile() || file.size > max) throw new Error('Choose a regular image file up to 10 MiB.');
-  const data = readFileSync(path).toString('base64');
+  if (!file.isFile() || file.size > maxImageBytes) throw new Error('Choose a regular image file up to 10 MiB.');
+  return imageBytes(readFileSync(path));
+}
+export function imageBytes(bytes: Uint8Array): Picture {
+  if (!bytes.length || bytes.length > maxImageBytes) throw Error('Expected an image up to 10 MiB.');
+  const data = Buffer.from(bytes).toString('base64');
   for (const mimeType of ['image/png', 'image/jpeg', 'image/gif', 'image/webp']) {
     if (getImageDimensions(data, mimeType)) return { type: 'image', mimeType, data };
   }

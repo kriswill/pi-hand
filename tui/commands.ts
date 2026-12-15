@@ -39,7 +39,7 @@ export function catalog(remote: Remote[]) {
 
 const shortcuts = [
   ['/', 'commands'], ['@', 'mention a file'], ['enter', 'send or steer'], ['alt+enter', 'queue follow-up'],
-  ['↑ ↓', 'history or select'], ['tab', 'complete'], ['esc', 'dismiss or stop'], ['ctrl+o', 'tool details'],
+  ['↑ ↓', 'history or select'], ['tab', 'complete'], ['esc', 'dismiss or stop'], ['ctrl+o', 'tool details'], ['ctrl+v', 'paste image'],
   ['pgup pgdn', 'scroll'], ['ctrl+d', 'quit when empty'], ['?', 'shortcuts'],
 ] as const;
 function keys(width: number) {

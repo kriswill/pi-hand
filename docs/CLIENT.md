@@ -34,13 +34,19 @@ Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 | Expand a tool group or long script | Click its row; Ctrl+O toggles all |
 | Navigate | Mouse wheel, Page Up/Down, End |
 | Stage one local PNG, JPEG, GIF or WebP up to 10 MiB | `/image PATH` (path as written, not shell syntax) |
-| Discard staged image | `/detach` |
+| Paste a clipboard image | Ctrl+V (Wayland PNG via `wl-paste`, otherwise Pi’s native clipboard if available) |
+| Review a pasted image path | Ctrl+A to stage, Ctrl+T for literal text, Esc to discard |
+| Discard staged image | `/detach`, Backspace at draft start, or Ctrl+_ immediately after staging |
 | Recover a rejected submission when a newer draft was present | `/recover` with an empty editor and no staged image |
 | Start another session when idle | `/new` |
 | Session overview, including while busy | `/status` |
 | Last call, run and branch accounting | `/hand stats` |
 | [Manual context inventory and edits](M3.md) | `/hand context` |
 | Local help | `/help` |
+
+The standalone client distinguishes image bytes from *text* pasted by terminals such as Herdr. A bracketed paste containing one absolute path, `./` or `../` path or local `file:///` URL with a supported image suffix offers a choice. No file is opened until you select **attach** with the full path visible. The preview uses percent escapes (`%20` for a space, `%25` for `%`) so wrapping cannot hide part of a filename. Enter does not approve. Typed paths, captions containing a path and `/image` arguments keep their ordinary text behavior. If the terminal intercepts Ctrl+V or doesn't mark pastes, use `/image PATH` instead.
+
+The numbered `[Image #N]` marker is local to the draft, not editable text. In narrow panes it moves above the editor. Add a caption and submit; the prompt carries image data, not the marker or path. Clipboard reads can be cancelled with Esc. Restoring a rejected draft restores its attachment; text history alone does not.
 
 Attaching a file is explicit. It is sent with the next ordinary prompt (not a slash command) and may be persisted by Pi, including when using a remote provider. Replacing an image clears the previous attachment even if the new file cannot be loaded. Session changes clear staged images and rejected drafts. The client never reads image paths from model output. Transcript images sit in the text column with the rail alongside every row. Staged previews remain beside the editor. Pi’s native image component handles Kitty and iTerm2 graphics; unsupported terminals and formats show a label instead. PNG is the most portable. Use a direct Ghostty window for graphics; tmux normally falls back to text.
 
