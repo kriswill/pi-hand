@@ -11,7 +11,8 @@ const agent = join(home, 'agent');
 const socket = join(home, 'tmux');
 const client = process.env.TEST_LAUNCHER ?? join(import.meta.dir, '..', 'pi-hand');
 const env = { CLIENT: client, HOME: home, TMPDIR: home, PATH: dirname(pi!) + delimiter + process.env.PATH, PI_CODING_AGENT_DIR: agent,
-  PI_OFFLINE: '1', LANG: 'C.UTF-8', SHELL: Bun.which('bash')! };
+  // --demo reloads fixture.ts, which skips node_modules/.bin during host discovery.
+  PI_HAND_TEST_BIN: pi!, PI_OFFLINE: '1', LANG: 'C.UTF-8', SHELL: Bun.which('bash')! };
 function tmux(...args: string[]) {
   const p = Bun.spawnSync(['tmux', '-S', socket, '-f', '/dev/null', ...args], { cwd, env });
   if (p.exitCode) throw new Error(p.stderr.toString());
@@ -685,6 +686,8 @@ Only for fixture: SKILL_BODY_7913`);
   await waitFor('EXIT=0');
   const saved = await readFile(join(home,'artifacts.jsonl'),'utf8');
   assert.doesNotMatch(saved,/Local preview only|\/preview local|\/detach 3/);
+  // Catch a dropped override even on developer machines with another Pi installed.
+  assert.equal(tmux('show-environment', '-g', 'PI_HAND_TEST_BIN').trimEnd(), `PI_HAND_TEST_BIN=${pi}`);
   restart('"$CLIENT" --demo');
   const demo = await waitFor('Worked for');
   assert.ok(demo.includes('408x116') && demo.includes('Check the sample report'));
