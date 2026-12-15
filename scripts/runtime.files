@@ -65,6 +65,8 @@ tui/platform.ts
 tui/pressure.ts
 tui/rpc.ts
 tui/run.ts
+tui/self-update.ts
 tui/sessions.ts
 tui/status.ts
+tui/update.ts
 tui/view.ts

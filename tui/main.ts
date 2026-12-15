@@ -1,3 +1,5 @@
+import { selfUpdate } from './self-update.ts';
+import { updates, updateLabel } from './update.ts';
 import { resumeCommand } from './platform.ts';
 import pkg from '../package.json' with {type:'json'};
 import { projectSessions, revalidate, unchanged, type Target } from './sessions.ts';
@@ -40,6 +42,8 @@ async function start(config: Options, scripted: boolean) {
   const terminal = new ProcessTerminal();
   const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
   const redraw = () => ui.requestRender();
+  const update = updates(pkg.version, scripted, process.env);
+  const packaged = typeof Bun === 'undefined' && existsSync(resolve(import.meta.dirname, '../bin/pi-hand.mjs'));
   const clock = activityClock(redraw);
   const edit = editStage(redraw);
   const pressure = pressureWatch();
@@ -116,7 +120,9 @@ async function start(config: Options, scripted: boolean) {
     const name = [state?.model?.id ?? 'No model', state?.thinkingLevel].filter(Boolean).join(' · ');
     const hint = run.busy ? 'enter queues a message' : '? for shortcuts';
     const line = edit.showing() ? truncateToWidth(`${name}   ${hint}`, width - 4) : footerLine(width - 4, name, usage, s => paint('accent', s), hint, s => paint('dim', s));
-    return [paint('muted', '  ' + line), ...Array.from(statuses.values(), text =>
+    const notice = update.available && !run.busy && ready && terminal.rows >= 12 && width >= 14
+      ? [paint('accent', '  ' + updateLabel(update.available, width - 4))] : [];
+    return [paint('muted', '  ' + line), ...notice, ...Array.from(statuses.values(), text =>
       truncateToWidth(clean(text).replace(/\s+/g, ' '), width))];
   });
   const outsideDialog = () => !dialog.active && !paste.active;
@@ -409,6 +415,16 @@ async function start(config: Options, scripted: boolean) {
     } else if (localOnly(cmd) && input !== cmd && cmd !== '/image' && cmd !== '/preview' && cmd !== '/detach' && cmd !== '/rename') {
       chat.note(`Use ${cmd} without arguments.`, true);
     } else if (cmd === '/status' || cmd === '/usage') statusRequest = { command: cmd, id: api.send({ type: 'get_state' }) };
+    else if (input === '/update') {
+      void update.refresh().then(message => {
+        if (closing) return;
+        chat.note(message);
+        if (update.available) chat.note(packaged
+          ? `For global npm installs, quit and run ${process.platform === 'win32' ? 'pi-hand.cmd' : 'pi-hand'} --update. Otherwise use your original installer.`
+          : 'Update using your original installer.');
+        redraw();
+      });
+    }
     else if (input === '/resume') void browse();
     else if (input === '/help') chat.addChild(helpPanel(menu.items));
     else if (input === '/skills') {
@@ -533,8 +549,13 @@ async function start(config: Options, scripted: boolean) {
   try {
     ui.start();
     refresh(true);
+    if (packaged && !update.disabled) void update.refresh().then(() => {
+      if (!closing && update.available) redraw();
+    });
     await api.run();
   } finally {
+    closing = true;
+    update.stop();
     edit.finish();
     clock(false);
     api.close();
@@ -550,6 +571,10 @@ async function start(config: Options, scripted: boolean) {
 
 const args = process.argv.slice(2);
 if (args.length===1 && args[0]==='--version') console.log(`pi-hand ${pkg.version}`);
+else if (args.length === 1 && args[0] === '--update') {
+  try { await selfUpdate(pkg.version); }
+  catch { console.error('Update failed. Check pi-hand --version and use your original installer.'); process.exitCode = 1; }
+}
 else if (args.includes('--help')) console.log(usage + '\nType / for commands, /help for controls or ? for shortcuts.');
 else if (!process.stdin.isTTY || !process.stdout.isTTY) {
   console.error('pi-hand requires an interactive terminal.');

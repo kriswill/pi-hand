@@ -23,6 +23,7 @@ const local = [
   ['Workspace', 'diff', 'compare checkpoint with current file'],
   ['Workspace', 'undo', 'restore with the code from /diff'],
   ['Workspace', 'discard', 'forget in-memory checkpoint'],
+  ['Setup', 'update', 'check pi-hand for a newer npm release'],
   ['Setup', 'skills', 'list skill commands available to this session'],
   ['Setup', 'help', 'commands and keys'],
 ] as const;

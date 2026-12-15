@@ -19,7 +19,7 @@ pi-hand.cmd --version
 pi-hand.cmd --self-test
 ```
 
-The default install follows `latest`. For the newest prerelease, use `npm.cmd install -g @kriswill/pi-hand@next` **instead**. Both install the same command. `npm.cmd` and `pi-hand.cmd` use Windows command shims so you don't have to change PowerShell's script execution policy.
+The default install follows `latest`. For the separate prerelease channel (which can lag `latest`), use `npm.cmd install -g @kriswill/pi-hand@next` **instead**. Both install the same command. `npm.cmd` and `pi-hand.cmd` use Windows command shims so you don't have to change PowerShell's script execution policy.
 
 The self-test uses a temporary profile and a local simulated provider. No login or paid API call is needed. Expect a line ending in `Bash, Unicode, session resume without replay, no-tools passed.`
 
@@ -55,7 +55,16 @@ Use `/status` to inspect the session, `/help` for commands, `/resume` to select 
 
 ## Update or remove
 
-Repeat the install command for your chosen channel to update. To uninstall either channel:
+From RC.5, the npm client checks public npm tags at startup. Type `/update` to check again. For standard global npm installs, close all sessions and run `pi-hand.cmd --update`. Confirm the version and destination with `yes`. If the launcher layout is not recognized or you have RC.4 or earlier, use the npm command below. Set `$env:PI_HAND_NO_UPDATE_CHECK = '1'` to disable checks.
+
+Update from `latest` (append `@next` for the other channel):
+
+```powershell
+npm.cmd install -g @kriswill/pi-hand
+pi-hand.cmd --version
+```
+
+To uninstall either channel:
 
 ```powershell
 npm.cmd uninstall -g @kriswill/pi-hand

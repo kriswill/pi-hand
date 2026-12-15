@@ -1,0 +1,84 @@
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
+import { motion } from './activity.ts';
+import { updates } from './update.ts';
+
+const name = '@kriswill/pi-hand';
+const bin = dirname(process.execPath);
+const windows = process.platform === 'win32';
+const cli = windows ? join(bin,'node_modules/npm/bin/npm-cli.js') : resolve(bin,'../lib/node_modules/npm/bin/npm-cli.js');
+const root = resolve(import.meta.dirname,'..');
+
+// Never search the project or PATH for an updater. Only use Node's adjacent
+// npm CLI and refuse local dependencies, linked checkouts and alternate layouts.
+function npm(...args: string[]) {
+  return execFileSync(process.execPath, [cli, ...args], {cwd:homedir(), encoding:'utf8', timeout:120000,
+    stdio:['ignore','pipe','pipe']}).trim();
+}
+export function globalTarget(home: string, prefix: string, win = windows) {
+  const modules = join(prefix, win ? 'node_modules' : 'lib/node_modules');
+  const scope = join(modules, '@kriswill');
+  const pkg = join(scope,'pi-hand');
+  return ![modules,scope,pkg].some(file => lstatSync(file).isSymbolicLink()) && realpathSync(pkg) === realpathSync(home);
+}
+// SHA-256 of npm 11 cmd-shim output for the standard #!/usr/bin/env node
+// entry node_modules/@kriswill/pi-hand/bin/pi-hand.mjs relative to prefix.
+// Unknown templates require a manual npm upgrade, not a guess at ownership.
+export function launcherMatches(home: string, prefix: string, win = windows) {
+  const shim = win ? join(prefix,'pi-hand.cmd') : join(prefix,'bin/pi-hand');
+  const entry = join(home,'bin/pi-hand.mjs');
+  if (!existsSync(shim) || !existsSync(entry) || !lstatSync(entry).isFile()) return false;
+  if (!win) return realpathSync(shim) === realpathSync(entry);
+  const stat = lstatSync(shim);
+  return stat.isFile() && stat.size < 4096 && createHash('sha256').update(readFileSync(shim)).digest('hex') ===
+    '45ff87f56f3d3afc9fce8e93c0fcbeebdee01d7a32e2632ec2a89ec012b6b8f4';
+}
+function installation() {
+  if (typeof Bun !== 'undefined' || !existsSync(join(root,'bin/pi-hand.mjs')) || !existsSync(cli)) return;
+  const prefix = npm('prefix','-g');
+  if (!isAbsolute(prefix) || !globalTarget(root,prefix)) return;
+  if (!launcherMatches(root,prefix)) return;
+  if (npm('config','get','registry','--global') !== 'https://registry.npmjs.org/') return;
+  const registry = npm('config','get','@kriswill:registry','--global');
+  if (!['undefined','https://registry.npmjs.org/'].includes(registry)) return;
+  return prefix;
+}
+
+export async function selfUpdate(current: string) {
+  if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('Run --update in an interactive terminal.');
+  const check = updates(current,false,process.env);
+  console.log(await check.refresh());
+  const version = check.available;
+  if (!version) {
+    if (!check.disabled && check.failed) process.exitCode = 1;
+    return;
+  }
+  const prefix = installation();
+  if (!prefix) {
+    console.error('Not a supported global npm install. Update with your original installer.');
+    process.exitCode = 1;
+    return;
+  }
+  const target = `${name}@${version}`;
+  console.log(`Close other pi-hand sessions first. Replace the global install at ${JSON.stringify(prefix)} with ${target}?`);
+  const rl = createInterface({input:process.stdin,output:process.stdout});
+  let answer: string;
+  try { answer = await rl.question('Type yes to install, or Enter to cancel: '); }
+  finally { rl.close(); }
+  if (answer !== 'yes') return console.log('Cancelled.');
+  const installed = () => JSON.parse(readFileSync(join(root,'package.json'),'utf8'));
+  if (installation() !== prefix || installed().name !== name || installed().version !== current)
+    throw Error('Installation changed. Run --update again.');
+  console.log(`Installing ${target}…`);
+  npm('install','--global',`--prefix=${prefix}`,'--ignore-scripts','--no-audit','--no-fund',
+    '--registry=https://registry.npmjs.org/',target);
+  if (!globalTarget(root,prefix) || !launcherMatches(root,prefix) || installed().name !== name || installed().version !== version) throw Error('Could not verify the installed version.');
+  const reported = execFileSync(process.execPath, [join(root,'bin/pi-hand.mjs'),'--version'],
+    {cwd: homedir(), encoding:'utf8', timeout:15000, stdio:['ignore','pipe','pipe']}).trim();
+  if (reported !== `pi-hand ${version}`) throw Error('Launcher version mismatch.');
+  console.log(`${motion ? '(╯°□°)╯︵ ┻━┻  ' : ''}Installed pi-hand ${version}. Start pi-hand again.`);
+}

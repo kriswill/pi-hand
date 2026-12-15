@@ -2,6 +2,15 @@
 
 The source launcher `./pi-hand` runs under Bun. The npm launcher `pi-hand` runs on Node with the Pi CLI from its installed peer, independent of any host `pi` patches. Use `pi-hand --self-test` to check the installed npm runtime. Both use the same experimental UI. It launches `pi --mode rpc -e <this checkout> --hand` in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
 
+## Updates
+
+The standalone npm client makes one background request for public `@kriswill/pi-hand` distribution tags at startup. It sends no session data or npm credentials. A newer version appears in the idle footer. `/update` checks again locally without calling the model or installing software. Automatic failures are silent. The demo and Pi extension never check; other standalone builds check only on request.
+
+- Set `PI_HAND_NO_UPDATE_CHECK=1`, `PI_OFFLINE=1` or `PI_SKIP_VERSION_CHECK=1` to disable both automatic and explicit checks, including `--update`.
+- Checks use `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` for prereleases in both the session and the shell running the upgrade. A lower version never triggers an update.
+- Close all pi-hand sessions, then run `pi-hand --update` (`pi-hand.cmd --update` on Windows). Review the exact version and destination, then type `yes` to replace the global package with npm. Enter cancels. The installer disables lifecycle scripts and verifies the new launcher's version. Start pi-hand again yourself. There is no automatic restart or rollback.
+- This requires a standard global npm install, Node's adjacent npm CLI and the public npm registry. For local dependencies, linked checkouts, ZIP installs, custom registries or split Node/npm installations, use your original installer instead. If installation fails, check `pi-hand --version` before retrying.
+
 ## Start and stop
 
 - `./pi-hand --demo` uses a disposable home, project and loopback provider. It runs one scripted turn with a synthetic chart. Type `demo` to repeat the script. The sample results and token counts are invented. No live account is needed.
