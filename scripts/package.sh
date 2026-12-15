@@ -9,7 +9,7 @@ git ls-files -- README.md package.json bun.lock pi-hand 'docs/*.md' 'src/*.ts' '
 version=$(bun --print 'require("./package.json").version')
 base="pi-hand-$version"
 mkdir -p dist
-out=$(mktemp -d dist/.build.XXXXXXXX)
+out=$(mktemp -d "$PWD/dist/.build.XXXXXXXX")
 trap 'rm -rf -- "$out"' EXIT
 git archive --format=tar --prefix="$base/" HEAD -- README.md AGENTS.md install.sh pi-hand package.json bun.lock tsconfig.json \
   'docs/*.md' 'src/*.ts' 'tui/*.ts' 'tests/*.ts' tests/assets/checks.png scripts/package.sh scripts/check-release.sh scripts/runtime.files | gzip -n >"$out/$base.tgz"
