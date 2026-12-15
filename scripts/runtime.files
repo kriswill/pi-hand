@@ -2,6 +2,7 @@ LICENSE.md
 README.md
 THIRD_PARTY_NOTICES.md
 bun.lock
+docs/CHANGELOG.md
 docs/CLIENT.md
 docs/DEVELOPMENT.md
 docs/EXTENSION.md

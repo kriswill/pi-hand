@@ -20,6 +20,11 @@ try {
   const files = readFileSync('scripts/runtime.files','utf8').trim().split('\n').filter(p =>
     p.startsWith('src/') || p.startsWith('docs/') || p === 'README.md' || p === 'tests/assets/checks.png' || p === 'tests/assets/footer.png');
   assert.equal(license,'MIT');
+  // Check the catalog contract against the files shipped, not just the checkout.
+  assert(keywords.includes('pi-package'));
+  assert.equal(new URL(pi.image).protocol, 'https:');
+  for (const path of [...pi.extensions, pi.changelogPath]) assert(files.includes(path.replace(/^\.\//, '')), path);
+  assert(readFileSync(pi.changelogPath, 'utf8').split('\n').includes(`## ${version}`), 'Missing release notes');
   files.push('bin/pi-hand.mjs','LICENSE.md','THIRD_PARTY_NOTICES.md');
   for(const file of files) {
     assert.match(file,/^[a-zA-Z0-9_-][a-zA-Z0-9_./-]+$/);

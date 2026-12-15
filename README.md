@@ -1,14 +1,15 @@
 # pi-hand
 
 [![npm](https://img.shields.io/npm/v/%40kriswill%2Fpi-hand)](https://www.npmjs.com/package/@kriswill/pi-hand)
+[![Pi Package Catalog](https://img.shields.io/badge/Pi-Package%20Catalog-8062be)](https://pi.dev/packages/@kriswill/pi-hand)
 [![CI](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/kriswill/pi-hand/blob/main/LICENSE.md)
 
-pi-hand is a coding terminal for [Pi](https://pi.dev/). **Keep long build logs out of the model’s next request without losing them from your session history.**
+pi-hand is a FreeHand-inspired coding terminal and extension for [Pi](https://pi.dev/). **Keep long build logs out of the model’s next request without losing them from your session history.**
 
-![pi-hand reproduces a footer failure, repairs it, trims 300 measurements from working context, compacts the session and passes all three layout checks.](https://raw.githubusercontent.com/kriswill/pi-hand/main/media/demo.gif)
+![The standalone pi-hand terminal reproduces a footer failure, repairs it, trims 300 measurements from working context, compacts the session and passes all three layout checks.](https://raw.githubusercontent.com/kriswill/pi-hand/main/media/demo.gif)
 
-## Quick start
+## Standalone terminal
 
 Use Node.js 24, npm and Bash ([Git Bash on Windows](docs/WINDOWS.md)).
 
@@ -17,9 +18,20 @@ npm install -g @kriswill/pi-hand
 pi-hand --demo
 ```
 
-The offline demo uses scripted replies and runs real Bash commands in a temporary project. No account needed.
+The offline demo runs real Bash commands with scripted replies in a temporary project. No account needed.
 
-Run `pi-hand` in a trusted project to use your Pi profile. Bash can change files. Use `/hand context` to review, exclude or restore older Bash results.
+Run `pi-hand` in a trusted project to start coding with your Pi profile. Bash can change files.
+
+## Already using Pi?
+
+To keep Pi’s own interface, install the extension instead. If you installed it from the Pi catalog, skip the first command.
+
+```sh
+pi install npm:@kriswill/pi-hand
+pi --hand
+```
+
+Without `--hand`, Pi keeps its normal tools and prompt. In either interface, use `/hand context` to review, exclude or restore older Bash results.
 
 [Terminal guide](docs/CLIENT.md) · [Pi extension](docs/EXTENSION.md) · [Context controls](docs/M3.md) · [Development](docs/DEVELOPMENT.md)
 

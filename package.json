@@ -1,8 +1,8 @@
 {
   "name": "@kriswill/pi-hand",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
-  "description": "Bash-first Pi extension and standalone terminal with reversible working context and resource feedback",
+  "description": "FreeHand-inspired Pi extension and standalone coding terminal with reversible context edits, image previews and live usage meters.",
   "license": "MIT",
   "author": "Kris Williams",
   "type": "module",
@@ -10,6 +10,11 @@
   "keywords": [
     "pi-package",
     "pi-extension",
+    "pi-coding-agent",
+    "freehand",
+    "bash",
+    "tui",
+    "context-editing",
     "coding-agent",
     "terminal",
     "context-management"
@@ -29,6 +34,8 @@
     "README.md"
   ],
   "pi": {
+    "image": "https://raw.githubusercontent.com/kriswill/pi-hand/v0.1.0/media/demo.gif",
+    "changelogPath": "./docs/CHANGELOG.md",
     "extensions": [
       "./src/index.ts"
     ]

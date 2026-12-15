@@ -1,9 +1,11 @@
 # Use pi-hand in Pi
 
-To keep Pi’s own terminal, install the extension in a trusted project:
+The [Pi catalog](https://pi.dev/packages/@kriswill/pi-hand) installs the extension with `pi install npm:@kriswill/pi-hand`. Start a new session with `pi --hand`, then type `/hand` to check the active tools and context without calling a model. This keeps Pi’s own interface. For the standalone `pi-hand --demo` shown in the preview, follow the [npm instructions](CLIENT.md#install-from-npm) instead.
+
+To install for one trusted project only, use `-l` instead of the catalog command:
 
 ```sh
-pi install -l npm:@kriswill/pi-hand@0.1.0
+pi install -l npm:@kriswill/pi-hand@0.1.1
 pi --hand
 ```
 
