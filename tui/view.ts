@@ -295,7 +295,20 @@ function failurePreview(output: string, width: number, bash: boolean) {
     if (/^[^\n]+ · \d+\.\d+s$/.test(status)) {
       const head = wrapTextWithAnsi(status, width).slice(0, 3);
       if (start < 0) return head;
-      return [...head, ...wrapTextWithAnsi(output.slice(0, start).trimEnd(), width).slice(head.length - 6)];
+      const body = output.slice(0, start).trimEnd();
+      const room = 6 - head.length;
+      // Check source lines, not wrapped text: an unrelated continuation can
+      // look identical to the beginning of a verifier diagnostic.
+      let diagnostic: RegExpMatchArray | undefined;
+      for (const match of body.matchAll(/^[ \t]*(?:FAIL(?:ED)?|ERROR|FATAL)\b[^\n]*/gim)) diagnostic = match;
+      if (diagnostic) {
+        const fromFailure = wrapTextWithAnsi(body.slice(diagnostic.index), width);
+        if (fromFailure.length > room) {
+          const detail = wrapTextWithAnsi(diagnostic[0], width).slice(0, Math.min(2, room - 1));
+          return [...head, ...detail, ...fromFailure.slice(detail.length - room)];
+        }
+      }
+      return [...head, ...wrapTextWithAnsi(body, width).slice(-room)];
     }
   }
   if (/^(Validation failed|Invalid arguments) for tool /.test(output))
