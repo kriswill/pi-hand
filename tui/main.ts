@@ -362,7 +362,10 @@ async function start(config: Options, scripted: boolean) {
         handoff = 'compacted';
       }
       if (label) {
-        if (handoff === 'compacted' && label === 'Worked for' && !closing && !run.queued) api.send({type:'prompt',message:followup});
+        if (handoff === 'compacted' && label === 'Worked for' && !closing && !run.queued) {
+          api.send({ type:'prompt', message:followup,
+            images:[attachment(join(import.meta.dirname, '../tests/assets/footer.png'))] });
+        }
         handoff = undefined;
         status(label === 'Failed after' ? 'error' : 'done');
         refresh();

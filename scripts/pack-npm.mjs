@@ -18,7 +18,7 @@ try {
     peerDependencies:Object.fromEntries(Object.keys(pkg.peerDependencies).map(key => [key, pkg.devDependencies[key]])),
   };
   const files = readFileSync('scripts/runtime.files','utf8').trim().split('\n').filter(p =>
-    p.startsWith('src/') || p.startsWith('docs/') || p === 'README.md' || p === 'tests/assets/checks.png');
+    p.startsWith('src/') || p.startsWith('docs/') || p === 'README.md' || p === 'tests/assets/checks.png' || p === 'tests/assets/footer.png');
   assert.equal(license,'MIT');
   files.push('bin/pi-hand.mjs','LICENSE.md','THIRD_PARTY_NOTICES.md');
   for(const file of files) {

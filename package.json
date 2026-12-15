@@ -24,6 +24,7 @@
     "tests/fixture.ts",
     "tests/node-loopback.ts",
     "tests/assets/checks.png",
+    "tests/assets/footer.png",
     "docs/",
     "README.md"
   ],

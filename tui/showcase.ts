@@ -1,7 +1,7 @@
 import type { RequestBody, BashCall } from '../tests/fixture.ts';
 
 export const opening = 'The third check is red. Can you fix the footer without breaking wide screens?';
-export const followup = 'What did you keep? Verify the fix at all three widths.';
+export const followup = 'The footer shrank from 36 to 11 columns. Can you verify all three widths?';
 const summary = 'Footer handoff: use compact labels below 40 columns. Verify 32, 40 and 80 columns.';
 const check = `for width in 32 40 80; do
   if (( width < $(cat breakpoint.txt) )); then
@@ -44,7 +44,7 @@ export function scene(body: RequestBody): Scene {
       tool:{description:'Test the compact, boundary and wide layouts',command:check} };
     if (![32,40,80].every(n => results[0]?.includes(`PASS ${n} columns`))) return failed;
     return {text:['## All three layouts fit', '', '| Width | Label | Result |','| ---: | :--- | :--- |',
-      '| 32 | Compact | ✓ Pass |','| 40 | Full | ✓ Pass |','| 80 | Full | ✓ Pass |','',
+      '| 32 | Compact | ✅ Pass |','| 40 | Full | ✅ Pass |','| 80 | Full | ✅ Pass |','',
       'Only the narrow layout changed. The full hint still fits at `40` columns.', '',
       '**Ctrl+O** inspect commands · `/status` usage · `demo` replay · `/quit` exit'].join('\n')};
   }

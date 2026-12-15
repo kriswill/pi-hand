@@ -47,6 +47,7 @@ src/telemetry.ts
 src/timeline.ts
 src/tool-view.ts
 tests/assets/checks.png
+tests/assets/footer.png
 tests/fixture.ts
 tests/node-loopback.ts
 tui/activity.ts
