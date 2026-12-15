@@ -2,7 +2,7 @@ import { pngPreview } from './bitmap.ts';
 import { monochrome } from './activity.ts';
 import { getMarkdownTheme, parseSkillBlock } from '@earendil-works/pi-coding-agent';
 import { Container, ScrollView, getCapabilities, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
-  truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui';
+  truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type TuiMouseEvent } from '@earendil-works/pi-tui';
 
 export const palette = {
   dim: rgbColor(88, 88, 88), muted: rgbColor(160, 160, 160), accent: rgbColor(179, 139, 255),
@@ -117,13 +117,41 @@ function tableGrid(rows: readonly string[], source: string) {
   return output;
 }
 
+// Record heights during Pi's normal render; never re-render images to measure them.
+class Block implements Component {
+  rows = 0;
+  previous = 0;
+  constructor(readonly child: Component) {}
+  render(width: number) {
+    const frame = this.child.render(width);
+    this.rows = frame.length;
+    return frame;
+  }
+  invalidate() { this.child.invalidate(); }
+  handleMouse(event: TuiMouseEvent) {
+    return this.child.handleMouse?.(event);
+  }
+}
+
 export class ConversationViewport extends ScrollView {
+  private pending?: { top: number; clamped: number };
+
   constructor(private chat: Conversation) {
     super(chat, { primary: true, follow: 'end' });
   }
 
   override updateLayout(contentHeight: number, height: number, requestRender: () => void) {
+    // The first pass can clamp the top to a temporary end. Carry the intended
+    // row through that pass unless the reader has scrolled in the meantime.
+    const top = this.pending?.clamped === this.scrollTop ? this.pending.top : this.scrollTop;
+    const anchor = this.chat.commitLayout(this.isFollowingEnd ? undefined : top);
+    const resizing = height !== this.viewportHeight;
     super.updateLayout(contentHeight, height, requestRender);
+    this.pending = undefined;
+    if (anchor !== undefined) {
+      this.scrollTo(anchor, { disableFollow: true });
+      if (resizing && this.scrollTop !== anchor) this.pending = { top: anchor, clamped: this.scrollTop };
+    }
     // Pi measures the transcript before assigning the scroll area. Request
     // a content render (not just a scroll repaint) when the allocation changes.
     this.chat.setViewportHeight(this.viewportHeight);
@@ -131,8 +159,31 @@ export class ConversationViewport extends ScrollView {
 }
 
 export class Conversation extends Container {
+  declare children: Block[];
   private viewportRows?: number;
   private hasPictures = false;
+
+  override addChild(child: Component) { super.addChild(new Block(child)); }
+  override removeChild(child: Component) {
+    const block = this.children.find(b => b.child === child);
+    if (block) super.removeChild(block);
+  }
+
+  // Translate the old top row by block identity, not by matching text. Keep
+  // its offset inside the block, clamping to the last row if it shrank.
+  commitLayout(top?: number) {
+    if (!this.hasPictures) return;
+    let before = 0, after = 0, anchor: number | undefined;
+    for (const block of this.children) {
+      if (top !== undefined && top >= before && top < before + block.previous) {
+        anchor = after + Math.min(top - before, Math.max(0, block.rows - 1));
+      }
+      before += block.previous;
+      after += block.rows;
+      block.previous = block.rows;
+    }
+    return anchor;
+  }
 
   setViewportHeight(rows: number) {
     if (this.viewportRows === rows) return;
