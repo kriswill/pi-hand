@@ -1,15 +1,15 @@
 import { response, reviewPrefix } from '../src/context/batch.ts';
 // One isolated Pi process per turn. The loopback fixture is shared, so run turns serially.
 import assert from 'node:assert/strict';
-import { connect, type Event } from '../tui/rpc.ts';
+import { connect, rpcTransport, type Event } from '../tui/rpc.ts';
 import { fixture, pi, requests, type BashCall } from './fixture.ts';
 
-export async function rpcTurn({ cwd, env, path, command, flags, message, approve = false, grant, inputs, description = 'Inspect data' }: {
+export async function rpcTurn({ cwd, env, path, command, flags, message, approve = false, grant, inputs, stock = false, description = 'Inspect data' }: {
   cwd: string; env: NodeJS.ProcessEnv; path: string; command?: string | BashCall[]; flags: string[]; message: string;
-  inputs?: number[]; approve?: boolean; grant?: {id: string; revoke?: boolean}; description?: string;
+  stock?: boolean; inputs?: number[]; approve?: boolean; grant?: {id: string; revoke?: boolean}; description?: string;
 }) {
   const events: Event[] = [];
-  const rpc = connect({ bin: pi!, cwd, env, args: ['--no-extensions', '--no-mcp', '--provider', 'localtest',
+  const rpc = (stock ? rpcTransport : connect)({ bin: pi!, cwd, env, args: ['--no-extensions', '--no-mcp', '--provider', 'localtest',
     '--model', 'fixture', '--session', path, ...flags] }, e => events.push(e));
   const running = rpc.run();
   let release = () => {};

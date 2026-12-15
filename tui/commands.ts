@@ -12,12 +12,17 @@ const local = [
   ['Conversation', 'detach', 'remove all or one: /detach [N]'],
   ['Conversation', 'recover', 'recover a rejected draft'],
   ['Session', 'new', 'start a new session in this directory'],
+  ['Session', 'resume', 'browse other saved sessions for this project'],
   ['Session', 'rename', 'give this session a title: /rename TITLE'],
   ['Session', 'status', 'model, context, credentials and session cost'],
   ['Session', 'quit', 'leave pi-hand (also /exit or Ctrl+D)'],
   ['Model', 'model', 'choose an available Pi model'],
   ['Model', 'effort', 'choose a supported reasoning effort'],
   ['Model', 'usage', 'show session token usage and cost'],
+  ['Workspace', 'checkpoint', 'remember one file: /checkpoint relative/path'],
+  ['Workspace', 'diff', 'compare checkpoint with current file'],
+  ['Workspace', 'undo', 'restore with the code from /diff'],
+  ['Workspace', 'discard', 'forget in-memory checkpoint'],
   ['Setup', 'skills', 'list skill commands available to this session'],
   ['Setup', 'help', 'commands and keys'],
 ] as const;
@@ -27,9 +32,9 @@ export function localOnly(cmd: string) {
   return cmd.startsWith('/') && reserved.has(cmd.slice(1));
 }
 
-export function catalog(remote: Remote[]) {
+export function catalog(remote: Remote[], workspace = false) {
   const names = new Set(remote.filter(c => c.source === 'extension').map(c => c.name));
-  const items: Item[] = local.filter(([,name]) => name !== 'context' || names.has('hand'))
+  const items: Item[] = local.filter(([group,name]) => (group !== 'Workspace' || workspace) && (name !== 'context' || names.has('hand')))
     .map(([group, name, description]) => ({ group, name, description }));
   for (const c of remote) {
     if (!/^[^\s\p{Cc}\p{Cf}]+$/u.test(c.name) || reserved.has(c.name) || items.some(i => i.name === c.name)) continue;

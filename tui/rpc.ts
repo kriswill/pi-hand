@@ -4,11 +4,15 @@ import { join } from 'node:path';
 
 export type Event = JsonAgentSessionEvent | RpcExtensionUIRequest | RpcResponse
   | { type: 'extension_error'; event: string; error: string };
-export type Options = { args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin: string };
+export type Options = { workspace?: boolean; args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin: string };
 
 export function connect(options: Options, receive: (event: Event) => void) {
-  const child = Bun.spawn([options.bin, '--mode', 'rpc', '-e', join(import.meta.dir, '..'),
-    '--hand', '--hand-client', '--hand-review-v1', ...options.args], {
+  return rpcTransport({ ...options, args: ['-e', join(import.meta.dir,'..'),
+    '--hand','--hand-client','--hand-review-v1',...options.args] }, receive);
+}
+
+export function rpcTransport(options: Options, receive: (event: Event) => void) {
+  const child = Bun.spawn([options.bin, '--mode', 'rpc', ...options.args], {
     cwd: options.cwd, env: options.env, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
   });
   let seq = 0;

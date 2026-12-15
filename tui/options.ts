@@ -6,6 +6,7 @@ import type { Options } from './rpc.ts';
 
 export const usage = `pi-hand [--demo | Pi session options]
   --demo            Scripted loopback model in a disposable project
+  --workspace       Local one-file checkpoint, diff and undo in trusted projects
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
@@ -20,8 +21,10 @@ Without --demo Pi uses your normal configuration. No prompt is sent at startup.`
 
 export function options(argv: string[]): Options {
   const args: string[] = [];
+  let workspace = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
+    if (arg === '--workspace') { workspace = true; continue; }
     if (['--provider', '--model', '--thinking', '--tools', '--session', '--hand-strategy'].includes(arg)) {
       const value = argv[++i];
       if (!value || value.startsWith('-')) throw new Error(`Missing value for ${arg}`);
@@ -32,7 +35,7 @@ export function options(argv: string[]): Options {
       args.push(arg);
     } else throw new Error(`Unsupported option: ${arg}\n${usage}`);
   }
-  return { bin: 'pi', cwd: process.cwd(), args, env: process.env };
+  return { workspace, bin: 'pi', cwd: process.cwd(), args, env: process.env };
 }
 
 export async function demo() {

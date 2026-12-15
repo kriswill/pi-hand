@@ -20,8 +20,8 @@ Type `/` to browse up to eight commands at a time. Names match case-insensitivel
 
 Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 
-- Conversation: `/fork` uses Pi's clone operation. `/context` opens `/hand context` inventory, **not** a raw transcript editor. `/diff`, `/undo`, `/copy`, `/thinking` and `/export` are not built in here. Context undo does not revert files.
-- Session: `/new`, `/rename TITLE`, `/status`, `/quit` (also `/exit`). Use `--continue` or `--session PATH` at startup instead of a `/resume` browser.
+- Conversation: `/fork` uses Pi's clone operation. `/context` opens `/hand context` inventory, **not** a raw transcript editor. `/diff` and `/undo CODE` are opt-in file controls, not conversation undo. `/copy`, `/thinking` and `/export` are not built in here. Context undo does not revert files.
+- Session: `/new`, `/rename TITLE`, `/status`, `/quit` (also `/exit`). Use `/resume` for project sessions, `--continue` or `--session PATH` at startup.
 - Model: `/model` and `/effort` show Pi's available choices; type to filter, Enter selects and Esc cancels. `/usage` shows the session overview, not provider account limits. The overview echoes `/status` or `/usage` above the grid, locally only; neither command adds a session message. Model, effort, rename and fork changes are idle-only. Pi owns configuration and persistence.
 - Setup: `/skills` lists registered skill commands and `/help` shows supported keys. No local `/login`, `/logout`, `/mcp`, `/theme`, `/vim`, `/mouse`, `/init` or `/review`. A Pi extension can supply additional commands. Use Pi for authentication and trust.
 
@@ -82,3 +82,14 @@ These are local presentation options, not Pi configuration changes. Streaming ev
 Standalone Markdown tables use the dim rail color (`#585858`) for grid rules and column separators, during streaming and after settlement. Cell content retains Pi’s native styling. Very narrow views keep Pi’s raw Markdown fallback. Literal box diagrams are left alone; if an identical top outline also occurs literally in the source, that grid conservatively retains native styling.
 
 For selective, request-only recall from individual model exclusions, see [bounded evidence recall](M3.md#m3f3--bounded-evidence-recall) before adding `--hand-recall` to `--hand-pictx`. This consents to sending excerpts to the current provider, including after resume.
+
+## Project sessions and file recovery
+
+Use `/resume` while idle to filter Pi's saved sessions for this working directory. The browser shows names and UTC times, not prompt excerpts. Enter asks Pi to switch, Esc cancels. The default Pi session directory is searched; for a custom file use `--session PATH`. Finish pending work, remove attachments and resolve rejected drafts and checkpoints first. Demo and transient clients cannot browse. No historical prompt is run again.
+
+`--workspace` additionally enables a **local operator** checkpoint in a trusted project with pi-hand Bash. This is separate from Pi's conversation history, and is not a model tool. Use an isolated worktree and stop concurrent writers before recovery.
+
+1. Before the task, `/checkpoint src/example.ts` remembers the current file (including uncommitted content) in RAM. One non-hidden, owned regular UTF-8 file, up to 64 KiB. No directories, links, special mode bits or binary data. No automatic snapshots.
+2. `/diff` shows one escaped hunk spanning all changes since the checkpoint, **including any changes by you or other processes**, and a one-use confirmation code. This is local terminal output, not a model message.
+3. Only if all changes should be reversed, type `/undo CODE`. This checks the reviewed content, inode, mode and timestamp again. It moves the displaced version into a private `.pi-hand-*/before-undo` directory in the workspace and restores the original bytes and mode without replacing a newly created target. On conflict inspect the reported files; do not retry blindly. Do not commit backups; remove them yourself after inspection. This is not a filesystem transaction, does not restore extended metadata and does not cover file creation, deletion or a hostile workspace.
+4. `/discard` forgets the checkpoint without writing. Exit and session switches also forget it. A checkpoint is not a durable backup.

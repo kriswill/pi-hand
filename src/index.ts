@@ -67,6 +67,12 @@ export default function piHand(pi: ExtensionAPI): void {
     installed = !!bash && bash.sourceInfo.source === 'builtin';
     if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi, writes() ? proposals.offer : undefined, reads() ? recall : undefined) : undefined);
     pi.setActiveTools(tools);
+    if (ctx.mode === 'rpc' && pi.getFlag('hand-client') === true) {
+      const manager = ctx.sessionManager;
+      const sameRoot = manager.getCwd() === ctx.cwd && manager.getHeader()?.cwd === ctx.cwd;
+      ctx.ui.setStatus('pi-hand:workspace', installed && ctx.isProjectTrusted() && sameRoot
+        ? JSON.stringify({ id: manager.getSessionId(), cwd: ctx.cwd }) : undefined);
+    }
     if (ctx.hasUI)
       ctx.ui.setStatus('pi-hand', tools.length ? 'pi-hand · bash' : 'pi-hand · no tools');
   });

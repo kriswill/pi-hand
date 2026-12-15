@@ -1,3 +1,5 @@
+import { projectSessions, revalidate, unchanged, type Target } from './sessions.ts';
+import { Checkpoint } from './checkpoint.ts';
 import { pressureNotice, pressureWatch } from './pressure.ts';
 import { decodeEdit, editLine, editStage } from './edit-stage.ts';
 import { activity, activityClock } from './activity.ts';
@@ -46,7 +48,7 @@ async function start(config: Options, scripted: boolean) {
   const menu = new CommandMenu(() => terminal.rows);
   let pickerRequest: string | undefined;
   let justStaged = false;
-  editor.onChange = text => { justStaged = false; pickerRequest = undefined; menu.change(text); };
+  editor.onChange = text => { browsing++; justStaged = false; pickerRequest = undefined; menu.change(text); };
   editor.setAutocompleteProvider(new CombinedAutocompleteProvider([], config.cwd));
   const paste = pasteChoice(() => terminal);
   let reading: AbortController | undefined;
@@ -67,8 +69,13 @@ async function start(config: Options, scripted: boolean) {
     }
     return rows;
   });
+  const checkpoint = config.workspace ? new Checkpoint(config.cwd) : undefined;
+  let trustedSession: string | undefined;
+  const canRecover = () => checkpoint?.allows(trustedSession, state?.sessionId) ?? false;
   const statuses = new Map<string, string>();
   const api = connect(config, receive);
+  let browsing = 0;
+  let switching:Target | undefined;
   let state: RpcSessionState | undefined;
   let observedSession: string | undefined;
   let usage: number | null = null;
@@ -188,7 +195,8 @@ async function start(config: Options, scripted: boolean) {
       if (!e.success) {
         if (e.id === statusRequest?.id) statusRequest = undefined;
         chat.note(e.error, true);
-        if (e.command === 'new_session' || e.command === 'clone') refresh(true);
+        if (e.command==='switch_session') switching=undefined;
+        if (['new_session','clone','switch_session'].includes(e.command)) refresh(true);
         if (!ready && ['get_state', 'get_messages', 'get_commands'].includes(e.command)) {
           syncFailed = true;
           chat.note('Session refresh failed. Enter /sync to retry or /exit to quit.', true);
@@ -203,8 +211,13 @@ async function start(config: Options, scripted: boolean) {
             break;
           }
           if (e.id !== syncing) break;
+          if (switching) {
+            if (switching.id!==e.data.sessionId || switching.path!==e.data.sessionFile || !unchanged(switching))
+              throw Error('Session changed during switch. Reopen a verified session.');
+            switching=undefined;
+          }
           const changed = state?.sessionId !== e.data.sessionId;
-          if (changed) { cancelPaste(); observedSession = undefined; edit.finish(); pressure.reset(); }
+          if (changed) { checkpoint?.clear(); cancelPaste(); observedSession = undefined; edit.finish(); pressure.reset(); }
           state = e.data;
           pressure.link(e.data.sessionId, e.id, api.send({ type: 'get_session_stats' }));
           changedSession ||= changed;
@@ -244,7 +257,7 @@ async function start(config: Options, scripted: boolean) {
           changedSession = false;
           break;
         case 'get_commands': {
-          menu.items = catalog(e.data.commands);
+          menu.items = catalog(e.data.commands, canRecover());
           skills = e.data.commands.filter(c => c.source === 'skill').length;
           break;
         }
@@ -279,6 +292,9 @@ async function start(config: Options, scripted: boolean) {
         case 'set_session_name': chat.note('Session renamed.'); refresh(); break;
         case 'clone':
         case 'new_session': refresh(true); break;
+        case 'switch_session':
+          if (e.data.cancelled) { switching=undefined; chat.note('Session switch cancelled.'); }
+          refresh(true); break;
       }
       if (e.success && outstanding.delete(e.command) && outstanding.size === 0) {
         ready = true;
@@ -293,7 +309,8 @@ async function start(config: Options, scripted: boolean) {
       switch (e.method) {
         case 'notify': chat.note(e.message, e.notifyType === 'error'); break;
         case 'setStatus':
-          if (e.statusKey === 'pi-hand:edit-v1') {
+          if (e.statusKey === 'pi-hand:workspace') trustedSession = e.statusText;
+          else if (e.statusKey === 'pi-hand:edit-v1') {
             const event = decodeEdit(e.statusText);
             if (event && !closing) {
               if (!dialog.active) edit.play(event, terminal.columns, terminal.rows);
@@ -344,6 +361,32 @@ async function start(config: Options, scripted: boolean) {
     if (run.busy) api.send({ type: 'abort' });
     api.close();
   }
+  async function browse() {
+    if (scripted || config.args.includes('--no-session')) return chat.note('Session browsing requires saved sessions.',true);
+    const id=state?.sessionId;
+    const blocked=()=>!ready || closing || submitting || run.busy || dialog.active || paste.active || reading ||
+      pictures.count || rejected.length || checkpoint?.active || id!==state?.sessionId;
+    if (!id || blocked()) return chat.note('Finish work, clear drafts and discard any checkpoint before switching.',true);
+    const current=++browsing;
+    try {
+      const sessions=await projectSessions(config.cwd,id);
+      if (current!==browsing || blocked() || editor.getText()) return;
+      if (!sessions.length) chat.note('No other saved sessions in this project.');
+      else menu.choose('Resume project session',sessions, async name=>{
+        const target=sessions.find(s=>s.name===name);
+        if (!target || blocked()) return;
+        const ticket=++browsing;
+        const valid=await revalidate(config.cwd,id,target).catch(()=>false);
+        if (ticket!==browsing || blocked() || editor.getText()) return;
+        if (!valid || !unchanged(target)) {
+          chat.note('Session changed or missing. Refresh with /resume.',true); redraw(); return;
+        }
+        ready=false; switching=target; statusRequest=undefined; syncing=undefined;
+        api.send({type:'switch_session', sessionPath:target.path});
+      });
+    } catch { chat.note('Could not list project sessions.',true); }
+    redraw();
+  }
   function submit(text: string, followUp = false) {
     const input = text.trim();
     if (!input) return;
@@ -353,14 +396,24 @@ async function start(config: Options, scripted: boolean) {
     if (!ready || submitting) { editor.setText(text); chat.note('Pi is busy preparing the session. Press Enter again when ready.'); return; }
     editor.addToHistory(text);
     ui.scrollToBottom();
-    if (localOnly(cmd) && input !== cmd && cmd !== '/image' && cmd !== '/preview' && cmd !== '/detach' && cmd !== '/rename') {
+    if (['/checkpoint','/diff','/undo','/discard'].includes(cmd)) {
+      if (!checkpoint || !canRecover()) chat.note('Requires --workspace and trusted pi-hand Bash.',true);
+      else if (run.busy) chat.note('Wait for the run to finish first.',true);
+      else if ((cmd === '/diff' || cmd === '/discard') && input !== cmd) chat.note(`Use ${cmd} without arguments.`,true);
+      else {
+        try { chat.note(checkpoint.command(cmd,input.slice(cmd.length).trim())); }
+        catch(error) { chat.note(String(error),true); }
+      }
+    } else if (localOnly(cmd) && input !== cmd && cmd !== '/image' && cmd !== '/preview' && cmd !== '/detach' && cmd !== '/rename') {
       chat.note(`Use ${cmd} without arguments.`, true);
     } else if (cmd === '/status' || cmd === '/usage') statusRequest = { command: cmd, id: api.send({ type: 'get_state' }) };
+    else if (input === '/resume') void browse();
     else if (input === '/help') chat.addChild(helpPanel(menu.items));
     else if (input === '/skills') {
       const list = menu.items.filter(item => item.source === 'skill');
       chat.note(list.length ? list.map(item => `/${item.name}  ${item.description}`).join('\n') : 'No skill commands available.');
-    } else if (['/model', '/effort', '/rename', '/fork'].includes(cmd)) {
+    } else if (checkpoint?.active && ['/fork','/new'].includes(cmd)) chat.note('Use /discard to forget the checkpoint before switching.',true);
+    else if (['/model', '/effort', '/rename', '/fork'].includes(cmd)) {
       if (run.busy) chat.note('Wait for the run to finish first.', true);
       else if (cmd === '/rename') {
         const name = input.slice(cmd.length).trim();

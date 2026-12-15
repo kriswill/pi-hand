@@ -130,3 +130,7 @@ Charge up to four accepted calls per loaded session, including repeats, empty se
 ## Evidence and scope
 
 Use small synthetic fixtures, a controlled loopback provider and joined comparisons of equivalent tasks. Measure what the provider actually receives. Test raw session retention separately. Never store production request bodies or private material in fixtures. Linux first; verify macOS independently before claiming support. Treat Windows shell semantics as an open compatibility question. Distribution remains local until explicitly approved.
+
+### 4a–b. Standalone operator controls
+
+Project-local `/resume` uses the public Pi session list and switch APIs only. `/checkpoint`, `/diff`, `/undo CODE` and `/discard` require the local `--workspace` opt-in and trusted built-in Bash. Limit scope to one operator-named text file, a fresh reviewed state, a retained displaced version and explicit conflict refusal. No automatic writes or tool grants. See [boundaries](CLIENT.md#project-sessions-and-file-recovery).
