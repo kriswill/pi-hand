@@ -4,6 +4,7 @@ set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
 archive="$PWD/dist/npm/pi-hand.tgz"
+expected="pi-hand $(node -p 'require("./package.json").version')"
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/project" "$work/consumer" "$work/home" "$work/bin"
@@ -16,7 +17,9 @@ for tool in node bash env cat sh; do ln -s "$(command -v "$tool")" "$work/bin/$t
 (
   cd "$work/project"
   export HOME="$work/home" PI_OFFLINE=1 PATH="$work/bin"
-  "$client" --version
+  actual=$("$client" --version)
+  [[ $actual == "$expected" ]] || { echo "Expected $expected, got $actual" >&2; exit 1; }
+  echo "$actual"
   "$client" --self-test
 )
 # Test loading the packed extension with a separately installed, unmodified CLI.
