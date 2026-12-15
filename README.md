@@ -1,25 +1,29 @@
 # pi-hand
 
+[![npm](https://img.shields.io/npm/v/%40kriswill%2Fpi-hand)](https://www.npmjs.com/package/@kriswill/pi-hand)
+[![CI](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/kriswill/pi-hand/blob/main/LICENSE.md)
+
 A Bash-first [Pi](https://pi.dev/) extension and standalone terminal for coding tasks. Keep Pi’s providers, project trust and session history, and use a compact interface with expandable commands, image attachments and reversible working-context edits.
 
 **Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand) (MIT).** Its interaction design, visual language, Bash-first workflow and approach to context management shaped pi-hand. [Pi](https://github.com/earendil-works/pi) provides the underlying agent runtime, RPC interface and terminal components. This is an independent project, not affiliated with or endorsed by Microsoft, Earendil or either upstream project.
 
 [MIT license](LICENSE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-## npm release candidate
+## Install from npm
 
-The intended package is `@kriswill/pi-hand`. Until it is published, use the reviewed tarball or a source install. With Node 24 and npm, in a disposable directory:
+The [first public release](https://www.npmjs.com/package/@kriswill/pi-hand/v/0.1.0-rc.2) is a **release candidate**. Use Node 24, npm and Bash (Git Bash on Windows).
 
 ```sh
-npm install --ignore-scripts /absolute/path/to/pi-hand.tgz
-npx --no-install pi-hand --self-test  # temporary loopback, no account
-npx --no-install pi-hand --demo       # interactive example
-npx --no-install pi-hand              # normal Pi profile; real prompts can spend tokens
+npm install -g @kriswill/pi-hand
+pi-hand --self-test  # local RPC checks, no model account
+pi-hand --demo       # interactive example with synthetic responses
+pi-hand              # normal Pi profile; real prompts can spend tokens
 ```
 
-After publication, replace the tarball path with `@kriswill/pi-hand@next` for a prerelease. The npm CLI uses stock Pi 1.8.0 resolved alongside the package, **not** a customized `pi` on PATH. npm installs its required peers. Neither Bun nor a Nix flake is required to run this CLI. Linux is the primary test platform. The demo and self-test need Bash; Windows uses Git Bash.
+For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. The CLI uses stock Pi 1.8.0 installed alongside the package by npm, not a customized `pi` on PATH. No Bun or Nix setup is required. Use `pi-hand` in place of `./pi-hand` in the examples below.
 
-Already use Pi? To try the extension with your own CLI, use `pi -e ./node_modules/@kriswill/pi-hand --hand` instead. Once published, `pi install -l npm:@kriswill/pi-hand@0.1.0-rc.2` is the project-local route for that specific version. Choose one loading method; don't register the same extension twice. The optional context features below also work with the npm CLI: substitute `npx --no-install pi-hand` for `./pi-hand`.
+**Already using Pi?** To load just the extension in your existing Pi, run `pi install -l npm:@kriswill/pi-hand@0.1.0-rc.2` in a trusted project, then start `pi --hand`. Alternatively, after a local npm install, try `pi -e ./node_modules/@kriswill/pi-hand --hand` without registering it. Choose one loading method to avoid duplicate extensions.
 
 **Trust boundary:** this is not a sandbox. Bash can read and change files. Use trusted projects, review commands, and don't treat context exclusion as redaction.
 
