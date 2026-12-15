@@ -35,7 +35,7 @@ function thumbnail(data: string, width: number, rows: number) {
   if (bytes.length < 45 || bytes.readUInt32BE(8) !== 13 || bytes.toString('latin1', 12, 16) !== 'IHDR') return;
   const w = bytes.readUInt32BE(16), h = bytes.readUInt32BE(20);
   if (!w || !h || w > 16384 || h > 16384 || w*h > 4_194_304 || bytes[24] !== 8) return;
-  const scale = Math.min(1, width/w, 64/w, rows*2/h);
+  const scale = Math.min(1, width/w, rows*2/h);
   const x = Math.max(1, Math.round(w*scale)), y = Math.max(2, 2*Math.round(h*scale/2));
   const lib = photon();
   const source = lib.PhotonImage.new_from_byteslice(bytes);
@@ -61,14 +61,14 @@ function thumbnail(data: string, width: number, rows: number) {
   });
 }
 
-export function pngPreview(data: string, height: number, fallback: Component): Component {
+export function pngPreview(data: string, height: number, fallback: Component, maxWidth = 64): Component {
   let last = -1, cache: readonly string[] | undefined;
   return {
     invalidate() { fallback.invalidate(); },
     render(width) {
       if (last !== width) {
         last = width;
-        try { cache = thumbnail(data, width, height); } catch { cache = undefined; }
+        try { cache = thumbnail(data, Math.min(width, maxWidth), height); } catch { cache = undefined; }
       }
       return cache ?? fallback.render(width);
     },

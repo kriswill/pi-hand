@@ -41,6 +41,10 @@ test('reject malformed headers, invalid dimensions, unrecognized trailing data a
 test('Windows thumbnail respects width, height and invalid input fallback on resize', () => {
   const data = readFileSync(new URL('./assets/checks.png',import.meta.url)).toString('base64');
   const fallback = {render:()=>['label'], invalidate(){}};
+  const full = pngPreview(data, 40, fallback, Infinity).render(160);
+  expect(full.length).toBeGreaterThan(15);
+  expect(stripTerminalSequences(full[0]!)).toBe('▀'.repeat(160));
+  expect(stripTerminalSequences(pngPreview(data, 40, fallback).render(160)[0]!)).toBe('▀'.repeat(64));
   const preview = pngPreview(data,6,fallback);
   const frame = preview.render(80);
   expect(frame.length).toBe(6);

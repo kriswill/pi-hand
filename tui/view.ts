@@ -1,7 +1,7 @@
 import { pngPreview } from './bitmap.ts';
 import { monochrome } from './activity.ts';
 import { getMarkdownTheme, parseSkillBlock } from '@earendil-works/pi-coding-agent';
-import { Container, getCapabilities, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
+import { Container, ScrollView, getCapabilities, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
   truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui';
 
 export const palette = {
@@ -18,19 +18,30 @@ const rail = paint('dim', ' │');
 const branch = paint('dim', ' ├─ ');
 const indent = rail + '  ';
 export type Picture = { type: 'image'; data: string; mimeType: string };
-export function image(pic: Picture, maxHeightCells = 15, demo = false): Component {
+export function image(pic: Picture, maxHeightCells = 6, demo = false, maxWidthCells = 64): Component {
   const native = new Image(pic.data, pic.mimeType,
-    { fallbackColor: (text) => paint('muted', text) }, { maxHeightCells, maxWidthCells: 64 });
+    { fallbackColor: (text) => paint('muted', text) }, { maxHeightCells, maxWidthCells });
   if ((demo || (process.platform === 'win32' && process.env.WT_SESSION)) && !monochrome && pic.mimeType === 'image/png' &&
-      !getCapabilities().images && getCapabilities().trueColor) return pngPreview(pic.data, maxHeightCells, native);
+      !getCapabilities().images && getCapabilities().trueColor) return pngPreview(pic.data, maxHeightCells, native, maxWidthCells);
   return native;
 }
 
-export function transcriptImage(pic: Picture, demo = false): Component {
-  const preview = image(pic, 15, demo);
+export function transcriptImage(pic: Picture, demo = false, viewportRows = () => 0): Component {
+  let preview: Component | undefined;
+  let height = 0;
   return {
-    invalidate: () => preview.invalidate(),
-    render: width => width < 6 ? [] : preview.render(width - 4).map(row => indent + row),
+    invalidate: () => preview?.invalidate(),
+    render(width) {
+      if (width < 6) return [];
+      // Leave room for a caption or status line. Pi fits the aspect ratio
+      // within the remaining text column and caches by width, not height.
+      const rows = Math.max(1, viewportRows() - 1);
+      if (!preview || rows !== height) {
+        height = rows;
+        preview = image(pic, rows, demo, Infinity);
+      }
+      return preview.render(width - 4).map(row => indent + row);
+    },
   };
 }
 
@@ -105,7 +116,29 @@ function tableGrid(rows: readonly string[], source: string) {
   return output;
 }
 
+export class ConversationViewport extends ScrollView {
+  constructor(private chat: Conversation) {
+    super(chat, { primary: true, follow: 'end' });
+  }
+
+  override updateLayout(contentHeight: number, height: number, requestRender: () => void) {
+    super.updateLayout(contentHeight, height, requestRender);
+    // Pi measures the transcript before assigning the scroll area. Request
+    // a content render (not just a scroll repaint) when the allocation changes.
+    this.chat.setViewportHeight(this.viewportHeight);
+  }
+}
+
 export class Conversation extends Container {
+  private viewportRows = 0;
+  private hasPictures = false;
+
+  setViewportHeight(rows: number) {
+    if (this.viewportRows === rows) return;
+    this.viewportRows = rows;
+    if (this.hasPictures) this.redraw();
+  }
+
   lastImageReply = '';
   private toggles: ((value: boolean) => void)[] = [];
   private expanded = false;
@@ -120,6 +153,7 @@ export class Conversation extends Container {
 
   override clear() {
     super.clear();
+    this.hasPictures = false;
     this.lastImageReply = '';
     this.calls.clear();
     this.toggles.length = 0;
@@ -236,7 +270,8 @@ export class Conversation extends Container {
 
   picture(pic: Picture) {
     this.group = undefined;
-    this.addChild(transcriptImage(pic, this.demo));
+    this.hasPictures = true;
+    this.addChild(transcriptImage(pic, this.demo, () => this.viewportRows));
   }
 
   edit(render: (width: number) => string[]) {

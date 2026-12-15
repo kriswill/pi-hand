@@ -11,11 +11,11 @@ import { activity, activityClock, wordmark } from './activity.ts';
 import { statusPanel, type Profile } from './status.ts';
 import { join, resolve } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
-import { CombinedAutocompleteProvider, ProcessTerminal, ScrollView, TuiAltScreen,
+import { CombinedAutocompleteProvider, ProcessTerminal, TuiAltScreen,
   VStack, isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
 import { initTheme, type RpcSessionState } from '@earendil-works/pi-coding-agent';
 import { footerLine } from '../src/presentation.ts';
-import { Conversation, clean, lines, paint, type Picture } from './view.ts';
+import { Conversation, ConversationViewport, clean, lines, paint, type Picture } from './view.ts';
 import { Attachments, type Attachment } from './attachments.ts';
 import { localImageLinks } from './artifacts.ts';
 import { clipboardImage, pasteChoice, windowsPaste } from './paste.ts';
@@ -107,7 +107,7 @@ async function start(config: Options, scripted: boolean) {
   const profile: Profile = {};
   let skills = 0;
   let statusRequest: { command: '/status' | '/usage'; id?: string; state?: RpcSessionState } | undefined;
-  const viewport = new ScrollView(chat, { primary: true, follow: 'end' });
+  const viewport = new ConversationViewport(chat);
   const status = (s: ProgramStatus['state']) => terminal.setProgramStatus({ app: 'pi-hand', state: s });
   const dialog = dialogs(ui, api.send, () => {
     ui.setFocus(editor);
