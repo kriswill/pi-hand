@@ -1,12 +1,69 @@
-# pi-hand — native Windows preview
+# Install pi-hand on Windows
 
-For a Windows 11 user who already runs Pi 1.8.x. Use the prebuilt private `pi-hand-windows-preview.zip` (not the Linux source tarball). No Bun, WSL, extra npm packages, administrator access or second Pi account. Node 22.19+ (22 LTS or 24 LTS) is already required by Pi. Bash operations use the same Git Bash Pi uses. If `pi` does not yet work, finish the regular Pi installation and configuration first.
+Use **PowerShell** in Windows Terminal. The [npm package](https://www.npmjs.com/package/@kriswill/pi-hand) installs the standalone client and its matching Pi runtime. You don't need a separate Pi installation, Bun or WSL. Already have Pi? The npm client uses its own Pi version but shares your normal Pi profile. To use your existing Pi executable instead, see [other options](#other-options).
 
-pi-hand is MIT-licensed and independent. [Microsoft FreeHand](https://github.com/microsoft/FreeHand) (MIT) inspired its interaction design, visual language, Bash-first workflow and context management. [Pi](https://github.com/earendil-works/pi) supplies the runtime. No upstream affiliation or endorsement is implied. AI coding agents assisted with implementation, tests, review and documentation under human direction. The ZIP and installed directory contain `LICENSE.md` and `THIRD_PARTY_NOTICES.md`.
+## 1. Check prerequisites
 
-## Install
+```powershell
+node --version
+npm.cmd --version
+```
 
-Verify the ZIP's SHA-256 against the supplied checksum, extract it with Explorer and open PowerShell in the extracted `pi-hand` folder. `pi --version` should report 1.8.x. Use a new destination, separate from your projects.
+Use [Node.js 24 LTS](https://nodejs.org/) with npm. If these commands already work with Node 24, skip reinstalling it. For Bash commands use [Git for Windows](https://gitforwindows.org/) with its default installation location, or the Portable Git already installed by Pi. Reopen the terminal after installing prerequisites.
+
+## 2. Install and verify
+
+```powershell
+npm.cmd install -g @kriswill/pi-hand
+pi-hand.cmd --version
+pi-hand.cmd --self-test
+```
+
+The default install follows `latest`. For the newest prerelease, use `npm.cmd install -g @kriswill/pi-hand@next` **instead**. Both install the same command. `npm.cmd` and `pi-hand.cmd` use Windows command shims so you don't have to change PowerShell's script execution policy.
+
+The self-test uses a temporary profile and a local simulated provider. No login or paid API call is needed. Expect a line ending in `Bash, Unicode, session resume without replay, no-tools passed.`
+
+Try an interactive example without a model account:
+
+```powershell
+pi-hand.cmd --demo
+```
+
+Press **Ctrl+O** to expand details and **Ctrl+D** with an empty prompt to quit.
+
+## 3. Start a session
+
+Open a trusted project directory in your terminal and run:
+
+```powershell
+pi-hand.cmd
+```
+
+Pi supplies provider settings, authentication, models, extensions and sessions. An existing `PI_CODING_AGENT_DIR` is respected. If you haven't configured a provider, follow [Pi's setup instructions](https://pi.dev/) before sending a real prompt. Real prompts may cost money and can execute Bash commands that change files.
+
+Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects the conversation, not the previous launch restrictions. `--workspace` file recovery is unavailable on Windows.
+
+## Update or remove
+
+Repeat the install command for your chosen channel to update. To uninstall either channel:
+
+```powershell
+npm.cmd uninstall -g @kriswill/pi-hand
+```
+
+This removes the npm CLI, not your Pi settings or saved sessions.
+
+## Troubleshooting
+
+- **Command not found:** run `npm.cmd prefix -g`. On Windows the launcher is directly in that directory, not a `bin` subdirectory. Try `& (Join-Path (npm.cmd prefix -g) 'pi-hand.cmd') --version`. If that works, check that the directory is on your user PATH and reopen the terminal.
+- **No permission to install globally:** in a separate writable folder run `npm.cmd install @kriswill/pi-hand`, then `& .\node_modules\.bin\pi-hand.cmd --self-test`. Use the full path to that launcher from your project. Don't run an elevated terminal just to install pi-hand.
+- **Bash not found:** check that Git Bash works. The isolated demo and self-test recognize standard Git for Windows locations and Pi's `%USERPROFILE%\.pi\agent\win-git-bash` installation, not arbitrary shell settings from your real profile.
+
+## Other options
+
+**Keep Pi's own terminal.** In a trusted project use `pi install -l npm:@kriswill/pi-hand` and launch `pi --hand`. This registers the extension locally; it doesn't install the standalone command. Avoid loading the same extension twice.
+
+**Use an existing Pi 1.8.x runtime with the standalone client.** If you have the separate `pi-hand-windows-preview.zip` and its checksum from a trusted build, verify the archive, extract it and open PowerShell in the extracted `pi-hand` folder. The ZIP installer downloads nothing and requires an existing Pi installation. Do not use the GitHub source ZIP for this method.
 
 ```powershell
 .\install.ps1
@@ -15,24 +72,12 @@ $hand = "$env:LOCALAPPDATA\pi-hand\pi-hand.ps1"
 & $hand --demo
 ```
 
-If PowerShell script execution is restricted, **do not change policy**. Use the same JavaScript installer and client directly. If `node` isn't on PATH, use Pi's existing `$env:LOCALAPPDATA\pi-node\current\node.exe` instead.
+If PowerShell blocks scripts, use `node .\install.mjs` instead, then `node "$env:LOCALAPPDATA\pi-hand\windows\start.mjs" --self-test`. If needed, invoke the managed Node executable with `& "$env:LOCALAPPDATA\pi-node\current\node.exe"` in place of `node`.
 
-```powershell
-node .\install.mjs
-node "$env:LOCALAPPDATA\pi-hand\windows\start.mjs" --self-test
-node "$env:LOCALAPPDATA\pi-hand\windows\start.mjs" --demo
-```
+The ZIP installer detects Pi's managed and global npm layouts. For a custom installation, `-PiRoot` selects the Pi SDK package folder and `-NodePath` selects `node.exe`. Wrappers and standalone executables without the SDK aren't supported. The installer refuses to overwrite an existing directory. For upgrades choose a new `-Destination` (`--destination` with Node); uninstall by deleting only that installation folder.
 
-Use only one installation method. Both default to `%LOCALAPPDATA%\pi-hand`, refuse an existing folder, download nothing and leave Pi, PATH, registry and profiles alone. To upgrade, choose a new folder (`-Destination` or `--destination`); to remove, delete only that pi-hand folder. Check a failed install before removing an incomplete folder.
+## What the automated tests cover
 
-## Use
+The [Windows public npm check](https://github.com/kriswill/pi-hand/actions/workflows/windows-npm.yml) runs on a hosted Windows runner without a checkout. It tests installation, version, native RPC self-test and removal for `latest` and `next` using temporary npm prefixes. It does not verify an interactive Windows 11 desktop, clipboard, graphics, resizing or shell restoration.
 
-From a project in a Windows terminal, run `& $hand` (or the Node command above without `--demo`). Pi handles your normal login, settings, models, extensions, trust and saved sessions, including an inherited `PI_CODING_AGENT_DIR`. The standalone app loads pi-hand for that process with `--hand`; it does not register itself globally. `/status`, `/help`, `/resume`, `/quit` are local controls. Normal prompts can spend provider tokens and execute Bash. Alternatively use the native Pi interface with `pi -e "$env:LOCALAPPDATA\pi-hand" --hand`.
-
-The installer detects the official managed `bin\pi.cmd`/`pi.ps1` layout and global npm shims. It follows the managed installation's active release at startup. For other package directories use `-PiRoot 'C:\...\node_modules\@earendil-works\pi-coding-agent'` or `--pi-root` (pins that folder); `-NodePath` can select the same node.exe Pi uses. Custom launcher aliases, wrappers and stand-alone EXEs without the SDK are not emulated. The client and RPC child use the installed Pi libraries and CLI directly. Reinstall if the installation moves. Incompatible upgrades stop rather than falling back to another Pi.
-
-## Qualification boundaries
-
-The host-side ZIP tests use real Pi 1.8.0 and Node on Linux with simulated Windows installation layouts. They are not a Windows desktop pass. `--workspace` file recovery is disabled on Windows. PowerShell resume hints select history, not prior launch flags. Graphics and clipboard support depend on the terminal and Pi libraries. The demo and self-test use disposable offline profiles with a loopback provider; they recognize the official Portable Git directory and standard Git for Windows locations, not arbitrary custom shell settings.
-
-For a Windows 11 x64 VM run on the interactive SPICE desktop, use an authorized disposable guest with an existing Pi installation. Verify both the managed and global npm layouts independently. Record OS, terminal, Pi and Node versions. Test new install and refusal to overwrite, `--self-test` (real Bash, Unicode, no replay, disabled tools), `--demo` (resize, Ctrl+O, cancellation, normal shell restoration), then normal startup from a path with spaces, `/status` and `/quit` without submitting a prompt. Verify Pi still works separately. Do not copy host credentials, change the clean snapshot or initiate live trials as part of this check.
+pi-hand is an independent MIT project inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand) and built on [Pi](https://github.com/earendil-works/pi). No affiliation or endorsement is implied. AI agents helped develop, test and review it under human direction. See `LICENSE.md` and `THIRD_PARTY_NOTICES.md` in the distribution.

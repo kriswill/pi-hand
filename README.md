@@ -29,7 +29,7 @@ For a local install, omit `-g` and run `npx --no-install pi-hand` in that direct
 
 **Trust boundary:** this is not a sandbox. Bash can read and change files. Use trusted projects, review commands, and don't treat context exclusion as redaction.
 
-**Windows 11 preview:** [Install beside an existing Pi](docs/WINDOWS.md) with its Node runtime. No separate Bun installation. Windows desktop qualification is pending.
+**Windows:** [Install from npm in PowerShell](docs/WINDOWS.md) using `npm.cmd` and `pi-hand.cmd`, or use the optional ZIP with an existing Pi installation. Windows desktop qualification is pending.
 
 ## Source install (Linux)
 

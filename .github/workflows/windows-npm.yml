@@ -1,0 +1,47 @@
+name: Windows public npm install
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/windows-npm.yml, docs/WINDOWS.md]
+
+permissions: {}
+
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [latest, next]
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install, launch and remove the public CLI without a checkout
+        shell: pwsh
+        env:
+          CHANNEL: ${{ matrix.channel }}
+          npm_config_registry: https://registry.npmjs.org/
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:npm_config_prefix = Join-Path $env:RUNNER_TEMP 'Pi Hand user prefix'
+          $env:Path = "$env:npm_config_prefix;$env:Path"
+          [System.Environment]::OSVersion.VersionString
+          node --version
+          npm.cmd --version
+          $package = '@kriswill/pi-hand'
+          $spec = if ($env:CHANNEL -eq 'latest') { $package } else { "$package@next" }
+          $version = npm.cmd view $spec version
+          npm.cmd install -g $spec
+          $shim = Join-Path $env:npm_config_prefix 'pi-hand.cmd'
+          if ((Get-Command pi-hand.cmd).Source -ne $shim) { throw 'Unexpected launcher' }
+          $actual = pi-hand.cmd --version
+          Write-Host "$spec -> $actual"
+          if ($actual -ne "pi-hand $version") { throw "Expected $version" }
+          pi-hand.cmd --self-test
+          npm.cmd uninstall -g $package
+          if (Test-Path $shim) { throw 'Launcher still installed' }
