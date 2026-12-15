@@ -65,7 +65,7 @@ export default function piHand(pi: ExtensionAPI): void {
     const tools = shellOnly(pi.getActiveTools());
     const bash = tools.length && pi.getAllTools().find((tool) => tool.name === 'bash');
     installed = !!bash && bash.sourceInfo.source === 'builtin';
-    if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi, writes() ? proposals.offer : undefined, reads() ? recall.offer : undefined) : undefined);
+    if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi, writes() ? proposals.offer : undefined, reads() ? recall : undefined) : undefined);
     pi.setActiveTools(tools);
     if (ctx.hasUI)
       ctx.ui.setStatus('pi-hand', tools.length ? 'pi-hand · bash' : 'pi-hand · no tools');

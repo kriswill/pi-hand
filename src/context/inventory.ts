@@ -3,6 +3,14 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ContextEvent, SessionProjection } from '@earendil-works/pi-coding-agent';
 
+export const reserved = (command: string) => /^pictx(?![\w-])/.test(command.trimStart());
+export function ordinaryBash(message: Row['message']) {
+  if (message.role !== 'assistant' || message.content.length !== 1) return false;
+  const call = message.content[0];
+  const cmd = call?.type === 'toolCall' && call.name === 'bash' && call.arguments?.command;
+  return typeof cmd === 'string' && !!cmd.trim() && !reserved(cmd);
+}
+
 type Message = ContextEvent['messages'][number];
 export type Row = { id: string; message: Message; original: boolean };
 export type Pair = { id: string; result: string; digest: string; bytes: number; description: string };

@@ -3,7 +3,8 @@ import { Type } from 'typebox';
 import { activity, compactBash } from './tool-view.ts';
 import { ShellOutput } from './output.ts';
 
-import { reserved, type Helper } from './context/pictx.ts';
+import { reserved } from './context/inventory.ts';
+import type { Helper } from './context/pictx.ts';
 
 const defaultTimeout = 120;
 const parameters = Type.Object({

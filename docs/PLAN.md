@@ -72,6 +72,8 @@ Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disable
 2. **Read-only impact estimates.** Reuse the active projector for gross and currently visible pair sizes and surrounding positions. Test identical content, summary, exclusion, restoration, manual/batch locks, reset, stale and sibling targets. Measure serialized overhead. See [M3 controls](M3.md#decision-support).
 3. **Bounded evidence recall.** With separate design and implementation review, permit only `--hand-recall` under trusted `--hand-pictx` per [M3f](SPEC.md#3f-context-decision-support). Test consent, limits, same-leaf retries, changed copies, eligibility, session/model changes, wire delivery and no duplicate persistence. No broader edits, automatic probes, external recall or cache recommendations. See [matched recall evaluation](M3.md#selective-recall-versus-full-restoration).
 
+4. **On-demand recommendations.** Validate ranking and age by entry identity, existing impact estimates, locked and ineligible states, permission and recall-budget changes. Measure serialized overhead without modifying the automatic guidance policy. See [M3f.4](M3.md#on-demand-review).
+
 ## M4 — Optional integrations
 
 - Evaluate snapshots, steering and interruption behaviour on disposable worktrees. Check terminal state and user-visible progress on Linux and macOS. Keep native facilities unless a demonstrated gap warrants an extension.

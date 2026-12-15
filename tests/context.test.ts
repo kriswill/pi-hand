@@ -324,3 +324,33 @@ test('impact anchors on IDs despite identical text, accounting for every visible
   expect(inspect()).toContain(`before ~${tokens(projected.slice(0,1))}, pair ~${visible}, after ~${tokens(projected.slice(3))}`);
   expect(inspect()).not.toMatch(/PRIVATE|MARK|echo/);
 });
+
+test('review ranks unlocked original pairs only; sizes and age inform, never grant', async () => {
+  const { review } = await import('../src/context/review.ts');
+  const rows = [4095,4096,16384,16384,20000].flatMap((n,i) => [
+    { ...assistant, content:[{ ...call, id:String(i), arguments:{ command:i===4?'  pictx status':'echo PRIVATE',description:'UNTRUSTED' } }] },
+    { ...result, toolCallId:String(i), content:[{type:'text',text:'é'.repeat(n>>1)+'x'.repeat(n%2)}] },
+  ]);
+  const manager = state([user,...rows,stop,user,stop,user]);
+  const opts = {proposals:true,recall:4,checkpoint:false};
+  const ask = (id?:string) => review(readView(manager), id, opts);
+  const overview = ask()!;
+  expect(overview).toContain('4 unlocked original Bash pairs, 40959 B; 2 >=16 KiB, 32768 B');
+  expect(overview.match(/id-\d+/g)).toEqual(['id-7','id-5','id-3']);
+  expect(overview).toContain('2 later user turn');
+  expect(overview).not.toMatch(/PRIVATE|UNTRUSTED|é/);
+  expect(ask('id-9')).toBeUndefined();
+  expect(ask('id-1')).toContain('usually keep');
+  expect(ask('id-3')).toContain('many calls');
+  expect(ask('id-7')).toContain('only if obsolete');
+  expect(ask('id-7')).not.toMatch(/PRIVATE|UNTRUSTED|é/);
+  expect(review(readView(manager),'id-7',{...opts,checkpoint:true})).toMatch(/\?\/~\d+\/\?/);
+  const own = (id:string, action:string) => manager.append({type:'custom', customType:kind,
+    data:{v:1,id,digest:readView(manager).pairs.get(id)!.digest,action}});
+  own('id-7','exclude'); own('id-5','exclude'); own('id-5','restore');
+  expect(ask()).toContain('2 unlocked original Bash pairs, 8191 B');
+  for (const id of ['id-5','id-7']) {
+    expect(ask(id)).toContain('lock: manual');
+    expect(ask(id)).not.toMatch(/pictx|attempts left/);
+  }
+});

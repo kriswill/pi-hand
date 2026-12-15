@@ -53,8 +53,23 @@ try {
   assert.doesNotMatch(found.output, /PRIVATE|printf|AGENTS/);
   assert.equal((await run(fork(), 'pictx find PRIVATE')).output, '0 matches (descriptions only) · current turn excluded');
   assert.match((await run(fork(), 'pictx list largest', [...flags, '--no-approve'])).output, /unavailable/);
-  assert.match((await run(fork(), 'pictx find data; echo BAD')).output, /standalone Bash/);
+  assert.match((await run(fork(), 'pictx find data; echo BAD')).output, /standalone Bash/i);
   const sibling = open().createBranchedSession(pair.parentId!)!;
+  const overview = await run(fork(), 'pictx review');
+  assert.match(overview.output, /1 unlocked original Bash pair,/);
+  assert.ok(overview.output.includes(id));
+  assert.match(JSON.stringify(overview.first.messages[0]), /review, verify/);
+  const adviceDetail = await run(fork(), `pictx review ${id}`);
+  assert.match(adviceDetail.output, /No edit proposals available/);
+  for (const r of [overview, adviceDetail]) {
+    assert.equal(r.dialogs + r.errors, 0);
+    assert.doesNotMatch(r.output, /PRIVATE|printf|Inspect data|AGENTS/);
+    assert.ok(Buffer.byteLength(r.output) <= 768);
+    const size = (v:unknown) => Buffer.byteLength(JSON.stringify(v));
+    console.log(`Review: ${size(r.last)-size(r.first)} B call and result; ${Buffer.byteLength(r.output)} B response`);
+  }
+  assert.match((await run(sibling, `pictx review ${id}`)).output, /Unknown or protected/);
+  assert.match((await run(fork(), 'pictx review', [...flags, '--no-approve'])).output, /unavailable/);
   const impact = await run(branch, `pictx impact ${id}`);
   assert.match(impact.output, /^original; lock: none.*before ~\d+, pair ~\d+, after ~\d+/);
   assert.doesNotMatch(impact.output, /PRIVATE|printf|inspect data/i);
@@ -69,7 +84,7 @@ try {
   assert.match((await run(sibling, `pictx inspect ${id}`)).output, /Unknown or protected/);
   assert.match((await run(fork(), 'pictx verify')).output, /verify: 1 eligible/);
   assert.match((await run(fork(), 'pictx status')).output, /status: 1 eligible/);
-  assert.match((await run(fork(), 'pictx list; echo NOT_EXECUTED')).output, /standalone Bash/);
+  assert.match((await run(fork(), 'pictx list; echo NOT_EXECUTED')).output, /standalone Bash/i);
   assert.equal(open(branch).getBranch().filter(e => e.type === 'custom' && e.customType === 'pi-hand:context').length, 0);
   const writes = [...flags, '--hand-proposals'];
   // Same description and tiny output, before and after the user-turn boundary.
@@ -105,6 +120,30 @@ try {
   const inherited = open(target).createBranchedSession(open(target).getLeafId()!)!;
   assert.doesNotMatch((await run(inherited, cmd)).output, /PRIVATE_RESULT/);
   assert.match((await run(inherited, cmd, [...recall, '--no-approve'])).output, /unavailable/);
+  const budgetPath = open(target).createBranchedSession(open(target).getLeafId()!)!;
+  const advice = `pictx review ${id}`;
+  const locked = await run(budgetPath, advice);
+  assert.match(locked.output, /Selective recall unavailable/);
+  assert.doesNotMatch(locked.output, /pictx (search|restore)/);
+  const sequence = Array.from({length:5}, () => [advice, `pictx search ${id} _result`]).flat();
+  const budget = await rpcTurn({ cwd,env,path:budgetPath,flags:[...writes, '--hand-recall'],message:'Review evidence',
+    command:sequence.map(command=>({command,description:'Review'})) });
+  assert.equal(budget.dialogs + budget.errors, 0);
+  for (let i=0;i<5;i++) {
+    const tip = budget.calls[2*i+1]!.messages.at(-1)!.content;
+    assert.match(tip, /pictx restore/);
+    assert.doesNotMatch(JSON.stringify(budget.calls[2*i+1]), /PRIVATE_RESULT/);
+    const evidence = budget.calls[2*i+2]!.messages.at(-1)!.content;
+    if (i<4) {
+      assert.ok(tip.includes(`${4-i} attempt${i===3?'':'s'} left`));
+      assert.match(evidence, /PRIVATE_RESULT/);
+    } else {
+      assert.match(tip, /Selective recall unavailable/);
+      assert.doesNotMatch(tip, /pictx search/);
+      assert.match(evidence, /Recall unavailable/);
+    }
+  }
+  assert.equal(open(budgetPath).getBranch().filter(e=>e.type==='custom' && e.customType==='pi-hand:context').length,1);
   const lookup = await run(inherited, cmd, recall);
   assert.equal(lookup.dialogs, 0);
   assert.doesNotMatch(JSON.stringify(lookup.first), /PRIVATE_RESULT/);
@@ -126,6 +165,10 @@ try {
   assert.ok(originalPresent(restored));
   assert.match(restored.output, /^Applied: restore/);
   assert.doesNotMatch(JSON.stringify(restored.first), /Applied: exclude/);
+  const afterRestore = await run(target, 'pictx review', writes);
+  assert.match(afterRestore.output, /^1 unlocked original Bash pair,/);
+  assert.ok(afterRestore.output.includes(id));
+  assert.equal(afterRestore.dialogs, 0);
   const summary = await proposal(`summarize ${id} Replaced output`, true);
   assert.match(summary.output, /^Applied: summary/);
   assert.doesNotMatch(await readFile(target, 'utf8'), /Applied: |Not approved/);

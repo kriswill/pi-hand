@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { ContextEvent, ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { excerpt, selection, type Selection } from './excerpt.ts';
-import { reserved, type Helper } from './pictx.ts';
+import { ordinaryBash } from './inventory.ts';
+import type { Helper } from './pictx.ts';
 import { readView } from './projection.ts';
 import { uniqueCall } from './proposals.ts';
 
@@ -27,9 +28,8 @@ function source(view: View, id: string) {
   const a = view.rows.find(r => r.id === id)?.message;
   const b = view.rows.find(r => r.id === pair.result)?.message;
   if (a?.role !== 'assistant' || b?.role !== 'toolResult') return;
-  const call = a.content[0], output = b.content[0];
-  const cmd = call?.type === 'toolCall' && call.arguments?.command;
-  if (typeof cmd !== 'string' || !cmd.trim() || reserved(cmd) || output?.type !== 'text') return;
+  const output = b.content[0];
+  if (!ordinaryBash(a) || output?.type !== 'text') return;
   return { digest: pair.digest, text: output.text };
 }
 
@@ -82,5 +82,6 @@ export function setupRecall(pi: ExtensionAPI, enabled: () => boolean) {
     pending = { ...p, retry };
     return { messages: [...messages.slice(0, -1), { ...last, content: [{ type: 'text' as const, text }] }] };
   }
-  return { offer, report, expire, pending: () => !!pending };
+  return { offer, report, expire, pending: () => !!pending,
+    remaining: (ctx: ExtensionContext) => allowed(ctx) && recallDestination(ctx) ? remaining : 0 };
 }

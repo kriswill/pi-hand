@@ -17,7 +17,7 @@ function estimate(messages: Message[]) {
 
 // Split on original entry identity, including when the entire pair is absent.
 // Never count a replacement summary as if its original output were still sent.
-export function impact(view: ReturnType<typeof readView>, pair: Pair, checkpoint: boolean) {
+export function measures(view: ReturnType<typeof readView>, pair: Pair, checkpoint: boolean) {
   const { id, result } = pair;
   const state = view.active.get(id)?.action ?? 'original';
   const lock = view.groups.has(id) ? 'batch' : view.manual.has(id) ? 'manual' : 'none';
@@ -34,7 +34,12 @@ export function impact(view: ReturnType<typeof readView>, pair: Pair, checkpoint
   // Protected user messages can be reinserted later by the rollover hook.
   const prefix = checkpoint ? '?' : estimate(before);
   const suffix = checkpoint ? '?' : estimate(after);
-  return `${state}; lock: ${lock}. Gross original pair ${estimate(original.slice(at, at + 2))} tokens. ` +
-    `Projected non-system tokens: before ${prefix}, pair ${estimate(visible)}, after ${suffix}. ` +
+  return { state, lock, prefix, suffix, gross: estimate(original.slice(at, at + 2)), visible: estimate(visible) };
+}
+
+export function impact(view: ReturnType<typeof readView>, pair: Pair, checkpoint: boolean) {
+  const { state, lock, prefix, suffix, gross, visible } = measures(view, pair, checkpoint);
+  return `${state}; lock: ${lock}. Gross original pair ${gross} tokens. ` +
+    `Projected non-system tokens: before ${prefix}, pair ${visible}, after ${suffix}. ` +
     'Not net savings; cache impact unknown.';
 }

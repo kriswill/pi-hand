@@ -119,6 +119,8 @@ Within trusted, opt-in `pictx` discovery only, label match counts, page numbers 
 
 Charge up to four accepted calls per loaded session, including repeats, empty searches and out-of-range reads. Return at most eight numbered lines and 2,048 UTF-8 bytes after sanitization and labeling; literal search only. Deliver only to the matching next request or its exact same-leaf retry after full projection validation. Drop on unexpected input, abort, changed branch, model/provider switch, compaction or settlement. No grants or new edit authority.
 
+**M3f.4 read-only recommendations.** `pictx review [ID]` is on-demand metadata under the same trusted discovery gate. Rank up to three unlocked, currently original Bash pairs (not helpers) by original bytes, newest first on ties. Do not treat size or age as relevance. For one ID show the prior impact estimates and conditional advice accounting for current locks, proposal availability, physical model and remaining recall attempts. No historical content, autonomous action, new permissions or net-savings prediction. No automatic reminder changes.
+
 ### 4. Optional recovery and integrations
 
 - Evaluate workspace checkpoints separately from conversation branches. Never silently overwrite uncommitted work or another process's changes. Prefer existing isolated worktrees if sufficient; explicit, conflict-detecting restore only.

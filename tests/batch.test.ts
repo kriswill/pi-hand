@@ -166,3 +166,14 @@ test('status and verify count edited pairs, not approvals', async () => {
     expect(reply.content[0]!.text).toContain(`${command}: 5 eligible Bash pairs, 2 edited pairs;`);
   }
 });
+
+test('review does not suggest splitting a batch or recalling individual members', async () => {
+  const { review } = await import('../src/context/review.ts');
+  const h=history();
+  h.record(h.group('s1','s3'));
+  const options={proposals:true,recall:4,checkpoint:false};
+  expect(review(h.view(),undefined,options)).toContain('3 unlocked original Bash pairs');
+  const member=review(h.view(),'s1',options);
+  expect(member).toContain('lock: batch');
+  expect(member).not.toMatch(/pictx|attempts left/);
+});

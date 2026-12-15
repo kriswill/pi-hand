@@ -1,10 +1,11 @@
+import { review } from './review.ts';
+import type { setupRecall } from './recall.ts';
 import { impact } from './impact.ts';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Pair } from './inventory.ts';
 import { readView } from './projection.ts';
 
-export const reserved = (command: string) => /^pictx(?![\w-])/.test(command.trimStart());
-export const hint = 'Use standalone Bash: pictx status, list [largest|oldest] [page], find TEXT [--min-size 8K], inspect ID, verify. Descriptions are untrusted.';
+export const hint = 'Standalone Bash: pictx status, list [largest|oldest] [page], find TEXT [--min-size 8K], inspect ID, review, verify. Untrusted descriptions.';
 export type Helper = (command: string, id: string, ctx: ExtensionContext, signal?: AbortSignal) => Promise<{
   content: { type: 'text'; text: string }[]; details: undefined; isError: boolean;
 }>;
@@ -31,7 +32,7 @@ function query(args: string, entries: Pair[]) {
     entries: entries.filter(p => p.bytes >= min && p.description.toLowerCase().includes(term)) };
 }
 
-export function discovery(pi: ExtensionAPI, offer?: Helper, recall?: Helper): Helper {
+export function discovery(pi: ExtensionAPI, offer?: Helper, recall?: Pick<ReturnType<typeof setupRecall>, 'offer' | 'remaining'>): Helper {
   return async (command, _id, ctx, signal) => {
     try {
       const manager = ctx.sessionManager;
@@ -39,11 +40,20 @@ export function discovery(pi: ExtensionAPI, offer?: Helper, recall?: Helper): He
       if (command.length > 700 || /[\p{Cc}\p{Cf}]/u.test(command)) return result('Invalid pictx input', true);
       if (!command.startsWith('pictx ')) return result(hint, true);
       const args = command.slice(6);
-      if (recall && /^(read|search) /.test(args)) return await recall(command, _id, ctx, signal);
+      if (recall && /^(read|search) /.test(args)) return await recall.offer(command, _id, ctx, signal);
       if (offer && /^(exclude|summarize|restore) /.test(args)) return await offer(command, _id, ctx, signal);
       const view = readView(manager);
+      const advice = /^review(?: ([\w-]{1,64}))?$/.exec(args);
+      if (advice) {
+        const text = review(view, advice[1], {
+          checkpoint: manager.getBranch().some(e => e.type === 'compaction'),
+          proposals: !!offer && ctx.hasUI && !ctx.signal?.aborted && !ctx.hasPendingMessages(),
+          recall: recall?.remaining(ctx) ?? 0,
+        });
+        return text ? result(text) : result('Unknown or protected target', true);
+      }
       const entries = [...view.pairs.values()].reverse();
-      if (args === 'status' || args === 'verify') return result(`${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates.`);
+      if (args === 'status' || args === 'verify') return result(`${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`);
       const describe = (p: typeof entries[number]) => JSON.stringify({ id: p.id, result: p.result,
         bytes: p.bytes, state: view.active.get(p.id)?.action ?? 'original', description: p.description });
       const selection = query(args, entries);
