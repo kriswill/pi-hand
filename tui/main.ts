@@ -1,3 +1,4 @@
+import pkg from '../package.json' with {type:'json'};
 import { projectSessions, revalidate, unchanged, type Target } from './sessions.ts';
 import { Checkpoint } from './checkpoint.ts';
 import { pressureNotice, pressureWatch } from './pressure.ts';
@@ -537,7 +538,8 @@ async function start(config: Options, scripted: boolean) {
 }
 
 const args = process.argv.slice(2);
-if (args.includes('--help')) console.log(usage + '\nType / for commands, /help for controls or ? for shortcuts.');
+if (args.length===1 && args[0]==='--version') console.log(`pi-hand ${pkg.version}`);
+else if (args.includes('--help')) console.log(usage + '\nType / for commands, /help for controls or ? for shortcuts.');
 else if (!process.stdin.isTTY || !process.stdout.isTTY) {
   console.error('pi-hand requires an interactive terminal.');
   process.exitCode = 1;

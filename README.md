@@ -2,6 +2,17 @@
 
 A private, local [Pi](https://pi.dev/) extension for testing a FreeHand-style coding workflow: a small prompt, one shell and enough feedback to manage a long conversation. No fork, daemon or provider of its own.
 
+## Private local install
+
+From this checkout or the extracted release archive, with **Pi 1.8.0** and **Bun 1.4.5** on PATH:
+
+```sh
+./install.sh "$HOME/pi-hand-rc1"       # refuses an existing destination
+"$HOME/pi-hand-rc1/pi-hand" --demo    # local simulation, no model account
+```
+
+Run `"$HOME/pi-hand-rc1/pi-hand"` in your project when ready. `/resume` browses saved sessions for that directory. Use `--workspace` for an optional single-file checkpoint, `/diff` and reviewed `/undo CODE`. See [installation, verification and benchmarks](docs/RELEASE.md) for requirements and limitations. No global install or host settings changes.
+
 ## Standalone terminal (experimental)
 
 Run from this checkout after `bun install --frozen-lockfile --ignore-scripts`:
@@ -32,7 +43,7 @@ In `./pi-hand`, **`/status`** opens a local overview of the current Pi model, pr
 
 **Review guidance (experimental):** `./pi-hand --hand-feedback --hand-pictx --hand-strategy pressure-aware` suggests reviewing expensive history under pressure. Use `size-aware` for large results independent of pressure or `adaptive` for one early size check plus pressure guidance. Choose `actionable` for adaptive timing with eligible count, bytes and a largest-ID inspection hint. Use `instructed` for a fixed task-boundary hint or `passive` (default) for neither. Both prerequisites are explicit. Review does not authorize edits. See [measurements and limits](docs/M3e.md#review-guidance).
 
-**Not yet implemented:** workspace checkpointing and integrations. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
+**Not included:** automatic workspace snapshots, coordinator integration and cross-session memory. Pi still handles persistence and compaction. Tool selection is not a sandbox. Other extensions can still change the request.
 
 ## Terminal presentation
 
@@ -90,6 +101,9 @@ bun run eval:recall              # compare one-helper evidence retrieval with fu
 bun run pictx                    # discovery, proposals, delegation and provider rejection
 bun run tui                      # interactive extension tests (requires tmux)
 bun run client                   # standalone RPC terminal tests (requires tmux)
+bun run product                  # project session switch and reviewed checkpoint restore
+bun run eval:maintenance         # six-stage synthetic invoice exercise
+bun run eval:compare             # two scripted rounds of ten profiles
 bun run preview                  # one-turn local RPC rendering experiment
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
 npm pack --dry-run --ignore-scripts   # inspect the future package boundary only

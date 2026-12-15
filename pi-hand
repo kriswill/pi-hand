@@ -1,4 +1,16 @@
 #!/usr/bin/env bash
 set -eu
-root=$(cd -- "$(dirname -- "$0")" && pwd)
+unset CDPATH
+# Resolve local bin symlinks without changing the caller's working directory.
+launcher=$0
+while [ -L "$launcher" ]; do
+  link=$(readlink -- "$launcher")
+  case $link in /*) launcher=$link;; *) launcher=$(dirname -- "$launcher")/$link;; esac
+done
+root=$(cd -P -- "$(dirname -- "$launcher")" && pwd -P)
+if ! command -v bun >/dev/null; then echo 'pi-hand requires Bun on PATH.' >&2; exit 1; fi
+if [ ! -d "$root/node_modules/@earendil-works/pi-tui" ]; then
+  echo 'Missing local dependencies. From the package directory run: bun install --frozen-lockfile --ignore-scripts' >&2
+  exit 1
+fi
 exec bun "$root/tui/main.ts" "$@"

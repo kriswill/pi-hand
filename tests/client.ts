@@ -9,7 +9,7 @@ const home = await mkdtemp(join(tmpdir(), 'hand-client-'));
 const cwd = join(home, 'project');
 const agent = join(home, 'agent');
 const socket = join(home, 'tmux');
-const client = join(import.meta.dir, '..', 'pi-hand');
+const client = process.env.TEST_LAUNCHER ?? join(import.meta.dir, '..', 'pi-hand');
 const env = { CLIENT: client, HOME: home, TMPDIR: home, PATH: dirname(pi!) + delimiter + process.env.PATH, PI_CODING_AGENT_DIR: agent,
   PI_OFFLINE: '1', LANG: 'C.UTF-8', SHELL: Bun.which('bash')! };
 function tmux(...args: string[]) {

@@ -74,7 +74,14 @@ Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disable
 
 4. **On-demand recommendations.** Validate ranking and age by entry identity, existing impact estimates, locked and ineligible states, permission and recall-budget changes. Measure serialized overhead without modifying the automatic guidance policy. See [M3f.4](M3.md#on-demand-review).
 
+## M3e.5–6 — Sustained and comparative exercises
+
+[Scripted maintenance and matched controls](RELEASE.md#scripted-maintenance-and-comparison) implemented. Live comparisons, including the FreeHand reference, still require a separately approved experiment. No live cost or quality claims from replay.
+
 ## M4 — Optional integrations
+
+- M4a–b: opt-in local one-file recovery and a current-project session picker implemented for the standalone Linux client. See [scope](CLIENT.md#project-sessions-and-file-recovery). Worktree-wide automation and session trees are not included.
+- [Local release qualification](RELEASE.md): signed-source packaging, isolated install, loopback and terminal checks. No global registration, publication or automatic integration into main.
 
 - Evaluate snapshots, steering and interruption behaviour on disposable worktrees. Check terminal state and user-visible progress on Linux and macOS. Keep native facilities unless a demonstrated gap warrants an extension.
 - Consider standalone adapters for authorized memory recall and coordinator settlement only with the relevant owner's approval. Gate: no dependencies, extra state or notifications in standalone mode.

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { Options } from './rpc.ts';
 
 export const usage = `pi-hand [--demo | Pi session options]
+  --version         Print the local client version and exit
   --demo            Scripted loopback model in a disposable project
   --workspace       Local one-file checkpoint, diff and undo in trusted projects
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST

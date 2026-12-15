@@ -1,14 +1,29 @@
 {
   "name": "pi-hand",
-  "version": "0.1.0-dev.0",
+  "version": "0.1.0-rc.1",
   "private": true,
-  "description": "A minimal, observable Pi profile inspired by FreeHand",
+  "description": "Private local Pi extension and standalone RPC terminal for Bash-first coding sessions",
   "license": "UNLICENSED",
   "type": "module",
   "packageManager": "bun@1.4.5",
-  "keywords": ["pi-package"],
-  "files": ["src/", "README.md"],
-  "pi": { "extensions": ["./src/index.ts"] },
+  "keywords": [
+    "pi-package"
+  ],
+  "files": [
+    "src/",
+    "tui/",
+    "pi-hand",
+    "bun.lock",
+    "tests/fixture.ts",
+    "tests/assets/checks.png",
+    "docs/",
+    "README.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
   "scripts": {
     "test": "bun test",
     "typecheck": "tsc --noEmit",
@@ -23,7 +38,12 @@
     "eval:recall": "bun run tests/recall-eval.ts",
     "eval:horizon": "bun run tests/m3e.ts --horizon",
     "eval:m3e": "bun run tests/m3e.ts && bun run tests/strategy.ts",
-    "check": "bun run typecheck && bun run test && bun run smoke && bun run telemetry && bun run context && bun run pictx && bun run eval:m3e"
+    "check": "bun run typecheck && bun run test && bun run smoke && bun run telemetry && bun run context && bun run pictx && bun run eval:m3e",
+    "eval:maintenance": "bun run tests/maintenance.ts",
+    "eval:compare": "bun run tests/maintenance.ts --compare",
+    "product": "bun run tests/product.ts",
+    "release:local": "bash scripts/package.sh",
+    "release:check": "bash scripts/check-release.sh"
   },
   "peerDependencies": {
     "@earendil-works/pi-tui": "*",
@@ -36,5 +56,8 @@
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@types/bun": "1.4.5",
     "typescript": "~6.0.3"
+  },
+  "bin": {
+    "pi-hand": "./pi-hand"
   }
 }

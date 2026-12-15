@@ -10,3 +10,6 @@ coverage/
 *.tgz
 .DS_Store
 .scratch/
+
+# Private displaced versions from local checkpoint recovery
+.pi-hand-*/
