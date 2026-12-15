@@ -1,19 +1,36 @@
 # pi-hand
 
-A private, local [Pi](https://pi.dev/) extension for testing a FreeHand-style coding workflow: a small prompt, one shell and enough feedback to manage a long conversation. No fork, daemon or provider of its own.
+A Bash-first [Pi](https://pi.dev/) extension and standalone terminal for coding tasks. Keep Pi’s providers, project trust and session history, and use a compact interface with expandable commands, image attachments and reversible working-context edits. Inspired by FreeHand; independent of both projects.
+
+## npm release candidate
+
+The intended package is `@kriswill/pi-hand`. Until it is published, use the reviewed tarball or a source install. With Node 24 and npm, in a disposable directory:
+
+```sh
+npm install --ignore-scripts /absolute/path/to/pi-hand.tgz
+npx --no-install pi-hand --self-test  # temporary loopback, no account
+npx --no-install pi-hand --demo       # interactive example
+npx --no-install pi-hand              # normal Pi profile; real prompts can spend tokens
+```
+
+After publication, replace the tarball path with `@kriswill/pi-hand@next` for a prerelease. The npm CLI uses stock Pi 1.8.0 resolved alongside the package, **not** a customized `pi` on PATH. npm installs its required peers. Neither Bun nor a Nix flake is required to run this CLI. Linux is the primary test platform. The demo and self-test need Bash; Windows uses Git Bash.
+
+Already use Pi? To try the extension with your own CLI, use `pi -e ./node_modules/@kriswill/pi-hand --hand` instead. Once published, `pi install -l npm:@kriswill/pi-hand@0.1.0-rc.2` is the project-local route for that specific version. Choose one loading method; don't register the same extension twice. The optional context features below also work with the npm CLI: substitute `npx --no-install pi-hand` for `./pi-hand`.
+
+**Trust boundary:** this is not a sandbox. Bash can read and change files. Use trusted projects, review commands, and don't treat context exclusion as redaction.
 
 **Windows 11 preview:** [Install beside an existing Pi](docs/WINDOWS.md) with its Node runtime. No separate Bun installation. Windows desktop qualification is pending.
 
-## Private local install (Linux)
+## Source install (Linux)
 
 From this checkout or the extracted release archive, with **Pi 1.8.0** and **Bun 1.4.5** on PATH:
 
 ```sh
-./install.sh "$HOME/pi-hand-rc1"       # refuses an existing destination
-"$HOME/pi-hand-rc1/pi-hand" --demo    # local simulation, no model account
+./install.sh "$HOME/pi-hand-rc2"       # refuses an existing destination
+"$HOME/pi-hand-rc2/pi-hand" --demo    # local simulation, no model account
 ```
 
-Run `"$HOME/pi-hand-rc1/pi-hand"` in your project when ready. `/resume` browses saved sessions for that directory. Use `--workspace` for an optional single-file checkpoint, `/diff` and reviewed `/undo CODE`. See [installation, verification and benchmarks](docs/RELEASE.md) for requirements and limitations. No global install or host settings changes.
+Run `"$HOME/pi-hand-rc2/pi-hand"` in your project when ready. `/resume` browses saved sessions for that directory. Use `--workspace` for an optional single-file checkpoint, `/diff` and reviewed `/undo CODE`. See [installation, verification and benchmarks](docs/RELEASE.md) for requirements and limitations. No global install or host settings changes.
 
 ## Standalone terminal (experimental)
 
@@ -108,7 +125,7 @@ bun run eval:maintenance         # six-stage synthetic invoice exercise
 bun run eval:compare             # two scripted rounds of ten profiles
 bun run preview                  # one-turn local RPC rendering experiment
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
-npm pack --dry-run --ignore-scripts   # inspect the future package boundary only
+bun run ci                       # full release checks against an isolated stock npm Pi
 ```
 
 `tests/smoke.ts` uses a temporary home and project, an isolated Pi config, synthetic instructions, and a loopback streaming fixture. It checks the provider request, not just the TUI. It needs permission to bind localhost, not a real model account. `bun test` alone is the fast unit suite. The SDK's CLI shadows the system Pi in Bun scripts; the smoke test prefers host Pi and prints its path.
@@ -116,8 +133,6 @@ npm pack --dry-run --ignore-scripts   # inspect the future package boundary only
 - [Specification](docs/SPEC.md) — design, invariants and proposed features.
 - [Implementation and comparison plan](docs/PLAN.md) — milestones and acceptance criteria.
 - [M3e local evaluations](docs/M3e.md) — measurements, controls and limitations.
-- [Agent conventions](AGENTS.md) · [FreeHand kickoff](docs/FREEHAND.md).
+- [Release checks and publication](docs/PUBLISHING.md) — stock Pi baseline, npm artifacts and release gates.
 
-Start `freehand` here and ask it to read and follow `docs/FREEHAND.md`, or run `freehand -p - < docs/FREEHAND.md` for the bounded noninteractive assignment. This starts real model work, unlike the smoke test.
-
-Private and unpublished. `private: true`, `UNLICENSED` and an explicit file allowlist are intentional. A public npm scope, license and distribution process are future owner decisions.
+The root package is private to prevent accidental publication. `bun run pack:npm` prepares the isolated distribution. The current license is `UNLICENSED`; no open-source license is implied.

@@ -1,0 +1,32 @@
+# GitHub and npm release checklist
+
+Target repository: **kriswill/pi-hand**. Package: **@kriswill/pi-hand**. The Git checkout remains `private: true` so `npm publish` from the root is not the release path. No token is stored in this repository. A package returning 404 is not a reservation or proof of permission to publish.
+
+## Owner decisions before sharing
+
+1. Review license and distribution rights, including the fixture image, source history, commit metadata, docs and third-party notices. `UNLICENSED` is deliberate pending the owner's decision; it is **not** an open-source license. Do not take a license grant from a different project. For an open-source release, add the approved LICENSE, update the manifest, include it in all appropriate distributions and rerun qualification.
+2. Inspect the complete history to be shared (`git log --stat`, `git rev-list --objects HEAD`), not just the last diff. Never include local agent settings, sessions, exports, credentials, traces or recovery directories. Use an empty repository and review visibility before adding any remote. Only push the reviewed branch after explicit authorization, not all local refs or the old private RC tag. Keep `main` protected, require CI and review. Check actions are allowed by repository policy.
+3. Protect release tags (`v*`) and the GitHub **npm** environment. Require a reviewer and limit deployment to release tags. Leave the repository variable `NPM_PUBLISH_ENABLED` unset until the registry binding and license decisions are complete.
+
+## Run CI locally
+
+Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.4.5, Bash, tmux, Python 3 and zip. Package installation fetches public dependencies; agent tests use synthetic data, explicit loopback providers and isolated projects. No model account, Nix setup or patched system `pi` is required.
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run ci
+# For the tarball alone:
+bun run pack:npm
+bun run check:npm
+tar -tzf dist/npm/pi-hand.tgz
+sha256sum dist/npm/pi-hand.tgz
+```
+
+`ci.yml` runs on PRs, pushes to main, manual dispatch and calls from the release workflow. Linux installs the upstream Pi version declared in `devDependencies` with npm in a temporary prefix. It tests the source, both UIs and project controls, the staged npm package and Windows ZIP. The npm CLI is bundled JavaScript with external Pi peers. The extension is TypeScript loaded by Pi. The checked tarball has an exact file allowlist and no install scripts. CI then installs that same tarball on Linux, macOS and Windows for account-free RPC self-tests. Windows also tests the ZIP installer against the npm shim. Hosted tests are not desktop qualification. Local `bun run check` can still exercise your own `pi` for compatibility; results from a customized host are not the release baseline.
+
+## Registry setup and release
+
+- Verify access to the `@kriswill` scope. If npm needs a first release before you can bind a trusted publisher, the owner can bootstrap **the exact reviewed CI artifact** from a manual release run using an interactive npm login and 2FA, e.g. `npm publish ./pi-hand.tgz --access public --ignore-scripts --tag next`. This is a real public release, not a test. Never put a token into CI. Do not publish that version again.
+- Under the package's npm settings, configure GitHub Actions trusted publisher: owner `kriswill`, repository `pi-hand`, workflow filename **release.yml**, environment **npm**. Use GitHub-hosted runners. Enable the repository variable `NPM_PUBLISH_ENABLED=true` only when ready. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/).
+- Bump the source manifest to an unused semver, review, merge and wait for green CI. A manual **npm release** run always validates without publishing, even if run on a tag. Inspect its artifacts, version, integrity and printed digest. When authorized, push a signed `v<package.json version>` tag at the reviewed commit. No branch push or PR can trigger publishing.
+- `release.yml` requalifies the tag, checks its name against the packed version and reuses the tested tarball without rebuilding it. Only the publish job has OIDC write access. Prereleases go to `next`, stable releases to `latest`. Check provenance and dist-tags on npm after publication. The workflow does not create a GitHub Release. Never move a public tag or reuse a published version.

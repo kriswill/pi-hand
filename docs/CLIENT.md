@@ -1,6 +1,6 @@
 # Standalone pi-hand terminal
 
-`./pi-hand` is an experimental local Bun client. It launches `pi --mode rpc -e <this checkout> --hand` in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
+The source launcher `./pi-hand` runs under Bun. The npm launcher `pi-hand` runs on Node with the Pi CLI from its installed peer, independent of any host `pi` patches. Use `pi-hand --self-test` to check the installed npm runtime. Both use the same experimental UI. It launches `pi --mode rpc -e <this checkout> --hand` in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
 
 ## Start and stop
 

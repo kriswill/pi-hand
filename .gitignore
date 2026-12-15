@@ -13,3 +13,6 @@ coverage/
 
 # Private displaced versions from local checkpoint recovery
 .pi-hand-*/
+
+# Local FreeHand session exports are not project artifacts.
+/freehand-*.html

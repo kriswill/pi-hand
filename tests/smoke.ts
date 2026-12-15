@@ -149,7 +149,7 @@ try {
   await mkdir(cwd);
   await writeFile(join(cwd, 'AGENTS.md'), 'PROJECT_MARK');
   await configure(agent);
-  const root = join(import.meta.dir, '..');
+  const root = process.env.PI_HAND_TEST_PACKAGE ?? join(import.meta.dir, '..');
   await run('install', '-l', root);
   const ordinary = await probe();
   assert.ok(ordinary.tools.includes('read') && !ordinary.prompt.includes(PREAMBLE));

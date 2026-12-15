@@ -1,0 +1,63 @@
+name: npm release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  qualify:
+    uses: ./.github/workflows/ci.yml
+
+  validate:
+    needs: qualify
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.manifest.outputs.channel }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-hand-npm
+      - name: Inspect the tested tarball; require an exact version tag on push
+        id: manifest
+        shell: bash
+        run: |
+          tar -xOzf pi-hand.tgz package/package.json > manifest.json
+          jq -e '.name == "@kriswill/pi-hand" and (.private != true) and (.scripts == null) and .repository.url == "git+https://github.com/kriswill/pi-hand.git"' manifest.json
+          version=$(jq -r .version manifest.json)
+          if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_NAME != "v$version" ]]; then
+            echo "::error::Expected tag v$version"; exit 1
+          fi
+          if [[ $version == *-* ]]; then channel=next; else channel=latest; fi
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          sha256sum pi-hand.tgz
+
+  publish:
+    needs: validate
+    if: github.repository == 'kriswill/pi-hand' && github.event_name == 'push' && github.ref_type == 'tag' && vars.NPM_PUBLISH_ENABLED == 'true'
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-hand-npm
+      - name: Publish verified package with npm trusted publishing
+        env:
+          CHANNEL: ${{ needs.validate.outputs.channel }}
+        run: |
+          npm --version
+          npm publish ./pi-hand.tgz --provenance --access public --ignore-scripts --tag "$CHANNEL" --registry=https://registry.npmjs.org/

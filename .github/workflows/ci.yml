@@ -1,0 +1,76 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.5
+      - run: sudo apt-get update && sudo apt-get install -y tmux zip
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Stock npm Pi, loopback provider, terminals and distribution tests
+        run: bun run ci
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-hand-npm
+          path: dist/npm/pi-hand.tgz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-hand-windows-preview
+          path: dist/pi-hand-windows-preview.zip*
+          if-no-files-found: error
+          retention-days: 7
+
+  consumer:
+    needs: linux
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-hand-npm
+      - run: npm install --ignore-scripts --no-audit --no-fund ./pi-hand.tgz
+      - name: Test installed package without checkout or Bun
+        run: node node_modules/@kriswill/pi-hand/bin/pi-hand.mjs --self-test
+      - if: runner.os == 'Windows'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-hand-windows-preview
+      - if: runner.os == 'Windows'
+        name: Test native installer with stock npm Pi
+        shell: pwsh
+        run: |
+          Expand-Archive .\pi-hand-windows-preview.zip -DestinationPath .\expanded
+          $env:PATH = "$PWD\node_modules\.bin;$env:PATH"
+          $dest = Join-Path $env:RUNNER_TEMP 'Pi Hand test'
+          & .\expanded\pi-hand\install.ps1 -Destination $dest
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$dest\pi-hand.ps1" --self-test

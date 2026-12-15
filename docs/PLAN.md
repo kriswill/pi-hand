@@ -103,4 +103,4 @@ Use the same model/provider, reasoning effort, project revision, instructions, p
 
 - Tasks: small change with tests, repository inventory, ambiguous design, debugging a failing build, independent review, long coordination and a resume/handover exercise.
 - Measure correctness first (blind review, tests, rework), then intervention count, tool calls, startup and latency, context growth, cache/uncached input, output, recovery and lost decisions. Report measured quantities separately from estimates. Local fixture success is not an end-to-end model benchmark.
-- Stop if a simpler configuration does as well. Before public release, revisit package scope, name availability, licensing, artifact audit, CI and distribution with Kris. No publish step is included here.
+- Stop if a simpler configuration does as well. Before public release, revisit package scope, name availability, licensing, artifact audit, CI and distribution with Kris. See [release gates](PUBLISHING.md); publication remains separately authorized.

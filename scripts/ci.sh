@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Install the upstream npm CLI in a disposable prefix, without touching host Pi.
+set -euo pipefail
+unset CDPATH
+cd -P -- "$(dirname -- "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+version=$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')
+npm install --prefix "$work/stock" --ignore-scripts --no-audit --no-fund --no-save --no-package-lock "@earendil-works/pi-coding-agent@$version"
+export PI_HAND_TEST_BIN="$work/stock/node_modules/.bin/pi"
+export PATH="$work/stock/node_modules/.bin:$PATH" PI_OFFLINE=1
+[[ $("$PI_HAND_TEST_BIN" --version) == "$version" ]]
+bun run check
+bun run tui
+bun run client
+bun run product
+bun run pack:npm
+bun run check:npm
+bun run release:windows
+bun run check:windows

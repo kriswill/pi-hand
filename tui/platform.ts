@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { existsSync, writeFileSync } from 'node:fs';
-import { join, win32 } from 'node:path';
+import { join, win32, posix } from 'node:path';
 
 const nativeEntry = process.env.PI_HAND_NATIVE_ENTRY;
 if (typeof Bun === 'undefined') delete process.env.PI_HAND_NATIVE_ENTRY;
@@ -32,16 +32,18 @@ export function drivePath(path: string) {
   return /^[a-z]:[\\/]/i.test(path) && !/[:*?"<>|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path.slice(2));
 }
 
-export function resumeCommand(root:string, file:string, windows = process.platform === 'win32') {
+export function resumeCommand(root:string, file:string, windows = process.platform === 'win32', npm = false) {
   if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + file)) return;
   if (windows) {
     // PowerShell treats curly quotes as syntax too. Skip ambiguous hints.
     if (!drivePath(root) || !drivePath(file) || /[\u2018-\u201b]/u.test(root + file)) return;
     const quote = (s:string) => "'" + s.replaceAll("'", "''") + "'";
-    return `& ${quote(win32.join(root,'pi-hand.ps1'))} --session ${quote(file)}`;
+    const launcher = npm ? `node ${quote(win32.join(root,'bin','pi-hand.mjs'))}` : `& ${quote(win32.join(root,'pi-hand.ps1'))}`;
+    return `${launcher} --session ${quote(file)}`;
   }
   const quote = (s:string) => "'" + s.replaceAll("'", "'\\''") + "'";
-  return `${quote(join(root,'pi-hand'))} --session ${quote(file)}`;
+  const launcher = npm ? `node ${quote(posix.join(root,'bin','pi-hand.mjs'))}` : quote(join(root,'pi-hand'));
+  return `${launcher} --session ${quote(file)}`;
 }
 
 // Pi's official installer optionally provisions Portable Git outside PATH.

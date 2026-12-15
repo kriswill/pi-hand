@@ -7,7 +7,7 @@ import { decodeEdit, editLine, editStage } from './edit-stage.ts';
 import { activity, activityClock } from './activity.ts';
 import { statusPanel, type Profile } from './status.ts';
 import { join, resolve } from 'node:path';
-import { statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { CombinedAutocompleteProvider, ProcessTerminal, ScrollView, TuiAltScreen,
   VStack, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
 import { initTheme, type RpcSessionState } from '@earendil-works/pi-coding-agent';
@@ -25,7 +25,8 @@ import { catalog, CommandMenu, helpPanel, localOnly } from './commands.ts';
 
 function resume(file: string, cwd: string) {
   const session = resolve(cwd, file);
-  const hint = resumeCommand(resolve(import.meta.dirname, '..'),session);
+  const root = resolve(import.meta.dirname, '..');
+  const hint = resumeCommand(root, session, process.platform === 'win32', typeof Bun === 'undefined' && existsSync(join(root, 'bin/pi-hand.mjs')));
   if (!hint) return;
   try {
     const saved = statSync(session);

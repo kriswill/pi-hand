@@ -1,13 +1,17 @@
 {
-  "name": "pi-hand",
-  "version": "0.1.0-rc.1",
+  "name": "@kriswill/pi-hand",
+  "version": "0.1.0-rc.2",
   "private": true,
-  "description": "Private local Pi extension and standalone RPC terminal for Bash-first coding sessions",
+  "description": "Bash-first Pi extension and standalone terminal with reversible working context and resource feedback",
   "license": "UNLICENSED",
   "type": "module",
   "packageManager": "bun@1.4.5",
   "keywords": [
-    "pi-package"
+    "pi-package",
+    "pi-extension",
+    "coding-agent",
+    "terminal",
+    "context-management"
   ],
   "files": [
     "src/",
@@ -46,7 +50,10 @@
     "release:windows": "bash scripts/windows.sh",
     "check:windows": "bash scripts/check-windows.sh",
     "release:local": "bash scripts/package.sh",
-    "release:check": "bash scripts/check-release.sh"
+    "release:check": "bash scripts/check-release.sh",
+    "ci": "bash scripts/ci.sh",
+    "pack:npm": "node scripts/pack-npm.mjs",
+    "check:npm": "bash scripts/check-npm.sh"
   },
   "peerDependencies": {
     "@earendil-works/pi-tui": "*",
@@ -62,5 +69,17 @@
   },
   "bin": {
     "pi-hand": "./pi-hand"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kriswill/pi-hand.git"
+  },
+  "homepage": "https://github.com/kriswill/pi-hand#readme",
+  "bugs": {
+    "url": "https://github.com/kriswill/pi-hand/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
   }
 }

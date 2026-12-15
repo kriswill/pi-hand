@@ -1,6 +1,6 @@
 # M1a: Bash text in the next request
 
-Historical baseline at `71d88de`, before the Bash override. Linux, Bun 1.4.5, Pi 1.8.0 (host executable and pinned npm CLI). Run `bun run smoke` and `PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke`.
+Historical baseline at `71d88de`, before the Bash override. Linux, Bun 1.4.5, Pi 1.8.0 (custom Nix host executable and a separate pinned upstream npm CLI). Run `bun run smoke` and `PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke`.
 
 The loopback OpenAI completions fixture requests one `cat fixture.log; exit N` call per run. Stock Pi and `--hand` both have only Bash enabled. The second POST contained identical output tails across profiles and builds:
 

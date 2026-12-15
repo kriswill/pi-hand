@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Exercise the actual npm payload with a clean stock Pi, never the host Pi.
+set -euo pipefail
+unset CDPATH
+cd -P -- "$(dirname -- "$0")/.."
+archive="$PWD/dist/npm/pi-hand.tgz"
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/project" "$work/consumer" "$work/home" "$work/bin"
+npm install --prefix "$work/consumer" --ignore-scripts --no-audit --no-fund --no-save --no-package-lock "$archive"
+client="$work/consumer/node_modules/.bin/pi-hand"
+for tool in node bash env cat sh; do ln -s "$(command -v "$tool")" "$work/bin/$tool"; done
+(
+  cd "$work/project"
+  export HOME="$work/home" PI_OFFLINE=1 PATH="$work/bin"
+  "$client" --version
+  "$client" --self-test
+)
+# Test loading the packed extension with a separately installed, unmodified CLI.
+export PI_HAND_TEST_BIN="${PI_HAND_TEST_BIN:-$PWD/node_modules/.bin/pi}"
+PI_HAND_TEST_PACKAGE="$work/consumer/node_modules/@kriswill/pi-hand" bun run smoke
+TEST_LAUNCHER="$client" bun run product

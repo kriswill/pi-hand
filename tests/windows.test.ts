@@ -23,3 +23,10 @@ test('PowerShell resume hint quotes literal paths and omits ambiguous ones', () 
   expect(env.PI_CODING_AGENT_DIR).toBe('C:/fixture/agent');
   expect(env.PI_OFFLINE).toBe('1');
 });
+
+test('npm resume selects the installed Node launcher, not a source-tree shell script', () => {
+  expect(resumeCommand('/opt/test dir', '/tmp/old.jsonl', false, true)).toBe(
+    "node '/opt/test dir/bin/pi-hand.mjs' --session '/tmp/old.jsonl'");
+  expect(resumeCommand('C:/test dir', 'D:/old.jsonl', true, true)).toBe(
+    "node 'C:\\test dir\\bin\\pi-hand.mjs' --session 'D:/old.jsonl'");
+});
