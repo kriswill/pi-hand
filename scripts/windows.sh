@@ -10,7 +10,7 @@ app=$out/pi-hand
 mkdir -p "$app"/{windows,src/context,tui,tests/assets}
 # The Pi extension is loaded by Pi itself; only the separate client needs JS.
 while IFS= read -r f; do
-  case $f in src/*.ts|package.json|tests/assets/checks.png) cp "$f" "$app/$f";; esac
+  case $f in LICENSE.md|THIRD_PARTY_NOTICES.md|src/*.ts|package.json|tests/assets/checks.png) cp "$f" "$app/$f";; esac
 done < scripts/runtime.files
 cp windows/{locate,start}.mjs "$app/windows/"
 cp pi-hand.ps1 "$app/"

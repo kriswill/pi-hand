@@ -4,6 +4,8 @@ This is a local source distribution, not a self-contained binary or a published 
 
 For the separate npm package and stock-Pi CI baseline, see [Publishing](PUBLISHING.md). This page describes the signed-source workflow only.
 
+All distributions include the project MIT license and upstream notices. Licensing does not authorize registry publication.
+
 ## Install and verify
 
 From a trusted checkout or unpacked source archive, select a new directory under an existing private parent. Do not install in a project you plan to edit. There is no need for root, a global Pi package, a shell profile change or changes to the target project.

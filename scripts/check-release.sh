@@ -3,6 +3,7 @@
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
+repo=$PWD
 version=$(bun --print 'require("./package.json").version')
 base="pi-hand-$version"
 work=$(mktemp -d)
@@ -28,6 +29,10 @@ app="$work/physical/app dir"
 [[ $(cat "$work/app dir/pi-hand") == untouched && ! -x "$work/app dir/pi-hand" && ! -d "$work/app dir/node_modules" ]]
 [[ $("$work/link/../app dir/pi-hand" --version) == "pi-hand $version" ]]
 if ./install.sh "$app"; then echo 'Unexpected overwrite' >&2; exit 1; fi
+for f in LICENSE.md THIRD_PARTY_NOTICES.md; do
+  cmp "$repo/$f" "$PWD/$f"
+  cmp "$repo/$f" "$app/$f"
+done
 [[ ! -e "$app/.pi" && ! -e "$app/.git" ]]
 ln -s "$app/pi-hand" "$work/launcher"
 [[ $(cd "$work" && ./launcher --version) == "pi-hand $version" ]]

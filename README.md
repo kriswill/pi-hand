@@ -1,6 +1,10 @@
 # pi-hand
 
-A Bash-first [Pi](https://pi.dev/) extension and standalone terminal for coding tasks. Keep Pi’s providers, project trust and session history, and use a compact interface with expandable commands, image attachments and reversible working-context edits. Inspired by FreeHand; independent of both projects.
+A Bash-first [Pi](https://pi.dev/) extension and standalone terminal for coding tasks. Keep Pi’s providers, project trust and session history, and use a compact interface with expandable commands, image attachments and reversible working-context edits.
+
+**Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand) (MIT).** Its interaction design, visual language, Bash-first workflow and approach to context management shaped pi-hand. [Pi](https://github.com/earendil-works/pi) provides the underlying agent runtime, RPC interface and terminal components. This is an independent project, not affiliated with or endorsed by Microsoft, Earendil or either upstream project.
+
+[MIT license](LICENSE.md) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
 ## npm release candidate
 
@@ -135,4 +139,10 @@ bun run ci                       # full release checks against an isolated stock
 - [M3e local evaluations](docs/M3e.md) — measurements, controls and limitations.
 - [Release checks and publication](docs/PUBLISHING.md) — stock Pi baseline, npm artifacts and release gates.
 
-The root package is private to prevent accidental publication. `bun run pack:npm` prepares the isolated distribution. The current license is `UNLICENSED`; no open-source license is implied.
+The root package is private to prevent accidental publication. `bun run pack:npm` prepares the isolated distribution.
+
+## License and development
+
+Copyright © 2026 Kris Williams. pi-hand is distributed under the [MIT license](LICENSE.md). Preserve the copyright and license text with copies or substantial portions of the software. See [third-party notices](THIRD_PARTY_NOTICES.md) for attribution and upstream license texts.
+
+This project was developed with substantial AI assistance. Coding agents wrote and revised code, tests and documentation, ran experiments, and reviewed each other's changes under human direction. Agent review is not an independent human audit. Review the code and permissions before using it with private projects.

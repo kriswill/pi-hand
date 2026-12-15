@@ -4,9 +4,9 @@ Target repository: **kriswill/pi-hand**. Package: **@kriswill/pi-hand**. The Git
 
 ## Owner decisions before sharing
 
-1. Review license and distribution rights, including the fixture image, source history, commit metadata, docs and third-party notices. `UNLICENSED` is deliberate pending the owner's decision; it is **not** an open-source license. Do not take a license grant from a different project. For an open-source release, add the approved LICENSE, update the manifest, include it in all appropriate distributions and rerun qualification.
+1. MIT is approved for pi-hand. Check [LICENSE.md](../LICENSE.md), [third-party notices](../THIRD_PARTY_NOTICES.md) and rights to every asset, including the fixture image. Confirm both files ship unchanged in source, runtime, npm and Windows distributions. Licensing approval is not authorization to push or publish.
 2. Inspect the complete history to be shared (`git log --stat`, `git rev-list --objects HEAD`), not just the last diff. Never include local agent settings, sessions, exports, credentials, traces or recovery directories. Use an empty repository and review visibility before adding any remote. Only push the reviewed branch after explicit authorization, not all local refs or the old private RC tag. Keep `main` protected, require CI and review. Check actions are allowed by repository policy.
-3. Protect release tags (`v*`) and the GitHub **npm** environment. Require a reviewer and limit deployment to release tags. Leave the repository variable `NPM_PUBLISH_ENABLED` unset until the registry binding and license decisions are complete.
+3. Protect release tags (`v*`) and the GitHub **npm** environment. Require a reviewer and limit deployment to release tags. Leave the repository variable `NPM_PUBLISH_ENABLED` unset until the registry binding and publication approval are complete.
 
 ## Run CI locally
 

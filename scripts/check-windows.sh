@@ -7,6 +7,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 (cd dist; sha256sum -c pi-hand-windows-preview.zip.sha256)
 python3 -m zipfile -e dist/pi-hand-windows-preview.zip "$work"
+repo=$PWD
 app=$work/pi-hand
 pi=$PWD/node_modules/@earendil-works/pi-coding-agent
 node=$(command -v node)
@@ -20,6 +21,10 @@ run() {
 }
 prefix="$work/npm prefix"
 run "$app/install.mjs"
+for f in LICENSE.md THIRD_PARTY_NOTICES.md; do
+  cmp "$repo/$f" "$app/$f"
+  cmp "$repo/$f" "$work/home/pi-hand/$f"
+done
 client=$work/home/pi-hand/windows/start.mjs
 run "$client" --self-test
 if run "$app/install.mjs" 2>/dev/null; then echo 'Existing install overwritten'; exit 1; fi

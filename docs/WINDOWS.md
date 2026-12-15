@@ -2,6 +2,8 @@
 
 For a Windows 11 user who already runs Pi 1.8.x. Use the prebuilt private `pi-hand-windows-preview.zip` (not the Linux source tarball). No Bun, WSL, extra npm packages, administrator access or second Pi account. Node 22.19+ (22 LTS or 24 LTS) is already required by Pi. Bash operations use the same Git Bash Pi uses. If `pi` does not yet work, finish the regular Pi installation and configuration first.
 
+pi-hand is MIT-licensed and independent. [Microsoft FreeHand](https://github.com/microsoft/FreeHand) (MIT) inspired its interaction design, visual language, Bash-first workflow and context management. [Pi](https://github.com/earendil-works/pi) supplies the runtime. No upstream affiliation or endorsement is implied. AI coding agents assisted with implementation, tests, review and documentation under human direction. The ZIP and installed directory contain `LICENSE.md` and `THIRD_PARTY_NOTICES.md`.
+
 ## Install
 
 Verify the ZIP's SHA-256 against the supplied checksum, extract it with Explorer and open PowerShell in the extracted `pi-hand` folder. `pi --version` should report 1.8.x. Use a new destination, separate from your projects.

@@ -3,7 +3,8 @@
   "version": "0.1.0-rc.2",
   "private": true,
   "description": "Bash-first Pi extension and standalone terminal with reversible working context and resource feedback",
-  "license": "UNLICENSED",
+  "license": "MIT",
+  "author": "Kris Williams",
   "type": "module",
   "packageManager": "bun@1.4.5",
   "keywords": [
@@ -14,6 +15,8 @@
     "context-management"
   ],
   "files": [
+    "LICENSE.md",
+    "THIRD_PARTY_NOTICES.md",
     "src/",
     "tui/",
     "pi-hand",

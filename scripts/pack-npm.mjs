@@ -12,14 +12,15 @@ const stage = mkdtempSync(join(dest, '.pack-'));
 const output = join(dest,'pi-hand.tgz');
 rmSync(output, {force:true});
 try {
-  const { name, version, description, license, repository, homepage, bugs, keywords, publishConfig, pi } = pkg;
-  const manifest = { name, version, description, license, repository, homepage, bugs, keywords, publishConfig, pi,
+  const { name, version, description, license, author, repository, homepage, bugs, keywords, publishConfig, pi } = pkg;
+  const manifest = { name, version, description, license, author, repository, homepage, bugs, keywords, publishConfig, pi,
     type:'module', engines: {node:'>=22.19.0 <23 || >=24'}, bin:{'pi-hand':'bin/pi-hand.mjs'},
     peerDependencies:Object.fromEntries(Object.keys(pkg.peerDependencies).map(key => [key, pkg.devDependencies[key]])),
   };
   const files = readFileSync('scripts/runtime.files','utf8').trim().split('\n').filter(p =>
     p.startsWith('src/') || (p.startsWith('docs/') && p !== 'docs/FREEHAND.md') || p === 'README.md' || p === 'tests/assets/checks.png');
-  files.push('bin/pi-hand.mjs');
+  assert.equal(license,'MIT');
+  files.push('bin/pi-hand.mjs','LICENSE.md','THIRD_PARTY_NOTICES.md');
   for(const file of files) {
     assert.match(file,/^[a-zA-Z0-9_-][a-zA-Z0-9_./-]+$/);
     assert(!file.includes('..'));

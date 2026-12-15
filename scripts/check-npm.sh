@@ -8,6 +8,9 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/project" "$work/consumer" "$work/home" "$work/bin"
 npm install --prefix "$work/consumer" --ignore-scripts --no-audit --no-fund --no-save --no-package-lock "$archive"
+for f in LICENSE.md THIRD_PARTY_NOTICES.md; do
+  cmp "$f" "$work/consumer/node_modules/@kriswill/pi-hand/$f"
+done
 client="$work/consumer/node_modules/.bin/pi-hand"
 for tool in node bash env cat sh; do ln -s "$(command -v "$tool")" "$work/bin/$tool"; done
 (
