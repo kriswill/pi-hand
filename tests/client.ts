@@ -695,11 +695,24 @@ Only for fixture: SKILL_BODY_7913`);
   // Catch a dropped override even on developer machines with another Pi installed.
   assert.equal(tmux('show-environment', '-g', 'PI_HAND_TEST_BIN').trimEnd(), `PI_HAND_TEST_BIN=${pi}`);
   restart('"$CLIENT" --demo');
-  const demo = await waitFor('Worked for');
-  assert.ok(demo.includes('408x116') && demo.includes('Check the sample report'));
+  const demo = await waitFor('FAIL 32 columns');
+  assert.ok(demo.includes('408x116') || demo.includes('▀'));
+  await waitFor('Compacting…');
+  await waitFor('Context compacted');
+  await waitFor('demo replay');
+  const report = await waitFor('? for shortcuts');
+  assert.match(report, /summary kept the 40-column breakpoint/);
+  assert.match(report, /32 +│ Compact │ ✓ Pass/);
+  assert.equal(report.match(/✓ Pass/g)?.length, 3);
   keys('/status', 'Enter');
-  const panel = await waitFor('in 200 (70.0% cached) · out 24 · cost unknown');
+  const panel = await waitFor('model calls 5 · tool calls 3');
   assert.match(panel, /0 MCP registered at start/);
+  resize(40,26);
+  keys('demo', 'Enter');
+  await waitFor('Compacting…');
+  keys('Escape');
+  await waitFor('Compacting…', true);
+  resize(106,46);
   keys('C-d');
   assert.doesNotMatch(await waitFor('EXIT=0'), /--session|Ask anything|for shortcuts/);
   // Synthetic RPC-only paths: deliberately rejected preflight and a stalled shutdown.

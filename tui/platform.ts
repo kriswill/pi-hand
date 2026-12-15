@@ -48,8 +48,8 @@ export function resumeCommand(root:string, file:string, windows = process.platfo
 
 // Pi's official installer optionally provisions Portable Git outside PATH.
 // Carry just that shell choice into the disposable demo, not the real profile.
-export function fixtureShell(agent: string) {
-  if (process.platform !== 'win32') return;
+export function fixtureShell(agent: string, settings: Record<string,unknown> = {}) {
   const shellPath = join(homedir(), '.pi', 'agent', 'win-git-bash', 'bin', 'bash.exe');
-  if (existsSync(shellPath)) writeFileSync(join(agent,'settings.json'), JSON.stringify({shellPath}), {flag:'wx'});
+  if (process.platform === 'win32' && existsSync(shellPath)) settings.shellPath = shellPath;
+  if (Object.keys(settings).length) writeFileSync(join(agent,'settings.json'), JSON.stringify(settings), {flag:'wx'});
 }

@@ -1,3 +1,4 @@
+import { opening, followup } from './showcase.ts';
 import { selfUpdate } from './self-update.ts';
 import { updates, updateLabel } from './update.ts';
 import { resumeCommand } from './platform.ts';
@@ -47,7 +48,7 @@ async function start(config: Options, scripted: boolean) {
   const clock = activityClock(redraw);
   const edit = editStage(redraw);
   const pressure = pressureWatch();
-  const chat = new Conversation(redraw);
+  const chat = new Conversation(redraw, scripted);
   const run = new Run(chat);
   const editor = makeEditor(ui, () => run.busy ? 'Write to the model; it reads this before its next step'
     : 'Ask anything · / commands · @ files');
@@ -88,6 +89,13 @@ async function start(config: Options, scripted: boolean) {
   let ready = false;
   let closing = false;
   let playSample = scripted;
+  let handoff: 'repair' | 'compacted' | undefined;
+  function replay() {
+    handoff = 'repair';
+    ui.scrollToBottom();
+    api.send({ type:'prompt', message:opening,
+      images:[attachment(join(import.meta.dirname, '../tests/assets/checks.png'))] });
+  }
   type Draft = { text: string; pictures?: readonly Attachment[] };
   let submitting: (Draft & { id: string }) | undefined;
   const rejected: Draft[] = [];
@@ -136,7 +144,7 @@ async function start(config: Options, scripted: boolean) {
     chat.addChild(lines(width => ['', paint('accent', '  π   pi-hand') +
       paint('muted', scripted ? '   ·   local demo' : '   ·   Pi RPC'),
       `      ${clean(config.cwd)}`, ''].map(l => truncateToWidth(l, width))));
-    if (scripted) chat.note('Local demo · Click the tool row, or type demo to replay. No live provider.');
+    if (scripted) chat.note('Local demo · Scripted replies and usage · Real Bash and Pi compaction · Esc to interrupt');
   }
   header();
   function stage(pic: Picture, name: string) {
@@ -309,8 +317,7 @@ async function start(config: Options, scripted: boolean) {
         status(run.busy ? 'working' : 'idle');
         if (playSample) {
           playSample = false;
-          api.send({ type: 'prompt', message: 'Which checks passed in the sample report?',
-            images: [attachment(join(import.meta.dirname, '../tests/assets/checks.png'))] });
+          replay();
         }
       }
     } else if (e.type === 'extension_ui_request') {
@@ -350,7 +357,13 @@ async function start(config: Options, scripted: boolean) {
       const label = run.event(e);
       if (e.type === 'agent_start') { pressure.cancel(); status('working'); }
       if (e.type === 'compaction_end' && !e.errorMessage && !e.aborted) pressure.reset();
+      if (handoff === 'repair' && e.type === 'compaction_end' && e.reason === 'threshold' && e.result && !e.aborted && !e.errorMessage) {
+        chat.note('◆ Context compacted · Pi saved a summary for the next request.');
+        handoff = 'compacted';
+      }
       if (label) {
+        if (handoff === 'compacted' && label === 'Worked for' && !closing && !run.queued) api.send({type:'prompt',message:followup});
+        handoff = undefined;
         status(label === 'Failed after' ? 'error' : 'done');
         refresh();
         if (label === 'Worked for' || label === 'Reply cut short after') pressure.settle(state?.sessionId, syncing);
@@ -402,6 +415,7 @@ async function start(config: Options, scripted: boolean) {
     if (input === '/exit' || input === '/quit') return exit();
     if (input === '/sync' && syncFailed && !ready && !submitting) return refresh(true);
     if (!ready || submitting) { editor.setText(text); chat.note('Pi is busy preparing the session. Press Enter again when ready.'); return; }
+    if (scripted && input === 'demo' && !run.busy && !pictures.count) return replay();
     editor.addToHistory(text);
     ui.scrollToBottom();
     if (['/checkpoint','/diff','/undo','/discard'].includes(cmd)) {
@@ -479,6 +493,7 @@ async function start(config: Options, scripted: boolean) {
         editor.setText(text);
         return;
       }
+      handoff = undefined;
       const slash = cmd.startsWith('/');
       const message = slash ? input.replace(/^(\S+)\s+/, '$1 ') : text;
       const staged = !slash && pictures.count ? pictures.current : undefined;
@@ -532,10 +547,12 @@ async function start(config: Options, scripted: boolean) {
     }
     else if (matchesKey(data, 'ctrl+d') && !editor.getText()) exit();
     else if (matchesKey(data, 'ctrl+c')) {
+      handoff = undefined;
       if (run.busy) api.send({ type: 'abort' });
       else if (editor.getText()) editor.setText('');
       else exit();
     } else if (matchesKey(data, 'escape') && run.busy && !editor.isShowingAutocomplete()) {
+      handoff = undefined;
       api.send({ type: 'abort' });
     } else if (matchesKey(data, 'alt+enter')) {
       const draft = editor.getExpandedText();

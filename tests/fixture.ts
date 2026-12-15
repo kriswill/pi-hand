@@ -11,13 +11,13 @@ export const pi = process.env.PI_HAND_TEST_BIN ?? (typeof Bun === 'undefined' ? 
 if (!pi) throw new Error('Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.');
 if (typeof Bun !== 'undefined') console.log(`Testing ${pi}`);
 
-type RequestBody = {
+export type RequestBody = {
   messages: { role: string; content: string }[];
   tools?: { function: { name: string; parameters: { required: string[] } } }[];
 };
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { hold?: Promise<void>; rejectAt?: number; bashCall?: BashCall; sequence?: BashCall[]; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; inputSequence?: number[]; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
+export const fixture: { hold?: Promise<void>; rejectAt?: number; bashCall?: BashCall; sequence?: BashCall[]; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; inputSequence?: number[]; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: (body: RequestBody) => Response; usage?: boolean } = {};
 const serve = typeof Bun === 'undefined' ? (await import('./node-loopback.ts')).loopback : Bun.serve;
 export const server = await serve({
   hostname: '127.0.0.1',
@@ -27,10 +27,9 @@ export const server = await serve({
       return new Response(null, { status: 404 });
     }
     const body = (await req.json()) as RequestBody;
-    if (fixture.demo && body.messages.at(-1)?.role === 'user') requests.length = 0;
+    if (fixture.demo) return fixture.demo(body);
     requests.push(body);
     if (fixture.hold) await fixture.hold;
-    if (fixture.demo) await sleep(350);
     if (fixture.summaryDelay && !body.tools?.length) await sleep(fixture.summaryDelay);
     if (fixture.overflows && body.tools?.length) {
       fixture.overflows--;
@@ -49,7 +48,7 @@ export const server = await serve({
     const command = fixture.sequence ? fixture.sequence.shift() : fixture.bashCall;
     const call = command && requests.length <= (fixture.repeat ?? 1);
     const tool = {
-      index: 0, id: `call_fixture_${fixture.demo ? body.messages.length : requests.length}`, type: 'function',
+      index: 0, id: `call_fixture_${requests.length}`, type: 'function',
       function: { name: 'bash', arguments: JSON.stringify(command) },
     };
     const reply = !body.tools?.length && fixture.summaryReply ? fixture.summaryReply : fixture.reply;

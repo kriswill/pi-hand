@@ -11,7 +11,16 @@ export async function loopback(options:{hostname:string;port:number;fetch:(req:R
         method:req.method,body:Buffer.concat(chunks).toString('utf8'),
       }));
       res.writeHead(reply.status,Object.fromEntries(reply.headers));
-      res.end(await reply.text());
+      if (reply.body) {
+        const reader = reply.body.getReader();
+        res.once('close', () => { void reader.cancel(); });
+        for (;;) {
+          const {done,value} = await reader.read();
+          if (done) break;
+          res.write(value);
+        }
+      }
+      res.end();
     } catch {res.writeHead(400);res.end();}
   });
   server.listen(options.port,options.hostname);

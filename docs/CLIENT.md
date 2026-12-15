@@ -13,7 +13,7 @@ The standalone npm client makes one background request for public `@kriswill/pi-
 
 ## Start and stop
 
-- `./pi-hand --demo` uses a disposable home, project and loopback provider. It runs one scripted turn with a synthetic chart. Type `demo` to repeat the script. The sample results and token counts are invented. No live account is needed.
+- `./pi-hand --demo` uses a disposable home, project and loopback provider. Watch the chart, expand the failed Bash check with Ctrl+O, and follow the streamed Markdown diff. Pi compacts the conversation, then the demo checks for the summary in the next request and retests the sample footer at 32, 40 and 80 columns. The commands and compaction are real; the model replies, summary and usage that triggers compaction are scripted. No live account is needed. On true-color terminals without native graphics the demo can show a PNG thumbnail. Press Esc to interrupt, type `demo` when idle to replay, `/status` for usage or `/quit` to exit.
 - `./pi-hand` uses your Pi installation, credentials, active extensions and session settings. The client sends no startup prompt. Normal prompts may incur costs and may execute commands. `--hand` is not a sandbox. There is no implicit `--approve`. Use Pi itself to manage logins and trust.
 - `./pi-hand --help` lists supported flags, including `--continue`, `--session PATH`, `--no-session`, `--provider`, `--model`, `--tools`, `--no-tools`, `--no-extensions` and `--no-mcp`. Some options affect other extensions and permissions: choose them deliberately.
 - For [grouped exclusions](M3.md#optional-grouped-exclusions-standalone-client), use `--hand-pictx --hand-proposals --hand-batch`. A full typed approval is required. Operator restore works without the flags.

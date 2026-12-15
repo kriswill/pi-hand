@@ -67,6 +67,7 @@ tui/rpc.ts
 tui/run.ts
 tui/self-update.ts
 tui/sessions.ts
+tui/showcase.ts
 tui/status.ts
 tui/update.ts
 tui/view.ts

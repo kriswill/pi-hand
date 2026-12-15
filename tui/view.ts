@@ -18,16 +18,16 @@ const rail = paint('dim', ' │');
 const branch = paint('dim', ' ├─ ');
 const indent = rail + '  ';
 export type Picture = { type: 'image'; data: string; mimeType: string };
-export function image(pic: Picture, maxHeightCells = 15): Component {
+export function image(pic: Picture, maxHeightCells = 15, demo = false): Component {
   const native = new Image(pic.data, pic.mimeType,
     { fallbackColor: (text) => paint('muted', text) }, { maxHeightCells, maxWidthCells: 64 });
-  if (process.platform === 'win32' && process.env.WT_SESSION && !monochrome && pic.mimeType === 'image/png' &&
+  if ((demo || (process.platform === 'win32' && process.env.WT_SESSION)) && !monochrome && pic.mimeType === 'image/png' &&
       !getCapabilities().images && getCapabilities().trueColor) return pngPreview(pic.data, maxHeightCells, native);
   return native;
 }
 
-export function transcriptImage(pic: Picture): Component {
-  const preview = image(pic);
+export function transcriptImage(pic: Picture, demo = false): Component {
+  const preview = image(pic, 15, demo);
   return {
     invalidate: () => preview.invalidate(),
     render: width => width < 6 ? [] : preview.render(width - 4).map(row => indent + row),
@@ -116,7 +116,7 @@ export class Conversation extends Container {
   private group?: { calls: Call[] };
   private calls = new Map<string, Call>();
 
-  constructor(private redraw: () => void) { super(); }
+  constructor(private redraw: () => void, private demo = false) { super(); }
 
   override clear() {
     super.clear();
@@ -236,7 +236,7 @@ export class Conversation extends Container {
 
   picture(pic: Picture) {
     this.group = undefined;
-    this.addChild(transcriptImage(pic));
+    this.addChild(transcriptImage(pic, this.demo));
   }
 
   edit(render: (width: number) => string[]) {

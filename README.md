@@ -49,7 +49,7 @@ Run `"$HOME/pi-hand-rc5/pi-hand"` in your project when ready. `/resume` browses 
 Run from this checkout after `bun install --frozen-lockfile --ignore-scripts`:
 
 ```sh
-./pi-hand --demo         # scripted local turn, synthetic chart, no account
+./pi-hand --demo         # chart, failing check, repair, compaction and retest
 ./pi-hand --help         # supported startup options
 ./pi-hand                # your normal Pi configuration; send only when ready
 ```

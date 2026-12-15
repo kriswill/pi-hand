@@ -1,6 +1,6 @@
 import { backend, fixtureShell, isolatedEnv } from './platform.ts';
 import { strategies } from '../src/context/strategy.ts';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Options } from './rpc.ts';
@@ -54,17 +54,9 @@ export async function demo() {
   try {
     await mkdir(cwd);
     await mkdir(agent);
-    await configure(agent);
-    fixtureShell(agent);
-    await writeFile(join(cwd, 'results.txt'), 'PASS editor\nPASS timeline\nFAIL narrow footer\n');
-    fixture.demo = true;
-    fixture.usage = true;
-    fixture.intro = 'I’ll read the sample report and count the passing checks.';
-    fixture.bashCall = { description: 'Check the sample report', command: [
-      '# Synthetic report in a disposable project', 'sleep 1', 'cat results.txt',
-      'echo', 'echo "Passed:"', 'grep -c ^PASS results.txt',
-    ].join('\n') };
-    fixture.reply = 'Two of three checks passed.\n\n- **Editor** and **timeline** passed.\n- **Narrow footer** failed.\n\nClick the shell row to see the command and output.';
+    await configure(agent, false, 4096);
+    fixtureShell(agent, {compaction:{enabled:true,reserveTokens:512,keepRecentTokens:64}});
+    fixture.demo = (await import('./showcase.ts')).showcase;
     return { dispose, config: {
       ...backend(pi!), cwd,
       args: ['--no-extensions', '--no-mcp', '--no-session', '--provider', 'localtest', '--model', 'fixture'],
