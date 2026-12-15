@@ -54,12 +54,13 @@ export async function demo() {
   try {
     await mkdir(cwd);
     await mkdir(agent);
-    await configure(agent, false, 4096);
+    const {contextWindow, showcase} = await import('./showcase.ts');
+    await configure(agent, false, contextWindow);
     fixtureShell(agent, {compaction:{enabled:true,reserveTokens:512,keepRecentTokens:64}});
-    fixture.demo = (await import('./showcase.ts')).showcase;
+    fixture.demo = showcase;
     return { dispose, config: {
       ...backend(pi!), cwd,
-      args: ['--no-extensions', '--no-mcp', '--no-session', '--provider', 'localtest', '--model', 'fixture'],
+      args: ['--no-extensions', '--no-mcp', '--no-session', '--hand-pictx', '--hand-proposals', '--provider', 'localtest', '--model', 'fixture'],
       env: isolatedEnv(home, agent),
     } };
   } catch (error) { await dispose(); throw error; }

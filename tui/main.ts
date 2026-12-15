@@ -1,4 +1,4 @@
-import { opening, followup } from './showcase.ts';
+import { opening, cleanup, repaired, followup } from './showcase.ts';
 import { selfUpdate } from './self-update.ts';
 import { updates, updateLabel } from './update.ts';
 import { resumeCommand } from './platform.ts';
@@ -89,7 +89,7 @@ async function start(config: Options, scripted: boolean) {
   let ready = false;
   let closing = false;
   let playSample = scripted;
-  let handoff: 'repair' | 'compacted' | undefined;
+  let handoff: 'repair' | 'repaired' | 'cleanup' | 'compacted' | undefined;
   function replay() {
     handoff = 'repair';
     ui.scrollToBottom();
@@ -212,6 +212,7 @@ async function start(config: Options, scripted: boolean) {
         if (e.id === statusRequest?.id) statusRequest = undefined;
         chat.note(e.error, true);
         if (e.command==='switch_session') switching=undefined;
+        if (e.command==='new_session') playSample=false;
         if (['new_session','clone','switch_session'].includes(e.command)) refresh(true);
         if (!ready && ['get_state', 'get_messages', 'get_commands'].includes(e.command)) {
           syncFailed = true;
@@ -306,8 +307,10 @@ async function start(config: Options, scripted: boolean) {
         case 'set_model': chat.note(`Model: ${e.data.provider}/${e.data.id}`); refresh(); break;
         case 'set_thinking_level': chat.note('Reasoning effort updated.'); refresh(); break;
         case 'set_session_name': chat.note('Session renamed.'); refresh(); break;
-        case 'clone':
-        case 'new_session': refresh(true); break;
+        case 'clone': refresh(true); break;
+        case 'new_session':
+          if (e.data.cancelled) playSample = false;
+          refresh(true); break;
         case 'switch_session':
           if (e.data.cancelled) { switching=undefined; chat.note('Session switch cancelled.'); }
           refresh(true); break;
@@ -357,16 +360,22 @@ async function start(config: Options, scripted: boolean) {
       const label = run.event(e);
       if (e.type === 'agent_start') { pressure.cancel(); status('working'); }
       if (e.type === 'compaction_end' && !e.errorMessage && !e.aborted) pressure.reset();
-      if (handoff === 'repair' && e.type === 'compaction_end' && e.reason === 'threshold' && e.result && !e.aborted && !e.errorMessage) {
+      if (handoff === 'repair' && e.type === 'message_end' && e.message.role === 'assistant' &&
+          e.message.stopReason === 'stop' && e.message.content.some(p => p.type === 'text' && p.text.endsWith(repaired))) handoff = 'repaired';
+      if (handoff === 'cleanup' && e.type === 'compaction_end' && e.reason === 'threshold' && e.result && !e.aborted && !e.errorMessage) {
         chat.note('◆ Context compacted · Pi saved a summary for the next request.');
         handoff = 'compacted';
       }
       if (label) {
-        if (handoff === 'compacted' && label === 'Worked for' && !closing && !run.queued) {
+        const next = label === 'Worked for' && !closing && !run.queued ? handoff : undefined;
+        handoff = undefined;
+        if (next === 'repaired') {
+          handoff = 'cleanup';
+          api.send({ type:'prompt', message:cleanup });
+        } else if (next === 'compacted') {
           api.send({ type:'prompt', message:followup,
             images:[attachment(join(import.meta.dirname, '../tests/assets/footer.png'))] });
         }
-        handoff = undefined;
         status(label === 'Failed after' ? 'error' : 'done');
         refresh();
         if (label === 'Worked for' || label === 'Reply cut short after') pressure.settle(state?.sessionId, syncing);
@@ -418,7 +427,13 @@ async function start(config: Options, scripted: boolean) {
     if (input === '/exit' || input === '/quit') return exit();
     if (input === '/sync' && syncFailed && !ready && !submitting) return refresh(true);
     if (!ready || submitting) { editor.setText(text); chat.note('Pi is busy preparing the session. Press Enter again when ready.'); return; }
-    if (scripted && input === 'demo' && !run.busy && !pictures.count) return replay();
+    if (scripted && input === 'demo' && !run.busy && !pictures.count) {
+      // A checkpoint retires pre-compaction measurements. Replay in a fresh sandbox session.
+      ready = false;
+      playSample = true;
+      api.send({type:'new_session'});
+      return;
+    }
     editor.addToHistory(text);
     ui.scrollToBottom();
     if (['/checkpoint','/diff','/undo','/discard'].includes(cmd)) {

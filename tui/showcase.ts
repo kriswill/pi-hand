@@ -1,13 +1,21 @@
+import { motion } from './activity.ts';
 import type { RequestBody, BashCall } from '../tests/fixture.ts';
 
 export const opening = 'The third check is red. Can you fix the footer without breaking wide screens?';
+export const cleanup = 'Keep the fix. Can you clear the old width trace before the retest?';
+const trace = 'Original footer width trace';
+const marker = 'width=320 label=36 spare=284';
+export const repaired = 'The fix is in place. The width trace is no longer needed.';
+export const contextWindow = 8192;
 export const followup = 'The footer shrank from 36 to 11 columns. Can you verify all three widths?';
 const summary = 'Footer handoff: use compact labels below 40 columns. Verify 32, 40 and 80 columns.';
+// The sandbox can have a byte-counting C locale. Keep the width probe ASCII.
+const fullLabel = 'context 72%  |  shift+enter to queue';
 const check = `for width in 32 40 80; do
   if (( width < $(cat breakpoint.txt) )); then
     label='context 72%'
   else
-    label='context 72%  •  shift+enter to queue'
+    label='${fullLabel}'
   fi
   if (( \${#label} > width )); then
     echo "FAIL $width columns: label overflows"
@@ -27,15 +35,25 @@ function isHandoff({role, content}: {role: string; content: unknown}) {
     .some(body => text === `${prefix}${body}\n</summary>`);
 }
 
-interface Scene { text: string; tool?: BashCall; input?: number }
+function traceId(result: string) {
+  const rows = result.split('\n');
+  if (rows.length !== 2) return;
+  try {
+    const pair = JSON.parse(rows[1]!);
+    if (pair.description === trace && pair.state === 'original' && typeof pair.id === 'string' && /^[\w-]{1,64}$/.test(pair.id))
+      return pair.id as string;
+  } catch { /* discovery failed */ }
+}
+
+interface Scene { text: string; pause?: number; tool?: BashCall; input?: number }
 // Select the next scene from the wire, not a timer or a mutable script cursor.
-// No user input or tool output is interpolated into shell commands.
+// Shell commands are fixed. Only a validated entry ID goes into the reserved pictx helper.
 export function scene(body: RequestBody): Scene {
   if (!body.tools?.length) return { text: summary };
   const start = body.messages.findLastIndex(m => m.role === 'user');
   const content = body.messages[start]?.content;
   const prompt = typeof content === 'string' ? content : (content as {text?: string}[] | undefined)?.find(p => p.text)?.text;
-  const results = body.messages.slice(start+1).filter(m => m.role === 'tool').map(m => JSON.stringify(m.content));
+  const results = body.messages.slice(start+1).filter(m => m.role === 'tool').map(m => typeof m.content === 'string' ? m.content : '');
   const failed = {text:'I couldn’t verify the sample. Expand the shell output with **Ctrl+O**, then type `demo` to retry.'};
   if (prompt === followup) {
     if (!body.messages.slice(0,start).some(isHandoff))
@@ -48,19 +66,42 @@ export function scene(body: RequestBody): Scene {
       'Only the narrow layout changed. The full hint still fits at `40` columns.', '',
       '**Ctrl+O** inspect commands · `/status` usage · `demo` replay · `/quit` exit'].join('\n')};
   }
+  if (prompt === cleanup) {
+    const prior = body.messages.slice(0,start);
+    const hasTrace = prior.some(m => m.role === 'tool' && typeof m.content === 'string' && m.content.includes(marker));
+    if (!results.length && hasTrace) return { text:'I’ll look for the 300 measurements, not the failure or the patch.',
+      tool:{description:'Locate the old trace',command:`pictx find ${trace}`} };
+    const id = traceId(results[0] ?? '');
+    if (!id || results.length > 2) return failed;
+    if (results.length === 1 && hasTrace) return {
+      text:'**Your call.** Type `yes` to trim the trace from my context, or Esc to keep it. Either way, I’ll retest.',
+      tool:{description:'Offer to clear only the width trace',command:`pictx exclude ${id}`} };
+    const applied = results[1] === 'Applied: exclude (1 Bash pair, confirmed). History preserved.' && !hasTrace;
+    const declined = results[1] === 'Not approved. No change. Do not retry automatically.' && hasTrace;
+    if (!applied && !declined) return failed;
+    // Let the real edit stage snap and rebound before the next streamed paragraph.
+    return {input:contextWindow-196, pause:applied && motion ? 5700 : undefined,
+      text:(applied ? '**300 measurements out of view.** The trace stayed in history.' : 'The trace stayed in this request.') +
+        '\n\nNext, Pi will compact the conversation. Let’s see if the breakpoint survives.'};
+  }
   if (prompt !== opening) return {text:'This is a scripted local demo. Type `demo` to replay or `/status` to see usage.'};
+  if (!results.length) return {text:'',tool:{description:trace,
+    command:`label='${fullLabel}'
+n=\${#label}
+for ((w=21; w<=320; w++)); do printf 'width=%d label=%d spare=%d\\n' "$w" "$n" "$((w-n))"; done`} };
+  if (!results.shift()?.includes(marker)) return failed;
   if (!results.length) return {text:'The editor and timeline passed. I’ll reproduce the **narrow footer** failure first.',
     tool:{description:'Reproduce the overflow at 32 columns',command:`echo 24 > breakpoint.txt\n${check}`} };
   if (!results[0]?.includes('FAIL 32 columns')) return failed;
   if (results.length === 1) return {text:'At 32 columns the shortcut crowds out the meter. I’ll hide the shortcut below 40, not the meter.',
     tool:{description:'Adjust the sample breakpoint',command:'echo 40 > breakpoint.txt && cat breakpoint.txt'} };
   if (!results[1]?.includes('40')) return failed;
-  return {input:3900, text:['### One change in `breakpoint.txt`','```diff','-24','+40','```',
-    'Pi will now compact this run. The next request needs the breakpoint and the test widths.'].join('\n')};
+  return {text:['### One change in `breakpoint.txt`','```diff','-24','+40','```',
+    repaired].join('\n')};
 }
 
 export function showcase(body: RequestBody) {
-  const {text,tool,input=420} = scene(body);
+  const {text,tool,input=420,pause} = scene(body);
   const encode = (choices: unknown[], usage?: unknown) => new TextEncoder().encode(`data: ${JSON.stringify({
     id:'demo',object:'chat.completion.chunk',model:'fixture',created:1,choices,usage,
   })}\n\n`);
@@ -78,7 +119,7 @@ export function showcase(body: RequestBody) {
         if (!frames.length) controller.close();
         else timer=setTimeout(send,65);
       }
-      timer=setTimeout(send,body.tools?.length ? 420 : 1100);
+      timer=setTimeout(send,pause ?? (body.tools?.length ? 420 : 1100));
     },
     cancel() { clearTimeout(timer); },
   }), {headers:{'Content-Type':'text/event-stream'}});
