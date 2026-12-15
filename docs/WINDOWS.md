@@ -23,7 +23,7 @@ The default install follows `latest`. For the separate prerelease channel (which
 
 The self-test uses a temporary profile and a local simulated provider. No login or paid API call is needed. Expect a line ending in `Bash, Unicode, session resume without replay, no-tools passed.`
 
-Try an interactive example without a model account:
+Watch the self-playing demo without a model account:
 
 ```powershell
 pi-hand.cmd --demo
@@ -35,7 +35,7 @@ Click the tool row to expand its command and output. Press **Ctrl+D** with an em
 
 **RC.2 and RC.3:** Ctrl+O may toggle twice in Windows Terminal. Use the mouse instead. For screenshots, save a PNG and enter `/image C:\path\shot.png`. These builds may show an image label instead of a picture.
 
-**RC.4:** Ctrl+O toggles once. Press Ctrl+V to stage a screenshot, or Alt+V if the terminal intercepts paste. Look for `[Image #1]` before submitting. Text pastes stay text. Backspace at the start of the draft removes the newest attachment. Use `/detach` to clear them all. A screenshot is sent with your next submitted message, not when you paste it.
+**RC.4 and later:** Ctrl+O toggles once. Press Ctrl+V to stage a screenshot, or Alt+V if the terminal intercepts paste. Look for `[Image #1]` before submitting. Text pastes stay text. Backspace at the start of the draft removes the newest attachment. Use `/detach` to clear them all. A screenshot is sent with your next submitted message, not when you paste it.
 
 The Windows clipboard reader accepts Pi’s 32-bit V5 bitmaps up to 10 MiB **before** PNG conversion. A large desktop screenshot can exceed this even if the PNG is small. Save it as a PNG and use `/image PATH` instead. The 10 MiB combined attachment limit still applies.
 
