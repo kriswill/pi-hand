@@ -1,0 +1,46 @@
+# Development
+
+For a local installation from source, see the [Linux installation guide](RELEASE.md). To test the extension in Pi, see [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout).
+
+## Checks and evaluations
+
+Run these from the repository root with Bun 1.4.5 and Pi 1.8.0.
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run check                    # types, unit tests and loopback suites including M3e
+bun run context                  # loopback branch, checkpoint and recovery checks
+bun run eval:m3e                 # local search, feedback and context-edit comparisons
+bun run eval:efficiency          # measure discovery paths and confirmed grouped proposals
+bun run eval:recall              # compare one-helper evidence retrieval with full restoration
+bun run pictx                    # discovery, proposals, delegation and provider rejection
+bun run tui                      # interactive extension tests (requires tmux)
+bun run client                   # standalone RPC terminal tests (requires tmux)
+bun run product                  # project session switch and reviewed checkpoint restore
+bun run eval:maintenance         # six-stage synthetic invoice exercise
+bun run eval:compare             # two scripted rounds of ten profiles
+bun run preview                  # one-turn local RPC rendering experiment
+PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
+bun run ci                       # full release checks against an isolated stock npm Pi
+```
+
+`tests/smoke.ts` uses a temporary home and project, an isolated Pi config, synthetic instructions, and a loopback streaming fixture. It checks the provider request, not just the TUI. It needs permission to bind localhost, not a real model account. `bun test` alone is the fast unit suite. The SDK's CLI shadows the system Pi in Bun scripts; the smoke test prefers host Pi and prints its path.
+
+- [Specification](SPEC.md) — design, invariants and proposed features.
+- [Implementation and comparison plan](PLAN.md) — milestones and acceptance criteria.
+- [M3e local evaluations](M3e.md) — measurements, controls and limitations.
+- [Release checks and publication](PUBLISHING.md) — stock Pi baseline, npm artifacts and release gates.
+
+The root package is private to prevent accidental publication. `bun run pack:npm` prepares the isolated distribution.
+
+## Standalone stream experiment
+
+`bun run preview` renders one scripted loopback turn from a Pi RPC subprocess. It owns the full transcript area, including the prompt background and every connecting line. It clears the current terminal display when run interactively. This is a visual test, **not** a live interactive client or a change to `pi --hand`. See [RPC preview](RPC-PREVIEW.md).
+
+## Credits and license
+
+[Microsoft FreeHand](https://github.com/microsoft/FreeHand) (MIT) inspired pi-hand. Its interaction design, visual language, Bash-first workflow and approach to context management shaped pi-hand. [Pi](https://github.com/earendil-works/pi) provides the underlying agent runtime, RPC interface and terminal components. This is an independent project, not affiliated with or endorsed by Microsoft, Earendil or either upstream project.
+
+Copyright © 2026 Kris Williams. pi-hand is distributed under the [MIT license](../LICENSE.md). Preserve the copyright and license text with copies or substantial portions of the software. See [third-party notices](../THIRD_PARTY_NOTICES.md) for attribution and upstream license texts.
+
+This project was developed with substantial AI assistance. Coding agents wrote and revised code, tests and documentation, ran experiments, and reviewed each other's changes under human direction. Agent review is not an independent human audit. Review the code and permissions before using it with private projects.

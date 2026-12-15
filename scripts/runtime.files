@@ -3,6 +3,8 @@ README.md
 THIRD_PARTY_NOTICES.md
 bun.lock
 docs/CLIENT.md
+docs/DEVELOPMENT.md
+docs/EXTENSION.md
 docs/M1a.md
 docs/M1b.md
 docs/M1c.md

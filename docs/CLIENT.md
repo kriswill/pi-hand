@@ -2,7 +2,22 @@
 
 The source launcher `./pi-hand` runs under Bun. The npm launcher `pi-hand` runs on Node with the Pi CLI from its installed peer, independent of any host `pi` patches. Use `pi-hand --self-test` to check the installed npm runtime. Both use the same experimental UI. It launches `pi --mode rpc -e <this checkout> --hand` in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
 
+## Install from npm
+
+Use Node.js 24, npm and Bash. See [Windows setup](WINDOWS.md) for PowerShell commands or [Linux source installation](RELEASE.md) for the Bun launcher.
+
+```sh
+npm install -g @kriswill/pi-hand
+pi-hand --version
+pi-hand --self-test
+pi-hand --demo
+```
+
+For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. In the examples below, use `pi-hand` instead of `./pi-hand` for a global install. To use Pi’s own terminal, see the [extension guide](EXTENSION.md).
+
 ## Updates
+
+The default install follows `latest`. The separate prerelease channel (`npm install -g @kriswill/pi-hand@next`) can lag behind `latest`. For RC.4 and earlier, rerun the install command to upgrade.
 
 The standalone npm client makes one background request for public `@kriswill/pi-hand` distribution tags at startup. It sends no session data or npm credentials. A newer version appears in the idle footer. `/update` checks again locally without calling the model or installing software. Automatic failures are silent. The demo and Pi extension never check; other standalone builds check only on request.
 
