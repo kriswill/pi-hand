@@ -50,6 +50,8 @@ The separate `./pi-hand` executable owns its fullscreen view without changing `p
 
 Render a continuous rail after Markdown layout. Keep long fenced scripts and grouped shell details individually accessible by click or keyboard. Use Pi's native image protocol and a terminal-safe fallback. File attachments must be explicit and removable before submit. See [client scope](CLIENT.md).
 
+The self-playing `--demo` uses a disposable, offline loopback session. Only its scripted cleanup turn may answer one exact exclusion preview for the discovered synthetic width trace. The extension still validates and commits the edit; normal sessions never use the demo responder.
+
 ### 2. Telemetry
 
 [M2a](M2.md) provides `/hand stats` on demand, plus a FreeHand-style `/status` grid in the standalone terminal. The latter uses read-only Pi RPC, not a slash prompt, and includes all session branches. Keep account details to a provider name and authentication mode; never display credentials or infer a subscription plan.

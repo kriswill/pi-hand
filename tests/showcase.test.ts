@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { cleanup, followup, scene } from '../tui/showcase.ts';
+import { cleanup, demoReview, followup, scene } from '../tui/showcase.ts';
 import type { RequestBody } from './fixture.ts';
 
 const summary = scene({messages:[]}).text;
@@ -46,4 +46,32 @@ test('demo cleanup requires one original trace and matching projection and recei
     expect(bad.input).toBeUndefined();
     expect(bad.tool).toBeUndefined();
   }
+});
+
+test('demo answers only once for the exact discovered trace preview', () => {
+  const found = '1 match\n'+JSON.stringify({description:'Original footer width trace',state:'original',id:'a12',result:'b34',bytes:8526});
+  const title = 'Model proposal: exclude a12 + b34?\n8526 bytes · Description (untrusted): "Original footer width trace"\n' +
+    'Omit the call and output from requests.\nHistory stays on this branch. /hand context undo reverses the change. Type yes to confirm.';
+  const notice = 'Model context saved: exclude a12 (confirmed) · /hand context undo';
+  const review = demoReview();
+  review.observe(found);
+  expect(review.saved(notice)).toBeFalse();
+  expect(review.accept(title,'yes')).toBeTrue();
+  expect(review.saved(notice)).toBeTrue();
+  expect(review.accept(title,'yes')).toBeFalse();
+  for (const wrong of [title+'!',title.replace('8526','8527'),title.replace('exclude','restore'),title.replace('b34','b35')]) {
+    const rejected = demoReview();
+    rejected.observe(found);
+    expect(rejected.accept(wrong,'yes')).toBeFalse();
+    expect(rejected.saved(notice)).toBeFalse();
+    expect(rejected.accept(title,'yes')).toBeFalse();
+  }
+  for (const bad of ['',found+'\n{}',found.replace('trace','failure'),found.replace('original','exclude'),found.replace('b34','a12')]) {
+    const rejected = demoReview();
+    rejected.observe(bad);
+    expect(rejected.accept(title,'yes')).toBeFalse();
+  }
+  const other = demoReview();
+  other.observe(found);
+  expect(other.accept(title,'other')).toBeFalse();
 });

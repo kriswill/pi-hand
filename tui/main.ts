@@ -1,4 +1,4 @@
-import { opening, cleanup, repaired, followup } from './showcase.ts';
+import { opening, cleanup, repaired, followup, demoReview } from './showcase.ts';
 import { selfUpdate } from './self-update.ts';
 import { updates, updateLabel } from './update.ts';
 import { resumeCommand } from './platform.ts';
@@ -89,6 +89,7 @@ async function start(config: Options, scripted: boolean) {
   let ready = false;
   let closing = false;
   let playSample = scripted;
+  let review: ReturnType<typeof demoReview> | undefined;
   let handoff: 'repair' | 'repaired' | 'cleanup' | 'compacted' | undefined;
   function replay() {
     handoff = 'repair';
@@ -144,7 +145,7 @@ async function start(config: Options, scripted: boolean) {
     chat.addChild(lines(width => ['', '  ' + wordmark(run.busy ? run.elapsed : undefined) +
       paint('muted', scripted ? '   ·   local demo' : '   ·   Pi RPC'),
       `      ${clean(config.cwd)}`, ''].map(l => truncateToWidth(l, width))));
-    if (scripted) chat.note('Local demo · Scripted replies and usage · Real Bash and Pi compaction · Esc to interrupt');
+    if (scripted) chat.note('Auto demo · Scripted replies and usage · Real Bash, trace cleanup and compaction · Esc to stop');
   }
   header();
   function stage(pic: Picture, name: string) {
@@ -324,8 +325,16 @@ async function start(config: Options, scripted: boolean) {
         }
       }
     } else if (e.type === 'extension_ui_request') {
+      if (scripted && handoff === 'cleanup' && review && e.method === 'input' &&
+          review.accept(e.title, e.placeholder) && run.busy && !run.queued && !closing && !dialog.active) {
+        api.send({type:'extension_ui_response', id:e.id, value:'yes'});
+        return;
+      }
       switch (e.method) {
-        case 'notify': chat.note(e.message, e.notifyType === 'error'); break;
+        case 'notify':
+          if (review?.saved(e.message) && e.notifyType === 'info') chat.note('Demo · Trace kept in history.');
+          else chat.note(e.message, e.notifyType === 'error');
+          break;
         case 'setStatus':
           if (e.statusKey === 'pi-hand:workspace') trustedSession = e.statusText;
           else if (e.statusKey === 'pi-hand:edit-v1') {
@@ -357,6 +366,9 @@ async function start(config: Options, scripted: boolean) {
       if (ready && e.type === 'message_end' && e.message.role === 'user') observedSession = state?.sessionId;
       if (e.type === 'thinking_level_changed' && state) state.thinkingLevel = e.level;
       if (e.type === 'agent_settled' && e.aborted) edit.finish();
+      if (handoff === 'cleanup' && review && e.type === 'message_end' && e.message.role === 'toolResult' &&
+          e.message.toolName === 'bash' && !e.message.isError && e.message.content.length === 1 && e.message.content[0]?.type === 'text')
+        review.observe(e.message.content[0].text);
       const label = run.event(e);
       if (e.type === 'agent_start') { pressure.cancel(); status('working'); }
       if (e.type === 'compaction_end' && !e.errorMessage && !e.aborted) pressure.reset();
@@ -369,7 +381,9 @@ async function start(config: Options, scripted: boolean) {
       if (label) {
         const next = label === 'Worked for' && !closing && !run.queued ? handoff : undefined;
         handoff = undefined;
-        if (next === 'repaired') {
+        review = undefined;
+        if (scripted && next === 'repaired') {
+          review = demoReview();
           handoff = 'cleanup';
           api.send({ type:'prompt', message:cleanup });
         } else if (next === 'compacted') {

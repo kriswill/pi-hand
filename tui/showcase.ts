@@ -35,14 +35,43 @@ function isHandoff({role, content}: {role: string; content: unknown}) {
     .some(body => text === `${prefix}${body}\n</summary>`);
 }
 
-function traceId(result: string) {
+function tracePair(result: string) {
   const rows = result.split('\n');
   if (rows.length !== 2) return;
   try {
     const pair = JSON.parse(rows[1]!);
     if (pair.description === trace && pair.state === 'original' && typeof pair.id === 'string' && /^[\w-]{1,64}$/.test(pair.id))
-      return pair.id as string;
+      return {id: pair.id as string, result: pair.result as unknown, bytes: pair.bytes as unknown};
   } catch { /* discovery failed */ }
+}
+
+// Only the disposable demo creates this one-shot reviewer. Bind its answer to
+// the exact original pair returned by Pi, never a prompt prefix or a timer.
+export function demoReview() {
+  let expected: string | undefined;
+  let consumed = false;
+  let saved: string | undefined;
+  return {
+    observe(output: string) {
+      const pair = tracePair(output);
+      if (consumed || !pair || typeof pair.result !== 'string' || !/^[\w-]{1,64}$/.test(pair.result) ||
+          pair.id === pair.result || !Number.isSafeInteger(pair.bytes) || Number(pair.bytes) <= 0) return;
+      saved = `Model context saved: exclude ${pair.id} (confirmed) · /hand context undo`;
+      expected = `Model proposal: exclude ${pair.id} + ${pair.result}?\n` +
+        `${pair.bytes} bytes · Description (untrusted): "${trace}"\n` +
+        'Omit the call and output from requests.\n' +
+        'History stays on this branch. /hand context undo reverses the change. Type yes to confirm.';
+    },
+    accept(title: string, placeholder?: string) {
+      if (consumed) return false;
+      consumed = true;
+      if (placeholder !== 'yes' || expected !== title) saved = undefined;
+      return saved !== undefined;
+    },
+    saved(message: string) {
+      return consumed && message === saved;
+    },
+  };
 }
 
 interface Scene { text: string; pause?: number; tool?: BashCall; input?: number }
@@ -71,11 +100,11 @@ export function scene(body: RequestBody): Scene {
     const hasTrace = prior.some(m => m.role === 'tool' && typeof m.content === 'string' && m.content.includes(marker));
     if (!results.length && hasTrace) return { text:'I’ll look for the 300 measurements, not the failure or the patch.',
       tool:{description:'Locate the old trace',command:`pictx find ${trace}`} };
-    const id = traceId(results[0] ?? '');
+    const id = tracePair(results[0] ?? '')?.id;
     if (!id || results.length > 2) return failed;
     if (results.length === 1 && hasTrace) return {
-      text:'**Your call.** Type `yes` to trim the trace from my context, or Esc to keep it. Either way, I’ll retest.',
-      tool:{description:'Offer to clear only the width trace',command:`pictx exclude ${id}`} };
+      text:'I’ll drop the trace from working memory. The failure and the fix stay in view.',
+      tool:{description:'Clear 300 measurements from working context',command:`pictx exclude ${id}`} };
     const applied = results[1] === 'Applied: exclude (1 Bash pair, confirmed). History preserved.' && !hasTrace;
     const declined = results[1] === 'Not approved. No change. Do not retry automatically.' && hasTrace;
     if (!applied && !declined) return failed;
