@@ -77,7 +77,7 @@ On Linux, a direct Ghostty 1.4.0 demo on Wayland showed the synthetic PNG. The c
 
 ## Activity and motion
 
-The standalone status line uses a pulsing violet dot and a three-second highlight across the phase label, based on an isolated FreeHand 0.1.5 loopback comparison. Thinking, shell execution, writing, retries and compaction use the actual Pi event stream. The activity clock requests a redraw every 100 ms while visible and stops at settlement, during dialogs and on exit. At narrow widths the interrupt hint takes priority over the token count.
+The `π   pi-hand` header fades from white to violet. While working, a highlight travels across the name on the same three-second cycle as the activity label. It rests on the gradient when idle or in reduced motion. The standalone status line uses a pulsing violet dot and a three-second highlight across the phase label, based on an isolated FreeHand 0.1.5 loopback comparison. Thinking, shell execution, writing, retries and compaction use the actual Pi event stream. The activity clock requests a redraw every 100 ms while visible and stops at settlement, during dialogs and on exit. At narrow widths the interrupt hint takes priority over the token count.
 
 - `PI_HAND_REDUCED_MOTION=1 ./pi-hand --demo` keeps static colors and a once-per-second elapsed clock.
 - `NO_COLOR=1 ./pi-hand --demo` disables pi-hand text colors and motion. A dumb terminal selects the same fallback. This does not disable image protocols, terminal cursor styling or controls supplied by the terminal library.

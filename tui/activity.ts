@@ -3,6 +3,24 @@ import { rgbColor, styleText, truncateToWidth, visibleWidth } from '@earendil-wo
 export const monochrome = !!process.env.NO_COLOR || process.env.TERM === 'dumb';
 export const motion = !monochrome && process.env.PI_HAND_REDUCED_MOTION !== '1';
 
+function sweep(seconds: number, length: number, index: number) {
+  const center = (seconds % 3) / 3 * (length + 6) - 3;
+  return Math.exp(-((index - center) ** 2) / 5);
+}
+
+// Use the activity clock only while working. Idle and reduced motion keep the gradient.
+export function wordmark(seconds?: number, animate = motion, plain = monochrome) {
+  const name = 'pi-hand';
+  if (plain) return `π   ${name}`;
+  const ink = (ch: string, violet: number) => styleText(ch, {
+    fg: rgbColor(255 - Math.round(76 * violet), 255 - Math.round(116 * violet), 255),
+  }, 'truecolor');
+  return ink('π', 0) + '   ' + Array.from(name, (ch, i) => {
+    const light = animate && seconds !== undefined ? sweep(seconds, name.length, i) : 0;
+    return ink(ch, (i + 1) / name.length * (1 - 0.8 * light));
+  }).join('');
+}
+
 // Keep the cursor and layout still. Only the dot and phase label change color.
 export function activity(phase: string, seconds: number, tokens: number, width: number,
   animate = motion, plain = monochrome) {
@@ -11,9 +29,8 @@ export function activity(phase: string, seconds: number, tokens: number, width: 
   const pulse = animate ? Math.round(21 * (1 - Math.cos(seconds * Math.PI))) : 0;
   const dot = tint('● ', 179 + pulse, 139 + Math.round(pulse / 3), 255 - pulse);
   const label = `${phase}…`;
-  const center = (seconds % 3) / 3 * (label.length + 6) - 3;
   const title = animate && !plain ? Array.from(label, (letter, i) =>
-    tint(letter, 160 + Math.round(81 * Math.exp(-((i - center) ** 2) / 5)))).join('') : tint(label, 160);
+    tint(letter, 160 + Math.round(81 * sweep(seconds, label.length, i)))).join('') : tint(label, 160);
   const time = Math.floor(seconds);
   const elapsed = time < 60 ? `${time}s` : `${Math.floor(time / 60)}m ${String(time % 60).padStart(2, '0')}s`;
   const base = dot + title + tint(`  ${elapsed}`, 160);

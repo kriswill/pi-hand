@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { stripTerminalSequences as plain, visibleWidth } from '@earendil-works/pi-tui';
-import { activity, activityClock } from '../tui/activity.ts';
+import { activity, activityClock, wordmark } from '../tui/activity.ts';
 
 test('phase color changes without moving text, and motion can be disabled', () => {
   for (const phase of ['Thinking', 'Running', 'Writing', 'Compacting', 'Retrying 1/3']) {
@@ -27,4 +27,18 @@ test('idle and stopped activity clocks do not repaint', async () => {
   const stopped = frames;
   await Bun.sleep(150);
   expect(frames).toBe(stopped);
+});
+
+test('wordmark keeps its spacing and gradient, sweeping only while active', () => {
+  const idle = wordmark(undefined, true, false);
+  const active = wordmark(1.5, true, false);
+  expect(idle).toContain('38;2;255;255;255mπ');
+  expect(idle).toContain('38;2;179;139;255md');
+  expect(plain(idle)).toBe('π   pi-hand');
+  expect(plain(active)).toBe(plain(idle));
+  expect(visibleWidth(active)).toBe(11);
+  expect(active).not.toBe(idle);
+  expect(active).toBe(wordmark(4.5, true, false));
+  expect(wordmark(1.5, false, false)).toBe(idle);
+  expect(wordmark(1.5, true, true)).toBe('π   pi-hand');
 });

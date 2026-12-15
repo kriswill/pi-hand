@@ -7,7 +7,7 @@ import { projectSessions, revalidate, unchanged, type Target } from './sessions.
 import { Checkpoint } from './checkpoint.ts';
 import { pressureNotice, pressureWatch } from './pressure.ts';
 import { decodeEdit, editLine, editStage } from './edit-stage.ts';
-import { activity, activityClock } from './activity.ts';
+import { activity, activityClock, wordmark } from './activity.ts';
 import { statusPanel, type Profile } from './status.ts';
 import { join, resolve } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
@@ -141,7 +141,7 @@ async function start(config: Options, scripted: boolean) {
     ...[progress, widgetArea(false), pictures.panel, editor, widgetArea(true), footer].map(component => ({ component, visible: outsideDialog })),
   ]));
   function header() {
-    chat.addChild(lines(width => ['', paint('accent', '  π   pi-hand') +
+    chat.addChild(lines(width => ['', '  ' + wordmark(run.busy ? run.elapsed : undefined) +
       paint('muted', scripted ? '   ·   local demo' : '   ·   Pi RPC'),
       `      ${clean(config.cwd)}`, ''].map(l => truncateToWidth(l, width))));
     if (scripted) chat.note('Local demo · Scripted replies and usage · Real Bash and Pi compaction · Esc to interrupt');
