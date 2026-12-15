@@ -48,7 +48,9 @@ export function dialogs(ui: TUI, send: (reply: RpcExtensionUIResponse) => void, 
     const detail = q.method === 'confirm' ? `${q.message}\nType yes to confirm; Esc cancels.`
       : q.method === 'select' ? q.options.map((v, i) => `${i + 1}. ${v}`).join('\n') : '';
     content.addChild(new Text(paint('accent', clean(`${q.title}\n${detail}`)), 1, 0));
-    const input = makeEditor(ui, () => q.method === 'select' ? 'Enter a number' : 'Esc to cancel');
+    const hint = q.method === 'input' && q.placeholder && q.placeholder.trim().toLowerCase() !== 'yes' && !q.placeholder.startsWith(reviewPrefix)
+      ? 'Hint: ' + clean(q.placeholder).replace(/\s+/g, ' ') : undefined;
+    const input = makeEditor(ui, () => q.method === 'select' ? 'Enter a number' : hint || 'Esc to cancel');
     if (q.method === 'editor') input.setText(q.prefill ?? '');
     input.onSubmit = (value) => {
       if (pending !== q || !readable()) return;

@@ -50,6 +50,22 @@ async function start(config: Options, scripted: boolean) {
   let reading: AbortController | undefined;
   let imageNumber = 0;
   const previews = new Container();
+  const widgets = new Map<string, { below: boolean; rows: string[] }>();
+  const widgetArea = (below: boolean) => lines(width => {
+    const limit = Math.min(6, Math.floor(terminal.rows / 6));
+    const rows: string[] = [];
+    for (const widget of widgets.values()) {
+      if (widget.below !== below) continue;
+      for (const row of widget.rows) {
+        if (rows.length >= limit) {
+          if (limit) rows[limit-1] = paint('muted', truncateToWidth('  … more widget lines', width));
+          return rows;
+        }
+        rows.push(truncateToWidth('  ' + row, width));
+      }
+    }
+    return rows;
+  });
   const statuses = new Map<string, string>();
   const api = connect(config, receive);
   let state: RpcSessionState | undefined;
@@ -99,7 +115,7 @@ async function start(config: Options, scripted: boolean) {
     { component: viewport, grow: 1, basis: 0 },
     { component: paste.panel, visible: () => paste.active && !dialog.active, shrink: 0 },
     { component: dialog.panel, visible: () => dialog.active, shrink: 0 },
-    ...[progress, previews, editor, footer].map(component => ({ component, visible: outsideDialog })),
+    ...[progress, widgetArea(false), previews, editor, widgetArea(true), footer].map(component => ({ component, visible: outsideDialog })),
   ]));
   function header() {
     chat.addChild(lines(width => ['', paint('accent', '  π   pi-hand') +
@@ -280,8 +296,10 @@ async function start(config: Options, scripted: boolean) {
           }
           break;
         case 'setWidget':
-          if (e.widgetLines) statuses.set(e.widgetKey, e.widgetLines.join(' '));
-          else statuses.delete(e.widgetKey);
+          if (e.widgetLines?.length) widgets.set(e.widgetKey, {
+            below: e.widgetPlacement === 'belowEditor', rows: e.widgetLines.flatMap(line => clean(line).split('\n')),
+          });
+          else widgets.delete(e.widgetKey);
           break;
         case 'setTitle': break;
         case 'set_editor_text': if (!reading && !paste.active && !editor.getText()) editor.setText(e.text); break;

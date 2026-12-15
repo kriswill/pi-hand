@@ -1,5 +1,5 @@
 import { monochrome } from './activity.ts';
-import { getMarkdownTheme } from '@earendil-works/pi-coding-agent';
+import { getMarkdownTheme, parseSkillBlock } from '@earendil-works/pi-coding-agent';
 import { Container, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
   truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui';
 
@@ -140,11 +140,21 @@ export class Conversation extends Container {
 
   user(text: string) {
     this.group = undefined;
-    this.addChild(lines(width => ['', ...wrapTextWithAnsi(clean(text), width - 4).map((line, i) => {
-      const row = (i ? '   ' : ` ${paint('accent', '›')} `) + line;
-      return monochrome ? row : styleText(row + ' '.repeat(Math.max(0, width - visibleWidth(row))),
-        { bg: rgbColor(38, 38, 38) }, 'truecolor');
-    })]));
+    const block = parseSkillBlock(text);
+    const skill = block && /^[\w.-]+$/.test(block.name) && block.content.startsWith('References are relative to ')
+      ? block : undefined;
+    const render = (width: number, open: boolean) => {
+      const display = skill && !open ? `/skill:${skill.name} ${skill.userMessage ?? ''}` : text;
+      const rows = wrapTextWithAnsi(clean(display), width - 4).map((line, i) => {
+        const row = (i ? '   ' : ` ${paint('accent', '›')} `) + line;
+        return monochrome ? row : styleText(row + ' '.repeat(Math.max(0, width - visibleWidth(row))),
+          { bg: rgbColor(38, 38, 38) }, 'truecolor');
+      });
+      if (skill && !open) rows.push(paint('muted', truncateToWidth('   … click for skill instructions', width)));
+      return ['', ...rows];
+    };
+    if (skill) this.expandable(render);
+    else this.addChild(lines(width => render(width, true)));
   }
 
   delta(text: string) {
@@ -257,11 +267,34 @@ function renderCalls(calls: Call[], width: number, open: boolean) {
     const prefix = c.name === 'bash' ? '$ ' : `${c.name} `;
     const command = prefix + c.command;
     const output = c.output ?? 'Running…';
-    const commandLines = open ? wrapTextWithAnsi(command, width - 4) : [truncateToWidth(command.replace(/\s+/g, ' '), width - 4)];
-    const body = wrapTextWithAnsi(output, width - 4);
+    const room = width - 4;
+    const reason = !open && c.failed ? failurePreview(output, room, c.name === 'bash') : undefined;
+    if (reason) {
+      for (const line of reason) result.push(indent + paint('error', line));
+    }
+    const commandLines = open ? wrapTextWithAnsi(command, room) : [truncateToWidth(command.replace(/\s+/g, ' '), room)];
     for (const line of commandLines) result.push(indent + paint(c.failed ? 'error' : 'accent', line));
-    if (!open && body.length > 6) result.push(indent + truncateToWidth('… click for full output', width - 4));
+    const body = reason ? [] : wrapTextWithAnsi(output, room);
+    if (reason || (!open && body.length > 6)) result.push(indent + truncateToWidth('… click for full output', room));
     for (const line of open ? body : body.slice(-6)) result.push(indent + paint('muted', line));
   }
   return result;
+}
+
+// Pi appends the rejected arguments (sometimes an entire script) after the
+// validation errors. For executed tools keep exit/timeout and the diagnostic tail.
+function failurePreview(output: string, width: number, bash: boolean) {
+  // A shell can itself print Pi-like validation messages. The last status
+  // wins, including when a silent command produced nothing but that status.
+  if (bash) {
+    const start = output.lastIndexOf('\n\n');
+    const status = start < 0 ? output : output.slice(start + 2);
+    if (/^[^\n]+ · \d+\.\d+s$/.test(status)) {
+      const head = wrapTextWithAnsi(status, width).slice(0, 3);
+      if (start < 0) return head;
+      return [...head, ...wrapTextWithAnsi(output.slice(0, start).trimEnd(), width).slice(head.length - 6)];
+    }
+  }
+  if (/^(Validation failed|Invalid arguments) for tool /.test(output))
+    return wrapTextWithAnsi(output.split('\n\nReceived arguments:', 1)[0]!, width).slice(0, 6);
 }

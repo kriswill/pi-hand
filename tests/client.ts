@@ -58,6 +58,16 @@ cat pixel.png`, { mode: 0o700 });
     pi.on('before_agent_start', event => {
       if (event.prompt === 'force test') event.systemPromptOptions.forceSystemPrompt = 'FIXED';
     });
+    pi.registerCommand('surface', {description:'Fixture UI', handler:async (args,ctx) => {
+      if (args === 'clear') {
+        ctx.ui.setWidget('above', undefined); ctx.ui.setWidget('below', undefined);
+        ctx.ui.setStatus('above',undefined); return;
+      }
+      const text = await ctx.ui.input('Type a title', 'Useful hint');
+      ctx.ui.setStatus('above', 'SEPARATE_STATUS');
+      ctx.ui.setWidget('above', ['FIRST_WIDGET_LINE', 'SECOND_WIDGET_LINE']);
+      ctx.ui.setWidget('below', ['BELOW_WIDGET ' + text], {placement:'belowEditor'});
+    }});
     pi.registerCommand('oops', { description: 'Throw', handler: async () => {
       throw new Error('Fixture extension failed');
     }});
@@ -128,6 +138,15 @@ cat pixel.png`, { mode: 0o700 });
   await waitFor('Synthetic confirmation');
   keys('yes', 'Enter');
   await waitFor('Accepted fixture');
+  await waitFor('Loading session', true);
+  keys('/surface', 'Enter');
+  await waitFor('Useful hint');
+  keys('user title', 'Enter');
+  await waitFor('Loading session', true);
+  const surface = await waitFor('BELOW_WIDGET user title');
+  assert.match(surface, /FIRST_WIDGET_LINE\n +SECOND_WIDGET_LINE[\s\S]*Ask anything[\s\S]*BELOW_WIDGET user title[\s\S]*SEPARATE_STATUS/);
+  keys('/surface clear','Enter');
+  await waitFor('FIRST_WIDGET_LINE', true);
   await waitFor('Loading session', true);
   keys('/oops', 'Enter');
   await waitFor('Fixture extension failed');
@@ -579,6 +598,39 @@ cat pixel.png`, { mode: 0o700 });
   assert.doesNotMatch(transmitted, /Image #|pixel\.png/);
   keys('C-d');
   await waitFor('EXIT=0');
+  requests.length = 0;
+  await mkdir(join(agent, 'skills', 'fixture'), { recursive: true });
+  await writeFile(join(agent, 'skills', 'fixture', 'SKILL.md'), `---
+name: fixture
+description: Exercise the terminal
+---
+Only for fixture: SKILL_BODY_7913`);
+  fixture.reply = 'Skill received';
+  fixture.bashCall = { description: 'deliberately long '.repeat(15), command: 'printf ' + 'xyz'.repeat(200) + 'TAIL_ARGS' };
+  restart(launch.replace('test.jsonl','presentation.jsonl'));
+  await waitFor('fixture · off');
+  await waitFor('Starting Pi', true);
+  keys('/skill:fixture test instructions', 'Enter');
+  const folded = await waitFor('Worked for');
+  assert.match(folded, /› \/skill:fixture test instructions/);
+  assert.match(folded, /Validation failed for tool [^\n]*bash[\s\S]*description:[^\n]*160[\s\S]*\$ printf/);
+  assert.doesNotMatch(folded, /SKILL_BODY_7913|TAIL_ARGS/);
+  assert.equal(requests.length, 2);
+  assert.match(JSON.stringify(requests[0]!.messages), /SKILL_BODY_7913/);
+  assert.match(JSON.stringify(requests[1]!.messages.at(-1)), /Received arguments.*TAIL_ARGS/);
+  await click('click for skill instructions');
+  await waitFor('SKILL_BODY_7913');
+  await click('click for full output');
+  await waitFor('TAIL_ARGS');
+  keys('C-d');
+  await waitFor('EXIT=0');
+  restart(launch.replace('test.jsonl','presentation.jsonl'));
+  const restoredSkill = await waitFor('click for skill instructions');
+  assert.doesNotMatch(restoredSkill, /SKILL_BODY_7913|TAIL_ARGS/);
+  keys('C-d');
+  await waitFor('EXIT=0');
+  assert.equal(requests.length, 2);
+  fixture.bashCall = undefined;
   restart('"$CLIENT" --demo');
   const demo = await waitFor('Worked for');
   assert.ok(demo.includes('408x116') && demo.includes('Check the sample report'));

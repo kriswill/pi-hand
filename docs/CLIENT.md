@@ -25,6 +25,8 @@ Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 - Model: `/model` and `/effort` show Pi's available choices; type to filter, Enter selects and Esc cancels. `/usage` shows the session overview, not provider account limits. The overview echoes `/status` or `/usage` above the grid, locally only; neither command adds a session message. Model, effort, rename and fork changes are idle-only. Pi owns configuration and persistence.
 - Setup: `/skills` lists registered skill commands and `/help` shows supported keys. No local `/login`, `/logout`, `/mcp`, `/theme`, `/vim`, `/mouse`, `/init` or `/review`. A Pi extension can supply additional commands. Use Pi for authentication and trust.
 
+Pi skill expansions appear as `/skill:NAME` followed by your request. Click the row or use Ctrl+O to inspect the instructions, including on resume. This only changes presentation: Pi still sends and records the complete skill. Failed calls show validation reasons or exit status before the command. Click to see the full submitted arguments and output.
+
 ## Controls
 
 | Action | Control |
@@ -52,7 +54,7 @@ Attaching a file is explicit. It is sent with the next ordinary prompt (not a sl
 
 After handled commands the client reconciles Pi’s active messages, even for branch changes within one session. If that refresh fails, submission stays blocked. Use `/sync` to retry.
 
-Pi extension commands returned by `get_commands` are available. Confirmation requires typing `yes`; Esc cancels a dialog. While a dialog is open, the normal editor, progress, staged previews and footer give it room. If the whole prompt and its input cannot fit, the client shows a resize notice and ignores typing, including Enter. Enlarge the terminal to review the full prompt or press Esc to cancel. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels, `!` commands and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
+Pi extension commands returned by `get_commands` are available. Input hints are not prefilled text. The client keeps Pi’s above/below-editor widget rows separate from status entries and limits each area to six rows or a sixth of terminal height, whichever is smaller. Pi RPC exposes string widgets, not component factories or custom panels. Confirmation requires typing `yes`; Esc cancels a dialog. While a dialog is open, the normal editor, progress, staged previews and footer give it room. If the whole prompt and its input cannot fit, the client shows a resize notice and ignores typing, including Enter. Enlarge the terminal to review the full prompt or press Esc to cancel. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels, `!` commands and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
 
 ## Evidence
 
