@@ -1,3 +1,4 @@
+import { resumeCommand } from './platform.ts';
 import pkg from '../package.json' with {type:'json'};
 import { projectSessions, revalidate, unchanged, type Target } from './sessions.ts';
 import { Checkpoint } from './checkpoint.ts';
@@ -24,14 +25,13 @@ import { catalog, CommandMenu, helpPanel, localOnly } from './commands.ts';
 
 function resume(file: string, cwd: string) {
   const session = resolve(cwd, file);
-  const launcher = join(import.meta.dir, '..', 'pi-hand');
-  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(launcher + session)) return;
+  const hint = resumeCommand(resolve(import.meta.dirname, '..'),session);
+  if (!hint) return;
   try {
     const saved = statSync(session);
     if (!saved.isFile() || !saved.size) return;
   } catch { return; }
-  const quote = (path: string) => "'" + path.replaceAll("'", "'\\''") + "'";
-  console.log(`${quote(launcher)} --session ${quote(session)}`);
+  console.log(hint);
 }
 
 async function start(config: Options, scripted: boolean) {
@@ -303,7 +303,7 @@ async function start(config: Options, scripted: boolean) {
         if (playSample) {
           playSample = false;
           api.send({ type: 'prompt', message: 'Which checks passed in the sample report?',
-            images: [attachment(join(import.meta.dir, '../tests/assets/checks.png'))] });
+            images: [attachment(join(import.meta.dirname, '../tests/assets/checks.png'))] });
         }
       }
     } else if (e.type === 'extension_ui_request') {

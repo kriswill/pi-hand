@@ -1,3 +1,4 @@
+import { backend, fixtureShell, isolatedEnv } from './platform.ts';
 import { strategies } from '../src/context/strategy.ts';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +8,7 @@ import type { Options } from './rpc.ts';
 export const usage = `pi-hand [--demo | Pi session options]
   --version         Print the local client version and exit
   --demo            Scripted loopback model in a disposable project
-  --workspace       Local one-file checkpoint, diff and undo in trusted projects
+  ${process.platform === 'win32' ? 'Windows: installed Pi via Node; --workspace unavailable' : '--workspace       Local one-file checkpoint, diff and undo in trusted projects'}
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
@@ -36,7 +37,8 @@ export function options(argv: string[]): Options {
       args.push(arg);
     } else throw new Error(`Unsupported option: ${arg}\n${usage}`);
   }
-  return { workspace, bin: 'pi', cwd: process.cwd(), args, env: process.env };
+  if (workspace && process.platform === 'win32') throw Error('--workspace is not supported on Windows.');
+  return { workspace, ...backend(), cwd: process.cwd(), args, env: process.env };
 }
 
 export async function demo() {
@@ -52,6 +54,7 @@ export async function demo() {
     await mkdir(cwd);
     await mkdir(agent);
     await configure(agent);
+    fixtureShell(agent);
     await writeFile(join(cwd, 'results.txt'), 'PASS editor\nPASS timeline\nFAIL narrow footer\n');
     fixture.demo = true;
     fixture.usage = true;
@@ -62,9 +65,9 @@ export async function demo() {
     ].join('\n') };
     fixture.reply = 'Two of three checks passed.\n\n- **Editor** and **timeline** passed.\n- **Narrow footer** failed.\n\nClick the shell row to see the command and output.';
     return { dispose, config: {
-      bin: pi!, cwd,
+      ...backend(pi!), cwd,
       args: ['--no-extensions', '--no-mcp', '--no-session', '--provider', 'localtest', '--model', 'fixture'],
-      env: { HOME: home, PATH: process.env.PATH, TMPDIR: home, PI_OFFLINE: '1', PI_CODING_AGENT_DIR: agent },
+      env: isolatedEnv(home, agent),
     } };
   } catch (error) { await dispose(); throw error; }
 }

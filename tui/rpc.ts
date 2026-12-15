@@ -1,18 +1,20 @@
+import { spawn } from 'node:child_process';
 import type { JsonAgentSessionEvent, RpcCommand, RpcExtensionUIRequest, RpcExtensionUIResponse,
   RpcResponse } from '@earendil-works/pi-coding-agent';
 import { join } from 'node:path';
 
 export type Event = JsonAgentSessionEvent | RpcExtensionUIRequest | RpcResponse
   | { type: 'extension_error'; event: string; error: string };
-export type Options = { workspace?: boolean; args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin: string };
+export type Options = { entry?: string; workspace?: boolean; args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin: string };
 
 export function connect(options: Options, receive: (event: Event) => void) {
-  return rpcTransport({ ...options, args: ['-e', join(import.meta.dir,'..'),
+  return rpcTransport({ ...options, args: ['-e', join(import.meta.dirname,'..'),
     '--hand','--hand-client','--hand-review-v1',...options.args] }, receive);
 }
 
 export function rpcTransport(options: Options, receive: (event: Event) => void) {
-  const child = Bun.spawn([options.bin, '--mode', 'rpc', ...options.args], {
+  const [bin,...args] = [options.bin, ...(options.entry ? [options.entry] : []), '--mode', 'rpc', ...options.args] as const;
+  const child = typeof Bun === 'undefined' ? nativeChild(bin,args,options) : Bun.spawn([bin,...args], {
     cwd: options.cwd, env: options.env, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
   });
   let seq = 0;
@@ -29,7 +31,7 @@ export function rpcTransport(options: Options, receive: (event: Event) => void) 
     if (closing) return;
     const id = command.id ?? `hand-${++seq}`;
     child.stdin.write(JSON.stringify({ ...command, id }) + '\n');
-    child.stdin.flush();
+    if ('flush' in child.stdin) child.stdin.flush();
     return id;
   }
   function close() {
@@ -62,4 +64,14 @@ export function rpcTransport(options: Options, receive: (event: Event) => void) 
     }
   }
   return { send, close, run };
+}
+
+// Windows distribution: Node drives Pi over raw pipes; no shell or cmd shim.
+function nativeChild(bin:string,args:string[],options:Options) {
+  const child=spawn(bin,args,{cwd:options.cwd,env:options.env,windowsHide:true,stdio:'pipe'});
+  let failure:Error|undefined;
+  child.on('error',error=>{failure=error;});
+  child.stdin.on('error',error=>{failure=error;});
+  const exited=new Promise<number>(resolve=>child.once('close',code=>resolve(failure ? 1 : code??1)));
+  return {stdin:child.stdin,stdout:child.stdout,stderr:child.stderr,exited,kill:(sig:NodeJS.Signals)=>child.kill(sig)};
 }

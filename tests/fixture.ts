@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 
@@ -6,9 +7,9 @@ const hostPath = (process.env.PATH ?? '')
   .split(delimiter)
   .filter((dir) => !dir.endsWith('node_modules/.bin'))
   .join(delimiter);
-export const pi = process.env.PI_HAND_TEST_BIN ?? Bun.which('pi', { PATH: hostPath });
+export const pi = process.env.PI_HAND_TEST_BIN ?? (typeof Bun === 'undefined' ? process.execPath : Bun.which('pi', { PATH: hostPath }));
 if (!pi) throw new Error('Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.');
-console.log(`Testing ${pi}`);
+if (typeof Bun !== 'undefined') console.log(`Testing ${pi}`);
 
 type RequestBody = {
   messages: { role: string; content: string }[];
@@ -17,10 +18,11 @@ type RequestBody = {
 export const requests: RequestBody[] = [];
 export type BashCall = { command: string; description?: string; timeout?: number };
 export const fixture: { hold?: Promise<void>; rejectAt?: number; bashCall?: BashCall; sequence?: BashCall[]; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; inputSequence?: number[]; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: boolean; usage?: boolean } = {};
-export const server = Bun.serve({
+const serve = typeof Bun === 'undefined' ? (await import('./node-loopback.ts')).loopback : Bun.serve;
+export const server = await serve({
   hostname: '127.0.0.1',
   port: 0,
-  async fetch(req) {
+  async fetch(req: Request) {
     if (req.method !== 'POST' || new URL(req.url).pathname !== '/v1/chat/completions') {
       return new Response(null, { status: 404 });
     }
@@ -28,8 +30,8 @@ export const server = Bun.serve({
     if (fixture.demo && body.messages.at(-1)?.role === 'user') requests.length = 0;
     requests.push(body);
     if (fixture.hold) await fixture.hold;
-    if (fixture.demo) await Bun.sleep(350);
-    if (fixture.summaryDelay && !body.tools?.length) await Bun.sleep(fixture.summaryDelay);
+    if (fixture.demo) await sleep(350);
+    if (fixture.summaryDelay && !body.tools?.length) await sleep(fixture.summaryDelay);
     if (fixture.overflows && body.tools?.length) {
       fixture.overflows--;
       fixture.failOnce = 'overflow';

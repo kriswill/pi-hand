@@ -12,6 +12,7 @@ docs/PLAN.md
 docs/RELEASE.md
 docs/RPC-PREVIEW.md
 docs/SPEC.md
+docs/WINDOWS.md
 package.json
 pi-hand
 src/accounting.ts
@@ -45,6 +46,7 @@ src/timeline.ts
 src/tool-view.ts
 tests/assets/checks.png
 tests/fixture.ts
+tests/node-loopback.ts
 tui/activity.ts
 tui/artifacts.ts
 tui/attachments.ts
@@ -56,6 +58,7 @@ tui/input.ts
 tui/main.ts
 tui/options.ts
 tui/paste.ts
+tui/platform.ts
 tui/pressure.ts
 tui/rpc.ts
 tui/run.ts

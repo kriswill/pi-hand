@@ -2,7 +2,9 @@
 
 A private, local [Pi](https://pi.dev/) extension for testing a FreeHand-style coding workflow: a small prompt, one shell and enough feedback to manage a long conversation. No fork, daemon or provider of its own.
 
-## Private local install
+**Windows 11 preview:** [Install beside an existing Pi](docs/WINDOWS.md) with its Node runtime. No separate Bun installation. Windows desktop qualification is pending.
+
+## Private local install (Linux)
 
 From this checkout or the extracted release archive, with **Pi 1.8.0** and **Bun 1.4.5** on PATH:
 

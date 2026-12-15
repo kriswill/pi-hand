@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
 import { Conversation } from './view.ts';
 
@@ -11,7 +12,7 @@ export class Run {
   private tokens = 0;
   private partial = 0;
   private tools = 0;
-  private displayed: bigint[] = [];
+  private displayed: string[] = [];
   constructor(readonly chat: Conversation) {}
 
   get busy() { return this.started !== undefined; }
@@ -24,7 +25,7 @@ export class Run {
   reconcile(messages: Message[], changed: boolean, reset: () => void) {
     const visible = messages.filter(m => ['user', 'assistant', 'toolResult', 'custom'].includes(m.role));
     if (!changed && visible.length === this.displayed.length &&
-        visible.every((m, i) => Bun.hash.wyhash(JSON.stringify(m)) === this.displayed[i])) return;
+        visible.every((m, i) => createHash('sha256').update(JSON.stringify(m)).digest('hex') === this.displayed[i])) return;
     reset();
     this.displayed = [];
     for (const message of visible) this.message(message);
@@ -32,7 +33,7 @@ export class Run {
 
   message(m: Message) {
     if (['user', 'assistant', 'toolResult', 'custom'].includes(m.role)) {
-      this.displayed.push(Bun.hash.wyhash(JSON.stringify(m)));
+      this.displayed.push(createHash('sha256').update(JSON.stringify(m)).digest('hex'));
     }
     if (m.role === 'user') {
       this.chat.user(typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('\n'));

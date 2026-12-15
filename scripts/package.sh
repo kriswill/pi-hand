@@ -5,14 +5,14 @@ unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
 git diff --quiet HEAD -- || { echo 'Commit or remove tracked changes before packaging.' >&2; exit 1; }
 git verify-commit HEAD
-git ls-files -- README.md package.json bun.lock pi-hand 'docs/*.md' 'src/*.ts' 'tui/*.ts' tests/fixture.ts tests/assets/checks.png | cmp - scripts/runtime.files
+git ls-files -- README.md package.json bun.lock pi-hand 'docs/*.md' 'src/*.ts' 'tui/*.ts' tests/fixture.ts tests/node-loopback.ts tests/assets/checks.png | cmp - scripts/runtime.files
 version=$(bun --print 'require("./package.json").version')
 base="pi-hand-$version"
 mkdir -p dist
 out=$(mktemp -d "$PWD/dist/.build.XXXXXXXX")
 trap 'rm -rf -- "$out"' EXIT
 git archive --format=tar --prefix="$base/" HEAD -- README.md AGENTS.md install.sh pi-hand package.json bun.lock tsconfig.json \
-  'docs/*.md' 'src/*.ts' 'tui/*.ts' 'tests/*.ts' tests/assets/checks.png scripts/package.sh scripts/check-release.sh scripts/runtime.files | gzip -n >"$out/$base.tgz"
+  'docs/*.md' 'src/*.ts' 'tui/*.ts' 'tests/*.ts' tests/assets/checks.png scripts/package.sh scripts/check-release.sh scripts/runtime.files install.ps1 install.mjs pi-hand.ps1 scripts/windows.sh scripts/check-windows.sh windows/locate.mjs windows/start.mjs | gzip -n >"$out/$base.tgz"
 tar -tzf "$out/$base.tgz" | awk -v prefix="$base/" 'index($0,prefix)!=1 || /\/\.|\.jsonl|node_modules|\.env/ {bad=1} END {exit bad}'
 mv -- "$out/$base.tgz" dist/
 cd dist

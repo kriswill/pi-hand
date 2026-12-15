@@ -1,0 +1,53 @@
+import { homedir } from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join, win32 } from 'node:path';
+
+const nativeEntry = process.env.PI_HAND_NATIVE_ENTRY;
+if (typeof Bun === 'undefined') delete process.env.PI_HAND_NATIVE_ENTRY;
+
+// Use the actual CLI entry point instead of passing arguments through a .cmd
+// shim. Keep PATH-based Pi selection unchanged on Linux and macOS.
+export function backend(host = 'pi') {
+  if (typeof Bun !== 'undefined') return { bin: host };
+  if (!nativeEntry) throw Error('Launch through the installed Windows client.');
+  return { bin: process.execPath, entry: nativeEntry };
+}
+
+// No real provider, user settings or login environment in the demo/guest probe.
+export function isolatedEnv(home: string, agent: string, windows = process.platform === 'win32') {
+  const env: NodeJS.ProcessEnv = { HOME:home, TMPDIR:home, PATH:process.env.PATH,
+    PI_CODING_AGENT_DIR:agent, PI_OFFLINE:'1' };
+  if (windows) {
+    for (const key of ['SystemRoot','WINDIR','ComSpec','PATHEXT','ProgramFiles','ProgramFiles(x86)','ProgramW6432','PROCESSOR_ARCHITECTURE']) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
+    Object.assign(env, { USERPROFILE:home, APPDATA:home, LOCALAPPDATA:home, TEMP:home, TMP:home });
+  }
+  return env;
+}
+
+// Drive-absolute paths only. Never interpret pasted names as UNC/device paths,
+// alternate streams or implicitly relative to another drive's current directory.
+export function drivePath(path: string) {
+  return /^[a-z]:[\\/]/i.test(path) && !/[:*?"<>|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path.slice(2));
+}
+
+export function resumeCommand(root:string, file:string, windows = process.platform === 'win32') {
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + file)) return;
+  if (windows) {
+    // PowerShell treats curly quotes as syntax too. Skip ambiguous hints.
+    if (!drivePath(root) || !drivePath(file) || /[\u2018-\u201b]/u.test(root + file)) return;
+    const quote = (s:string) => "'" + s.replaceAll("'", "''") + "'";
+    return `& ${quote(win32.join(root,'pi-hand.ps1'))} --session ${quote(file)}`;
+  }
+  const quote = (s:string) => "'" + s.replaceAll("'", "'\\''") + "'";
+  return `${quote(join(root,'pi-hand'))} --session ${quote(file)}`;
+}
+
+// Pi's official installer optionally provisions Portable Git outside PATH.
+// Carry just that shell choice into the disposable demo, not the real profile.
+export function fixtureShell(agent: string) {
+  if (process.platform !== 'win32') return;
+  const shellPath = join(homedir(), '.pi', 'agent', 'win-git-bash', 'bin', 'bash.exe');
+  if (existsSync(shellPath)) writeFileSync(join(agent,'settings.json'), JSON.stringify({shellPath}), {flag:'wx'});
+}

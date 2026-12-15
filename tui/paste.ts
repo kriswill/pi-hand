@@ -1,3 +1,4 @@
+import { drivePath } from './platform.ts';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -7,7 +8,7 @@ import { paint } from './view.ts';
 
 // Only an explicit image-paste gesture reads the clipboard. Never fall back to text.
 export async function clipboardImage(signal: AbortSignal) {
-  if (process.platform === 'linux' && process.env.WAYLAND_DISPLAY && Bun.which('wl-paste')) {
+  if (typeof Bun !== 'undefined' && process.platform === 'linux' && process.env.WAYLAND_DISPLAY && Bun.which('wl-paste')) {
     const { stdout } = await promisify(execFile)('wl-paste', ['--no-newline', '--type', 'image/png'],
       { signal, encoding: 'buffer', maxBuffer: maxImageBytes, timeout: 3000 });
     return imageBytes(stdout);
@@ -19,7 +20,7 @@ export async function clipboardImage(signal: AbortSignal) {
 
 // Recognize a whole terminal paste, not typed paths, /image arguments or snippets.
 // Parsing never touches the filesystem. Escaped spaces are common in file drops.
-export function pastedImage(data: string) {
+export function pastedImage(data: string, windows = process.platform === 'win32') {
   if (!data.startsWith('\x1b[200~') || !data.endsWith('\x1b[201~')) return;
   const raw = data.slice(6, -6);
   if (raw.length > 4096 || /[\p{Cs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw)) return;
@@ -29,8 +30,10 @@ export function pastedImage(data: string) {
   if (path.startsWith('file:///')) {
     if (/[?#]/.test(path)) return;
     try { path = fileURLToPath(path); } catch { return; }
-  } else path = path.replaceAll('\\ ', ' ');
-  if (!/^(?:\/|\.\.?\/).+\.(?:png|jpe?g|webp|gif)$/i.test(path) ||
+  } else if (!windows) path = path.replaceAll('\\ ', ' ');
+  if (windows && (!drivePath(path) && !/^\.\.?[\\/][^:]+$/.test(path))) return;
+  if (!windows && !/^(?:\/|\.\.?\/).+/.test(path)) return;
+  if (!/\.(?:png|jpe?g|webp|gif)$/i.test(path) ||
       /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|\s(?:\/|file:)/u.test(path)) return;
   return { raw, path };
 }
