@@ -12,7 +12,7 @@ Run from this checkout after `bun install --frozen-lockfile --ignore-scripts`:
 ./pi-hand                # your normal Pi configuration; send only when ready
 ```
 
-The standalone app owns the screen. Pi runs as a child in RPC mode with this extension and `--hand`. Use **Ctrl+O** or click tool rows and long scripts to toggle details. **`/image PATH`** stages a local image for the next prompt, **`/detach`** removes it. Enter steers during work, Alt+Enter queues a follow-up, Esc interrupts, and Ctrl+D on an empty line exits. See [client controls, privacy and limitations](docs/CLIENT.md).
+The standalone app owns the screen. Pi runs as a child in RPC mode with this extension and `--hand`. Use **Ctrl+O** or click tool rows and long scripts to toggle details. **`/preview`** lets you review local Markdown charts without sending them. **`/image PATH`** or Ctrl+V stages images for the next prompt; **`/detach N`** removes one and **`/detach`** clears all. Enter steers during work, Alt+Enter queues a follow-up, Esc interrupts, and Ctrl+D on an empty line exits. See [client controls, privacy and limitations](docs/CLIENT.md).
 
 ## Usage on demand
 

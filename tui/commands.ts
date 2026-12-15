@@ -7,8 +7,9 @@ export type Item = { name: string; description: string; group: string; source?: 
 const local = [
   ['Conversation', 'fork', 'copy the current conversation into a new session'],
   ['Conversation', 'context', 'inspect older Bash pairs and reversible decisions'],
-  ['Conversation', 'image', 'stage a local image: /image PATH'],
-  ['Conversation', 'detach', 'remove the staged image'],
+  ['Conversation', 'image', 'add a local image: /image PATH'],
+  ['Conversation', 'preview', 'view local images only: /preview [PATH]'],
+  ['Conversation', 'detach', 'remove all or one: /detach [N]'],
   ['Conversation', 'recover', 'recover a rejected draft'],
   ['Session', 'new', 'start a new session in this directory'],
   ['Session', 'rename', 'give this session a title: /rename TITLE'],

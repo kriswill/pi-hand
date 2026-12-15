@@ -100,6 +100,7 @@ function tableGrid(rows: readonly string[], source: string) {
 }
 
 export class Conversation extends Container {
+  lastImageReply = '';
   private toggles: ((value: boolean) => void)[] = [];
   private expanded = false;
   private streaming = new Reply('');
@@ -113,6 +114,7 @@ export class Conversation extends Container {
 
   override clear() {
     super.clear();
+    this.lastImageReply = '';
     this.calls.clear();
     this.toggles.length = 0;
     this.group = undefined;
@@ -174,6 +176,7 @@ export class Conversation extends Container {
     if (!text.trim()) return;
     this.group = undefined;
     const source = clean(text);
+    if (source.includes('![')) this.lastImageReply = source;
     if (!/^ {0,3}(```|~~~)/m.test(source)) return this.markdown(source, false);
     // Split only top-level long fences. Keep surrounding prose (including conclusions)
     // visible, and let the native Markdown renderer lay out each section.

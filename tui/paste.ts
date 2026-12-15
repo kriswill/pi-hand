@@ -39,6 +39,7 @@ export function pastedImage(data: string) {
 // path on screen; never interpret Enter, ordinary typing or pasted keys as consent.
 export function pasteChoice(size: () => { columns: number; rows: number }) {
   let candidate: ReturnType<typeof pastedImage>;
+  let local: ((path: string) => void) | undefined;
   let shown = false;
   let width = 0, height = 0;
   const panel: Component = {
@@ -49,9 +50,9 @@ export function pasteChoice(size: () => { columns: number; rows: number }) {
       // Percent-escape spaces, percent signs, backslashes and non-ASCII bytes.
       // Hard-wrap ASCII by cell, never word-wrap away filename whitespace.
       const encoded = encodeURI(candidate.path);
-      const lines = wrapTextWithAnsi('Pasted image path (escaped):', w);
+      const lines = wrapTextWithAnsi(local ? 'Local preview only (escaped):' : 'Pasted image path (escaped):', w);
       for (let i = 0; i < encoded.length; i += w) lines.push(encoded.slice(i, i + w));
-      lines.push(...wrapTextWithAnsi('Ctrl+A attach · Ctrl+T text · Esc cancel', w));
+      lines.push(...wrapTextWithAnsi(local ? 'Ctrl+P preview · Esc cancel' : 'Ctrl+A attach · Ctrl+T text · Esc cancel', w));
       width = w; height = size().rows;
       if (lines.length > size().rows || lines.some(line => visibleWidth(line) > w))
         return wrapTextWithAnsi('Resize to review path. Esc cancels.', w).slice(0, size().rows);
@@ -59,14 +60,29 @@ export function pasteChoice(size: () => { columns: number; rows: number }) {
       return lines.map(line => paint('accent', line));
     },
   };
-  function cancel() { candidate = undefined; shown = false; }
+  function cancel() { local = undefined; candidate = undefined; shown = false; }
   return { panel, cancel, get active() { return !!candidate; },
-    offer(data: string) { shown = false; candidate = pastedImage(data); return !!candidate; },
+    preview(path: string, load: (path: string) => void) {
+      cancel();
+      if (!path || path.length > 4096 || /[\p{Cs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path)) return false;
+      candidate = { path, raw: '' };
+      local = load;
+      return true;
+    },
+    offer(data: string) { cancel(); candidate = pastedImage(data); return !!candidate; },
     handle(key: string, attach: (path: string) => void, insert: (s: string) => void) {
       const current = candidate;
       if (!current) return;
       if (matchesKey(key, 'escape') || matchesKey(key, 'ctrl+c')) return cancel();
       if (!shown || size().columns !== width || size().rows !== height) return;
+      if (local) {
+        if (matchesKey(key, 'ctrl+p')) {
+          const load = local;
+          cancel();
+          load(current.path);
+        }
+        return;
+      }
       if (matchesKey(key, 'ctrl+a')) { cancel(); attach(current.path); }
       else if (matchesKey(key, 'ctrl+t')) { cancel(); insert(current.raw); }
     },

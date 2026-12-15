@@ -4,11 +4,13 @@ import { activity, activityClock } from './activity.ts';
 import { statusPanel, type Profile } from './status.ts';
 import { join, resolve } from 'node:path';
 import { statSync } from 'node:fs';
-import { CombinedAutocompleteProvider, Container, ProcessTerminal, ScrollView, TuiAltScreen,
+import { CombinedAutocompleteProvider, ProcessTerminal, ScrollView, TuiAltScreen,
   VStack, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
 import { initTheme, type RpcSessionState } from '@earendil-works/pi-coding-agent';
 import { footerLine } from '../src/presentation.ts';
-import { Conversation, clean, image, lines, paint, type Picture } from './view.ts';
+import { Conversation, clean, lines, paint, type Picture } from './view.ts';
+import { Attachments, type Attachment } from './attachments.ts';
+import { localImageLinks } from './artifacts.ts';
 import { clipboardImage, pasteChoice } from './paste.ts';
 import { dialogs } from './dialog.ts';
 import { makeEditor, attachment } from './input.ts';
@@ -48,8 +50,7 @@ async function start(config: Options, scripted: boolean) {
   editor.setAutocompleteProvider(new CombinedAutocompleteProvider([], config.cwd));
   const paste = pasteChoice(() => terminal);
   let reading: AbortController | undefined;
-  let imageNumber = 0;
-  const previews = new Container();
+  const pictures = new Attachments(editor);
   const widgets = new Map<string, { below: boolean; rows: string[] }>();
   const widgetArea = (below: boolean) => lines(width => {
     const limit = Math.min(6, Math.floor(terminal.rows / 6));
@@ -74,8 +75,7 @@ async function start(config: Options, scripted: boolean) {
   let ready = false;
   let closing = false;
   let playSample = scripted;
-  let pending: Picture | undefined;
-  type Draft = { text: string; picture?: Picture };
+  type Draft = { text: string; pictures?: readonly Attachment[] };
   let submitting: (Draft & { id: string }) | undefined;
   const rejected: Draft[] = [];
   let syncing: string | undefined;
@@ -115,7 +115,7 @@ async function start(config: Options, scripted: boolean) {
     { component: viewport, grow: 1, basis: 0 },
     { component: paste.panel, visible: () => paste.active && !dialog.active, shrink: 0 },
     { component: dialog.panel, visible: () => dialog.active, shrink: 0 },
-    ...[progress, widgetArea(false), previews, editor, widgetArea(true), footer].map(component => ({ component, visible: outsideDialog })),
+    ...[progress, widgetArea(false), pictures.panel, editor, widgetArea(true), footer].map(component => ({ component, visible: outsideDialog })),
   ]));
   function header() {
     chat.addChild(lines(width => ['', paint('accent', '  π   pi-hand') +
@@ -124,21 +124,32 @@ async function start(config: Options, scripted: boolean) {
     if (scripted) chat.note('Local demo · Click the tool row, or type demo to replay. No live provider.');
   }
   header();
-  function stage(pic?: Picture, name = 'restored image') {
-    pending = pic;
-    editor.marker = pic ? `[Image #${++imageNumber}]` : '';
-    justStaged = !!pic;
-    previews.clear();
-    if (!pic) return;
-    previews.addChild(image(pic, 6));
-    previews.addChild(lines(width => [truncateToWidth(` ${width < 2 * editor.marker.length + 18 ? editor.marker + ' ' : ''}Attached: ${clean(name)} · /detach to remove`, width)]));
+  function stage(pic: Picture, name: string) {
+    pictures.add(pic, name);
+    justStaged = true;
+  }
+  function stagePath(path: string) {
+    try { stage(attachment(path), path); }
+    catch (error) { chat.note(String(error), true); }
+  }
+  function preview(path: string) {
+    if (!paste.preview(path, file => {
+      try {
+        const pic = attachment(file);
+        chat.note(`Local preview only: ${file}`);
+        chat.picture(pic);
+        ui.scrollToBottom();
+      } catch (error) { chat.note(String(error), true); }
+    })) chat.note('Choose a shorter path without control characters.', true);
   }
   async function fromClipboard() {
     const request = reading = new AbortController();
     const original = state?.sessionId;
     try {
       const pic = await clipboardImage(request.signal);
-      if (request === reading && ready && !closing && !dialog.active && original === state?.sessionId) stage(pic, 'clipboard');
+      if (request === reading && ready && !closing && !dialog.active && original === state?.sessionId) {
+        try { stage(pic, 'clipboard'); } catch (error) { chat.note(String(error), true); }
+      }
     } catch {
       if (request === reading) chat.note('No supported clipboard image (up to 10 MiB). Try /image PATH.', true);
     } finally { if (request === reading) { reading = undefined; redraw(); } }
@@ -149,12 +160,13 @@ async function start(config: Options, scripted: boolean) {
     reading = undefined;
   }
   function restore(draft: Draft) {
-    if (editor.getText() || pending || reading || paste.active) {
+    if (editor.getText() || pictures.count || reading || paste.active) {
       rejected.push(draft);
       chat.note('Rejected draft saved. Use /recover with an empty editor and no staged image.');
     } else {
       editor.setText(draft.text);
-      stage(draft.picture);
+      pictures.show(draft.pictures);
+      if (draft.pictures?.length) chat.note('Rejected draft: restored image attachments.');
     }
   }
   function refresh(block = false) {
@@ -223,7 +235,7 @@ async function start(config: Options, scripted: boolean) {
         case 'get_messages':
           run.reconcile(e.data.messages, changedSession, () => {
             run.queued = 0;
-            stage();
+            pictures.show();
             rejected.length = 0;
             edit.finish();
             chat.clear();
@@ -341,7 +353,7 @@ async function start(config: Options, scripted: boolean) {
     if (!ready || submitting) { editor.setText(text); chat.note('Pi is busy preparing the session. Press Enter again when ready.'); return; }
     editor.addToHistory(text);
     ui.scrollToBottom();
-    if (localOnly(cmd) && input !== cmd && cmd !== '/image' && cmd !== '/rename') {
+    if (localOnly(cmd) && input !== cmd && cmd !== '/image' && cmd !== '/preview' && cmd !== '/detach' && cmd !== '/rename') {
       chat.note(`Use ${cmd} without arguments.`, true);
     } else if (cmd === '/status' || cmd === '/usage') statusRequest = { command: cmd, id: api.send({ type: 'get_state' }) };
     else if (input === '/help') chat.addChild(helpPanel(menu.items));
@@ -358,19 +370,30 @@ async function start(config: Options, scripted: boolean) {
       else if (cmd === '/model') pickerRequest = api.send({ type: 'get_available_models' });
       else pickerRequest = api.send({ type: 'get_available_thinking_levels' });
     }
-    else if (input === '/detach') stage();
+    else if (cmd === '/preview') {
+      const path = input.slice(cmd.length).trim();
+      if (path) preview(resolve(config.cwd, path));
+      else {
+        const links = localImageLinks(chat.lastImageReply, config.cwd);
+        if (!links.length) chat.note('No local image links. Use /preview PATH.');
+        else menu.choose('Local preview only', links.map(name => ({ name, description: '', group: 'Image' })), preview);
+      }
+    }
+    else if (cmd === '/detach') {
+      const arg = input.slice(cmd.length).trim();
+      if (!arg) pictures.show();
+      else if (!/^#?\d+$/.test(arg) || !pictures.remove(Number(arg.replace('#',''))))
+        chat.note('Use /detach N with a staged image number or /detach for all.', true);
+    }
     else if (input === '/recover') {
       const draft = rejected.pop();
       if (draft) restore(draft);
       else chat.note('No rejected draft to recover.');
     }
     else if (cmd === '/image') {
-      stage();
-      try {
-        const path = input.slice(6).trim();
-        if (!path) throw new Error('Usage: /image PATH');
-        stage(attachment(path), path);
-      } catch (error) { chat.note(String(error), true); }
+      const path = input.slice(cmd.length).trim();
+      if (path) stagePath(path);
+      else chat.note('Usage: /image PATH', true);
     } else if (input === '/new') {
       if (!run.busy) { ready = false; api.send({ type: 'new_session' }); }
       else chat.note('Wait for the run to finish before starting a new session.');
@@ -380,18 +403,20 @@ async function start(config: Options, scripted: boolean) {
     } else if (input.startsWith('!') || (cmd.startsWith('/') && !menu.items.some(c => c.source && c.name === cmd.slice(1)))) {
       chat.note('Unsupported command. Use /help for available controls.', true);
     } else {
-      if (pending && !cmd.startsWith('/') && !state?.model?.input.includes('image')) {
+      if (pictures.count && !cmd.startsWith('/') && !state?.model?.input.includes('image')) {
         chat.note('This model does not accept images. Use /detach.', true);
         editor.setText(text);
         return;
       }
       const slash = cmd.startsWith('/');
       const message = slash ? input.replace(/^(\S+)\s+/, '$1 ') : text;
-      const picture = slash ? undefined : pending;
-      const id = api.send({ type: 'prompt', message, images: picture ? [picture] : undefined,
+      const staged = !slash && pictures.count ? pictures.current : undefined;
+      const id = api.send({ type: 'prompt', message, images: staged?.map(item => item.picture),
         streamingBehavior: followUp ? 'followUp' : 'steer' });
-      if (id) submitting = { id, text, picture };
-      if (picture) stage();
+      if (id) {
+        submitting = { id, text, pictures: staged };
+        if (staged) pictures.show();
+      }
     }
     redraw();
   }
@@ -406,24 +431,19 @@ async function start(config: Options, scripted: boolean) {
       if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) dialog.cancel();
       else if (dialog.readable()) return;
     } else if (paste.active) {
-      paste.handle(data, path => {
-        if (pending) return chat.note('One image at a time. Use /detach first.');
-        try { stage(attachment(path), path); }
-        catch (error) { chat.note(String(error), true); }
-      }, raw => editor.insertTextAtCursor(raw));
+      paste.handle(data, stagePath, raw => editor.insertTextAtCursor(raw));
       redraw();
     } else if (reading) {
       if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) { cancelPaste(); redraw(); }
       else if (!matchesKey(data, 'enter') && !matchesKey(data, 'alt+enter') && !matchesKey(data, 'ctrl+v')) return;
     } else if (ready && !menu.choosing && !/^\s*[!\/]/.test(editor.getText()) && matchesKey(data, 'ctrl+v')) {
-      if (pending) chat.note('One image at a time. Use /detach first.');
-      else { menu.dismiss(); pickerRequest = undefined; void fromClipboard(); }
+      menu.dismiss(); pickerRequest = undefined; void fromClipboard();
       redraw();
     } else if (ready && !menu.choosing && !/^\s*[!\/]/.test(editor.getText()) && paste.offer(data)) {
       menu.dismiss(); pickerRequest = undefined; redraw();
-    } else if (pending && !menu.choosing && ((matchesKey(data, 'backspace') && !editor.getCursor().line && !editor.getCursor().col)
+    } else if (pictures.count && !menu.choosing && ((matchesKey(data, 'backspace') && !editor.getCursor().line && !editor.getCursor().col)
         || (justStaged && (matchesKey(data, 'ctrl+-') || data === '\x1f')))) {
-      stage(); redraw();
+      pictures.remove(pictures.current.at(-1)!.id); justStaged = false; redraw();
     } else if (pickerRequest && matchesKey(data, 'escape')) {
       pickerRequest = undefined;
     } else if (menu.handle(data, editor.getText(), text => editor.setText(text), submit)) {

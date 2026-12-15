@@ -3,11 +3,16 @@ import { getSelectListTheme } from '@earendil-works/pi-coding-agent';
 import { Editor, getImageDimensions, truncateToWidth, type TUI } from '@earendil-works/pi-tui';
 import { paint, type Picture } from './view.ts';
 
+// Editor padding is symmetric: leave at least half the width for the draft.
+export function inlineMarker(width: number, marker: string) {
+  return marker.length > 0 && width >= 4 * (marker.length + 3);
+}
+
 export function makeEditor(ui: TUI, hint: () => string) {
   return new class extends Editor {
     marker = '';
     override render(width: number) {
-      const label = this.marker && width >= 2 * this.marker.length + 18 ? this.marker + ' ' : '';
+      const label = inlineMarker(width, this.marker) ? this.marker + ' ' : '';
       this.setPaddingX(2 + label.length);
       const rows = super.render(width);
       if (width >= 8 && rows[1]?.startsWith('  ')) {
