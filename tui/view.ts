@@ -26,7 +26,7 @@ export function image(pic: Picture, maxHeightCells = 6, demo = false, maxWidthCe
   return native;
 }
 
-export function transcriptImage(pic: Picture, demo = false, viewportRows = () => 0): Component {
+export function transcriptImage(pic: Picture, demo = false, viewportRows?: () => number | undefined): Component {
   let preview: Component | undefined;
   let height = 0;
   return {
@@ -35,7 +35,8 @@ export function transcriptImage(pic: Picture, demo = false, viewportRows = () =>
       if (width < 6) return [];
       // Leave room for a caption or status line. Pi fits the aspect ratio
       // within the remaining text column and caches by width, not height.
-      const rows = Math.max(1, viewportRows() - 1);
+      const allocated = viewportRows?.();
+      const rows = allocated === undefined ? 15 : Math.max(1, allocated - 1);
       if (!preview || rows !== height) {
         height = rows;
         preview = image(pic, rows, demo, Infinity);
@@ -130,7 +131,7 @@ export class ConversationViewport extends ScrollView {
 }
 
 export class Conversation extends Container {
-  private viewportRows = 0;
+  private viewportRows?: number;
   private hasPictures = false;
 
   setViewportHeight(rows: number) {
