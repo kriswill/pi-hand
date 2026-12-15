@@ -9,13 +9,13 @@ import { statusPanel, type Profile } from './status.ts';
 import { join, resolve } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
 import { CombinedAutocompleteProvider, ProcessTerminal, ScrollView, TuiAltScreen,
-  VStack, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
+  VStack, isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
 import { initTheme, type RpcSessionState } from '@earendil-works/pi-coding-agent';
 import { footerLine } from '../src/presentation.ts';
 import { Conversation, clean, lines, paint, type Picture } from './view.ts';
 import { Attachments, type Attachment } from './attachments.ts';
 import { localImageLinks } from './artifacts.ts';
-import { clipboardImage, pasteChoice } from './paste.ts';
+import { clipboardImage, pasteChoice, windowsPaste } from './paste.ts';
 import { dialogs } from './dialog.ts';
 import { makeEditor, attachment } from './input.ts';
 import { connect, type Event, type Options } from './rpc.ts';
@@ -481,7 +481,13 @@ async function start(config: Options, scripted: boolean) {
     submit(text);
   };
   ui.setFocus(editor);
+  const pairedPaste = windowsPaste();
   ui.addInputListener(data => {
+    const eligible = ready && !closing && !dialog.active && !paste.active && !reading &&
+      !menu.choosing && !/^\s*[!\/]/.test(editor.getText());
+    if (pairedPaste(data, eligible)) data = '\x16';
+    // Pi filters releases for focused components only, after global listeners.
+    if (closing || isKeyRelease(data)) return { consume: true };
     if (dialog.active) {
       if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) dialog.cancel();
       else if (dialog.readable()) return;
@@ -491,7 +497,7 @@ async function start(config: Options, scripted: boolean) {
     } else if (reading) {
       if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) { cancelPaste(); redraw(); }
       else if (!matchesKey(data, 'enter') && !matchesKey(data, 'alt+enter') && !matchesKey(data, 'ctrl+v')) return;
-    } else if (ready && !menu.choosing && !/^\s*[!\/]/.test(editor.getText()) && matchesKey(data, 'ctrl+v')) {
+    } else if (eligible && (matchesKey(data, 'ctrl+v') || (process.platform === 'win32' && matchesKey(data, 'alt+v')))) {
       menu.dismiss(); pickerRequest = undefined; void fromClipboard();
       redraw();
     } else if (ready && !menu.choosing && !/^\s*[!\/]/.test(editor.getText()) && paste.offer(data)) {
@@ -505,7 +511,9 @@ async function start(config: Options, scripted: boolean) {
       redraw();
     } else if (menu.choosing && (matchesKey(data, 'alt+enter') || matchesKey(data, 'ctrl+d'))) {
       menu.dismiss(); editor.setText(''); redraw();
-    } else if (matchesKey(data, 'ctrl+o')) chat.toggle();
+    } else if (matchesKey(data, 'ctrl+o')) {
+      if (!isKeyRepeat(data)) chat.toggle();
+    }
     else if (matchesKey(data, 'ctrl+d') && !editor.getText()) exit();
     else if (matchesKey(data, 'ctrl+c')) {
       if (run.busy) api.send({ type: 'abort' });
@@ -531,7 +539,9 @@ async function start(config: Options, scripted: boolean) {
     clock(false);
     api.close();
     status('clear');
-    ui.stop({ preserveScreen: true });
+    try {
+      if (process.platform === 'win32') await terminal.drainInput(250, 80);
+    } finally { ui.stop({ preserveScreen: true }); }
   }
   // Only after successful RPC shutdown, not during a switch or an unresolved command.
   if (ready && !syncFailed && !submitting && !scripted && !config.args.includes('--no-session') &&

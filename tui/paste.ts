@@ -1,3 +1,4 @@
+import { clipboardPng } from './bitmap.ts';
 import { drivePath } from './platform.ts';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -5,6 +6,17 @@ import { promisify } from 'node:util';
 import { getNativeClipboard, matchesKey, visibleWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui';
 import { imageBytes, maxImageBytes } from './input.ts';
 import { paint } from './view.ts';
+
+// Windows Terminal intercepts Ctrl+V. A bitmap produces an empty bracketed
+// paste followed by the enhanced Ctrl+V release. Neither alone is consent.
+export function windowsPaste(wt = process.platform === 'win32' && !!process.env.WT_SESSION) {
+  let until = -1;
+  return (data: string, eligible: boolean, now = performance.now()) => {
+    const paired = eligible && now <= until && data === '\x1b[118;5:3u';
+    until = wt && eligible && data === '\x1b[200~\x1b[201~' ? now + 500 : -1;
+    return paired;
+  };
+}
 
 // Only an explicit image-paste gesture reads the clipboard. Never fall back to text.
 export async function clipboardImage(signal: AbortSignal) {
@@ -15,7 +27,8 @@ export async function clipboardImage(signal: AbortSignal) {
   }
   const bytes = await getNativeClipboard()?.getImage();
   if (!bytes) throw Error('No clipboard image');
-  return imageBytes(bytes);
+  signal.throwIfAborted();
+  return imageBytes(bytes[0] === 0x42 && bytes[1] === 0x4d ? clipboardPng(bytes, maxImageBytes) : bytes);
 }
 
 // Recognize a whole terminal paste, not typed paths, /image arguments or snippets.

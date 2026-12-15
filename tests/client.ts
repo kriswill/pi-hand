@@ -235,7 +235,8 @@ cat pixel.png`, { mode: 0o700 });
   await waitFor('TOOL_OUTPUT', true);
   await click('click to expand');
   assert.ok(!(await waitFor('END_SCRIPT')).includes('TOOL_OUTPUT'));
-  keys('C-o');
+  // Windows Terminal enhanced keyboard: press, auto-repeat, release.
+  keys('-l', '\x1b[111;5u\x1b[111;5:2u\x1b[111;5:3u');
   await waitFor('TOOL_OUTPUT');
   keys('C-o');
   await waitFor('END_SCRIPT', true);

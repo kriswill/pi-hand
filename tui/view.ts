@@ -1,6 +1,7 @@
+import { pngPreview } from './bitmap.ts';
 import { monochrome } from './activity.ts';
 import { getMarkdownTheme, parseSkillBlock } from '@earendil-works/pi-coding-agent';
-import { Container, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
+import { Container, getCapabilities, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
   truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui';
 
 export const palette = {
@@ -17,8 +18,13 @@ const rail = paint('dim', ' │');
 const branch = paint('dim', ' ├─ ');
 const indent = rail + '  ';
 export type Picture = { type: 'image'; data: string; mimeType: string };
-export const image = (pic: Picture, maxHeightCells = 15) => new Image(pic.data, pic.mimeType,
-  { fallbackColor: (text) => paint('muted', text) }, { maxHeightCells, maxWidthCells: 64 });
+export function image(pic: Picture, maxHeightCells = 15): Component {
+  const native = new Image(pic.data, pic.mimeType,
+    { fallbackColor: (text) => paint('muted', text) }, { maxHeightCells, maxWidthCells: 64 });
+  if (process.platform === 'win32' && process.env.WT_SESSION && !monochrome && pic.mimeType === 'image/png' &&
+      !getCapabilities().images && getCapabilities().trueColor) return pngPreview(pic.data, maxHeightCells, native);
+  return native;
+}
 
 export function transcriptImage(pic: Picture): Component {
   const preview = image(pic);

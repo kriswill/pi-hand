@@ -1,6 +1,6 @@
 import { test, expect } from 'bun:test';
 import { stripTerminalSequences } from '@earendil-works/pi-tui';
-import { pastedImage, pasteChoice } from '../tui/paste.ts';
+import { pastedImage, pasteChoice, windowsPaste } from '../tui/paste.ts';
 import { imageBytes, maxImageBytes } from '../tui/input.ts';
 
 const bracket = (text: string) => `\x1b[200~${text}\x1b[201~`;
@@ -67,4 +67,27 @@ test('at 30×4 every approved filename is losslessly visible, including repeated
   expect(decodeURI(expanded.slice(1,-2).join(''))).toBe(long);
   approve();
   expect(selected).toEqual([long]);
+});
+
+test('Windows Terminal empty paste must pair with a fresh, adjacent Ctrl+V release', () => {
+  const release = '\x1b[118;5:3u';
+  const pair = windowsPaste(true);
+  expect(pair(release,true,0)).toBe(false);
+  expect(pair(bracket(''),true,1)).toBe(false);
+  expect(pair(release,true,2)).toBe(true);
+  expect(pair(release,true,3)).toBe(false);
+  for (const data of ['caption','/tmp/a.png']) {
+    expect(pair(bracket(data),true,4)).toBe(false);
+    expect(pair(release,true,5)).toBe(false);
+  }
+  for (const args of [[false,true,5],[true,false,5],[true,true,600]] as const) {
+    pair(bracket(''),args[0],4);
+    expect(pair(release,args[1],args[2])).toBe(false);
+  }
+  pair(bracket(''),true,8);
+  pair('x',true,9);
+  expect(pair(release,true,10)).toBe(false);
+  const other = windowsPaste(false);
+  other(bracket(''),true,11);
+  expect(other(release,true,12)).toBe(false);
 });

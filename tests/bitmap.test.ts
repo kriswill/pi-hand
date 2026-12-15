@@ -1,0 +1,53 @@
+import { expect, test } from 'bun:test';
+import { stripTerminalSequences } from '@earendil-works/pi-tui';
+import { PhotonImage } from '@silvia-odwyer/photon-node';
+import { clipboardPng, pngPreview } from '../tui/bitmap.ts';
+import { imageBytes, maxImageBytes } from '../tui/input.ts';
+import { readFileSync } from 'node:fs';
+
+function bmp(extra: boolean) {
+  const b = Buffer.alloc(138 + (extra ? 12 : 0) + 16);
+  b.write('BM');
+  for (const [offset, value] of [[2,b.length],[10,138],[14,124],[18,2],[22,2],[30,3],[34,16],
+    [54,0xff0000],[58,0xff00],[62,0xff]] as const) b.writeUInt32LE(value,offset);
+  b.writeUInt16LE(1,26); b.writeUInt16LE(32,28);
+  if (extra) b.copy(b,138,54,66);
+  b.set([255,0,0,255, 255,255,255,255, 0,0,255,255, 0,255,0,255],b.length-16);
+  return b;
+}
+
+test('Windows V5 clipboard bitmap becomes a correctly oriented PNG without altering the source', () => {
+  for (const extra of [false,true]) {
+    const bytes = bmp(extra), original = Buffer.from(bytes);
+    const png = clipboardPng(bytes,maxImageBytes);
+    expect(bytes).toEqual(original);
+    expect(imageBytes(png).mimeType).toBe('image/png');
+    const decoded = PhotonImage.new_from_byteslice(png);
+    try {
+      expect([...decoded.get_raw_pixels()]).toEqual([255,0,0,255, 0,255,0,255, 0,0,255,255, 255,255,255,255]);
+    } finally { decoded.free(); }
+  }
+});
+
+test('reject malformed headers, invalid dimensions, unrecognized trailing data and oversized input', () => {
+  for (const offset of [0,2,10,14,18,22,26,28,30,54,58,62,66,138]) {
+    const b = bmp(true); b[offset] = b[offset]! ^ 1;
+    expect(() => clipboardPng(b,maxImageBytes)).toThrow();
+  }
+  expect(() => clipboardPng(bmp(false),140)).toThrow();
+  expect(() => clipboardPng(bmp(false).subarray(0,60),maxImageBytes)).toThrow();
+});
+
+test('Windows thumbnail respects width, height and invalid input fallback on resize', () => {
+  const data = readFileSync(new URL('./assets/checks.png',import.meta.url)).toString('base64');
+  const fallback = {render:()=>['label'], invalidate(){}};
+  const preview = pngPreview(data,6,fallback);
+  const frame = preview.render(80);
+  expect(frame.length).toBe(6);
+  expect(frame[0]).toContain('\x1b[38;2;');
+  expect(preview.render(80)).toBe(frame);
+  for (const row of preview.render(12)) expect(stripTerminalSequences(row)).toBe('▀'.repeat(12));
+  expect(preview.render(4)).toEqual(['label']);
+  expect(preview.render(80)).toEqual(frame);
+  expect(pngPreview('invalid',6,fallback).render(80)).toEqual(['label']);
+});
