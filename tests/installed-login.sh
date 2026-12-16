@@ -9,8 +9,18 @@ tar -xzf dist/npm/pi-hand.tgz -C "$work"
 ln -s "$PWD/node_modules" "$work/package/node_modules"
 ln -s "$work/package/bin/pi-hand.mjs" "$work/bin/pi-hand"
 chmod +x "$work/package/bin/pi-hand.mjs"
+# Intercept the browser route before Pi starts. Only the explicit key route
+# may reach Pi's auth prompt, where the test enters a synthetic value.
+cat > "$work/offline.cjs" <<'JS'
+const args = process.argv.slice(2);
+if (args[0] === 'auth' && JSON.stringify(args) !== JSON.stringify(['auth', 'login', 'anthropic', '--api-key'])) {
+  require('node:assert/strict').deepEqual(args, ['auth', 'login', 'anthropic']);
+  require('node:fs').writeFileSync('subscription-selected', 'yes', { flag: 'wx' });
+  process.exit(1); // simulate cancellation
+}
+JS
 cd "$work/home"
-tm() { env -i HOME="$PWD" LANG=C.UTF-8 PI_OFFLINE=1 PATH="$work/bin" SHELL="$work/bin/bash" "$(command -v tmux)" -S "$work/socket" -f /dev/null "$@"; }
+tm() { env -i HOME="$PWD" LANG=C.UTF-8 PI_OFFLINE=1 NODE_OPTIONS="--require=\"$work/offline.cjs\"" PATH="$work/bin" SHELL="$work/bin/bash" "$(command -v tmux)" -S "$work/socket" -f /dev/null "$@"; }
 wait_for() {
   for _ in {1..200}; do
     screen=$(tm capture-pane -p)
@@ -23,8 +33,8 @@ wait_for() {
 open() {
   tm send-keys /login Enter
   wait_for 'Sign in with Pi'
-  [[ $screen == *Anthropic* ]]
-  tm send-keys Enter
+  [[ $screen == *"Anthropic API key"* ]]
+  tm send-keys Down Enter
   wait_for 'Enter Anthropic API key:'
 }
 tm new-session -d -x 94 -y 26 'pi-hand; echo EXIT=$?; exec bash --norc'
@@ -37,6 +47,11 @@ tm send-keys /login Enter
 wait_for 'Sign in with Pi'
 tm send-keys Escape
 sleep .2
+tm send-keys /login Enter
+wait_for 'Anthropic Claude Pro/Max'
+tm send-keys Enter
+wait_for 'Sign-in cancelled or incomplete'
+[[ -f subscription-selected ]]
 open
 tm send-keys C-c
 wait_for 'Sign-in cancelled or incomplete'

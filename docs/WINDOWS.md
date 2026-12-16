@@ -56,7 +56,10 @@ Already set up? pi-hand uses your Pi profile, including `PI_CODING_AGENT_DIR` if
 ### First sign-in (unreleased npm build)
 
 1. In the empty pi-hand session, type `/login` and press Enter. Choose a provider with the arrow keys and Enter. Esc closes the picker.
-2. For Claude, choose **Anthropic**. This route needs an [Anthropic Console API key](https://console.anthropic.com/settings/keys), not a Claude subscription password. Wait for `Enter Anthropic API key:` in Pi’s own terminal prompt. Input is hidden. Never paste credentials in chat or on a command line.
+2. For Claude, choose the method that matches your account:
+   - **Anthropic Claude Pro/Max**: follow Pi’s browser sign-in for your subscription. No API key needed.
+   - **Anthropic API key**: wait for `Enter Anthropic API key:` and enter your [Console key](https://console.anthropic.com/settings/keys) at Pi’s hidden prompt.
+   - Never paste keys or sign-in codes into chat or a shell command.
 3. Pi saves the credential in its normal profile and pi-hand reopens. Type `/model`, filter by `anthropic`, select a Claude model and press Enter. This selects a model; it does not sign you in.
 4. Type `/status` to check the provider and model without spending tokens. “Configured” means a credential is present, not that the provider has accepted it. Send a coding task when ready. Real prompts may cost money and can run Bash commands that change files.
 

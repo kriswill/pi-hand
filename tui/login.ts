@@ -4,7 +4,8 @@ import type { Options } from './rpc.ts';
 // The picker selects fixed Pi commands. Neither chat text nor provider output
 // passes through this module; Pi owns the terminal and its normal profile.
 export const providers = [
-  { name: 'Anthropic', description: 'Claude · API key', args: ['anthropic', '--api-key'] },
+  { name: 'Anthropic Claude Pro/Max', description: 'Subscription · browser', args: ['anthropic'] },
+  { name: 'Anthropic API key', description: 'Claude · Console', args: ['anthropic', '--api-key'] },
   { name: 'ChatGPT', description: 'OpenAI Codex · browser', args: ['openai-codex'] },
   { name: 'OpenAI', description: 'API key', args: ['openai', '--api-key'] },
   { name: 'Google', description: 'Gemini · API key', args: ['google', '--api-key'] },
