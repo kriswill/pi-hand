@@ -44,3 +44,9 @@ The root package is private to prevent accidental publication. `bun run pack:npm
 Copyright © 2026 Kris Williams. pi-hand is distributed under the [MIT license](../LICENSE.md). Preserve the copyright and license text with copies or substantial portions of the software. See [third-party notices](../THIRD_PARTY_NOTICES.md) for attribution and upstream license texts.
 
 This project was developed with substantial AI assistance. Coding agents wrote and revised code, tests and documentation, ran experiments, and reviewed each other's changes under human direction. Agent review is not an independent human audit. Review the code and permissions before using it with private projects.
+
+## Rolling Pi compatibility
+
+`bash scripts/check-upstream.sh latest` packs the current extension, installs the npm stable Pi CLI in a temporary directory and tests actual loopback requests against that host. This checks extension loading, off/on behavior, prompts, tool restrictions and Bash output, not standalone UI or full upstream compatibility. `bash scripts/check-upstream.sh next` tests a published preview if available, otherwise prints a skip notice.
+
+The separate **Pi extension compatibility** workflow runs weekly and on manual dispatch. Investigate stable failures; the preview job is advisory. Neither changes dependency pins, publishes a package or gates the release. `bun run ci` still qualifies the packaged standalone runtime against pinned Pi 1.8.0.
