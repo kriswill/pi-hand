@@ -45,11 +45,14 @@ tm send-keys '/login invalid' Enter
 wait_for 'Use /login without arguments'
 tm send-keys /login Enter
 wait_for 'Sign in with Pi'
-tm send-keys Escape
+tm send-keys 'github-copilot oauth'
+wait_for 'GitHub Copilot OAuth'
+[[ $screen != *'Anthropic API key'* ]]
+tm send-keys Tab Escape
 sleep .2
 tm send-keys /login Enter
 wait_for 'Anthropic Claude Pro/Max'
-tm send-keys Enter
+tm send-keys 'claude subscription' Enter
 wait_for 'Sign-in cancelled or incomplete'
 [[ -f subscription-selected ]]
 open
@@ -70,6 +73,11 @@ wait_for 'EXIT=0'
 tm respawn-pane -k 'pi-hand; echo EXIT=$?; exec bash --norc'
 wait_for 'claude-'
 [[ $screen != *'Use /login to connect'* ]]
+tm send-keys /login Enter
+wait_for 'Anthropic API key'
+[[ $screen =~ Anthropic[[:space:]]API[[:space:]]key[[:space:]]+saved ]]
+tm send-keys Escape
+sleep .2
 tm send-keys /quit Enter
 wait_for 'EXIT=0'
 echo 'Packaged Pi login: no global Pi, cancellation, synthetic Anthropic setup, model picker and configured restart passed.'

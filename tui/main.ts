@@ -1,5 +1,5 @@
 import { opening, cleanup, repaired, followup, demoReview } from './showcase.ts';
-import { noModel, providers, setupHint, signIn, type Provider } from './login.ts';
+import { noModel, discoverProviders, setupHint, signIn, type Provider } from './login.ts';
 import { selfUpdate } from './self-update.ts';
 import { updates, updateLabel } from './update.ts';
 import { resumeCommand } from './platform.ts';
@@ -460,10 +460,25 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       const blocked = () => chat.note('Sign-in needs an empty session. Open pi-hand in a new terminal, use /login, then reopen this session.');
       if (!fresh()) return blocked();
       chat.note('Choose a provider. Pi will take over the terminal for sign-in, then pi-hand will reopen. Never enter keys in chat.');
-      menu.choose('Sign in with Pi', providers.map(({ name, description }) => ({ name, description, group: 'Model' })), name => {
-        if (!fresh()) return blocked();
-        login = providers.find(p => p.name === name);
-        if (login) exit();
+      // Reserve filter input immediately, even while the local catalog loads.
+      const current = menu.choose('Loading Pi providers…', [], () => {});
+      void discoverProviders().then(providers => {
+        if (closing || !current()) return;
+        if (!providers.length) throw Error('Empty provider registry');
+        menu.choose('Sign in with Pi · type to filter', providers, name => {
+          if (!fresh()) return blocked();
+          const choice = providers.find(p => p.name === name);
+          if (!choice?.args) return chat.note('Configure this provider outside Pi, then restart and use /model.');
+          login = choice;
+          exit();
+        });
+        menu.change(editor.getText());
+        redraw();
+      }).catch(() => {
+        if (closing || !current()) return;
+        menu.dismiss(); editor.setText('');
+        chat.note('Could not load providers. Check your Pi profile and retry /login.', true);
+        redraw();
       });
       return;
     }

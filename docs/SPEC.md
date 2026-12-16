@@ -6,7 +6,7 @@ Public early-adopter release: 0.1.1. The standalone terminal remains experimenta
 
 - **Shipped:** `pi-hand` runs the standalone terminal with the packaged Pi runtime. `pi-hand --demo` uses a disposable profile and loopback provider. The Pi catalog installs the extension for Pi’s own interface; `pi --hand` activates the profile. The two installation paths are alternatives.
 - **Opt-in:** provider-facing telemetry, model edit proposals, grouped review, recall and local file checkpoints require explicit options. The demo’s one synthetic cleanup approval grants no authority in real sessions.
-- **First run (unreleased):** when the standalone client has no model, show `/login` and `/model`. Sign-in hands an idle empty session to Pi’s own provider command. Never send login arguments to the model or record them in chat history. Pi owns credential input and storage. Model selection and `/status` inspect configuration, not provider acceptance.
+- **First run (unreleased):** when the standalone client has no model, show `/login` and `/model`. Discover methods from the local Pi CLI registry, filter by name, ID, model or method, and mark stored methods without probing accounts. Sign-in hands an idle empty session to Pi’s own provider command. Never send login arguments to the model or record them in chat history. Pi owns credential input and storage. Model selection and `/status` inspect configuration, not provider acceptance.
 - **Compatibility:** the catalog extension runs inside the user’s Pi. Rolling host smoke tests do not replace the pinned standalone qualification or imply desktop coverage.
 
 ## Question
