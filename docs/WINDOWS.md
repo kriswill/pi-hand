@@ -19,6 +19,8 @@ pi-hand.cmd --version
 pi-hand.cmd --self-test
 ```
 
+If PowerShell cannot find `pi-hand.cmd`, see [Command not found](#command-not-found).
+
 The default install follows `latest`. For the separate prerelease channel (which can lag `latest`), use `npm.cmd install -g @kriswill/pi-hand@next` **instead**. Both install the same command. `npm.cmd` and `pi-hand.cmd` use Windows command shims so you don't have to change PowerShell's script execution policy.
 
 The self-test uses a temporary profile and a local simulated provider. No login or paid API call is needed. Expect a line ending in `Bash, Unicode, session resume without replay, no-tools passed.`
@@ -63,6 +65,8 @@ Already set up? pi-hand uses your Pi profile, including `PI_CODING_AGENT_DIR` if
 3. Pi saves the credential in its normal profile and pi-hand reopens. Type `/model`, filter by `anthropic`, select a Claude model and press Enter. This selects a model; it does not sign you in.
 4. Type `/status` to check the provider and model without spending tokens. “Configured” means a credential is present, not that the provider has accepted it. Send a coding task when ready. Real prompts may cost money and can run Bash commands that change files.
 
+On a normal launch, `/model` remembers your choice for future pi-hand sessions in this profile. [Explicit launch options](CLIENT.md#model-preference) take precedence.
+
 Ctrl+C cancels Pi’s prompt. Retry `/login` in an empty session. If `/model` is empty, check your profile directory, retry sign-in and check `/model` again. For a session with work in progress, open a new PowerShell tab and run `pi-hand.cmd` there for setup. Restart the original client to reload the profile. The demo never signs you in.
 
 Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects the conversation, not the previous launch restrictions. `--workspace` file recovery is unavailable on Windows.
@@ -88,9 +92,26 @@ This removes the npm CLI, not your Pi settings or saved sessions.
 
 ## Troubleshooting
 
-- **Command not found:** run `npm.cmd prefix -g`. On Windows the launcher is directly in that directory, not a `bin` subdirectory. Try `& (Join-Path (npm.cmd prefix -g) 'pi-hand.cmd') --version`. If that works, check that the directory is on your user PATH and reopen the terminal.
 - **No permission to install globally:** in a separate writable folder run `npm.cmd install @kriswill/pi-hand`, then `& .\node_modules\.bin\pi-hand.cmd --self-test`. Use the full path to that launcher from your project. Don't run an elevated terminal just to install pi-hand.
 - **Bash not found:** check that Git Bash works. The isolated demo and self-test recognize standard Git for Windows locations and Pi's `%USERPROFILE%\.pi\agent\win-git-bash` installation, not arbitrary shell settings from your real profile.
+
+### Command not found
+
+If `npm.cmd` itself is missing, reopen Windows Terminal after installing Node.js. If npm installed pi-hand but PowerShell cannot find `pi-hand.cmd`, check the current user’s global launcher directly:
+
+```powershell
+$prefix = npm.cmd prefix -g
+& (Join-Path $prefix 'pi-hand.cmd') --version
+```
+
+If that prints the version, use `& (Join-Path $prefix 'pi-hand.cmd')` to start immediately, or add the directory for this PowerShell session only:
+
+```powershell
+$env:Path = "$env:Path;$prefix"
+pi-hand.cmd --self-test
+```
+
+For a permanent fix, add the directory printed by `npm.cmd prefix -g` to your **user** Path and reopen Windows Terminal. On Windows the launcher is directly in that directory, not `bin`. This can happen when Node was installed by a different account. If the launcher is missing, check `npm.cmd list -g @kriswill/pi-hand` and reinstall under your own account.
 
 ## Other options
 

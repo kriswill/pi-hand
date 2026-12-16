@@ -1,3 +1,4 @@
+import { modelPreference } from './model-preference.ts';
 import { opening, cleanup, repaired, followup, demoReview } from './showcase.ts';
 import { noModel, discoverProviders, setupHint, signIn, type Provider } from './login.ts';
 import { selfUpdate } from './self-update.ts';
@@ -42,6 +43,11 @@ function resume(file: string, cwd: string) {
 async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   let login: Provider | undefined;
   let firstSync = true;
+  const preference = scripted ? undefined : modelPreference(config.args);
+  let savedModel = preference?.read();
+  let restoring: string | undefined;
+  let restoreFailed = false;
+  let selection: string | undefined;
   initTheme('dark');
   const terminal = new ProcessTerminal();
   const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
@@ -213,6 +219,12 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         submitting = undefined;
       }
       if (!e.success) {
+        if (restoring && e.id === restoring) {
+          restoring = undefined;
+          restoreFailed = true;
+          refresh(true);
+        }
+        if (selection && selection === e.id) selection = undefined;
         if (e.id === statusRequest?.id) statusRequest = undefined;
         chat.note(e.error, true);
         if (e.command==='switch_session') switching=undefined;
@@ -237,6 +249,15 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
             if (switching.id!==e.data.sessionId || switching.path!==e.data.sessionFile || !unchanged(switching))
               throw Error('Session changed during switch. Reopen a verified session.');
             switching=undefined;
+          }
+          // Restore once, before the first prompt can be sent. Pi RPC checks
+          // the exact provider/id against the available registry and auth.
+          const saved = savedModel;
+          savedModel = undefined;
+          if (saved && !e.data.messageCount && !e.data.isStreaming && !e.data.isCompacting &&
+              (saved.provider !== e.data.model?.provider || saved.id !== e.data.model.id)) {
+            restoring = api.send({ type: 'set_model', provider: saved.provider, modelId: saved.id });
+            break;
           }
           const changed = state?.sessionId !== e.data.sessionId;
           if (changed) { checkpoint?.clear(); cancelPaste(); observedSession = undefined; edit.finish(); pressure.reset(); }
@@ -291,9 +312,9 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
             description: provider === state?.model?.provider && id === state.model.id ? 'current' : clean(name),
           })).filter(m => !/[\p{Cc}\p{Cf}]/u.test(m.name));
           if (!models.length) chat.note(scripted ? 'No demo model available.' : 'No models available. Retry /login, then /model. Check that you are using the same Pi profile.', true);
-          else menu.choose('Choose model', models, name => {
+          else menu.choose(preference ? 'Choose model · remember for future pi-hand launches' : 'Choose model', models, name => {
             const model = models.find(m => m.name === name);
-            if (model && !run.busy && ready) api.send({ type: 'set_model', provider: model.provider, modelId: model.id });
+            if (model && !run.busy && ready) selection = api.send({ type: 'set_model', provider: model.provider, modelId: model.id });
           });
           break;
         }
@@ -309,7 +330,20 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
           });
           break;
         }
-        case 'set_model': chat.note(`Model: ${e.data.provider}/${e.data.id}`); refresh(); break;
+        case 'set_model': {
+          if (restoring && e.id === restoring) {
+            restoring = undefined;
+            refresh(true);
+            break;
+          }
+          chat.note(`Model: ${e.data.provider}/${e.data.id}`);
+          if (selection && selection === e.id) {
+            selection = undefined;
+            if (preference && !preference.save(e.data)) chat.note('Model selected for this session only. Could not save the pi-hand preference.', true);
+          }
+          refresh();
+          break;
+        }
         case 'set_thinking_level': chat.note('Reasoning effort updated.'); refresh(); break;
         case 'set_session_name': chat.note('Session renamed.'); refresh(); break;
         case 'clone': refresh(true); break;
@@ -325,6 +359,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         status(run.busy ? 'working' : 'idle');
         if (firstSync && !scripted) {
           firstSync = false;
+          if (restoreFailed) chat.note('Saved model unavailable. Check /status or choose another with /model before sending a prompt.', true);
           if (signedIn === false) chat.note('Sign-in cancelled or incomplete. Retry /login or use /model to check existing models.');
           if (noModel(state?.model)) chat.note(setupHint);
           else if (signedIn) chat.note('Pi setup finished. Use /model to choose a model and /status to check your selection.');

@@ -63,15 +63,23 @@ tm send-keys 'SYNTHETIC-NOT-A-KEY' Enter
 wait_for 'Pi setup finished'
 tm send-keys /model Enter
 wait_for 'anthropic/claude-'
+[[ $screen =~ (claude-[a-z0-9.-]+)[[:space:]]+current ]]
+initial=${BASH_REMATCH[1]}
 tm send-keys Down Enter
 wait_for 'Model: anthropic/'
+[[ $screen =~ Model:[[:space:]]anthropic/(claude-[a-z0-9.-]+) ]]
+selected=${BASH_REMATCH[1]}
+[[ $initial != "$selected" ]]
 tm send-keys /status Enter
 wait_for 'model calls 0 · tool calls 0'
 [[ $screen == *Anthropic* ]]
 tm send-keys /quit Enter
 wait_for 'EXIT=0'
 tm respawn-pane -k 'pi-hand; echo EXIT=$?; exec bash --norc'
-wait_for 'claude-'
+wait_for "$selected"
+tm send-keys /status Enter
+wait_for 'model calls 0 · tool calls 0'
+[[ $screen == *"$selected"* && $screen != *"$initial"* ]]
 [[ $screen != *'Use /login to connect'* ]]
 tm send-keys /login Enter
 wait_for 'Anthropic API key'
@@ -80,4 +88,18 @@ tm send-keys Escape
 sleep .2
 tm send-keys /quit Enter
 wait_for 'EXIT=0'
+tm respawn-pane -k "pi-hand --provider anthropic --model $initial; echo EXIT=\$?; exec bash --norc"
+wait_for "$initial"
+tm send-keys /quit Enter
+wait_for 'EXIT=0'
+file=.pi/agent/pi-hand-model.json
+[[ $(cat "$file") == *"$selected"* ]]
+echo '{"provider":"missing","id":"removed"}' >"$file"
+tm respawn-pane -k 'pi-hand; echo EXIT=$?; exec bash --norc'
+wait_for 'Saved model unavailable'
+tm send-keys /status Enter
+wait_for 'model calls 0 · tool calls 0'
+tm send-keys /quit Enter
+wait_for 'EXIT=0'
+[[ $(cat "$file") == *removed* ]]
 echo 'Packaged Pi login: no global Pi, cancellation, synthetic Anthropic setup, model picker and configured restart passed.'
