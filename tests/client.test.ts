@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
 import { monochrome } from '../tui/activity.ts';
 import { expect, test } from 'bun:test';
-import { getCapabilities, setCapabilities, TuiAltScreen, VStack, type Terminal } from '@earendil-works/pi-tui';
+import { PhotonImage } from '@silvia-odwyer/photon-node';
+import { getCellDimensions, setCellDimensions, getCapabilities, setCapabilities, TuiAltScreen, VStack, type Terminal } from '@earendil-works/pi-tui';
 import { initTheme } from '@earendil-works/pi-coding-agent';
 import { Conversation, ConversationViewport, image, lines, paint, transcriptImage } from '../tui/view.ts';
 import { options } from '../tui/options.ts';
@@ -11,6 +11,13 @@ const pixel = {
   data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
 };
 
+function png(width: number, height: number) {
+  const source = new PhotonImage(new Uint8Array(width * height * 4).fill(255), width, height);
+  try { return { ...pixel, data: Buffer.from(source.get_bytes()).toString('base64') }; }
+  finally { source.free(); }
+}
+const square = png(1024, 1024);
+
 test('Pi image component emits graphics for Kitty and iTerm2, dimensions elsewhere', () => {
   const caps = getCapabilities();
   try {
@@ -18,7 +25,10 @@ test('Pi image component emits graphics for Kitty and iTerm2, dimensions elsewhe
       setCapabilities({ ...caps, images });
       const rows = image(pixel).render(80);
       const framed = transcriptImage(pixel).render(84);
-      expect(framed).toHaveLength(15);
+      expect(framed).toHaveLength(1);
+      expect(rows).toHaveLength(1);
+      if (images === 'kitty') expect(rows[0]).not.toMatch(/,[cr]=/);
+      else expect(rows[0]).toContain('width=1px');
       expect(framed.every(row => row.startsWith(paint('dim', ' │') + '  '))).toBe(true);
       expect(framed.join('')).toContain(images === 'kitty' ? '\x1b_G' : '\x1b]1337;File=');
       expect(rows.join('')).toContain(images === 'kitty' ? '\x1b_G' : '\x1b]1337;File=');
@@ -26,6 +36,30 @@ test('Pi image component emits graphics for Kitty and iTerm2, dimensions elsewhe
     setCapabilities({ ...caps, images: null });
     expect(transcriptImage(pixel).render(80).join('')).toContain('1x1');
   } finally { setCapabilities(caps); }
+});
+
+test('native placements reserve partial cells without magnifying the source, even after resize', () => {
+  const caps = getCapabilities(), cell = getCellDimensions();
+  try {
+    setCapabilities({ ...caps, images: 'kitty' });
+    setCellDimensions({ widthPx: 10, heightPx: 20 });
+    const picture = png(203, 91);
+    const preview = transcriptImage(picture, false, () => 50);
+    for (const width of [120, 20, 120]) {
+      const frame = preview.render(width);
+      if (width === 20) expect(frame[0]).toContain('c=14,');
+      else {
+        expect(frame).toHaveLength(5);
+        expect(frame[0]).not.toMatch(/,[cr]=/);
+        expect(frame[0]).toContain('f=100');
+      }
+    }
+    expect(image(png(1000, 1)).render(42)[0]).toContain(',c=40,i=');
+    expect(image(png(1, 1000)).render(42)[0]).toContain(',r=6,i=');
+    setCellDimensions({ widthPx: 8, heightPx: 16 });
+    expect(preview.render(120)).toHaveLength(6);
+    expect(image(picture).render(80)[0]).not.toMatch(/,[cr]=/);
+  } finally { setCellDimensions(cell); setCapabilities(caps); }
 });
 
 test('transcript graphics follow the allocated chat area, including height-only changes', () => {
@@ -39,7 +73,7 @@ test('transcript graphics follow the allocated chat area, including height-only 
       const viewport = new ConversationViewport(chat);
       const resize = (rows: number) => viewport.updateLayout(100, rows, () => {});
       resize(48);
-      chat.picture(pixel);
+      chat.picture(square);
       const large = viewport.render(102);
       expect(large.length).toBe(47);
       if (images === 'kitty') expect(large.join('')).toContain('c=94,r=47');
@@ -53,7 +87,7 @@ test('transcript graphics follow the allocated chat area, including height-only 
       expect(viewport.render(5)).toHaveLength(0);
       resize(1);
       expect(viewport.render(102)).toHaveLength(1);
-      expect(image(pixel, 6).render(102)).toHaveLength(6);
+      expect(image(square, 6).render(102)).toHaveLength(6);
       chat.clear();
       resize(32);
       expect(redraws).toBe(3);
@@ -84,6 +118,44 @@ function fakeTerminal() {
   return { terminal, output: () => output, reset: () => { output = ''; } };
 }
 
+test('Kitty crops the actual padded display bitmap at native resolution when scrolling', () => {
+  const caps = getCapabilities(), cell = getCellDimensions();
+  const { terminal, output, reset } = fakeTerminal();
+  terminal.columns = 40;
+  terminal.rows = 10;
+  setCapabilities({ ...caps, images: 'kitty' });
+  setCellDimensions({ widthPx: 10, heightPx: 20 });
+  const ui = new TuiAltScreen(terminal);
+  const chat = new Conversation(() => ui.requestRender());
+  const viewport = new ConversationViewport(chat);
+  const picture = png(203, 81);
+  chat.picture(picture);
+  chat.addChild(lines(() => Array(20).fill('tail')));
+  ui.setLayoutRoot(viewport);
+  try {
+    ui.start();
+    ui.renderNow();
+    ui.renderNow();
+    viewport.scrollTo(0);
+    ui.renderNow();
+    const data = /\x1b_Ga=T,[^;]+;([^\x1b]+)/.exec(output())![1]!;
+    const preview = PhotonImage.new_from_byteslice(Buffer.from(data, 'base64'));
+    try {
+      expect(preview.get_width()).toBe(203);
+      expect(preview.get_height()).toBe(100);
+      const pixels = preview.get_raw_pixels();
+      expect(pixels[203 * 81 * 4 - 1]).toBe(255);
+      expect(pixels.slice(203 * 81 * 4).every(v => v === 0)).toBe(true);
+    } finally { preview.free(); }
+    for (const offset of [1, 4]) {
+      reset();
+      viewport.scrollTo(offset);
+      ui.renderNow();
+      expect(output()).toContain(`y=${offset * 20},h=${100 - offset * 20},r=${5 - offset}`);
+    }
+  } finally { ui.stop(); setCellDimensions(cell); setCapabilities(caps); }
+});
+
 test('Pi 1.8 alternate screen disables iTerm2 graphics and renders a label', () => {
   const caps = getCapabilities();
   const { terminal, output } = fakeTerminal();
@@ -93,7 +165,7 @@ test('Pi 1.8 alternate screen disables iTerm2 graphics and renders a label', () 
   ui.setLayoutRoot(new ConversationViewport(chat));
   try {
     ui.start();
-    chat.picture(pixel);
+    chat.picture(square);
     ui.renderNow();
     expect(getCapabilities().images).toBeNull();
     expect(ui.getScreenLines().join('')).toContain('image/png');
@@ -109,8 +181,8 @@ test('image reflow keeps the reader anchored when the editor or terminal resizes
   const chat = new Conversation(() => ui.requestRender());
   const viewport = new ConversationViewport(chat);
   let editorRows = 4;
-  chat.picture(pixel);
-  chat.picture(pixel);
+  chat.picture(square);
+  chat.picture(square);
   chat.addChild(lines(() => Array.from({ length: 60 }, (_, i) => `text ${i}`)));
   ui.setLayoutRoot(new VStack([
     { component: viewport, grow: 1, basis: 0 },
@@ -150,8 +222,8 @@ test('image reflow keeps the reader anchored when the editor or terminal resizes
     terminal.columns = 102;
     terminal.rows = 20;
     chat.clear();
-    chat.picture(pixel);
-    chat.picture(pixel);
+    chat.picture(square);
+    chat.picture(square);
     chat.addChild(lines(() => Array(10).fill('tail')));
     ui.renderNow();
     ui.renderNow();
@@ -176,7 +248,7 @@ test('Pi corrects scroll bounds on the requested second frame and clears Kitty p
   const chat = new Conversation(() => { redraws++; ui.requestRender(); });
   const viewport = new ConversationViewport(chat);
   chat.addChild(lines(() => Array(60).fill('earlier messages')));
-  chat.picture(pixel);
+  chat.picture(square);
   ui.setLayoutRoot(new VStack([
     { component: viewport, grow: 1, basis: 0 },
     { component: lines(() => Array(editorRows).fill('editor')) },
@@ -212,7 +284,7 @@ test('Pi corrects scroll bounds on the requested second frame and clears Kitty p
     ui.renderNow();
     expect(viewport.scrollTop).toBe(0);
     expect(output()).toContain('\x1b_Ga=d,d=a,');
-    chat.picture(pixel);
+    chat.picture(square);
     ui.renderNow();
     expect(output()).toContain('c=84,r=42,');
   } finally { ui.stop(); setCapabilities(caps); }
@@ -226,7 +298,7 @@ test.skipIf(monochrome)('PNG text fallback resizes at fixed width through the co
     setCapabilities({ ...caps, images: null, trueColor: true });
     // Demo mode enables the Windows Terminal fallback on every platform.
     const chat = new Conversation(() => {}, true);
-    chat.picture({ ...pixel, data: readFileSync(new URL('./assets/checks.png', import.meta.url)).toString('base64') });
+    chat.picture(square);
     for (const rows of [21, 8, 21]) {
       chat.setViewportHeight(rows);
       const frame = chat.render(160);

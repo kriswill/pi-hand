@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import type { Component } from '@earendil-works/pi-tui';
+import { getCellDimensions, type Component } from '@earendil-works/pi-tui';
 
 // Pi 1.8 ships Photon. Resolve from Pi (including the ZIP launcher's managed
 // installation), not from the user's project. Load WASM only on first use.
@@ -27,6 +27,22 @@ export function clipboardPng(bytes: Uint8Array, limit: number) {
   try { return image.get_bytes(); } finally { image.free(); }
 }
 
+// Pi crops Kitty graphics in whole rows. Complete the last display row
+// with transparent pixels so even a one-row crop is an in-bounds 1:1 slice.
+export function padPreview(data: string, width: number, height: number, bottom: number) {
+  if (data.length > 14_000_000 || width * (height + bottom) > 4_194_304) return;
+  try {
+    const lib = photon();
+    const source = lib.PhotonImage.new_from_byteslice(Buffer.from(data, 'base64'));
+    try {
+      if (source.get_width() !== width || source.get_height() !== height) return;
+      const padded = lib.padding_bottom(source, bottom, new lib.Rgba(0, 0, 0, 0));
+      try { return Buffer.from(padded.get_bytes()).toString('base64'); }
+      finally { padded.free(); }
+    } finally { source.free(); }
+  } catch { return; }
+}
+
 // Two RGB samples per terminal cell. No cursor movement, graphics escapes or
 // changes to the original attachment. Composite transparency over dark gray.
 function thumbnail(data: string, width: number, rows: number) {
@@ -35,8 +51,15 @@ function thumbnail(data: string, width: number, rows: number) {
   if (bytes.length < 45 || bytes.readUInt32BE(8) !== 13 || bytes.toString('latin1', 12, 16) !== 'IHDR') return;
   const w = bytes.readUInt32BE(16), h = bytes.readUInt32BE(20);
   if (!w || !h || w > 16384 || h > 16384 || w*h > 4_194_304 || bytes[24] !== 8) return;
-  const scale = Math.min(1, width/w, rows*2/h);
-  const x = Math.max(1, Math.round(w*scale)), y = Math.max(2, 2*Math.round(h*scale/2));
+  // A half-block sample is much larger than one physical pixel. Clamp the
+  // displayed cell footprint, not just the decoded sample count.
+  const cell = getCellDimensions();
+  const cols = Math.min(width, Math.floor(w / cell.widthPx));
+  const lines = Math.min(rows, Math.floor(h / cell.heightPx));
+  if (!cols || !lines) return;
+  const scale = Math.min(cols * cell.widthPx / w, lines * cell.heightPx / h);
+  const x = Math.max(1, Math.round(w * scale / cell.widthPx));
+  const y = 2 * Math.max(1, Math.round(h * scale / cell.heightPx));
   const lib = photon();
   const source = lib.PhotonImage.new_from_byteslice(bytes);
   let pixels: Uint8Array;
@@ -62,12 +85,14 @@ function thumbnail(data: string, width: number, rows: number) {
 }
 
 export function pngPreview(data: string, height: number, fallback: Component, maxWidth = 64): Component {
-  let last = -1, cache: readonly string[] | undefined;
+  let last = '', cache: readonly string[] | undefined;
   return {
-    invalidate() { fallback.invalidate(); },
+    invalidate() { last = ''; fallback.invalidate(); },
     render(width) {
-      if (last !== width) {
-        last = width;
+      const cell = getCellDimensions();
+      const key = `${width}:${cell.widthPx}:${cell.heightPx}`;
+      if (last !== key) {
+        last = key;
         try { cache = thumbnail(data, Math.min(width, maxWidth), height); } catch { cache = undefined; }
       }
       return cache ?? fallback.render(width);

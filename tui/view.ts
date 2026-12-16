@@ -1,7 +1,7 @@
-import { pngPreview } from './bitmap.ts';
+import { padPreview, pngPreview } from './bitmap.ts';
 import { monochrome } from './activity.ts';
 import { getMarkdownTheme, parseSkillBlock } from '@earendil-works/pi-coding-agent';
-import { Container, ScrollView, getCapabilities, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
+import { Container, ScrollView, getCapabilities, getCellDimensions, getImageDimensions, imageFallback, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
   truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type TuiMouseEvent } from '@earendil-works/pi-tui';
 
 export const palette = {
@@ -19,8 +19,53 @@ const branch = paint('dim', ' ├─ ');
 const indent = rail + '  ';
 export type Picture = { type: 'image'; data: string; mimeType: string };
 export function image(pic: Picture, maxHeightCells = 6, demo = false, maxWidthCells = 64): Component {
-  const native = new Image(pic.data, pic.mimeType,
-    { fallbackColor: (text) => paint('muted', text) }, { maxHeightCells, maxWidthCells });
+  const size = getImageDimensions(pic.data, pic.mimeType);
+  const theme = { fallbackColor: (text: string) => paint('muted', text) };
+  if (!size?.widthPx || !size.heightPx) return lines(width =>
+    [truncateToWidth(paint('muted', imageFallback(pic.mimeType)), width)]);
+  const fallback = new Image(pic.data, pic.mimeType, theme, { maxHeightCells, maxWidthCells }, size);
+  let last = '', frame: readonly string[] = [];
+  const native: Component = {
+    invalidate() { last = ''; fallback.invalidate(); },
+    render(width) {
+      const protocol = getCapabilities().images;
+      if (!protocol) return fallback.render(width);
+      const cell = getCellDimensions();
+      const key = `${protocol}:${width}:${cell.widthPx}:${cell.heightPx}`;
+      if (key === last) return frame;
+      const cols = Math.max(1, Math.min(width - 2, maxWidthCells));
+      const scale = Math.min(1, cols * cell.widthPx / size.widthPx, maxHeightCells * cell.heightPx / size.heightPx);
+      // A cell-rounded-up destination would stretch a small bitmap. Reserve
+      // whole cells in Pi's layout, but omit Kitty's sizing controls at 1:1.
+      const columns = Math.ceil(size.widthPx / cell.widthPx), rows = Math.ceil(size.heightPx / cell.heightPx);
+      const bottom = rows * cell.heightPx - size.heightPx;
+      const needsPad = protocol === 'kitty' && scale === 1 && rows > 1 && bottom > 0;
+      const data = needsPad && pic.mimeType === 'image/png'
+        ? padPreview(pic.data, size.widthPx, size.heightPx, bottom) : needsPad ? undefined : pic.data;
+      // If padding is unavailable, fit within complete source rows instead.
+      const exact = scale === 1 && !!data;
+      const component = exact ? new Image(data, pic.mimeType, theme,
+        { maxWidthCells: columns, maxHeightCells: rows },
+        { widthPx: columns * cell.widthPx, heightPx: rows * cell.heightPx }) : new Image(pic.data, pic.mimeType, theme,
+        { maxWidthCells, maxHeightCells: Math.max(1, Math.min(maxHeightCells, Math.floor(size.heightPx / cell.heightPx))) }, size);
+      frame = component.render(width).map(line => {
+        if (line.startsWith('\x1b_G')) {
+          // On very thin images let Kitty infer the sub-cell axis instead of
+          // forcing the shorter side to occupy at least one complete cell.
+          return line.replace(/,c=(\d+),r=(\d+)/, (_, c, r) => {
+            if (exact) return '';
+            if (Number(c) * cell.widthPx > size.widthPx) return `,r=${r}`;
+            if (Number(r) * cell.heightPx > size.heightPx) return `,c=${c}`;
+            return `,c=${c},r=${r}`;
+          });
+        }
+        if (line.includes('\x1b]1337;')) return line.replace(/;width=\d+;/, `;width=${Math.max(1, Math.floor(size.widthPx * scale))}px;`);
+        return line ? fallback.render(width)[0]! : line;
+      });
+      last = key;
+      return frame;
+    },
+  };
   if ((demo || (process.platform === 'win32' && process.env.WT_SESSION)) && !monochrome && pic.mimeType === 'image/png' &&
       !getCapabilities().images && getCapabilities().trueColor) return pngPreview(pic.data, maxHeightCells, native, maxWidthCells);
   return native;
