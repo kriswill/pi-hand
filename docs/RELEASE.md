@@ -1,6 +1,6 @@
 # pi-hand 0.1.1 — Linux source release
 
-This is a local source distribution, not a self-contained binary or a published package. Tested on Linux x86-64 with Bash, Bun 1.4.5 and Pi 1.8.0. Keep `bun` and `pi` on PATH. The client imports pinned Pi libraries; the backend is the Pi CLI from PATH. Use matching versions. macOS and Windows are not qualified.
+This guide covers building a local Linux archive from signed source. For the public npm installation, see the [client guide](CLIENT.md#install-from-npm). Tested on Linux x86-64 with Bash, Bun 1.4.5 and Pi 1.8.0. Keep `bun` and `pi` on PATH. The client imports pinned Pi libraries; the backend is the Pi CLI from PATH. Use matching versions. macOS and Windows are not qualified.
 
 For the separate npm package and stock-Pi CI baseline, see [Publishing](PUBLISHING.md). This page describes the signed-source workflow only.
 

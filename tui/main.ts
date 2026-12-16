@@ -1,4 +1,5 @@
 import { opening, cleanup, repaired, followup, demoReview } from './showcase.ts';
+import { noModel, discoverProviders, setupHint, signIn, type Provider } from './login.ts';
 import { selfUpdate } from './self-update.ts';
 import { updates, updateLabel } from './update.ts';
 import { resumeCommand } from './platform.ts';
@@ -38,7 +39,9 @@ function resume(file: string, cwd: string) {
   console.log(hint);
 }
 
-async function start(config: Options, scripted: boolean) {
+async function start(config: Options, scripted: boolean, signedIn?: boolean) {
+  let login: Provider | undefined;
+  let firstSync = true;
   initTheme('dark');
   const terminal = new ProcessTerminal();
   const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
@@ -126,7 +129,7 @@ async function start(config: Options, scripted: boolean) {
   });
   const footer = lines(width => {
     if (menu.active) return menu.render(width);
-    const name = [state?.model?.id ?? 'No model', state?.thinkingLevel].filter(Boolean).join(' · ');
+    const name = ready && noModel(state?.model) ? '/login · Connect provider' : [state?.model?.id ?? 'No model', state?.thinkingLevel].filter(Boolean).join(' · ');
     const hint = run.busy ? 'enter queues a message' : '? for shortcuts';
     const line = edit.showing() ? truncateToWidth(`${name}   ${hint}`, width - 4) : footerLine(width - 4, name, usage, s => paint('accent', s), hint, s => paint('dim', s));
     const notice = update.available && !run.busy && ready && terminal.rows >= 12 && width >= 14
@@ -229,6 +232,7 @@ async function start(config: Options, scripted: boolean) {
             break;
           }
           if (e.id !== syncing) break;
+          syncing = undefined;
           if (switching) {
             if (switching.id!==e.data.sessionId || switching.path!==e.data.sessionFile || !unchanged(switching))
               throw Error('Session changed during switch. Reopen a verified session.');
@@ -286,7 +290,7 @@ async function start(config: Options, scripted: boolean) {
             name: `${provider}/${id}`, group: 'Model',
             description: provider === state?.model?.provider && id === state.model.id ? 'current' : clean(name),
           })).filter(m => !/[\p{Cc}\p{Cf}]/u.test(m.name));
-          if (!models.length) chat.note('No models available. Configure providers in Pi.', true);
+          if (!models.length) chat.note(scripted ? 'No demo model available.' : 'No models available. Retry /login, then /model. Check that you are using the same Pi profile.', true);
           else menu.choose('Choose model', models, name => {
             const model = models.find(m => m.name === name);
             if (model && !run.busy && ready) api.send({ type: 'set_model', provider: model.provider, modelId: model.id });
@@ -319,6 +323,12 @@ async function start(config: Options, scripted: boolean) {
       if (e.success && outstanding.delete(e.command) && outstanding.size === 0) {
         ready = true;
         status(run.busy ? 'working' : 'idle');
+        if (firstSync && !scripted) {
+          firstSync = false;
+          if (signedIn === false) chat.note('Sign-in cancelled or incomplete. Retry /login or use /model to check existing models.');
+          if (noModel(state?.model)) chat.note(setupHint);
+          else if (signedIn) chat.note('Pi setup finished. Use /model to choose a model and /status to check your selection.');
+        }
         if (playSample) {
           playSample = false;
           replay();
@@ -438,6 +448,40 @@ async function start(config: Options, scripted: boolean) {
     const input = text.trim();
     if (!input) return;
     const cmd = input.split(/\s/, 1)[0]!;
+    if (cmd === '/login') {
+      ui.scrollToBottom();
+      // Never record login arguments in prompt history or forward them to Pi RPC.
+      if (scripted) return chat.note('The demo needs no account. Launch pi-hand without --demo to sign in.');
+      if (input !== cmd) return chat.note('Use /login without arguments. Never enter keys in chat.', true);
+      const fresh = () => ready && !closing && !syncing && !submitting && !switching && !reading && !run.busy &&
+        !run.queued && !pictures.count && !rejected.length && !checkpoint?.active && !dialog.active && !paste.active &&
+        state?.messageCount === 0 && !observedSession && !state.sessionName && !state.isCompacting && !state.isStreaming &&
+        !config.args.includes('--continue') && !config.args.includes('--session');
+      const blocked = () => chat.note('Sign-in needs an empty session. Open pi-hand in a new terminal, use /login, then reopen this session.');
+      if (!fresh()) return blocked();
+      chat.note('Choose a provider. Pi will take over the terminal for sign-in, then pi-hand will reopen. Never enter keys in chat.');
+      // Reserve filter input immediately, even while the local catalog loads.
+      const current = menu.choose('Loading Pi providers…', [], () => {});
+      void discoverProviders().then(providers => {
+        if (closing || !current()) return;
+        if (!providers.length) throw Error('Empty provider registry');
+        menu.choose('Sign in with Pi · type to filter', providers, name => {
+          if (!fresh()) return blocked();
+          const choice = providers.find(p => p.name === name);
+          if (!choice?.args) return chat.note('Configure this provider outside Pi, then restart and use /model.');
+          login = choice;
+          exit();
+        });
+        menu.change(editor.getText());
+        redraw();
+      }).catch(() => {
+        if (closing || !current()) return;
+        menu.dismiss(); editor.setText('');
+        chat.note('Could not load providers. Check your Pi profile and retry /login.', true);
+        redraw();
+      });
+      return;
+    }
     if (input === '/exit' || input === '/quit') return exit();
     if (input === '/sync' && syncFailed && !ready && !submitting) return refresh(true);
     if (!ready || submitting) { editor.setText(text); chat.note('Pi is busy preparing the session. Press Enter again when ready.'); return; }
@@ -603,6 +647,8 @@ async function start(config: Options, scripted: boolean) {
     });
     await api.run();
   } finally {
+    process.off('SIGINT', exit);
+    process.off('SIGTERM', exit);
     closing = true;
     update.stop();
     edit.finish();
@@ -613,6 +659,7 @@ async function start(config: Options, scripted: boolean) {
       if (process.platform === 'win32') await terminal.drainInput(250, 80);
     } finally { ui.stop({ preserveScreen: true }); }
   }
+  if (login) return login;
   // Only after successful RPC shutdown, not during a switch or an unresolved command.
   if (ready && !syncFailed && !submitting && !scripted && !config.args.includes('--no-session') &&
       state?.sessionFile && (state.messageCount > 0 || observedSession === state.sessionId)) resume(state.sessionFile, config.cwd);
@@ -630,7 +677,15 @@ else if (!process.stdin.isTTY || !process.stdout.isTTY) {
   process.exitCode = 1;
 } else {
   const sandbox = args.length === 1 && args[0] === '--demo' ? await demo() : undefined;
-  try { await start(sandbox?.config ?? options(args), !!sandbox); }
+  try {
+    const config = sandbox?.config ?? options(args);
+    let signedIn: boolean | undefined;
+    for (;;) {
+      const provider = await start(config, !!sandbox, signedIn);
+      if (!provider) break;
+      signedIn = signIn(config, provider);
+    }
+  }
   catch (error) { console.error(clean(String(error))); process.exitCode = 1; }
   finally { await sandbox?.dispose(); }
 }

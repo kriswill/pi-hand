@@ -1,6 +1,13 @@
 # pi-hand specification
 
-Status: experimental. The baseline, opt-in shell and terminal presentation ship today. Reference points: FreeHand 0.1.5 and Pi 1.8.0. This is an independent extension, not a source port or a promise of parity.
+Public early-adopter release: 0.1.1. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.8.0. This is an independent extension, not a source port or a promise of parity.
+
+## Product boundaries
+
+- **Shipped:** `pi-hand` runs the standalone terminal with the packaged Pi runtime. `pi-hand --demo` uses a disposable profile and loopback provider. The Pi catalog installs the extension for Pi’s own interface; `pi --hand` activates the profile. The two installation paths are alternatives.
+- **Opt-in:** provider-facing telemetry, model edit proposals, grouped review, recall and local file checkpoints require explicit options. The demo’s one synthetic cleanup approval grants no authority in real sessions.
+- **First run (unreleased):** when the standalone client has no model, show `/login` and `/model`. Discover methods from the local Pi CLI registry, filter by name, ID, model or method, and mark stored methods without probing accounts. Sign-in hands an idle empty session to Pi’s own provider command. Never send login arguments to the model or record them in chat history. Pi owns credential input and storage. Model selection and `/status` inspect configuration, not provider acceptance.
+- **Compatibility:** the catalog extension runs inside the user’s Pi. Rolling host smoke tests do not replace the pinned standalone qualification or imply desktop coverage.
 
 ## Question
 

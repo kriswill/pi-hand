@@ -3,7 +3,7 @@ import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from '@ea
 import { clean, lines, paint } from './view.ts';
 
 type Remote = Extract<RpcResponse, {command: 'get_commands'; success: true}>['data']['commands'][number];
-export type Item = { name: string; description: string; group: string; source?: Remote['source'] };
+export type Item = { name: string; description: string; group: string; search?: { aliases: string; models: string }; source?: Remote['source'] };
 const local = [
   ['Conversation', 'fork', 'copy the current conversation into a new session'],
   ['Conversation', 'context', 'inspect older Bash pairs and reversible decisions'],
@@ -16,6 +16,7 @@ const local = [
   ['Session', 'rename', 'give this session a title: /rename TITLE'],
   ['Session', 'status', 'model, context, credentials and session cost'],
   ['Session', 'quit', 'leave pi-hand (also /exit or Ctrl+D)'],
+  ['Model', 'login', 'connect a provider in a fresh session'],
   ['Model', 'model', 'choose an available Pi model'],
   ['Model', 'effort', 'choose a supported reasoning effort'],
   ['Model', 'usage', 'show session token usage and cost'],
@@ -78,11 +79,19 @@ export function helpPanel(items: Item[]) {
 
 export function filter(items: Item[], text: string) {
   const q = text.toLowerCase();
-  const rank = (item: Item) => {
+  const terms = q.split(/\s+/);
+  const ranked = items.map(item => {
     const name = item.name.toLowerCase();
-    return name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : 3;
-  };
-  return items.filter(item => rank(item) < 3).sort((a,b) => rank(a) - rank(b));
+    let rank = name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : Infinity;
+    if (item.search && !Number.isFinite(rank)) {
+      const { aliases, models } = item.search;
+      const direct = `${name} ${aliases}`;
+      if (terms.every(t => direct.includes(t))) rank = 3;
+      else if (terms.every(t => direct.includes(t) || models.includes(t))) rank = 4;
+    }
+    return { item, rank };
+  });
+  return ranked.filter(x => Number.isFinite(x.rank)).sort((a,b) => a.rank - b.rank).map(x => x.item);
 }
 
 export class CommandMenu {
@@ -110,6 +119,8 @@ export class CommandMenu {
   choose(title: string, items: Item[], choose: (name: string) => void) {
     this.choices = { title, items: items.toSorted((a,b) => Number(b.description === 'current') - Number(a.description === 'current')), choose };
     this.change('');
+    const current = this.choices;
+    return () => this.choices === current;
   }
   get choosing() { return !!this.choices; }
   render(width: number) {

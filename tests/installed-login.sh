@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Real packaged launcher and Pi auth prompt, synthetic value, no normal profile or model request.
+set -euo pipefail
+work=$(mktemp -d)
+trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; rm -rf -- "$work"' EXIT
+mkdir "$work/home" "$work/bin"
+for tool in node bash sh cat env; do ln -s "$(command -v "$tool")" "$work/bin/$tool"; done
+tar -xzf dist/npm/pi-hand.tgz -C "$work"
+ln -s "$PWD/node_modules" "$work/package/node_modules"
+ln -s "$work/package/bin/pi-hand.mjs" "$work/bin/pi-hand"
+chmod +x "$work/package/bin/pi-hand.mjs"
+# Intercept the browser route before Pi starts. Only the explicit key route
+# may reach Pi's auth prompt, where the test enters a synthetic value.
+cat > "$work/offline.cjs" <<'JS'
+const args = process.argv.slice(2);
+if (args[0] === 'auth' && JSON.stringify(args) !== JSON.stringify(['auth', 'login', 'anthropic', '--api-key'])) {
+  require('node:assert/strict').deepEqual(args, ['auth', 'login', 'anthropic']);
+  require('node:fs').writeFileSync('subscription-selected', 'yes', { flag: 'wx' });
+  process.exit(1); // simulate cancellation
+}
+JS
+cd "$work/home"
+tm() { env -i HOME="$PWD" LANG=C.UTF-8 PI_OFFLINE=1 NODE_OPTIONS="--require=\"$work/offline.cjs\"" PATH="$work/bin" SHELL="$work/bin/bash" "$(command -v tmux)" -S "$work/socket" -f /dev/null "$@"; }
+wait_for() {
+  for _ in {1..200}; do
+    screen=$(tm capture-pane -p)
+    [[ $screen != *SYNTHETIC-NOT-A-KEY* ]] || { echo 'Unexpected visible fixture input'; exit 1; }
+    if [[ $screen == *"$1"* ]] && { [[ $1 != "Enter Anthropic API key:" ]] || [[ ${screen%%[[:space:]]} == *"$1" || $screen == *"$1" ]]; }; then return; fi
+    sleep .05
+  done
+  echo "Missing: $1"; exit 1
+}
+open() {
+  tm send-keys /login Enter
+  wait_for 'Sign in with Pi'
+  [[ $screen == *"Anthropic API key"* ]]
+  tm send-keys Down Enter
+  wait_for 'Enter Anthropic API key:'
+}
+tm new-session -d -x 94 -y 26 'pi-hand; echo EXIT=$?; exec bash --norc'
+wait_for 'Use /login to connect'
+tm send-keys /model Enter
+wait_for 'No models available. Retry /login'
+tm send-keys '/login invalid' Enter
+wait_for 'Use /login without arguments'
+tm send-keys /login Enter
+wait_for 'Sign in with Pi'
+tm send-keys 'github-copilot oauth'
+wait_for 'GitHub Copilot OAuth'
+[[ $screen != *'Anthropic API key'* ]]
+tm send-keys Tab Escape
+sleep .2
+tm send-keys /login Enter
+wait_for 'Anthropic Claude Pro/Max'
+tm send-keys 'claude subscription' Enter
+wait_for 'Sign-in cancelled or incomplete'
+[[ -f subscription-selected ]]
+open
+tm send-keys C-c
+wait_for 'Sign-in cancelled or incomplete'
+open
+tm send-keys 'SYNTHETIC-NOT-A-KEY' Enter
+wait_for 'Pi setup finished'
+tm send-keys /model Enter
+wait_for 'anthropic/claude-'
+tm send-keys Down Enter
+wait_for 'Model: anthropic/'
+tm send-keys /status Enter
+wait_for 'model calls 0 · tool calls 0'
+[[ $screen == *Anthropic* ]]
+tm send-keys /quit Enter
+wait_for 'EXIT=0'
+tm respawn-pane -k 'pi-hand; echo EXIT=$?; exec bash --norc'
+wait_for 'claude-'
+[[ $screen != *'Use /login to connect'* ]]
+tm send-keys /login Enter
+wait_for 'Anthropic API key'
+[[ $screen =~ Anthropic[[:space:]]API[[:space:]]key[[:space:]]+saved ]]
+tm send-keys Escape
+sleep .2
+tm send-keys /quit Enter
+wait_for 'EXIT=0'
+echo 'Packaged Pi login: no global Pi, cancellation, synthetic Anthropic setup, model picker and configured restart passed.'

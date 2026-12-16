@@ -49,7 +49,21 @@ Open a trusted project directory in your terminal and run:
 pi-hand.cmd
 ```
 
-Pi supplies provider settings, authentication, models, extensions and sessions. An existing `PI_CODING_AGENT_DIR` is respected. If you haven't configured a provider, follow [Pi's setup instructions](https://pi.dev/) before sending a real prompt. Real prompts may cost money and can execute Bash commands that change files.
+Already set up? pi-hand uses your Pi profile, including `PI_CODING_AGENT_DIR` if set. Check `/status` or go straight to work.
+
+**Published npm 0.1.1:** Use an existing Pi profile or a provider environment variable such as `ANTHROPIC_API_KEY`. Restart `pi-hand.cmd` in the configured shell and type `/model`. The following sign-in picker is not in 0.1.1.
+
+### First sign-in (unreleased npm build)
+
+1. In the empty pi-hand session, type `/login` and press Enter. Type to filter by name, ID, model family or method (try `Claude subscription` or `github-copilot oauth`). Choose with the arrow keys and Enter. `saved` means Pi has a stored credential, not that it has been verified. Esc closes the picker.
+2. For Claude, choose the method that matches your account:
+   - **Anthropic Claude Pro/Max**: follow Pi’s browser sign-in for your subscription. No API key needed.
+   - **Anthropic API key**: wait for `Enter Anthropic API key:` and enter your [Console key](https://console.anthropic.com/settings/keys) at Pi’s hidden prompt.
+   - Never paste keys or sign-in codes into chat or a shell command.
+3. Pi saves the credential in its normal profile and pi-hand reopens. Type `/model`, filter by `anthropic`, select a Claude model and press Enter. This selects a model; it does not sign you in.
+4. Type `/status` to check the provider and model without spending tokens. “Configured” means a credential is present, not that the provider has accepted it. Send a coding task when ready. Real prompts may cost money and can run Bash commands that change files.
+
+Ctrl+C cancels Pi’s prompt. Retry `/login` in an empty session. If `/model` is empty, check your profile directory, retry sign-in and check `/model` again. For a session with work in progress, open a new PowerShell tab and run `pi-hand.cmd` there for setup. Restart the original client to reload the profile. The demo never signs you in.
 
 Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects the conversation, not the previous launch restrictions. `--workspace` file recovery is unavailable on Windows.
 

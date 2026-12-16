@@ -2,6 +2,15 @@
 
 Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is implemented with opt-in proposals and single-use exclusions. M3e local diagnostics and strategy delivery are implemented; behavioral trials remain planned. No milestone authorizes changes to other projects.
 
+## Public product priorities
+
+The [GitHub repository](https://github.com/kriswill/pi-hand) and [npm package](https://www.npmjs.com/package/@kriswill/pi-hand) are public. The [Pi catalog](https://pi.dev/packages/@kriswill/pi-hand) lists the extension from npm. The root manifest stays private to prevent accidental publication. The milestone sections below preserve implementation history, not a list of required setup steps.
+
+1. **First run (unreleased).** From PowerShell with Node, npm and Git Bash but no global Pi or existing profile, install only pi-hand. Launch `pi-hand.cmd`, discover `/login`, choose Anthropic, use Pi’s own prompt, choose `/model` and verify `/status` without a model request. Check cancellation, no models, configured restart and the account-free demo. The packaged Linux test uses synthetic data; repeat on a clean Windows desktop before claiming Windows sign-in coverage.
+2. **Catalog compatibility.** Keep stock Pi 1.8.0 pinned for release checks. Run the [separate packed extension smoke test](DEVELOPMENT.md#rolling-pi-compatibility) on stable Pi weekly and on demand. Check npm `next` when available, without making it a release gate. Never change pins automatically.
+3. **Deferred:** comparative agent and model analysis. Existing scripted measurements are not behavioral rankings. Live trials require new scope and budget approval.
+4. **Contributor guidance.** Keep the public install routes, experimental features and [release approvals](PUBLISHING.md) distinct. A reviewed change does not authorize deployment.
+
 ## M0 — Bootstrap (done)
 
 - Private npm-compatible manifest, Bun lock, Pi-provided runtime peer, strict TypeScript. Explicit local installation and one-off invocation, no global settings.

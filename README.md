@@ -20,7 +20,9 @@ pi-hand --demo
 
 The offline demo runs real Bash commands with scripted replies in a temporary project. No account needed.
 
-Run `pi-hand` in a trusted project to start coding with your Pi profile. Bash can change files.
+Run `pi-hand` in a trusted project. Bash can change files.
+
+**First time?** [Connect a provider](docs/CLIENT.md#connect-a-provider), then use `/model` to choose a model. The upcoming npm build adds `/login` for Anthropic and other providers. The published 0.1.1 client uses your existing Pi configuration.
 
 ## Already using Pi?
 
