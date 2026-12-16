@@ -20,7 +20,9 @@ pi-hand --demo
 
 The offline demo runs real Bash commands with scripted replies in a temporary project. No account needed.
 
-Run `pi-hand` in a trusted project to start coding with your Pi profile. Bash can change files.
+Run `pi-hand` in a trusted project. Bash can change files.
+
+**First time?** Type `/login` to connect a provider, then `/model` to choose a model. For Claude, select **Anthropic** and enter your API key only at Pi’s hidden prompt, never in chat. No separate Pi install needed.
 
 ## Already using Pi?
 

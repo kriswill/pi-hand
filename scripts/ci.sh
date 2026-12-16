@@ -15,6 +15,7 @@ bun run tui
 bun run client
 bun run product
 bun run pack:npm
+bash tests/installed-login.sh
 bash tests/installed-update.sh
 bun run check:npm
 bun run release:windows

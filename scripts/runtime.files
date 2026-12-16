@@ -62,6 +62,7 @@ tui/commands.ts
 tui/dialog.ts
 tui/edit-stage.ts
 tui/input.ts
+tui/login.ts
 tui/main.ts
 tui/options.ts
 tui/paste.ts

@@ -20,6 +20,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --hand-telemetry  Per-call branch counters on compatible models (opt-in)
   --hand-feedback   Show estimated context use to the model after Bash
   --hand-strategy ${strategies.join('|')}  With --hand-feedback and --hand-pictx
+First run: /login connects a provider (including Anthropic); /model selects a model.
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
 export function options(argv: string[]): Options {

@@ -16,6 +16,7 @@ const local = [
   ['Session', 'rename', 'give this session a title: /rename TITLE'],
   ['Session', 'status', 'model, context, credentials and session cost'],
   ['Session', 'quit', 'leave pi-hand (also /exit or Ctrl+D)'],
+  ['Model', 'login', 'connect a provider in a fresh session'],
   ['Model', 'model', 'choose an available Pi model'],
   ['Model', 'effort', 'choose a supported reasoning effort'],
   ['Model', 'usage', 'show session token usage and cost'],

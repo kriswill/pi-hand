@@ -49,7 +49,16 @@ Open a trusted project directory in your terminal and run:
 pi-hand.cmd
 ```
 
-Pi supplies provider settings, authentication, models, extensions and sessions. An existing `PI_CODING_AGENT_DIR` is respected. If you haven't configured a provider, follow [Pi's setup instructions](https://pi.dev/) before sending a real prompt. Real prompts may cost money and can execute Bash commands that change files.
+Already set up? pi-hand uses your Pi profile, including `PI_CODING_AGENT_DIR` if set. Check `/status` or go straight to work.
+
+### First sign-in (no separate Pi installation)
+
+1. In the empty pi-hand session, type `/login` and press Enter. Choose a provider with the arrow keys and Enter. Esc closes the picker.
+2. For Claude, choose **Anthropic**. This route needs an [Anthropic Console API key](https://console.anthropic.com/settings/keys), not a Claude subscription password. Wait for `Enter Anthropic API key:` in Pi’s own terminal prompt. Input is hidden. Never paste credentials in chat or on a command line.
+3. Pi saves the credential in its normal profile and pi-hand reopens. Type `/model`, filter by `anthropic`, select a Claude model and press Enter. This selects a model; it does not sign you in.
+4. Type `/status` to check the provider and model without spending tokens. “Configured” means a credential is present, not that the provider has accepted it. Send a coding task when ready. Real prompts may cost money and can run Bash commands that change files.
+
+Ctrl+C cancels Pi’s prompt. Retry `/login` in an empty session. If `/model` is empty, check your profile directory, retry sign-in and check `/model` again. For a session with work in progress, open a new PowerShell tab and run `pi-hand.cmd` there for setup. Restart the original client to reload the profile. The demo never signs you in.
 
 Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects the conversation, not the previous launch restrictions. `--workspace` file recovery is unavailable on Windows.
 
