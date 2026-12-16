@@ -17,9 +17,13 @@ For a local install, omit `-g` and run `npx --no-install pi-hand` in that direct
 
 ## Connect a provider
 
-Run `pi-hand` (PowerShell: `pi-hand.cmd`). Existing Pi profiles work as before. With no model selected, use `/login` in a fresh empty session. Choose Anthropic for a [Claude API key](https://console.anthropic.com/settings/keys), ChatGPT for browser sign-in, or OpenAI or Google for an API key. Press Esc to dismiss. The client closes its empty RPC session, lets Pi’s `auth login` command take over the terminal and reopens with the same options. Only enter keys at Pi’s hidden prompt, never in chat. Pi manages its own credential store.
+**Published npm 0.1.1:** The standalone client does not have `/login`. It reads your Pi profile and [supported provider environment variables](https://github.com/earendil-works/pi/blob/v1.8.0/packages/coding-agent/docs/providers.md). For example, if `ANTHROPIC_API_KEY` is already set in your shell, restart pi-hand there and use `/model`. Never paste keys into chat.
 
-Use `/model` to select a model, then `/status` to check your selection locally. Neither verifies account access with the provider. After Ctrl+C or an empty model list, check your Pi profile and retry `/login`. With existing work, sign in from a new `pi-hand` terminal, then restart the original client. Use Pi directly for other providers, logout and trust settings.
+**Unreleased standalone `/login`:** The packaged npm build runs as `pi-hand` (PowerShell: `pi-hand.cmd`) and includes its own Pi runtime. No global Pi is needed. From a [source checkout](RELEASE.md), run `./pi-hand` with Bun and `pi` on PATH instead.
+
+Existing Pi profiles work as before. With no model selected, use `/login` in a fresh empty session. Choose Anthropic for a [Claude API key](https://console.anthropic.com/settings/keys), ChatGPT for browser sign-in, or OpenAI or Google for an API key. Press Esc to dismiss. The client closes its empty RPC session, lets Pi’s `auth login` command take over the terminal and reopens with the same options. Only enter keys at Pi’s hidden prompt, never in chat. Pi manages its own credential store.
+
+Use `/model` to select a model, then `/status` to check your selection locally. Neither verifies account access with the provider. After Ctrl+C or an empty model list, check your Pi profile and retry `/login`. With existing work, open a fresh session in another terminal to sign in, then restart the original client. Use Pi directly for other providers, logout and trust settings.
 
 ## Updates
 

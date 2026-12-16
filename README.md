@@ -22,7 +22,7 @@ The offline demo runs real Bash commands with scripted replies in a temporary pr
 
 Run `pi-hand` in a trusted project. Bash can change files.
 
-**First time?** Type `/login` to connect a provider, then `/model` to choose a model. For Claude, select **Anthropic** and enter your API key only at Pi’s hidden prompt, never in chat. No separate Pi install needed.
+**First time?** [Connect a provider](docs/CLIENT.md#connect-a-provider), then use `/model` to choose a model. The upcoming npm build adds `/login` for Anthropic and other providers. The published 0.1.1 client uses your existing Pi configuration.
 
 ## Already using Pi?
 

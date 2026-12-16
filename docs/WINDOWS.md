@@ -51,7 +51,9 @@ pi-hand.cmd
 
 Already set up? pi-hand uses your Pi profile, including `PI_CODING_AGENT_DIR` if set. Check `/status` or go straight to work.
 
-### First sign-in (no separate Pi installation)
+**Published npm 0.1.1:** Use an existing Pi profile or a provider environment variable such as `ANTHROPIC_API_KEY`. Restart `pi-hand.cmd` in the configured shell and type `/model`. The following sign-in picker is not in 0.1.1.
+
+### First sign-in (unreleased npm build)
 
 1. In the empty pi-hand session, type `/login` and press Enter. Choose a provider with the arrow keys and Enter. Esc closes the picker.
 2. For Claude, choose **Anthropic**. This route needs an [Anthropic Console API key](https://console.anthropic.com/settings/keys), not a Claude subscription password. Wait for `Enter Anthropic API key:` in Pi’s own terminal prompt. Input is hidden. Never paste credentials in chat or on a command line.
