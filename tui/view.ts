@@ -1,8 +1,8 @@
-import { pngPreview } from './bitmap.ts';
+import { padPreview, pngPreview } from './bitmap.ts';
 import { monochrome } from './activity.ts';
 import { getMarkdownTheme, parseSkillBlock } from '@earendil-works/pi-coding-agent';
-import { Container, getCapabilities, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
-  truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component } from '@earendil-works/pi-tui';
+import { Container, ScrollView, getCapabilities, getCellDimensions, getImageDimensions, imageFallback, Image, Markdown, Marked, MouseRegion, rgbColor, stripTerminalSequences, styleText,
+  truncateToWidth, visibleWidth, wrapTextWithAnsi, type Component, type TuiMouseEvent } from '@earendil-works/pi-tui';
 
 export const palette = {
   dim: rgbColor(88, 88, 88), muted: rgbColor(160, 160, 160), accent: rgbColor(179, 139, 255),
@@ -18,19 +18,76 @@ const rail = paint('dim', ' │');
 const branch = paint('dim', ' ├─ ');
 const indent = rail + '  ';
 export type Picture = { type: 'image'; data: string; mimeType: string };
-export function image(pic: Picture, maxHeightCells = 15, demo = false): Component {
-  const native = new Image(pic.data, pic.mimeType,
-    { fallbackColor: (text) => paint('muted', text) }, { maxHeightCells, maxWidthCells: 64 });
+export function image(pic: Picture, maxHeightCells = 6, demo = false, maxWidthCells = 64): Component {
+  const size = getImageDimensions(pic.data, pic.mimeType);
+  const theme = { fallbackColor: (text: string) => paint('muted', text) };
+  if (!size?.widthPx || !size.heightPx) return lines(width =>
+    [truncateToWidth(paint('muted', imageFallback(pic.mimeType)), width)]);
+  const fallback = new Image(pic.data, pic.mimeType, theme, { maxHeightCells, maxWidthCells }, size);
+  let last = '', frame: readonly string[] = [];
+  const native: Component = {
+    invalidate() { last = ''; fallback.invalidate(); },
+    render(width) {
+      const protocol = getCapabilities().images;
+      if (!protocol) return fallback.render(width);
+      const cell = getCellDimensions();
+      const key = `${protocol}:${width}:${cell.widthPx}:${cell.heightPx}`;
+      if (key === last) return frame;
+      const cols = Math.max(1, Math.min(width - 2, maxWidthCells));
+      const scale = Math.min(1, cols * cell.widthPx / size.widthPx, maxHeightCells * cell.heightPx / size.heightPx);
+      // A cell-rounded-up destination would stretch a small bitmap. Reserve
+      // whole cells in Pi's layout, but omit Kitty's sizing controls at 1:1.
+      const columns = Math.ceil(size.widthPx / cell.widthPx), rows = Math.ceil(size.heightPx / cell.heightPx);
+      const bottom = rows * cell.heightPx - size.heightPx;
+      const needsPad = protocol === 'kitty' && scale === 1 && rows > 1 && bottom > 0;
+      const data = needsPad && pic.mimeType === 'image/png'
+        ? padPreview(pic.data, size.widthPx, size.heightPx, bottom) : needsPad ? undefined : pic.data;
+      // If padding is unavailable, fit within complete source rows instead.
+      const exact = scale === 1 && !!data;
+      const component = exact ? new Image(data, pic.mimeType, theme,
+        { maxWidthCells: columns, maxHeightCells: rows },
+        { widthPx: columns * cell.widthPx, heightPx: rows * cell.heightPx }) : new Image(pic.data, pic.mimeType, theme,
+        { maxWidthCells, maxHeightCells: Math.max(1, Math.min(maxHeightCells, Math.floor(size.heightPx / cell.heightPx))) }, size);
+      frame = component.render(width).map(line => {
+        if (line.startsWith('\x1b_G')) {
+          // On very thin images let Kitty infer the sub-cell axis instead of
+          // forcing the shorter side to occupy at least one complete cell.
+          return line.replace(/,c=(\d+),r=(\d+)/, (_, c, r) => {
+            if (exact) return '';
+            if (Number(c) * cell.widthPx > size.widthPx) return `,r=${r}`;
+            if (Number(r) * cell.heightPx > size.heightPx) return `,c=${c}`;
+            return `,c=${c},r=${r}`;
+          });
+        }
+        if (line.includes('\x1b]1337;')) return line.replace(/;width=\d+;/, `;width=${Math.max(1, Math.floor(size.widthPx * scale))}px;`);
+        return line ? fallback.render(width)[0]! : line;
+      });
+      last = key;
+      return frame;
+    },
+  };
   if ((demo || (process.platform === 'win32' && process.env.WT_SESSION)) && !monochrome && pic.mimeType === 'image/png' &&
-      !getCapabilities().images && getCapabilities().trueColor) return pngPreview(pic.data, maxHeightCells, native);
+      !getCapabilities().images && getCapabilities().trueColor) return pngPreview(pic.data, maxHeightCells, native, maxWidthCells);
   return native;
 }
 
-export function transcriptImage(pic: Picture, demo = false): Component {
-  const preview = image(pic, 15, demo);
+export function transcriptImage(pic: Picture, demo = false, viewportRows?: () => number | undefined): Component {
+  let preview: Component | undefined;
+  let height = 0;
   return {
-    invalidate: () => preview.invalidate(),
-    render: width => width < 6 ? [] : preview.render(width - 4).map(row => indent + row),
+    invalidate: () => preview?.invalidate(),
+    render(width) {
+      if (width < 6) return [];
+      // Leave room for a caption or status line. Pi fits the aspect ratio
+      // within the remaining text column and caches by width, not height.
+      const allocated = viewportRows?.();
+      const rows = allocated === undefined ? 15 : Math.max(1, allocated - 1);
+      if (!preview || rows !== height) {
+        height = rows;
+        preview = image(pic, rows, demo, Infinity);
+      }
+      return preview.render(width - 4).map(row => indent + row);
+    },
   };
 }
 
@@ -105,7 +162,80 @@ function tableGrid(rows: readonly string[], source: string) {
   return output;
 }
 
+// Record heights during Pi's normal render; never re-render images to measure them.
+class Block implements Component {
+  rows = 0;
+  previous = 0;
+  constructor(readonly child: Component) {}
+  render(width: number) {
+    const frame = this.child.render(width);
+    this.rows = frame.length;
+    return frame;
+  }
+  invalidate() { this.child.invalidate(); }
+  handleMouse(event: TuiMouseEvent) {
+    return this.child.handleMouse?.(event);
+  }
+}
+
+export class ConversationViewport extends ScrollView {
+  private pending?: { top: number; clamped: number };
+
+  constructor(private chat: Conversation) {
+    super(chat, { primary: true, follow: 'end' });
+  }
+
+  override updateLayout(contentHeight: number, height: number, requestRender: () => void) {
+    // The first pass can clamp the top to a temporary end. Carry the intended
+    // row through that pass unless the reader has scrolled in the meantime.
+    const top = this.pending?.clamped === this.scrollTop ? this.pending.top : this.scrollTop;
+    const anchor = this.chat.commitLayout(this.isFollowingEnd ? undefined : top);
+    const resizing = height !== this.viewportHeight;
+    super.updateLayout(contentHeight, height, requestRender);
+    this.pending = undefined;
+    if (anchor !== undefined) {
+      this.scrollTo(anchor, { disableFollow: true });
+      if (resizing && this.scrollTop !== anchor) this.pending = { top: anchor, clamped: this.scrollTop };
+    }
+    // Pi measures the transcript before assigning the scroll area. Request
+    // a content render (not just a scroll repaint) when the allocation changes.
+    this.chat.setViewportHeight(this.viewportHeight);
+  }
+}
+
 export class Conversation extends Container {
+  declare children: Block[];
+  private viewportRows?: number;
+  private hasPictures = false;
+
+  override addChild(child: Component) { super.addChild(new Block(child)); }
+  override removeChild(child: Component) {
+    const block = this.children.find(b => b.child === child);
+    if (block) super.removeChild(block);
+  }
+
+  // Translate the old top row by block identity, not by matching text. Keep
+  // its offset inside the block, clamping to the last row if it shrank.
+  commitLayout(top?: number) {
+    if (!this.hasPictures) return;
+    let before = 0, after = 0, anchor: number | undefined;
+    for (const block of this.children) {
+      if (top !== undefined && top >= before && top < before + block.previous) {
+        anchor = after + Math.min(top - before, Math.max(0, block.rows - 1));
+      }
+      before += block.previous;
+      after += block.rows;
+      block.previous = block.rows;
+    }
+    return anchor;
+  }
+
+  setViewportHeight(rows: number) {
+    if (this.viewportRows === rows) return;
+    this.viewportRows = rows;
+    if (this.hasPictures) this.redraw();
+  }
+
   lastImageReply = '';
   private toggles: ((value: boolean) => void)[] = [];
   private expanded = false;
@@ -120,6 +250,7 @@ export class Conversation extends Container {
 
   override clear() {
     super.clear();
+    this.hasPictures = false;
     this.lastImageReply = '';
     this.calls.clear();
     this.toggles.length = 0;
@@ -236,7 +367,8 @@ export class Conversation extends Container {
 
   picture(pic: Picture) {
     this.group = undefined;
-    this.addChild(transcriptImage(pic, this.demo));
+    this.hasPictures = true;
+    this.addChild(transcriptImage(pic, this.demo, () => this.viewportRows));
   }
 
   edit(render: (width: number) => string[]) {
