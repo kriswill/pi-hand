@@ -1,6 +1,6 @@
 # Standalone pi-hand terminal
 
-The source launcher `./pi-hand` runs under Bun. The npm launcher `pi-hand` runs on Node with the Pi CLI from its installed peer, independent of any host `pi` patches. Use `pi-hand --self-test` to check the installed npm runtime. Both use the same experimental UI. It launches `pi --mode rpc -e <this checkout> --hand` in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
+The source launcher `./pi-hand` runs under Bun. The npm launcher `pi-hand` runs on Node with the Pi CLI from its installed peer, independent of any host `pi` patches. Use `pi-hand --self-test` to check the installed npm runtime. Both use the same experimental UI. It launches Pi in RPC mode with `--hand` in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
 
 ## Install from npm
 
@@ -14,6 +14,12 @@ pi-hand --demo
 ```
 
 For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. In the examples below, use `pi-hand` instead of `./pi-hand` for a global install. To use Pi’s own terminal, see the [extension guide](EXTENSION.md).
+
+### Using both interfaces
+
+The unreleased client reuses the enabled `npm:@kriswill/pi-hand` extension in your Pi user profile instead of loading a second copy. Otherwise it supplies its own extension. Other extensions stay enabled. Update the Pi package and standalone client together.
+
+If **0.1.1** exits with `Flag "--hand" conflicts`, `pi-hand --no-extensions` uses the bundled copy for one run. This also skips other discovered extensions and built-in MCP, so check which tools and safeguards you need first. It doesn't change your profile.
 
 ## Connect a provider
 

@@ -7,8 +7,9 @@ export type Event = JsonAgentSessionEvent | RpcExtensionUIRequest | RpcResponse
   | { type: 'extension_error'; event: string; error: string };
 export type Options = { entry?: string; workspace?: boolean; args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin: string };
 
-export function connect(options: Options, receive: (event: Event) => void) {
-  return rpcTransport({ ...options, args: ['-e', join(import.meta.dirname,'..'),
+export function connect(options: Options, receive: (event: Event) => void, fromProfile = false) {
+  const extension = fromProfile ? [] : ['-e', join(import.meta.dirname,'..')];
+  return rpcTransport({ ...options, args: [...extension,
     '--hand','--hand-client','--hand-review-v1',...options.args] }, receive);
 }
 

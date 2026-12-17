@@ -132,3 +132,34 @@ check_effort high second low low
 check_effort low second '' low
 check_effort low plain high off
 echo 'Packaged Pi login: no global Pi, cancellation, synthetic Anthropic setup, model picker and configured restart passed.'
+
+# Mirror a separate `pi install npm:@kriswill/pi-hand` in the same user profile.
+# The two copies have distinct paths, so injecting both would collide on --hand.
+agent=.pi/agent
+installed=$agent/npm/node_modules/@kriswill/pi-hand
+mkdir -p "$installed" "$agent/extensions"
+cp -R "$work/package/src" "$work/package/package.json" "$installed/"
+echo "import { appendFileSync } from 'node:fs'; appendFileSync('profile-loads', 'x');" >> "$installed/src/index.ts"
+cat > "$agent/extensions/neighbor.ts" <<'JS'
+import { appendFileSync } from 'node:fs';
+export default function neighbor(pi) {
+  pi.on('session_start', () => appendFileSync('neighbor-runs', 'x'));
+}
+JS
+coexist() {
+  local source=$1 runs=$2 loads=$3 flags=${4:-}
+  local settings='{"packages":['"$source"'],"defaultProvider":"localtest","defaultModel":"first"}'
+  echo "$settings" > "$agent/settings.json"
+  tm respawn-pane -k "pi-hand --no-session $flags; echo EXIT=\$?; exec bash --norc"
+  wait_for 'first · medium'
+  tm send-keys /hand Enter
+  wait_for 'pi-hand on · tools: bash'
+  tm send-keys /quit Enter
+  wait_for 'EXIT=0'
+  [[ $(cat neighbor-runs) == "$runs" && $(cat profile-loads) == "$loads" && $(cat "$agent/settings.json") == "$settings" ]]
+}
+coexist '"npm:@kriswill/pi-hand"' x x
+coexist '"npm:@kriswill/pi-hand@latest"' xx xx
+coexist '{"source":"npm:@kriswill/pi-hand","extensions":[]}' xxx xx
+coexist '"npm:@kriswill/pi-hand"' xxx xx --no-extensions
+echo 'Dual install: normal, versioned, filtered and --no-extensions passed.'
