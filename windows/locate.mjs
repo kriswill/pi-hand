@@ -8,8 +8,8 @@ export function installedPi(root) {
   if (!isAbsolute(root)) throw Error('Expected an absolute Pi package root.');
   const physical = realpathSync(root);
   const pkg = json(join(physical, 'package.json'));
-  if (pkg.name !== name || !/^1\.8\.\d+$/.test(pkg.version) || pkg.bin?.pi !== 'dist/bundle/cli.js')
-    throw Error('This preview requires Pi 1.8.x with the official npm package layout.');
+  if (pkg.name !== name || !/^1\.10\.\d+$/.test(pkg.version) || pkg.bin?.pi !== 'dist/bundle/cli.js')
+    throw Error('This preview requires Pi 1.10.x with the official npm package layout.');
   const cli = join(physical, pkg.bin.pi);
   if (!statSync(cli).isFile()) throw Error('Missing Pi CLI.');
   return { root: physical, cli, version: pkg.version };
@@ -25,7 +25,7 @@ export function resolvePi(source) {
     if (marker.kind !== 'pi-managed-install' || marker.schemaVersion !== 1 || marker.layout !== 'releases-v1')
       throw Error('Unsupported managed Pi installation.');
     const version = readFileSync(join(dir, 'current-version'), 'utf8').trim();
-    if (!/^1\.8\.\d+$/.test(version)) throw Error('This preview requires managed Pi 1.8.x.');
+    if (!/^1\.10\.\d+$/.test(version)) throw Error('This preview requires managed Pi 1.10.x.');
     const pi = installedPi(join(dir, 'releases', version, 'node_modules', name));
     if (pi.version !== version) throw Error('Pi release and active version disagree.');
     return pi;

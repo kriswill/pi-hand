@@ -1,6 +1,6 @@
 # pi-hand specification
 
-Public early-adopter release: 0.1.2. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.8.0. This is an independent extension, not a source port or a promise of parity.
+Public early-adopter release: 0.1.2. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.10.0. This is an independent extension, not a source port or a promise of parity.
 
 ## Product boundaries
 
@@ -45,7 +45,7 @@ Make the conversation the focus, using FreeHand as a visual reference. Keep the 
 | `--hand --hand-ui off` | Skip M1c. Keep the M1b profile, including Bash descriptions and expandable results. |
 | `--hand --hand-ui on` | Explicitly request pi-hand presentation even when a competing extension is detected. |
 
-Decide at startup. Let `/hand` report the requested mode, effective presentation and reason for yielding. In `auto`, treat pi-open-tui's registered `/open-tui` command as a compatibility signal, not proof that its footer is active. Pi 1.8.0 exposes the custom editor factory but not the current header or footer. Do not promise universal detection or dynamically reset another extension's components. Use documented Pi hooks only; no dependency on pi-open-tui or edits to its settings.
+Decide at startup. Let `/hand` report the requested mode, effective presentation and reason for yielding. In `auto`, treat pi-open-tui's registered `/open-tui` command as a compatibility signal, not proof that its footer is active. Pi 1.10.0 exposes the custom editor factory but not the current header or footer. Do not promise universal detection or dynamically reset another extension's components. Use documented Pi hooks only; no dependency on pi-open-tui or edits to its settings.
 
 - Connect the request, progress, tool activity and reply in a compact timeline. Prefer plain-language descriptions to raw commands. Group repetitive activity only when supported by actual events; never infer file edits from arbitrary shell text. Keep failures visible and individual calls, commands and results inspectable.
 - Mark success, failure or interruption once, with elapsed time, after `agent_settled`. Do not label intermediate retries or queued work as finished. Preserve Pi's native terminal reporting.
