@@ -58,7 +58,7 @@ export function noModel(model?: { id: string; provider: string }) {
 export function signIn(config: Options, provider: Provider) {
   if (!provider.args) return false;
   console.log(`Pi sign-in · ${provider.name} · Ctrl+C to cancel. Wait for Pi’s new prompt below before entering anything.`);
-  const result = spawnSync(config.bin, [...(config.entry ? [config.entry] : []), 'auth', 'login', ...provider.args],
+  const result = spawnSync(config.bin, [...(config.runtimeArgs ?? []), ...(config.entry ? [config.entry] : []), 'auth', 'login', ...provider.args],
     { stdio: 'inherit', env: config.env, cwd: config.cwd });
   return result.status === 0;
 }

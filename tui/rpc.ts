@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 export type Event = JsonAgentSessionEvent | RpcExtensionUIRequest | RpcResponse
   | { type: 'extension_error'; event: string; error: string };
-export type Options = { entry?: string; workspace?: boolean; args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin: string };
+export type Options = { runtimeArgs?: string[]; entry?: string; workspace?: boolean; args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin: string };
 
 export function connect(options: Options, receive: (event: Event) => void) {
   const args = ['--hand', '--hand-client', '--hand-review-v1', ...options.args]
@@ -30,7 +30,7 @@ export function connect(options: Options, receive: (event: Event) => void) {
 }
 
 export function rpcTransport(options: Options, receive: (event: Event) => void) {
-  const [bin,...args] = [options.bin, ...(options.entry ? [options.entry] : []), '--mode', 'rpc', ...options.args] as const;
+  const [bin,...args] = [options.bin, ...(options.runtimeArgs ?? []), ...(options.entry ? [options.entry] : []), '--mode', 'rpc', ...options.args] as const;
   const child = typeof Bun === 'undefined' ? nativeChild(bin,args,options) : Bun.spawn([bin,...args], {
     cwd: options.cwd, env: options.env, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe',
   });

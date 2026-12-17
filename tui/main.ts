@@ -1,9 +1,10 @@
+import { doctor, updateWarnings } from './doctor.ts';
 import { modelPreference } from './model-preference.ts';
 import { opening, cleanup, repaired, followup, demoReview } from './showcase.ts';
 import { noModel, discoverProviders, setupHint, signIn, type Provider } from './login.ts';
 import { selfUpdate } from './self-update.ts';
 import { updates, updateLabel } from './update.ts';
-import { resumeCommand } from './platform.ts';
+import { installed, resumeCommand } from './platform.ts';
 import pkg from '../package.json' with {type:'json'};
 import { projectSessions, revalidate, unchanged, type Target } from './sessions.ts';
 import { Checkpoint } from './checkpoint.ts';
@@ -31,7 +32,7 @@ import { catalog, CommandMenu, helpPanel, localOnly } from './commands.ts';
 function resume(file: string, cwd: string) {
   const session = resolve(cwd, file);
   const root = resolve(import.meta.dirname, '..');
-  const hint = resumeCommand(root, session, process.platform === 'win32', typeof Bun === 'undefined' && existsSync(join(root, 'bin/pi-hand.mjs')));
+  const hint = resumeCommand(root, session, process.platform === 'win32', installed && existsSync(join(root, 'bin/pi-hand.mjs')), typeof Bun !== 'undefined');
   if (!hint) return;
   try {
     const saved = statSync(session);
@@ -56,7 +57,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
   const redraw = () => ui.requestRender();
   const update = updates(pkg.version, scripted, process.env);
-  const packaged = typeof Bun === 'undefined' && existsSync(resolve(import.meta.dirname, '../bin/pi-hand.mjs'));
+  const packaged = installed && existsSync(resolve(import.meta.dirname, '../bin/pi-hand.mjs'));
   const clock = activityClock(redraw);
   const edit = editStage(redraw);
   const pressure = pressureWatch();
@@ -566,8 +567,12 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       void update.refresh().then(message => {
         if (closing) return;
         chat.note(message);
-        if (update.available) chat.note(packaged
-          ? `For global npm installs, quit and run ${process.platform === 'win32' ? 'pi-hand.cmd' : 'pi-hand'} --update. Otherwise use your original installer.`
+        const warnings = scripted ? [] : updateWarnings();
+        for (const line of warnings) chat.note(line);
+        if (update.available && packaged && warnings.length) {
+          chat.note('Quit and use the same launcher by absolute path with --update. Verify the destination before confirming.');
+        } else if (update.available) chat.note(packaged
+          ? `For global npm or Bun installs, quit and run ${process.platform === 'win32' ? 'pi-hand.cmd' : 'pi-hand'} --update. Otherwise use your original installer.`
           : 'Update using your original installer.');
         redraw();
       });
@@ -724,6 +729,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
 
 const args = process.argv.slice(2);
 if (args.length===1 && args[0]==='--version') console.log(`pi-hand ${pkg.version}`);
+else if (args.length === 1 && args[0] === '--doctor') console.log(doctor());
 else if (args.length === 1 && args[0] === '--update') {
   try { await selfUpdate(pkg.version); }
   catch { console.error('Update failed. Check pi-hand --version and use your original installer.'); process.exitCode = 1; }

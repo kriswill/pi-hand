@@ -2,15 +2,17 @@ import { homedir } from 'node:os';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, win32, posix } from 'node:path';
 
-const nativeEntry = process.env.PI_HAND_NATIVE_ENTRY;
-if (typeof Bun === 'undefined') delete process.env.PI_HAND_NATIVE_ENTRY;
+export const installed = import.meta.url.endsWith('.mjs');
+const nativeEntry = installed ? process.env.PI_HAND_NATIVE_ENTRY : undefined;
+if (installed) delete process.env.PI_HAND_NATIVE_ENTRY;
+export const bunFlags = ['--no-env-file', `--config=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`];
 
 // Use the actual CLI entry point instead of passing arguments through a .cmd
-// shim. Keep PATH-based Pi selection unchanged on Linux and macOS.
+// shim. Only source builds use a host Pi.
 export function backend(host = 'pi') {
-  if (typeof Bun !== 'undefined') return { bin: host };
-  if (!nativeEntry) throw Error('Launch through the installed Windows client.');
-  return { bin: process.execPath, entry: nativeEntry };
+  if (!installed && typeof Bun !== 'undefined') return { bin: host };
+  if (!nativeEntry) throw Error('Launch through the installed client.');
+  return { bin: process.execPath, entry: nativeEntry, runtimeArgs: typeof Bun === 'undefined' ? [] : bunFlags };
 }
 
 // No real provider, user settings or login environment in the demo/guest probe.
@@ -32,17 +34,18 @@ export function drivePath(path: string) {
   return /^[a-z]:[\\/]/i.test(path) && !/[:*?"<>|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path.slice(2));
 }
 
-export function resumeCommand(root:string, file:string, windows = process.platform === 'win32', npm = false) {
+export function resumeCommand(root:string, file:string, windows = process.platform === 'win32', npm = false, bun = false) {
   if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + file)) return;
+  const runtime = bun ? `bun --no-env-file --config=${windows ? 'NUL' : '/dev/null'}` : 'node';
   if (windows) {
     // PowerShell treats curly quotes as syntax too. Skip ambiguous hints.
     if (!drivePath(root) || !drivePath(file) || /[\u2018-\u201b]/u.test(root + file)) return;
     const quote = (s:string) => "'" + s.replaceAll("'", "''") + "'";
-    const launcher = npm ? `node ${quote(win32.join(root,'bin','pi-hand.mjs'))}` : `& ${quote(win32.join(root,'pi-hand.ps1'))}`;
+    const launcher = npm ? `${runtime} ${quote(win32.join(root,'bin','pi-hand.mjs'))}` : `& ${quote(win32.join(root,'pi-hand.ps1'))}`;
     return `${launcher} --session ${quote(file)}`;
   }
   const quote = (s:string) => "'" + s.replaceAll("'", "'\\''") + "'";
-  const launcher = npm ? `node ${quote(posix.join(root,'bin','pi-hand.mjs'))}` : quote(join(root,'pi-hand'));
+  const launcher = npm ? `${runtime} ${quote(posix.join(root,'bin','pi-hand.mjs'))}` : quote(join(root,'pi-hand'));
   return `${launcher} --session ${quote(file)}`;
 }
 
