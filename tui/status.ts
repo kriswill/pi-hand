@@ -1,3 +1,4 @@
+import { runtimeInfo } from './doctor.ts';
 import { truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
 import type { RpcSessionState, SessionStats } from '@earendil-works/pi-coding-agent';
 import { homedir } from 'node:os';
@@ -23,6 +24,7 @@ export function statusPanel(command: '/status' | '/usage', state: RpcSessionStat
   const home = homedir() + '/';
   const rows = [
     ['Model', model ? `${model.id} · ${state.thinkingLevel} · ${model.provider}` : 'none'],
+    ['Runtime', runtimeInfo()],
     ['Account', profile.account || 'not reported by Pi'],
     ['Credentials', profile.auth || 'not reported by Pi'],
     ['Context', context],

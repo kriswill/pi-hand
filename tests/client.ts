@@ -200,6 +200,7 @@ cat pixel.png`, { mode: 0o700 });
   keys('/status', 'Enter');
   const cold = await waitFor('no usage reported');
   assert.ok(cold.includes('fixture · off · localtest') && cold.includes('Attached: pixel.png'));
+  assert.match(cold, /Runtime +pi-hand [^ ]+ · Bun [^ ]+ · source/);
   assert.match(cold, /Credentials +configured/);
   assert.equal(cold.match(/› \/status/g)?.length, 1);
   assert.match(cold, /› \/status\n +Model +fixture/);

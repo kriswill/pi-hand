@@ -34,6 +34,26 @@ bun --no-env-file --config=/dev/null "$launcher" --demo
 bun --no-env-file --config=/dev/null "$launcher"
 ```
 
+### Switching between npm and Bun (unreleased diagnostics)
+
+Installing twice can leave two `pi-hand` commands. **PATH order, not installation order, normally decides which runs.** Use `pi-hand --doctor` to see the active copy, runtime, Pi dependency versions, Bash and launchers in absolute PATH directories. In the terminal, `/status` shows the runtime and installation type. Diagnostics inspect files without running other launchers. They cannot see shell aliases, cached commands or every custom installation.
+
+`/update` and `--update` warn about other recognized copies on PATH. Only the active installation can be updated. A bare command may target a different copy. Use the same launcher by absolute path with `--update` and verify the destination before confirming. If you want just one copy, close your sessions and choose **one** direction:
+
+```sh
+# npm → Bun
+npm uninstall -g @kriswill/pi-hand
+bun add -g @kriswill/pi-hand
+```
+
+```sh
+# Bun → npm
+bun remove -g @kriswill/pi-hand
+npm install -g @kriswill/pi-hand
+```
+
+Reopen your shell and run `pi-hand --version` and `pi-hand --self-test`. Both installs use the same Pi profile by default. Removing the global package does not remove that profile or its sessions. On 0.1.2, use `type -a pi-hand` in Bash or `Get-Command pi-hand -All` in PowerShell instead of `--doctor`.
+
 ### Using both interfaces
 
 The standalone client uses its bundled extension under separate internal names. You can keep `npm:@kriswill/pi-hand` installed for `pi --hand`. In the standalone terminal, `/hand` and `/context` use the bundled copy. Pi still decides which other extensions and project settings to load.
@@ -56,7 +76,7 @@ If the saved model is unavailable, check `/status` before sending a prompt. Choo
 
 The installed client checks public npm tags once at startup and shows newer versions in the idle footer. `/update` checks again without installing anything, sending credentials or calling the model. The demo and extension never check. Source builds check only on request.
 
-Close all sessions. For a standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). To update directly under Bun without Node on Linux/macOS:
+Close all sessions. With [multiple installations](#switching-between-npm-and-bun-unreleased-diagnostics), use the absolute path to the intended launcher instead of relying on PATH. For a single standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). To update directly under Bun without Node on Linux/macOS:
 
 ```sh
 bun --no-env-file --config=/dev/null "${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand" --update

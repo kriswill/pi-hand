@@ -24,9 +24,15 @@ if (!process.versions.bun && isAbsolute(prefix) &&
   process.exit(child.status ?? 1);
 }
 
-// Resolve Pi beside this package, never via the caller's cwd.
-const cli = fileURLToPath(new URL(process.versions.bun ? './bun/cli.js' : './bundle/cli.js', import.meta.resolve('@earendil-works/pi-coding-agent')));
-if (!existsSync(cli)) throw Error('This pi-hand build requires the Pi 1.10.0 npm package.');
-process.env.PI_HAND_NATIVE_ENTRY = cli;
-if (process.argv[2] === '--self-test') await import('../tests/native-rpc.mjs');
-else await import('../tui/main.mjs');
+// Diagnose incomplete installs before importing either Pi peer.
+if (process.argv.length === 3 && process.argv[2] === '--doctor') {
+  const { doctor } = await import('../tui/doctor.mjs');
+  console.log(doctor());
+} else {
+  // Resolve Pi beside this package, never via the caller's cwd.
+  const cli = fileURLToPath(new URL(process.versions.bun ? './bun/cli.js' : './bundle/cli.js', import.meta.resolve('@earendil-works/pi-coding-agent')));
+  if (!existsSync(cli)) throw Error('This pi-hand build requires the Pi 1.10.0 npm package.');
+  process.env.PI_HAND_NATIVE_ENTRY = cli;
+  if (process.argv[2] === '--self-test') await import('../tests/native-rpc.mjs');
+  else await import('../tui/main.mjs');
+}

@@ -36,6 +36,19 @@ else {
   if (!process.env.STALE) fs.writeFileSync(root+'/bin/pi-hand.mjs',"console.log('pi-hand 99.0.0')");
 }
 JS
+bun_prefix="$work/home/.bun"
+global="$bun_prefix/install/global"
+bun_pkg="$global/node_modules/@kriswill/pi-hand"
+mkdir -p "$bun_prefix/bin" "$bun_pkg"
+tar -xzf "$PWD/dist/npm/pi-hand.tgz" -C "$bun_pkg" --strip-components=1
+ln -s "$PWD/node_modules" "$bun_pkg/node_modules"
+ln -s ../install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs "$bun_prefix/bin/pi-hand"
+touch "$global/bun.lock"
+node -e 'const {name,version}=require(process.argv[1]); console.log(JSON.stringify({dependencies:{[name]:"^"+version}}))' "$bun_pkg/package.json" > "$global/package.json"
+export PATH="$bun_prefix/bin:$prefix/bin:$PATH"
+info=$("$prefix/bin/node" "$prefix/bin/pi-hand" --doctor)
+[[ $info == *'Multiple pi-hand installations'* && $info == *'Bun global'*'active · npm layout'* ]]
+[[ $(grep -c 'matches pin' <<<"$info") == 2 ]]
 cd "$work/home"
 tm() { env -i PATH="$PATH" LANG=C.UTF-8 HOME="$PWD" PREFIX="$prefix" MOCK="$work/mock.mjs" SHELL="$(command -v bash)" tmux -S "$work/socket" -f /dev/null "$@"; }
 wait_for() {
@@ -50,7 +63,13 @@ cmd='"$PREFIX/bin/node" --import "$MOCK" "$PREFIX/bin/pi-hand" --update; echo RE
 tm new-session -d -x 120 -y 28 '"$PREFIX/bin/node" --import "$MOCK" "$PREFIX/bin/pi-hand" --no-extensions --no-mcp --no-session; echo RESULT=$?; exec bash --norc'
 wait_for '↑ pi-hand 99.0.0 available · /update'
 tm send-keys '/update' Enter
-wait_for 'npm latest: 99.0.0 · Update available.'
+wait_for 'Verify the destination before confirming.'
+[[ $screen == *'Multiple pi-hand installations'*'same launcher by absolute path with --update'* ]]
+[[ $screen != *'pi-hand --update'* && $screen != *'pi-hand.cmd --update'* ]]
+[[ $screen == *'npm latest: 99.0.0 · Update available.'* ]]
+tm send-keys '/status' Enter
+wait_for 'Runtime '
+[[ $screen == *'Runtime'*'Node '* ]]
 [[ ! -e install ]]
 tm send-keys '/quit' Enter
 wait_for 'RESULT=0'
@@ -77,15 +96,6 @@ echo 'Packed update: cancellation, stale launcher rejection and verified success
 
 # The shared shim must hand control to Bun before loading Pi. Intercept
 # the version lookup and package-manager write; run the actual client in Bun.
-bun_prefix="$PWD/.bun"
-global="$bun_prefix/install/global"
-bun_pkg="$global/node_modules/@kriswill/pi-hand"
-mkdir -p "$bun_prefix/bin" "$bun_pkg"
-tar -xzf "$OLDPWD/dist/npm/pi-hand.tgz" -C "$bun_pkg" --strip-components=1
-ln -s "$OLDPWD/node_modules" "$bun_pkg/node_modules"
-ln -s ../install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs "$bun_prefix/bin/pi-hand"
-touch "$global/bun.lock"
-node -e 'const {name,version}=require(process.argv[1]); console.log(JSON.stringify({dependencies:{[name]:"^"+version}}))' "$bun_pkg/package.json" > "$global/package.json"
 ln -s "$(command -v bun)" "$work/real-bun"
 # Neither the native Bun entry nor its Pi subprocess may need Node or host Pi.
 mkdir "$work/restricted"
@@ -116,7 +126,7 @@ chmod +x "$bun_prefix/bin/bun"
 cmd='"$PREFIX/bin/node" "$HOME/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
-[[ $screen == *'global bun install'* ]]
+[[ $screen == *'global bun install'* && $screen == *'Multiple pi-hand installations'* && $screen == *'active · Bun global'* ]]
 tm send-keys Enter
 wait_for 'RESULT=0'
 [[ $screen == *Cancelled* && ! -e $global/called ]]

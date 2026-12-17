@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { npmShim, updateWarnings } from './doctor.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -27,17 +27,12 @@ export function globalTarget(home: string, prefix: string, win = windows) {
   const pkg = join(scope,'pi-hand');
   return ![modules,scope,pkg].some(file => lstatSync(file).isSymbolicLink()) && realpathSync(pkg) === realpathSync(home);
 }
-// SHA-256 of npm 11 cmd-shim output for the standard #!/usr/bin/env node
-// entry node_modules/@kriswill/pi-hand/bin/pi-hand.mjs relative to prefix.
-// Unknown templates require a manual npm upgrade, not a guess at ownership.
 export function launcherMatches(home: string, prefix: string, win = windows) {
   const shim = win ? join(prefix,'pi-hand.cmd') : join(prefix,'bin/pi-hand');
   const entry = join(home,'bin/pi-hand.mjs');
   if (!existsSync(shim) || !existsSync(entry) || !lstatSync(entry).isFile()) return false;
   if (!win) return realpathSync(shim) === realpathSync(entry);
-  const stat = lstatSync(shim);
-  return stat.isFile() && stat.size < 4096 && createHash('sha256').update(readFileSync(shim)).digest('hex') ===
-    '45ff87f56f3d3afc9fce8e93c0fcbeebdee01d7a32e2632ec2a89ec012b6b8f4';
+  return npmShim(shim);
 }
 function installation(version: string) {
   if (!packaged || !existsSync(join(root,'bin/pi-hand.mjs'))) return;
@@ -56,6 +51,7 @@ function installation(version: string) {
 
 export async function selfUpdate(current: string) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('Run --update in an interactive terminal.');
+  for (const line of updateWarnings()) console.log(line);
   const check = updates(current,false,process.env);
   console.log(await check.refresh());
   const version = check.available;
