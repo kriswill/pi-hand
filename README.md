@@ -11,16 +11,16 @@ pi-hand is a FreeHand-inspired coding terminal and extension for [Pi](https://pi
 
 ## Standalone terminal
 
-Use Node.js 24, npm and Bash ([Git Bash on Windows](docs/WINDOWS.md)).
+Choose one installer. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)) and Node.js 24 for the shared launcher.
 
 ```sh
-npm install -g @kriswill/pi-hand
+npm install -g @kriswill/pi-hand  # or: bun add -g @kriswill/pi-hand
 pi-hand --demo
 ```
 
 The offline demo runs real Bash commands with scripted replies in a temporary project. No account needed.
 
-Run `pi-hand` in a trusted project. Bash can change files.
+Run `pi-hand` in a trusted project. Bash can change files. See [running directly with Bun](docs/CLIENT.md#bun-global-installs) and [updating pi-hand](docs/CLIENT.md#updates).
 
 **First time?** In a fresh standalone session, type `/login` to [connect a provider](docs/CLIENT.md#connect-a-provider), then `/model` to choose a model. No separate Pi installation is required.
 

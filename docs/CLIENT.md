@@ -1,6 +1,6 @@
 # Standalone pi-hand terminal
 
-The source launcher `./pi-hand` runs under Bun. The npm launcher `pi-hand` runs on Node with the Pi CLI from its installed peer, independent of any host `pi` patches. Use `pi-hand --self-test` to check the installed npm runtime. Both use the same experimental UI. It launches Pi in RPC mode with the pi-hand profile in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
+The standalone terminal runs Pi in RPC mode in your current directory. Global npm and Bun installs use the Pi version supplied with the package, not a system `pi`. The [source launcher](RELEASE.md) `./pi-hand` runs under Bun and uses `pi` on PATH. To keep Pi’s own interface, see the [extension guide](EXTENSION.md).
 
 ## Install from npm
 
@@ -13,17 +13,26 @@ pi-hand --self-test
 pi-hand --demo
 ```
 
-For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. In the examples below, use `pi-hand` instead of `./pi-hand` for a global install. To use Pi’s own terminal, see the [extension guide](EXTENSION.md).
+For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. For global installs, use `pi-hand` instead of `./pi-hand` throughout this guide.
 
-### Bun global installs (unreleased)
+### Bun global installs
 
-`bun add -g @kriswill/pi-hand` uses Bun for the terminal and its packaged Pi backend. The shared `pi-hand` command has a Node shebang for npm and Windows compatibility. In a standard Bun global install it hands off to Bun before loading Pi. On Linux/macOS, you can skip Node entirely with:
+Install with Bun **instead of** npm. Use Bash and Bun 1.4.5 or later on Linux or macOS.
 
 ```sh
-bun --no-env-file --config=/dev/null "${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand" --self-test
+bun add -g @kriswill/pi-hand
 ```
 
-Omit `--self-test` to start the terminal. Bash is still required.
+**Unreleased:** In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. Both the terminal and Pi then run under Bun. The published 0.1.2 launcher still runs them under Node.
+
+To skip Node entirely with the new build, run the installed file directly. These flags prevent Bun from loading the project’s `.env` or `bunfig.toml` at startup.
+
+```sh
+launcher="${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand"
+bun --no-env-file --config=/dev/null "$launcher" --self-test
+bun --no-env-file --config=/dev/null "$launcher" --demo
+bun --no-env-file --config=/dev/null "$launcher"
+```
 
 ### Using both interfaces
 
@@ -31,7 +40,7 @@ The standalone client uses its bundled extension under separate internal names. 
 
 ## Connect a provider
 
-The packaged npm build runs as `pi-hand` (PowerShell: `pi-hand.cmd`) and includes its own Pi runtime. No global Pi is needed. From a [source checkout](RELEASE.md), run `./pi-hand` with Bun and `pi` on PATH instead.
+The installed client runs as `pi-hand` (PowerShell: `pi-hand.cmd`) and includes its own Pi runtime. No global Pi is needed. From a [source checkout](RELEASE.md), run `./pi-hand` with Bun and `pi` on PATH instead.
 
 Existing Pi profiles and [provider environment variables](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/providers.md) work as before. With no model selected, use `/login` in a fresh empty session. Type to filter by provider name or ID, model family or sign-in method (for example `github-copilot oauth`, `Gemini` or `subscription`). **Saved** marks a method stored in Pi’s profile, not a verified connection. Choose **Anthropic Claude Pro/Max** to sign in through your browser with a Claude subscription, or **Anthropic API key** for a [Console key](https://console.anthropic.com/settings/keys). ChatGPT uses browser sign-in; OpenAI and Google also have API-key options. Press Esc to dismiss. The client closes its empty RPC session, lets Pi’s `auth login` command take over the terminal and reopens with the same options. Only enter keys at Pi’s hidden prompt, never in chat. Pi manages its own credential store.
 
@@ -45,16 +54,21 @@ If the saved model is unavailable, check `/status` before sending a prompt. Choo
 
 ## Updates
 
-The default install follows `latest`. The separate prerelease channel (`npm install -g @kriswill/pi-hand@next`) can lag behind `latest`. For RC.4 and earlier, rerun the install command to upgrade.
+The installed client checks public npm tags once at startup and shows newer versions in the idle footer. `/update` checks again without installing anything, sending credentials or calling the model. The demo and extension never check. Source builds check only on request.
 
-The standalone npm client makes one background request for public `@kriswill/pi-hand` distribution tags at startup. It sends no session data or npm credentials. A newer version appears in the idle footer. `/update` checks again locally without calling the model or installing software. Automatic failures are silent. The demo and Pi extension never check; other standalone builds check only on request.
+Close all sessions. For a standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). To update directly under Bun without Node on Linux/macOS:
 
-- Set `PI_HAND_NO_UPDATE_CHECK=1`, `PI_OFFLINE=1` or `PI_SKIP_VERSION_CHECK=1` to disable both automatic and explicit checks, including `--update`.
-- Checks use `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` for prereleases in both the session and the shell running the upgrade. A lower version never triggers an update.
-- Close all pi-hand sessions, then run `pi-hand --update` (`pi-hand.cmd --update` on Windows). Review the exact version and destination, then type `yes` to replace the global package with the indicated installer. Enter cancels. The installer disables lifecycle scripts and verifies the new launcher's version. Start pi-hand again yourself. There is no automatic restart or rollback.
-- npm updates require a standard global install with Node’s adjacent npm CLI and the public registry.
-- Bun updates (Linux/macOS, unreleased) support the default `~/.bun` or an absolute `BUN_INSTALL` with Bun in `bin` (or NixOS system Bun). The updater runs `bun add -g` with an exact version, a clean environment and the public npm registry. It does not use your project or personal registry configuration. On 0.1.2 and earlier, Windows or other Bun layouts, run `bun add -g @kriswill/pi-hand` manually.
-- For local dependencies, linked checkouts, ZIP installs, custom registries or split Node/npm installations, use your original installer instead. If installation fails, check `pi-hand --version` before retrying.
+```sh
+bun --no-env-file --config=/dev/null "${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand" --update
+```
+
+Check the installer, destination and exact version. Type `yes` to install or press Enter to cancel. The updater disables lifecycle scripts and verifies the new launcher. Restart pi-hand yourself. There is no automatic rollback.
+
+- **Bun self-update is unreleased.** It requires `~/.bun` or an absolute `BUN_INSTALL`, with Bun in `bin` or provided by NixOS. It uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g @kriswill/pi-hand@latest`.
+- **npm** needs Node’s adjacent npm CLI and the public registry. For split Node/npm installs or RC.4 and earlier, use `npm install -g @kriswill/pi-hand@latest`.
+- For linked checkouts, local dependencies, ZIP installs or custom registries, use your original installer. If an update fails, check `pi-hand --version` before retrying.
+- Both installers default to `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` in the session and upgrade shell for prerelease checks. `next` can lag behind `latest`; the updater never downgrades.
+- Set `PI_HAND_NO_UPDATE_CHECK=1`, `PI_OFFLINE=1` or `PI_SKIP_VERSION_CHECK=1` to disable all checks, including `--update`.
 
 ## Start and stop
 
