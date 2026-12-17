@@ -8,8 +8,25 @@ export type Event = JsonAgentSessionEvent | RpcExtensionUIRequest | RpcResponse
 export type Options = { entry?: string; workspace?: boolean; args: string[]; cwd: string; env: NodeJS.ProcessEnv; bin: string };
 
 export function connect(options: Options, receive: (event: Event) => void) {
-  return rpcTransport({ ...options, args: ['-e', join(import.meta.dirname,'..'),
-    '--hand','--hand-client','--hand-review-v1',...options.args] }, receive);
+  const args = ['--hand', '--hand-client', '--hand-review-v1', ...options.args]
+    .map(arg => arg.replace(/^--hand(?=-|$)/, '--standalone-hand'));
+  const entry = join(import.meta.dirname, '..', 'src', 'standalone.ts');
+  const rpc = rpcTransport({ ...options, args: ['-e', entry, ...args] }, event => {
+    // Expose exactly one /hand in the picker, never a same-named template or
+    // the inactive profile copy. Only alias a registered extension command.
+    if (event.type === 'response' && event.success && event.command === 'get_commands') {
+      event.data.commands = event.data.commands.filter(c => c.name !== 'hand' &&
+        (c.name !== 'standalone-hand' || c.source === 'extension'))
+        .map(c => c.name === 'standalone-hand' ? { ...c, name: 'hand' } : c);
+    }
+    receive(event);
+  });
+  return { ...rpc, send(command: RpcCommand | RpcExtensionUIResponse) {
+    if (command.type === 'prompt' && /^\/hand(?=\s|$)/.test(command.message)) {
+      return rpc.send({ ...command, message: '/standalone-hand' + command.message.slice(5) });
+    }
+    return rpc.send(command);
+  } };
 }
 
 export function rpcTransport(options: Options, receive: (event: Event) => void) {

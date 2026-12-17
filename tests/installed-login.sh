@@ -132,3 +132,95 @@ check_effort high second low low
 check_effort low second '' low
 check_effort low plain high off
 echo 'Packaged Pi login: no global Pi, cancellation, synthetic Anthropic setup, model picker and configured restart passed.'
+
+# Mirror a separate `pi install npm:@kriswill/pi-hand` in the same user profile.
+# The two copies have distinct paths, so injecting both would collide on --hand.
+agent=.pi/agent
+installed=$agent/npm/node_modules/@kriswill/pi-hand
+mkdir -p "$installed" "$agent/extensions"
+cp -R "$work/package/src" "$work/package/package.json" "$installed/"
+echo "import { appendFileSync } from 'node:fs'; appendFileSync('profile-loads', 'x');" >> "$installed/src/index.ts"
+cat > "$agent/extensions/neighbor.ts" <<'JS'
+import { appendFileSync } from 'node:fs';
+export default function neighbor(pi) {
+  pi.on('session_start', () => appendFileSync('neighbor-runs', 'x'));
+}
+JS
+coexist() {
+  local source=$1 runs=$2 loads=$3 flags=${4:-}
+  local settings='{"packages":['"$source"'],"defaultProvider":"localtest","defaultModel":"first"}'
+  echo "$settings" > "$agent/settings.json"
+  tm respawn-pane -k "pi-hand --no-session $flags; echo EXIT=\$?; exec bash --norc"
+  wait_for 'first · medium'
+  tm send-keys /hand Enter
+  wait_for 'pi-hand on · tools: bash'
+  tm send-keys /quit Enter
+  wait_for 'EXIT=0'
+  [[ $(cat neighbor-runs) == "$runs" && $(cat profile-loads) == "$loads" && $(cat "$agent/settings.json") == "$settings" ]]
+}
+coexist '"npm:@kriswill/pi-hand"' x x
+coexist '"npm:@kriswill/pi-hand@latest"' xx xx
+coexist '{"source":"npm:@kriswill/pi-hand","extensions":[]}' xxx xx
+coexist '"npm:@kriswill/pi-hand"' xxx xx --no-extensions
+echo 'Dual install: normal, versioned, filtered and --no-extensions passed.'
+
+# Pi preloads user modules for trust decisions. Check the final active copy,
+# not just which modules were evaluated before project filters took effect.
+project=$PWD/project
+local_hand=$project/.pi/npm/node_modules/@kriswill/pi-hand
+mkdir -p "$local_hand"
+cp -R "$work/package/src" "$work/package/package.json" "$local_hand/"
+for copy in "$installed" "$local_hand"; do
+  name=user
+  [[ $copy != "$local_hand" ]] || name=project
+  mv "$copy/src/index.ts" "$copy/src/impl.ts"
+  cat > "$copy/src/index.ts" <<JS
+import hand from './impl.ts';
+import { appendFileSync } from 'node:fs';
+export default function tracked(pi) {
+  pi.on('session_start', () => appendFileSync('active-copy', pi.getFlag('hand') ? 'unexpectedly enabled' : '$name'));
+  hand(pi);
+}
+JS
+done
+project_case() {
+  local trusted=$1 source=$2 expected=$3 decision=${4:-}
+  local trust='{"'"$project"'":'"$trusted"'}' settings='{"packages":['"$source"']}'
+  echo "$trust" > "$agent/trust.json"
+  echo "$settings" > "$project/.pi/settings.json"
+  : > "$project/active-copy"
+  : > "$project/decisions"
+  if [[ -n $decision ]]; then
+    cat > "$agent/extensions/decision.ts" <<JS
+import { appendFileSync } from 'node:fs';
+export default function decision(pi) {
+  pi.on('project_trust', () => {
+    appendFileSync('decisions', '$decision');
+    return { trusted: '$decision', remember: false };
+  });
+}
+JS
+  else
+    rm -f "$agent/extensions/decision.ts"
+  fi
+  tm respawn-pane -k -c "$project" 'pi-hand --no-session; echo EXIT=$?; exec bash --norc'
+  wait_for 'first · medium'
+  tm send-keys /hand Enter
+  wait_for 'pi-hand on · tools: bash'
+  tm send-keys /quit Enter
+  wait_for 'EXIT=0'
+  [[ $(cat "$project/active-copy") == "$expected" && $(cat "$project/decisions") == "$decision" ]]
+  [[ $(cat "$agent/trust.json") == "$trust" && $(cat "$project/.pi/settings.json") == "$settings" ]]
+}
+filtered='{"source":"npm:@kriswill/pi-hand","extensions":[]}'
+project_case false "$filtered" user
+project_case true "$filtered" '' # bundled extension only
+project_case true '"npm:@kriswill/pi-hand"' project
+project_case false '"npm:@kriswill/pi-hand"' user
+project_case false "$filtered" '' yes
+# A project-only copy must be loaded only when trusted, and stay inactive.
+echo '{"defaultProvider":"localtest","defaultModel":"first"}' > "$agent/settings.json"
+project_case true '"npm:@kriswill/pi-hand"' project
+project_case false '"npm:@kriswill/pi-hand"' ''
+project_case true '"npm:@kriswill/pi-hand"' '' no
+echo 'Trusted and untrusted project package overrides passed.'

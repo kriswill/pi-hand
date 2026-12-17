@@ -46,6 +46,7 @@ src/metrics.ts
 src/output.ts
 src/presentation.ts
 src/profile.ts
+src/standalone.ts
 src/telemetry.ts
 src/timeline.ts
 src/tool-view.ts
