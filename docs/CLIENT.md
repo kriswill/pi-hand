@@ -1,6 +1,6 @@
 # Standalone pi-hand terminal
 
-The source launcher `./pi-hand` runs under Bun. The npm launcher `pi-hand` runs on Node with the Pi CLI from its installed peer, independent of any host `pi` patches. Use `pi-hand --self-test` to check the installed npm runtime. Both use the same experimental UI. It launches Pi in RPC mode with `--hand` in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
+The source launcher `./pi-hand` runs under Bun. The npm launcher `pi-hand` runs on Node with the Pi CLI from its installed peer, independent of any host `pi` patches. Use `pi-hand --self-test` to check the installed npm runtime. Both use the same experimental UI. It launches Pi in RPC mode with the pi-hand profile in the caller's directory. The client draws the whole screen using Pi’s terminal library; it does not patch Pi or start Pi's normal TUI. The original `pi --hand` route still works. No global install is required. From another project run `/absolute/path/to/pi-hand/pi-hand`.
 
 ## Install from npm
 
@@ -17,7 +17,7 @@ For a local install, omit `-g` and run `npx --no-install pi-hand` in that direct
 
 ### Using both interfaces
 
-The unreleased client reuses the enabled `npm:@kriswill/pi-hand` extension in your Pi user profile instead of loading a second copy. Otherwise it supplies its own extension. Other extensions stay enabled. Update the Pi package and standalone client together.
+The unreleased standalone client uses its bundled extension under separate internal names. You can keep `npm:@kriswill/pi-hand` installed for `pi --hand`. In the standalone terminal, `/hand` and `/context` use the bundled copy. Pi still decides which other extensions and project settings to load.
 
 If **0.1.1** exits with `Flag "--hand" conflicts`, `pi-hand --no-extensions` uses the bundled copy for one run. This also skips other discovered extensions and built-in MCP, so check which tools and safeguards you need first. It doesn't change your profile.
 

@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
 import { CombinedAutocompleteProvider, ProcessTerminal, TuiAltScreen,
   VStack, isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
-import { DefaultPackageManager, getAgentDir, SettingsManager, initTheme, parseArgs, type RpcSessionState } from '@earendil-works/pi-coding-agent';
+import { initTheme, parseArgs, type RpcSessionState } from '@earendil-works/pi-coding-agent';
 import { footerLine } from '../src/presentation.ts';
 import { Conversation, ConversationViewport, clean, lines, paint, type Picture } from './view.ts';
 import { Attachments, type Attachment } from './attachments.ts';
@@ -38,20 +38,6 @@ function resume(file: string, cwd: string) {
     if (!saved.isFile() || !saved.size) return;
   } catch { return; }
   console.log(hint);
-}
-
-// Pi deduplicates extension paths, not packages. A second npm installation
-// registers the same flags twice. Check only user resources, like Pi's pre-trust
-// pass; leave all project discovery and extension execution to the RPC child.
-async function profileHasHand({ args, cwd }: Options) {
-  if (args.includes('--no-extensions')) return false;
-  const agentDir = getAgentDir();
-  const settingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted: false });
-  const isHand = (source: string) => source === `npm:${pkg.name}` || source.startsWith(`npm:${pkg.name}@`);
-  if (!settingsManager.getPackages().some(p => isHand(typeof p === 'string' ? p : p.source))) return false;
-  const packages = new DefaultPackageManager({ cwd, agentDir, settingsManager, commandOutput: 'capture' });
-  const { extensions } = await packages.resolve(async () => 'skip');
-  return extensions.some(({ enabled, metadata }) => enabled && metadata.scope === 'user' && isHand(metadata.source));
 }
 
 async function start(config: Options, scripted: boolean, signedIn?: boolean) {
@@ -106,7 +92,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   let trustedSession: string | undefined;
   const canRecover = () => checkpoint?.allows(trustedSession, state?.sessionId) ?? false;
   const statuses = new Map<string, string>();
-  const api = connect(config, receive, await profileHasHand(config));
+  const api = connect(config, receive);
   let browsing = 0;
   let switching:Target | undefined;
   let state: RpcSessionState | undefined;
