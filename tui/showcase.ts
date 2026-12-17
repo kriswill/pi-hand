@@ -24,7 +24,7 @@ const check = `for width in 32 40 80; do
   echo "PASS $width columns: $label"
 done`;
 
-// Pi 1.8 serializes compaction as one user text block. Split turns can
+// Pi serializes compaction as one user text block. Split turns can
 // carry a prior summary as well as the summary of the current turn.
 const prefix = 'The conversation history before this point was compacted into the following summary:\n\n<summary>\n';
 const split = '\n\n---\n\n**Turn Context (split turn):**\n\n';

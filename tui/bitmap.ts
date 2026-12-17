@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { getCellDimensions, type Component } from '@earendil-works/pi-tui';
 
-// Pi 1.8 ships Photon. Resolve from Pi (including the ZIP launcher's managed
+// Pi ships Photon. Resolve from Pi (including the ZIP launcher's managed
 // installation), not from the user's project. Load WASM only on first use.
 function photon(): typeof import('@silvia-odwyer/photon-node') {
   return createRequire(import.meta.resolve('@earendil-works/pi-coding-agent'))('@silvia-odwyer/photon-node');

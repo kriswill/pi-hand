@@ -156,7 +156,7 @@ test('Kitty crops the actual padded display bitmap at native resolution when scr
   } finally { ui.stop(); setCellDimensions(cell); setCapabilities(caps); }
 });
 
-test('Pi 1.8 alternate screen disables iTerm2 graphics and renders a label', () => {
+test('Pi alternate screen disables iTerm2 graphics and renders a label', () => {
   const caps = getCapabilities();
   const { terminal, output } = fakeTerminal();
   setCapabilities({ ...caps, images: 'iterm2' });

@@ -4,7 +4,7 @@ For a local installation from source, see the [Linux installation guide](RELEASE
 
 ## Checks and evaluations
 
-Run these from the repository root with Bun 1.4.5 and Pi 1.8.0.
+Run these from the repository root with Bun 1.4.5 and Pi 1.10.0.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -49,4 +49,4 @@ This project was developed with substantial AI assistance. Coding agents wrote a
 
 `bash scripts/check-upstream.sh latest` packs the current extension, installs the npm stable Pi CLI in a temporary directory and tests actual loopback requests against that host. This checks extension loading, off/on behavior, prompts, tool restrictions and Bash output, not standalone UI or full upstream compatibility. `bash scripts/check-upstream.sh next` tests a published preview if available, otherwise prints a skip notice.
 
-The separate **Pi extension compatibility** workflow runs weekly and on manual dispatch. Investigate stable failures; the preview job is advisory. Neither changes dependency pins, publishes a package or gates the release. `bun run ci` still qualifies the packaged standalone runtime against pinned Pi 1.8.0.
+The separate **Pi extension compatibility** workflow runs weekly and on manual dispatch. Investigate stable failures; the preview job is advisory. Neither changes dependency pins, publishes a package or gates the release. `bun run ci` still qualifies the packaged standalone runtime against pinned Pi 1.10.0.

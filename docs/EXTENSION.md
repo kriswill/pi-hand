@@ -53,7 +53,7 @@ The result shows combined stdout/stderr, exit code or termination reason, and el
 
 ## Run from a source checkout
 
-Run commands from this checkout in a normal shell. Tested with Pi 1.8.0, Bun 1.4.5 on Linux. Pi loads TypeScript directly; the extension has no runtime dependencies beyond Pi and its bundled pi-tui and TypeBox.
+Run commands from this checkout in a normal shell. Tested with Pi 1.10.0, Bun 1.4.5 on Linux. Pi loads TypeScript directly; the extension has no runtime dependencies beyond Pi and its bundled pi-tui and TypeBox.
 
 ```sh
 # One session, no settings changes. Explicitly load just this extension.

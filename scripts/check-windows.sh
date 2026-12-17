@@ -31,17 +31,17 @@ if run "$app/install.mjs" 2>/dev/null; then echo 'Existing install overwritten';
 run "$client" --version
 prefix="$work/managed/bin"
 root=$work/managed/install
-mkdir -p "$prefix" "$root/releases/1.8.0/node_modules/@earendil-works"
+mkdir -p "$prefix" "$root/releases/1.10.0/node_modules/@earendil-works"
 touch "$prefix/pi.cmd" "$prefix/pi-launcher.js"
 printf '%s' '{"kind":"pi-managed-install","schemaVersion":1,"layout":"releases-v1"}' > "$root/managed-install.json"
-printf '1.8.0\r\n' > "$root/current-version"
-ln -s "$pi" "$root/releases/1.8.0/node_modules/@earendil-works/pi-coding-agent"
+printf '1.10.0\r\n' > "$root/current-version"
+ln -s "$pi" "$root/releases/1.10.0/node_modules/@earendil-works/pi-coding-agent"
 dest="$work/Zoë's installed client"
 run "$app/install.mjs" --destination "$dest"
 run "$dest/windows/start.mjs" --self-test
 printf '1.9.0\r\n' > "$root/current-version"
 if run "$dest/windows/start.mjs" --version 2>/dev/null; then echo 'Stale Pi accepted'; exit 1; fi
-printf '1.8.0\r\n' > "$root/current-version"
+printf '1.10.0\r\n' > "$root/current-version"
 run "$dest/windows/start.mjs" --version
 prefix=$work/bin
 run "$app/install.mjs" --destination "$work/custom" --pi-root "$pi"

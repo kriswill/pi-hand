@@ -34,7 +34,7 @@ SOFTWARE.
 
 ## Pi
 
-[Pi](https://github.com/earendil-works/pi) provides the agent runtime, RPC protocol, extension APIs and terminal components (`@earendil-works/pi-coding-agent` and `@earendil-works/pi-tui`). [Upstream license, v1.8.0](https://github.com/earendil-works/pi/blob/v1.8.0/LICENSE).
+[Pi](https://github.com/earendil-works/pi) provides the agent runtime, RPC protocol, extension APIs and terminal components (`@earendil-works/pi-coding-agent` and `@earendil-works/pi-tui`). [Upstream license, v1.10.0](https://github.com/earendil-works/pi/blob/v1.10.0/LICENSE).
 
 ```text
 MIT License

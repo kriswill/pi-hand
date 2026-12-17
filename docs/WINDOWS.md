@@ -115,7 +115,7 @@ For a permanent fix, add the directory printed by `npm.cmd prefix -g` to your **
 
 **Keep Pi's own terminal.** In a trusted project use `pi install -l npm:@kriswill/pi-hand` and launch `pi --hand`. This registers the extension locally; it doesn't install the standalone command. Avoid loading the same extension twice.
 
-**Use an existing Pi 1.8.x runtime with the standalone client.** If you have the separate `pi-hand-windows-preview.zip` and its checksum from a trusted build, verify the archive, extract it and open PowerShell in the extracted `pi-hand` folder. The ZIP installer downloads nothing and requires an existing Pi installation. Do not use the GitHub source ZIP for this method.
+**Use an existing Pi 1.10.x runtime with the standalone client.** If you have the separate `pi-hand-windows-preview.zip` and its checksum from a trusted build, verify the archive, extract it and open PowerShell in the extracted `pi-hand` folder. The ZIP installer downloads nothing and requires an existing Pi installation. Do not use the GitHub source ZIP for this method.
 
 ```powershell
 .\install.ps1
