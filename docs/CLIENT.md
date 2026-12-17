@@ -27,7 +27,7 @@ Use `/model` to select a model, then `/status` to check your selection locally. 
 
 ### Model preference
 
-In the unreleased standalone build, choosing a model with `/model` also sets the default for future pi-hand launches after Pi accepts the selection. This does not change Pi’s own defaults. Launches with `--model`, `--provider`, `--session`, `--continue` or `--no-session` neither read nor update the preference. The demo ignores it too.
+In the unreleased standalone build, choosing a model with `/model` also sets the default for future pi-hand launches after Pi accepts the selection. This does not change Pi’s own defaults. Launches with `--model`, `--provider`, `--session`, `--continue` or `--no-session` neither read nor update the preference. The demo ignores it too. Use `--provider NAME --model ID` together to select a provider explicitly. `--thinking LEVEL` applies to the restored model for this launch only. If Pi cannot honor it, check the displayed level or use `/effort` before sending a prompt.
 
 If the saved model is unavailable, check `/status` before sending a prompt. Choose another model with `/model` or reconnect with `/login`. To reset the preference, remove only `pi-hand-model.json` from the Pi agent directory (`~/.pi/agent` or `PI_CODING_AGENT_DIR`). It contains just the provider and model IDs.
 

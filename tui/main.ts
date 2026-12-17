@@ -15,7 +15,7 @@ import { join, resolve } from 'node:path';
 import { existsSync, statSync } from 'node:fs';
 import { CombinedAutocompleteProvider, ProcessTerminal, TuiAltScreen,
   VStack, isKeyRelease, isKeyRepeat, matchesKey, truncateToWidth, type ProgramStatus } from '@earendil-works/pi-tui';
-import { initTheme, type RpcSessionState } from '@earendil-works/pi-coding-agent';
+import { initTheme, parseArgs, type RpcSessionState } from '@earendil-works/pi-coding-agent';
 import { footerLine } from '../src/presentation.ts';
 import { Conversation, ConversationViewport, clean, lines, paint, type Picture } from './view.ts';
 import { Attachments, type Attachment } from './attachments.ts';
@@ -45,7 +45,10 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   let firstSync = true;
   const preference = scripted ? undefined : modelPreference(config.args);
   let savedModel = preference?.read();
+  const requestedEffort = savedModel && parseArgs(config.args).thinking;
   let restoring: string | undefined;
+  let restoringEffort: string | undefined;
+  let effortFailed = false;
   let restoreFailed = false;
   let selection: string | undefined;
   initTheme('dark');
@@ -224,6 +227,11 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
           restoreFailed = true;
           refresh(true);
         }
+        if (restoringEffort && e.id === restoringEffort) {
+          restoringEffort = undefined;
+          effortFailed = true;
+          refresh(true);
+        }
         if (selection && selection === e.id) selection = undefined;
         if (e.id === statusRequest?.id) statusRequest = undefined;
         chat.note(e.error, true);
@@ -333,7 +341,10 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         case 'set_model': {
           if (restoring && e.id === restoring) {
             restoring = undefined;
-            refresh(true);
+            // Pi reapplies profile defaults on model switch. Reapply only the
+            // explicit CLI effort, using the session-only RPC before first sync.
+            if (requestedEffort) restoringEffort = api.send({ type: 'set_thinking_level', level: requestedEffort });
+            else refresh(true);
             break;
           }
           chat.note(`Model: ${e.data.provider}/${e.data.id}`);
@@ -344,7 +355,15 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
           refresh();
           break;
         }
-        case 'set_thinking_level': chat.note('Reasoning effort updated.'); refresh(); break;
+        case 'set_thinking_level':
+          if (restoringEffort && e.id === restoringEffort) {
+            restoringEffort = undefined;
+            refresh(true);
+          } else {
+            chat.note('Reasoning effort updated.');
+            refresh();
+          }
+          break;
         case 'set_session_name': chat.note('Session renamed.'); refresh(); break;
         case 'clone': refresh(true); break;
         case 'new_session':
@@ -360,6 +379,9 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         if (firstSync && !scripted) {
           firstSync = false;
           if (restoreFailed) chat.note('Saved model unavailable. Check /status or choose another with /model before sending a prompt.', true);
+          if (requestedEffort && (effortFailed || state?.thinkingLevel !== requestedEffort)) {
+            chat.note(`Could not apply --thinking ${requestedEffort}. Current effort: ${state?.thinkingLevel ?? 'unknown'}. Check /effort before sending a prompt.`, true);
+          }
           if (signedIn === false) chat.note('Sign-in cancelled or incomplete. Retry /login or use /model to check existing models.');
           if (noModel(state?.model)) chat.note(setupHint);
           else if (signedIn) chat.note('Pi setup finished. Use /model to choose a model and /status to check your selection.');

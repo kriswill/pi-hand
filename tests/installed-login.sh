@@ -102,4 +102,33 @@ wait_for 'model calls 0 · tool calls 0'
 tm send-keys /quit Enter
 wait_for 'EXIT=0'
 [[ $(cat "$file") == *removed* ]]
+# Model switching resets reasoning to Pi's default. A CLI override must win
+# for this launch only. Report any clamping on the restored model.
+cat >.pi/agent/models.json <<'JSON'
+{"providers":{"localtest":{"baseUrl":"http://127.0.0.1:1/v1","api":"openai-completions","apiKey":"fixture-only","models":[{"id":"first","reasoning":true},{"id":"second","reasoning":true},{"id":"plain","reasoning":false}]}}}
+JSON
+check_effort() {
+  local default=$1 saved=$2 level=$3 expected=$4
+  local settings=".pi/agent/settings.json"
+  local defaults='{"defaultProvider":"localtest","defaultModel":"first","defaultThinkingLevel":"'"$default"'"}'
+  echo "$defaults" >"$settings"
+  echo '{"provider":"localtest","id":"'"$saved"'"}' >"$file"
+  tm respawn-pane -k "pi-hand ${level:+--thinking $level}; echo EXIT=\$?; exec bash --norc"
+  wait_for "$saved · $expected"
+  if [[ -n $level && $level != "$expected" ]]; then
+    wait_for "Could not apply --thinking $level"
+  else
+    [[ $screen != *'Could not apply'* ]]
+  fi
+  tm send-keys /status Enter
+  wait_for 'model calls 0 · tool calls 0'
+  [[ $screen == *"$saved · $expected · localtest"* ]]
+  tm send-keys /quit Enter
+  wait_for 'EXIT=0'
+  [[ $(cat "$settings") == "$defaults" ]]
+}
+check_effort low second high high
+check_effort high second low low
+check_effort low second '' low
+check_effort low plain high off
 echo 'Packaged Pi login: no global Pi, cancellation, synthetic Anthropic setup, model picker and configured restart passed.'
