@@ -58,6 +58,7 @@ tui/activity.ts
 tui/artifacts.ts
 tui/attachments.ts
 tui/bitmap.ts
+tui/bun-update.ts
 tui/checkpoint.ts
 tui/commands.ts
 tui/dialog.ts

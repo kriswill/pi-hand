@@ -3,7 +3,7 @@ import { opening, cleanup, repaired, followup, demoReview } from './showcase.ts'
 import { noModel, discoverProviders, setupHint, signIn, type Provider } from './login.ts';
 import { selfUpdate } from './self-update.ts';
 import { updates, updateLabel } from './update.ts';
-import { resumeCommand } from './platform.ts';
+import { installed, resumeCommand } from './platform.ts';
 import pkg from '../package.json' with {type:'json'};
 import { projectSessions, revalidate, unchanged, type Target } from './sessions.ts';
 import { Checkpoint } from './checkpoint.ts';
@@ -31,7 +31,7 @@ import { catalog, CommandMenu, helpPanel, localOnly } from './commands.ts';
 function resume(file: string, cwd: string) {
   const session = resolve(cwd, file);
   const root = resolve(import.meta.dirname, '..');
-  const hint = resumeCommand(root, session, process.platform === 'win32', typeof Bun === 'undefined' && existsSync(join(root, 'bin/pi-hand.mjs')));
+  const hint = resumeCommand(root, session, process.platform === 'win32', installed && existsSync(join(root, 'bin/pi-hand.mjs')), typeof Bun !== 'undefined');
   if (!hint) return;
   try {
     const saved = statSync(session);
@@ -56,7 +56,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
   const redraw = () => ui.requestRender();
   const update = updates(pkg.version, scripted, process.env);
-  const packaged = typeof Bun === 'undefined' && existsSync(resolve(import.meta.dirname, '../bin/pi-hand.mjs'));
+  const packaged = installed && existsSync(resolve(import.meta.dirname, '../bin/pi-hand.mjs'));
   const clock = activityClock(redraw);
   const edit = editStage(redraw);
   const pressure = pressureWatch();
@@ -567,7 +567,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         if (closing) return;
         chat.note(message);
         if (update.available) chat.note(packaged
-          ? `For global npm installs, quit and run ${process.platform === 'win32' ? 'pi-hand.cmd' : 'pi-hand'} --update. Otherwise use your original installer.`
+          ? `For global npm or Bun installs, quit and run ${process.platform === 'win32' ? 'pi-hand.cmd' : 'pi-hand'} --update. Otherwise use your original installer.`
           : 'Update using your original installer.');
         redraw();
       });

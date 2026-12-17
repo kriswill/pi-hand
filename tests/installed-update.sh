@@ -74,3 +74,62 @@ for stale in 1 ''; do
   fi
 done
 echo 'Packed update: cancellation, stale launcher rejection and verified success passed.'
+
+# The shared shim must hand control to Bun before loading Pi. Intercept
+# the version lookup and package-manager write; run the actual client in Bun.
+bun_prefix="$PWD/.bun"
+global="$bun_prefix/install/global"
+bun_pkg="$global/node_modules/@kriswill/pi-hand"
+mkdir -p "$bun_prefix/bin" "$bun_pkg"
+tar -xzf "$OLDPWD/dist/npm/pi-hand.tgz" -C "$bun_pkg" --strip-components=1
+ln -s "$OLDPWD/node_modules" "$bun_pkg/node_modules"
+ln -s ../install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs "$bun_prefix/bin/pi-hand"
+touch "$global/bun.lock"
+node -e 'const {name,version}=require(process.argv[1]); console.log(JSON.stringify({dependencies:{[name]:"^"+version}}))' "$bun_pkg/package.json" > "$global/package.json"
+ln -s "$(command -v bun)" "$work/real-bun"
+# Neither the native Bun entry nor its Pi subprocess may need Node or host Pi.
+mkdir "$work/restricted"
+for tool in bash cat env sh; do ln -s "$(command -v "$tool")" "$work/restricted/$tool"; done
+mkdir project
+cd project
+echo 'preload = ["./unexpected.ts"]' >bunfig.toml
+echo 'throw Error("Project preload ran")' >unexpected.ts
+env -i HOME="$work/home" PATH="$work/restricted" PI_OFFLINE=1 "$(command -v bun)" --no-env-file --config=/dev/null "$bun_prefix/bin/pi-hand" --self-test
+cd ..
+cat > "$bun_prefix/bin/bun" <<'SH'
+#!/bin/sh
+set -eu
+if [ "$1" != add ]; then
+  [ "$1" = --no-env-file ] && [ "$2" = --config=/dev/null ] || exit 1
+  exec "$HOME/../real-bun" --preload "$MOCK" "$@"
+fi
+[ "$*" = 'add --global --exact --ignore-scripts --registry=https://registry.npmjs.org/ @kriswill/pi-hand@99.0.0' ]
+[ "$HOME" = "$PWD" ] && [ -z "${NODE_OPTIONS:-}${PREFIX:-}" ] || exit 1
+cd "$BUN_INSTALL/install/global"
+(set -C; echo called > called)
+echo '{"dependencies":{"@kriswill/pi-hand":"99.0.0"}}' >package.json
+cd node_modules/@kriswill/pi-hand
+echo '{"name":"@kriswill/pi-hand","version":"99.0.0"}' >package.json
+echo "console.log('pi-hand 99.0.0')" >bin/pi-hand.mjs
+SH
+chmod +x "$bun_prefix/bin/bun"
+cmd='"$PREFIX/bin/node" "$HOME/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
+tm respawn-pane -k "$cmd"
+wait_for 'Type yes'
+[[ $screen == *'global bun install'* ]]
+tm send-keys Enter
+wait_for 'RESULT=0'
+[[ $screen == *Cancelled* && ! -e $global/called ]]
+tm respawn-pane -k "$cmd"
+wait_for 'Type yes'
+mv "$bun_prefix/bin/pi-hand" "$bun_prefix/bin/other"
+tm send-keys yes Enter
+wait_for 'RESULT=1'
+[[ ! -e $global/called && $screen != *'┻━┻'* ]]
+mv "$bun_prefix/bin/other" "$bun_prefix/bin/pi-hand"
+tm respawn-pane -k "$cmd"
+wait_for 'Type yes'
+tm send-keys yes Enter
+wait_for 'RESULT=0'
+[[ -f $global/called && $screen == *'┻━┻  Installed pi-hand 99.0.0'* ]]
+echo 'Bun global: cancellation, changed launcher refusal and verified success passed.'

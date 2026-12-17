@@ -1,3 +1,4 @@
+import { bunLayout } from '../tui/bun-update.ts';
 import { expect, test } from 'bun:test';
 import { visibleWidth } from '@earendil-works/pi-tui';
 import { lookup, newer, updateLabel, updates } from '../tui/update.ts';
@@ -70,5 +71,33 @@ test('only matching global package directories, not local dependencies or links'
     expect(launcherMatches(local,prefix,true)).toBe(false);
     rmSync(pkg,{recursive:true}); symlinkSync(local,pkg,'dir');
     expect(globalTarget(local,prefix,false)).toBe(false);
+  } finally { rmSync(prefix,{recursive:true,force:true}); }
+});
+
+test('Bun global ownership requires a direct registry dependency, lock and matching bin link', () => {
+  const prefix = mkdtempSync(join(tmpdir(),'pi-hand bun '));
+  const name = '@kriswill/pi-hand';
+  const global = join(prefix,'install/global');
+  const pkg = join(global,'node_modules',name);
+  const entry = join(pkg,'bin/pi-hand.mjs');
+  const launcher = join(prefix,'bin/pi-hand');
+  const layout = () => bunLayout(pkg,prefix,name,'1.2.3');
+  try {
+    mkdirSync(join(pkg,'bin'),{recursive:true}); mkdirSync(join(prefix,'bin'));
+    writeFileSync(entry,''); symlinkSync(entry,launcher);
+    const manifest = (spec: string) => writeFileSync(join(global,'package.json'),JSON.stringify({dependencies:{[name]:spec}}));
+    manifest('^1.2.3');
+    expect(layout()).toBeUndefined();
+    writeFileSync(join(global,'bun.lock'),'');
+    expect(layout()).toBe(global);
+    for (const bad of ['file:../checkout','link:local','npm:other@1.2.3','1.2.2']) {
+      manifest(bad); expect(layout()).toBeUndefined();
+    }
+    manifest('1.2.3'); expect(layout()).toBe(global);
+    expect(bunLayout(prefix,prefix,name,'1.2.3')).toBeUndefined();
+    for (const file of ['.npmrc','bunfig.toml','.env']) {
+      writeFileSync(join(global,file),''); expect(layout()).toBeUndefined(); rmSync(join(global,file));
+    }
+    rmSync(launcher); writeFileSync(launcher,''); expect(layout()).toBeUndefined();
   } finally { rmSync(prefix,{recursive:true,force:true}); }
 });

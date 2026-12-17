@@ -1,15 +1,16 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
+import { installed } from '../tui/platform.ts';
 
 // Bun prepends node_modules/.bin, which contains the pinned SDK CLI. Test the host by default.
 const hostPath = (process.env.PATH ?? '')
   .split(delimiter)
   .filter((dir) => !dir.endsWith('node_modules/.bin'))
   .join(delimiter);
-export const pi = process.env.PI_HAND_TEST_BIN ?? (typeof Bun === 'undefined' ? process.execPath : Bun.which('pi', { PATH: hostPath }));
+export const pi = process.env.PI_HAND_TEST_BIN ?? (installed ? process.execPath : Bun.which('pi', { PATH: hostPath }));
 if (!pi) throw new Error('Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.');
-if (typeof Bun !== 'undefined') console.log(`Testing ${pi}`);
+if (!installed) console.log(`Testing ${pi}`);
 
 export type RequestBody = {
   messages: { role: string; content: string }[];

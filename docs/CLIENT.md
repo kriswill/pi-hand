@@ -15,6 +15,16 @@ pi-hand --demo
 
 For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. In the examples below, use `pi-hand` instead of `./pi-hand` for a global install. To use Pi’s own terminal, see the [extension guide](EXTENSION.md).
 
+### Bun global installs (unreleased)
+
+`bun add -g @kriswill/pi-hand` uses Bun for the terminal and its packaged Pi backend. The shared `pi-hand` command has a Node shebang for npm and Windows compatibility. In a standard Bun global install it hands off to Bun before loading Pi. On Linux/macOS, you can skip Node entirely with:
+
+```sh
+bun --no-env-file --config=/dev/null "${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand" --self-test
+```
+
+Omit `--self-test` to start the terminal. Bash is still required.
+
 ### Using both interfaces
 
 The standalone client uses its bundled extension under separate internal names. You can keep `npm:@kriswill/pi-hand` installed for `pi --hand`. In the standalone terminal, `/hand` and `/context` use the bundled copy. Pi still decides which other extensions and project settings to load.
@@ -41,8 +51,10 @@ The standalone npm client makes one background request for public `@kriswill/pi-
 
 - Set `PI_HAND_NO_UPDATE_CHECK=1`, `PI_OFFLINE=1` or `PI_SKIP_VERSION_CHECK=1` to disable both automatic and explicit checks, including `--update`.
 - Checks use `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` for prereleases in both the session and the shell running the upgrade. A lower version never triggers an update.
-- Close all pi-hand sessions, then run `pi-hand --update` (`pi-hand.cmd --update` on Windows). Review the exact version and destination, then type `yes` to replace the global package with npm. Enter cancels. The installer disables lifecycle scripts and verifies the new launcher's version. Start pi-hand again yourself. There is no automatic restart or rollback.
-- This requires a standard global npm install, Node's adjacent npm CLI and the public npm registry. For local dependencies, linked checkouts, ZIP installs, custom registries or split Node/npm installations, use your original installer instead. If installation fails, check `pi-hand --version` before retrying.
+- Close all pi-hand sessions, then run `pi-hand --update` (`pi-hand.cmd --update` on Windows). Review the exact version and destination, then type `yes` to replace the global package with the indicated installer. Enter cancels. The installer disables lifecycle scripts and verifies the new launcher's version. Start pi-hand again yourself. There is no automatic restart or rollback.
+- npm updates require a standard global install with Node’s adjacent npm CLI and the public registry.
+- Bun updates (Linux/macOS, unreleased) support the default `~/.bun` or an absolute `BUN_INSTALL` with Bun in `bin` (or NixOS system Bun). The updater runs `bun add -g` with an exact version, a clean environment and the public npm registry. It does not use your project or personal registry configuration. On 0.1.2 and earlier, Windows or other Bun layouts, run `bun add -g @kriswill/pi-hand` manually.
+- For local dependencies, linked checkouts, ZIP installs, custom registries or split Node/npm installations, use your original installer instead. If installation fails, check `pi-hand --version` before retrying.
 
 ## Start and stop
 
