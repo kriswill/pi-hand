@@ -1,5 +1,13 @@
 # pi-hand changelog
 
+## 0.1.2
+
+- Use `/login` in a fresh standalone session to search Pi’s sign-in methods, including Claude Pro/Max and Anthropic API keys. Pi handles credentials. No separate Pi install is needed with npm.
+- `/model` remembers your selection for future standalone sessions in the same profile. Explicit `--thinking` takes precedence on restore without changing Pi’s defaults.
+- Keep the Pi extension and standalone terminal installed together without duplicate flag errors. Pi still controls project trust.
+- Inline images fit the visible conversation without upscaling. Resizing preserves your place while reading older messages.
+- The [Windows guide](WINDOWS.md) explains how to launch pi-hand when npm’s directory is missing from PATH.
+
 ## 0.1.1
 
 - The Pi catalog listing now links to the standalone demo preview. Installing the extension keeps Pi’s own interface. Start with `pi --hand`, then run `/hand` to check the active profile.

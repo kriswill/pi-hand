@@ -53,9 +53,7 @@ pi-hand.cmd
 
 Already set up? pi-hand uses your Pi profile, including `PI_CODING_AGENT_DIR` if set. Check `/status` or go straight to work.
 
-**Published npm 0.1.1:** Use an existing Pi profile or a provider environment variable such as `ANTHROPIC_API_KEY`. Restart `pi-hand.cmd` in the configured shell and type `/model`. The following sign-in picker is not in 0.1.1.
-
-### First sign-in (unreleased npm build)
+### First sign-in
 
 1. In the empty pi-hand session, type `/login` and press Enter. Type to filter by name, ID, model family or method (try `Claude subscription` or `github-copilot oauth`). Choose with the arrow keys and Enter. `saved` means Pi has a stored credential, not that it has been verified. Esc closes the picker.
 2. For Claude, choose the method that matches your account:
