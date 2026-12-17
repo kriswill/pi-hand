@@ -1,5 +1,12 @@
 # pi-hand changelog
 
+## 0.1.3
+
+- Standard Bun global installs now run the terminal and Pi under Bun. See the [Bun guide](CLIENT.md#bun-global-installs) for direct launch without Node.
+- On Linux and macOS, use `pi-hand --update` to confirm a Bun global upgrade. Coming from 0.1.2 or earlier? Run `bun add -g @kriswill/pi-hand@latest` first.
+- `pi-hand --doctor` lists the active installation, runtime, Pi dependencies and other launchers on PATH. `/status` shows the runtime. Update checks warn about duplicate installs.
+- The standalone package now uses Pi 1.10.0.
+
 ## 0.1.2
 
 - Use `/login` in a fresh standalone session to search Pi’s sign-in methods, including Claude Pro/Max and Anthropic API keys. Pi handles credentials. No separate Pi install is needed with npm.

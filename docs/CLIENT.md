@@ -23,9 +23,9 @@ Install with Bun **instead of** npm. Use Bash and Bun 1.4.5 or later on Linux or
 bun add -g @kriswill/pi-hand
 ```
 
-**Unreleased:** In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. Both the terminal and Pi then run under Bun. The published 0.1.2 launcher still runs them under Node.
+In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. Both the terminal and Pi then run under Bun.
 
-To skip Node entirely with the new build, run the installed file directly. These flags prevent Bun from loading the project’s `.env` or `bunfig.toml` at startup.
+To skip Node entirely, run the installed file directly. These flags prevent Bun from loading the project’s `.env` or `bunfig.toml` at startup.
 
 ```sh
 launcher="${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand"
@@ -34,7 +34,7 @@ bun --no-env-file --config=/dev/null "$launcher" --demo
 bun --no-env-file --config=/dev/null "$launcher"
 ```
 
-### Switching between npm and Bun (unreleased diagnostics)
+### Switching between npm and Bun
 
 Installing twice can leave two `pi-hand` commands. **PATH order, not installation order, normally decides which runs.** Use `pi-hand --doctor` to see the active copy, runtime, Pi dependency versions, Bash and launchers in absolute PATH directories. In the terminal, `/status` shows the runtime and installation type. Diagnostics inspect files without running other launchers. They cannot see shell aliases, cached commands or every custom installation.
 
@@ -76,7 +76,7 @@ If the saved model is unavailable, check `/status` before sending a prompt. Choo
 
 The installed client checks public npm tags once at startup and shows newer versions in the idle footer. `/update` checks again without installing anything, sending credentials or calling the model. The demo and extension never check. Source builds check only on request.
 
-Close all sessions. With [multiple installations](#switching-between-npm-and-bun-unreleased-diagnostics), use the absolute path to the intended launcher instead of relying on PATH. For a single standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). To update directly under Bun without Node on Linux/macOS:
+Close all sessions. With [multiple installations](#switching-between-npm-and-bun), use the absolute path to the intended launcher instead of relying on PATH. For a single standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). To update directly under Bun without Node on Linux/macOS:
 
 ```sh
 bun --no-env-file --config=/dev/null "${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand" --update
@@ -84,7 +84,7 @@ bun --no-env-file --config=/dev/null "${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand" --
 
 Check the installer, destination and exact version. Type `yes` to install or press Enter to cancel. The updater disables lifecycle scripts and verifies the new launcher. Restart pi-hand yourself. There is no automatic rollback.
 
-- **Bun self-update is unreleased.** It requires `~/.bun` or an absolute `BUN_INSTALL`, with Bun in `bin` or provided by NixOS. It uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g @kriswill/pi-hand@latest`.
+- **Bun self-update** requires `~/.bun` or an absolute `BUN_INSTALL`, with Bun in `bin` or provided by NixOS. It uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g @kriswill/pi-hand@latest`.
 - **npm** needs Node’s adjacent npm CLI and the public registry. For split Node/npm installs or RC.4 and earlier, use `npm install -g @kriswill/pi-hand@latest`.
 - For linked checkouts, local dependencies, ZIP installs or custom registries, use your original installer. If an update fails, check `pi-hand --version` before retrying.
 - Both installers default to `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` in the session and upgrade shell for prerelease checks. `next` can lag behind `latest`; the updater never downgrades.

@@ -1,6 +1,6 @@
 # pi-hand specification
 
-Public early-adopter release: 0.1.2. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.10.0. This is an independent extension, not a source port or a promise of parity.
+Public early-adopter release: 0.1.3. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.10.0. This is an independent extension, not a source port or a promise of parity.
 
 ## Product boundaries
 
