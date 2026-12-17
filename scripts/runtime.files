@@ -64,6 +64,7 @@ tui/edit-stage.ts
 tui/input.ts
 tui/login.ts
 tui/main.ts
+tui/model-preference.ts
 tui/options.ts
 tui/paste.ts
 tui/platform.ts

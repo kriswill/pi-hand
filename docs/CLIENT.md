@@ -25,6 +25,12 @@ Existing Pi profiles work as before. With no model selected, use `/login` in a f
 
 Use `/model` to select a model, then `/status` to check your selection locally. Neither verifies account access with the provider. After Ctrl+C or an empty model list, check your Pi profile and retry `/login`. With existing work, open a fresh session in another terminal to sign in, then restart the original client. The picker reads the local `pi auth login` registry, not just providers with available chat models. External-only entries explain setup instead of starting login. Providers registered only by interactive extensions are outside this CLI registry; use Pi directly for those, logout and trust settings. A source checkout uses its SDK version for discovery; keep `pi` on PATH at the matching version.
 
+### Model preference
+
+In the unreleased standalone build, choosing a model with `/model` also sets the default for future pi-hand launches after Pi accepts the selection. This does not change Pi’s own defaults. Launches with `--model`, `--provider`, `--session`, `--continue` or `--no-session` neither read nor update the preference. The demo ignores it too. Use `--provider NAME --model ID` together to select a provider explicitly. `--thinking LEVEL` applies to the restored model for this launch only. If Pi cannot honor it, check the displayed level or use `/effort` before sending a prompt.
+
+If the saved model is unavailable, check `/status` before sending a prompt. Choose another model with `/model` or reconnect with `/login`. To reset the preference, remove only `pi-hand-model.json` from the Pi agent directory (`~/.pi/agent` or `PI_CODING_AGENT_DIR`). It contains just the provider and model IDs.
+
 ## Updates
 
 The default install follows `latest`. The separate prerelease channel (`npm install -g @kriswill/pi-hand@next`) can lag behind `latest`. For RC.4 and earlier, rerun the install command to upgrade.
