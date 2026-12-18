@@ -1,3 +1,4 @@
+import { root } from './layout.ts';
 import { spawn } from 'node:child_process';
 import type { JsonAgentSessionEvent, RpcCommand, RpcExtensionUIRequest, RpcExtensionUIResponse,
   RpcResponse } from '@earendil-works/pi-coding-agent';
@@ -10,7 +11,7 @@ export type Options = { runtimeArgs?: string[]; entry?: string; workspace?: bool
 export function connect(options: Options, receive: (event: Event) => void) {
   const args = ['--hand', '--hand-client', '--hand-review-v1', ...options.args]
     .map(arg => arg.replace(/^--hand(?=-|$)/, '--standalone-hand'));
-  const entry = join(import.meta.dirname, '..', 'src', 'standalone.ts');
+  const entry = join(root, 'src', 'standalone.ts');
   const rpc = rpcTransport({ ...options, args: ['-e', entry, ...args] }, event => {
     // Expose exactly one /hand in the picker, never a same-named template or
     // the inactive profile copy. Only alias a registered extension command.

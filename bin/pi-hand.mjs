@@ -4,7 +4,8 @@
 import { fileURLToPath } from 'node:url';
 import { existsSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, isAbsolute, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const prefix = process.env.BUN_INSTALL || join(homedir(), '.bun');
@@ -33,6 +34,24 @@ if (process.argv.length === 3 && process.argv[2] === '--doctor') {
   const cli = fileURLToPath(new URL(process.versions.bun ? './bun/cli.js' : './bundle/cli.js', import.meta.resolve('@earendil-works/pi-coding-agent')));
   if (!existsSync(cli)) throw Error('This pi-hand build requires the Pi 1.10.0 npm package.');
   process.env.PI_HAND_NATIVE_ENTRY = cli;
+  const require = createRequire(import.meta.url);
+  const manifest = require('../package.json');
+  const name = `@kriswill/pi-hand-${process.platform}-${process.arch}`;
+  if (process.argv[2] !== '--update' && manifest.optionalDependencies?.[name] === manifest.version) {
+    let path;
+    try { path = require.resolve(`${name}/package.json`); }
+    catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
+    const artifact = path && require(path);
+    if (artifact?.name === name && artifact.version === manifest.version) {
+      const binary = join(dirname(path), 'pi-hand');
+      const args = [dirname(dirname(file)), process.execPath, process.versions.bun ? 'bun' : 'node',
+        ...['@earendil-works/pi-coding-agent','@earendil-works/pi-tui'].map(id => fileURLToPath(import.meta.resolve(id))), ...process.argv.slice(2)];
+      if (process.execve) process.execve(binary, [binary, ...args], process.env);
+      const child = spawnSync(binary, args, {stdio:'inherit'});
+      if (child.error) throw child.error;
+      process.exit(child.status ?? 1);
+    }
+  }
   if (process.argv[2] === '--self-test') await import('../tests/native-rpc.mjs');
   else await import('../tui/main.mjs');
 }
