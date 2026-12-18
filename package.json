@@ -6,7 +6,7 @@
   "license": "MIT",
   "author": "Kris Williams",
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "keywords": [
     "pi-package",
     "pi-extension",
