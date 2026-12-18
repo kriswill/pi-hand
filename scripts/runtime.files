@@ -70,6 +70,7 @@ tui/layout.ts
 tui/login.ts
 tui/main.ts
 tui/model-preference.ts
+tui/native.ts
 tui/options.ts
 tui/paste.ts
 tui/platform.ts
