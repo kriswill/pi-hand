@@ -147,13 +147,11 @@ export function resumeLauncher(
     const first = path
       .split(delimiter)
       .find((dir) => !isAbsolute(dir) || existsSync(join(dir, name)));
-    const command =
-      first === bin
-        ? name
-        : windows
-          ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd"'
-          : '"$HOME/.local/bin/pi-hand-dev"';
-    return mode === "live" ? `${command} -j` : command;
+    return first === bin
+      ? name
+      : windows
+        ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd"'
+        : '"$HOME/.local/bin/pi-hand-dev"';
   }
   if (!short) return;
   if (mode === "npm" && inventory(active, path).activeFirst)

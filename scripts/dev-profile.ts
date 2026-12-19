@@ -1,4 +1,4 @@
-// Loaded only by the -j RPC launcher, never by extension discovery or a release.
+// Loaded only by the live dev RPC launcher, never by extension discovery or a release.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { setupStandalone } from "../src/standalone.ts";
 

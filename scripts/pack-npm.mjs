@@ -1,5 +1,4 @@
 // Only this generated package is publishable. No checkout lifecycle scripts or release credentials.
-import { packArchive } from "./pack-archive.mjs";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
@@ -15,13 +14,8 @@ import pkg from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 
 process.chdir(resolve(import.meta.dirname, ".."));
-const [mode, ...extra] = process.argv.slice(2);
-const dev = mode === "dev" && !!process.versions.bun;
-assert(
-  !extra.length && (mode === undefined || dev),
-  "Use pack:npm for JavaScript or setup-dev for a local build",
-);
-const dest = resolve(dev ? "dist/dev" : "dist/npm");
+assert.equal(process.argv.length, 2, "Usage: pack:npm");
+const dest = resolve("dist/npm");
 mkdirSync(dest, { recursive: true });
 const stage = mkdtempSync(join(dest, ".pack-"));
 const output = join(dest, "pi-hand.tgz");
@@ -62,7 +56,6 @@ try {
       ]),
     ),
   };
-  if (dev) manifest.private = true;
   const files = readFileSync("scripts/runtime.files", "utf8")
     .trim()
     .split("\n")
@@ -111,7 +104,12 @@ try {
     ]);
     files.push(out);
   }
-  const packed = await packArchive(stage, dev);
+  const [packed] = JSON.parse(
+    execFileSync("npm", ["pack", "--json", "--ignore-scripts"], {
+      cwd: stage,
+      encoding: "utf8",
+    }),
+  );
   assert.deepEqual(packed.files.map((f) => f.path).sort(), files.sort());
   assert.equal(packed.name, "@kriswill/pi-hand");
   assert.equal(packed.version, version);

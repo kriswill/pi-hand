@@ -5,7 +5,7 @@ import { join, win32, posix } from "node:path";
 import { usesBun, root } from "./layout.ts";
 
 export const installed = import.meta.url.endsWith(".mjs");
-// Keep -j on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
+// Keep pi-hand-dev on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
 const launcher = Reflect.get(globalThis, Symbol.for("pi-hand.dev.source"));
 export const devLauncher =
   !installed && typeof launcher === "string" ? launcher : undefined;

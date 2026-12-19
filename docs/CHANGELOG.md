@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- `pi-hand-dev` runs the live checkout and watches for edits by default. Rerun `bun run setup-dev` once and remove `-j` or `--source` from saved commands. No change to `pi-hand`.
+
 ## 0.2.0-rc.3
 
 - Return to one JavaScript package for Node and Bun, without a compiled frontend or platform downloads. Upgrading from RC.2? Close all sessions first, especially on Windows. After publication, use `npm install -g @kriswill/pi-hand@next` or `bun add -g @kriswill/pi-hand@next` with your existing package manager. Verify with `pi-hand --version` and `pi-hand --self-test`.

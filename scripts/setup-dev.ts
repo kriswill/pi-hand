@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
-  copyFileSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
@@ -38,10 +37,6 @@ exec bun "$HOME/.local/share/pi-hand-dev/node_modules/.bin/pi-hand" "$@"
 const marker = ".pi-hand-dev";
 const signature = "pi-hand setup-dev v1\n";
 const stat = (file: string) => lstatSync(file, { throwIfNoEntry: false });
-
-function run(cwd: string, ...args: string[]) {
-  execFileSync(process.execPath, args, { cwd, stdio: "inherit" });
-}
 
 const saved = join(prefix, "node_modules.manual");
 const displaced = join(prefix, ".previous");
@@ -123,24 +118,29 @@ function install() {
       `Unrecognized installation or existing backup in ${prefix}`,
     );
   }
-  run(root, "install", "--frozen-lockfile", "--ignore-scripts");
-  run(root, "scripts/pack-npm.mjs", "dev");
+  execFileSync(
+    process.execPath,
+    ["install", "--frozen-lockfile", "--ignore-scripts"],
+    {
+      cwd: root,
+      stdio: "inherit",
+    },
+  );
   mkdirSync(prefix, { recursive: true });
   mkdirSync(join(home, ".local/bin"), { recursive: true });
   const stage = mkdtempSync(join(prefix, ".build-"));
   const next = join(stage, "node_modules");
   try {
-    // Unique paths avoid same-version tarball caching across successive builds.
-    const archive = join(stage, "pi-hand.tgz");
-    copyFileSync(join(root, "dist/dev/pi-hand.tgz"), archive);
-    writeFileSync(join(stage, "package.json"), '{"private":true}\n');
-    run(stage, "add", "--ignore-scripts", archive);
     const entry = devLauncher(next, root);
-    const output = execFileSync(process.execPath, [entry, "--self-test"], {
-      cwd: stage,
-      encoding: "utf8",
-      timeout: 90000,
-    });
+    // The RPC probe is a separate entry, so check that the frontend loads too.
+    const probe = (flag: string) =>
+      execFileSync(process.execPath, [entry, flag], {
+        cwd: stage,
+        encoding: "utf8",
+        timeout: 90000,
+      });
+    assert.equal(probe("--version").trim(), `pi-hand ${pkg.version}`);
+    const output = probe("--self-test");
     console.log(output.trim());
     assert.match(output, /session resume without replay, no-tools passed\./);
     writeFileSync(join(next, marker), signature, { flag: "wx" });
@@ -156,9 +156,7 @@ function install() {
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
-  console.log(
-    `Installed JavaScript from ${root}\nRun: pi-hand-dev (JavaScript) or pi-hand-dev -j (source)\nLauncher: ${bin}`,
-  );
+  console.log(`Live checkout: ${root}\nRun: pi-hand-dev\nLauncher: ${bin}`);
   if (manual) console.log(`Previous manual install saved in ${backup}`);
 }
 

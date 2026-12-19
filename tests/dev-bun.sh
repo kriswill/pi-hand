@@ -20,20 +20,22 @@ wait_for() {
   done
   echo "Expected $1: $screen" >&2; exit 1
 }
+# Upgrade an existing managed installation without retaining its private bundle.
+modules="$work/home/.local/share/pi-hand-dev/node_modules"
+mkdir -p "$modules/@kriswill/pi-hand"
+printf 'pi-hand setup-dev v1\n' > "$modules/.pi-hand-dev"
 isolated bun run setup-dev
-isolated bun -e 'const pkg = await Bun.file(process.env.HOME + "/.local/share/pi-hand-dev/node_modules/@kriswill/pi-hand/package.json").json(); if (!pkg.private || pkg.optionalDependencies) throw Error("Expected private JS build");'
-isolated pi-hand-dev -j --doctor | grep -F 'Checkout Pi (Bun)'
-tm new-session -d -c "$work" -x 112 -y 30 'exec bash --norc'
-for flag in '' '-j'; do
-  mode='JavaScript'
-  if [[ -n $flag ]]; then mode='TypeScript source'; fi
-  tm respawn-pane -k -c "$work" "pi-hand-dev $flag --no-session --no-mcp --no-extensions --no-tools; echo EXIT=\$?; exec bash --norc"
-  wait_for 'No model selected'
-  tm send-keys /status Enter
-  wait_for "$mode ·"
-  tm send-keys /quit Enter
-  wait_for EXIT=0
-done
+[[ ! -e "$modules/@kriswill/pi-hand" ]]
+isolated pi-hand-dev --doctor | grep -F 'Checkout Pi (Bun)'
+isolated pi-hand-dev --self-test | grep -F 'session resume without replay, no-tools passed.'
+tm new-session -d -c "$work" -x 112 -y 30 'pi-hand-dev; echo EXIT=$?; exec bash --norc'
+wait_for 'No model selected'
+tm send-keys /status Enter
+wait_for 'TypeScript source ·'
+tm send-keys /reload Enter
+wait_for 'Reloaded TypeScript.'
+tm send-keys /quit Enter
+wait_for EXIT=0
 isolated bun run remove-dev
 [[ ! -e "$work/home/.local/bin/pi-hand-dev" ]]
-echo 'Bun-only dev: setup, JavaScript, source and removal passed.'
+echo 'Bun-only dev: setup, live source, reload and removal passed.'

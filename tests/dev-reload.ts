@@ -78,13 +78,12 @@ try {
     join(import.meta.dir, "../node_modules"),
     join(copy, "node_modules"),
   );
-  await symlink("unused", launcher);
   devLauncher(modules, copy);
   await mkdir(join(home, ".local/bin"), { recursive: true });
   await symlink(launcher, join(home, ".local/bin/pi-hand-dev"));
   await writeFile(join(cwd, "sample.txt"), "before");
   const cmd =
-    'bun "$CLIENT" -j --no-mcp --no-extensions --workspace --provider localtest --model fixture --session "$HOME/my session.jsonl"';
+    'bun "$CLIENT" --no-mcp --no-extensions --workspace --provider localtest --model fixture --session "$HOME/my session.jsonl"';
   tm(
     "new-session",
     "-d",
@@ -224,7 +223,7 @@ try {
     "-k",
     "-c",
     cwd,
-    `pi-hand-dev -j --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
+    `pi-hand-dev --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
   );
   await wait("fixture · off");
   fixture.reply = "SHORT RESUME ANSWER";
@@ -234,7 +233,7 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   const hint = tm("capture-pane", "-pJ").trim().split("\n")[0]!;
-  assert.match(hint, /^pi-hand-dev -j --resume [0-9a-f]{8}$/);
+  assert.match(hint, /^pi-hand-dev --resume [0-9a-f]{8}$/);
   tm(
     "respawn-pane",
     "-k",
@@ -253,7 +252,7 @@ try {
     "-k",
     "-c",
     cwd,
-    'bun "$CLIENT" -j --no-extensions --no-tools; echo EXIT=$?; exec bash --norc',
+    'bun "$CLIENT" --no-extensions --no-tools; echo EXIT=$?; exec bash --norc',
   );
   await wait("No model selected");
   submit("/reload");

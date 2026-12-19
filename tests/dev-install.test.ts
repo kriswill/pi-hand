@@ -113,37 +113,26 @@ unix(
       const checkout = join(f.prefix, "checkout's #1");
       const source = join(checkout, "tui/main.ts");
       const bin = join(f.modules, ".bin/pi-hand");
-      const installed = join(f.modules, "@kriswill/pi-hand/bin/pi-hand.mjs");
-      for (const dir of [
-        join(checkout, "tui"),
-        join(f.modules, ".bin"),
-        join(f.modules, "@kriswill/pi-hand/bin"),
-      ])
-        mkdirSync(dir, { recursive: true });
-      const program = (mode: string) =>
-        `console.log(JSON.stringify(["${mode}",process.cwd(),...process.argv.slice(2)]))`;
-      writeFileSync(installed, program("installed"));
-      symlinkSync(installed, bin);
+      mkdirSync(join(checkout, "tui"), { recursive: true });
       devLauncher(f.modules, checkout);
       const launch = (...args: string[]) =>
         Bun.spawnSync([process.execPath, bin, ...args], { cwd: f.prefix });
-      const args = ["--session", "some file.jsonl"];
-      for (const flag of ["-j", "--source"]) {
-        writeFileSync(source, program(flag));
-        expect(JSON.parse(launch(flag, ...args).stdout.toString())).toEqual([
-          flag,
+      for (const args of [[], ["--session", "some file.jsonl"]]) {
+        writeFileSync(
+          source,
+          `console.log(JSON.stringify([${args.length},process.cwd(),globalThis[Symbol.for("pi-hand.dev.source")],...process.argv.slice(2)]))`,
+        );
+        expect(JSON.parse(launch(...args).stdout.toString())).toEqual([
+          args.length,
           realpathSync(f.prefix),
+          realpathSync(bin),
           ...args,
         ]);
       }
       rmSync(source);
-      expect(launch("-j").exitCode).not.toBe(0);
-      expect(JSON.parse(launch("--session", "-j").stdout.toString())).toEqual([
-        "installed",
-        realpathSync(f.prefix),
-        "--session",
-        "-j",
-      ]);
+      const missing = launch();
+      expect(missing.exitCode).not.toBe(0);
+      expect(missing.stderr.toString()).toContain("Source checkout missing");
     } finally {
       f.cleanup();
     }
