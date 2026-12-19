@@ -2,9 +2,10 @@
 
 ## 0.2.0-rc.3
 
-- Return to a single JavaScript package for Node and Bun. Experimental compiled frontends live on the separate `native-bun` branch.
-- Add `setup-dev` and `remove-dev`, live TypeScript reload, short project-local resume IDs, frontend identification and clearer tool failure colors.
-
+- Return to one JavaScript package for Node and Bun, without a compiled frontend or platform downloads. Upgrading from RC.2? Close all sessions first, especially on Windows. After publication, use `npm install -g @kriswill/pi-hand@next` or `bun add -g @kriswill/pi-hand@next` with your existing package manager. Verify with `pi-hand --version` and `pi-hand --self-test`.
+- Resume saved conversations with short, project-local IDs. The exit command preserves live development mode. Full session UUIDs and explicit paths still work.
+- Show the active frontend in `/status` and `/usage`. Highlight only the failure count in red in folded and expanded tool runs.
+- For contributors: `bun run setup-dev` installs a private JavaScript build. `pi-hand-dev -j` runs live TypeScript with tangerine highlights and reloads at idle without replaying the conversation. Use `bun run remove-dev` to undo setup.
 - Identify pi-hand and Pi in the default prompt without overriding explicit system prompts.
 - Avoid duplicate public profile flags in the standalone terminal. When older copies conflict, offer a one-time isolated retry with confirmation.
 - `--doctor` warns about possible duplicate profile settings and common Bun launcher locations outside PATH.
