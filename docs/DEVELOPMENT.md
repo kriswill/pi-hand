@@ -4,7 +4,7 @@ For a local installation from source, see the [Linux installation guide](RELEASE
 
 ## Local native build
 
-From the checkout you want to test, run:
+On Linux glibc (x64 or ARM64) or Apple Silicon, use Bun 1.5.0 and Bash. No Node, npm or global Pi installation is required for the development commands. From the checkout you want to test, run:
 
 ```sh
 bun run setup-dev
@@ -12,9 +12,9 @@ pi-hand-dev       # installed native build
 pi-hand-dev -j    # live TypeScript from the setup checkout
 ```
 
-Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` with Bun and uses `pi` on PATH, just like `./pi-hand`. It keeps your current directory as the project. Restart the command to pick up edits without rebuilding. `/status` shows `TypeScript source`. Run setup again to switch checkouts or refresh the native build.
+Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. Restart the command to pick up edits without rebuilding. `/status` shows `TypeScript source`. Run setup again to switch checkouts or refresh the native build.
 
-Quit open `pi-hand-dev` sessions before running setup again. On Linux glibc (x64 or ARM64) and Apple Silicon, this uses the [native build prerequisites](NATIVE-NPM.md#build), installs frozen checkout dependencies, builds both host tarballs and checks the native frontend over Pi RPC before replacing the development build. The local platform tarball is installed explicitly with optional downloads disabled so a published binary cannot shadow it. Bun may report a blocked dependency postinstall; no trust step is needed.
+Quit open `pi-hand-dev` sessions before running setup again. Setup installs frozen checkout dependencies, builds private tarballs under `dist/native/dev/` with `bun pm pack`, and checks the native frontend over Pi RPC before replacing the development build. The separate [public packaging and release checks](NATIVE-NPM.md#build) still use Node and npm. The local platform tarball is installed explicitly with optional downloads disabled so a published binary cannot shadow it. Bun may report a blocked dependency postinstall; no trust step is needed.
 
 The launcher is `~/.local/bin/pi-hand-dev` (use that path if it isn't on PATH). The development install lives in `~/.local/share/pi-hand-dev`, shared across checkouts. The first upgrade from the manual two-tarball setup saves its previous `node_modules` as `node_modules.manual`. No shell configuration or global `pi-hand` is changed. Like `pi-hand`, the dev command uses your normal Pi profile unless you set `PI_CODING_AGENT_DIR`. Run `pi-hand-dev --self-test` for an isolated check without a model account.
 
@@ -32,6 +32,7 @@ bun run typecheck                # Bun built-in checker; no standalone TypeScrip
 bun run lint                     # Bun built-in linter
 bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
+bash tests/dev-bun.sh            # dev lifecycle without Node, npm or host Pi (requires tmux)
 bun run context                  # loopback branch, checkpoint and recovery checks
 bun run eval:m3e                 # local search, feedback and context-edit comparisons
 bun run eval:efficiency          # measure discovery paths and confirmed grouped proposals
@@ -47,7 +48,7 @@ PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, op
 bun run ci                       # full release checks against an isolated stock npm Pi
 ```
 
-`tests/smoke.ts` uses a temporary home and project, an isolated Pi config, synthetic instructions, and a loopback streaming fixture. It checks the provider request, not just the TUI. It needs permission to bind localhost, not a real model account. `bun test` alone is the fast unit suite. The SDK's CLI shadows the system Pi in Bun scripts; the smoke test prefers host Pi and prints its path.
+`tests/smoke.ts` uses a temporary home and project, an isolated Pi config, synthetic instructions, and a loopback streaming fixture. It checks the provider request, not just the TUI. It needs permission to bind localhost, not a real model account. `bun test` alone is the fast unit suite. The SDK's CLI shadows the system Pi in Bun scripts; the smoke test prefers host Pi, falls back to the pinned Bun CLI on Unix, and prints its path. Node-specific signal tests run only when Node is installed.
 
 - [Specification](SPEC.md) — design, invariants and proposed features.
 - [Implementation and comparison plan](PLAN.md) — milestones and acceptance criteria.

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -48,9 +48,15 @@ test("native headers must match the executable type, OS and CPU", () => {
   }
 });
 
+// bun run adds a node -> bun symlink when Node isn't installed.
+const candidate = Bun.which("node");
+const node =
+  candidate && realpathSync(candidate) !== realpathSync(process.execPath)
+    ? candidate
+    : undefined;
 function launcher(body: string) {
   return spawn(
-    "node",
+    node ?? process.execPath,
     [
       "--input-type=module",
       "-e",
@@ -69,7 +75,7 @@ test("a started frontend is not replayed on nonzero exit", async () => {
   expect((await once(child, "close"))[0]).toBe(42);
 });
 
-test.skipIf(process.platform === "win32")(
+test.skipIf(!node || process.platform === "win32")(
   "the Node shim forwards SIGTERM without a crash warning",
   async () => {
     const child = launcher(
@@ -87,7 +93,7 @@ test.skipIf(process.platform === "win32")(
   },
 );
 
-test.skipIf(process.platform === "win32")(
+test.skipIf(!node || process.platform === "win32")(
   "unexpected frontend termination is reported without replay",
   async () => {
     const child = launcher('process.kill(process.pid,"SIGKILL")');
@@ -104,7 +110,9 @@ test.skipIf(process.platform === "win32")(
 test("a launch failure returns control to JavaScript under Node and Bun", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pi-no-launcher-"));
   try {
-    for (const runtime of ["node", process.execPath]) {
+    for (const runtime of node
+      ? [node, process.execPath]
+      : [process.execPath]) {
       const child = spawn(
         runtime,
         [

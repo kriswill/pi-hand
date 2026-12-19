@@ -101,7 +101,7 @@ function remove() {
 
 function install() {
   const { launcher, previous, managed } = inspect();
-  const { dest } = nativeBuild("full", host);
+  const { dest } = nativeBuild("dev", host);
   const manual = previous && !managed;
   const backup = manual ? saved : displaced;
   if (manual) {
@@ -118,7 +118,7 @@ function install() {
     );
   }
   run(root, "install", "--frozen-lockfile", "--ignore-scripts");
-  run(root, "run", "pack:npm", "full");
+  run(root, "scripts/pack-npm.mjs", "dev");
   mkdirSync(prefix, { recursive: true });
   mkdirSync(join(home, ".local/bin"), { recursive: true });
   const stage = mkdtempSync(join(prefix, ".build-"));

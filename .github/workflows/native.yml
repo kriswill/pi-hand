@@ -12,6 +12,7 @@ on:
       - 'bin/**'
       - 'scripts/*native*'
       - 'scripts/pack-npm.mjs'
+      - 'scripts/pack-archive.mjs'
       - 'tui/**'
       - 'package.json'
       - 'bun.lock'

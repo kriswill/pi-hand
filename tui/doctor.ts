@@ -1,3 +1,4 @@
+import { devPi } from "./platform.ts";
 import { root } from "./layout.ts";
 import { createHash } from "node:crypto";
 import {
@@ -230,7 +231,9 @@ export function doctor() {
       ? `Bash found: ${display(bash)}`
       : "Bash not found in standard locations. Install Bash or check Pi shellPath.",
   );
-  if (import.meta.url.endsWith(".ts")) {
+  if (devPi) {
+    lines.push(`Checkout Pi (Bun): ${display(devPi)}`);
+  } else if (import.meta.url.endsWith(".ts")) {
     const pi = find("pi");
     lines.push(
       pi

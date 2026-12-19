@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# Use Pi's Bun distribution directly. Its npm bin has a Node shebang.
+set -eu
+exec bun --no-env-file --config=/dev/null "${0%/*}/../../node_modules/@earendil-works/pi-coding-agent/dist/bun/cli.js" "$@"

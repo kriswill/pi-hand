@@ -1,4 +1,5 @@
 // Only this generated package is publishable. No checkout lifecycle scripts or release credentials.
+import { packArchive } from "./pack-archive.mjs";
 import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
@@ -17,6 +18,8 @@ import { host, nativeBuild } from "./native-targets.mjs";
 process.chdir(resolve(import.meta.dirname, ".."));
 const [mode, selection, ...extra] = process.argv.slice(2);
 assert(!extra.length, "Usage: pack:npm [full|trim [target|all] | release all]");
+if (mode === "dev")
+  assert(process.versions.bun, "For dev builds use bun run setup-dev");
 const native = mode === undefined ? undefined : nativeBuild(mode, selection);
 const dest = native?.dest ?? resolve("dist/npm");
 mkdirSync(dest, { recursive: true });
@@ -117,18 +120,13 @@ try {
     ]);
     files.push(out);
   }
-  const [packed] = JSON.parse(
-    execFileSync("npm", ["pack", "--json", "--ignore-scripts"], {
-      cwd: stage,
-      encoding: "utf8",
-    }),
-  );
+  const packed = await packArchive(stage, mode === "dev");
   assert.deepEqual(packed.files.map((f) => f.path).sort(), files.sort());
   assert.equal(packed.name, "@kriswill/pi-hand");
   assert.equal(packed.version, version);
   renameSync(join(stage, packed.filename), output);
   console.log(
-    `${packed.id}: ${files.length} files, ${packed.size} bytes\n${packed.integrity}\n${output}`,
+    `${packed.id}: ${files.length} files, ${packed.size} bytes\n${packed.integrity ? packed.integrity + "\n" : ""}${output}`,
   );
 } finally {
   rmSync(stage, { recursive: true, force: true });

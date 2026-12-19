@@ -17,6 +17,7 @@ if (process.argv[2] === "-j" || process.argv[2] === "--source") {
   process.argv.splice(2, 1);
   const source = new URL(${JSON.stringify(entry)});
   if (!await Bun.file(source).exists()) throw Error("Source checkout missing. Run bun run setup-dev from the desired checkout.");
+  process.env.PI_HAND_DEV_SOURCE = "1";
   await import(source.href);
 } else {
   await import("../@kriswill/pi-hand/bin/pi-hand.mjs");
