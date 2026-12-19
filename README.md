@@ -22,6 +22,8 @@ The offline demo runs real Bash commands with scripted replies in a temporary pr
 
 Run `pi-hand` in a trusted project. Bash can change files. See [running directly with Bun](docs/CLIENT.md#bun-global-installs) and [updating pi-hand](docs/CLIENT.md#updates). [Installed both?](docs/CLIENT.md#switching-between-npm-and-bun)
 
+Testing prereleases? See [native platforms and JavaScript fallback](docs/CLIENT.md#native-release-candidate).
+
 **First time?** In a fresh standalone session, type `/login` to [connect a provider](docs/CLIENT.md#connect-a-provider), then `/model` to choose a model. No separate Pi installation is required.
 
 ## Already using Pi?

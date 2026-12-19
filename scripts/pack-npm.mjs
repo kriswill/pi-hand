@@ -4,11 +4,13 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync,
 import { dirname, join, resolve } from 'node:path';
 import pkg from '../package.json' with { type: 'json' };
 import assert from 'node:assert/strict';
+import { host, nativeBuild } from './native-targets.mjs';
 
 process.chdir(resolve(import.meta.dirname, '..'));
-const mode = process.argv[2];
-assert(!mode || ['full','trim'].includes(mode), 'Expected full or trim for a native pilot');
-const dest = resolve(mode ? `dist/native/${mode}` : 'dist/npm');
+const [mode, selection, ...extra] = process.argv.slice(2);
+assert(!extra.length, 'Usage: pack:npm [full|trim [target|all] | release all]');
+const native = mode === undefined ? undefined : nativeBuild(mode, selection);
+const dest = native?.dest ?? resolve('dist/npm');
 mkdirSync(dest, { recursive: true });
 const stage = mkdtempSync(join(dest, '.pack-'));
 const output = join(dest,'pi-hand.tgz');
@@ -19,10 +21,10 @@ try {
     type:'module', engines: {node:'>=22.19.0 <23 || >=24'}, bin:{'pi-hand':'bin/pi-hand.mjs'},
     peerDependencies:Object.fromEntries(Object.keys(pkg.peerDependencies).map(key => [key, pkg.devDependencies[key]])),
   };
-  if (mode) {
-    execFileSync('bun',['scripts/pack-native.mjs',dest,mode],{stdio:'inherit'});
-    manifest.private = true; // Never release an experimental pair via the normal workflow.
-    manifest.optionalDependencies = { [`${name}-darwin-arm64`]:version };
+  if (native) {
+    execFileSync('bun',['scripts/pack-native.mjs', mode, selection ?? host],{stdio:'inherit'});
+    if (!native.release) manifest.private = true;
+    manifest.optionalDependencies = Object.fromEntries(native.targets.map(target => [`${name}-${target}`,version]));
   }
   const files = readFileSync('scripts/runtime.files','utf8').trim().split('\n').filter(p =>
     p.startsWith('src/') || p.startsWith('docs/') || p === 'README.md' || p === 'tests/assets/checks.png' || p === 'tests/assets/footer.png');
@@ -32,6 +34,7 @@ try {
   assert.equal(new URL(pi.image).protocol, 'https:');
   for (const path of [...pi.extensions, pi.changelogPath]) assert(files.includes(path.replace(/^\.\//, '')), path);
   assert(readFileSync(pi.changelogPath, 'utf8').split('\n').includes(`## ${version}`), 'Missing release notes');
+  if (native) files.push('bin/native.mjs');
   files.push('bin/pi-hand.mjs','LICENSE.md','THIRD_PARTY_NOTICES.md');
   for(const file of files) {
     assert.match(file,/^[a-zA-Z0-9_-][a-zA-Z0-9_./-]+$/);

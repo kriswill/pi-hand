@@ -4,12 +4,13 @@ set -euo pipefail
 # Pi and pi-hand resolve paths; macOS temporary directories are symlinked.
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; rm -rf -- "$work"' EXIT
+archive=${1:-dist/npm/pi-hand.tgz}
 prefix="$work/test prefix"
 modules="$prefix/lib/node_modules"
 pkg="$modules/@kriswill/pi-hand"
 mkdir -p "$prefix/bin" "$modules/npm/bin" "$pkg" "$work/home"
 cp "$(node -p process.execPath)" "$prefix/bin/node"
-tar -xzf dist/npm/pi-hand.tgz -C "$pkg" --strip-components=1
+tar -xzf "$archive" -C "$pkg" --strip-components=1
 cp "$pkg/package.json" "$work/initial.json"
 ln -s "$PWD/node_modules" "$pkg/node_modules"
 ln -s "$pkg/bin/pi-hand.mjs" "$prefix/bin/pi-hand"
@@ -41,7 +42,7 @@ bun_prefix="$work/home/.bun"
 global="$bun_prefix/install/global"
 bun_pkg="$global/node_modules/@kriswill/pi-hand"
 mkdir -p "$bun_prefix/bin" "$bun_pkg"
-tar -xzf "$PWD/dist/npm/pi-hand.tgz" -C "$bun_pkg" --strip-components=1
+tar -xzf "$archive" -C "$bun_pkg" --strip-components=1
 ln -s "$PWD/node_modules" "$bun_pkg/node_modules"
 ln -s ../install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs "$bun_prefix/bin/pi-hand"
 touch "$global/bun.lock"
@@ -74,6 +75,18 @@ wait_for 'Runtime '
 [[ ! -e install ]]
 tm send-keys '/quit' Enter
 wait_for 'RESULT=0'
+# Keep the UI check above on JS so its fetch mock stays in the parent.
+# --update itself must stay in JS even with a usable native dependency.
+if [[ -n ${2:-} ]]; then
+  for root in "$pkg" "$bun_pkg"; do
+    platform="$root/node_modules/@kriswill/pi-hand-linux-x64"
+    rm "$root/node_modules"
+    mkdir -p "$platform"
+    ln -s "$OLDPWD/node_modules/@earendil-works" "$root/node_modules/@earendil-works"
+    tar -xzf "$2" -C "$platform" --strip-components=1
+  done
+  "$prefix/bin/node" "$prefix/bin/pi-hand" --self-test | grep -F 'Native frontend RPC check passed.'
+fi
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
 tm send-keys Enter

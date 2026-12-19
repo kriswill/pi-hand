@@ -1,19 +1,47 @@
-# Native npm pilot: Apple silicon
+# Native npm packages
 
-The pilot produces a pair of **private tarballs for local testing**, not a release. The normal `bun run pack:npm` and release workflow still ship the JavaScript client.
+RC.2 targets a trimmed native terminal with a JavaScript fallback. It is **not** a self-contained replacement for Pi. The wrapper still needs Node or Bun and uses that interpreter for the Pi CLI. The extension, themes and WASM stay on disk. The separate `bun run pack:npm` build is a JavaScript-only compatibility test, not the native release artifact.
+
+## Build
+
+Use Bun 1.5.0, Node 24 and npm on Linux or macOS. The compiler can download target runtimes on first use. From the repository root:
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-for mode in full trim; do
-  bun run pack:npm "$mode"
-  bun scripts/check-native.ts "$mode"
-done
+bun run pack:npm full                 # current platform only
+bun run pack:npm full win32-x64       # one specific target
+bun run pack:npm full all             # one wrapper and all five native packages
+bun run pack:npm trim all             # private trimmed builds
+bun run pack:npm release all          # five publishable trimmed packages and wrapper
+node scripts/check-native-release.mjs # check release tarballs and print SHA-256 digests
 ```
 
-Run on macOS arm64 with Bun 1.5.0, Node 24, npm, Bash and tmux. Each `dist/native/<mode>/` holds `pi-hand.tgz` (launcher, JS fallback, extension, assets) and `native.tgz` (`@kriswill/pi-hand-darwin-arm64`, same version, OS/CPU restricted). A loopback registry serves these archives under their real names; npm and Bun fetch the pinned Pi peers and their dependencies normally. The checks use temporary home directories and prefixes, not the operator's global installs or Pi profile.
+| Platform | x64 | ARM64 | Executable |
+| --- | --- | --- | --- |
+| Linux (glibc) | `linux-x64` | `linux-arm64` | `pi-hand` |
+| macOS | JavaScript only | `darwin-arm64` | `pi-hand` |
+| Windows | `win32-x64` | `win32-arm64` | `pi-hand.exe` |
 
-- **`npm install -g` and `bun add -g`:** the package declares the binary as an exact optional dependency. The JS shim keeps package-manager ownership of the command and passes the selected interpreter, installed peer entries and package root to the frontend. Pi RPC still runs with Node or Bun, **not** the compiled executable. The shim accepts the binary only from the package's own `node_modules` or hoisted beside the package, never from `NODE_PATH`, the home directory, the working directory or another ancestor. A missing, mismatched or non-executable binary uses the JS client; there is no postinstall download. The frontend never receives `BUN_BE_BUN`, and receives `BUN_OPTIONS` only when the interpreter is Bun, so under Node neither reaches the session or the commands it runs. `--doctor` and `--update` stay in the original JS launcher path.
-- **`pi install npm:@kriswill/pi-hand`:** Pi loads `src/index.ts` in the host as before. It may install the optional artifact, but it need not execute it. The check installs through Pi and exercises the installed extension both off and on against a loopback provider.
-- **`--trim`:** the client is bundled, but Pi peers load from disk, including resources resolved relative to those peers. Bun's experimental trimmer cannot infer every call in dynamically loaded code. Compare both flavors on each dependency update. On the pilot host the platform tarball was about 31.7 MB trimmed versus 68.7 MB full (decimal, compressed). The check exercises the native frontend's RPC self-test, real terminal session switching against the pinned SDK Pi, a JS-only install, the fallback from an unusable binary, and planted packages and Bun variables that must be ignored.
+On macOS, only Apple Silicon running an ARM64 interpreter selects a native frontend. Intel Macs and x64 interpreters under Rosetta use the JavaScript client.
 
-**Before release:** use a new shared version; audit redistributable Bun/runtime licenses and notices, binary signing, and the platform/architecture matrix. Add reviewed CI build and artifact-verification jobs, including a decision on which flavor to ship. Qualify interactive demo assets, clipboard, login handoff and update behavior on shipping targets. Publish the matching platform package before the wrapper only with separate release authorization. This pilot does not modify publishing permissions or qualify Windows, Intel macOS or Linux binaries.
+Each `dist/native/<full|trim|release>/<target|all>/` contains `pi-hand.tgz` and one `<target>.tgz` per selected platform. x64 uses Bun's baseline CPU target. The wrapper declares exact-version optional dependencies named `@kriswill/pi-hand-<target>`, restricted by `os`, `cpu` and, on Linux, `libc`. Keep each set together: **installing the wrapper tarball alone does not install the adjacent tarballs**. Use the checks below rather than installing test artifacts into your regular profile. `full` and `trim` packages remain private; `release` requires `all` and uses the Bun 1.5.0 runtime archives pinned by SHA-512 in `scripts/bun-runtime.mjs`.
+
+## Check
+
+```sh
+# After building release all, on a matching host with Bash (Git Bash on Windows):
+bun scripts/smoke-native.ts release all
+# More extensive installer and terminal checks on Linux/macOS with tmux:
+bun scripts/check-native.ts release all
+```
+
+Use the same flavor and selection as the build; omit `all` for a host-only build. The smoke test runs offline after dependencies are installed. It extracts the wrapper and host package into a temporary directory, checks the actual native frontend and Pi RPC through Node and Bun, and tests JavaScript fallback with a damaged binary. The **Native frontends** workflow runs on relevant pull requests, manual dispatch and calls from the release workflow. It tests both the full private pilot and the release set on matching runners. It cannot publish. A successful cross-build alone does not demonstrate that the binary runs on its target.
+
+Run `bun scripts/check-native.ts release all --consumer` on each target to install from the loopback registry and execute the generated npm shim, including `.cmd` on Windows. The installer suite serves local archives from a loopback registry. npm and Bun fetch public Pi peers normally. It uses temporary homes and prefixes for npm, Bun and Pi installs, including terminal session switching, the host-loaded extension, missing optional dependencies and launcher resolution. No model account is needed.
+
+## Runtime and release boundaries
+
+- On POSIX, Node remains resident to supervise the child and forward termination signals. Bun can replace the launcher process. The JavaScript shim selects only a matching package nested under the wrapper or hoisted beside it. It checks the executable format and CPU before launching. Missing, mismatched or truncated packages and failed spawns fall back to JavaScript. A frontend that starts and then exits or crashes is never replayed. No postinstall download is used.
+- Pi RPC uses the original Node or Bun interpreter, not the compiled frontend. `--doctor` and `--update` stay in JavaScript. The embedded runtime never receives `BUN_BE_BUN`; under Node it does not receive `BUN_OPTIONS` either. `pi install` still loads the extension in the host.
+- Compare both flavors on dependency updates. Bun's experimental `--trim` cannot infer every call in dynamically loaded Pi code.
+- Each platform package includes `native.js` (the compiler input), Bun's upstream license and relinking instructions. macOS CI checks code signature integrity; this is **not** Apple Developer ID signing or notarization. Windows builds do not carry an Authenticode signature. See the [release gates](PUBLISHING.md#native-release-gates) before any publication.

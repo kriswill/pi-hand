@@ -15,6 +15,12 @@ pi-hand --demo
 
 For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. For global installs, use `pi-hand` instead of `./pi-hand` throughout this guide.
 
+### Native release candidate
+
+Starting with 0.2.0-rc.2, the release wrapper requests the matching optional [native frontend](NATIVE-NPM.md). Once published, install the prerelease with **one** of `npm install -g @kriswill/pi-hand@next` or `bun add -g @kriswill/pi-hand@next`. Run `pi-hand --version` to check which RC you received and `pi-hand --self-test` to test the active client. A native run prints `Native frontend RPC check passed.` after the Pi RPC result. `--doctor` runs in the launcher, not the compiled terminal.
+
+The frontend uses embedded Bun on Linux glibc and Windows (x64 or ARM64) and macOS ARM64. Pi still uses Node for npm installs or Bun for Bun installs. Unsupported targets, missing optional dependencies and damaged package headers use the JavaScript client. No postinstall download is required. If the native frontend crashes after startup, the launcher will not replay your session. For an explicit JS-only npm install use `npm install -g --omit=optional @kriswill/pi-hand@next` in a fresh prefix.
+
 ### Bun global installs
 
 Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or macOS.
@@ -23,7 +29,7 @@ Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or
 bun add -g @kriswill/pi-hand
 ```
 
-In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. Both the terminal and Pi then run under Bun.
+In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. The terminal and Pi then use Bun; the native frontend embeds its own runtime.
 
 To skip Node entirely, run the installed file directly. These flags prevent Bun from loading the project’s `.env` or `bunfig.toml` at startup.
 
