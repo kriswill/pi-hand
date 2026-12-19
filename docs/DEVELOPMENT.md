@@ -4,11 +4,16 @@ For a local installation from source, see the [Linux installation guide](RELEASE
 
 ## Checks and evaluations
 
+Bun provides the checker, linter and formatter. `@types/bun` supplies declarations for the `Bun` global and `bun:test`. Use `bun check --no-script` to run just the checker: bare `bun check` runs the repository’s full `check` script.
+
 Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. For the optional Linux, macOS and Windows binary builds, see [Native npm packages](NATIVE-NPM.md).
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bun run check                    # types, unit tests and loopback suites including M3e
+bun run typecheck                # Bun built-in checker; no standalone TypeScript compiler
+bun run lint                     # Bun built-in linter
+bun fmt --check path/to/file.ts  # check formatting without rewriting files
+bun run check                    # types, lint, unit tests and loopback suites including M3e
 bun run context                  # loopback branch, checkpoint and recovery checks
 bun run eval:m3e                 # local search, feedback and context-edit comparisons
 bun run eval:efficiency          # measure discovery paths and confirmed grouped proposals

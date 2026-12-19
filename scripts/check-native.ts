@@ -13,7 +13,8 @@ const consumer = process.argv[4] === '--consumer';
 assert(targets.includes(host) && (consumer || process.platform !== 'win32'), 'Use --consumer for Windows');
 const home = await realpath(await mkdtemp(join(tmpdir(),'hand-native-')));
 const project = join(home,'empty');
-const env = { ...isolatedEnv(home,join(home,'agent')), BUN_INSTALL:join(home,'.bun'),
+const agent = join(home,'agent');
+const env = { ...isolatedEnv(home,agent), BUN_INSTALL:join(home,'.bun'),
   npm_config_ignore_scripts:'true', npm_config_cache:join(home,'cache'),
   npm_config_prefix:join(home,'npm'), npm_config_userconfig:join(home,'.npmrc'), npm_config_audit:'false', npm_config_fund:'false' };
 async function run(cmd:string[], cwd=project, extra={}) {
@@ -73,7 +74,7 @@ try {
     }
     console.log('Bun variables ignored under Node; unusable binary: JS fallback passed.');
     await run([pi,'install',`npm:${spec}`]);
-    const installed = await run(['find',env.PI_CODING_AGENT_DIR,'-path','*/node_modules/@kriswill/pi-hand/package.json']);
+    const installed = await run(['find',agent,'-path','*/node_modules/@kriswill/pi-hand/package.json']);
     assert.equal(installed.trim().split('\n').length,1); assert(installed.includes('/node_modules/'));
     console.log(await run(['bun','run','smoke'],process.cwd(),{PI_HAND_TEST_PACKAGE:resolve(installed.trim(),'..'),PI_HAND_TEST_BIN:pi}));
     await run(['npm','install','--prefix',project,'--omit=optional',spec]);
