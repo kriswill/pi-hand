@@ -4,7 +4,7 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { monochrome, motion } from "./activity.ts";
+import { accent, monochrome, motion } from "./activity.ts";
 import { paint } from "./view.ts";
 
 export interface Edit {
@@ -36,10 +36,8 @@ export const duration = 215 / 30;
 const hit = 3.8;
 const clamp = (n: number) => Math.max(0, Math.min(n, 1));
 function light(s: string, amount: number) {
-  const rgb = [179, 139, 255].map((v) =>
-    Math.round(v + (255 - v) * clamp(amount)),
-  );
-  return styleText(s, { fg: rgbColor(rgb[0]!, rgb[1]!, 255) }, "truecolor");
+  const rgb = accent.map((v) => Math.round(v + (255 - v) * clamp(amount)));
+  return styleText(s, { fg: rgbColor(rgb[0]!, rgb[1]!, rgb[2]!) }, "truecolor");
 }
 const format = (n: number) =>
   n >= 10000 ? `${(n / 1000).toFixed(1)}K` : String(n);

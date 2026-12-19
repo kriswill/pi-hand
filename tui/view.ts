@@ -1,5 +1,5 @@
 import { padPreview, pngPreview } from "./bitmap.ts";
-import { monochrome } from "./activity.ts";
+import { accent, monochrome } from "./activity.ts";
 import {
   getMarkdownTheme,
   parseSkillBlock,
@@ -28,7 +28,7 @@ import {
 export const palette = {
   dim: rgbColor(88, 88, 88),
   muted: rgbColor(160, 160, 160),
-  accent: rgbColor(179, 139, 255),
+  accent: rgbColor(...accent),
   success: rgbColor(48, 220, 125),
   error: rgbColor(255, 92, 95),
   text: rgbColor(204, 204, 204),

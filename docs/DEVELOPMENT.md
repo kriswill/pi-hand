@@ -12,7 +12,7 @@ pi-hand-dev       # installed native build
 pi-hand-dev -j    # live TypeScript from the setup checkout
 ```
 
-Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. `/status` shows `TypeScript source`. Run setup again to switch checkouts or refresh the native build.
+Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. `/status` shows `TypeScript source`. Source mode uses tangerine highlights instead of violet when color is enabled. Run setup again to switch checkouts or refresh the native build.
 
 ### Live reload
 
