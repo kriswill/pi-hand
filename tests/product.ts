@@ -1,10 +1,10 @@
 // Operator controls, including a real on-disk switch and a no-replay check.
 import assert from 'node:assert/strict';
-import { readdir, rename, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readdir, rename, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { configure, fixture, pi, requests, server } from './fixture.ts';
-const home=await mkdtemp(join(tmpdir(),'hand-product-')), cwd=join(home,'project'), agent=join(home,'agent');
+const home=await realpath(await mkdtemp(join(tmpdir(),'hand-product-'))), cwd=join(home,'project'), agent=join(home,'agent');
 const socket=join(home,'sock');
 const env={HOME:home, TMPDIR:home, LANG:'C.UTF-8', PI_OFFLINE:'1', PI_CODING_AGENT_DIR:agent,
   CLIENT:process.env.TEST_LAUNCHER ?? join(import.meta.dir,'../pi-hand'), SHELL:Bun.which('bash')!, PATH:`${dirname(pi!)}:${process.env.PATH}`};

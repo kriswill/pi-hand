@@ -1,11 +1,11 @@
 // Drive the actual standalone executable and Pi through an isolated tmux server.
 import assert from 'node:assert/strict';
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { configure, fixture, pi, requests, server } from './fixture.ts';
 
-const home = await mkdtemp(join(tmpdir(), 'hand-client-'));
+const home = await realpath(await mkdtemp(join(tmpdir(), 'hand-client-')));
 const cwd = join(home, 'project');
 const agent = join(home, 'agent');
 const socket = join(home, 'tmux');
@@ -26,12 +26,14 @@ function paste(text: string) {
   tmux('paste-buffer', '-p', '-d');
 }
 const keys = (...args: string[]) => tmux('send-keys', ...args);
-async function waitFor(text: string, absent = false) {
+// A long temporary path (macOS) wraps in the editor: `wrapped` ignores whitespace.
+const flat = (text: string) => text.replace(/\s+/g, '');
+async function waitFor(text: string, absent = false, wrapped = false) {
   const deadline = Date.now() + 8000;
   let pane = '';
   while (Date.now() < deadline) {
     pane = tmux('capture-pane', '-p');
-    if (pane.includes(text) !== absent) return pane;
+    if ((wrapped ? flat(pane).includes(flat(text)) : pane.includes(text)) !== absent) return pane;
     await Bun.sleep(50);
   }
   throw new Error(`Expected ${absent ? 'no ' : ''}${text}:\n${pane}`);
@@ -156,17 +158,17 @@ cat pixel.png`, { mode: 0o700 });
   // Only explicit paste gestures may read the file or the clipboard.
   const path = join(cwd, 'pixel.png');
   keys('look at ' + path);
-  await waitFor('look at ' + path);
+  await waitFor('look at ' + path, false, true);
   keys('C-c');
   paste('mixed ' + path + ' ordinary text');
-  await waitFor('mixed ' + path + ' ordinary text');
+  await waitFor('mixed ' + path + ' ordinary text', false, true);
   keys('C-c');
   paste(path);
   await waitFor('Ctrl+A attach');
   keys('Enter');
   await waitFor('Ctrl+A attach');
   keys('C-t');
-  await waitFor('› ' + path);
+  await waitFor('› ' + path, false, true);
   keys('C-c');
   paste(path);
   await waitFor('Ctrl+A attach');

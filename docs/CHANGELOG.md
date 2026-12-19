@@ -1,5 +1,11 @@
 # pi-hand changelog
 
+## 0.2.0-rc.1
+
+- Release candidate. Bun installs are now tested with Bun 1.5.0; use that version or later.
+- Ctrl+V reads a clipboard image through `wl-paste` in any Wayland session, not only on Linux.
+- For contributors: the test suites and the Windows ZIP build now run on macOS. An experimental macOS arm64 native frontend can be built for local testing and is not part of this package. See the [native npm pilot](NATIVE-NPM.md).
+
 ## 0.1.3
 
 - Standard Bun global installs now run the terminal and Pi under Bun. See the [Bun guide](CLIENT.md#bun-global-installs) for direct launch without Node.

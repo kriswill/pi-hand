@@ -1,11 +1,11 @@
 // Real Pi in an isolated PTY. No existing tmux server, home or account is used.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configure, fixture, pi, requests, server } from './fixture.ts';
 
-const home = await mkdtemp(join(tmpdir(), 'hand-tui-'));
+const home = await realpath(await mkdtemp(join(tmpdir(), 'hand-tui-')));
 const agent = join(home, 'agent');
 const cwd = join(home, 'project');
 const root = join(import.meta.dir, '..');

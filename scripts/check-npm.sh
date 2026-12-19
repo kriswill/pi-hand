@@ -5,7 +5,8 @@ unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
 archive="$PWD/dist/npm/pi-hand.tgz"
 expected="pi-hand $(node -p 'require("./package.json").version')"
-work=$(mktemp -d)
+# Pi and pi-hand report resolved paths; macOS temporary directories are symlinked.
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 mkdir "$work/project" "$work/consumer" "$work/home" "$work/bin"
 npm install --prefix "$work/consumer" --ignore-scripts --no-audit --no-fund --no-save --no-package-lock "$archive"

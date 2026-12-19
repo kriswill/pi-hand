@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { modelPreference } from '../tui/model-preference.ts';
@@ -11,7 +11,7 @@ test('explicit models, providers and session launches bypass the standalone pref
 });
 
 test('save only the exact model pair in its own profile and tolerate broken or missing storage', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'hand-model-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'hand-model-')));
   try {
     const file = join(dir, 'pi-hand-model.json');
     const settings = join(dir, 'settings.json');

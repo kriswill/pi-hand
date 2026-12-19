@@ -12,6 +12,7 @@ docs/M1c.md
 docs/M2.md
 docs/M3.md
 docs/M3e.md
+docs/NATIVE-NPM.md
 docs/PLAN.md
 docs/PUBLISHING.md
 docs/RELEASE.md
@@ -65,9 +66,11 @@ tui/dialog.ts
 tui/doctor.ts
 tui/edit-stage.ts
 tui/input.ts
+tui/layout.ts
 tui/login.ts
 tui/main.ts
 tui/model-preference.ts
+tui/native.ts
 tui/options.ts
 tui/paste.ts
 tui/platform.ts

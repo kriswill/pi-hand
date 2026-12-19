@@ -18,7 +18,8 @@ cp docs/WINDOWS.md "$app/README.md"
 for entry in tui/main tests/native-rpc; do
   bun build "$entry.ts" --target=node --format=esm --packages=external --outfile="$app/$entry.mjs"
 done
-(cd "$app"; find . -type f ! -name payload.txt -printf '%P\n' | LC_ALL=C sort >windows/payload.txt)
+# BSD find (macOS) has no -printf.
+(cd "$app"; find . -type f ! -name payload.txt | sed 's|^\./||' | LC_ALL=C sort >windows/payload.txt)
 cp install.ps1 install.mjs "$app/"
 (cd "$out"; zip -qr windows.zip pi-hand)
 mv "$out/windows.zip" dist/pi-hand-windows-preview.zip

@@ -19,8 +19,9 @@ export function windowsPaste(wt = process.platform === 'win32' && !!process.env.
 }
 
 // Only an explicit image-paste gesture reads the clipboard. Never fall back to text.
+// A Wayland session with wl-paste is honoured on any platform, not only Linux.
 export async function clipboardImage(signal: AbortSignal) {
-  if (typeof Bun !== 'undefined' && process.platform === 'linux' && process.env.WAYLAND_DISPLAY && Bun.which('wl-paste')) {
+  if (typeof Bun !== 'undefined' && process.env.WAYLAND_DISPLAY && Bun.which('wl-paste')) {
     const { stdout } = await promisify(execFile)('wl-paste', ['--no-newline', '--type', 'image/png'],
       { signal, encoding: 'buffer', maxBuffer: maxImageBytes, timeout: 3000 });
     return imageBytes(stdout);

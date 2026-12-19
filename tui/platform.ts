@@ -2,7 +2,9 @@ import { homedir } from 'node:os';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join, win32, posix } from 'node:path';
 
-export const installed = import.meta.url.endsWith('.mjs');
+import { compiled, interpreter, usesBun } from './layout.ts';
+
+export const installed = compiled || import.meta.url.endsWith('.mjs');
 const nativeEntry = installed ? process.env.PI_HAND_NATIVE_ENTRY : undefined;
 if (installed) delete process.env.PI_HAND_NATIVE_ENTRY;
 export const bunFlags = ['--no-env-file', `--config=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`];
@@ -12,7 +14,7 @@ export const bunFlags = ['--no-env-file', `--config=${process.platform === 'win3
 export function backend(host = 'pi') {
   if (!installed && typeof Bun !== 'undefined') return { bin: host };
   if (!nativeEntry) throw Error('Launch through the installed client.');
-  return { bin: process.execPath, entry: nativeEntry, runtimeArgs: typeof Bun === 'undefined' ? [] : bunFlags };
+  return { bin: interpreter, entry: nativeEntry, runtimeArgs: usesBun ? bunFlags : [] };
 }
 
 // No real provider, user settings or login environment in the demo/guest probe.

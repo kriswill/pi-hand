@@ -3,7 +3,7 @@ import { expect, test } from 'bun:test';
 import { visibleWidth } from '@earendil-works/pi-tui';
 import { lookup, newer, updateLabel, updates } from '../tui/update.ts';
 import { globalTarget, launcherMatches } from '../tui/self-update.ts';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -52,7 +52,7 @@ test('disabled sessions never check; requests coalesce, cancel and clear stale n
 });
 
 test('only matching global package directories, not local dependencies or links', () => {
-  const prefix = mkdtempSync(join(tmpdir(),'pi-hand update '));
+  const prefix = realpathSync(mkdtempSync(join(tmpdir(),'pi-hand update ')));
   try {
     const local = join(prefix,'node_modules/@kriswill/pi-hand');
     const pkg = join(prefix,'lib/node_modules/@kriswill/pi-hand');
@@ -75,7 +75,7 @@ test('only matching global package directories, not local dependencies or links'
 });
 
 test('Bun global ownership requires a direct registry dependency, lock and matching bin link', () => {
-  const prefix = mkdtempSync(join(tmpdir(),'pi-hand bun '));
+  const prefix = realpathSync(mkdtempSync(join(tmpdir(),'pi-hand bun ')));
   const name = '@kriswill/pi-hand';
   const global = join(prefix,'install/global');
   const pkg = join(global,'node_modules',name);

@@ -2,9 +2,10 @@
 // npm generates its Windows shims from this shebang. For Bun global installs
 // hand off before loading Pi, including for --demo, --self-test and --update.
 import { fileURLToPath } from 'node:url';
-import { existsSync, realpathSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { createRequire } from 'node:module';
+import { dirname, isAbsolute, join, sep } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 const prefix = process.env.BUN_INSTALL || join(homedir(), '.bun');
@@ -33,6 +34,43 @@ if (process.argv.length === 3 && process.argv[2] === '--doctor') {
   const cli = fileURLToPath(new URL(process.versions.bun ? './bun/cli.js' : './bundle/cli.js', import.meta.resolve('@earendil-works/pi-coding-agent')));
   if (!existsSync(cli)) throw Error('This pi-hand build requires the Pi 1.10.0 npm package.');
   process.env.PI_HAND_NATIVE_ENTRY = cli;
+  const require = createRequire(import.meta.url);
+  const manifest = require('../package.json');
+  const name = `@kriswill/pi-hand-${process.platform}-${process.arch}`;
+  if (process.argv[2] !== '--update' && manifest.optionalDependencies?.[name] === manifest.version) {
+    // Accept the frontend only where a package manager installs this package's
+    // own dependency: nested, or hoisted beside it. Module resolution would also
+    // search NODE_PATH, the home directory and every ancestor node_modules.
+    const root = dirname(dirname(realpathSync(file)));
+    const places = [join(root, 'node_modules', name)];
+    if (root.endsWith(join(sep, 'node_modules', manifest.name))) places.push(join(root, '../..', name));
+    let binary;
+    for (const place of places) {
+      try {
+        const dir = realpathSync(place);
+        const artifact = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
+        const candidate = join(dir, 'pi-hand');
+        if (artifact.name !== name || artifact.version !== manifest.version || !statSync(candidate).isFile()) continue;
+        accessSync(candidate, constants.X_OK);
+        binary = candidate;
+        break;
+      } catch {} // Absent or unusable here: try the next place, then the JS client.
+    }
+    if (binary) {
+      const args = [root, process.execPath, process.versions.bun ? 'bun' : 'node',
+        ...['@earendil-works/pi-coding-agent','@earendil-works/pi-tui'].map(id => fileURLToPath(import.meta.resolve(id))), ...process.argv.slice(2)];
+      // The frontend embeds a Bun runtime. BUN_BE_BUN would turn it into the Bun
+      // CLI, and under Node BUN_OPTIONS would newly apply: the JS client ignores it.
+      const { BUN_BE_BUN, ...env } = process.env;
+      if (!process.versions.bun) delete env.BUN_OPTIONS;
+      let child;
+      try {
+        if (process.execve) process.execve(binary, [binary, ...args], env);
+        child = spawnSync(binary, args, { stdio: 'inherit', env });
+      } catch {} // Bun throws when exec fails. Node aborts, hence the checks above.
+      if (child && !child.error) process.exit(child.status ?? 1);
+    }
+  }
   if (process.argv[2] === '--self-test') await import('../tests/native-rpc.mjs');
   else await import('../tui/main.mjs');
 }

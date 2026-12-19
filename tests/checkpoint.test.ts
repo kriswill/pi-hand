@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, symlinkSync, linkSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync, readFileSync, symlinkSync, linkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Checkpoint } from '../tui/checkpoint.ts';
 test('checkpoint starts from dirty bytes, binds the review and retains displaced content',()=>{
- const root=mkdtempSync(join(tmpdir(),'checkpoint-'));
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'checkpoint-')));
  try {
  const file=join(root,'work space.txt'); const w=new Checkpoint(root);
  writeFileSync(file,'dirty\n');symlinkSync(file,join(root,'link'));
@@ -24,7 +24,7 @@ test('checkpoint starts from dirty bytes, binds the review and retains displaced
 test('diff distinguishes repeated spaces at a terminal wrap',async()=>{
  const {Conversation}=await import('../tui/view.ts');
  const {stripTerminalSequences}=await import('@earendil-works/pi-tui');
- const root=mkdtempSync(join(tmpdir(),'checkpoint-'));
+ const root=realpathSync(mkdtempSync(join(tmpdir(),'checkpoint-')));
  try {
  const w=new Checkpoint(root), file=join(root,'a');
  writeFileSync(file,'12345678901234567890123 xyz'); w.command('/checkpoint','a');

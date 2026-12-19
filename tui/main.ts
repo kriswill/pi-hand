@@ -1,3 +1,4 @@
+import { root, usesBun } from './layout.ts';
 import { doctor, updateWarnings } from './doctor.ts';
 import { modelPreference } from './model-preference.ts';
 import { opening, cleanup, repaired, followup, demoReview } from './showcase.ts';
@@ -31,8 +32,7 @@ import { catalog, CommandMenu, helpPanel, localOnly } from './commands.ts';
 
 function resume(file: string, cwd: string) {
   const session = resolve(cwd, file);
-  const root = resolve(import.meta.dirname, '..');
-  const hint = resumeCommand(root, session, process.platform === 'win32', installed && existsSync(join(root, 'bin/pi-hand.mjs')), typeof Bun !== 'undefined');
+  const hint = resumeCommand(root, session, process.platform === 'win32', installed && existsSync(join(root, 'bin/pi-hand.mjs')), usesBun);
   if (!hint) return;
   try {
     const saved = statSync(session);
@@ -57,7 +57,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
   const redraw = () => ui.requestRender();
   const update = updates(pkg.version, scripted, process.env);
-  const packaged = installed && existsSync(resolve(import.meta.dirname, '../bin/pi-hand.mjs'));
+  const packaged = installed && existsSync(join(root, 'bin/pi-hand.mjs'));
   const clock = activityClock(redraw);
   const edit = editStage(redraw);
   const pressure = pressureWatch();
@@ -108,7 +108,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     handoff = 'repair';
     ui.scrollToBottom();
     api.send({ type:'prompt', message:opening,
-      images:[attachment(join(import.meta.dirname, '../tests/assets/checks.png'))] });
+      images:[attachment(join(root, 'tests/assets/checks.png'))] });
   }
   type Draft = { text: string; pictures?: readonly Attachment[] };
   let submitting: (Draft & { id: string }) | undefined;
@@ -456,7 +456,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
           api.send({ type:'prompt', message:cleanup });
         } else if (next === 'compacted') {
           api.send({ type:'prompt', message:followup,
-            images:[attachment(join(import.meta.dirname, '../tests/assets/footer.png'))] });
+            images:[attachment(join(root, 'tests/assets/footer.png'))] });
         }
         status(label === 'Failed after' ? 'error' : 'done');
         refresh();

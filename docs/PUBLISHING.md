@@ -10,7 +10,7 @@ Public [GitHub repository](https://github.com/kriswill/pi-hand) and [npm package
 
 ## Run CI locally
 
-Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.4.5, Bash, tmux, Python 3 and zip. Package installation fetches public dependencies; agent tests use synthetic data, explicit loopback providers and isolated projects. No model account, Nix setup or patched system `pi` is required.
+Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bash, tmux, Python 3 and zip. Package installation fetches public dependencies; agent tests use synthetic data, explicit loopback providers and isolated projects. No model account, Nix setup or patched system `pi` is required.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

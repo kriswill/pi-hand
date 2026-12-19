@@ -1,14 +1,14 @@
 // Real Pi RPC, disposable session and a loopback-only provider.
 import { SessionManager } from '@earendil-works/pi-coding-agent';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { connect, type Event } from '../tui/rpc.ts';
 import { reminder } from '../src/context/strategy.ts';
 import { configure, fixture, pi, requests, server } from './fixture.ts';
 
-const home = await mkdtemp(join(tmpdir(), 'pi-hand-context-'));
+const home = await realpath(await mkdtemp(join(tmpdir(), 'pi-hand-context-')));
 const agent = join(home, 'agent');
 const cwd = join(home, 'project');
 const env = { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_CODING_AGENT_DIR: agent, PI_OFFLINE: '1' };

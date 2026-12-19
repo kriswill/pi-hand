@@ -1,12 +1,12 @@
 {
   "name": "@kriswill/pi-hand",
-  "version": "0.1.3",
+  "version": "0.2.0-rc.1",
   "private": true,
   "description": "FreeHand-inspired Pi extension and standalone coding terminal with reversible context edits, image previews and live usage meters.",
   "license": "MIT",
   "author": "Kris Williams",
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "keywords": [
     "pi-package",
     "pi-extension",

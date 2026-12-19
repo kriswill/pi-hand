@@ -12,7 +12,8 @@ if [[ $channel == next && -z $version ]]; then
   exit 0
 fi
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "Invalid Pi version on $channel" >&2; exit 1; }
-work=$(mktemp -d)
+# Pi and pi-hand report resolved paths; macOS temporary directories are symlinked.
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 npm install --prefix "$work" --ignore-scripts --no-audit --no-fund --no-save --no-package-lock "$package@$version"
 export PI_HAND_TEST_BIN="$work/node_modules/.bin/pi" PI_HAND_TEST_PACKAGE="$work/package" PI_OFFLINE=1

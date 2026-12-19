@@ -1,6 +1,6 @@
 // Exercise the installed Pi CLI and its actual serialized request, not a mock ExtensionAPI.
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { headTail } from '../src/head-tail.ts';
@@ -8,7 +8,7 @@ import { PREAMBLE } from '../src/profile.ts';
 
 import { configure, fixture, pi, requests, server, type BashCall } from './fixture.ts';
 
-const home = await mkdtemp(join(tmpdir(), 'pi-hand-'));
+const home = await realpath(await mkdtemp(join(tmpdir(), 'pi-hand-')));
 const agent = join(home, 'agent');
 const cwd = join(home, 'project');
 async function run(...args: string[]) {

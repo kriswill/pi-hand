@@ -6,7 +6,9 @@ import pkg from '../package.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 
 process.chdir(resolve(import.meta.dirname, '..'));
-const dest = resolve('dist/npm');
+const mode = process.argv[2];
+assert(!mode || ['full','trim'].includes(mode), 'Expected full or trim for a native pilot');
+const dest = resolve(mode ? `dist/native/${mode}` : 'dist/npm');
 mkdirSync(dest, { recursive: true });
 const stage = mkdtempSync(join(dest, '.pack-'));
 const output = join(dest,'pi-hand.tgz');
@@ -17,6 +19,11 @@ try {
     type:'module', engines: {node:'>=22.19.0 <23 || >=24'}, bin:{'pi-hand':'bin/pi-hand.mjs'},
     peerDependencies:Object.fromEntries(Object.keys(pkg.peerDependencies).map(key => [key, pkg.devDependencies[key]])),
   };
+  if (mode) {
+    execFileSync('bun',['scripts/pack-native.mjs',dest,mode],{stdio:'inherit'});
+    manifest.private = true; // Never release an experimental pair via the normal workflow.
+    manifest.optionalDependencies = { [`${name}-darwin-arm64`]:version };
+  }
   const files = readFileSync('scripts/runtime.files','utf8').trim().split('\n').filter(p =>
     p.startsWith('src/') || p.startsWith('docs/') || p === 'README.md' || p === 'tests/assets/checks.png' || p === 'tests/assets/footer.png');
   assert.equal(license,'MIT');

@@ -17,7 +17,7 @@ For a local install, omit `-g` and run `npx --no-install pi-hand` in that direct
 
 ### Bun global installs
 
-Install with Bun **instead of** npm. Use Bash and Bun 1.4.5 or later on Linux or macOS.
+Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or macOS.
 
 ```sh
 bun add -g @kriswill/pi-hand
