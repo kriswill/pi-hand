@@ -56,4 +56,8 @@ try {
   await enter('/resume','Resume project session');await wait('First');key('Enter');
   await wait('ORIGINAL ANSWER');await wait('SECOND ANSWER',true);assert.equal(requests.length,2);
   await enter('/quit','EXIT=0'); console.log('Local checkpoint → diff → undo and project session browsing passed, 2 prompts / 2 requests');
-} finally {try {tm('kill-server')}catch{} server.stop(true);await rm(home,{recursive:true,force:true});}
+} finally {
+  try { tm('kill-server'); } catch { /* tmux may have exited with the last pane. */ }
+  server.stop(true);
+  await rm(home,{recursive:true,force:true});
+}

@@ -82,7 +82,7 @@ try {
     assert.match(await prompt(cmd), /0 eligible/);
     assert.match(await prompt('SECOND_MARK ' + 'older '.repeat(200)), /mapping 5\/5 true/);
     const list = await prompt(cmd);
-    id = list.match(/(\w+)  assistant  Bash pair/)![1]!;
+    id = list.match(/(\w+) {2}assistant {2}Bash pair/)![1]!;
     assert.ok(!list.includes('RESULT_MARK'));
     assert.match(await prompt(`${cmd} inspect ${id}`), /output bytes/);
     assert.match(await prompt(`${cmd} exclude bad`, true), /Protected/);

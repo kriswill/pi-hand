@@ -138,6 +138,7 @@ test('Kitty crops the actual padded display bitmap at native resolution when scr
     ui.renderNow();
     viewport.scrollTo(0);
     ui.renderNow();
+    // eslint-disable-next-line no-control-regex -- Kitty APC packets start and end with ESC sequences.
     const data = /\x1b_Ga=T,[^;]+;([^\x1b]+)/.exec(output())![1]!;
     const preview = PhotonImage.new_from_byteslice(Buffer.from(data, 'base64'));
     try {

@@ -9,7 +9,7 @@ export type Decision = { origin?: 'model'; authorization?: 'confirmed' | 'delega
   { action: 'exclude' | 'restore' } | { action: 'summary'; text: string; author?: 'model' }
 );
 export const validSummary = (s: unknown): s is string => typeof s === 'string' && s.trim().length > 0 &&
-  s.length <= 500 && !/[\x00-\x1f\x7f-\x9f]/.test(s);
+  s.length <= 500 && !/\p{Cc}/u.test(s);
 
 // A checkpoint is a new base, not an instruction to reapply decisions to
 // retained fragments. Real Pi compaction always sees the authoritative history.

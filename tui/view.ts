@@ -12,7 +12,7 @@ export function paint(key: keyof typeof palette, text: string) {
   return monochrome ? text : styleText(text, { fg: palette[key] }, 'truecolor');
 }
 export function clean(text: string) {
-  return stripTerminalSequences(text).replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, ' ');
+  return stripTerminalSequences(text).replace(/(?!\n)\p{Cc}/gu, ' ');
 }
 const rail = paint('dim', ' │');
 const branch = paint('dim', ' ├─ ');

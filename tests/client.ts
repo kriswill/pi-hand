@@ -309,7 +309,9 @@ cat pixel.png`, { mode: 0o700 });
   fixture.bashCall = { command: 'sleep 5', description: 'Wait to be interrupted' };
   keys('abort this', 'Enter');
   await waitFor('Running…');
-  const colors = () => tmux('capture-pane', '-pe').split('\n').find(line => line.includes('●'))?.match(/\x1b\[[0-9;]+m/g)?.join('');
+  // eslint-disable-next-line no-control-regex -- Match literal terminal SGR sequences, not plain text.
+  const sgr = /\x1b\[[0-9;]+m/g;
+  const colors = () => tmux('capture-pane', '-pe').split('\n').find(line => line.includes('●'))?.match(sgr)?.join('');
   const initial = colors();
   assert.ok(initial, 'activity should have terminal colors');
   await Bun.sleep(350);

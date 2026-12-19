@@ -58,7 +58,10 @@ if (process.argv.length === 3 && process.argv[2] === '--doctor') {
         if (!matchesTarget(candidate,process.platform,process.arch)) continue;
         binary = candidate;
         break;
-      } catch {} // Absent or unusable here: try the next place, then the JS client.
+      } catch {
+        // Missing or unreadable package. Try the next location, then JavaScript.
+        continue;
+      }
     }
     if (binary) {
       const args = [root, process.execPath, process.versions.bun ? 'bun' : 'node',

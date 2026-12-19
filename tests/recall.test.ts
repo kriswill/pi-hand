@@ -11,7 +11,8 @@ test('recall is bounded literal evidence, not a shell or pattern search', () => 
   const query = selection('pictx search a [x]')!;
   const text = excerpt('other\n'+ '\x1b[31m[X]\x1b[0m\u202e!\n'.repeat(10), query);
   expect(text).toContain('2: "[X] !"');
-  expect(text).not.toMatch(/\x1b|\u202e|10:/);
+  expect(text).not.toContain('\x1b');
+  expect(text).not.toMatch(/\u202e|10:/);
   expect(text).toEndWith('[truncated]');
   const long = excerpt('🙂'.repeat(2000), selection('pictx read a 1:8')!);
   expect(Buffer.byteLength(long)).toBeLessThanOrEqual(2048);
@@ -36,8 +37,9 @@ function harness(command: unknown = 'echo DATA', mode = 'exclude') {
   else save(d);
   if (mode === 'restore') save({...d,action:'restore'});
   if (mode === 'reset') save({v:1,action:'reset'});
-  const handlers = new Map<string,Function[]>();
-  const pi = {on:(name:string,f:Function)=>handlers.set(name,[...handlers.get(name)??[],f]),getActiveTools:()=>['bash']} as unknown as ExtensionAPI;
+  type Handler = (event: object, ctx: ExtensionContext) => unknown;
+  const handlers = new Map<string,Handler[]>();
+  const pi = {on:(name:string,f:Handler)=>handlers.set(name,[...handlers.get(name)??[],f]),getActiveTools:()=>['bash']} as unknown as ExtensionAPI;
   const model = {provider:'fixture',id:'test',api:'openai-completions',baseUrl:'http://127.0.0.1'};
   const ctx = {sessionManager:manager, model, isProjectTrusted:()=>true, hasPendingMessages:()=>false} as unknown as ExtensionContext;
   const recall = setupRecall(pi,()=>true);
@@ -54,7 +56,8 @@ function harness(command: unknown = 'echo DATA', mode = 'exclude') {
   async function send(truncate=false) {
     const messages=manager.buildSessionProjection().messages.slice(truncate ? 1 : 0);
     const projected=await handlers.get('context')![0]!({messages},ctx);
-    return projected?.messages.at(-1).content[0].text as string|undefined;
+    const result = projected as {messages: {content: {text: string}[]}[]} | undefined;
+    return result?.messages.at(-1)?.content[0]?.text;
   }
   return {event,model,ctx,offer,send,entries};
 }

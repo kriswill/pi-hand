@@ -98,7 +98,9 @@ test('inspect and confirmation identify equal-sized pairs without leaking raw co
   expect(notices[2]).toContain('Check beta');
   expect(previews[0]).toContain('Check alpha');
   expect(previews[1]).toContain('Check beta');
-  expect([...notices, ...previews].join('')).not.toMatch(/PRIVATE|ONE|\x1b|\u202e|x{160}/);
+  const display = [...notices, ...previews].join('');
+  expect(display).not.toContain('\x1b');
+  expect(display).not.toMatch(/PRIVATE|ONE|\u202e|x{160}/);
 });
 
 test('restored A becoming ineligible does not disable B or prevent undoing B', () => {

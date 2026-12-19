@@ -8,7 +8,7 @@ export function timeline(text: string, width: number, user: boolean, theme?: The
   if (/`|^ {0,3}(?:=+|-+)[ \t]*$/m.test(text)) return text;
   const mark = (glyph: string) => theme ? ink(theme, user ? 'accent' : 'dim', glyph) : glyph;
   const prefix = mark(user ? '›' : '├─') + ' ';
-  if (/:\/\/|[\t\r\x1b|<>\[\]*_~#$\\]|^\s*\d+[.)]\s|^[ +\-]/m.test(text)) return prefix + text;
+  if (text.includes('\x1b') || /:\/\/|[\t\r|<>[\]*_~#$\\]|^\s*\d+[.)]\s|^[ +-]/m.test(text)) return prefix + text;
   const continuation = user ? '  ' : mark('│') + '  ';
   const rows = text.split('\n').flatMap((line) => wrapTextWithAnsi(line, width - (user ? 2 : 3)));
   return rows.map((line, index) => (index === 0 ? prefix : continuation) + line).join('\n');

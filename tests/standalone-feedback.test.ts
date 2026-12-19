@@ -55,7 +55,7 @@ test('a failed check stays visible above a long run of passing checks', () => {
   chat.result('x', output.join('\n') + '\n\nExit code: 1 · 0.028s', true);
   for (const width of [32, 80]) {
     const folded = display(chat, width);
-    expect(folded).toMatch(/Exit code: 1 .*\n.*FAIL missing palette[\s\S]*ok   no contents rail/);
+    expect(folded).toMatch(/Exit code: 1 .*\n.*FAIL missing palette[\s\S]*ok {3}no contents rail/);
     expect(folded.match(/FAIL missing palette/g)).toHaveLength(1);
   }
   chat.toggle();

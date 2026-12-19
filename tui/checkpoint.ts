@@ -16,7 +16,7 @@ function read(path: string) {
       throw Error('Expected a single-link owned text file, at most 64 KiB, without special mode bits.');
     const data = readFileSync(fd);
     const text = data.toString('utf8');
-    if (data.length !== Number(info.size) || !data.equals(Buffer.from(text)) || /[\p{Cf}\p{Zl}\p{Zp}\x00-\x08\x0b-\x1f\x7f-\x9f]/u.test(text.replaceAll('\r\n','\n')))
+    if (data.length !== Number(info.size) || !data.equals(Buffer.from(text)) || /(?![\t\n])[\p{Cf}\p{Zl}\p{Zp}\p{Cc}]/u.test(text.replaceAll('\r\n','\n')))
       throw Error('Only stable UTF-8 text is supported.');
     return {text, mode:Number(info.mode)&0o777, key:`${info.dev}:${info.ino}:${info.mtimeNs}:${info.mode}`};
   } finally { closeSync(fd); }

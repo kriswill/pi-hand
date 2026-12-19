@@ -653,7 +653,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   const pairedPaste = windowsPaste();
   ui.addInputListener(data => {
     const eligible = ready && !closing && !dialog.active && !paste.active && !reading &&
-      !menu.choosing && !/^\s*[!\/]/.test(editor.getText());
+      !menu.choosing && !/^\s*[!/]/.test(editor.getText());
     if (pairedPaste(data, eligible)) data = '\x16';
     // Pi filters releases for focused components only, after global listeners.
     if (closing || isKeyRelease(data)) return { consume: true };
@@ -669,7 +669,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     } else if (eligible && (matchesKey(data, 'ctrl+v') || (process.platform === 'win32' && matchesKey(data, 'alt+v')))) {
       menu.dismiss(); pickerRequest = undefined; void fromClipboard();
       redraw();
-    } else if (ready && !menu.choosing && !/^\s*[!\/]/.test(editor.getText()) && paste.offer(data)) {
+    } else if (ready && !menu.choosing && !/^\s*[!/]/.test(editor.getText()) && paste.offer(data)) {
       menu.dismiss(); pickerRequest = undefined; redraw();
     } else if (pictures.count && !menu.choosing && ((matchesKey(data, 'backspace') && !editor.getCursor().line && !editor.getCursor().col)
         || (justStaged && (matchesKey(data, 'ctrl+-') || data === '\x1f')))) {
