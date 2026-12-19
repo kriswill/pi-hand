@@ -9,7 +9,7 @@ pi install -l npm:@kriswill/pi-hand@0.1.3
 pi --hand
 ```
 
-Alternatively, after `npm install @kriswill/pi-hand` in the project, run `pi -e ./node_modules/@kriswill/pi-hand --hand` for one session. Choose one loading method to avoid duplicate extensions.
+Alternatively, after `npm install --ignore-scripts @kriswill/pi-hand` in the project, run `pi -e ./node_modules/@kriswill/pi-hand --hand` for one session. Choose one loading method to avoid duplicate extensions.
 
 ## Tools and prompts
 

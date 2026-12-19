@@ -16,14 +16,14 @@ Use [Node.js 24 LTS](https://nodejs.org/) with npm. If these commands already wo
 ## 2. Install and verify
 
 ```powershell
-npm.cmd install -g @kriswill/pi-hand
+npm.cmd install -g --ignore-scripts @kriswill/pi-hand
 pi-hand.cmd --version
 pi-hand.cmd --self-test
 ```
 
-If PowerShell cannot find `pi-hand.cmd`, see [Command not found](#command-not-found).
+`--ignore-scripts` skips dependency install scripts. pi-hand does not need them. If PowerShell cannot find `pi-hand.cmd`, see [Command not found](#command-not-found).
 
-The default install follows `latest`. For the separate prerelease channel (which can lag `latest`), use `npm.cmd install -g @kriswill/pi-hand@next` **instead**. Both install the same command. `npm.cmd` and `pi-hand.cmd` use Windows command shims so you don't have to change PowerShell's script execution policy.
+The default install follows `latest`. For the separate prerelease channel (which can lag `latest`), use `npm.cmd install -g --ignore-scripts @kriswill/pi-hand@next` **instead**. Both install the same command. `npm.cmd` and `pi-hand.cmd` use Windows command shims so you don't have to change PowerShell's script execution policy.
 
 The self-test uses a temporary profile and a local simulated provider. No login or paid API call is needed. Expect a line ending in `Bash, Unicode, session resume without replay, no-tools passed.`
 
@@ -80,7 +80,7 @@ When switching from the compiled `0.2.0-rc.2` to a JavaScript release, close all
 Update from `latest` (append `@next` for the other channel):
 
 ```powershell
-npm.cmd install -g @kriswill/pi-hand
+npm.cmd install -g --ignore-scripts @kriswill/pi-hand
 pi-hand.cmd --version
 ```
 
@@ -94,7 +94,7 @@ This removes the npm CLI, not your Pi settings or saved sessions.
 
 ## Troubleshooting
 
-- **No permission to install globally:** in a separate writable folder run `npm.cmd install @kriswill/pi-hand`, then `& .\node_modules\.bin\pi-hand.cmd --self-test`. Use the full path to that launcher from your project. Don't run an elevated terminal just to install pi-hand.
+- **No permission to install globally:** in a separate writable folder run `npm.cmd install --ignore-scripts @kriswill/pi-hand`, then `& .\node_modules\.bin\pi-hand.cmd --self-test`. Use the full path to that launcher from your project. Don't run an elevated terminal just to install pi-hand.
 - **Bash not found:** check that Git Bash works. The isolated demo and self-test recognize standard Git for Windows locations and Pi's `%USERPROFILE%\.pi\agent\win-git-bash` installation, not arbitrary shell settings from your real profile.
 
 ### Command not found

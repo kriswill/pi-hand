@@ -77,7 +77,7 @@ export async function selfUpdate(current: string) {
   const selected = installation(current);
   if (!selected) {
     console.error(
-      "Not a supported global npm or Bun install. Use your original installer (Bun: bun add -g @kriswill/pi-hand).",
+      "Not a supported global npm or Bun install. Use your original installer (Bun: bun add -g --ignore-scripts @kriswill/pi-hand).",
     );
     process.exitCode = 1;
     return;

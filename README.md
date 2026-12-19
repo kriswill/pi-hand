@@ -11,12 +11,27 @@ pi-hand is a FreeHand-inspired coding terminal and extension for [Pi](https://pi
 
 ## Standalone terminal
 
-Choose one installer. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)) and Node.js 24 for the shared launcher.
+Choose **one** installer. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)) and Node.js 24 for the shared launcher. Keep `--ignore-scripts` to skip dependency install scripts. pi-hand doesn't need them.
+
+**npm**
 
 ```sh
-npm install -g @kriswill/pi-hand  # or: bun add -g @kriswill/pi-hand
-pi-hand --demo
+npm install -g --ignore-scripts @kriswill/pi-hand
 ```
+
+**Bun**
+
+```sh
+bun add -g --ignore-scripts @kriswill/pi-hand
+```
+
+**Windows PowerShell**
+
+```powershell
+npm.cmd install -g --ignore-scripts @kriswill/pi-hand
+```
+
+Run `pi-hand --demo` (`pi-hand.cmd --demo` in PowerShell).
 
 The offline demo runs real Bash commands with scripted replies in a temporary project. No account needed.
 

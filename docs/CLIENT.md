@@ -7,19 +7,19 @@ The standalone terminal runs Pi in RPC mode in your current directory. Global np
 Use Node.js 24, npm and Bash. See [Windows setup](WINDOWS.md) for PowerShell commands or [Linux source installation](RELEASE.md) for the Bun launcher.
 
 ```sh
-npm install -g @kriswill/pi-hand
+npm install -g --ignore-scripts @kriswill/pi-hand
 pi-hand --version
 pi-hand --self-test
 pi-hand --demo
 ```
 
-For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. For global installs, use `pi-hand` instead of `./pi-hand` throughout this guide.
+Keep `--ignore-scripts` for npm and Bun installs and upgrades. pi-hand does not require dependency install scripts. For a local install, omit only `-g` and run `npx --no-install pi-hand` in that directory. For global installs, use `pi-hand` instead of `./pi-hand` throughout this guide.
 
 ### JavaScript and experimental releases
 
 `main` ships one JavaScript package for Node and Bun. No platform-specific frontend is required. Compiled builds live on the [experimental native-bun branch](https://github.com/kriswill/pi-hand/tree/native-bun). They are tested on demand, not published alongside every JavaScript release.
 
-**Switching from `0.2.0-rc.2`:** That published release included native packages and its updater knows only `latest` and `next`. Close all sessions first. To return to stable JavaScript, use `npm install -g @kriswill/pi-hand@latest` or `bun add -g @kriswill/pi-hand@latest` with your existing package manager. For the JavaScript RC, verify `npm view @kriswill/pi-hand@next version` points to RC.3 or a later JavaScript build before selecting `@next`.
+**Switching from `0.2.0-rc.2`:** That published release included native packages and its updater knows only `latest` and `next`. Close all sessions first. To return to stable JavaScript, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest` or `bun add -g --ignore-scripts @kriswill/pi-hand@latest` with your existing package manager. For the JavaScript RC, verify `npm view @kriswill/pi-hand@next version` points to RC.3 or a later JavaScript build before selecting `@next`.
 
 The optional `@native` npm channel is only available after an explicit experimental publication. It uses the same package name and `pi-hand` executable, so switching channels replaces the installed variant. It is not a side-by-side install. `0.2.0-native` sorts below `0.2.0-rc.2`; do not expect an automatic switch.
 
@@ -28,7 +28,7 @@ The optional `@native` npm channel is only available after an explicit experimen
 Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or macOS.
 
 ```sh
-bun add -g @kriswill/pi-hand
+bun add -g --ignore-scripts @kriswill/pi-hand
 ```
 
 In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. The terminal and Pi then use Bun.
@@ -51,13 +51,13 @@ Installing twice can leave two `pi-hand` commands. **PATH order, not installatio
 ```sh
 # npm → Bun
 npm uninstall -g @kriswill/pi-hand
-bun add -g @kriswill/pi-hand
+bun add -g --ignore-scripts @kriswill/pi-hand
 ```
 
 ```sh
 # Bun → npm
 bun remove -g @kriswill/pi-hand
-npm install -g @kriswill/pi-hand
+npm install -g --ignore-scripts @kriswill/pi-hand
 ```
 
 Reopen your shell and run `pi-hand --version` and `pi-hand --self-test`. Both installs use the same Pi profile by default. Removing the global package does not remove that profile or its sessions. On 0.1.2, use `type -a pi-hand` in Bash or `Get-Command pi-hand -All` in PowerShell instead of `--doctor`.
@@ -96,8 +96,8 @@ bun --no-env-file --config=/dev/null "${BUN_INSTALL:-$HOME/.bun}/bin/pi-hand" --
 
 Check the installer, destination and exact version. Type `yes` to install or press Enter to cancel. The updater disables lifecycle scripts and verifies the new launcher. Restart pi-hand yourself. There is no automatic rollback.
 
-- **Bun self-update** requires `~/.bun` or an absolute `BUN_INSTALL`, with Bun in `bin` or provided by NixOS. It uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g @kriswill/pi-hand@latest`.
-- **npm** needs Node’s adjacent npm CLI and the public registry. For split Node/npm installs or RC.4 and earlier, use `npm install -g @kriswill/pi-hand@latest`.
+- **Bun self-update** requires `~/.bun` or an absolute `BUN_INSTALL`, with Bun in `bin` or provided by NixOS. It uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g --ignore-scripts @kriswill/pi-hand@latest`.
+- **npm** needs Node’s adjacent npm CLI and the public registry. For split Node/npm installs or RC.4 and earlier, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest`.
 - For linked checkouts, local dependencies, ZIP installs or custom registries, use your original installer. If an update fails, check `pi-hand --version` before retrying.
 - Both installers default to `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` in the session and upgrade shell for prerelease checks. `next` can lag behind `latest`; the updater never downgrades.
 - Set `PI_HAND_NO_UPDATE_CHECK=1`, `PI_OFFLINE=1` or `PI_SKIP_VERSION_CHECK=1` to disable all checks, including `--update`.
