@@ -1,14 +1,43 @@
 name: Windows public npm install
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: [.github/workflows/windows-npm.yml, docs/WINDOWS.md]
+  schedule:
+    - cron: '37 9 * * *'
 
 permissions: {}
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+    steps:
+      - id: check
+        if: github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          # Use the start, not completion: a publish during a run needs another check.
+          previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows-npm.yml/runs?event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].created_at // empty')
+          modified=$(curl -fsS --retry 2 --max-time 20 'https://registry.npmjs.org/@kriswill%2fpi-hand' |
+            jq -er '.time.modified | strings | select(length > 0)')
+          echo "Last successful schedule: ${previous:-none}; npm modified: $modified"
+          changed=true
+          if [[ -n "$previous" ]]; then
+            since=$(date -u -d "$previous" +%s)
+            updated=$(date -u -d "$modified" +%s)
+            if (( updated < since )); then changed=false; fi
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+
   install:
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' || needs.changes.outputs.changed == 'true'
     runs-on: windows-latest
     timeout-minutes: 10
     strategy:
