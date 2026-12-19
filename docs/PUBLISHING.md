@@ -24,6 +24,15 @@ sha256sum dist/npm/pi-hand.tgz
 
 `ci.yml` runs on PRs, pushes to main, manual dispatch and calls from the release workflow. Linux installs the upstream Pi version declared in `devDependencies` with npm in a temporary prefix. The isolated terminal passes the selected CLI path through `PI_HAND_TEST_BIN` so `--demo` cannot fall back to a host installation. It tests the source, both UIs and project controls, the staged npm package and Windows ZIP. The release artifact is a single JavaScript package with external Pi peers. Bun is used for bundling, not compiling an executable. The extension is TypeScript loaded by Pi. The checked tarball has an exact file allowlist and no install scripts. CI then installs that same tarball on Linux, macOS and Windows for account-free RPC self-tests. Windows also tests the ZIP installer against the npm shim. Hosted tests are not desktop qualification. Local `bun run check` can still exercise your own `pi` for compatibility; results from a customized host are not the release baseline.
 
+## Dependency lifecycle policy
+
+`bun run check:npm` and the Linux, macOS and Windows consumer jobs inspect the **fresh npm installation of the tested tarball**, not the checkout lockfile. They install with `--ignore-scripts` and scan the installed packages, including nested and scoped copies, before starting the client. The table appears in the log and GitHub job summary. No extra install or scanner dependency is required.
+
+- Check `preinstall`, `install`, `postinstall` and npm’s implicit `node-gyp rebuild` for `binding.gyp`. Development and publishing hooks such as `prepare` on registry packages are not consumer install hooks.
+- **Reviewed** means inspected and still disabled, not permission to execute. The `protobufjs@7.6.6` postinstall only warns about version ranges. The review pins its package, hook, exact command and the SHA-256 of the referenced script.
+- New hooks and changes to reviewed versions, commands or script contents block qualification. Inspect the installed manifest and script before updating `scripts/check-lifecycle.mjs` in a reviewed change. Do not enable scripts to make the gate pass.
+- **Scripts required for operation: 0** means that the installed RPC self-test passed with lifecycle scripts disabled. It does not cover every provider or a future dependency resolution. If the probe fails or cannot run, the result is unverified and CI fails.
+
 ## Registry setup and release
 
 - `0.1.0-rc.2` was staged from the [validated artifact](https://github.com/kriswill/pi-hand/actions/runs/49444690933) at `00aa24c` and approved interactively. `latest` was moved from npm’s empty `0.0.0-stage` placeholder to the RC; `next` initially pointed to it. Never republish this version. Subsequent prereleases default to `next`.

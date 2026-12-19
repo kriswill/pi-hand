@@ -65,7 +65,7 @@ jobs:
           $package = '@kriswill/pi-hand'
           $spec = if ($env:CHANNEL -eq 'latest') { $package } else { "$package@next" }
           $version = npm.cmd view $spec version
-          npm.cmd install -g $spec
+          npm.cmd install -g --ignore-scripts $spec
           $shim = Join-Path $env:npm_config_prefix 'pi-hand.cmd'
           if ((Get-Command pi-hand.cmd).Source -ne $shim) { throw 'Unexpected launcher' }
           $actual = pi-hand.cmd --version

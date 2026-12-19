@@ -4,6 +4,7 @@ set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
 archive="$PWD/dist/npm/pi-hand.tgz"
+policy="$PWD/scripts/check-lifecycle.mjs"
 expected="pi-hand $(node -p 'require("./package.json").version')"
 # Pi and pi-hand report resolved paths; macOS temporary directories are symlinked.
 work=$(cd "$(mktemp -d)" && pwd -P)
@@ -18,10 +19,10 @@ for tool in node bash env cat sh; do ln -s "$(command -v "$tool")" "$work/bin/$t
 (
   cd "$work/project"
   export HOME="$work/home" PI_OFFLINE=1 PATH="$work/bin"
+  node "$policy" "$work/consumer"
   actual=$("$client" --version)
   [[ $actual == "$expected" ]] || { echo "Expected $expected, got $actual" >&2; exit 1; }
   echo "$actual"
-  "$client" --self-test
 )
 # Test loading the packed extension with a separately installed, unmodified CLI.
 export PI_HAND_TEST_BIN="${PI_HAND_TEST_BIN:-$PWD/node_modules/.bin/pi}"
