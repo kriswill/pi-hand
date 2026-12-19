@@ -124,7 +124,7 @@ try {
     // watch debounce so an early restart would interrupt the turn.
     fixture.bashCall = {
       description: "Change the development accent",
-      command: `sed -i 's/255, 149, 0/255, 150, 0/' ../checkout/tui/activity.ts && sleep 1 && echo EDIT_COMPLETE`,
+      command: `sed -i 's/179, 139, 255/179, 140, 255/' ../checkout/tui/activity.ts && sleep 1 && echo EDIT_COMPLETE`,
     };
     fixture.repeat = 4;
     fixture.reply = "SELF EDIT FINISHED";
@@ -132,7 +132,7 @@ try {
     await wait("session restored");
     assert.match(
       await readFile(join(copy, "tui/activity.ts"), "utf8"),
-      /255, 150, 0/,
+      /179, 140, 255/,
     );
     assert.match(JSON.stringify(requests[4]!.messages.at(-1)), /EDIT_COMPLETE/);
     assert.match(await readFile(session, "utf8"), /SELF EDIT FINISHED/);

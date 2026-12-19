@@ -94,7 +94,7 @@ try {
     `${cmd}; echo EXIT=$?; exec bash --norc`,
   );
   await wait("fixture · off");
-  assert.match(tm("capture-pane", "-pe"), /38;2;255;149;0m/);
+  assert.match(tm("capture-pane", "-pe"), /38;2;179;139;255m/);
   fixture.reply = "ORIGINAL RESPONSE";
   submit("original user message");
   await wait("Worked for");

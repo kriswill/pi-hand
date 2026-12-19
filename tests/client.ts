@@ -280,7 +280,7 @@ cat pixel.png`,
   assert.match(cold, /› \/status\n +Model +fixture/);
   assert.match(
     tmux("capture-pane", "-e", "-p"),
-    /38;2;179;139;255m›[^\n]*38;2;204;204;204m\/status/,
+    /38;2;255;149;0m›[^\n]*38;2;204;204;204m\/status/,
   );
   assert.ok(!cold.includes("fixture-only"));
   assert.equal(requests.length, 0);

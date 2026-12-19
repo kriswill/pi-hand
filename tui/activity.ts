@@ -8,8 +8,8 @@ import {
 import { devLauncher } from "./platform.ts";
 
 export const accent: readonly [number, number, number] = devLauncher
-  ? [255, 149, 0]
-  : [179, 139, 255];
+  ? [179, 139, 255]
+  : [255, 149, 0];
 
 export const monochrome = !!process.env.NO_COLOR || process.env.TERM === "dumb";
 export const motion = !monochrome && process.env.PI_HAND_REDUCED_MOTION !== "1";
@@ -65,7 +65,7 @@ export function activity(
     ? Math.round(21 * (1 - Math.cos(seconds * Math.PI)))
     : 0;
   const [r, g, b] = accent;
-  const dot = devLauncher
+  const dot = !devLauncher
     ? tint("● ", r, g + pulse, b + pulse)
     : tint("● ", r + pulse, g + Math.round(pulse / 3), b - pulse);
   const label = `${phase}…`;

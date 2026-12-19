@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The standalone terminal now uses tangerine for the prompt, wordmark, activity and shell previews. Live `pi-hand-dev` uses violet. Pi’s interface is unchanged.
 - `pi-hand-dev` runs the live checkout and watches for edits by default. Rerun `bun run setup-dev` once and remove `-j` or `--source` from saved commands. No change to `pi-hand`.
 
 ## 0.2.0-rc.3
