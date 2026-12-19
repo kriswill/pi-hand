@@ -21,10 +21,11 @@ wait_for() {
   echo "Expected $1: $screen" >&2; exit 1
 }
 isolated bun run setup-dev
+isolated bun -e 'const pkg = await Bun.file(process.env.HOME + "/.local/share/pi-hand-dev/node_modules/@kriswill/pi-hand/package.json").json(); if (!pkg.private || pkg.optionalDependencies) throw Error("Expected private JS build");'
 isolated pi-hand-dev -j --doctor | grep -F 'Checkout Pi (Bun)'
 tm new-session -d -c "$work" -x 112 -y 30 'exec bash --norc'
 for flag in '' '-j'; do
-  mode='Native binary'
+  mode='JavaScript'
   if [[ -n $flag ]]; then mode='TypeScript source'; fi
   tm respawn-pane -k -c "$work" "pi-hand-dev $flag --no-session --no-mcp --no-extensions --no-tools; echo EXIT=\$?; exec bash --norc"
   wait_for 'No model selected'
@@ -35,4 +36,4 @@ for flag in '' '-j'; do
 done
 isolated bun run remove-dev
 [[ ! -e "$work/home/.local/bin/pi-hand-dev" ]]
-echo 'Bun-only dev: setup, native, source and removal passed.'
+echo 'Bun-only dev: setup, JavaScript, source and removal passed.'

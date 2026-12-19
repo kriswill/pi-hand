@@ -17,7 +17,6 @@ import {
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { devLauncher } from "./dev-launcher.ts";
-import { host, nativeBuild } from "./native-targets.mjs";
 import pkg from "../package.json" with { type: "json" };
 
 const root = resolve(import.meta.dir, "..");
@@ -35,7 +34,7 @@ const script = windows
   : `#!/usr/bin/env sh
 exec bun "$HOME/.local/share/pi-hand-dev/node_modules/.bin/pi-hand" "$@"
 `;
-const native = `${pkg.name}-${host}`;
+
 const marker = ".pi-hand-dev";
 const signature = "pi-hand setup-dev v1\n";
 const stat = (file: string) => lstatSync(file, { throwIfNoEntry: false });
@@ -108,18 +107,18 @@ function remove() {
 
 function install() {
   const { launcher, previous, managed } = inspect();
-  const { dest } = nativeBuild("dev", host);
   const manual = previous && !managed;
   const backup = manual ? saved : displaced;
   if (manual) {
     // Keep the original two-tarball manual install intact as a one-time backup.
+    const legacyNative = `${pkg.name}-${process.platform}-${process.arch}`;
     const manifest = JSON.parse(
       readFileSync(join(prefix, "package.json"), "utf8"),
     );
     assert(
       manifest.private &&
         manifest.dependencies?.[pkg.name] &&
-        manifest.dependencies[native] &&
+        manifest.dependencies[legacyNative] &&
         Object.keys(manifest.dependencies).length === 2,
       `Unrecognized installation or existing backup in ${prefix}`,
     );
@@ -132,18 +131,10 @@ function install() {
   const next = join(stage, "node_modules");
   try {
     // Unique paths avoid same-version tarball caching across successive builds.
-    const archives = ["pi-hand", host].map((id) => {
-      const file = `${id}.tgz`;
-      copyFileSync(join(dest, file), join(stage, file));
-      return join(stage, file);
-    });
+    const archive = join(stage, "pi-hand.tgz");
+    copyFileSync(join(root, "dist/dev/pi-hand.tgz"), archive);
     writeFileSync(join(stage, "package.json"), '{"private":true}\n');
-    // Do not let a published optional binary shadow our locally built one.
-    run(stage, "add", "--ignore-scripts", "--omit", "optional", ...archives);
-    assert(
-      !stat(join(next, pkg.name, "node_modules", native)),
-      "Unexpected nested native package",
-    );
+    run(stage, "add", "--ignore-scripts", archive);
     const entry = devLauncher(next, root);
     const output = execFileSync(process.execPath, [entry, "--self-test"], {
       cwd: stage,
@@ -151,7 +142,7 @@ function install() {
       timeout: 90000,
     });
     console.log(output.trim());
-    assert.match(output, /Native frontend RPC check passed\./);
+    assert.match(output, /session resume without replay, no-tools passed\./);
     writeFileSync(join(next, marker), signature, { flag: "wx" });
     if (!launcher) writeFileSync(bin, script, { mode: 0o755, flag: "wx" });
     if (previous) renameSync(modules, backup);
@@ -166,7 +157,7 @@ function install() {
     rmSync(stage, { recursive: true, force: true });
   }
   console.log(
-    `Installed ${host} from ${root}\nRun: pi-hand-dev (native) or pi-hand-dev -j (source)\nLauncher: ${bin}`,
+    `Installed JavaScript from ${root}\nRun: pi-hand-dev (JavaScript) or pi-hand-dev -j (source)\nLauncher: ${bin}`,
   );
   if (manual) console.log(`Previous manual install saved in ${backup}`);
 }

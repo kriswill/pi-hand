@@ -91,15 +91,3 @@ THE SOFTWARE.
 ```
 
 Pi, TypeBox and their transitive dependencies are installed separately. Their own license and notice files continue to apply.
-
-## Compiled frontend packages only
-
-The optional `@kriswill/pi-hand-<platform>-<arch>` packages embed [Bun 1.5.0](https://github.com/oven-sh/bun/tree/9749a871ac9f4fec0bc51eea60116890314e5e37) (MIT) and its linked libraries, including JavaScriptCore and parts of WebKit (LGPL). Each platform package includes the upstream `BUN-LICENSE.md` with library-specific information and Bun's relinking instructions. This project's MIT license does not replace these terms.
-
-The corresponding patched [WebKit source](https://github.com/oven-sh/WebKit/tree/98ba5155977261a0fdb17431816ab17b7fff031b) is pinned by Bun's `scripts/build/deps/webkit.ts`. To replace the runtime, build the matching Bun checkout with your modified WebKit as described in `BUN-LICENSE.md`. The platform tarball includes `native.js`, the exact first-party input to the standalone compiler. With a rebuilt Bun for the destination system, recompile it in the extracted directory:
-
-```sh
-bun build --compile --compile-executable-path=/absolute/path/to/rebuilt/bun --no-compile-autoload-dotenv --no-compile-autoload-bunfig --compile-autoload-package-json native.js --outfile=pi-hand
-```
-
-Use `pi-hand.exe` on Windows. The public build adds `--trim`; it is optional when relinking. Update the local platform manifest's `piHandNative.bytes` to the resulting executable length and use that directory in place of the installed platform dependency. Run via the `pi-hand` wrapper, which supplies the installed Pi peers and interpreter paths.
