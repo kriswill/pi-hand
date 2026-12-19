@@ -2,6 +2,8 @@
 
 Use **PowerShell** in Windows Terminal. The [npm package](https://www.npmjs.com/package/@kriswill/pi-hand) installs the standalone client and its matching Pi runtime. You don't need a separate Pi installation, Bun or WSL. Already have Pi? The npm client uses its own Pi version but shares your normal Pi profile. To use your existing Pi executable instead, see [other options](#other-options).
 
+Developing pi-hand from a checkout? Use the [Bun development setup for PowerShell](DEVELOPMENT.md#windows-powershell) instead of the npm installation below.
+
 ## 1. Check prerequisites
 
 ```powershell

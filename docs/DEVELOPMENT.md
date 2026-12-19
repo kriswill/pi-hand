@@ -1,18 +1,55 @@
 # Development
 
-For a local installation from source, see the [Linux installation guide](RELEASE.md). To test the extension in Pi, see [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout).
+To develop the standalone terminal, follow [Linux or macOS](#linux-or-macos) or [Windows PowerShell](#windows-powershell). For the separate Linux source archive, see [Release](RELEASE.md). To test the extension in Pi, see [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout).
 
 ## Local native build
 
-On Linux glibc (x64 or ARM64), Apple Silicon or Windows 11 x64, use Bun 1.5.0 and Bash (Git for Windows on Windows). No Node, npm or global Pi installation is required for the development commands. From the checkout you want to test, run:
+Use [Bun 1.5.0](https://bun.com/docs/installation) (the exact `packageManager` version in `package.json`) and Bash. You don't need Node, npm or a global Pi installation for `setup-dev` or `pi-hand-dev`. Setup installs the checkout dependencies and builds the native client. It does **not** install Bun or edit your PATH.
+
+### Linux or macOS
+
+Target Linux with glibc (x64 or ARM64) or macOS on Apple Silicon. Install Bash and the pinned Bun version. In Bash or zsh, from the root of your trusted checkout:
 
 ```sh
+export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"
+command -v bun bash
+bun --version                 # expect 1.5.0
 bun run setup-dev
-pi-hand-dev       # installed native build
-pi-hand-dev -j    # live TypeScript from the setup checkout
+pi-hand-dev --self-test       # isolated native RPC check
+pi-hand-dev -j                # live TypeScript
 ```
 
-In PowerShell, use `& "$HOME\.local\bin\pi-hand-dev.cmd" -j` if the launcher directory is not on PATH. Alternatively, set `$env:Path = "$HOME\.local\bin;$env:Path"` for this window. Setup does not modify PATH. Windows uses a waiting Bun process to restart the frontend in the same terminal; `--workspace` remains unavailable on Windows.
+The `export` lasts only for this shell. To keep it, add that line to your shell startup file (typically `~/.bashrc` for interactive Bash or `~/.zshrc` for zsh), then open a new terminal. Substitute the directory containing `bun` if you installed it elsewhere. With Bun already on PATH, you can also launch directly with `"$HOME/.local/bin/pi-hand-dev" -j`.
+
+### Windows PowerShell
+
+On Windows 11 x64, install [Git for Windows](https://gitforwindows.org/) with Git Bash in its default location and the pinned Windows build of Bun. Close and reopen Windows Terminal, then check in PowerShell:
+
+```powershell
+Get-Command bun.exe, git.exe
+bun --version                 # expect 1.5.0
+```
+
+If `bun` is not recognized, check for `bun.exe` in `$HOME\.bun\bin`. A portable copy can be anywhere; use the directory **containing** `bun.exe`, not the executable itself. If you haven't installed Bun, adding a directory to PATH won't install it.
+
+For the current PowerShell window, run the following from the root of your trusted checkout. Adjust `$bunBin` for a portable installation:
+
+```powershell
+$bunBin = "$HOME\.bun\bin"
+$env:Path = "$bunBin;$HOME\.local\bin;$env:Path"
+bun --version                 # expect 1.5.0
+bun run setup-dev
+pi-hand-dev --self-test       # isolated native RPC check
+pi-hand-dev -j                # live TypeScript
+```
+
+For **future windows**, open **Edit environment variables for your account → User variables → Path → Edit**. Add the Bun directory and `%USERPROFILE%\.local\bin` as separate entries if missing. Keep existing entries. Quit and reopen Windows Terminal, then run `Get-Command bun.exe, pi-hand-dev.cmd` to verify both paths. If only the launcher is missing from PATH, run `& "$HOME\.local\bin\pi-hand-dev.cmd" -j`.
+
+Windows uses a waiting Bun process to restart the frontend in the same terminal. `--workspace` remains unavailable on Windows.
+
+### Daily development
+
+After setup, launch from the project you want Pi to work in. To have pi-hand edit itself, launch from the setup checkout. Run `pi-hand-dev` for the native build or `pi-hand-dev -j` for live source. Check `/status` → `Frontend` to confirm which is running.
 
 Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. `/status` shows `TypeScript source`. Source mode uses tangerine highlights instead of violet when color is enabled. Run setup again to switch checkouts or refresh the native build.
 

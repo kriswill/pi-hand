@@ -26,6 +26,8 @@ Testing prereleases? See [native platforms and JavaScript fallback](docs/CLIENT.
 
 **First time?** In a fresh standalone session, type `/login` to [connect a provider](docs/CLIENT.md#connect-a-provider), then `/model` to choose a model. No separate Pi installation is required.
 
+Developing pi-hand itself? See the Bun setup and live reload instructions for [Linux or macOS](docs/DEVELOPMENT.md#linux-or-macos) and [Windows PowerShell](docs/DEVELOPMENT.md#windows-powershell).
+
 ## Already using Pi?
 
 To keep Pi’s own interface, install the extension instead. If you installed it from the Pi catalog, skip the first command.
