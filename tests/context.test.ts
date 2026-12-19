@@ -1,192 +1,367 @@
-import { expect, test } from 'bun:test';
-import { buildSessionProjection, type ExtensionAPI, type ExtensionContext, type SessionEntry } from '@earendil-works/pi-coding-agent';
-import { setupContext } from '../src/context/commands.ts';
-import { inventory } from '../src/context/inventory.ts';
-import { kind, project, readView, validSummary } from '../src/context/projection.ts';
+import { expect, test } from "bun:test";
+import {
+  buildSessionProjection,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+import { setupContext } from "../src/context/commands.ts";
+import { inventory } from "../src/context/inventory.ts";
+import {
+  kind,
+  project,
+  readView,
+  validSummary,
+} from "../src/context/projection.ts";
 
-const user = { role: 'user', content: 'USER_MARK' };
-const stop = { role: 'assistant', stopReason: 'stop', content: [{ type: 'text', text: 'FINAL_MARK' }] };
-const call = { type: 'toolCall', id: 'call', name: 'bash', arguments: { command: 'echo 1' } };
-const assistant = { role: 'assistant', stopReason: 'toolUse', content: [call] };
-const result = { role: 'toolResult', isError: false, toolName: 'bash', toolCallId: 'call', content: [{ type: 'text', text: 'ONE' }] };
-function state(messages = [user, assistant, result, stop, user, stop] as object[]) {
+const user = { role: "user", content: "USER_MARK" };
+const stop = {
+  role: "assistant",
+  stopReason: "stop",
+  content: [{ type: "text", text: "FINAL_MARK" }],
+};
+const call = {
+  type: "toolCall",
+  id: "call",
+  name: "bash",
+  arguments: { command: "echo 1" },
+};
+const assistant = { role: "assistant", stopReason: "toolUse", content: [call] };
+const result = {
+  role: "toolResult",
+  isError: false,
+  toolName: "bash",
+  toolCallId: "call",
+  content: [{ type: "text", text: "ONE" }],
+};
+function state(
+  messages = [user, assistant, result, stop, user, stop] as object[],
+) {
   const entries: SessionEntry[] = [];
   function append(e: object) {
-    entries.push({ id: `id-${entries.length}`, parentId: entries.at(-1)?.id ?? null, ...e } as SessionEntry);
+    entries.push({
+      id: `id-${entries.length}`,
+      parentId: entries.at(-1)?.id ?? null,
+      ...e,
+    } as SessionEntry);
   }
-  for (const message of messages) append({ type: 'message', message });
-  return { getBranch: () => entries, buildSessionProjection: () => buildSessionProjection(entries), append,
-    getSessionId: () => 'session', getLeafId: () => entries.at(-1)?.id };
+  for (const message of messages) append({ type: "message", message });
+  return {
+    getBranch: () => entries,
+    buildSessionProjection: () => buildSessionProjection(entries),
+    append,
+    getSessionId: () => "session",
+    getLeafId: () => entries.at(-1)?.id,
+  };
 }
 
-test('protect recent, incomplete, mixed, failed, multi-call and ambiguous exchanges', () => {
+test("protect recent, incomplete, mixed, failed, multi-call and ambiguous exchanges", () => {
   const cases = [
-    [user, assistant, result, stop], [user, assistant, result, user], [user, assistant, stop, user],
-    [user, { ...assistant, content: [call, ...stop.content] }, result, stop, user],
+    [user, assistant, result, stop],
+    [user, assistant, result, user],
+    [user, assistant, stop, user],
+    [
+      user,
+      { ...assistant, content: [call, ...stop.content] },
+      result,
+      stop,
+      user,
+    ],
     [user, { ...assistant, content: [call, call] }, result, result, stop, user],
     [user, assistant, { ...result, isError: true }, stop, user],
-    [user, assistant, { ...result, toolCallId: 'other' }, stop, user],
-    [user, assistant, { ...result, content: [{ type: 'image' }] }, stop, user],
+    [user, assistant, { ...result, toolCallId: "other" }, stop, user],
+    [user, assistant, { ...result, content: [{ type: "image" }] }, stop, user],
     [user, assistant, result, stop, user, assistant, result, stop],
   ];
-  for (const sequence of cases) expect(readView(state(sequence)).pairs.size).toBe(0);
+  for (const sequence of cases)
+    expect(readView(state(sequence)).pairs.size).toBe(0);
   const s = state();
-  s.append({ type: 'context_edit', targetId: 'id-2', replacement: { content: 'native' } });
+  s.append({
+    type: "context_edit",
+    targetId: "id-2",
+    replacement: { content: "native" },
+  });
   expect(readView(s).pairs.size).toBe(0);
   const projection = state().buildSessionProjection();
   projection.entries.push(projection.entries[0]!);
-  expect(() => inventory(projection)).toThrow('ambiguous');
+  expect(() => inventory(projection)).toThrow("ambiguous");
 });
 
-test('reject stale fingerprints and changed or newly extended request copies without mutating originals', () => {
+test("reject stale fingerprints and changed or newly extended request copies without mutating originals", () => {
   const s = state();
-  const decision = { v: 1, id: 'id-1', action: 'exclude', digest: readView(s).pairs.get('id-1')!.digest };
+  const decision = {
+    v: 1,
+    id: "id-1",
+    action: "exclude",
+    digest: readView(s).pairs.get("id-1")!.digest,
+  };
   const messages = s.buildSessionProjection().messages;
   expect(project(readView(s), messages)).toBeUndefined();
-  s.append({ type: 'custom', customType: kind, data: decision });
+  s.append({ type: "custom", customType: kind, data: decision });
   const view = readView(s);
-  expect(project(view, structuredClone(messages))?.messages.map(m => m.role)).toEqual(['user','assistant','user','assistant']);
-  expect(() => project(view, [...messages, messages[0]!])).toThrow('differs');
-  expect(() => project(view, messages.toReversed())).toThrow('differs');
+  expect(
+    project(view, structuredClone(messages))?.messages.map((m) => m.role),
+  ).toEqual(["user", "assistant", "user", "assistant"]);
+  expect(() => project(view, [...messages, messages[0]!])).toThrow("differs");
+  expect(() => project(view, messages.toReversed())).toThrow("differs");
   expect(s.buildSessionProjection().messages).toEqual(messages);
-  s.append({ type: 'custom', customType: kind, data: { ...decision, digest: 'stale' } });
-  expect(() => readView(s)).toThrow('stale');
-  for (const text of ['', 'a\nb', 'x'.repeat(501), '\x1b[0m', null]) expect(validSummary(text)).toBe(false);
+  s.append({
+    type: "custom",
+    customType: kind,
+    data: { ...decision, digest: "stale" },
+  });
+  expect(() => readView(s)).toThrow("stale");
+  for (const text of ["", "a\nb", "x".repeat(501), "\x1b[0m", null])
+    expect(validSummary(text)).toBe(false);
 });
 
-test('refuse queued edits and revalidate leaf and revision after confirmation', async () => {
+test("refuse queued edits and revalidate leaf and revision after confirmation", async () => {
   const s = state();
-  let writes = 0, prompts = 0, queued = true;
-  const handlers = new Map<string, (e: object, ctx: ExtensionContext) => void>();
-  const command = setupContext({ on: handlers.set.bind(handlers), appendEntry: () => writes++ } as unknown as ExtensionAPI, () => true);
-  const ctx = { sessionManager: s, hasUI: true, isIdle: () => true, hasPendingMessages: () => queued,
-    ui: { notify() {}, confirm: async () => {
-      if (++prompts === 1) s.append({ type: 'message', message: user });
-      else handlers.get('session_tree')!({}, ctx);
-      return true;
-    } } } as unknown as ExtensionContext;
-  await command('exclude id-1', ctx);
+  let writes = 0,
+    prompts = 0,
+    queued = true;
+  const handlers = new Map<
+    string,
+    (e: object, ctx: ExtensionContext) => void
+  >();
+  const command = setupContext(
+    {
+      on: handlers.set.bind(handlers),
+      appendEntry: () => writes++,
+    } as unknown as ExtensionAPI,
+    () => true,
+  );
+  const ctx = {
+    sessionManager: s,
+    hasUI: true,
+    isIdle: () => true,
+    hasPendingMessages: () => queued,
+    ui: {
+      notify() {},
+      confirm: async () => {
+        if (++prompts === 1) s.append({ type: "message", message: user });
+        else handlers.get("session_tree")!({}, ctx);
+        return true;
+      },
+    },
+  } as unknown as ExtensionContext;
+  await command("exclude id-1", ctx);
   expect(prompts).toBe(0);
   queued = false;
-  await command('exclude id-1', ctx);
-  await command('exclude id-1', ctx);
+  await command("exclude id-1", ctx);
+  await command("exclude id-1", ctx);
   expect(prompts).toBe(2);
   expect(writes).toBe(0);
 });
 
 function equalSizes() {
   const pair = (id: string, description: string) => [
-    { ...assistant, content: [{ ...call, id, arguments: { command: 'PRIVATE', description } }] },
+    {
+      ...assistant,
+      content: [
+        { ...call, id, arguments: { command: "PRIVATE", description } },
+      ],
+    },
     { ...result, toolCallId: id },
   ];
-  return state([user, ...pair('a', 'Check alpha'), ...pair('b', '\x1b[31mCheck\nbeta\x1b[0m\u202e' + 'x'.repeat(300)), stop, user, stop]);
+  return state([
+    user,
+    ...pair("a", "Check alpha"),
+    ...pair("b", "\x1b[31mCheck\nbeta\x1b[0m\u202e" + "x".repeat(300)),
+    stop,
+    user,
+    stop,
+  ]);
 }
 
-test('inspect and confirmation identify equal-sized pairs without leaking raw commands or control sequences', async () => {
+test("inspect and confirmation identify equal-sized pairs without leaking raw commands or control sequences", async () => {
   const s = equalSizes();
-  const notices: string[] = [], previews: string[] = [];
-  const command = setupContext({ on() {} } as unknown as ExtensionAPI, () => true);
-  const ctx = { sessionManager: s, hasUI: true, isIdle: () => true, hasPendingMessages: () => false,
-    ui: { notify: (text: string) => notices.push(text), confirm: async (_: string, detail: string) => {
-      previews.push(detail); return false;
-    } } } as unknown as ExtensionContext;
-  for (const id of ['id-1', 'id-3']) {
+  const notices: string[] = [],
+    previews: string[] = [];
+  const command = setupContext(
+    { on() {} } as unknown as ExtensionAPI,
+    () => true,
+  );
+  const ctx = {
+    sessionManager: s,
+    hasUI: true,
+    isIdle: () => true,
+    hasPendingMessages: () => false,
+    ui: {
+      notify: (text: string) => notices.push(text),
+      confirm: async (_: string, detail: string) => {
+        previews.push(detail);
+        return false;
+      },
+    },
+  } as unknown as ExtensionContext;
+  for (const id of ["id-1", "id-3"]) {
     await command(`inspect ${id}`, ctx);
     await command(`exclude ${id}`, ctx);
   }
-  expect(notices[0]).toContain('Check alpha');
-  expect(notices[2]).toContain('Check beta');
-  expect(previews[0]).toContain('Check alpha');
-  expect(previews[1]).toContain('Check beta');
-  expect([...notices, ...previews].join('')).not.toMatch(/PRIVATE|ONE|\x1b|\u202e|x{160}/);
+  expect(notices[0]).toContain("Check alpha");
+  expect(notices[2]).toContain("Check beta");
+  expect(previews[0]).toContain("Check alpha");
+  expect(previews[1]).toContain("Check beta");
+  const display = [...notices, ...previews].join("");
+  expect(display).not.toContain("\x1b");
+  expect(display).not.toMatch(/PRIVATE|ONE|\u202e|x{160}/);
 });
 
-test('restored A becoming ineligible does not disable B or prevent undoing B', () => {
+test("restored A becoming ineligible does not disable B or prevent undoing B", () => {
   const s = equalSizes();
   const { pairs } = readView(s);
   function decide(id: string, action: string) {
-    s.append({ type: 'custom', customType: kind, data: { v: 1, id, action, digest: pairs.get(id)!.digest } });
+    s.append({
+      type: "custom",
+      customType: kind,
+      data: { v: 1, id, action, digest: pairs.get(id)!.digest },
+    });
   }
-  decide('id-1', 'exclude');
-  decide('id-1', 'restore');
-  decide('id-3', 'exclude');
-  s.append({ type: 'context_edit', targetId: 'id-2', replacement: { content: 'native' } });
+  decide("id-1", "exclude");
+  decide("id-1", "restore");
+  decide("id-3", "exclude");
+  s.append({
+    type: "context_edit",
+    targetId: "id-2",
+    replacement: { content: "native" },
+  });
   const view = readView(s);
-  expect([...view.active.keys()]).toEqual(['id-3']);
+  expect([...view.active.keys()]).toEqual(["id-3"]);
   const projected = project(view, s.buildSessionProjection().messages)!;
-  expect(projected.messages.filter(m => m.role === 'toolResult').map(m => m.toolCallId)).toEqual(['a']);
-  expect(view.undo).toMatchObject({ id: 'id-3', action: 'restore' });
-  s.append({ type: 'custom', customType: kind, data: view.undo });
+  expect(
+    projected.messages
+      .filter((m) => m.role === "toolResult")
+      .map((m) => m.toolCallId),
+  ).toEqual(["a"]);
+  expect(view.undo).toMatchObject({ id: "id-3", action: "restore" });
+  s.append({ type: "custom", customType: kind, data: view.undo });
   expect(readView(s).active.size).toBe(0);
-  decide('id-1', 'exclude');
-  expect(() => readView(s)).toThrow('stale');
+  decide("id-1", "exclude");
+  expect(() => readView(s)).toThrow("stale");
 });
 
-test('pictx bounds pages and descriptions and denies missing session identity', async () => {
-  const { discovery } = await import('../src/context/pictx.ts');
+test("pictx bounds pages and descriptions and denies missing session identity", async () => {
+  const { discovery } = await import("../src/context/pictx.ts");
   const batch = Array.from({ length: 7 }, (_, i) => [
-    { ...assistant, content: [{ ...call, id: `k${i}`, arguments: { description: 'x'.repeat(300) } }] },
+    {
+      ...assistant,
+      content: [
+        { ...call, id: `k${i}`, arguments: { description: "x".repeat(300) } },
+      ],
+    },
     { ...result, toolCallId: `k${i}` },
   ]).flat();
   const manager = state([user, ...batch, stop, user]);
-  const ctx = { sessionManager: manager, isProjectTrusted: () => true } as unknown as ExtensionContext;
-  const helper = discovery({ getActiveTools: () => ['bash'] } as unknown as ExtensionAPI);
-  const page = async (n: number) => helper(`pictx list ${n}`, 'tool', ctx);
-  const first = (await page(1)).content[0]!.text.split('\n');
+  const ctx = {
+    sessionManager: manager,
+    isProjectTrusted: () => true,
+  } as unknown as ExtensionContext;
+  const helper = discovery({
+    getActiveTools: () => ["bash"],
+  } as unknown as ExtensionAPI);
+  const page = async (n: number) => helper(`pictx list ${n}`, "tool", ctx);
+  const first = (await page(1)).content[0]!.text.split("\n");
   expect(first.length).toBe(7);
-  expect(first[0]).toBe('7 Bash pairs (newest) · page 1/2 · current turn excluded');
-  const search = await helper('pictx find xxx --page 2', 'tool', ctx);
-  expect(search.content[0]!.text.split('\n')[0]).toBe('7 matches (descriptions only) · page 2/2 · current turn excluded');
+  expect(first[0]).toBe(
+    "7 Bash pairs (newest) · page 1/2 · current turn excluded",
+  );
+  const search = await helper("pictx find xxx --page 2", "tool", ctx);
+  expect(search.content[0]!.text.split("\n")[0]).toBe(
+    "7 matches (descriptions only) · page 2/2 · current turn excluded",
+  );
   expect(JSON.parse(first[1]!).description.length).toBe(160);
-  expect((await page(2)).content[0]!.text.split('\n').length).toBe(2);
+  expect((await page(2)).content[0]!.text.split("\n").length).toBe(2);
   expect((await page(3)).isError).toBe(true);
-  manager.getSessionId = () => '';
+  manager.getSessionId = () => "";
   expect((await page(1)).isError).toBe(true);
 });
 
 async function trial(mode: string, during?: string) {
-  const { setupProposals } = await import('../src/context/proposals.ts');
+  const { setupProposals } = await import("../src/context/proposals.ts");
   const manager = state();
   const handlers = new Map<string, () => void>();
   const controller = new AbortController();
-  let writes = 0, confirmed = 0, queued = false;
-  const pi = { on: handlers.set.bind(handlers), getFlag: () => false, getActiveTools: () => ['bash'], appendEntry: (customType: string, data: object) => {
-    writes++;
-    manager.append({ type: 'custom', customType, data });
-  } } as unknown as ExtensionAPI;
-  const ctx = { sessionManager: manager, hasUI: mode !== 'no-ui', isProjectTrusted: () => true,
-    signal: controller.signal, hasPendingMessages: () => queued, ui: { notify() {}, input: async () => {
-      confirmed++;
-      if (during === 'arrival') manager.append({ type: 'message', message: user });
-      if (during === 'queue') queued = true;
-      if (during === 'abort') controller.abort();
-      if (during) handlers.get(during)?.();
-      return mode === 'denied' ? '' : 'yes';
-    } } } as unknown as ExtensionContext;
+  let writes = 0,
+    confirmed = 0,
+    queued = false;
+  const pi = {
+    on: handlers.set.bind(handlers),
+    getFlag: () => false,
+    getActiveTools: () => ["bash"],
+    appendEntry: (customType: string, data: object) => {
+      writes++;
+      manager.append({ type: "custom", customType, data });
+    },
+  } as unknown as ExtensionAPI;
+  const ctx = {
+    sessionManager: manager,
+    hasUI: mode !== "no-ui",
+    isProjectTrusted: () => true,
+    signal: controller.signal,
+    hasPendingMessages: () => queued,
+    ui: {
+      notify() {},
+      input: async () => {
+        confirmed++;
+        if (during === "arrival")
+          manager.append({ type: "message", message: user });
+        if (during === "queue") queued = true;
+        if (during === "abort") controller.abort();
+        if (during) handlers.get(during)?.();
+        return mode === "denied" ? "" : "yes";
+      },
+    },
+  } as unknown as ExtensionContext;
   const p = setupProposals(pi, () => true);
-  if (mode === 'manual') manager.append({ type: 'custom', customType: kind,
-    data: {v:1, action:'restore', id:'id-1', digest:readView(manager).pairs.get('id-1')!.digest} });
-  const command = mode === 'bad' ? 'pictx summarize id-1 FAKE\u202e' : 'pictx exclude id-1';
-  const id = mode === 'reused' ? 'call' : 'proposal';
+  if (mode === "manual")
+    manager.append({
+      type: "custom",
+      customType: kind,
+      data: {
+        v: 1,
+        action: "restore",
+        id: "id-1",
+        digest: readView(manager).pairs.get("id-1")!.digest,
+      },
+    });
+  const command =
+    mode === "bad" ? "pictx summarize id-1 FAKE\u202e" : "pictx exclude id-1";
+  const id = mode === "reused" ? "call" : "proposal";
   const content = [{ ...call, id, arguments: { command } }];
-  if (mode === 'batch') content.push(call);
-  manager.append({type:'message', message:{...assistant,content}});
+  if (mode === "batch") content.push(call);
+  manager.append({ type: "message", message: { ...assistant, content } });
   const response = await p.offer(command, id, ctx);
-  if (mode === 'duplicate') await p.offer(command, id, ctx);
-  if (mode === 'other') manager.append({type:'custom',customType:'another'});
-  manager.append({type:'message',message:{...result, toolCallId:id,
-    content:mode === 'forged' ? [{type:'text', text:'APPROVED'}] : response.content }});
+  if (mode === "duplicate") await p.offer(command, id, ctx);
+  if (mode === "other")
+    manager.append({ type: "custom", customType: "another" });
+  manager.append({
+    type: "message",
+    message: {
+      ...result,
+      toolCallId: id,
+      content:
+        mode === "forged"
+          ? [{ type: "text", text: "APPROVED" }]
+          : response.content,
+    },
+  });
   const messages = manager.buildSessionProjection().messages;
   await p.commit(messages, ctx);
-  const resolved = () => p.report(project(readView(manager), messages)?.messages ?? messages, ctx);
-  if (mode === 'retry' || mode === 'denied') {
+  const resolved = () =>
+    p.report(project(readView(manager), messages)?.messages ?? messages, ctx);
+  if (mode === "retry" || mode === "denied") {
     const first = resolved();
-    expect(JSON.stringify(first?.messages.at(-1))).toContain(mode === 'retry' ? 'Applied: exclude' : 'Not approved.');
-    expect(JSON.stringify(messages.at(-1))).toContain('not an approval');
+    expect(JSON.stringify(first?.messages.at(-1))).toContain(
+      mode === "retry" ? "Applied: exclude" : "Not approved.",
+    );
+    expect(JSON.stringify(messages.at(-1))).toContain("not an approval");
     await p.commit(messages, ctx);
     expect(resolved()).toEqual(first);
-    expect(p.report([...messages, stop] as typeof messages, ctx)).toBeUndefined();
-    manager.append({ type: 'custom', customType: 'intervening' });
+    expect(
+      p.report([...messages, stop] as typeof messages, ctx),
+    ).toBeUndefined();
+    manager.append({ type: "custom", customType: "intervening" });
     expect(resolved()).toBeUndefined();
   } else {
     await p.commit(messages, ctx);
@@ -195,162 +370,367 @@ async function trial(mode: string, during?: string) {
   return { writes, confirmed };
 }
 
-test('same-leaf restore and denial cannot claim a settled result on a truncated request', async () => {
-  const { setupProposals } = await import('../src/context/proposals.ts');
+test("same-leaf restore and denial cannot claim a settled result on a truncated request", async () => {
+  const { setupProposals } = await import("../src/context/proposals.ts");
   for (const restore of [true, false]) {
     const manager = state();
-    let send!: (e: { messages: typeof messages }, ctx: ExtensionContext) => Promise<{ messages: typeof messages } | undefined>;
-    let writes = 0, prompts = 0;
-    const pi = { on(name: string, handler: typeof send) { if (name === 'context') send = handler; },
-      getFlag: () => false, getActiveTools: () => ['bash'], appendEntry(customType: string, data: object) {
-        writes++; manager.append({ type: 'custom', customType, data });
-      } } as unknown as ExtensionAPI;
-    const ctx = { sessionManager: manager, hasUI: true, isProjectTrusted: () => true, hasPendingMessages: () => false,
-      ui: { notify() {}, input: async () => { prompts++; return restore ? 'yes' : ''; } } } as unknown as ExtensionContext;
+    let send!: (
+      e: { messages: typeof messages },
+      ctx: ExtensionContext,
+    ) => Promise<{ messages: typeof messages } | undefined>;
+    let writes = 0,
+      prompts = 0;
+    const pi = {
+      on(name: string, handler: typeof send) {
+        if (name === "context") send = handler;
+      },
+      getFlag: () => false,
+      getActiveTools: () => ["bash"],
+      appendEntry(customType: string, data: object) {
+        writes++;
+        manager.append({ type: "custom", customType, data });
+      },
+    } as unknown as ExtensionAPI;
+    const ctx = {
+      sessionManager: manager,
+      hasUI: true,
+      isProjectTrusted: () => true,
+      hasPendingMessages: () => false,
+      ui: {
+        notify() {},
+        input: async () => {
+          prompts++;
+          return restore ? "yes" : "";
+        },
+      },
+    } as unknown as ExtensionContext;
     const p = setupProposals(pi, () => true);
     setupContext(pi, () => true, p);
-    if (restore) manager.append({ type: 'custom', customType: kind, data: { v: 1, action: 'exclude', origin: 'model',
-      authorization: 'confirmed', id: 'id-1', digest: readView(manager).pairs.get('id-1')!.digest } });
-    const command = `pictx ${restore ? 'restore' : 'exclude'} id-1`;
-    manager.append({ type: 'message', message: { ...assistant, content: [{ ...call, id: 'propose', arguments: { command } }] } });
-    const reply = await p.offer(command, 'propose', ctx);
-    manager.append({ type: 'message', message: { ...result, toolCallId: 'propose', content: reply.content } });
+    if (restore)
+      manager.append({
+        type: "custom",
+        customType: kind,
+        data: {
+          v: 1,
+          action: "exclude",
+          origin: "model",
+          authorization: "confirmed",
+          id: "id-1",
+          digest: readView(manager).pairs.get("id-1")!.digest,
+        },
+      });
+    const command = `pictx ${restore ? "restore" : "exclude"} id-1`;
+    manager.append({
+      type: "message",
+      message: {
+        ...assistant,
+        content: [{ ...call, id: "propose", arguments: { command } }],
+      },
+    });
+    const reply = await p.offer(command, "propose", ctx);
+    manager.append({
+      type: "message",
+      message: { ...result, toolCallId: "propose", content: reply.content },
+    });
     const messages = manager.buildSessionProjection().messages;
     const first = await send({ messages }, ctx);
-    expect(JSON.stringify(first?.messages.at(-1))).toContain(restore ? 'Applied: restore' : 'Not approved.');
+    expect(JSON.stringify(first?.messages.at(-1))).toContain(
+      restore ? "Applied: restore" : "Not approved.",
+    );
     const truncated = messages.filter((_, i) => i !== 1 && i !== 2);
     expect(await send({ messages: truncated }, ctx)).toBeUndefined();
-    expect(JSON.stringify(truncated.at(-1))).toContain('not an approval');
-    expect(await send({ messages: structuredClone(messages) }, ctx)).toEqual(first);
+    expect(JSON.stringify(truncated.at(-1))).toContain("not an approval");
+    expect(await send({ messages: structuredClone(messages) }, ctx)).toEqual(
+      first,
+    );
     expect([prompts, writes]).toEqual([1, Number(restore)]);
   }
 });
 
-test('only the unique matching result may advance a proposal; retries cannot reuse approval', async () => {
-  expect(await trial('retry')).toEqual({writes:1, confirmed:1});
-  expect(await trial('ok')).toEqual({writes:1, confirmed:1});
-  expect(await trial('denied')).toEqual({writes:0, confirmed:1});
-  for (const mode of ['no-ui','other','manual','reused','batch','bad','duplicate','forged'])
-    expect(await trial(mode)).toEqual({writes:0, confirmed:0});
+test("only the unique matching result may advance a proposal; retries cannot reuse approval", async () => {
+  expect(await trial("retry")).toEqual({ writes: 1, confirmed: 1 });
+  expect(await trial("ok")).toEqual({ writes: 1, confirmed: 1 });
+  expect(await trial("denied")).toEqual({ writes: 0, confirmed: 1 });
+  for (const mode of [
+    "no-ui",
+    "other",
+    "manual",
+    "reused",
+    "batch",
+    "bad",
+    "duplicate",
+    "forged",
+  ])
+    expect(await trial(mode)).toEqual({ writes: 0, confirmed: 0 });
 });
 
-test('intervening state changes during confirmation invalidate the pending edit', async () => {
-  for (const event of ['arrival','queue','abort','agent_settled','session_start','session_tree','session_shutdown','session_before_compact'])
-    expect(await trial('ok',event)).toEqual({writes:0,confirmed:1});
+test("intervening state changes during confirmation invalidate the pending edit", async () => {
+  for (const event of [
+    "arrival",
+    "queue",
+    "abort",
+    "agent_settled",
+    "session_start",
+    "session_tree",
+    "session_shutdown",
+    "session_before_compact",
+  ])
+    expect(await trial("ok", event)).toEqual({ writes: 0, confirmed: 1 });
 });
 
-test('a grant allows exactly one matching exclusion on the same live branch', async () => {
-  const { exclusionGrant } = await import('../src/context/grant.ts');
-  for (const mode of ['match', 'abort', 'fork', 'restart', 'other', 'digest', 'arrival', 'decline', 'idle', 'manual']) {
+test("a grant allows exactly one matching exclusion on the same live branch", async () => {
+  const { exclusionGrant } = await import("../src/context/grant.ts");
+  for (const mode of [
+    "match",
+    "abort",
+    "fork",
+    "restart",
+    "other",
+    "digest",
+    "arrival",
+    "decline",
+    "idle",
+    "manual",
+  ]) {
     const s = state();
     const grant = exclusionGrant();
     const controller = new AbortController();
-    const pair = readView(s).pairs.get('id-1')!;
-    const decision = { v: 1, action: 'exclude', id: pair.id, digest: pair.digest } as const;
-    if (mode === 'manual') s.append({ type: 'custom', customType: kind, data: {...decision, action:'restore'} });
-    const manager = { ...s, getEntry: (id: string) => s.getBranch().find(e => e.id === id) };
-    const ctx = { sessionManager: manager, signal: controller.signal, isIdle: () => mode === 'idle',
-      ui: { notify() {}, input: async () => mode === 'decline' ? '' : 'yes' } } as unknown as ExtensionContext;
-    await grant.authorize('grant exclude id-1', ctx, () => true);
-    if (mode === 'abort') controller.abort();
-    if (mode === 'fork') manager.getSessionId = () => 'other';
-    if (mode === 'arrival') s.append({type:'message',message:user});
-    s.append({type:'message',message:assistant});
-    const instance = mode === 'restart' ? exclusionGrant() : grant;
-    const attempted = {...decision, id: mode === 'other' ? 'id-3' : decision.id,
-      digest: mode === 'digest' ? 'changed' : decision.digest};
-    expect(instance.consume(ctx, attempted, s.getLeafId()!)).toBe(mode === 'match');
+    const pair = readView(s).pairs.get("id-1")!;
+    const decision = {
+      v: 1,
+      action: "exclude",
+      id: pair.id,
+      digest: pair.digest,
+    } as const;
+    if (mode === "manual")
+      s.append({
+        type: "custom",
+        customType: kind,
+        data: { ...decision, action: "restore" },
+      });
+    const manager = {
+      ...s,
+      getEntry: (id: string) => s.getBranch().find((e) => e.id === id),
+    };
+    const ctx = {
+      sessionManager: manager,
+      signal: controller.signal,
+      isIdle: () => mode === "idle",
+      ui: { notify() {}, input: async () => (mode === "decline" ? "" : "yes") },
+    } as unknown as ExtensionContext;
+    await grant.authorize("grant exclude id-1", ctx, () => true);
+    if (mode === "abort") controller.abort();
+    if (mode === "fork") manager.getSessionId = () => "other";
+    if (mode === "arrival") s.append({ type: "message", message: user });
+    s.append({ type: "message", message: assistant });
+    const instance = mode === "restart" ? exclusionGrant() : grant;
+    const attempted = {
+      ...decision,
+      id: mode === "other" ? "id-3" : decision.id,
+      digest: mode === "digest" ? "changed" : decision.digest,
+    };
+    expect(instance.consume(ctx, attempted, s.getLeafId()!)).toBe(
+      mode === "match",
+    );
     expect(instance.consume(ctx, decision, s.getLeafId()!)).toBe(false);
   }
 });
 
-test('pictx orders original byte sizes and searches only bounded descriptions before paging', async () => {
-  const { discovery } = await import('../src/context/pictx.ts');
+test("pictx orders original byte sizes and searches only bounded descriptions before paging", async () => {
+  const { discovery } = await import("../src/context/pictx.ts");
   const batch = Array.from({ length: 8 }, (_, i) => [
-    { ...assistant, content: [{ ...call, id: `k${i}`, arguments: { command: 'echo HIDDEN_CMD',
-      description: i === 7 ? 'not relevant' : `Build log [${i}] ` + 'x'.repeat(160) + 'HIDDEN_DESC' } }] },
-    { ...result, toolCallId: `k${i}`, content: [{ type: 'text', text: i < 2 ? 'é'.repeat(4096) : 'HIDDEN_DATA' }] },
+    {
+      ...assistant,
+      content: [
+        {
+          ...call,
+          id: `k${i}`,
+          arguments: {
+            command: "echo HIDDEN_CMD",
+            description:
+              i === 7
+                ? "not relevant"
+                : `Build log [${i}] ` + "x".repeat(160) + "HIDDEN_DESC",
+          },
+        },
+      ],
+    },
+    {
+      ...result,
+      toolCallId: `k${i}`,
+      content: [
+        { type: "text", text: i < 2 ? "é".repeat(4096) : "HIDDEN_DATA" },
+      ],
+    },
   ]).flat();
   const manager = state([user, ...batch, stop, user]);
-  const ctx = { sessionManager: manager, isProjectTrusted: () => true } as unknown as ExtensionContext;
-  const helper = discovery({ getActiveTools: () => ['bash'] } as unknown as ExtensionAPI);
-  const run = (q: string) => helper(`pictx ${q}`, 'tool', ctx);
+  const ctx = {
+    sessionManager: manager,
+    isProjectTrusted: () => true,
+  } as unknown as ExtensionContext;
+  const helper = discovery({
+    getActiveTools: () => ["bash"],
+  } as unknown as ExtensionAPI);
+  const run = (q: string) => helper(`pictx ${q}`, "tool", ctx);
   async function ids(query: string) {
     const response = await run(query);
     expect(response.isError).toBe(false);
     const text = response.content[0]!.text;
-    expect(text).not.toContain('HIDDEN');
-    return text.split('\n').slice(1).map(row => JSON.parse(row).id);
+    expect(text).not.toContain("HIDDEN");
+    return text
+      .split("\n")
+      .slice(1)
+      .map((row) => JSON.parse(row).id);
   }
-  expect(await ids('list largest')).toEqual(['id-3', 'id-1', 'id-15', 'id-13', 'id-11', 'id-9']);
-  expect(await ids('list largest 2')).toEqual(['id-7', 'id-5']);
-  expect(await ids('list oldest 2')).toEqual(['id-13', 'id-15']);
-  expect(await ids('find "bUILD Log" --page 2')).toEqual(['id-1']);
-  expect(await ids("find 'log [0]' --min-size 8K")).toEqual(['id-1']);
-  expect(await ids('find bUILD Log --page 2')).toEqual(['id-1']);
-  expect(await ids('find Build   log [0] --min-size 8K --page 1')).toEqual(['id-1']);
-  expect(await ids('find Build log [0] --min-size 8193')).toEqual([]);
-  expect(await ids('find log --min-size 8193')).toEqual([]);
-  expect(await ids('find HIDDEN')).toEqual([]);
-  expect(await ids('find .*')).toEqual([]);
-  for (const query of ['find', 'find " "', 'find --page', 'find "unclosed', 'find log --page 0',
-    'find log --page 3', 'find log --min-size -1', 'find log --min-size 8M', 'find x;echo', 'find two words | cat', 'find log --raw', 'find log --page 2 --min-size 1', 'find log --page 1 --page 2', 'list largest 0',
-    'list oldest | cat', 'list size', 'find log --min-size 8K --page 2']) expect((await run(query)).isError).toBe(true);
+  expect(await ids("list largest")).toEqual([
+    "id-3",
+    "id-1",
+    "id-15",
+    "id-13",
+    "id-11",
+    "id-9",
+  ]);
+  expect(await ids("list largest 2")).toEqual(["id-7", "id-5"]);
+  expect(await ids("list oldest 2")).toEqual(["id-13", "id-15"]);
+  expect(await ids('find "bUILD Log" --page 2')).toEqual(["id-1"]);
+  expect(await ids("find 'log [0]' --min-size 8K")).toEqual(["id-1"]);
+  expect(await ids("find bUILD Log --page 2")).toEqual(["id-1"]);
+  expect(await ids("find Build   log [0] --min-size 8K --page 1")).toEqual([
+    "id-1",
+  ]);
+  expect(await ids("find Build log [0] --min-size 8193")).toEqual([]);
+  expect(await ids("find log --min-size 8193")).toEqual([]);
+  expect(await ids("find HIDDEN")).toEqual([]);
+  expect(await ids("find .*")).toEqual([]);
+  for (const query of [
+    "find",
+    'find " "',
+    "find --page",
+    'find "unclosed',
+    "find log --page 0",
+    "find log --page 3",
+    "find log --min-size -1",
+    "find log --min-size 8M",
+    "find x;echo",
+    "find two words | cat",
+    "find log --raw",
+    "find log --page 2 --min-size 1",
+    "find log --page 1 --page 2",
+    "list largest 0",
+    "list oldest | cat",
+    "list size",
+    "find log --min-size 8K --page 2",
+  ])
+    expect((await run(query)).isError).toBe(true);
 });
 
-test('impact anchors on IDs despite identical text, accounting for every visible summary and exclusion', async () => {
-  const { impact } = await import('../src/context/impact.ts');
-  const { estimateTokens } = await import('@earendil-works/pi-coding-agent');
-  const batch = ['a','b','c'].flatMap(id => [
+test("impact anchors on IDs despite identical text, accounting for every visible summary and exclusion", async () => {
+  const { impact } = await import("../src/context/impact.ts");
+  const { estimateTokens } = await import("@earendil-works/pi-coding-agent");
+  const batch = ["a", "b", "c"].flatMap((id) => [
     { ...assistant, content: [{ ...call, id }] },
-    { ...result, toolCallId: id, content: [{ type: 'text', text: 'PRIVATE'.repeat(100) }] },
+    {
+      ...result,
+      toolCallId: id,
+      content: [{ type: "text", text: "PRIVATE".repeat(100) }],
+    },
   ]);
   const manager = state([user, ...batch, stop, user]);
   const entries = manager.buildSessionProjection().messages;
-  const tokens = (m: typeof entries) => m.reduce((total, row) => total + estimateTokens(row), 0);
+  const tokens = (m: typeof entries) =>
+    m.reduce((total, row) => total + estimateTokens(row), 0);
   const original = tokens(entries.slice(3, 5));
-  const edit = (id: string, action: string) => manager.append({ type: 'custom', customType: kind,
-    data: { v: 1, id, digest: readView(manager).pairs.get(id)!.digest, action, ...(action === 'summary' ? { text: 'MARK' } : {}) } });
+  const edit = (id: string, action: string) =>
+    manager.append({
+      type: "custom",
+      customType: kind,
+      data: {
+        v: 1,
+        id,
+        digest: readView(manager).pairs.get(id)!.digest,
+        action,
+        ...(action === "summary" ? { text: "MARK" } : {}),
+      },
+    });
   const inspect = () => {
     const view = readView(manager);
-    return impact(view, view.pairs.get('id-3')!, false);
+    return impact(view, view.pairs.get("id-3")!, false);
   };
-  expect(inspect()).toContain(`before ~${tokens(entries.slice(0,3))}, pair ~${original}, after ~${tokens(entries.slice(5))}`);
-  edit('id-1','exclude'); edit('id-3','summary'); edit('id-5','summary');
+  expect(inspect()).toContain(
+    `before ~${tokens(entries.slice(0, 3))}, pair ~${original}, after ~${tokens(entries.slice(5))}`,
+  );
+  edit("id-1", "exclude");
+  edit("id-3", "summary");
+  edit("id-5", "summary");
   const projected = project(readView(manager), entries)!.messages;
   const visible = tokens(projected.slice(1, 3));
   expect(visible).toBeLessThan(original);
-  expect(inspect()).toContain(`summary; lock: manual. Gross original pair ~${original} tokens.`);
-  expect(inspect()).toContain(`before ~${tokens(projected.slice(0,1))}, pair ~${visible}, after ~${tokens(projected.slice(3))}`);
+  expect(inspect()).toContain(
+    `summary; lock: manual. Gross original pair ~${original} tokens.`,
+  );
+  expect(inspect()).toContain(
+    `before ~${tokens(projected.slice(0, 1))}, pair ~${visible}, after ~${tokens(projected.slice(3))}`,
+  );
   expect(inspect()).not.toMatch(/PRIVATE|MARK|echo/);
 });
 
-test('review ranks unlocked original pairs only; sizes and age inform, never grant', async () => {
-  const { review } = await import('../src/context/review.ts');
-  const rows = [4095,4096,16384,16384,20000].flatMap((n,i) => [
-    { ...assistant, content:[{ ...call, id:String(i), arguments:{ command:i===4?'  pictx status':'echo PRIVATE',description:'UNTRUSTED' } }] },
-    { ...result, toolCallId:String(i), content:[{type:'text',text:'é'.repeat(n>>1)+'x'.repeat(n%2)}] },
+test("review ranks unlocked original pairs only; sizes and age inform, never grant", async () => {
+  const { review } = await import("../src/context/review.ts");
+  const rows = [4095, 4096, 16384, 16384, 20000].flatMap((n, i) => [
+    {
+      ...assistant,
+      content: [
+        {
+          ...call,
+          id: String(i),
+          arguments: {
+            command: i === 4 ? "  pictx status" : "echo PRIVATE",
+            description: "UNTRUSTED",
+          },
+        },
+      ],
+    },
+    {
+      ...result,
+      toolCallId: String(i),
+      content: [{ type: "text", text: "é".repeat(n >> 1) + "x".repeat(n % 2) }],
+    },
   ]);
-  const manager = state([user,...rows,stop,user,stop,user]);
-  const opts = {proposals:true,recall:4,checkpoint:false};
-  const ask = (id?:string) => review(readView(manager), id, opts);
+  const manager = state([user, ...rows, stop, user, stop, user]);
+  const opts = { proposals: true, recall: 4, checkpoint: false };
+  const ask = (id?: string) => review(readView(manager), id, opts);
   const overview = ask()!;
-  expect(overview).toContain('4 unlocked original Bash pairs, 40959 B; 2 >=16 KiB, 32768 B');
-  expect(overview.match(/id-\d+/g)).toEqual(['id-7','id-5','id-3']);
-  expect(overview).toContain('2 later user turn');
+  expect(overview).toContain(
+    "4 unlocked original Bash pairs, 40959 B; 2 >=16 KiB, 32768 B",
+  );
+  expect(overview.match(/id-\d+/g)).toEqual(["id-7", "id-5", "id-3"]);
+  expect(overview).toContain("2 later user turn");
   expect(overview).not.toMatch(/PRIVATE|UNTRUSTED|é/);
-  expect(ask('id-9')).toBeUndefined();
-  expect(ask('id-1')).toContain('usually keep');
-  expect(ask('id-3')).toContain('many calls');
-  expect(ask('id-7')).toContain('only if obsolete');
-  expect(ask('id-7')).not.toMatch(/PRIVATE|UNTRUSTED|é/);
-  expect(review(readView(manager),'id-7',{...opts,checkpoint:true})).toMatch(/\?\/~\d+\/\?/);
-  const own = (id:string, action:string) => manager.append({type:'custom', customType:kind,
-    data:{v:1,id,digest:readView(manager).pairs.get(id)!.digest,action}});
-  own('id-7','exclude'); own('id-5','exclude'); own('id-5','restore');
-  expect(ask()).toContain('2 unlocked original Bash pairs, 8191 B');
-  for (const id of ['id-5','id-7']) {
-    expect(ask(id)).toContain('lock: manual');
+  expect(ask("id-9")).toBeUndefined();
+  expect(ask("id-1")).toContain("usually keep");
+  expect(ask("id-3")).toContain("many calls");
+  expect(ask("id-7")).toContain("only if obsolete");
+  expect(ask("id-7")).not.toMatch(/PRIVATE|UNTRUSTED|é/);
+  expect(
+    review(readView(manager), "id-7", { ...opts, checkpoint: true }),
+  ).toMatch(/\?\/~\d+\/\?/);
+  const own = (id: string, action: string) =>
+    manager.append({
+      type: "custom",
+      customType: kind,
+      data: {
+        v: 1,
+        id,
+        digest: readView(manager).pairs.get(id)!.digest,
+        action,
+      },
+    });
+  own("id-7", "exclude");
+  own("id-5", "exclude");
+  own("id-5", "restore");
+  expect(ask()).toContain("2 unlocked original Bash pairs, 8191 B");
+  for (const id of ["id-5", "id-7"]) {
+    expect(ask(id)).toContain("lock: manual");
     expect(ask(id)).not.toMatch(/pictx|attempts left/);
   }
 });

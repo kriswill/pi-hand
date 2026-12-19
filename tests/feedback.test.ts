@@ -1,98 +1,200 @@
-import { expect, test } from 'bun:test';
-import type { ContextEvent, ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { setupFeedback, withFeedback } from '../src/feedback.ts';
+import { expect, test } from "bun:test";
+import type {
+  ContextEvent,
+  ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
+import { setupFeedback, withFeedback } from "../src/feedback.ts";
 
-type Messages = ContextEvent['messages'];
+type Messages = ContextEvent["messages"];
 const messages: Messages = [
-  { role: 'user', content: 'USER_MARK', timestamp: 1 },
-  { role: 'toolResult', toolName: 'bash', toolCallId: 'owned', isError: false, timestamp: 2,
-    content: [{ type: 'text', text: 'RESULT_MARK' }] },
+  { role: "user", content: "USER_MARK", timestamp: 1 },
+  {
+    role: "toolResult",
+    toolName: "bash",
+    toolCallId: "owned",
+    isError: false,
+    timestamp: 2,
+    content: [{ type: "text", text: "RESULT_MARK" }],
+  },
 ];
 const usage = () => ({ tokens: 123, contextWindow: 1000, percent: 12.3 });
 
-test('retry builds the same suffix from the unmodified call and leaves the prefix alone', () => {
-  const first = withFeedback(messages, 'owned', usage)!;
+test("retry builds the same suffix from the unmodified call and leaves the prefix alone", () => {
+  const first = withFeedback(messages, "owned", usage)!;
   expect(first.messages[0]).toBe(messages[0]);
-  expect(first.messages[1]).toMatchObject({ role: 'toolResult', content: [
-    { type: 'text', text: 'RESULT_MARK\n\n[pi-hand: context ~123/1000 tokens]' },
-  ] });
-  expect(withFeedback(messages, 'owned', usage)).toEqual(first);
-  expect(JSON.stringify(messages)).not.toContain('pi-hand');
+  expect(first.messages[1]).toMatchObject({
+    role: "toolResult",
+    content: [
+      {
+        type: "text",
+        text: "RESULT_MARK\n\n[pi-hand: context ~123/1000 tokens]",
+      },
+    ],
+  });
+  expect(withFeedback(messages, "owned", usage)).toEqual(first);
+  expect(JSON.stringify(messages)).not.toContain("pi-hand");
 });
 
-test('skip unknown estimates and unrelated, multimodal or steered tails', () => {
+test("skip unknown estimates and unrelated, multimodal or steered tails", () => {
   for (const tokens of [null, -1, NaN, Infinity, 1.5]) {
-    expect(withFeedback(messages, 'owned', () => ({ ...usage(), tokens }))).toBeUndefined();
+    expect(
+      withFeedback(messages, "owned", () => ({ ...usage(), tokens })),
+    ).toBeUndefined();
   }
-  expect(withFeedback(messages, 'owned', () => undefined)).toBeUndefined();
-  expect(withFeedback(messages, 'owned', () => ({ ...usage(), contextWindow: 0 }))).toBeUndefined();
-  const unused = (): never => { throw new Error('should not request a projection'); };
-  expect(withFeedback(messages, 'other', unused)).toBeUndefined();
-  expect(withFeedback([...messages, messages[0]!], 'owned', unused)).toBeUndefined();
+  expect(withFeedback(messages, "owned", () => undefined)).toBeUndefined();
+  expect(
+    withFeedback(messages, "owned", () => ({ ...usage(), contextWindow: 0 })),
+  ).toBeUndefined();
+  const unused = (): never => {
+    throw new Error("should not request a projection");
+  };
+  expect(withFeedback(messages, "other", unused)).toBeUndefined();
+  expect(
+    withFeedback([...messages, messages[0]!], "owned", unused),
+  ).toBeUndefined();
   const last = messages[1]!;
-  if (last.role !== 'toolResult') throw new Error('bad fixture');
-  expect(withFeedback([{ ...last, toolName: 'other' }], 'owned', unused)).toBeUndefined();
-  expect(withFeedback([{ ...last, content: [...last.content, { type: 'image', mimeType: 'image/png', data: '' }] }],
-    'owned', unused)).toBeUndefined();
+  if (last.role !== "toolResult") throw new Error("bad fixture");
+  expect(
+    withFeedback([{ ...last, toolName: "other" }], "owned", unused),
+  ).toBeUndefined();
+  expect(
+    withFeedback(
+      [
+        {
+          ...last,
+          content: [
+            ...last.content,
+            { type: "image", mimeType: "image/png", data: "" },
+          ],
+        },
+      ],
+      "owned",
+      unused,
+    ),
+  ).toBeUndefined();
 });
 
-test('both flags required; branch, session, compaction and settle clear eligibility', () => {
+test("both flags required; branch, session, compaction and settle clear eligibility", () => {
   const handlers = new Map<string, (event: object, ctx?: object) => unknown>();
-  let enabled = false, requested = true;
-  const feedback = setupFeedback({ registerFlag() {}, getFlag: () => requested, on: handlers.set.bind(handlers) } as unknown as ExtensionAPI, () => enabled);
-  const project = () => handlers.get('context')!({ messages }, { getContextUsage: usage });
-  feedback.completed('owned');
+  let enabled = false,
+    requested = true;
+  const feedback = setupFeedback(
+    {
+      registerFlag() {},
+      getFlag: () => requested,
+      on: handlers.set.bind(handlers),
+    } as unknown as ExtensionAPI,
+    () => enabled,
+  );
+  const project = () =>
+    handlers.get("context")!({ messages }, { getContextUsage: usage });
+  feedback.completed("owned");
   expect(project()).toBeUndefined();
   enabled = true;
   requested = false;
-  feedback.completed('owned');
+  feedback.completed("owned");
   expect(project()).toBeUndefined();
   requested = true;
   expect(project()).toBeUndefined();
-  feedback.completed('owned');
-  handlers.get('message_end')!({ message: { role: 'assistant', stopReason: 'error', content: [] } });
+  feedback.completed("owned");
+  handlers.get("message_end")!({
+    message: { role: "assistant", stopReason: "error", content: [] },
+  });
   expect(project()).toBeDefined();
-  handlers.get('message_end')!({ message: { role: 'assistant', content: [
-    { type: 'toolCall', name: 'bash', id: 'owned', arguments: {} },
-  ] } });
+  handlers.get("message_end")!({
+    message: {
+      role: "assistant",
+      content: [{ type: "toolCall", name: "bash", id: "owned", arguments: {} }],
+    },
+  });
   // A rejected call has the same ID, but did not enter the executor again.
-  const rejected = { ...messages[1], isError: true, content: [{ type: 'text', text: 'Rejected' }] };
-  expect(handlers.get('context')!({ messages: [rejected] }, { getContextUsage: usage })).toBeUndefined();
-  for (const event of ['session_start', 'session_tree', 'session_compact', 'agent_settled']) {
-    feedback.completed('owned');
+  const rejected = {
+    ...messages[1],
+    isError: true,
+    content: [{ type: "text", text: "Rejected" }],
+  };
+  expect(
+    handlers.get("context")!(
+      { messages: [rejected] },
+      { getContextUsage: usage },
+    ),
+  ).toBeUndefined();
+  for (const event of [
+    "session_start",
+    "session_tree",
+    "session_compact",
+    "agent_settled",
+  ]) {
+    feedback.completed("owned");
     expect(project()).toBeDefined();
     handlers.get(event)!({});
     expect(project()).toBeUndefined();
   }
 });
 
-test('unknown estimates cannot invoke guidance or spend a reminder', () => {
-  const unexpected = (): never => { throw new Error('unexpected guidance'); };
-  expect(withFeedback(messages, 'owned', () => ({ ...usage(), tokens: null }), unexpected)).toBeUndefined();
-  expect(withFeedback(messages, 'owned', () => undefined, unexpected)).toBeUndefined();
+test("unknown estimates cannot invoke guidance or spend a reminder", () => {
+  const unexpected = (): never => {
+    throw new Error("unexpected guidance");
+  };
+  expect(
+    withFeedback(
+      messages,
+      "owned",
+      () => ({ ...usage(), tokens: null }),
+      unexpected,
+    ),
+  ).toBeUndefined();
+  expect(
+    withFeedback(messages, "owned", () => undefined, unexpected),
+  ).toBeUndefined();
 });
 
-test('per-call telemetry requires explicit flags, trust and adapter support; unknown occupancy stays unknown', async () => {
-  const { setupTelemetry } = await import('../src/telemetry.ts');
-  const handlers = new Map<string, (event: object, ctx: object) => { messages: Messages } | undefined>();
-  let enabled = false, requested = true, trusted = true, compatible = true;
-  setupTelemetry({ registerFlag() {}, getFlag: () => requested, on: handlers.set.bind(handlers) } as unknown as ExtensionAPI, () => enabled);
-  const head = { role: 'system' as const, content: 'STATIC', timestamp: 1 };
+test("per-call telemetry requires explicit flags, trust and adapter support; unknown occupancy stays unknown", async () => {
+  const { setupTelemetry } = await import("../src/telemetry.ts");
+  const handlers = new Map<
+    string,
+    (event: object, ctx: object) => { messages: Messages } | undefined
+  >();
+  let enabled = false,
+    requested = true,
+    trusted = true,
+    compatible = true;
+  setupTelemetry(
+    {
+      registerFlag() {},
+      getFlag: () => requested,
+      on: handlers.set.bind(handlers),
+    } as unknown as ExtensionAPI,
+    () => enabled,
+  );
+  const head = { role: "system" as const, content: "STATIC", timestamp: 1 };
   const original = [head, ...messages];
-  const project = () => handlers.get('context_with_system')!({ messages: original }, {
-    isProjectTrusted: () => trusted, model: { compat: { supportsMidConvoSystemMessages: compatible } },
-    getContextUsage: () => ({ tokens: null, contextWindow: 1000 }), sessionManager: { getBranch: () => [] },
-  });
+  const project = () =>
+    handlers.get("context_with_system")!(
+      { messages: original },
+      {
+        isProjectTrusted: () => trusted,
+        model: { compat: { supportsMidConvoSystemMessages: compatible } },
+        getContextUsage: () => ({ tokens: null, contextWindow: 1000 }),
+        sessionManager: { getBranch: () => [] },
+      },
+    );
   expect(project()).toBeUndefined();
-  enabled = true; requested = false;
+  enabled = true;
+  requested = false;
   expect(project()).toBeUndefined();
-  requested = true; trusted = false;
+  requested = true;
+  trusted = false;
   expect(project()).toBeUndefined();
-  trusted = true; compatible = false;
+  trusted = true;
+  compatible = false;
   expect(project()).toBeUndefined();
   compatible = true;
   const result = project()!.messages;
   expect(result.slice(0, -1)).toEqual(original);
-  expect(result.at(-1)).toMatchObject({ role: 'system', content: expect.stringContaining('turn 1 | context ? |') });
+  expect(result.at(-1)).toMatchObject({
+    role: "system",
+    content: expect.stringContaining("turn 1 | context ? |"),
+  });
   expect(project()!.messages).toHaveLength(4);
 });

@@ -1,121 +1,221 @@
-import { recallDestination, setupRecall } from './context/recall.ts';
-import { recallHint } from './context/excerpt.ts';
-import { setupTelemetry } from './telemetry.ts';
-import { batchHint, canReview } from './context/batch.ts';
-import { setupProposals, proposalHint } from './context/proposals.ts';
-import { discovery, hint } from './context/pictx.ts';
-import { setupRollover } from './context/rollover.ts';
-import { setupContext } from './context/commands.ts';
-import { dynamic, instruction, strategies, type Dynamic } from './context/strategy.ts';
-import { setupFeedback } from './feedback.ts';
-import { setupMetrics } from './metrics.ts';
-import { setupPresentation } from './presentation.ts';
-import { registerBash } from './bash.ts';
-import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
-import { contextLabel, PREAMBLE, shellOnly } from './profile.ts';
+import { recallDestination, setupRecall } from "./context/recall.ts";
+import { recallHint } from "./context/excerpt.ts";
+import { setupTelemetry } from "./telemetry.ts";
+import { batchHint, canReview } from "./context/batch.ts";
+import { setupProposals, proposalHint } from "./context/proposals.ts";
+import { discovery, hint } from "./context/pictx.ts";
+import { setupRollover } from "./context/rollover.ts";
+import { setupContext } from "./context/commands.ts";
+import {
+  dynamic,
+  instruction,
+  strategies,
+  type Dynamic,
+} from "./context/strategy.ts";
+import { setupFeedback } from "./feedback.ts";
+import { setupMetrics } from "./metrics.ts";
+import { setupPresentation } from "./presentation.ts";
+import { registerBash } from "./bash.ts";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import { contextLabel, PREAMBLE, shellOnly } from "./profile.ts";
 
 export default function piHand(pi: ExtensionAPI): void {
-  pi.registerFlag('hand', {
-    type: 'boolean',
+  pi.registerFlag("hand", {
+    type: "boolean",
     default: false,
-    description: 'Use pi-hand: minimal default preamble and only already-enabled Bash',
+    description:
+      "Use pi-hand: minimal default preamble and only already-enabled Bash",
   });
-  pi.registerFlag('hand-client', { type: 'boolean', default: false, description: 'Report auth mode to the standalone client' });
+  pi.registerFlag("hand-client", {
+    type: "boolean",
+    default: false,
+    description: "Report auth mode to the standalone client",
+  });
   const ui = setupPresentation(pi);
-  const enabled = () => pi.getFlag('hand') === true;
+  const enabled = () => pi.getFlag("hand") === true;
   const metrics = setupMetrics(pi, enabled);
-  pi.registerFlag('hand-pictx', { type: 'boolean', default: false, description: 'Enable protected automatic rollover and pictx' });
-  const pictx = () => enabled() && pi.getFlag('hand-pictx') === true;
-  pi.registerFlag('hand-proposals', { type: 'boolean', default: false, description: 'Allow pictx to ask for confirmation of a proposed context change' });
-  pi.registerFlag('hand-batch', { type: 'boolean', default: false, description: 'Allow confirmed 2-3 pair exclusions in the standalone client' });
-  pi.registerFlag('hand-review-v1', { type: 'boolean', default: false, description: 'Trusted client supports batch previews' });
-  const writes = () => pictx() && pi.getFlag('hand-proposals') === true;
+  pi.registerFlag("hand-pictx", {
+    type: "boolean",
+    default: false,
+    description: "Enable protected automatic rollover and pictx",
+  });
+  const pictx = () => enabled() && pi.getFlag("hand-pictx") === true;
+  pi.registerFlag("hand-proposals", {
+    type: "boolean",
+    default: false,
+    description:
+      "Allow pictx to ask for confirmation of a proposed context change",
+  });
+  pi.registerFlag("hand-batch", {
+    type: "boolean",
+    default: false,
+    description: "Allow confirmed 2-3 pair exclusions in the standalone client",
+  });
+  pi.registerFlag("hand-review-v1", {
+    type: "boolean",
+    default: false,
+    description: "Trusted client supports batch previews",
+  });
+  const writes = () => pictx() && pi.getFlag("hand-proposals") === true;
   const proposals = setupProposals(pi, writes);
-  pi.registerFlag('hand-recall', { type: 'boolean', default: false, description: 'Let the current provider receive excerpts of model-excluded Bash results, including on resume (requires --hand-pictx)' });
-  const reads = () => pictx() && pi.getFlag('hand-recall') === true;
+  pi.registerFlag("hand-recall", {
+    type: "boolean",
+    default: false,
+    description:
+      "Let the current provider receive excerpts of model-excluded Bash results, including on resume (requires --hand-pictx)",
+  });
+  const reads = () => pictx() && pi.getFlag("hand-recall") === true;
   const recall = setupRecall(pi, reads);
   const context = setupContext(pi, enabled, proposals, recall);
   setupRollover(pi, pictx);
   let installed = false;
-  pi.registerFlag('hand-strategy', { type: 'string', default: 'passive',
-    description: `With --hand-feedback and --hand-pictx: ${strategies.join(', ')}` });
+  pi.registerFlag("hand-strategy", {
+    type: "string",
+    default: "passive",
+    description: `With --hand-feedback and --hand-pictx: ${strategies.join(", ")}`,
+  });
   let guidance: ((ctx: ExtensionContext) => Dynamic | undefined) | undefined;
   const telemetry = setupTelemetry(pi, enabled);
-  const feedback = setupFeedback(pi, enabled, ctx => guidance?.(ctx), telemetry.active);
+  const feedback = setupFeedback(
+    pi,
+    enabled,
+    (ctx) => guidance?.(ctx),
+    telemetry.active,
+  );
 
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
-    if (ctx.mode !== 'rpc' || !enabled() || pi.getFlag('hand-client') !== true) return;
+    if (ctx.mode !== "rpc" || !enabled() || pi.getFlag("hand-client") !== true)
+      return;
     const registry = ctx.modelRegistry;
-    const label = !model ? 'no model' : registry.isUsingOAuth(model) ? 'OAuth configured'
-      : registry.hasConfiguredAuth(model) ? 'configured' : 'not configured';
-    ctx.ui.setStatus('pi-hand:auth', label);
-    ctx.ui.setStatus('pi-hand:account', model ? registry.getProviderDisplayName(model.provider) : 'unknown');
+    const label = !model
+      ? "no model"
+      : registry.isUsingOAuth(model)
+        ? "OAuth configured"
+        : registry.hasConfiguredAuth(model)
+          ? "configured"
+          : "not configured";
+    ctx.ui.setStatus("pi-hand:auth", label);
+    ctx.ui.setStatus(
+      "pi-hand:account",
+      model ? registry.getProviderDisplayName(model.provider) : "unknown",
+    );
   };
   const mcpStatus = (ctx: ExtensionContext) => {
-    if (ctx.mode === 'rpc' && enabled() && pi.getFlag('hand-client') === true)
-      ctx.ui.setStatus('pi-hand:mcp', String(pi.getMcpServers().length));
+    if (ctx.mode === "rpc" && enabled() && pi.getFlag("hand-client") === true)
+      ctx.ui.setStatus("pi-hand:mcp", String(pi.getMcpServers().length));
   };
-  pi.on('model_select', ({ model }, ctx) => { authStatus(ctx, model); });
-  pi.on('session_start', (_event, ctx) => {
+  pi.on("model_select", ({ model }, ctx) => {
+    authStatus(ctx, model);
+  });
+  pi.on("session_start", (_event, ctx) => {
     guidance = undefined;
     const compact = ui.start(ctx);
     if (!enabled()) return;
     authStatus(ctx);
     mcpStatus(ctx);
     const tools = shellOnly(pi.getActiveTools());
-    const bash = tools.length && pi.getAllTools().find((tool) => tool.name === 'bash');
-    installed = !!bash && bash.sourceInfo.source === 'builtin';
-    if (installed) registerBash(pi, ctx.cwd, compact, feedback.completed, pictx() ? discovery(pi, writes() ? proposals.offer : undefined, reads() ? recall : undefined) : undefined);
+    const bash =
+      tools.length && pi.getAllTools().find((tool) => tool.name === "bash");
+    installed = !!bash && bash.sourceInfo.source === "builtin";
+    if (installed)
+      registerBash(
+        pi,
+        ctx.cwd,
+        compact,
+        feedback.completed,
+        pictx()
+          ? discovery(
+              pi,
+              writes() ? proposals.offer : undefined,
+              reads() ? recall : undefined,
+            )
+          : undefined,
+      );
     pi.setActiveTools(tools);
-    if (ctx.mode === 'rpc' && pi.getFlag('hand-client') === true) {
+    if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
       const manager = ctx.sessionManager;
-      const sameRoot = manager.getCwd() === ctx.cwd && manager.getHeader()?.cwd === ctx.cwd;
-      ctx.ui.setStatus('pi-hand:workspace', installed && ctx.isProjectTrusted() && sameRoot
-        ? JSON.stringify({ id: manager.getSessionId(), cwd: ctx.cwd }) : undefined);
+      const sameRoot =
+        manager.getCwd() === ctx.cwd && manager.getHeader()?.cwd === ctx.cwd;
+      ctx.ui.setStatus(
+        "pi-hand:workspace",
+        installed && ctx.isProjectTrusted() && sameRoot
+          ? JSON.stringify({ id: manager.getSessionId(), cwd: ctx.cwd })
+          : undefined,
+      );
     }
     if (ctx.hasUI)
-      ctx.ui.setStatus('pi-hand', tools.length ? 'pi-hand · bash' : 'pi-hand · no tools');
+      ctx.ui.setStatus(
+        "pi-hand",
+        tools.length ? "pi-hand · bash" : "pi-hand · no tools",
+      );
   });
 
-  pi.on('before_agent_start', (event, ctx) => {
+  pi.on("before_agent_start", (event, ctx) => {
     if (!enabled()) return;
     guidance = undefined;
     const options = event.systemPromptOptions;
     options.selectedTools = shellOnly(options.selectedTools);
-    if (options.forceSystemPrompt === undefined && options.customPrompt === undefined) {
+    if (
+      options.forceSystemPrompt === undefined &&
+      options.customPrompt === undefined
+    ) {
       options.customPrompt = PREAMBLE;
-      if (installed && pictx() && ctx.isProjectTrusted() && options.selectedTools.includes('bash')) {
-        options.customPrompt += `\n${hint}${writes() ? ' ' + proposalHint : ''}`;
-        if (writes() && pi.getFlag('hand-batch') === true && canReview(pi, ctx)) options.customPrompt += ' ' + batchHint;
-        if (reads() && recallDestination(ctx)) options.customPrompt += ' ' + recallHint;
-        const strategy = feedback.active() ? pi.getFlag('hand-strategy') : 'passive';
-        const mode = dynamic.find(name => name === strategy);
+      if (
+        installed &&
+        pictx() &&
+        ctx.isProjectTrusted() &&
+        options.selectedTools.includes("bash")
+      ) {
+        options.customPrompt += `\n${hint}${writes() ? " " + proposalHint : ""}`;
+        if (writes() && pi.getFlag("hand-batch") === true && canReview(pi, ctx))
+          options.customPrompt += " " + batchHint;
+        if (reads() && recallDestination(ctx))
+          options.customPrompt += " " + recallHint;
+        const strategy = feedback.active()
+          ? pi.getFlag("hand-strategy")
+          : "passive";
+        const mode = dynamic.find((name) => name === strategy);
         if (mode) {
           // Later extensions can still change these shared options. Check the resolved
           // prompt as well, since Pi can refresh it between model calls.
           const preamble = options.customPrompt;
-          guidance = current => options.forceSystemPrompt === undefined && options.customPrompt === preamble &&
-            current.getSystemPrompt().startsWith(preamble) && pi.getActiveTools().includes('bash') ? mode : undefined;
+          guidance = (current) =>
+            options.forceSystemPrompt === undefined &&
+            options.customPrompt === preamble &&
+            current.getSystemPrompt().startsWith(preamble) &&
+            pi.getActiveTools().includes("bash")
+              ? mode
+              : undefined;
         }
-        if (strategy === 'instructed') options.customPrompt += `\n${instruction}`;
+        if (strategy === "instructed")
+          options.customPrompt += `\n${instruction}`;
       }
     }
   });
 
-  pi.registerCommand('hand', {
-    description: 'Show status, usage (/hand stats) or manage working context (/hand context)',
+  pi.registerCommand("hand", {
+    description:
+      "Show status, usage (/hand stats) or manage working context (/hand context)",
     handler: async (args, ctx) => {
-      if (writes() && installed && /^context (grant(?: |$)|revoke$)/.test(args.trim()))
+      if (
+        writes() &&
+        installed &&
+        /^context (grant(?: |$)|revoke$)/.test(args.trim())
+      )
         return proposals.permission(args.trim().slice(8), ctx);
-      if (enabled() && /^context(?:\s|$)/.test(args.trim())) return context(args.trim().slice(7).trim(), ctx);
-      if (enabled() && args.trim() === 'stats') {
-        ctx.ui.notify(metrics(ctx), 'info');
+      if (enabled() && /^context(?:\s|$)/.test(args.trim()))
+        return context(args.trim().slice(7).trim(), ctx);
+      if (enabled() && args.trim() === "stats") {
+        ctx.ui.notify(metrics(ctx), "info");
         return;
       }
-      const tools = pi.getActiveTools().join(', ') || 'none';
+      const tools = pi.getActiveTools().join(", ") || "none";
       ctx.ui.notify(
-        `pi-hand ${enabled() ? 'on' : 'off'} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? ' · feedback requested' : ''}${telemetry.label(ctx)}`,
-        'info',
+        `pi-hand ${enabled() ? "on" : "off"} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? " · feedback requested" : ""}${telemetry.label(ctx)}`,
+        "info",
       );
     },
   });

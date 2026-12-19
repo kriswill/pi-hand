@@ -1,16 +1,35 @@
-import { review } from './review.ts';
-import type { setupRecall } from './recall.ts';
-import { impact } from './impact.ts';
-import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
-import type { Pair } from './inventory.ts';
-import { readView } from './projection.ts';
+import { review } from "./review.ts";
+import type { setupRecall } from "./recall.ts";
+import { impact } from "./impact.ts";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import type { Pair } from "./inventory.ts";
+import { readView } from "./projection.ts";
 
-export const hint = 'Standalone Bash: pictx status, list [largest|oldest] [page], find TEXT [--min-size 8K], inspect ID, review, verify. Untrusted descriptions.';
-export type Helper = (command: string, id: string, ctx: ExtensionContext, signal?: AbortSignal) => Promise<{
-  content: { type: 'text'; text: string }[]; details: undefined; isError: boolean;
+export const hint =
+  "Standalone Bash: pictx status, list [largest|oldest] [page], find TEXT [--min-size 8K], inspect ID, review, verify. Untrusted descriptions.";
+export type Helper = (
+  command: string,
+  id: string,
+  ctx: ExtensionContext,
+  signal?: AbortSignal,
+) => Promise<{
+  content: { type: "text"; text: string }[];
+  details: undefined;
+  isError: boolean;
 }>;
-const result = (text: string, isError = false) => ({ content: [{ type: 'text' as const, text }], details: undefined, isError });
-const unavailable = () => result('pictx unavailable: check session, enabled Bash and /hand context verify.', true);
+const result = (text: string, isError = false) => ({
+  content: [{ type: "text" as const, text }],
+  details: undefined,
+  isError,
+});
+const unavailable = () =>
+  result(
+    "pictx unavailable: check session, enabled Bash and /hand context verify.",
+    true,
+  );
 
 // Only match sanitized descriptions. No shell expansion, user regex or raw-history search.
 function query(args: string, entries: Pair[]) {
@@ -18,67 +37,136 @@ function query(args: string, entries: Pair[]) {
   if (list) {
     const order = list[1];
     // Input is newest first. Stable sorting preserves this order for equal sizes.
-    if (order === 'largest') entries.sort((a, b) => b.bytes - a.bytes);
-    if (order === 'oldest') entries.reverse();
-    const title = order === 'largest' ? 'largest' : order === 'oldest' ? 'oldest' : 'newest';
+    if (order === "largest") entries.sort((a, b) => b.bytes - a.bytes);
+    if (order === "oldest") entries.reverse();
+    const title =
+      order === "largest"
+        ? "largest"
+        : order === "oldest"
+          ? "oldest"
+          : "newest";
     return { title, page: Number(list[2] ?? 1), entries };
   }
-  const find = /^find (?:"([^"]+)"|'([^']+)'|([^"']+?))(?: --min-size ([1-9]\d{0,8})([Kk]?))?(?: --page ([1-9]\d{0,5}))?$/u.exec(args);
+  const find =
+    /^find (?:"([^"]+)"|'([^']+)'|([^"']+?))(?: --min-size ([1-9]\d{0,8})([Kk]?))?(?: --page ([1-9]\d{0,5}))?$/u.exec(
+      args,
+    );
   if (!find) return;
-  const term = (find[1] ?? find[2] ?? find[3]!.replace(/ +/g, ' ')).trim().toLowerCase();
-  if (!term || /(?:^|\s)--|[;|&<>`$]/.test(find[3] ?? '') || Array.from(term).length > 160) return;
+  const term = (find[1] ?? find[2] ?? find[3]!.replace(/ +/g, " "))
+    .trim()
+    .toLowerCase();
+  if (
+    !term ||
+    /(?:^|\s)--|[;|&<>`$]/.test(find[3] ?? "") ||
+    Array.from(term).length > 160
+  )
+    return;
   const min = Number(find[4] ?? 0) * (find[5] ? 1024 : 1);
-  return { title: 'find', page: Number(find[6] ?? 1),
-    entries: entries.filter(p => p.bytes >= min && p.description.toLowerCase().includes(term)) };
+  return {
+    title: "find",
+    page: Number(find[6] ?? 1),
+    entries: entries.filter(
+      (p) => p.bytes >= min && p.description.toLowerCase().includes(term),
+    ),
+  };
 }
 
-export function discovery(pi: ExtensionAPI, offer?: Helper, recall?: Pick<ReturnType<typeof setupRecall>, 'offer' | 'remaining'>): Helper {
+export function discovery(
+  pi: ExtensionAPI,
+  offer?: Helper,
+  recall?: Pick<ReturnType<typeof setupRecall>, "offer" | "remaining">,
+): Helper {
   return async (command, _id, ctx, signal) => {
     try {
       const manager = ctx.sessionManager;
-      if (!ctx.isProjectTrusted() || signal?.aborted || !pi.getActiveTools().includes('bash') || !manager.getSessionId() || !manager.getLeafId()) return unavailable();
-      if (command.length > 700 || /[\p{Cc}\p{Cf}]/u.test(command)) return result('Invalid pictx input', true);
-      if (!command.startsWith('pictx ')) return result(hint, true);
+      if (
+        !ctx.isProjectTrusted() ||
+        signal?.aborted ||
+        !pi.getActiveTools().includes("bash") ||
+        !manager.getSessionId() ||
+        !manager.getLeafId()
+      )
+        return unavailable();
+      if (command.length > 700 || /[\p{Cc}\p{Cf}]/u.test(command))
+        return result("Invalid pictx input", true);
+      if (!command.startsWith("pictx ")) return result(hint, true);
       const args = command.slice(6);
-      if (recall && /^(read|search) /.test(args)) return await recall.offer(command, _id, ctx, signal);
-      if (offer && /^(exclude|summarize|restore) /.test(args)) return await offer(command, _id, ctx, signal);
+      if (recall && /^(read|search) /.test(args))
+        return await recall.offer(command, _id, ctx, signal);
+      if (offer && /^(exclude|summarize|restore) /.test(args))
+        return await offer(command, _id, ctx, signal);
       const view = readView(manager);
       const advice = /^review(?: ([\w-]{1,64}))?$/.exec(args);
       if (advice) {
         const text = review(view, advice[1], {
-          checkpoint: manager.getBranch().some(e => e.type === 'compaction'),
-          proposals: !!offer && ctx.hasUI && !ctx.signal?.aborted && !ctx.hasPendingMessages(),
+          checkpoint: manager.getBranch().some((e) => e.type === "compaction"),
+          proposals:
+            !!offer &&
+            ctx.hasUI &&
+            !ctx.signal?.aborted &&
+            !ctx.hasPendingMessages(),
           recall: recall?.remaining(ctx) ?? 0,
         });
-        return text ? result(text) : result('Unknown or protected target', true);
+        return text
+          ? result(text)
+          : result("Unknown or protected target", true);
       }
       const entries = [...view.pairs.values()].reverse();
-      if (args === 'status' || args === 'verify') return result(`${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`);
-      const describe = (p: typeof entries[number]) => JSON.stringify({ id: p.id, result: p.result,
-        bytes: p.bytes, state: view.active.get(p.id)?.action ?? 'original', description: p.description });
+      if (args === "status" || args === "verify")
+        return result(
+          `${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`,
+        );
+      const describe = (p: (typeof entries)[number]) =>
+        JSON.stringify({
+          id: p.id,
+          result: p.result,
+          bytes: p.bytes,
+          state: view.active.get(p.id)?.action ?? "original",
+          description: p.description,
+        });
       const selection = query(args, entries);
       if (selection) {
         const { title, entries: rows, page } = selection;
         const pages = Math.max(1, Math.ceil(rows.length / 6));
         const count = rows.length;
-        const label = title === 'find' ? `${count} ${count === 1 ? 'match' : 'matches'} (descriptions only)` :
-          `${count} Bash ${count === 1 ? 'pair' : 'pairs'} (${title})`;
-        if (page > pages) return result(`No such page. ${label}; ${count ? pages : 0} pages.`, true);
-        const header = `${label}${count ? ` · page ${page}/${pages}` : ''} · current turn excluded`;
-        return result([header, ...rows.slice(6 * (page - 1), 6 * page).map(describe)].join('\n'));
+        const label =
+          title === "find"
+            ? `${count} ${count === 1 ? "match" : "matches"} (descriptions only)`
+            : `${count} Bash ${count === 1 ? "pair" : "pairs"} (${title})`;
+        if (page > pages)
+          return result(
+            `No such page. ${label}; ${count ? pages : 0} pages.`,
+            true,
+          );
+        const header = `${label}${count ? ` · page ${page}/${pages}` : ""} · current turn excluded`;
+        return result(
+          [header, ...rows.slice(6 * (page - 1), 6 * page).map(describe)].join(
+            "\n",
+          ),
+        );
       }
       const estimate = /^impact ([\w-]{1,64})$/.exec(args);
       if (estimate) {
         const pair = view.pairs.get(estimate[1]!);
-        if (!pair) return result('Unknown or protected target', true);
-        return result(impact(view, pair, manager.getBranch().some(e => e.type === 'compaction')));
+        if (!pair) return result("Unknown or protected target", true);
+        return result(
+          impact(
+            view,
+            pair,
+            manager.getBranch().some((e) => e.type === "compaction"),
+          ),
+        );
       }
       const inspect = /^inspect ([\w-]{1,64})$/.exec(args);
       if (inspect) {
         const pair = view.pairs.get(inspect[1]!);
-        return pair ? result(describe(pair)) : result('Unknown or protected target', true);
+        return pair
+          ? result(describe(pair))
+          : result("Unknown or protected target", true);
       }
       return result(hint, true);
-    } catch { return unavailable(); }
+    } catch {
+      return unavailable();
+    }
   };
 }

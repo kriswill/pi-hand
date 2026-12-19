@@ -1,9 +1,13 @@
-import { Container, truncateToWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
-import { inlineMarker, maxImageBytes } from './input.ts';
-import { clean, image, lines, type Picture } from './view.ts';
+import {
+  Container,
+  truncateToWidth,
+  wrapTextWithAnsi,
+} from "@earendil-works/pi-tui";
+import { inlineMarker, maxImageBytes } from "./input.ts";
+import { clean, image, lines, type Picture } from "./view.ts";
 
 export type Attachment = { picture: Picture; id: number; name: string };
-const bytes = ({ data }: Picture) => Buffer.byteLength(data, 'base64');
+const bytes = ({ data }: Picture) => Buffer.byteLength(data, "base64");
 
 // Keep the editor text independent of the display markers. Snapshot a draft
 // by reference to the immutable list, not by copying its image buffers.
@@ -12,18 +16,30 @@ export class Attachments {
   private next = 1;
   private items: readonly Attachment[] = [];
   constructor(private editor: { marker: string }) {}
-  get current() { return this.items; }
-  get count() { return this.items.length; }
+  get current() {
+    return this.items;
+  }
+  get count() {
+    return this.items.length;
+  }
 
   add(picture: Picture, name: string) {
-    if (this.count >= 4) throw Error('Four images maximum. Remove one with /detach N.');
-    if (this.items.reduce((total, i) => total + bytes(i.picture), bytes(picture)) > maxImageBytes)
-      throw Error('Attachments exceed 10 MiB total. Remove one with /detach N.');
-    this.show([...this.items, {picture, name, id: this.next++}]);
+    if (this.count >= 4)
+      throw Error("Four images maximum. Remove one with /detach N.");
+    if (
+      this.items.reduce(
+        (total, i) => total + bytes(i.picture),
+        bytes(picture),
+      ) > maxImageBytes
+    )
+      throw Error(
+        "Attachments exceed 10 MiB total. Remove one with /detach N.",
+      );
+    this.show([...this.items, { picture, name, id: this.next++ }]);
   }
 
   remove(id: number) {
-    const rest = this.items.filter(item => item.id !== id);
+    const rest = this.items.filter((item) => item.id !== id);
     if (rest.length === this.count) return false;
     this.show(rest);
     return true;
@@ -31,20 +47,23 @@ export class Attachments {
 
   show(items: readonly Attachment[] = []) {
     this.items = items;
-    const marker = items.map(({id}) => `[Image #${id}]`).join(' ');
+    const marker = items.map(({ id }) => `[Image #${id}]`).join(" ");
     this.editor.marker = marker;
     this.panel.clear();
     const last = items.at(-1);
     if (!last) return;
     // Show only the latest thumbnail: four full previews can displace the editor.
     this.panel.addChild(image(last.picture, 6));
-    this.panel.addChild(lines(width => {
-      const list = items.map(({id}) => `#${id}`).join(' ');
-      const caption = ` Attached: ${clean(last.name)} · /detach N to remove`;
-      if (inlineMarker(width, marker)) return [truncateToWidth(caption, width)];
-      const ids = items.length > 1 || marker.length > width ? list : marker;
-      if (ids.length + 15 > width) return wrapTextWithAnsi(ids, width);
-      return [truncateToWidth(`${ids}${caption}`, width)];
-    }));
+    this.panel.addChild(
+      lines((width) => {
+        const list = items.map(({ id }) => `#${id}`).join(" ");
+        const caption = ` Attached: ${clean(last.name)} · /detach N to remove`;
+        if (inlineMarker(width, marker))
+          return [truncateToWidth(caption, width)];
+        const ids = items.length > 1 || marker.length > width ? list : marker;
+        if (ids.length + 15 > width) return wrapTextWithAnsi(ids, width);
+        return [truncateToWidth(`${ids}${caption}`, width)];
+      }),
+    );
   }
 }

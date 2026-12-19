@@ -1,16 +1,16 @@
-import { backend, fixtureShell, isolatedEnv } from './platform.ts';
-import { strategies } from '../src/context/strategy.ts';
-import { mkdtemp, mkdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import type { Options } from './rpc.ts';
+import { backend, fixtureShell, isolatedEnv } from "./platform.ts";
+import { strategies } from "../src/context/strategy.ts";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { Options } from "./rpc.ts";
 
 export const usage = `pi-hand [--demo | Pi session options]
   --version         Print the local client version and exit
   --doctor          Show runtime, Pi, Bash and pi-hand launchers on PATH
   --update          Check and confirm a global npm or Bun upgrade outside a session
   --demo            Scripted loopback model in a disposable project
-  ${process.platform === 'win32' ? 'Windows: installed Pi via Node; --workspace unavailable' : '--workspace       Local one-file checkpoint, diff and undo in trusted projects'}
+  ${process.platform === "win32" ? "Windows: installed Pi via Node; --workspace unavailable" : "--workspace       Local one-file checkpoint, diff and undo in trusted projects"}
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
@@ -20,7 +20,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --hand-pictx      Protect user messages across automatic compaction
   --hand-telemetry  Per-call branch counters on compatible models (opt-in)
   --hand-feedback   Show estimated context use to the model after Bash
-  --hand-strategy ${strategies.join('|')}  With --hand-feedback and --hand-pictx
+  --hand-strategy ${strategies.join("|")}  With --hand-feedback and --hand-pictx
 First run: /login connects a provider (including Anthropic); /model selects a model.
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
@@ -29,26 +29,63 @@ export function options(argv: string[]): Options {
   let workspace = false;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg === '--workspace') { workspace = true; continue; }
-    if (['--provider', '--model', '--thinking', '--tools', '--session', '--hand-strategy'].includes(arg)) {
+    if (arg === "--workspace") {
+      workspace = true;
+      continue;
+    }
+    if (
+      [
+        "--provider",
+        "--model",
+        "--thinking",
+        "--tools",
+        "--session",
+        "--hand-strategy",
+      ].includes(arg)
+    ) {
       const value = argv[++i];
-      if (!value || value.startsWith('-')) throw new Error(`Missing value for ${arg}`);
-      if (arg === '--hand-strategy' && !strategies.includes(value))
-        throw new Error(`Expected one of ${strategies.join(', ')} for --hand-strategy`);
+      if (!value || value.startsWith("-"))
+        throw new Error(`Missing value for ${arg}`);
+      if (arg === "--hand-strategy" && !strategies.includes(value))
+        throw new Error(
+          `Expected one of ${strategies.join(", ")} for --hand-strategy`,
+        );
       args.push(arg, value);
-    } else if (['--no-tools', '--continue', '--no-session', '--no-mcp', '--no-extensions', '--hand-feedback', '--hand-telemetry', '--hand-recall', '--hand-batch', '--hand-pictx', '--hand-proposals'].includes(arg)) {
+    } else if (
+      [
+        "--no-tools",
+        "--continue",
+        "--no-session",
+        "--no-mcp",
+        "--no-extensions",
+        "--hand-feedback",
+        "--hand-telemetry",
+        "--hand-recall",
+        "--hand-batch",
+        "--hand-pictx",
+        "--hand-proposals",
+      ].includes(arg)
+    ) {
       args.push(arg);
     } else throw new Error(`Unsupported option: ${arg}\n${usage}`);
   }
-  if (workspace && process.platform === 'win32') throw Error('--workspace is not supported on Windows.');
-  return { workspace, ...backend(), cwd: process.cwd(), args, env: process.env };
+  if (workspace && process.platform === "win32")
+    throw Error("--workspace is not supported on Windows.");
+  return {
+    workspace,
+    ...backend(),
+    cwd: process.cwd(),
+    args,
+    env: process.env,
+  };
 }
 
 export async function demo() {
-  const { configure, fixture, pi, server } = await import('../tests/fixture.ts');
-  const home = await mkdtemp(join(tmpdir(), 'pi-hand-demo-'));
-  const cwd = join(home, 'sample');
-  const agent = join(home, 'agent');
+  const { configure, fixture, pi, server } =
+    await import("../tests/fixture.ts");
+  const home = await mkdtemp(join(tmpdir(), "pi-hand-demo-"));
+  const cwd = join(home, "sample");
+  const agent = join(home, "agent");
   async function dispose() {
     server.stop(true);
     await rm(home, { recursive: true, force: true });
@@ -56,14 +93,33 @@ export async function demo() {
   try {
     await mkdir(cwd);
     await mkdir(agent);
-    const {contextWindow, showcase} = await import('./showcase.ts');
+    const { contextWindow, showcase } = await import("./showcase.ts");
     await configure(agent, false, contextWindow);
-    fixtureShell(agent, {compaction:{enabled:true,reserveTokens:512,keepRecentTokens:64}});
+    fixtureShell(agent, {
+      compaction: { enabled: true, reserveTokens: 512, keepRecentTokens: 64 },
+    });
     fixture.demo = showcase;
-    return { dispose, config: {
-      ...backend(pi!), cwd,
-      args: ['--no-extensions', '--no-mcp', '--no-session', '--hand-pictx', '--hand-proposals', '--provider', 'localtest', '--model', 'fixture'],
-      env: isolatedEnv(home, agent),
-    } };
-  } catch (error) { await dispose(); throw error; }
+    return {
+      dispose,
+      config: {
+        ...backend(pi!),
+        cwd,
+        args: [
+          "--no-extensions",
+          "--no-mcp",
+          "--no-session",
+          "--hand-pictx",
+          "--hand-proposals",
+          "--provider",
+          "localtest",
+          "--model",
+          "fixture",
+        ],
+        env: isolatedEnv(home, agent),
+      },
+    };
+  } catch (error) {
+    await dispose();
+    throw error;
+  }
 }
