@@ -16,6 +16,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { devLauncher } from "./dev-launcher.ts";
 import { host, nativeBuild } from "./native-targets.mjs";
 import pkg from "../package.json" with { type: "json" };
 
@@ -136,6 +137,7 @@ function install() {
       !stat(join(next, pkg.name, "node_modules", native)),
       "Unexpected nested native package",
     );
+    devLauncher(next, root);
     const output = execFileSync(
       process.execPath,
       [join(next, ".bin/pi-hand"), "--self-test"],
@@ -156,7 +158,9 @@ function install() {
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
-  console.log(`Installed ${host} from ${root}\nRun: pi-hand-dev (${bin})`);
+  console.log(
+    `Installed ${host} from ${root}\nRun: pi-hand-dev (native) or pi-hand-dev -j (source)\nLauncher: ${bin}`,
+  );
   if (manual) console.log(`Previous manual install saved in ${backup}`);
 }
 

@@ -8,10 +8,13 @@ From the checkout you want to test, run:
 
 ```sh
 bun run setup-dev
-pi-hand-dev
+pi-hand-dev       # installed native build
+pi-hand-dev -j    # live TypeScript from the setup checkout
 ```
 
-Quit open `pi-hand-dev` sessions and repeat `bun run setup-dev` after edits. On Linux glibc (x64 or ARM64) and Apple Silicon, this uses the [native build prerequisites](NATIVE-NPM.md#build), installs frozen checkout dependencies, builds both host tarballs and checks the native frontend over Pi RPC before replacing the development build. The local platform tarball is installed explicitly with optional downloads disabled so a published binary cannot shadow it. Bun may report a blocked dependency postinstall; no trust step is needed.
+Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` with Bun and uses `pi` on PATH, just like `./pi-hand`. It keeps your current directory as the project. Restart the command to pick up edits without rebuilding. `/status` shows `TypeScript source`. Run setup again to switch checkouts or refresh the native build.
+
+Quit open `pi-hand-dev` sessions before running setup again. On Linux glibc (x64 or ARM64) and Apple Silicon, this uses the [native build prerequisites](NATIVE-NPM.md#build), installs frozen checkout dependencies, builds both host tarballs and checks the native frontend over Pi RPC before replacing the development build. The local platform tarball is installed explicitly with optional downloads disabled so a published binary cannot shadow it. Bun may report a blocked dependency postinstall; no trust step is needed.
 
 The launcher is `~/.local/bin/pi-hand-dev` (use that path if it isn't on PATH). The development install lives in `~/.local/share/pi-hand-dev`, shared across checkouts. The first upgrade from the manual two-tarball setup saves its previous `node_modules` as `node_modules.manual`. No shell configuration or global `pi-hand` is changed. Like `pi-hand`, the dev command uses your normal Pi profile unless you set `PI_CODING_AGENT_DIR`. Run `pi-hand-dev --self-test` for an isolated check without a model account.
 
