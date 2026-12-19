@@ -78,13 +78,15 @@ export function inventory(
   path = process.env.PATH ?? "",
   bunPrefixes: string[] = [],
 ) {
-  const dirs = path.split(delimiter).filter(isAbsolute);
+  const entries = path.split(delimiter);
+  const dirs = entries.filter(isAbsolute);
   const rows: string[] = [];
   const extra: string[] = [];
   const bunDirs = windows
     ? []
     : bunPrefixes.filter(isAbsolute).map((prefix) => join(prefix, "bin"));
   const seen = new Set<string>();
+  let activeFirst = false;
   for (const dir of new Set([...dirs, ...bunDirs])) {
     const outside = !dirs.includes(dir);
     const file = join(dir, windows ? "pi-hand.cmd" : "pi-hand");
@@ -100,6 +102,12 @@ export function inventory(
       const info = metadata(home);
       if (info?.name !== pkg.name) throw Error();
       const canonical = realpathSync(home);
+      // A relative or empty PATH entry could shadow the launcher. Don't
+      // inspect the project directory or suggest an unverified bare command.
+      if (!outside && !rows.length)
+        activeFirst =
+          canonical === active &&
+          entries.slice(0, entries.indexOf(dir)).every(isAbsolute);
       if (seen.has(canonical)) continue;
       seen.add(canonical);
       if (outside)
@@ -115,7 +123,42 @@ export function inventory(
     }
   }
   const other = [...seen].some((dir) => dir !== active);
-  return { dirs, rows, other, extra };
+  return { dirs, rows, other, extra, activeFirst };
+}
+
+// Suggest only the launcher we checked. In PowerShell, a bare name can
+// select a .ps1 or .exe in preference to the .cmd shim we inspected.
+export function resumeLauncher(
+  mode: "live" | "npm" | "source" | "zip",
+  cwd: string,
+  short: boolean,
+  active = root,
+  home = homedir(),
+  path = process.env.PATH ?? "",
+) {
+  const devRoot = join(
+    home,
+    ".local/share/pi-hand-dev/node_modules/@kriswill/pi-hand",
+  );
+  if (mode === "live" || (mode === "npm" && active === devRoot)) {
+    const name = windows ? "pi-hand-dev.cmd" : "pi-hand-dev";
+    const bin = join(home, ".local/bin");
+    if (!executable(join(bin, name))) return;
+    const first = path
+      .split(delimiter)
+      .find((dir) => !isAbsolute(dir) || existsSync(join(dir, name)));
+    const command =
+      first === bin
+        ? name
+        : windows
+          ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd"'
+          : '"$HOME/.local/bin/pi-hand-dev"';
+    return mode === "live" ? `${command} -j` : command;
+  }
+  if (!short) return;
+  if (mode === "npm" && inventory(active, path).activeFirst)
+    return windows ? "pi-hand.cmd" : "pi-hand";
+  if (mode === "source" && active === cwd && !windows) return "./pi-hand";
 }
 
 export function updateWarnings() {

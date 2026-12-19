@@ -403,7 +403,7 @@ cat pixel.png`,
   keys("C-d");
   assert.doesNotMatch(
     await waitFor("EXIT=0"),
-    /--session|Ask anything|for shortcuts/,
+    /--session|--resume|Ask anything|for shortcuts/,
   );
   restart(launch);
   await waitFor("Read a sample");
@@ -459,7 +459,8 @@ cat pixel.png`,
   await waitFor("EXIT=0");
   const switched = tmux("capture-pane", "-pJ");
   assert.ok(
-    switched.includes(" --session ") && !switched.includes("test.jsonl"),
+    / --resume [a-f0-9]{8}\b/.test(switched) &&
+      !switched.includes("test.jsonl"),
   );
   restart(launch.replace("test.jsonl", "never-saved.jsonl"));
   await waitFor("fixture · off");
@@ -467,7 +468,7 @@ cat pixel.png`,
   keys("/exit", "Enter");
   assert.doesNotMatch(
     await waitFor("EXIT=0"),
-    /--session|Ask anything|for shortcuts/,
+    /--session|--resume|Ask anything|for shortcuts/,
   );
   requests.length = 0;
   restart(launch.replace("test.jsonl", "first.jsonl"));
@@ -592,7 +593,7 @@ cat pixel.png`,
   keys("C-d");
   assert.doesNotMatch(
     await waitFor("EXIT=0"),
-    /--session|Ask anything|for shortcuts/,
+    /--session|--resume|Ask anything|for shortcuts/,
   );
   requests.length = 0;
   fixture.bashCall = {
@@ -1020,8 +1021,22 @@ Only for fixture: SKILL_BODY_7913`,
   keys("C-d");
   assert.doesNotMatch(
     await waitFor("EXIT=0"),
-    /--session|Ask anything|for shortcuts/,
+    /--session|--resume|Ask anything|for shortcuts/,
   );
+  // A mismatched first get_state must stop before the resumed session is usable.
+  const resumeKey = switched.match(/ --resume ([a-f0-9]{8})\b/)![1];
+  await writeFile(
+    join(home, "pi"),
+    `#!/usr/bin/env bun
+for await (const line of console) {
+  const c = JSON.parse(line);
+  if (c.type === "get_state") console.log(JSON.stringify({type:"response",id:c.id,command:c.type,success:true,data:{sessionId:"wrong-session"}}));
+}`,
+    { mode: 0o700 },
+  );
+  restart(`PATH="$HOME:$PATH" "$CLIENT" --resume ${resumeKey}`);
+  await waitFor("Resume stopped: Pi opened a different session.");
+  await waitFor("EXIT=1");
   // Synthetic RPC-only paths: deliberately rejected preflight and a stalled shutdown.
   await writeFile(
     join(home, "pi"),

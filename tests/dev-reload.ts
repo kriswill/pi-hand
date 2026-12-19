@@ -26,7 +26,7 @@ const launcher = join(modules, ".bin/pi-hand"),
 const env = {
   HOME: home,
   TMPDIR: home,
-  PATH: process.env.PATH,
+  PATH: `${home}/.local/bin:${process.env.PATH}`,
   LANG: "C.UTF-8",
   PI_CODING_AGENT_DIR: agent,
   PI_OFFLINE: "1",
@@ -80,6 +80,8 @@ try {
   );
   await symlink("unused", launcher);
   devLauncher(modules, copy);
+  await mkdir(join(home, ".local/bin"), { recursive: true });
+  await symlink(launcher, join(home, ".local/bin/pi-hand-dev"));
   await writeFile(join(cwd, "sample.txt"), "before");
   const cmd =
     'bun "$CLIENT" -j --no-mcp --no-extensions --workspace --provider localtest --model fixture --session "$HOME/my session.jsonl"';
@@ -215,6 +217,34 @@ try {
   await restored();
   submit("/hand");
   await wait("pi-hand on · tools: none");
+  submit("/quit");
+  await wait("EXIT=0");
+  tm(
+    "respawn-pane",
+    "-k",
+    "-c",
+    cwd,
+    `pi-hand-dev -j --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
+  );
+  await wait("fixture · off");
+  fixture.reply = "SHORT RESUME ANSWER";
+  submit("short resume test");
+  await wait("Worked for");
+  const before = requests.length;
+  submit("/quit");
+  await wait("EXIT=0");
+  const hint = tm("capture-pane", "-pJ").trim().split("\n")[0]!;
+  assert.match(hint, /^pi-hand-dev -j --resume [0-9a-f]{8}$/);
+  tm(
+    "respawn-pane",
+    "-k",
+    "-c",
+    cwd,
+    `${hint}; echo EXIT=$?; exec bash --norc`,
+  );
+  await wait("SHORT RESUME ANSWER");
+  await wait("Loading session", true);
+  assert.equal(requests.length, before);
   submit("/quit");
   await wait("EXIT=0");
   await rm(join(agent, "models.json"));

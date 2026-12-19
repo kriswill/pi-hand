@@ -1,3 +1,4 @@
+import { resolveShortSession } from "./resume.ts";
 import { backend, devPi, fixtureShell, isolatedEnv } from "./platform.ts";
 import { strategies } from "../src/context/strategy.ts";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
@@ -12,6 +13,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --demo            Scripted loopback model in a disposable project
   ${process.platform === "win32" ? "Windows: installed Pi via Node; --workspace unavailable" : "--workspace       Local one-file checkpoint, diff and undo in trusted projects"}
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST
+  --resume ID       Resume a short ID or full UUID in this project
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
   --hand-recall     With --hand-pictx, allow excerpts of model-excluded Bash results to current provider, including on resume
@@ -27,8 +29,14 @@ Without --demo Pi uses your normal configuration. No prompt is sent at startup.`
 export function options(argv: string[]): Options {
   const args: string[] = [];
   let workspace = false;
+  let short: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
+    if (arg === "--resume") {
+      if (short !== undefined) throw Error("Use --resume only once.");
+      short = argv[++i] ?? "";
+      continue;
+    }
     if (arg === "--workspace") {
       workspace = true;
       continue;
@@ -71,7 +79,18 @@ export function options(argv: string[]): Options {
   }
   if (workspace && process.platform === "win32")
     throw Error("--workspace is not supported on Windows.");
+  if (
+    short !== undefined &&
+    args.some((arg) =>
+      ["--session", "--continue", "--no-session"].includes(arg),
+    )
+  )
+    throw Error("Use --resume without other session options.");
+  const target =
+    short === undefined ? undefined : resolveShortSession(process.cwd(), short);
+  if (target) args.push("--session", target.path);
   return {
+    resumeId: target?.id,
     workspace,
     devReload: !!devPi && !args.includes("--no-session"),
     ...backend(),

@@ -47,12 +47,18 @@ test.skipIf(process.platform === "win32")(
           [a.bin, ".", b.bin, alias, a.bin].join(delimiter),
         );
         expect(both.other).toBe(true);
+        expect(both.activeFirst).toBe(false);
         expect(both.rows).toHaveLength(2);
         expect(both.rows[0]).toContain(a.bin);
         expect(both.rows[1]).toStartWith("active · ");
         expect(both.rows[1]).toContain(b.bin);
       }
       expect(inventory(npm.home, alias).other).toBe(false);
+      expect(inventory(npm.home, alias).activeFirst).toBe(true);
+      for (const relative of [".", ""])
+        expect(
+          inventory(npm.home, relative + delimiter + alias).activeFirst,
+        ).toBe(false);
       expect(inventory(npm.home, bun.bin).other).toBe(true);
       const prefixes = [join(base, ".bun"), join(base, ".bun")];
       expect(inventory(npm.home, npm.bin, prefixes).extra).toEqual([

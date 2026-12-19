@@ -1,6 +1,7 @@
+import { shortSession } from "./resume.ts";
 import { liveReload, reloadArgs } from "./reload.ts";
 import { root, usesBun } from "./layout.ts";
-import { doctor, updateWarnings } from "./doctor.ts";
+import { doctor, resumeLauncher, updateWarnings } from "./doctor.ts";
 import { modelPreference } from "./model-preference.ts";
 import {
   opening,
@@ -69,14 +70,26 @@ import { demo, options, usage } from "./options.ts";
 import { Run } from "./run.ts";
 import { catalog, CommandMenu, helpPanel, localOnly } from "./commands.ts";
 
-function resume(file: string, cwd: string) {
+function resume(file: string, cwd: string, id: string) {
   const session = resolve(cwd, file);
+  const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
+  const key = shortSession(cwd, session, id);
+  const mode = devLauncher
+    ? "live"
+    : npm
+      ? "npm"
+      : installed
+        ? "zip"
+        : "source";
+  const command = resumeLauncher(mode, cwd, !!key);
   const hint = resumeCommand(
     root,
     session,
     process.platform === "win32",
-    installed && existsSync(join(root, "bin/pi-hand.mjs")),
+    npm,
     usesBun,
+    key,
+    command,
   );
   if (!hint) return;
   try {
@@ -478,6 +491,12 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
             }
             if (e.id !== syncing) break;
             syncing = undefined;
+            if (
+              firstSync &&
+              config.resumeId &&
+              config.resumeId !== e.data.sessionId
+            )
+              throw Error("Resume stopped: Pi opened a different session.");
             if (
               reload &&
               firstSync &&
@@ -1389,7 +1408,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     state?.sessionFile &&
     (state.messageCount > 0 || observedSession === state.sessionId)
   )
-    resume(state.sessionFile, config.cwd);
+    resume(state.sessionFile, config.cwd, state.sessionId);
 }
 
 async function confirmIsolation(error: HandFlagConflict) {
