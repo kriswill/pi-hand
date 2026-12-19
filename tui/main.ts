@@ -1,3 +1,4 @@
+import { liveReload, reloadArgs } from "./reload.ts";
 import { root, usesBun } from "./layout.ts";
 import { doctor, updateWarnings } from "./doctor.ts";
 import { modelPreference } from "./model-preference.ts";
@@ -17,7 +18,7 @@ import {
 } from "./login.ts";
 import { selfUpdate } from "./self-update.ts";
 import { updates, updateLabel } from "./update.ts";
-import { installed, resumeCommand } from "./platform.ts";
+import { devLauncher, installed, resumeCommand } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import {
   projectSessions,
@@ -196,9 +197,45 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     status(run.busy ? "working" : "idle");
     redraw();
   });
+  let restarting: RpcSessionState | undefined;
+  const reload = config.devReload
+    ? liveReload(root, {
+        idle: () =>
+          ready &&
+          !closing &&
+          !syncing &&
+          !syncFailed &&
+          !submitting &&
+          !switching &&
+          !run.busy &&
+          !run.queued &&
+          !dialog.active &&
+          !reading &&
+          !paste.active &&
+          !pictures.count &&
+          !rejected.length &&
+          !checkpoint?.active &&
+          !editor.getText() &&
+          !menu.active &&
+          !pickerRequest &&
+          !selection,
+        current: () => state?.sessionId,
+        probe: () => api.send({ type: "get_state" }),
+        redraw,
+        warn: (text) => chat.note(text, true),
+        restart: (snapshot) => {
+          restarting = snapshot;
+          exit();
+        },
+      })
+    : undefined;
   const progress = lines((width) => {
     const rows = [];
     if (!ready) rows.push(state ? "Loading session…" : "Starting Pi…");
+    if (reload?.pending)
+      rows.push(
+        `${reload.pending} · reload pending until idle; clear drafts, images and checkpoints`,
+      );
     if (reading) rows.push("Reading clipboard image… Esc cancels");
     if (run.queued) rows.push(`${run.queued} queued`);
     if (run.busy)
@@ -273,7 +310,14 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
           "",
           "  " +
             wordmark(run.busy ? run.elapsed : undefined) +
-            paint("muted", scripted ? "   ·   local demo" : "   ·   Pi RPC"),
+            paint(
+              "muted",
+              scripted
+                ? "   ·   local demo"
+                : reload
+                  ? "   ·   Pi RPC · dev reload"
+                  : "   ·   Pi RPC",
+            ),
           `      ${clean(config.cwd)}`,
           "",
         ].map((l) => truncateToWidth(l, width)),
@@ -381,6 +425,11 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     if (e.type === "extension_error") {
       chat.note(`Extension error (${e.event}): ${e.error}`, true);
     } else if (e.type === "response") {
+      if (
+        e.command === "get_state" &&
+        reload?.response(e.id, e.success ? e.data : undefined)
+      )
+        return;
       if (submitting && submitting.id === e.id) {
         if (!e.success) restore(submitting);
         submitting = undefined;
@@ -429,6 +478,14 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
             }
             if (e.id !== syncing) break;
             syncing = undefined;
+            if (
+              reload &&
+              firstSync &&
+              reloadId &&
+              reloadId !== "empty" &&
+              e.data.sessionId !== reloadId
+            )
+              throw Error("Reload stopped: Pi opened a different session.");
             if (switching) {
               if (
                 switching.id !== e.data.sessionId ||
@@ -529,7 +586,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
             changedSession = false;
             break;
           case "get_commands": {
-            menu.items = catalog(e.data.commands, canRecover());
+            menu.items = catalog(e.data.commands, canRecover(), !!reload);
             skills = e.data.commands.filter((c) => c.source === "skill").length;
             break;
           }
@@ -669,6 +726,14 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         status(run.busy ? "working" : "idle");
         if (firstSync && !scripted) {
           firstSync = false;
+          if (reload && reloadId) {
+            chat.note(
+              reloadId === "empty"
+                ? "Reloaded TypeScript."
+                : "Reloaded TypeScript · session restored.",
+            );
+            reloadId = undefined;
+          }
           if (restoreFailed)
             chat.note(
               "Saved model unavailable. Check /status or choose another with /model before sending a prompt.",
@@ -720,7 +785,10 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
           else chat.note(e.message, e.notifyType === "error");
           break;
         case "setStatus":
-          if (e.statusKey === "pi-hand:workspace")
+          if (e.statusKey === "pi-hand:dev-reload") {
+            if (reload && run.busy && state && e.statusText === state.sessionId)
+              reload.request("Model requested reload");
+          } else if (e.statusKey === "pi-hand:workspace")
             trustedSession = e.statusText;
           else if (e.statusKey === "pi-hand:edit-v1") {
             const event = decodeEdit(e.statusText);
@@ -838,7 +906,10 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     redraw();
   }
   function exit() {
-    if (closing) return;
+    if (closing) {
+      restarting = undefined;
+      return;
+    }
     closing = true;
     cancelPaste();
     edit.finish();
@@ -979,6 +1050,11 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       return;
     }
     if (input === "/exit" || input === "/quit") return exit();
+    if (reload && cmd === "/reload") {
+      if (input === cmd) reload.request("Manual reload");
+      else chat.note("Use /reload without arguments.", true);
+      return;
+    }
     if (input === "/sync" && syncFailed && !ready && !submitting)
       return refresh(true);
     if (!ready || submitting) {
@@ -1165,6 +1241,13 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       !/^\s*[!/]/.test(editor.getText());
     if (pairedPaste(data, eligible)) data = "\x16";
     // Pi filters releases for focused components only, after global listeners.
+    if (
+      closing &&
+      restarting &&
+      !isKeyRelease(data) &&
+      (matchesKey(data, "ctrl+c") || matchesKey(data, "ctrl+d"))
+    )
+      restarting = undefined;
     if (closing || isKeyRelease(data)) return { consume: true };
     if (dialog.active) {
       if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c"))
@@ -1263,6 +1346,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       });
     await api.run();
   } finally {
+    reload?.close();
     process.off("SIGINT", exit);
     process.off("SIGTERM", exit);
     closing = true;
@@ -1276,6 +1360,21 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     } finally {
       ui.stop({ preserveScreen: true });
     }
+  }
+  // Only replace this process after Pi and the terminal shut down successfully.
+  if (restarting && devLauncher) {
+    const args = reloadArgs(config, restarting);
+    process.execve!(
+      process.execPath,
+      [process.execPath, devLauncher, "-j", ...args],
+      {
+        ...process.env,
+        PI_HAND_RELOAD_ID: restarting.messageCount
+          ? restarting.sessionId
+          : "empty",
+      },
+    );
+    throw Error("Could not restart the dev launcher.");
   }
   if (login) return login;
   // Only after successful RPC shutdown, not during a switch or an unresolved command.
@@ -1313,6 +1412,8 @@ async function confirmIsolation(error: HandFlagConflict) {
   }
 }
 
+let reloadId = process.env.PI_HAND_RELOAD_ID;
+delete process.env.PI_HAND_RELOAD_ID;
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === "--version")
   console.log(`pi-hand ${pkg.version}`);

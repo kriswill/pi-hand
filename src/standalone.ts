@@ -5,11 +5,15 @@ import { registerProfile } from "./index.ts";
 // the public extension before or after resolving project trust. Leave it in
 // off-mode: it must neither claim our flags nor handle our /hand commands.
 export default function standalone(pi: ExtensionAPI) {
+  setupStandalone(pi, false);
+}
+
+export function setupStandalone(pi: ExtensionAPI, dev: boolean) {
   const client: ExtensionAPI = Object.create(pi);
   client.registerFlag = (name, options) =>
     pi.registerFlag(`standalone-${name}`, options);
   client.getFlag = (name) => pi.getFlag(`standalone-${name}`);
   client.registerCommand = (name, options) =>
     pi.registerCommand(`standalone-${name}`, options);
-  registerProfile(client, true);
+  registerProfile(client, true, dev);
 }

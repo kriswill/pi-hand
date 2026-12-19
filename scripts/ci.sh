@@ -16,6 +16,7 @@ bun run tui
 bun run client
 bun run product
 bash tests/dev-bun.sh
+bun tests/dev-reload.ts
 bun run pack:npm
 bash tests/installed-login.sh
 bash tests/installed-update.sh

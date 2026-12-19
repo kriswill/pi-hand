@@ -312,6 +312,10 @@ cat pixel.png`,
     JSON.stringify(instructions),
     /pi-hand, a terminal harness built on Pi/,
   );
+  assert.doesNotMatch(
+    JSON.stringify(instructions),
+    /Development mode:|pi-hand:reload/,
+  );
   const original = JSON.stringify(requests[0]!.messages);
   assert.ok(original.includes(png) && original.includes("show the sample"));
   assert.ok(!original.includes("pixel.png") && !original.includes("[Image #"));

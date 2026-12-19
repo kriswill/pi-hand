@@ -18,6 +18,7 @@ export type Options = {
   runtimeArgs?: string[];
   entry?: string;
   workspace?: boolean;
+  devReload?: boolean;
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;
@@ -31,7 +32,10 @@ export function connect(options: Options, receive: (event: Event) => void) {
     "--hand-review-v1",
     ...options.args,
   ].map((arg) => arg.replace(/^--hand(?=-|$)/, "--standalone-hand"));
-  const entry = join(root, "src", "standalone.ts");
+  const entry = join(
+    root,
+    options.devReload ? "scripts/dev-profile.ts" : "src/standalone.ts",
+  );
   const rpc = rpcTransport(
     { ...options, args: ["-e", entry, ...args] },
     (event) => {

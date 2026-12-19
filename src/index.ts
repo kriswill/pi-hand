@@ -42,7 +42,11 @@ export default function piHand(pi: ExtensionAPI): void {
   registerProfile(pi, false);
 }
 
-export function registerProfile(pi: ExtensionAPI, standalone: boolean): void {
+export function registerProfile(
+  pi: ExtensionAPI,
+  standalone: boolean,
+  dev = false,
+): void {
   pi.registerFlag("hand", {
     type: "boolean",
     default: false,
@@ -106,6 +110,16 @@ export function registerProfile(pi: ExtensionAPI, standalone: boolean): void {
     telemetry.active,
   );
 
+  const canReload = (ctx: ExtensionContext) =>
+    dev &&
+    standalone &&
+    installed &&
+    enabled() &&
+    ctx.mode === "rpc" &&
+    pi.getFlag("hand-client") === true &&
+    ctx.isProjectTrusted() &&
+    !!ctx.sessionManager.getSessionFile() &&
+    pi.getActiveTools().includes("bash");
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
     if (ctx.mode !== "rpc" || !enabled() || pi.getFlag("hand-client") !== true)
       return;
@@ -153,6 +167,7 @@ export function registerProfile(pi: ExtensionAPI, standalone: boolean): void {
               reads() ? recall : undefined,
             )
           : undefined,
+        dev ? canReload : undefined,
       );
     pi.setActiveTools(tools);
     if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
@@ -183,6 +198,13 @@ export function registerProfile(pi: ExtensionAPI, standalone: boolean): void {
       options.customPrompt === undefined
     ) {
       options.customPrompt = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
+      if (dev) {
+        options.customPrompt +=
+          "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/ or tui/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
+        if (options.selectedTools.includes("bash") && canReload(ctx))
+          options.customPrompt +=
+            " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes.";
+      }
       if (
         installed &&
         pictx() &&

@@ -12,7 +12,15 @@ pi-hand-dev       # installed native build
 pi-hand-dev -j    # live TypeScript from the setup checkout
 ```
 
-Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. Restart the command to pick up edits without rebuilding. `/status` shows `TypeScript source`. Run setup again to switch checkouts or refresh the native build.
+Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. `/status` shows `TypeScript source`. Run setup again to switch checkouts or refresh the native build.
+
+### Live reload
+
+`pi-hand-dev -j` watches the setup checkout’s `src/` and `tui/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and does not send another prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
+
+In a trusted, saved dev session with pi-hand Bash enabled, the default prompt tells the model it can request the same deferred restart by calling Bash with exactly `pi-hand:reload`. The dev profile intercepts that command; it is not executed by a shell. It does not add a tool or enable disabled tools. Custom and forced system prompts still take precedence. Reload is off for the demo, `--no-session`, native and packaged clients, ordinary `./pi-hand` and `pi --hand`. Only use source mode with a checkout you trust: edits become running code automatically.
+
+### Updating and removing the dev build
 
 Quit open `pi-hand-dev` sessions before running setup again. Setup installs frozen checkout dependencies, builds private tarballs under `dist/native/dev/` with `bun pm pack`, and checks the native frontend over Pi RPC before replacing the development build. The separate [public packaging and release checks](NATIVE-NPM.md#build) still use Node and npm. The local platform tarball is installed explicitly with optional downloads disabled so a published binary cannot shadow it. Bun may report a blocked dependency postinstall; no trust step is needed.
 
@@ -32,6 +40,7 @@ bun run typecheck                # Bun built-in checker; no standalone TypeScrip
 bun run lint                     # Bun built-in linter
 bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
+bun tests/dev-reload.ts          # source reload and session restoration (requires tmux)
 bash tests/dev-bun.sh            # dev lifecycle without Node, npm or host Pi (requires tmux)
 bun run context                  # loopback branch, checkpoint and recovery checks
 bun run eval:m3e                 # local search, feedback and context-edit comparisons

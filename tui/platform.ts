@@ -6,11 +6,10 @@ import { compiled, interpreter, usesBun, root } from "./layout.ts";
 
 export const installed = compiled || import.meta.url.endsWith(".mjs");
 // Keep -j on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
-export const devPi =
-  !installed && process.env.PI_HAND_DEV_SOURCE === "1"
-    ? join(root, "scripts/bun-bin/pi")
-    : undefined;
-if (devPi) delete process.env.PI_HAND_DEV_SOURCE;
+const launcher = Reflect.get(globalThis, Symbol.for("pi-hand.dev.source"));
+export const devLauncher =
+  !installed && typeof launcher === "string" ? launcher : undefined;
+export const devPi = devLauncher ? join(root, "scripts/bun-bin/pi") : undefined;
 const nativeEntry = installed ? process.env.PI_HAND_NATIVE_ENTRY : undefined;
 if (installed) delete process.env.PI_HAND_NATIVE_ENTRY;
 export const bunFlags = [
