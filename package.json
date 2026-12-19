@@ -65,6 +65,7 @@
     "release:check": "bash scripts/check-release.sh",
     "ci": "bash scripts/ci.sh",
     "pack:npm": "node scripts/pack-npm.mjs",
+    "setup-dev": "bun scripts/setup-dev.ts",
     "check:npm": "bash scripts/check-npm.sh"
   },
   "peerDependencies": {
