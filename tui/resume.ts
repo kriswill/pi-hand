@@ -10,6 +10,16 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 
+// A Windows drive letter is case-insensitive even on case-sensitive folders.
+function sessionPath(path: string) {
+  const absolute = resolve(path);
+  return process.platform === "win32"
+    ? absolute.replace(/^[a-z]:/, (drive) => drive.toUpperCase())
+    : absolute;
+}
+
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+
 // A session can be moved or replaced while the terminal is running. Read just
 // the header, not the transcript, and don't follow a link or block on a pipe.
 export function sessionHeader(file: string) {
@@ -37,10 +47,8 @@ export function sessionHeader(file: string) {
 function candidates(cwd: string) {
   const dir = SessionManager.create(cwd).getSessionDir();
   return readdirSync(dir).flatMap((name) => {
-    const id = name.match(
-      /_([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\.jsonl$/i,
-    )?.[1];
-    return id
+    const id = name.match(/_([a-f0-9-]+)\.jsonl$/i)?.[1];
+    return id && uuid.test(id)
       ? [
           {
             path: join(dir, name),
@@ -59,14 +67,16 @@ function valid(cwd: string, target: Candidate) {
   return (
     header?.id === target.id &&
     typeof header.cwd === "string" &&
-    resolve(header.cwd) === resolve(cwd)
+    sessionPath(header.cwd) === sessionPath(cwd)
   );
 }
 
 export function shortSession(cwd: string, file: string, id: string) {
   try {
     const files = candidates(cwd);
-    const current = files.find((f) => f.path === file && f.id === id);
+    const current = files.find(
+      (f) => f.id === id && sessionPath(f.path) === sessionPath(file),
+    );
     if (!current || !valid(cwd, current)) return;
     for (let size = 8; size <= current.key.length; size++) {
       const key = current.key.slice(-size);
@@ -78,8 +88,11 @@ export function shortSession(cwd: string, file: string, id: string) {
 }
 
 export function resolveShortSession(cwd: string, key: string) {
+  if (uuid.test(key)) key = key.replaceAll("-", "");
   if (!/^[0-9a-f]{8,32}$/i.test(key))
-    throw Error("Expected 8–32 hex digits after --resume.");
+    throw Error(
+      "Expected 8–32 hex digits or a full session UUID after --resume.",
+    );
   let files: Candidate[];
   try {
     files = candidates(cwd).filter((f) => f.key.endsWith(key.toLowerCase()));

@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { resolveShortSession, shortSession } from "../tui/resume.ts";
 import { options } from "../tui/options.ts";
+import { resumeLauncher } from "../tui/doctor.ts";
 import { resumeCommand } from "../tui/platform.ts";
 
 test("short IDs disambiguate shared UUID suffixes and check the selected header", () => {
@@ -24,7 +25,15 @@ test("short IDs disambiguate shared UUID suffixes and check the selected header"
         path,
         JSON.stringify({ type: "session", id, cwd: project }) + "\n",
       );
-    save(file, id);
+    const flipDrive = (s: string) =>
+      s.replace(/^[A-Za-z]:/, (drive) =>
+        drive === drive.toLowerCase()
+          ? drive.toUpperCase()
+          : drive.toLowerCase(),
+      );
+    save(file, id, process.platform === "win32" ? flipDrive(cwd) : cwd);
+    if (process.platform === "win32")
+      expect(shortSession(cwd, flipDrive(file), id)).toBe("deadbeef");
     expect(shortSession(cwd, file, id)).toBe("deadbeef");
     expect(options(["--no-tools", "--resume", "DEADBEEF"]).args).toEqual([
       "--no-tools",
@@ -34,6 +43,11 @@ test("short IDs disambiguate shared UUID suffixes and check the selected header"
     expect(shortSession(cwd, join(home, "custom.jsonl"), id)).toBeUndefined();
     save(file.replace(id, other), other);
     expect(shortSession(cwd, file, id)).toBe("8deadbeef");
+    expect(options(["--resume", id.toUpperCase()]).args).toEqual([
+      "--session",
+      file,
+    ]);
+    expect(resolveShortSession(cwd, id.replaceAll("-", "")).id).toBe(id);
     expect(() => resolveShortSession(cwd, "deadbeef")).toThrow(/Ambiguous/);
     expect(resolveShortSession(cwd, "8deadbeef").path).toBe(file);
     save(file, id, join(home, "different"));
@@ -59,7 +73,15 @@ test("short resume never accepts paths or conflicting session selectors", () => 
     expect(() => options(["--resume", "abcd1234", ...args])).toThrow(
       /--resume/,
     );
-  for (const key of ["", "123", "abcd1234.jsonl", "../bad", "a".repeat(33)])
+  for (const key of [
+    "",
+    "123",
+    "abcd1234.jsonl",
+    "abcd-1234",
+    "012345678-9ab-7def-8000-ab98deadbeef",
+    "../bad",
+    "a".repeat(33),
+  ])
     expect(() => options(["--resume", key])).toThrow(/hex digits/);
   expect(
     resumeCommand(
@@ -69,7 +91,42 @@ test("short resume never accepts paths or conflicting session selectors", () => 
       false,
       true,
       "deadbeef",
-      "pi-hand-dev -j",
+      "pi-hand-dev.cmd -j",
     ),
-  ).toBe("pi-hand-dev -j --resume deadbeef");
+  ).toBe("pi-hand-dev.cmd -j --resume deadbeef");
+});
+
+test("resume launcher uses the exact dev shim and falls back when missing or shadowed", () => {
+  const home = mkdtempSync(join(tmpdir(), "hand launcher "));
+  try {
+    const bin = join(home, ".local/bin");
+    const other = join(home, "other");
+    const win = process.platform === "win32";
+    const name = win ? "pi-hand-dev.cmd" : "pi-hand-dev";
+    const path = [other, bin].join(delimiter);
+    const live = () => resumeLauncher("live", home, true, home, home, path);
+    expect(live()).toBeUndefined();
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(other);
+    writeFileSync(join(bin, name), "", { mode: 0o755 });
+    for (const ext of [".exe", ".ps1"])
+      writeFileSync(join(other, "pi-hand-dev" + ext), "");
+    expect(live()).toBe(name + " -j");
+    const root = join(
+      home,
+      ".local/share/pi-hand-dev/node_modules/@kriswill/pi-hand",
+    );
+    expect(resumeLauncher("npm", home, true, root, home, path)).toBe(name);
+    writeFileSync(join(other, name), "", { mode: 0o755 });
+    expect(live()).toBe(
+      win
+        ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd" -j'
+        : '"$HOME/.local/bin/pi-hand-dev" -j',
+    );
+    expect(resumeLauncher("source", home, true, home)).toBe(
+      win ? undefined : "./pi-hand",
+    );
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

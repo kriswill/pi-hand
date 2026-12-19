@@ -1,8 +1,7 @@
-import { homedir } from "node:os";
 import { shortSession } from "./resume.ts";
 import { liveReload, reloadArgs } from "./reload.ts";
 import { root, usesBun } from "./layout.ts";
-import { doctor, inventory, updateWarnings } from "./doctor.ts";
+import { doctor, resumeLauncher, updateWarnings } from "./doctor.ts";
 import { modelPreference } from "./model-preference.ts";
 import {
   opening,
@@ -33,7 +32,7 @@ import { pressureNotice, pressureWatch } from "./pressure.ts";
 import { decodeEdit, editLine, editStage } from "./edit-stage.ts";
 import { activity, activityClock, wordmark } from "./activity.ts";
 import { statusPanel, type Profile } from "./status.ts";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import {
   CombinedAutocompleteProvider,
@@ -75,29 +74,14 @@ function resume(file: string, cwd: string, id: string) {
   const session = resolve(cwd, file);
   const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const key = shortSession(cwd, session, id);
-  const devRoot = join(
-    homedir(),
-    ".local/share/pi-hand-dev/node_modules/@kriswill/pi-hand",
-  );
-  let command: string | undefined;
-  if (devLauncher || (npm && root === devRoot)) {
-    const windows = process.platform === "win32";
-    const name = windows ? "pi-hand-dev.cmd" : "pi-hand-dev";
-    const bin = join(homedir(), ".local/bin");
-    const first = (process.env.PATH ?? "")
-      .split(delimiter)
-      .find((dir) => existsSync(join(dir, name)));
-    if (existsSync(join(bin, name)))
-      command =
-        first === bin
-          ? "pi-hand-dev"
-          : windows
-            ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd"'
-            : '"$HOME/.local/bin/pi-hand-dev"';
-    if (command && devLauncher) command += " -j";
-  } else if (key && npm && inventory().activeFirst) command = "pi-hand";
-  else if (key && !installed && root === cwd && process.platform !== "win32")
-    command = "./pi-hand";
+  const mode = devLauncher
+    ? "live"
+    : npm
+      ? "npm"
+      : installed
+        ? "zip"
+        : "source";
+  const command = resumeLauncher(mode, cwd, !!key);
   const hint = resumeCommand(
     root,
     session,

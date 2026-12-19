@@ -13,7 +13,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --demo            Scripted loopback model in a disposable project
   ${process.platform === "win32" ? "Windows: installed Pi via Node; --workspace unavailable" : "--workspace       Local one-file checkpoint, diff and undo in trusted projects"}
   --provider NAME   --model ID   --thinking LEVEL   --tools LIST
-  --resume ID       Resume a short session ID in this project
+  --resume ID       Resume a short ID or full UUID in this project
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
   --hand-recall     With --hand-pictx, allow excerpts of model-excluded Bash results to current provider, including on resume

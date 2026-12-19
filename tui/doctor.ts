@@ -126,6 +126,41 @@ export function inventory(
   return { dirs, rows, other, extra, activeFirst };
 }
 
+// Suggest only the launcher we checked. In PowerShell, a bare name can
+// select a .ps1 or .exe in preference to the .cmd shim we inspected.
+export function resumeLauncher(
+  mode: "live" | "npm" | "source" | "zip",
+  cwd: string,
+  short: boolean,
+  active = root,
+  home = homedir(),
+  path = process.env.PATH ?? "",
+) {
+  const devRoot = join(
+    home,
+    ".local/share/pi-hand-dev/node_modules/@kriswill/pi-hand",
+  );
+  if (mode === "live" || (mode === "npm" && active === devRoot)) {
+    const name = windows ? "pi-hand-dev.cmd" : "pi-hand-dev";
+    const bin = join(home, ".local/bin");
+    if (!executable(join(bin, name))) return;
+    const first = path
+      .split(delimiter)
+      .find((dir) => !isAbsolute(dir) || existsSync(join(dir, name)));
+    const command =
+      first === bin
+        ? name
+        : windows
+          ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd"'
+          : '"$HOME/.local/bin/pi-hand-dev"';
+    return mode === "live" ? `${command} -j` : command;
+  }
+  if (!short) return;
+  if (mode === "npm" && inventory(active, path).activeFirst)
+    return windows ? "pi-hand.cmd" : "pi-hand";
+  if (mode === "source" && active === cwd && !windows) return "./pi-hand";
+}
+
 export function updateWarnings() {
   const { rows, other } = inventory();
   return other
