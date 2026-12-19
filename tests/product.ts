@@ -129,6 +129,20 @@ try {
   await wait("SECOND ANSWER", true);
   assert.equal(requests.length, 2);
   await enter("/quit", "EXIT=0");
+  const hint = tm("capture-pane", "-pJ").trim().split("\n")[0]!;
+  const id = JSON.parse((await readFile(first, "utf8")).split("\n")[0]!).id;
+  assert.ok(hint.endsWith(` --resume ${id.slice(-8)}`), hint);
+  tm(
+    "respawn-pane",
+    "-k",
+    "-c",
+    cwd,
+    `${hint}; echo EXIT=$?; exec bash --norc`,
+  );
+  await wait("ORIGINAL ANSWER");
+  await wait("Loading session", true);
+  assert.equal(requests.length, 2, "resume command replayed work");
+  await enter("/quit", "EXIT=0");
   console.log(
     "Local checkpoint → diff → undo and project session browsing passed, 2 prompts / 2 requests",
   );

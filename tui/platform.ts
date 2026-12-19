@@ -92,11 +92,15 @@ export function resumeCommand(
   windows = process.platform === "win32",
   npm = false,
   bun = false,
+  key?: string,
+  command?: string,
 ) {
   if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + file)) return;
   const runtime = bun
     ? `bun --no-env-file --config=${windows ? "NUL" : "/dev/null"}`
     : "node";
+  const hint = (launcher: string, quotedFile: string) =>
+    `${command ?? launcher} ${key ? `--resume ${key}` : `--session ${quotedFile}`}`;
   if (windows) {
     // PowerShell treats curly quotes as syntax too. Skip ambiguous hints.
     if (
@@ -109,13 +113,13 @@ export function resumeCommand(
     const launcher = npm
       ? `${runtime} ${quote(win32.join(root, "bin", "pi-hand.mjs"))}`
       : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
-    return `${launcher} --session ${quote(file)}`;
+    return hint(launcher, quote(file));
   }
   const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
   const launcher = npm
     ? `${runtime} ${quote(posix.join(root, "bin", "pi-hand.mjs"))}`
     : quote(join(root, "pi-hand"));
-  return `${launcher} --session ${quote(file)}`;
+  return hint(launcher, quote(file));
 }
 
 // Pi's official installer optionally provisions Portable Git outside PATH.

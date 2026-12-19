@@ -403,7 +403,7 @@ cat pixel.png`,
   keys("C-d");
   assert.doesNotMatch(
     await waitFor("EXIT=0"),
-    /--session|Ask anything|for shortcuts/,
+    /--session|--resume|Ask anything|for shortcuts/,
   );
   restart(launch);
   await waitFor("Read a sample");
@@ -459,7 +459,8 @@ cat pixel.png`,
   await waitFor("EXIT=0");
   const switched = tmux("capture-pane", "-pJ");
   assert.ok(
-    switched.includes(" --session ") && !switched.includes("test.jsonl"),
+    / --resume [a-f0-9]{8}\b/.test(switched) &&
+      !switched.includes("test.jsonl"),
   );
   restart(launch.replace("test.jsonl", "never-saved.jsonl"));
   await waitFor("fixture · off");
@@ -467,7 +468,7 @@ cat pixel.png`,
   keys("/exit", "Enter");
   assert.doesNotMatch(
     await waitFor("EXIT=0"),
-    /--session|Ask anything|for shortcuts/,
+    /--session|--resume|Ask anything|for shortcuts/,
   );
   requests.length = 0;
   restart(launch.replace("test.jsonl", "first.jsonl"));
@@ -592,7 +593,7 @@ cat pixel.png`,
   keys("C-d");
   assert.doesNotMatch(
     await waitFor("EXIT=0"),
-    /--session|Ask anything|for shortcuts/,
+    /--session|--resume|Ask anything|for shortcuts/,
   );
   requests.length = 0;
   fixture.bashCall = {
@@ -1020,7 +1021,7 @@ Only for fixture: SKILL_BODY_7913`,
   keys("C-d");
   assert.doesNotMatch(
     await waitFor("EXIT=0"),
-    /--session|Ask anything|for shortcuts/,
+    /--session|--resume|Ask anything|for shortcuts/,
   );
   // Synthetic RPC-only paths: deliberately rejected preflight and a stalled shutdown.
   await writeFile(

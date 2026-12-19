@@ -19,6 +19,7 @@ export type Options = {
   entry?: string;
   workspace?: boolean;
   devReload?: boolean;
+  resumeId?: string;
   args: string[];
   cwd: string;
   env: NodeJS.ProcessEnv;

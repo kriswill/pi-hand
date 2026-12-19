@@ -1,13 +1,6 @@
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
-import {
-  watch,
-  type FSWatcher,
-  openSync,
-  readSync,
-  closeSync,
-  constants,
-  fstatSync,
-} from "node:fs";
+import { watch, type FSWatcher } from "node:fs";
+import { sessionHeader } from "./resume.ts";
 import { join, resolve } from "node:path";
 import type { Options } from "./rpc.ts";
 import { noModel } from "./login.ts";
@@ -44,30 +37,15 @@ export function reloadArgs(config: Options, state: RpcSessionState) {
   return args;
 }
 
-// A session can be moved or replaced while the terminal is running. Read just
-// the header, not the transcript, and don't follow a link or block on a pipe.
 export function savedSession(state: RpcSessionState) {
   if (!state.sessionFile) return !state.messageCount;
-  let fd: number | undefined;
   try {
-    fd = openSync(
-      state.sessionFile,
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
-    if (!fstatSync(fd).isFile()) return false;
-    const buffer = Buffer.alloc(65536);
-    const bytes = readSync(fd, buffer, 0, buffer.length, 0);
-    const header = JSON.parse(
-      buffer.toString("utf8", 0, bytes).split("\n", 1)[0]!,
-    );
-    return header.type === "session" && header.id === state.sessionId;
+    return sessionHeader(state.sessionFile)?.id === state.sessionId;
   } catch (error) {
     // Pi creates the file lazily on the first turn.
     return (
       !state.messageCount && (error as NodeJS.ErrnoException).code === "ENOENT"
     );
-  } finally {
-    if (fd !== undefined) closeSync(fd);
   }
 }
 
