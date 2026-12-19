@@ -1,60 +1,90 @@
-import { Attachments } from '../tui/attachments.ts';
-import { inlineMarker, maxImageBytes } from '../tui/input.ts';
-import { stripTerminalSequences, visibleWidth } from '@earendil-works/pi-tui';
-import { expect, test } from 'bun:test';
-import { localImageLinks } from '../tui/artifacts.ts';
-import { pasteChoice } from '../tui/paste.ts';
+import { Attachments } from "../tui/attachments.ts";
+import { inlineMarker, maxImageBytes } from "../tui/input.ts";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { expect, test } from "bun:test";
+import { localImageLinks } from "../tui/artifacts.ts";
+import { pasteChoice } from "../tui/paste.ts";
 
-test('local preview finds image links, not remote URLs, HTML, code or unrelated links', () => {
-  const text = ['![chart](one%20chart.png)', '![same](./one%20chart.png)',
-    '![external](https://example.org/a.png)', '![data](data:image/png,foo.png)',
-    '![encoded](%2F%2Fexample.test/x.png)', '[file](other.png)', '<img src="pic.png">',
-    '![bad](a%0Ab.png)', '![malformed](a%b.png)', '![bad](a.svg)',
-    '```md\n![example](private.png)\n```', '![other](/tmp/other.jpg)'].join('\n\n');
-  expect(localImageLinks(text, '/work')).toEqual(['/work/one chart.png', '/tmp/other.jpg']);
+test("local preview finds image links, not remote URLs, HTML, code or unrelated links", () => {
+  const text = [
+    "![chart](one%20chart.png)",
+    "![same](./one%20chart.png)",
+    "![external](https://example.org/a.png)",
+    "![data](data:image/png,foo.png)",
+    "![encoded](%2F%2Fexample.test/x.png)",
+    "[file](other.png)",
+    '<img src="pic.png">',
+    "![bad](a%0Ab.png)",
+    "![malformed](a%b.png)",
+    "![bad](a.svg)",
+    "```md\n![example](private.png)\n```",
+    "![other](/tmp/other.jpg)",
+  ].join("\n\n");
+  expect(localImageLinks(text, "/work")).toEqual([
+    "/work/one chart.png",
+    "/tmp/other.jpg",
+  ]);
 });
 
-test('local preview never accepts attach keys, requires full review and is single-use', () => {
+test("local preview never accepts attach keys, requires full review and is single-use", () => {
   const screen = { columns: 36, rows: 1 };
   const ui = pasteChoice(() => screen);
   const opened: string[] = [];
-  const reject = () => { throw Error('unexpected attachment or text'); };
+  const reject = () => {
+    throw Error("unexpected attachment or text");
+  };
   const key = (key: string) => ui.handle(key, reject, reject);
-  expect(ui.preview('/tmp/chart.png', f => opened.push(f))).toBe(true);
-  ui.panel.render(36); key('\x10');
-  screen.rows = 10; key('\x10');
-  ui.panel.render(36); key('\x01'); key('\x14'); key('\r');
+  expect(ui.preview("/tmp/chart.png", (f) => opened.push(f))).toBe(true);
+  ui.panel.render(36);
+  key("\x10");
+  screen.rows = 10;
+  key("\x10");
+  ui.panel.render(36);
+  key("\x01");
+  key("\x14");
+  key("\r");
   expect(opened).toEqual([]);
-  key('\x10'); key('\x10');
-  expect(opened).toEqual(['/tmp/chart.png']);
+  key("\x10");
+  key("\x10");
+  expect(opened).toEqual(["/tmp/chart.png"]);
 });
 
-
-test('ordered, bounded attachment snapshots survive removal and recovery', () => {
-  const editor = {marker: ''};
+test("ordered, bounded attachment snapshots survive removal and recovery", () => {
+  const editor = { marker: "" };
   const tray = new Attachments(editor);
-  const pic = { type: 'image' as const, data:'YWJj', mimeType:'image/png' };
-  for (const name of ['a','b','c','d']) tray.add(pic, name);
-  expect(() => tray.add(pic, 'extra')).toThrow('Four');
+  const pic = { type: "image" as const, data: "YWJj", mimeType: "image/png" };
+  for (const name of ["a", "b", "c", "d"]) tray.add(pic, name);
+  expect(() => tray.add(pic, "extra")).toThrow("Four");
   const snapshot = tray.current;
   expect(tray.remove(3)).toBe(true);
   expect(tray.remove(3)).toBe(false);
-  expect(editor.marker).toBe('[Image #1] [Image #2] [Image #4]');
-  expect(() => tray.add({...pic, data:Buffer.alloc(maxImageBytes).toString('base64')},'big')).toThrow('10 MiB');
+  expect(editor.marker).toBe("[Image #1] [Image #2] [Image #4]");
+  expect(() =>
+    tray.add(
+      { ...pic, data: Buffer.alloc(maxImageBytes).toString("base64") },
+      "big",
+    ),
+  ).toThrow("10 MiB");
   tray.show();
-  expect(editor.marker).toBe('');
+  expect(editor.marker).toBe("");
   tray.show(snapshot);
-  expect(tray.current.map(item => item.name)).toEqual(['a','b','c','d']);
+  expect(tray.current.map((item) => item.name)).toEqual(["a", "b", "c", "d"]);
 });
 
-test('narrow panes keep all image IDs visible and reserve typing space', () => {
-  const editor = { marker: '' };
+test("narrow panes keep all image IDs visible and reserve typing space", () => {
+  const editor = { marker: "" };
   const tray = new Attachments(editor);
-  for (let i = 0; i < 4; i++) tray.add({type:'image',data:'YWJj',mimeType:'image/png'}, 'file.png');
+  for (let i = 0; i < 4; i++)
+    tray.add(
+      { type: "image", data: "YWJj", mimeType: "image/png" },
+      "file.png",
+    );
   for (const width of [12, 20, 32, 52, 80, 106, 132]) {
     expect(inlineMarker(width, editor.marker)).toBe(false);
     const rows = tray.panel.render(width);
-    expect(rows.every(line => visibleWidth(line) <= width)).toBe(true);
-    expect(rows.map(stripTerminalSequences).join(' ')).toMatch(/#1\s+#2\s+#3\s+#4/);
+    expect(rows.every((line) => visibleWidth(line) <= width)).toBe(true);
+    expect(rows.map(stripTerminalSequences).join(" ")).toMatch(
+      /#1\s+#2\s+#3\s+#4/,
+    );
   }
 });

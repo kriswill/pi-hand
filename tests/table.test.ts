@@ -1,47 +1,64 @@
-import { expect, test } from 'bun:test';
-import { getMarkdownTheme, initTheme } from '@earendil-works/pi-coding-agent';
-import { Markdown, stripTerminalSequences, visibleWidth } from '@earendil-works/pi-tui';
-import { Conversation, paint } from '../tui/view.ts';
-import { monochrome } from '../tui/activity.ts';
+import { expect, test } from "bun:test";
+import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
+import {
+  Markdown,
+  stripTerminalSequences,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
+import { Conversation, paint } from "../tui/view.ts";
+import { monochrome } from "../tui/activity.ts";
 
-initTheme('dark');
-const source = '| left | right |\n|---|---|\n| 界 │ 中 | `a│b` |\n| long wrapped words | **second** |';
+initTheme("dark");
+const source =
+  "| left | right |\n|---|---|\n| 界 │ 中 | `a│b` |\n| long wrapped words | **second** |";
 const plain = (s: string) => stripTerminalSequences(s);
-const grid = (s: string) => paint('dim', s);
+const grid = (s: string) => paint("dim", s);
 
-test('streaming and settled tables dim only the grid at real column boundaries', () => {
+test("streaming and settled tables dim only the grid at real column boundaries", () => {
   const view = new Conversation(() => {});
   const native = new Markdown(source, 0, 0, getMarkdownTheme());
   view.delta(source.slice(0, 15));
   view.render(64);
   view.delta(source.slice(15));
   const live = view.render(64).slice();
-  view.endDelta(); view.prose(source);
+  view.endDelta();
+  view.prose(source);
   expect(view.render(64)).toEqual(live);
   for (const width of [64, 23, 10, 64]) {
     const reference = native.render(width - 4);
     const body = view.render(width).slice(1);
-    expect(body.map(line => plain(line).slice(4))).toEqual(reference.map(plain));
+    expect(body.map((line) => plain(line).slice(4))).toEqual(
+      reference.map(plain),
+    );
     if (monochrome) expect(body).toEqual(body.map(plain));
     for (const [i, row] of body.entries()) {
-      const prefix = i ? grid(' │') + '  ' : grid(' ├─ ');
+      const prefix = i ? grid(" │") + "  " : grid(" ├─ ");
       expect(row.startsWith(prefix)).toBe(true);
       expect(visibleWidth(row)).toBeLessThanOrEqual(width);
       const line = row.slice(prefix.length);
       if (width === 10) continue; // Pi's narrow raw Markdown fallback
-      if (plain(line).startsWith('│')) {
-        expect(line.split(grid('│')).length - 1).toBe(monochrome ? plain(line).split('│').length - 1 : 3);
-        if (!monochrome) expect(line.replaceAll(grid('│'), '│')).toBe(reference[i]!);
+      if (plain(line).startsWith("│")) {
+        expect(line.split(grid("│")).length - 1).toBe(
+          monochrome ? plain(line).split("│").length - 1 : 3,
+        );
+        if (!monochrome)
+          expect(line.replaceAll(grid("│"), "│")).toBe(reference[i]!);
       } else expect(line.trimEnd()).toBe(grid(plain(line).trimEnd()));
     }
   }
 });
 
-test('literal diagrams in prose and code retain their native colors', () => {
-  const box = '┌───┐\n│ a │\n├───┤\n│ b │\n└───┘';
+test("literal diagrams in prose and code retain their native colors", () => {
+  const box = "┌───┐\n│ a │\n├───┤\n│ b │\n└───┘";
   const text = `${box}\n\n\`\`\`\n${box}\n\`\`\``;
   const view = new Conversation(() => {});
   view.prose(text);
   const rows = new Markdown(text, 0, 0, getMarkdownTheme()).render(48);
-  expect(view.render(52).slice(1)).toEqual(rows.map((row, i) => (i ? grid(' │') + '  ' : grid(' ├─ ')) + (monochrome ? plain(row) : row)));
+  expect(view.render(52).slice(1)).toEqual(
+    rows.map(
+      (row, i) =>
+        (i ? grid(" │") + "  " : grid(" ├─ ")) +
+        (monochrome ? plain(row) : row),
+    ),
+  );
 });

@@ -1,110 +1,206 @@
-import { expect, test } from 'bun:test';
-import { buildSessionProjection, type ExtensionAPI, type ExtensionContext, type SessionEntry } from '@earendil-works/pi-coding-agent';
-import { excerpt, selection } from '../src/context/excerpt.ts';
-import { setupContext } from '../src/context/commands.ts';
-import { recallDestination, setupRecall } from '../src/context/recall.ts';
-import { kind, readView } from '../src/context/projection.ts';
+import { expect, test } from "bun:test";
+import {
+  buildSessionProjection,
+  type ExtensionAPI,
+  type ExtensionContext,
+  type SessionEntry,
+} from "@earendil-works/pi-coding-agent";
+import { excerpt, selection } from "../src/context/excerpt.ts";
+import { setupContext } from "../src/context/commands.ts";
+import { recallDestination, setupRecall } from "../src/context/recall.ts";
+import { kind, readView } from "../src/context/projection.ts";
 
-test('recall is bounded literal evidence, not a shell or pattern search', () => {
-  for (const args of ['read a 0:2','read a 1:9','read a 2:1','search a --bad','search a ;echo','search a ""','search a '+ 'x'.repeat(121)])
-    expect(selection('pictx '+args)).toBeUndefined();
-  const query = selection('pictx search a [x]')!;
-  const text = excerpt('other\n'+ '\x1b[31m[X]\x1b[0m\u202e!\n'.repeat(10), query);
+test("recall is bounded literal evidence, not a shell or pattern search", () => {
+  for (const args of [
+    "read a 0:2",
+    "read a 1:9",
+    "read a 2:1",
+    "search a --bad",
+    "search a ;echo",
+    'search a ""',
+    "search a " + "x".repeat(121),
+  ])
+    expect(selection("pictx " + args)).toBeUndefined();
+  const query = selection("pictx search a [x]")!;
+  const text = excerpt(
+    "other\n" + "\x1b[31m[X]\x1b[0m\u202e!\n".repeat(10),
+    query,
+  );
   expect(text).toContain('2: "[X] !"');
-  expect(text).not.toContain('\x1b');
+  expect(text).not.toContain("\x1b");
   expect(text).not.toMatch(/\u202e|10:/);
-  expect(text).toEndWith('[truncated]');
-  const long = excerpt('🙂'.repeat(2000), selection('pictx read a 1:8')!);
+  expect(text).toEndWith("[truncated]");
+  const long = excerpt("🙂".repeat(2000), selection("pictx read a 1:8")!);
   expect(Buffer.byteLength(long)).toBeLessThanOrEqual(2048);
   expect(Buffer.from(long).toString()).toBe(long);
-  expect(long).toEndWith('[truncated]');
+  expect(long).toEndWith("[truncated]");
 });
 
-function harness(command: unknown = 'echo DATA', mode = 'exclude') {
+function harness(command: unknown = "echo DATA", mode = "exclude") {
   const entries: SessionEntry[] = [];
-  const append = (data: object) => entries.push({ id: `e${entries.length}`, parentId: entries.at(-1)?.id ?? null, ...data } as SessionEntry);
-  const message = (message: object) => append({ type:'message', message });
-  const assistant = (id: string, command: unknown) => message({role:'assistant', stopReason:'toolUse', content:[{type:'toolCall',id,name:'bash',arguments:{command}}]});
-  const result = (toolCallId: string, text: string) => message({role:'toolResult',toolName:'bash',toolCallId,content:[{type:'text',text}],isError:false});
-  message({role:'user',content:'one'}); assistant('old',command); result('old','DATA');
-  message({role:'assistant',stopReason:'stop',content:[]}); message({role:'user',content:'two'});
-  const manager = {getSessionId:()=> 'session',getLeafId:()=>entries.at(-1)?.id,getBranch:()=>entries,buildSessionProjection:()=>buildSessionProjection(entries)};
-  const {digest} = readView(manager).pairs.get('e1')!;
-  const d = {v:1, id:'e1', digest, origin:'model',authorization:'confirmed', action:'exclude'};
-  const save = (data:object) => append({type:'custom',customType:kind,data});
-  if (mode === 'manual') save({v:1,id:'e1',digest,action:'exclude'});
-  else if (mode === 'summary') save({...d,action:'summary',text:'summary'});
+  const append = (data: object) =>
+    entries.push({
+      id: `e${entries.length}`,
+      parentId: entries.at(-1)?.id ?? null,
+      ...data,
+    } as SessionEntry);
+  const message = (message: object) => append({ type: "message", message });
+  const assistant = (id: string, command: unknown) =>
+    message({
+      role: "assistant",
+      stopReason: "toolUse",
+      content: [{ type: "toolCall", id, name: "bash", arguments: { command } }],
+    });
+  const result = (toolCallId: string, text: string) =>
+    message({
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId,
+      content: [{ type: "text", text }],
+      isError: false,
+    });
+  message({ role: "user", content: "one" });
+  assistant("old", command);
+  result("old", "DATA");
+  message({ role: "assistant", stopReason: "stop", content: [] });
+  message({ role: "user", content: "two" });
+  const manager = {
+    getSessionId: () => "session",
+    getLeafId: () => entries.at(-1)?.id,
+    getBranch: () => entries,
+    buildSessionProjection: () => buildSessionProjection(entries),
+  };
+  const { digest } = readView(manager).pairs.get("e1")!;
+  const d = {
+    v: 1,
+    id: "e1",
+    digest,
+    origin: "model",
+    authorization: "confirmed",
+    action: "exclude",
+  };
+  const save = (data: object) =>
+    append({ type: "custom", customType: kind, data });
+  if (mode === "manual") save({ v: 1, id: "e1", digest, action: "exclude" });
+  else if (mode === "summary")
+    save({ ...d, action: "summary", text: "summary" });
   else save(d);
-  if (mode === 'restore') save({...d,action:'restore'});
-  if (mode === 'reset') save({v:1,action:'reset'});
+  if (mode === "restore") save({ ...d, action: "restore" });
+  if (mode === "reset") save({ v: 1, action: "reset" });
   type Handler = (event: object, ctx: ExtensionContext) => unknown;
-  const handlers = new Map<string,Handler[]>();
-  const pi = {on:(name:string,f:Handler)=>handlers.set(name,[...handlers.get(name)??[],f]),getActiveTools:()=>['bash']} as unknown as ExtensionAPI;
-  const model = {provider:'fixture',id:'test',api:'openai-completions',baseUrl:'http://127.0.0.1'};
-  const ctx = {sessionManager:manager, model, isProjectTrusted:()=>true, hasPendingMessages:()=>false} as unknown as ExtensionContext;
-  const recall = setupRecall(pi,()=>true);
-  setupContext(pi,()=>true,undefined,recall);
-  const event = (name:string) => handlers.get(name)?.forEach(f=>f({},ctx));
-  event('session_start');
-  async function offer(args='read e1 1:1', forged=false) {
-    const cmd='pictx '+args, id=`c${entries.length}`;
-    assistant(id,cmd);
-    const r=await recall.offer(cmd,id,ctx);
-    result(id,forged?'bogus':r.content[0]!.text);
+  const handlers = new Map<string, Handler[]>();
+  const pi = {
+    on: (name: string, f: Handler) =>
+      handlers.set(name, [...(handlers.get(name) ?? []), f]),
+    getActiveTools: () => ["bash"],
+  } as unknown as ExtensionAPI;
+  const model = {
+    provider: "fixture",
+    id: "test",
+    api: "openai-completions",
+    baseUrl: "http://127.0.0.1",
+  };
+  const ctx = {
+    sessionManager: manager,
+    model,
+    isProjectTrusted: () => true,
+    hasPendingMessages: () => false,
+  } as unknown as ExtensionContext;
+  const recall = setupRecall(pi, () => true);
+  setupContext(pi, () => true, undefined, recall);
+  const event = (name: string) =>
+    handlers.get(name)?.forEach((f) => f({}, ctx));
+  event("session_start");
+  async function offer(args = "read e1 1:1", forged = false) {
+    const cmd = "pictx " + args,
+      id = `c${entries.length}`;
+    assistant(id, cmd);
+    const r = await recall.offer(cmd, id, ctx);
+    result(id, forged ? "bogus" : r.content[0]!.text);
     return !r.isError;
   }
-  async function send(truncate=false) {
-    const messages=manager.buildSessionProjection().messages.slice(truncate ? 1 : 0);
-    const projected=await handlers.get('context')![0]!({messages},ctx);
-    const result = projected as {messages: {content: {text: string}[]}[]} | undefined;
+  async function send(truncate = false) {
+    const messages = manager
+      .buildSessionProjection()
+      .messages.slice(truncate ? 1 : 0);
+    const projected = await handlers.get("context")![0]!({ messages }, ctx);
+    const result = projected as
+      { messages: { content: { text: string }[] }[] } | undefined;
     return result?.messages.at(-1)?.content[0]?.text;
   }
-  return {event,model,ctx,offer,send,entries};
+  return { event, model, ctx, offer, send, entries };
 }
 
-test('only model-excluded non-helper Bash; reject ambiguous or retired sources',async()=>{
-  for (const command of ['  pictx list','pictx','pictx;echo','\tpictx read x 1:2',null,{},'  '])
+test("only model-excluded non-helper Bash; reject ambiguous or retired sources", async () => {
+  for (const command of [
+    "  pictx list",
+    "pictx",
+    "pictx;echo",
+    "\tpictx read x 1:2",
+    null,
+    {},
+    "  ",
+  ])
     expect(await harness(command).offer()).toBe(false);
-  for (const mode of ['manual','summary','restore','reset']) expect(await harness('echo DATA',mode).offer()).toBe(false);
+  for (const mode of ["manual", "summary", "restore", "reset"])
+    expect(await harness("echo DATA", mode).offer()).toBe(false);
 });
 
-test('exact retry reuses a slot; repeated searches, misses and out-of-range reads count across navigation', async()=>{
-  const h=harness();
+test("exact retry reuses a slot; repeated searches, misses and out-of-range reads count across navigation", async () => {
+  const h = harness();
   expect(await h.offer()).toBe(true);
-  const first=await h.send();
-  expect(first).toContain('DATA');
+  const first = await h.send();
+  expect(first).toContain("DATA");
   expect(await h.send()).toBe(first);
-  h.event('session_tree');
-  expect(await h.send()).not.toContain('DATA');
-  for(const cmd of ['search e1 MISS','search e1 MISS','read e1 5:7']) {
+  h.event("session_tree");
+  expect(await h.send()).not.toContain("DATA");
+  for (const cmd of ["search e1 MISS", "search e1 MISS", "read e1 5:7"]) {
     expect(await h.offer(cmd)).toBe(true);
     expect(await h.send()).toMatch(/0 matching|No lines/);
   }
   expect(await h.offer()).toBe(false);
 });
 
-test('recall drops on change, forged receipt or unverified copy, without changing decisions',async()=>{
-  for (const change of ['agent_settled','session_tree','session_before_compact','model_select','provider','queue','forged','truncate','abort','trust']) {
-    const h=harness();
-    expect(await h.offer(undefined,change==='forged')).toBe(true);
-    if (change==='provider') h.model.provider='other';
-    else if (change==='queue') h.ctx.hasPendingMessages=()=>true;
-    else if (change==='trust') h.ctx.isProjectTrusted=()=>false;
-    else if (change==='abort') Object.assign(h.ctx,{signal:AbortSignal.abort()});
+test("recall drops on change, forged receipt or unverified copy, without changing decisions", async () => {
+  for (const change of [
+    "agent_settled",
+    "session_tree",
+    "session_before_compact",
+    "model_select",
+    "provider",
+    "queue",
+    "forged",
+    "truncate",
+    "abort",
+    "trust",
+  ]) {
+    const h = harness();
+    expect(await h.offer(undefined, change === "forged")).toBe(true);
+    if (change === "provider") h.model.provider = "other";
+    else if (change === "queue") h.ctx.hasPendingMessages = () => true;
+    else if (change === "trust") h.ctx.isProjectTrusted = () => false;
+    else if (change === "abort")
+      Object.assign(h.ctx, { signal: AbortSignal.abort() });
     else h.event(change);
-    expect((await h.send(change==='truncate'))??'').not.toContain('DATA');
-    expect((await h.send())??'').not.toContain('DATA');
-    expect(h.entries.filter(e=>e.type==='custom')).toHaveLength(1);
+    expect((await h.send(change === "truncate")) ?? "").not.toContain("DATA");
+    expect((await h.send()) ?? "").not.toContain("DATA");
+    expect(h.entries.filter((e) => e.type === "custom")).toHaveLength(1);
   }
 });
 
-test('no hint destination, acceptance or delivery for virtual or unresolved routing', async () => {
-  for (const missing of [{api:'pi-virtual'}, {api:''}, {provider:''}, {baseUrl:''}, {id:''}]) {
-    const h=harness();
+test("no hint destination, acceptance or delivery for virtual or unresolved routing", async () => {
+  for (const missing of [
+    { api: "pi-virtual" },
+    { api: "" },
+    { provider: "" },
+    { baseUrl: "" },
+    { id: "" },
+  ]) {
+    const h = harness();
     expect(await h.offer()).toBe(true);
-    Object.assign(h.model,missing);
+    Object.assign(h.model, missing);
     expect(recallDestination(h.ctx)).toBeUndefined();
-    expect(await h.send()).not.toContain('DATA');
+    expect(await h.send()).not.toContain("DATA");
     expect(await h.offer()).toBe(false);
   }
 });

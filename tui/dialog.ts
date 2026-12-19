@@ -1,32 +1,61 @@
-import { reviewPrefix, response } from '../src/context/batch.ts';
-import type { RpcExtensionUIRequest, RpcExtensionUIResponse } from '@earendil-works/pi-coding-agent';
-import { Container, Text, truncateToWidth, visibleWidth, type Component, type TUI } from '@earendil-works/pi-tui';
-import { clean, paint } from './view.ts';
-import { makeEditor } from './input.ts';
+import { reviewPrefix, response } from "../src/context/batch.ts";
+import type {
+  RpcExtensionUIRequest,
+  RpcExtensionUIResponse,
+} from "@earendil-works/pi-coding-agent";
+import {
+  Container,
+  Text,
+  truncateToWidth,
+  visibleWidth,
+  type Component,
+  type TUI,
+} from "@earendil-works/pi-tui";
+import { clean, paint } from "./view.ts";
+import { makeEditor } from "./input.ts";
 
-type Question = Extract<RpcExtensionUIRequest, { method: 'select' | 'input' | 'confirm' | 'editor' }>;
+type Question = Extract<
+  RpcExtensionUIRequest,
+  { method: "select" | "input" | "confirm" | "editor" }
+>;
 
-export function dialogs(ui: TUI, send: (reply: RpcExtensionUIResponse) => void, restore: () => void) {
+export function dialogs(
+  ui: TUI,
+  send: (reply: RpcExtensionUIResponse) => void,
+  restore: () => void,
+) {
   const content = new Container();
   let pending: Question | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   // The dialog is the only fixed-height child while active. Never let the
   // stack clip off the top of a question while retaining the input below it.
   let shown: { width: number; height: number } | undefined;
-  const readable = () => shown?.width === ui.terminal.columns && shown?.height === ui.terminal.rows;
+  const readable = () =>
+    shown?.width === ui.terminal.columns && shown?.height === ui.terminal.rows;
   const panel: Component = {
-    invalidate() { shown = undefined; content.invalidate(); },
+    invalidate() {
+      shown = undefined;
+      content.invalidate();
+    },
     render(width) {
       shown = undefined;
       if (!pending) return [];
       const height = ui.terminal.rows;
       const rows = width >= 8 ? content.render(width) : [];
-      if (rows.length && rows.length <= height && rows.every(row => visibleWidth(row) <= width)) {
+      if (
+        rows.length &&
+        rows.length <= height &&
+        rows.every((row) => visibleWidth(row) <= width)
+      ) {
         shown = { width, height };
         return rows;
       }
-      return ['Resize to see the full prompt. Esc cancels.', 'Input blocked until the full prompt fits.']
-        .slice(0, height).map(line => paint('accent', truncateToWidth(line, width)));
+      return [
+        "Resize to see the full prompt. Esc cancels.",
+        "Input blocked until the full prompt fits.",
+      ]
+        .slice(0, height)
+        .map((line) => paint("accent", truncateToWidth(line, width)));
     },
   };
   function close() {
@@ -38,28 +67,46 @@ export function dialogs(ui: TUI, send: (reply: RpcExtensionUIResponse) => void, 
   }
   function cancel() {
     if (!pending) return;
-    send({ type: 'extension_ui_response', id: pending.id, cancelled: true });
+    send({ type: "extension_ui_response", id: pending.id, cancelled: true });
     close();
   }
   function ask(q: Question) {
     // Never redirect keystrokes between overlapping dialogs.
-    if (pending) { send({ type: 'extension_ui_response', id: q.id, cancelled: true }); return; }
+    if (pending) {
+      send({ type: "extension_ui_response", id: q.id, cancelled: true });
+      return;
+    }
     pending = q;
-    const detail = q.method === 'confirm' ? `${q.message}\nType yes to confirm; Esc cancels.`
-      : q.method === 'select' ? q.options.map((v, i) => `${i + 1}. ${v}`).join('\n') : '';
-    content.addChild(new Text(paint('accent', clean(`${q.title}\n${detail}`)), 1, 0));
-    const hint = q.method === 'input' && q.placeholder && q.placeholder.trim().toLowerCase() !== 'yes' && !q.placeholder.startsWith(reviewPrefix)
-      ? 'Hint: ' + clean(q.placeholder).replace(/\s+/g, ' ') : undefined;
-    const input = makeEditor(ui, () => q.method === 'select' ? 'Enter a number' : hint || 'Esc to cancel');
-    if (q.method === 'editor') input.setText(q.prefill ?? '');
+    const detail =
+      q.method === "confirm"
+        ? `${q.message}\nType yes to confirm; Esc cancels.`
+        : q.method === "select"
+          ? q.options.map((v, i) => `${i + 1}. ${v}`).join("\n")
+          : "";
+    content.addChild(
+      new Text(paint("accent", clean(`${q.title}\n${detail}`)), 1, 0),
+    );
+    const hint =
+      q.method === "input" &&
+      q.placeholder &&
+      q.placeholder.trim().toLowerCase() !== "yes" &&
+      !q.placeholder.startsWith(reviewPrefix)
+        ? "Hint: " + clean(q.placeholder).replace(/\s+/g, " ")
+        : undefined;
+    const input = makeEditor(ui, () =>
+      q.method === "select" ? "Enter a number" : hint || "Esc to cancel",
+    );
+    if (q.method === "editor") input.setText(q.prefill ?? "");
     input.onSubmit = (value) => {
       if (pending !== q || !readable()) return;
-      const base = { type: 'extension_ui_response' as const, id: q.id };
-      if (q.method === 'input' && q.placeholder?.startsWith(reviewPrefix)) {
-        if (value !== 'yes' || clean(q.title) !== q.title) send({ ...base, cancelled: true });
+      const base = { type: "extension_ui_response" as const, id: q.id };
+      if (q.method === "input" && q.placeholder?.startsWith(reviewPrefix)) {
+        if (value !== "yes" || clean(q.title) !== q.title)
+          send({ ...base, cancelled: true });
         else send({ ...base, value: response(q.placeholder, q.title) });
-      } else if (q.method === 'confirm') send({ ...base, confirmed: value === 'yes' });
-      else if (q.method === 'select') {
+      } else if (q.method === "confirm")
+        send({ ...base, confirmed: value === "yes" });
+      else if (q.method === "select") {
         const option = q.options[Number(value) - 1];
         if (option === undefined) return;
         send({ ...base, value: option });
@@ -68,7 +115,16 @@ export function dialogs(ui: TUI, send: (reply: RpcExtensionUIResponse) => void, 
     };
     content.addChild(input);
     ui.setFocus(input);
-    if ('timeout' in q && q.timeout !== undefined) timer = setTimeout(close, q.timeout);
+    if ("timeout" in q && q.timeout !== undefined)
+      timer = setTimeout(close, q.timeout);
   }
-  return { panel, ask, cancel, readable, get active() { return !!pending; } };
+  return {
+    panel,
+    ask,
+    cancel,
+    readable,
+    get active() {
+      return !!pending;
+    },
+  };
 }

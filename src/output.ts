@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { closeSync, openSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { headTail } from './head-tail.ts';
+import { randomUUID } from "node:crypto";
+import { closeSync, openSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { headTail } from "./head-tail.ts";
 
 const budget = 40_000;
 // A UTF-8 code point occupies at most four bytes. Past this threshold even
@@ -24,7 +24,7 @@ export class ShellOutput {
     try {
       if (!this.file) {
         const path = join(this.directory, `pi-hand-${randomUUID()}.log`);
-        this.file = { fd: openSync(path, 'wx', 0o600), path };
+        this.file = { fd: openSync(path, "wx", 0o600), path };
       }
       // Synchronous writes apply backpressure instead of queuing unbounded buffers.
       writeFileSync(this.file.fd, data);
@@ -54,13 +54,22 @@ export class ShellOutput {
   }
 
   finish(cancelled = false) {
-    const prefix = this.first.toString('utf8', 0, Math.min(this.length, windowBytes));
+    const prefix = this.first.toString(
+      "utf8",
+      0,
+      Math.min(this.length, windowBytes),
+    );
     const large = this.length > windowBytes;
     const sample = large
-      ? prefix + Buffer.concat([this.last.subarray(this.cursor), this.last.subarray(0, this.cursor)]).toString('utf8')
+      ? prefix +
+        Buffer.concat([
+          this.last.subarray(this.cursor),
+          this.last.subarray(0, this.cursor),
+        ]).toString("utf8")
       : prefix;
     const text = headTail(sample, budget);
-    if (!large && text !== sample && !cancelled) this.save(this.first.subarray(0, this.length));
+    if (!large && text !== sample && !cancelled)
+      this.save(this.first.subarray(0, this.length));
     if (this.file) {
       try {
         closeSync(this.file.fd);
@@ -71,7 +80,7 @@ export class ShellOutput {
         try {
           unlinkSync(this.file.path);
         } catch (e) {
-          this.error = `${this.error ?? 'Cancelled'}; cleanup failed: ${String(e)}`;
+          this.error = `${this.error ?? "Cancelled"}; cleanup failed: ${String(e)}`;
         }
       }
     }

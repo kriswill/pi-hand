@@ -1,42 +1,73 @@
-import { createBashToolDefinition, createLocalBashOperations, type ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { Type } from 'typebox';
-import { activity, compactBash } from './tool-view.ts';
-import { ShellOutput } from './output.ts';
+import {
+  createBashToolDefinition,
+  createLocalBashOperations,
+  type ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { activity, compactBash } from "./tool-view.ts";
+import { ShellOutput } from "./output.ts";
 
-import { reserved } from './context/inventory.ts';
-import type { Helper } from './context/pictx.ts';
+import { reserved } from "./context/inventory.ts";
+import type { Helper } from "./context/pictx.ts";
 
 const defaultTimeout = 120;
 const parameters = Type.Object({
   description: Type.String({
-    description: "Briefly describe the action in plain words in the person's language. Don't repeat the command.",
-    minLength: 1, maxLength: 160, pattern: '\\S',
+    description:
+      "Briefly describe the action in plain words in the person's language. Don't repeat the command.",
+    minLength: 1,
+    maxLength: 160,
+    pattern: "\\S",
   }),
-  command: Type.String({ description: 'Bash command to execute' }),
-  timeout: Type.Optional(Type.Number({
-    description: `Timeout in seconds (default ${defaultTimeout}, maximum 3600)`,
-    minimum: 0.001, maximum: 3600,
-  })),
+  command: Type.String({ description: "Bash command to execute" }),
+  timeout: Type.Optional(
+    Type.Number({
+      description: `Timeout in seconds (default ${defaultTimeout}, maximum 3600)`,
+      minimum: 0.001,
+      maximum: 3600,
+    }),
+  ),
 });
 
 export type BashParameters = typeof parameters;
 
-export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<typeof activity>,
-  completed?: (id: string) => void, helper?: Helper) {
+export function registerBash(
+  pi: ExtensionAPI,
+  cwd: string,
+  group?: ReturnType<typeof activity>,
+  completed?: (id: string) => void,
+  helper?: Helper,
+) {
   const builtin = createBashToolDefinition(cwd);
   pi.registerTool({
-    name: 'bash', label: 'Bash', parameters,
-    description: 'Run Bash in the working directory. Returns combined output, status and elapsed time. Long output shows both ends and a local file path when saved.',
+    name: "bash",
+    label: "Bash",
+    parameters,
+    description:
+      "Run Bash in the working directory. Returns combined output, status and elapsed time. Long output shows both ends and a local file path when saved.",
     promptSnippet: builtin.promptSnippet,
     promptGuidelines: builtin.promptGuidelines,
     renderCall(args, theme, ctx) {
-      const description = typeof args.description === 'string' ? args.description : 'Bash';
-      const command = ctx.expanded ? `${description}\n${args.command ?? ''}` : description;
-      return builtin.renderCall!({ command, timeout: args.timeout }, theme, ctx);
+      const description =
+        typeof args.description === "string" ? args.description : "Bash";
+      const command = ctx.expanded
+        ? `${description}\n${args.command ?? ""}`
+        : description;
+      return builtin.renderCall!(
+        { command, timeout: args.timeout },
+        theme,
+        ctx,
+      );
     },
     renderResult: builtin.renderResult,
     ...(group ? compactBash(defaultTimeout, group) : {}),
-    async execute(id, { command, timeout = defaultTimeout }, signal, update, ctx) {
+    async execute(
+      id,
+      { command, timeout = defaultTimeout },
+      signal,
+      update,
+      ctx,
+    ) {
       if (helper && reserved(command)) {
         return helper(command.trimStart(), id, ctx, signal);
       }
@@ -48,19 +79,32 @@ export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<t
       const tool = createBashToolDefinition(cwd, {
         commandPrefix: shellCommandPrefix,
         operations: {
-          exec: (cmd, dir, options) => local.exec(cmd, dir, {
-            ...options, onData: (chunk) => output.append(chunk),
-          }),
+          exec: (cmd, dir, options) =>
+            local.exec(cmd, dir, {
+              ...options,
+              onData: (chunk) => output.append(chunk),
+            }),
         },
       });
       const start = performance.now();
       let status: string;
       let isError = true;
       try {
-        const result = await tool.execute(id, { command, timeout }, signal, update, ctx);
+        const result = await tool.execute(
+          id,
+          { command, timeout },
+          signal,
+          update,
+          ctx,
+        );
         const data = result.structuredContent;
-        if (!data || typeof data !== 'object' || !('exit_code' in data) || typeof data.exit_code !== 'number') {
-          throw new Error('Missing Bash exit code');
+        if (
+          !data ||
+          typeof data !== "object" ||
+          !("exit_code" in data) ||
+          typeof data.exit_code !== "number"
+        ) {
+          throw new Error("Missing Bash exit code");
         }
         const code = data.exit_code;
         status = `Exit code: ${code}`;
@@ -70,10 +114,20 @@ export function registerBash(pi: ExtensionAPI, cwd: string, group?: ReturnType<t
       }
       const { text, path, error } = output.finish(signal?.aborted);
       const elapsed = ((performance.now() - start) / 1000).toFixed(3);
-      const artifact = path ? `Full output: ${path}` : error ? `Could not save full output: ${error}` : '';
-      const body = [text, artifact, `${status} · ${elapsed}s`].filter(Boolean).join('\n\n');
+      const artifact = path
+        ? `Full output: ${path}`
+        : error
+          ? `Could not save full output: ${error}`
+          : "";
+      const body = [text, artifact, `${status} · ${elapsed}s`]
+        .filter(Boolean)
+        .join("\n\n");
       if (!signal?.aborted) completed?.(id);
-      return { content: [{ type: 'text', text: body }], details: undefined, isError };
+      return {
+        content: [{ type: "text", text: body }],
+        details: undefined,
+        isError,
+      };
     },
   });
 }

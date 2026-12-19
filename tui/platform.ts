@@ -1,31 +1,62 @@
-import { homedir } from 'node:os';
-import { existsSync, writeFileSync } from 'node:fs';
-import { join, win32, posix } from 'node:path';
+import { homedir } from "node:os";
+import { existsSync, writeFileSync } from "node:fs";
+import { join, win32, posix } from "node:path";
 
-import { compiled, interpreter, usesBun } from './layout.ts';
+import { compiled, interpreter, usesBun } from "./layout.ts";
 
-export const installed = compiled || import.meta.url.endsWith('.mjs');
+export const installed = compiled || import.meta.url.endsWith(".mjs");
 const nativeEntry = installed ? process.env.PI_HAND_NATIVE_ENTRY : undefined;
 if (installed) delete process.env.PI_HAND_NATIVE_ENTRY;
-export const bunFlags = ['--no-env-file', `--config=${process.platform === 'win32' ? 'NUL' : '/dev/null'}`];
+export const bunFlags = [
+  "--no-env-file",
+  `--config=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+];
 
 // Use the actual CLI entry point instead of passing arguments through a .cmd
 // shim. Only source builds use a host Pi.
-export function backend(host = 'pi') {
-  if (!installed && typeof Bun !== 'undefined') return { bin: host };
-  if (!nativeEntry) throw Error('Launch through the installed client.');
-  return { bin: interpreter, entry: nativeEntry, runtimeArgs: usesBun ? bunFlags : [] };
+export function backend(host = "pi") {
+  if (!installed && typeof Bun !== "undefined") return { bin: host };
+  if (!nativeEntry) throw Error("Launch through the installed client.");
+  return {
+    bin: interpreter,
+    entry: nativeEntry,
+    runtimeArgs: usesBun ? bunFlags : [],
+  };
 }
 
 // No real provider, user settings or login environment in the demo/guest probe.
-export function isolatedEnv(home: string, agent: string, windows = process.platform === 'win32') {
-  const env: NodeJS.ProcessEnv = { HOME:home, TMPDIR:home, PATH:process.env.PATH,
-    PI_CODING_AGENT_DIR:agent, PI_OFFLINE:'1' };
+export function isolatedEnv(
+  home: string,
+  agent: string,
+  windows = process.platform === "win32",
+) {
+  const env: NodeJS.ProcessEnv = {
+    HOME: home,
+    TMPDIR: home,
+    PATH: process.env.PATH,
+    PI_CODING_AGENT_DIR: agent,
+    PI_OFFLINE: "1",
+  };
   if (windows) {
-    for (const key of ['SystemRoot','WINDIR','ComSpec','PATHEXT','ProgramFiles','ProgramFiles(x86)','ProgramW6432','PROCESSOR_ARCHITECTURE']) {
+    for (const key of [
+      "SystemRoot",
+      "WINDIR",
+      "ComSpec",
+      "PATHEXT",
+      "ProgramFiles",
+      "ProgramFiles(x86)",
+      "ProgramW6432",
+      "PROCESSOR_ARCHITECTURE",
+    ]) {
       if (process.env[key]) env[key] = process.env[key];
     }
-    Object.assign(env, { USERPROFILE:home, APPDATA:home, LOCALAPPDATA:home, TEMP:home, TMP:home });
+    Object.assign(env, {
+      USERPROFILE: home,
+      APPDATA: home,
+      LOCALAPPDATA: home,
+      TEMP: home,
+      TMP: home,
+    });
   }
   return env;
 }
@@ -33,28 +64,62 @@ export function isolatedEnv(home: string, agent: string, windows = process.platf
 // Drive-absolute paths only. Never interpret pasted names as UNC/device paths,
 // alternate streams or implicitly relative to another drive's current directory.
 export function drivePath(path: string) {
-  return /^[a-z]:[\\/]/i.test(path) && !/[:*?"<>|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path.slice(2));
+  return (
+    /^[a-z]:[\\/]/i.test(path) &&
+    !/[:*?"<>|\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path.slice(2))
+  );
 }
 
-export function resumeCommand(root:string, file:string, windows = process.platform === 'win32', npm = false, bun = false) {
+export function resumeCommand(
+  root: string,
+  file: string,
+  windows = process.platform === "win32",
+  npm = false,
+  bun = false,
+) {
   if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + file)) return;
-  const runtime = bun ? `bun --no-env-file --config=${windows ? 'NUL' : '/dev/null'}` : 'node';
+  const runtime = bun
+    ? `bun --no-env-file --config=${windows ? "NUL" : "/dev/null"}`
+    : "node";
   if (windows) {
     // PowerShell treats curly quotes as syntax too. Skip ambiguous hints.
-    if (!drivePath(root) || !drivePath(file) || /[\u2018-\u201b]/u.test(root + file)) return;
-    const quote = (s:string) => "'" + s.replaceAll("'", "''") + "'";
-    const launcher = npm ? `${runtime} ${quote(win32.join(root,'bin','pi-hand.mjs'))}` : `& ${quote(win32.join(root,'pi-hand.ps1'))}`;
+    if (
+      !drivePath(root) ||
+      !drivePath(file) ||
+      /[\u2018-\u201b]/u.test(root + file)
+    )
+      return;
+    const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+    const launcher = npm
+      ? `${runtime} ${quote(win32.join(root, "bin", "pi-hand.mjs"))}`
+      : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
     return `${launcher} --session ${quote(file)}`;
   }
-  const quote = (s:string) => "'" + s.replaceAll("'", "'\\''") + "'";
-  const launcher = npm ? `${runtime} ${quote(posix.join(root,'bin','pi-hand.mjs'))}` : quote(join(root,'pi-hand'));
+  const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+  const launcher = npm
+    ? `${runtime} ${quote(posix.join(root, "bin", "pi-hand.mjs"))}`
+    : quote(join(root, "pi-hand"));
   return `${launcher} --session ${quote(file)}`;
 }
 
 // Pi's official installer optionally provisions Portable Git outside PATH.
 // Carry just that shell choice into the disposable demo, not the real profile.
-export function fixtureShell(agent: string, settings: Record<string,unknown> = {}) {
-  const shellPath = join(homedir(), '.pi', 'agent', 'win-git-bash', 'bin', 'bash.exe');
-  if (process.platform === 'win32' && existsSync(shellPath)) settings.shellPath = shellPath;
-  if (Object.keys(settings).length) writeFileSync(join(agent,'settings.json'), JSON.stringify(settings), {flag:'wx'});
+export function fixtureShell(
+  agent: string,
+  settings: Record<string, unknown> = {},
+) {
+  const shellPath = join(
+    homedir(),
+    ".pi",
+    "agent",
+    "win-git-bash",
+    "bin",
+    "bash.exe",
+  );
+  if (process.platform === "win32" && existsSync(shellPath))
+    settings.shellPath = shellPath;
+  if (Object.keys(settings).length)
+    writeFileSync(join(agent, "settings.json"), JSON.stringify(settings), {
+      flag: "wx",
+    });
 }

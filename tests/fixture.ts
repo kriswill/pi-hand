@@ -1,15 +1,20 @@
-import { setTimeout as sleep } from 'node:timers/promises';
-import { writeFile } from 'node:fs/promises';
-import { delimiter, join } from 'node:path';
-import { installed } from '../tui/platform.ts';
+import { setTimeout as sleep } from "node:timers/promises";
+import { writeFile } from "node:fs/promises";
+import { delimiter, join } from "node:path";
+import { installed } from "../tui/platform.ts";
 
 // Bun prepends node_modules/.bin, which contains the pinned SDK CLI. Test the host by default.
-const hostPath = (process.env.PATH ?? '')
+const hostPath = (process.env.PATH ?? "")
   .split(delimiter)
-  .filter((dir) => !dir.endsWith('node_modules/.bin'))
+  .filter((dir) => !dir.endsWith("node_modules/.bin"))
   .join(delimiter);
-export const pi = process.env.PI_HAND_TEST_BIN ?? (installed ? process.execPath : Bun.which('pi', { PATH: hostPath }));
-if (!pi) throw new Error('Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.');
+export const pi =
+  process.env.PI_HAND_TEST_BIN ??
+  (installed ? process.execPath : Bun.which("pi", { PATH: hostPath }));
+if (!pi)
+  throw new Error(
+    "Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.",
+  );
 if (!installed) console.log(`Testing ${pi}`);
 
 export type RequestBody = {
@@ -17,78 +22,169 @@ export type RequestBody = {
   tools?: { function: { name: string; parameters: { required: string[] } } }[];
 };
 export const requests: RequestBody[] = [];
-export type BashCall = { command: string; description?: string; timeout?: number };
-export const fixture: { hold?: Promise<void>; rejectAt?: number; bashCall?: BashCall; sequence?: BashCall[]; repeat?: number; summaryDelay?: number; overflows?: number; failOnce?: number | 'overflow'; nextInput?: number; inputSequence?: number[]; truncate?: boolean; reply?: string; summaryReply?: string; intro?: string; demo?: (body: RequestBody) => Response; usage?: boolean } = {};
-const serve = typeof Bun === 'undefined' ? (await import('./node-loopback.ts')).loopback : Bun.serve;
+export type BashCall = {
+  command: string;
+  description?: string;
+  timeout?: number;
+};
+export const fixture: {
+  hold?: Promise<void>;
+  rejectAt?: number;
+  bashCall?: BashCall;
+  sequence?: BashCall[];
+  repeat?: number;
+  summaryDelay?: number;
+  overflows?: number;
+  failOnce?: number | "overflow";
+  nextInput?: number;
+  inputSequence?: number[];
+  truncate?: boolean;
+  reply?: string;
+  summaryReply?: string;
+  intro?: string;
+  demo?: (body: RequestBody) => Response;
+  usage?: boolean;
+} = {};
+const serve =
+  typeof Bun === "undefined"
+    ? (await import("./node-loopback.ts")).loopback
+    : Bun.serve;
 export const server = await serve({
-  hostname: '127.0.0.1',
+  hostname: "127.0.0.1",
   port: 0,
   async fetch(req: Request) {
-    if (req.method !== 'POST' || new URL(req.url).pathname !== '/v1/chat/completions') {
+    if (
+      req.method !== "POST" ||
+      new URL(req.url).pathname !== "/v1/chat/completions"
+    ) {
       return new Response(null, { status: 404 });
     }
     const body = (await req.json()) as RequestBody;
     if (fixture.demo) return fixture.demo(body);
     requests.push(body);
     if (fixture.hold) await fixture.hold;
-    if (fixture.summaryDelay && !body.tools?.length) await sleep(fixture.summaryDelay);
+    if (fixture.summaryDelay && !body.tools?.length)
+      await sleep(fixture.summaryDelay);
     if (fixture.overflows && body.tools?.length) {
       fixture.overflows--;
-      fixture.failOnce = 'overflow';
+      fixture.failOnce = "overflow";
     }
     if (requests.length === fixture.rejectAt) fixture.failOnce = 400;
     if (fixture.failOnce) {
       const status = fixture.failOnce;
       fixture.failOnce = undefined;
-      if (status === 'overflow') return Response.json({ error: {
-        message: "This model's maximum context length is 4096 tokens. You requested 4200 tokens.",
-        code: 'context_length_exceeded',
-      } }, { status: 400 });
-      return Response.json({ error: { message: 'Synthetic failure' } }, { status });
+      if (status === "overflow")
+        return Response.json(
+          {
+            error: {
+              message:
+                "This model's maximum context length is 4096 tokens. You requested 4200 tokens.",
+              code: "context_length_exceeded",
+            },
+          },
+          { status: 400 },
+        );
+      return Response.json(
+        { error: { message: "Synthetic failure" } },
+        { status },
+      );
     }
-    const command = fixture.sequence ? fixture.sequence.shift() : fixture.bashCall;
+    const command = fixture.sequence
+      ? fixture.sequence.shift()
+      : fixture.bashCall;
     const call = command && requests.length <= (fixture.repeat ?? 1);
     const tool = {
-      index: 0, id: `call_fixture_${requests.length}`, type: 'function',
-      function: { name: 'bash', arguments: JSON.stringify(command) },
+      index: 0,
+      id: `call_fixture_${requests.length}`,
+      type: "function",
+      function: { name: "bash", arguments: JSON.stringify(command) },
     };
-    const reply = !body.tools?.length && fixture.summaryReply ? fixture.summaryReply : fixture.reply;
+    const reply =
+      !body.tools?.length && fixture.summaryReply
+        ? fixture.summaryReply
+        : fixture.reply;
     const chunks = [
-      { delta: { role: 'assistant', ...(call ? { content: fixture.intro, tool_calls: [tool] } : { content: reply ?? 'OK' }) }, finish_reason: null },
-      { delta: {}, finish_reason: call ? 'tool_calls' : fixture.truncate ? 'length' : 'stop' },
+      {
+        delta: {
+          role: "assistant",
+          ...(call
+            ? { content: fixture.intro, tool_calls: [tool] }
+            : { content: reply ?? "OK" }),
+        },
+        finish_reason: null,
+      },
+      {
+        delta: {},
+        finish_reason: call
+          ? "tool_calls"
+          : fixture.truncate
+            ? "length"
+            : "stop",
+      },
     ].map((choice) =>
       JSON.stringify({
-        id: 'test',
-        object: 'chat.completion.chunk',
-        model: 'fixture',
+        id: "test",
+        object: "chat.completion.chunk",
+        model: "fixture",
         created: 1,
         choices: [{ index: 0, ...choice }],
       }),
     );
     const input = fixture.inputSequence?.shift() ?? fixture.nextInput ?? 100;
     fixture.nextInput = undefined;
-    if (fixture.usage) chunks.push(JSON.stringify({
-      id: 'test', object: 'chat.completion.chunk', model: 'fixture', choices: [],
-      usage: { prompt_tokens: input, completion_tokens: 12, total_tokens: input + 12,
-        prompt_tokens_details: { cached_tokens: 70 }, completion_tokens_details: { reasoning_tokens: 4 } },
-    }));
-    return new Response([...chunks, '[DONE]'].map((c) => `data: ${c}\n\n`).join(''), {
-      headers: { 'Content-Type': 'text/event-stream' },
-    });
+    if (fixture.usage)
+      chunks.push(
+        JSON.stringify({
+          id: "test",
+          object: "chat.completion.chunk",
+          model: "fixture",
+          choices: [],
+          usage: {
+            prompt_tokens: input,
+            completion_tokens: 12,
+            total_tokens: input + 12,
+            prompt_tokens_details: { cached_tokens: 70 },
+            completion_tokens_details: { reasoning_tokens: 4 },
+          },
+        }),
+      );
+    return new Response(
+      [...chunks, "[DONE]"].map((c) => `data: ${c}\n\n`).join(""),
+      {
+        headers: { "Content-Type": "text/event-stream" },
+      },
+    );
   },
 });
 
-export async function configure(agent: string, priced = false, contextWindow = 100000, midSystem = false) {
+export async function configure(
+  agent: string,
+  priced = false,
+  contextWindow = 100000,
+  midSystem = false,
+) {
   await writeFile(
-    join(agent, 'models.json'),
+    join(agent, "models.json"),
     JSON.stringify({
       providers: {
         localtest: {
           baseUrl: `http://127.0.0.1:${server.port}/v1`,
-          api: 'openai-completions',
-          apiKey: 'fixture-only',
-          models: [{ id: 'fixture', ...(midSystem ? { compat: { supportsMidConvoSystemMessages: true } } : {}), input: ['text', 'image'], contextWindow, maxTokens: 1000,
-            ...(priced ? { cost: { input: 2, output: 5, cacheRead: 1, cacheWrite: 3 } } : {}) }],
+          api: "openai-completions",
+          apiKey: "fixture-only",
+          models: [
+            {
+              id: "fixture",
+              ...(midSystem
+                ? { compat: { supportsMidConvoSystemMessages: true } }
+                : {}),
+              input: ["text", "image"],
+              contextWindow,
+              maxTokens: 1000,
+              ...(priced
+                ? { cost: { input: 2, output: 5, cacheRead: 1, cacheWrite: 3 } }
+                : {}),
+            },
+          ],
         },
       },
     }),

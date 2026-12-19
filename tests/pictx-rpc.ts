@@ -1,66 +1,156 @@
-import { response, reviewPrefix } from '../src/context/batch.ts';
+import { response, reviewPrefix } from "../src/context/batch.ts";
 // One isolated Pi process per turn. The loopback fixture is shared, so run turns serially.
-import assert from 'node:assert/strict';
-import { connect, rpcTransport, type Event } from '../tui/rpc.ts';
-import { fixture, pi, requests, type BashCall } from './fixture.ts';
+import assert from "node:assert/strict";
+import { connect, rpcTransport, type Event } from "../tui/rpc.ts";
+import { fixture, pi, requests, type BashCall } from "./fixture.ts";
 
-export async function rpcTurn({ cwd, env, path, command, flags, message, approve = false, grant, inputs, stock = false, description = 'Inspect data' }: {
-  cwd: string; env: NodeJS.ProcessEnv; path: string; command?: string | BashCall[]; flags: string[]; message: string;
-  stock?: boolean; inputs?: number[]; approve?: boolean; grant?: {id: string; revoke?: boolean}; description?: string;
+export async function rpcTurn({
+  cwd,
+  env,
+  path,
+  command,
+  flags,
+  message,
+  approve = false,
+  grant,
+  inputs,
+  stock = false,
+  description = "Inspect data",
+}: {
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  path: string;
+  command?: string | BashCall[];
+  flags: string[];
+  message: string;
+  stock?: boolean;
+  inputs?: number[];
+  approve?: boolean;
+  grant?: { id: string; revoke?: boolean };
+  description?: string;
 }) {
   const events: Event[] = [];
-  const rpc = (stock ? rpcTransport : connect)({ bin: pi!, cwd, env, args: ['--no-extensions', '--no-mcp', '--provider', 'localtest',
-    '--model', 'fixture', '--session', path, ...flags] }, e => events.push(e));
+  const rpc = (stock ? rpcTransport : connect)(
+    {
+      bin: pi!,
+      cwd,
+      env,
+      args: [
+        "--no-extensions",
+        "--no-mcp",
+        "--provider",
+        "localtest",
+        "--model",
+        "fixture",
+        "--session",
+        path,
+        ...flags,
+      ],
+    },
+    (e) => events.push(e),
+  );
   const running = rpc.run();
   let release = () => {};
-  if (grant) fixture.hold = new Promise<void>(resolve => { release = resolve; });
+  if (grant)
+    fixture.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
   try {
     const previews: string[] = [];
     const notes: string[] = [];
-    let errors = 0, dialogs = 0;
+    let errors = 0,
+      dialogs = 0;
     const start = requests.length;
     fixture.sequence = Array.isArray(command) ? command.slice() : undefined;
-    fixture.bashCall = typeof command === 'string' ? { command, description } : undefined;
+    fixture.bashCall =
+      typeof command === "string" ? { command, description } : undefined;
     const steps = fixture.sequence?.length ?? inputs?.length ?? 1;
     fixture.inputSequence = inputs?.slice();
     fixture.repeat = start + steps;
-    rpc.send({ type: 'prompt', message });
+    rpc.send({ type: "prompt", message });
     const deadline = Date.now() + 8000;
     let action: string | undefined;
     for (;;) {
       if (grant && !action && requests.length > start) {
-        action = rpc.send({ type: 'prompt', message: `/hand context grant exclude ${grant.id}` });
+        action = rpc.send({
+          type: "prompt",
+          message: `/hand context grant exclude ${grant.id}`,
+        });
       }
-      assert.ok(Date.now() < deadline, 'RPC timeout');
+      assert.ok(Date.now() < deadline, "RPC timeout");
       const e = events.shift();
-      if (!e) { await Bun.sleep(10); continue; }
-      if (e.type === 'extension_error' || (e.type === 'response' && !e.success)) throw new Error(e.error);
-      if (e.type === 'response' && e.id === action && grant) {
+      if (!e) {
+        await Bun.sleep(10);
+        continue;
+      }
+      if (e.type === "extension_error" || (e.type === "response" && !e.success))
+        throw new Error(e.error);
+      if (e.type === "response" && e.id === action && grant) {
         if (grant.revoke) {
           grant.revoke = false;
-          action = rpc.send({ type: 'prompt', message: '/hand context revoke' });
+          action = rpc.send({
+            type: "prompt",
+            message: "/hand context revoke",
+          });
         } else release();
         continue;
       }
-      if (e.type === 'message_end' && e.message.role === 'assistant' && e.message.stopReason === 'error') errors++;
-      if (e.type === 'extension_ui_request') {
-        if (e.method === 'input' || e.method === 'confirm') dialogs++;
-        if (e.method === 'input') {
+      if (
+        e.type === "message_end" &&
+        e.message.role === "assistant" &&
+        e.message.stopReason === "error"
+      )
+        errors++;
+      if (e.type === "extension_ui_request") {
+        if (e.method === "input" || e.method === "confirm") dialogs++;
+        if (e.method === "input") {
           previews.push(e.title);
-          const yes = approve || (grant && e.title.startsWith('Delegate ONE'));
-          const reply = e.placeholder?.startsWith(reviewPrefix) ? response(e.placeholder, e.title) : 'yes';
-          rpc.send({ type: 'extension_ui_response', id: e.id, value: yes ? reply : '' });
+          const yes = approve || (grant && e.title.startsWith("Delegate ONE"));
+          const reply = e.placeholder?.startsWith(reviewPrefix)
+            ? response(e.placeholder, e.title)
+            : "yes";
+          rpc.send({
+            type: "extension_ui_response",
+            id: e.id,
+            value: yes ? reply : "",
+          });
         }
-        if (e.method === 'confirm') {
-          rpc.send({ type: 'extension_ui_response', id: e.id, confirmed: approve });
+        if (e.method === "confirm") {
+          rpc.send({
+            type: "extension_ui_response",
+            id: e.id,
+            confirmed: approve,
+          });
         }
-        if (e.method === 'notify') notes.push(e.message);
+        if (e.method === "notify") notes.push(e.message);
       }
-      if (e.type === 'agent_settled' || (e.type === 'response' && e.command === 'prompt' && e.data.disposition === 'handled')) break;
+      if (
+        e.type === "agent_settled" ||
+        (e.type === "response" &&
+          e.command === "prompt" &&
+          e.data.disposition === "handled")
+      )
+        break;
     }
     const calls = requests.slice(start);
-    if (message.startsWith('/')) assert.equal(calls.length, 0);
+    if (message.startsWith("/")) assert.equal(calls.length, 0);
     else assert.equal(calls.length, command ? steps + 1 : 1);
-    return { previews, notes, errors, dialogs, calls, first: calls[0]!, last: calls.at(-1)!, output: calls.at(-1)?.messages.at(-1)?.content ?? '' };
-  } finally { fixture.sequence = undefined; fixture.inputSequence = undefined; release(); fixture.hold = undefined; rpc.close(); await running; }
+    return {
+      previews,
+      notes,
+      errors,
+      dialogs,
+      calls,
+      first: calls[0]!,
+      last: calls.at(-1)!,
+      output: calls.at(-1)?.messages.at(-1)?.content ?? "",
+    };
+  } finally {
+    fixture.sequence = undefined;
+    fixture.inputSequence = undefined;
+    release();
+    fixture.hold = undefined;
+    rpc.close();
+    await running;
+  }
 }

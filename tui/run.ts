@@ -1,95 +1,156 @@
-import { createHash } from 'node:crypto';
-import type { JsonAgentSessionEvent } from '@earendil-works/pi-coding-agent';
-import { Conversation } from './view.ts';
+import { createHash } from "node:crypto";
+import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { Conversation } from "./view.ts";
 
-type Message = Extract<JsonAgentSessionEvent, { type: 'message_end' }>['message'];
+type Message = Extract<
+  JsonAgentSessionEvent,
+  { type: "message_end" }
+>["message"];
 
 export class Run {
   started?: number;
-  phase = 'Thinking';
+  phase = "Thinking";
   queued = 0;
-  private outcome = '';
+  private outcome = "";
   private tokens = 0;
   private partial = 0;
   private tools = 0;
   private displayed: string[] = [];
   constructor(readonly chat: Conversation) {}
 
-  get busy() { return this.started !== undefined; }
-  get elapsed() { return this.started === undefined ? 0 : (performance.now() - this.started) / 1000; }
-  get activityPhase() { return this.tools ? 'Running' : this.phase; }
-  get outputTokens() { return this.tokens + this.partial; }
+  get busy() {
+    return this.started !== undefined;
+  }
+  get elapsed() {
+    return this.started === undefined
+      ? 0
+      : (performance.now() - this.started) / 1000;
+  }
+  get activityPhase() {
+    return this.tools ? "Running" : this.phase;
+  }
+  get outputTokens() {
+    return this.tokens + this.partial;
+  }
 
   // A tree navigation can change the active messages without changing sessionId.
   // Keep fingerprints, not a second copy of the conversation or attachment data.
   reconcile(messages: Message[], changed: boolean, reset: () => void) {
-    const visible = messages.filter(m => ['user', 'assistant', 'toolResult', 'custom'].includes(m.role));
-    if (!changed && visible.length === this.displayed.length &&
-        visible.every((m, i) => createHash('sha256').update(JSON.stringify(m)).digest('hex') === this.displayed[i])) return;
+    const visible = messages.filter((m) =>
+      ["user", "assistant", "toolResult", "custom"].includes(m.role),
+    );
+    if (
+      !changed &&
+      visible.length === this.displayed.length &&
+      visible.every(
+        (m, i) =>
+          createHash("sha256").update(JSON.stringify(m)).digest("hex") ===
+          this.displayed[i],
+      )
+    )
+      return;
     reset();
     this.displayed = [];
     for (const message of visible) this.message(message);
   }
 
   message(m: Message) {
-    if (['user', 'assistant', 'toolResult', 'custom'].includes(m.role)) {
-      this.displayed.push(createHash('sha256').update(JSON.stringify(m)).digest('hex'));
+    if (["user", "assistant", "toolResult", "custom"].includes(m.role)) {
+      this.displayed.push(
+        createHash("sha256").update(JSON.stringify(m)).digest("hex"),
+      );
     }
-    if (m.role === 'user') {
-      this.chat.user(typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('\n'));
-      if (typeof m.content !== 'string') for (const p of m.content) if (p.type === 'image') this.chat.picture(p);
-    } else if (m.role === 'assistant') {
+    if (m.role === "user") {
+      this.chat.user(
+        typeof m.content === "string"
+          ? m.content
+          : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n"),
+      );
+      if (typeof m.content !== "string")
+        for (const p of m.content) if (p.type === "image") this.chat.picture(p);
+    } else if (m.role === "assistant") {
       this.chat.endDelta();
       this.outcome = m.stopReason;
       this.partial = 0;
       this.tokens += m.usage.output;
       for (const p of m.content) {
-        if (p.type === 'text') this.chat.prose(p.text);
-        if (p.type === 'toolCall') this.chat.tool(p.id, p.name, p.arguments);
+        if (p.type === "text") this.chat.prose(p.text);
+        if (p.type === "toolCall") this.chat.tool(p.id, p.name, p.arguments);
       }
       if (m.errorMessage) this.chat.note(m.errorMessage, true);
-    } else if (m.role === 'toolResult') {
-      const text = m.content.map(p => p.type === 'text' ? p.text : '').join('\n');
+    } else if (m.role === "toolResult") {
+      const text = m.content
+        .map((p) => (p.type === "text" ? p.text : ""))
+        .join("\n");
       this.chat.result(m.toolCallId, text, m.isError);
-      for (const p of m.content) if (p.type === 'image') this.chat.picture(p);
-    } else if (m.role === 'custom' && m.display) {
-      this.chat.note(typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('\n'));
+      for (const p of m.content) if (p.type === "image") this.chat.picture(p);
+    } else if (m.role === "custom" && m.display) {
+      this.chat.note(
+        typeof m.content === "string"
+          ? m.content
+          : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n"),
+      );
     }
   }
 
   event(e: JsonAgentSessionEvent) {
     switch (e.type) {
-      case 'agent_start':
-        if (!this.busy) { this.tokens = this.partial = 0; this.outcome = ''; }
+      case "agent_start":
+        if (!this.busy) {
+          this.tokens = this.partial = 0;
+          this.outcome = "";
+        }
         this.started ??= performance.now();
-        this.phase = 'Thinking';
+        this.phase = "Thinking";
         break;
-      case 'message_start': this.phase = 'Thinking'; break;
-      case 'message_update': {
+      case "message_start":
+        this.phase = "Thinking";
+        break;
+      case "message_update": {
         this.partial = e.usage.output;
         const delta = e.assistantMessageEvent;
-        if (delta.type === 'text_delta') { this.phase = 'Writing'; this.chat.delta(delta.delta); }
+        if (delta.type === "text_delta") {
+          this.phase = "Writing";
+          this.chat.delta(delta.delta);
+        }
         break;
       }
-      case 'message_end': this.message(e.message); break;
-      case 'tool_execution_start': this.tools++; break;
-      case 'tool_execution_end': this.tools = Math.max(0, this.tools - 1); break;
-      case 'queue_update': this.queued = e.steering.length + e.followUp.length; break;
-      case 'auto_retry_start': this.phase = `Retrying ${e.attempt}/${e.maxAttempts}`; break;
-      case 'compaction_start': this.phase = 'Compacting'; break;
-      case 'compaction_end':
+      case "message_end":
+        this.message(e.message);
+        break;
+      case "tool_execution_start":
+        this.tools++;
+        break;
+      case "tool_execution_end":
+        this.tools = Math.max(0, this.tools - 1);
+        break;
+      case "queue_update":
+        this.queued = e.steering.length + e.followUp.length;
+        break;
+      case "auto_retry_start":
+        this.phase = `Retrying ${e.attempt}/${e.maxAttempts}`;
+        break;
+      case "compaction_start":
+        this.phase = "Compacting";
+        break;
+      case "compaction_end":
         if (e.errorMessage) this.chat.note(e.errorMessage, true);
-        this.phase = 'Thinking';
+        this.phase = "Thinking";
         break;
-      case 'auto_retry_end':
+      case "auto_retry_end":
         if (e.finalError) this.chat.note(e.finalError, true);
-        this.phase = 'Thinking';
+        this.phase = "Thinking";
         break;
-      case 'agent_settled': {
+      case "agent_settled": {
         if (!this.busy) break;
-        const label = e.aborted || this.outcome === 'aborted' ? 'Interrupted after'
-          : this.outcome === 'length' ? 'Reply cut short after'
-          : this.outcome === 'stop' ? 'Worked for' : 'Failed after';
+        const label =
+          e.aborted || this.outcome === "aborted"
+            ? "Interrupted after"
+            : this.outcome === "length"
+              ? "Reply cut short after"
+              : this.outcome === "stop"
+                ? "Worked for"
+                : "Failed after";
         this.chat.finish(label, this.elapsed);
         this.started = undefined;
         this.tools = 0;
