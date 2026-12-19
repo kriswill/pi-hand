@@ -41,7 +41,7 @@ if (process.argv.length === 3 && process.argv[2] === '--doctor') {
     // Accept the frontend only where a package manager installs this package's
     // own dependency: nested, or hoisted beside it. Module resolution would also
     // search NODE_PATH, the home directory and every ancestor node_modules.
-    const { matchesTarget } = await import('./native.mjs');
+    const { matchesTarget, runFrontend } = await import('./native.mjs');
     const root = dirname(dirname(realpathSync(file)));
     const places = [join(root, 'node_modules', name)];
     if (root.endsWith(join(sep, 'node_modules', manifest.name))) places.push(join(root, '../..', name));
@@ -51,7 +51,9 @@ if (process.argv.length === 3 && process.argv[2] === '--doctor') {
         const dir = realpathSync(place);
         const artifact = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
         const candidate = join(dir, process.platform === 'win32' ? 'pi-hand.exe' : 'pi-hand');
-        if (artifact.name !== name || artifact.version !== manifest.version || !statSync(candidate).isFile()) continue;
+        const stat = statSync(candidate);
+        if (artifact.name !== name || artifact.version !== manifest.version || !stat.isFile() ||
+            artifact.piHandNative?.bytes !== stat.size) continue;
         accessSync(candidate, constants.X_OK);
         if (!matchesTarget(candidate,process.platform,process.arch)) continue;
         binary = candidate;
@@ -65,13 +67,7 @@ if (process.argv.length === 3 && process.argv[2] === '--doctor') {
       // CLI, and under Node BUN_OPTIONS would newly apply: the JS client ignores it.
       const { BUN_BE_BUN, ...env } = process.env;
       if (!process.versions.bun) delete env.BUN_OPTIONS;
-      let child;
-      try {
-        // Node aborts on execve failure. Spawn instead so a missing loader or
-        // incompatible OS can fall back without replaying a started session.
-        child = spawnSync(binary, args, { stdio: 'inherit', env });
-      } catch {} // A spawn failure leaves the JS client in charge.
-      if (child && !child.error) process.exit(child.status ?? 1);
+      await runFrontend(binary,args,env);
     }
   }
   if (process.argv[2] === '--self-test') await import('../tests/native-rpc.mjs');

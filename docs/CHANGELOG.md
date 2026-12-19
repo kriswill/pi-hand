@@ -2,8 +2,8 @@
 
 ## 0.2.0-rc.2
 
-- For contributors: the [native npm pilot](NATIVE-NPM.md) builds private full and trimmed frontends for Linux and Windows (x64 and ARM64) and Apple Silicon. Intel Macs keep the JavaScript client.
-- The public npm package still ships JavaScript without native dependencies.
+- The RC.2 release package selects a trimmed native terminal on Linux glibc and Windows (x64 and ARM64) and Apple Silicon. Pi still runs under the original interpreter. Intel Macs and installs without the optional package use JavaScript.
+- `pi-hand --self-test` reports a successful native frontend check separately from Pi RPC. See [installation and fallback](CLIENT.md#native-release-candidate).
 
 ## 0.2.0-rc.1
 

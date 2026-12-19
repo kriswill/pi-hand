@@ -2,14 +2,15 @@
 // disk beside the public package so its loaders, themes and WASM still work.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { openSync, closeSync, readSync, copyFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { statSync, openSync, closeSync, readSync, copyFileSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { runtime } from './bun-runtime.mjs';
 import { nativeBuild } from './native-targets.mjs';
 import { matchesTarget } from '../bin/native.mjs';
 import pkg from '../package.json' with {type:'json'};
 
 const [mode, selection] = process.argv.slice(2);
-const { dest, targets } = nativeBuild(mode, selection);
+const { dest, targets, release, flavor } = nativeBuild(mode, selection);
 assert.equal(`bun@${Bun.version}`, pkg.packageManager, 'Use the pinned Bun compiler');
 // Reusing a distro-patched host Bun can embed a machine-specific dynamic
 // loader. Check the interpreter in the first ELF page before packaging.
@@ -43,13 +44,18 @@ try {
     // executable isn't needed: the manifest allowlist includes just this file.
     rmSync(binary,{force:true});
     execFileSync(process.execPath,['build','--compile',`--target=${compiler}`,'--no-compile-autoload-dotenv',
-      '--no-compile-autoload-bunfig','--compile-autoload-package-json', ...(mode === 'trim' ? ['--trim'] : []),
+      '--no-compile-autoload-bunfig','--compile-autoload-package-json',
+      ...(release ? [`--compile-executable-path=${await runtime(stage,compiler)}`] : []),
+      ...(flavor === 'trim' ? ['--trim'] : []),
       join(stage,'native.js'), `--outfile=${binary}`], {stdio:'inherit'});
     assert(matchesTarget(binary,os,cpu),`Unexpected executable format for ${target}`);
     if (os === 'linux') checkLinuxLoader(binary,cpu);
-    const manifest = {name,version:pkg.version,private:true,os:[os],cpu:[cpu],license:pkg.license,
-      ...(os === 'linux' ? {libc:['glibc']} : {}), files:[file,'LICENSE.md','THIRD_PARTY_NOTICES.md']};
-    for (const notice of manifest.files.slice(1)) copyFileSync(notice,join(stage,notice));
+    const notices = ['LICENSE.md','THIRD_PARTY_NOTICES.md','BUN-LICENSE.md'];
+    const manifest = {name,version:pkg.version,os:[os],cpu:[cpu],repository:pkg.repository,
+      license:'SEE LICENSE IN THIRD_PARTY_NOTICES.md', ...(release ? {} : {private:true}),
+      piHandNative:{flavor,bytes:statSync(binary).size,bun:Bun.version},
+      ...(os === 'linux' ? {libc:['glibc']} : {}), files:[file,'native.js',...notices]};
+    for (const notice of notices) copyFileSync(notice,join(stage,notice));
     writeFileSync(join(stage,'package.json'),JSON.stringify(manifest,null,2));
     const [packed] = JSON.parse(execFileSync('npm',['pack','--ignore-scripts','--json'],{cwd:stage}));
     assert.deepEqual(packed.files.map(f=>f.path).sort(),[...manifest.files,'package.json'].sort());
