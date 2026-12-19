@@ -31,6 +31,15 @@ test("phase color changes without moving text, and motion can be disabled", () =
   );
 });
 
+test("the tangerine activity pulse stays within truecolor range", () => {
+  expect(activity("Running", 0, 0, 80, true, false)).toContain(
+    "38;2;255;149;0m●",
+  );
+  expect(activity("Running", 1, 0, 80, true, false)).toContain(
+    "38;2;255;191;42m●",
+  );
+});
+
 test("idle and stopped activity clocks do not repaint", async () => {
   let frames = 0;
   const active = activityClock(() => frames++, true);
@@ -53,7 +62,7 @@ test("wordmark keeps its spacing and gradient, sweeping only while active", () =
   const idle = wordmark(undefined, true, false);
   const active = wordmark(1.5, true, false);
   expect(idle).toContain("38;2;255;255;255mπ");
-  expect(idle).toContain("38;2;179;139;255md");
+  expect(idle).toContain("38;2;255;149;0md");
   expect(plain(idle)).toBe("π   pi-hand");
   expect(plain(active)).toBe(plain(idle));
   expect(visibleWidth(active)).toBe(11);

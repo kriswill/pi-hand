@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 512 512" role="img"><title>pi-hand · cursive π</title>
+<defs>
+<linearGradient id="paper" gradientUnits="userSpaceOnUse" x1="68" y1="0" x2="455" y2="512"><stop offset="0" stop-color="#221832"/><stop offset="0.52" stop-color="#151021"/><stop offset="1" stop-color="#0e0b16"/></linearGradient>
+<linearGradient id="nib" gradientUnits="userSpaceOnUse" x1="90" y1="139" x2="386" y2="254"><stop offset="0" stop-color="#ffbb61"/><stop offset="0.35" stop-color="#ff927f"/><stop offset="0.68" stop-color="#ff7f9f"/><stop offset="1" stop-color="#d382ff"/></linearGradient>
+<linearGradient id="down" gradientUnits="userSpaceOnUse" x1="169" y1="155" x2="178" y2="408"><stop offset="0" stop-color="#ff9786"/><stop offset="0.22" stop-color="#ef89c4"/><stop offset="0.53" stop-color="#bd8aff"/><stop offset="1" stop-color="#8766ff"/></linearGradient>
+<linearGradient id="up" gradientUnits="userSpaceOnUse" x1="278" y1="160" x2="380" y2="394"><stop offset="0" stop-color="#ffa098"/><stop offset="0.31" stop-color="#eb8bdf"/><stop offset="0.62" stop-color="#bc8aff"/><stop offset="1" stop-color="#8b6cff"/></linearGradient>
+<linearGradient id="wash" gradientUnits="userSpaceOnUse" x1="76" y1="72" x2="298" y2="418"><stop offset="0" stop-color="#ffc05e"/><stop offset="0.28" stop-color="#ff967f"/><stop offset="0.5" stop-color="#fc86b4"/><stop offset="0.78" stop-color="#bd8bff"/><stop offset="1" stop-color="#8863ff"/></linearGradient>
+<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="120" y1="0" x2="450" y2="512"><stop offset="0" stop-color="#4a3959"/><stop offset="0.76" stop-color="#39294d"/><stop offset="1" stop-color="#322443"/></linearGradient>
+</defs><rect x="1" y="1" width="510" height="510" rx="111" fill="url(#paper)" stroke="url(#edge)" stroke-width="2"/><path fill="url(#down)" d="M171 163 C165 229 144 300 104 347 C86 369 80 392 105 404 C126 414 148 400 164 375 C192 331 203 258 218 172 Z"/>
+<path fill="url(#up)" d="M293 163 C268 218 235 300 239 353 C241 390 262 409 298 407 C348 404 394 347 423 295 C430 282 422 274 412 284 C376 322 341 349 318 350 C291 351 315 277 369 165 Z"/>
+<path fill="url(#nib)" d="M60 225 C76 156 123 118 196 119 C272 120 354 148 438 99 C452 91 457 100 451 116 C432 168 390 197 334 198 C272 199 215 173 157 180 C118 184 93 202 71 229 C65 236 58 235 60 225 Z"/>
+</svg>

@@ -26,7 +26,7 @@ const out = process.stdout;
 const prompt = "Which checks passed in the sample report?";
 const dim = rgbColor(88, 88, 88);
 const muted = rgbColor(160, 160, 160);
-const violet = rgbColor(179, 139, 255);
+const tangerine = rgbColor(255, 149, 0);
 const green = rgbColor(48, 220, 125);
 const color = (fg: typeof dim, text: string) =>
   styleText(text, { fg }, "truecolor");
@@ -41,11 +41,11 @@ let accepted = false;
 function frame(width: number) {
   const rail = color(dim, " │");
   const lines = [
-    color(violet, "  π   pi-hand") + color(muted, "  ·  local RPC preview"),
+    color(tangerine, "  π   pi-hand") + color(muted, "  ·  local RPC preview"),
     "",
   ];
   for (const [i, line] of wrapTextWithAnsi(user, width - 4).entries()) {
-    const content = (i ? "   " : ` ${color(violet, "›")} `) + line;
+    const content = (i ? "   " : ` ${color(tangerine, "›")} `) + line;
     lines.push(
       styleText(
         content + " ".repeat(Math.max(0, width - visibleWidth(content))),
@@ -74,7 +74,7 @@ function frame(width: number) {
       ? color(dim, " ╰─ ") +
           color(green, "✓") +
           color(muted, ` Worked for ${seconds}s`)
-      : color(violet, " ● ") + color(muted, `Working…  ${seconds}s`),
+      : color(tangerine, " ● ") + color(muted, `Working…  ${seconds}s`),
   );
   return lines.join("\n");
 }

@@ -57,7 +57,7 @@ Windows uses a waiting Bun process to restart the frontend in the same terminal.
 
 ### Daily development
 
-Run `pi-hand-dev` in the project you want Pi to work in. To edit pi-hand itself, launch from the setup checkout. The launcher runs that checkout’s `tui/main.ts` and pinned Pi CLI under Bun, even if another `pi` is on PATH. `/status` shows `TypeScript source`. Live development uses tangerine highlights when color is enabled. For the packaged client, run `pi-hand` instead.
+Run `pi-hand-dev` in the project you want Pi to work in. To edit pi-hand itself, launch from the setup checkout. The launcher runs that checkout’s `tui/main.ts` and pinned Pi CLI under Bun, even if another `pi` is on PATH. `/status` shows `TypeScript source`. Live development uses violet (`#B38BFF`) highlights when color is enabled. For the packaged client, run `pi-hand` instead.
 
 **Upgrading from the two-mode launcher?** Quit all dev sessions and rerun `bun run setup-dev` once from your trusted checkout. Drop the old `-j` or `--source` flag from aliases and saved commands. To resume, use `pi-hand-dev --resume ID`.
 
