@@ -1,8 +1,12 @@
 # pi-hand changelog
 
+## Unreleased
+
+- `pi-hand-dev` runs the live checkout and watches for edits by default. Rerun `bun run setup-dev` once and remove `-j` or `--source` from saved commands. No change to `pi-hand`.
+
 ## 0.2.0-rc.3
 
-- Return to one JavaScript package for Node and Bun, without a compiled frontend or platform downloads. Upgrading from RC.2? Close all sessions first, especially on Windows. After publication, use `npm install -g @kriswill/pi-hand@next` or `bun add -g @kriswill/pi-hand@next` with your existing package manager. Verify with `pi-hand --version` and `pi-hand --self-test`.
+- Return to one JavaScript package for Node and Bun, without a compiled frontend or platform downloads. Upgrading from RC.2? Close all sessions first, especially on Windows. After publication, use `npm install -g --ignore-scripts @kriswill/pi-hand@next` or `bun add -g --ignore-scripts @kriswill/pi-hand@next` with your existing package manager. Verify with `pi-hand --version` and `pi-hand --self-test`.
 - Resume saved conversations with short, project-local IDs. The exit command preserves live development mode. Full session UUIDs and explicit paths still work.
 - Show the active frontend in `/status` and `/usage`. Highlight only the failure count in red in folded and expanded tool runs.
 - For contributors: `bun run setup-dev` installs a private JavaScript build. `pi-hand-dev -j` runs live TypeScript with tangerine highlights and reloads at idle without replaying the conversation. Use `bun run remove-dev` to undo setup.
@@ -24,7 +28,7 @@
 ## 0.1.3
 
 - Standard Bun global installs now run the terminal and Pi under Bun. See the [Bun guide](CLIENT.md#bun-global-installs) for direct launch without Node.
-- On Linux and macOS, use `pi-hand --update` to confirm a Bun global upgrade. Coming from 0.1.2 or earlier? Run `bun add -g @kriswill/pi-hand@latest` first.
+- On Linux and macOS, use `pi-hand --update` to confirm a Bun global upgrade. Coming from 0.1.2 or earlier? Run `bun add -g --ignore-scripts @kriswill/pi-hand@latest` first.
 - `pi-hand --doctor` lists the active installation, runtime, Pi dependencies and other launchers on PATH. `/status` shows the runtime. Update checks warn about duplicate installs.
 - The standalone package now uses Pi 1.10.0.
 

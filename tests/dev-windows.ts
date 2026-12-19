@@ -53,7 +53,6 @@ try {
     [
       process.execPath,
       launcher,
-      "-j",
       "--no-mcp",
       "--no-extensions",
       "--provider",

@@ -1392,7 +1392,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     }
     process.execve!(
       process.execPath,
-      [process.execPath, devLauncher, "-j", ...args],
+      [process.execPath, devLauncher, ...args],
       { ...process.env, PI_HAND_RELOAD_ID: id },
     );
     throw Error("Could not restart the dev launcher.");

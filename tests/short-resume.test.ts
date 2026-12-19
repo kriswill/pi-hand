@@ -91,9 +91,9 @@ test("short resume never accepts paths or conflicting session selectors", () => 
       false,
       true,
       "deadbeef",
-      "pi-hand-dev.cmd -j",
+      "pi-hand-dev.cmd",
     ),
-  ).toBe("pi-hand-dev.cmd -j --resume deadbeef");
+  ).toBe("pi-hand-dev.cmd --resume deadbeef");
 });
 
 test("resume launcher uses the exact dev shim and falls back when missing or shadowed", () => {
@@ -111,7 +111,7 @@ test("resume launcher uses the exact dev shim and falls back when missing or sha
     writeFileSync(join(bin, name), "", { mode: 0o755 });
     for (const ext of [".exe", ".ps1"])
       writeFileSync(join(other, "pi-hand-dev" + ext), "");
-    expect(live()).toBe(name + " -j");
+    expect(live()).toBe(name);
     const root = join(
       home,
       ".local/share/pi-hand-dev/node_modules/@kriswill/pi-hand",
@@ -120,8 +120,8 @@ test("resume launcher uses the exact dev shim and falls back when missing or sha
     writeFileSync(join(other, name), "", { mode: 0o755 });
     expect(live()).toBe(
       win
-        ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd" -j'
-        : '"$HOME/.local/bin/pi-hand-dev" -j',
+        ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd"'
+        : '"$HOME/.local/bin/pi-hand-dev"',
     );
     expect(resumeLauncher("source", home, true, home)).toBe(
       win ? undefined : "./pi-hand",

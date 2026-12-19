@@ -2,9 +2,9 @@
 
 To develop the standalone terminal, follow [Linux or macOS](#linux-or-macos) or [Windows PowerShell](#windows-powershell). For the separate Linux source archive, see [Release](RELEASE.md). To test the extension in Pi, see [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout).
 
-## Local JavaScript build
+## Live checkout
 
-Use [Bun 1.5.0](https://bun.com/docs/installation) (the exact `packageManager` version in `package.json`) and Bash. You don't need Node, npm or a global Pi installation for `setup-dev` or `pi-hand-dev`. Setup installs the checkout dependencies and bundles JavaScript without compiling an executable. It does **not** install Bun or edit your PATH.
+Use [Bun 1.5.0](https://bun.com/docs/installation) (the exact `packageManager` version in `package.json`) and Bash. You don't need Node, npm or a global Pi installation for `setup-dev` or `pi-hand-dev`. Setup installs the checkout dependencies and points the dev launcher at this checkout. It does not pack or install a second copy of pi-hand. It does **not** install Bun or edit your PATH.
 
 ### Linux or macOS
 
@@ -24,10 +24,10 @@ From the root of your trusted checkout:
 export PATH="$HOME/.local/bin:$PATH"
 bun run setup-dev
 pi-hand-dev --self-test       # isolated Pi RPC check
-pi-hand-dev -j                # live TypeScript
+pi-hand-dev                   # live TypeScript with automatic reload
 ```
 
-The `export` lasts only for this shell. To keep it, add that line to your shell startup file (typically `~/.bashrc` for interactive Bash or `~/.zshrc` for zsh), then open a new terminal. To skip the PATH change, launch directly with `"$HOME/.local/bin/pi-hand-dev" -j`.
+The `export` lasts only for this shell. To keep it, add that line to your shell startup file (typically `~/.bashrc` for interactive Bash or `~/.zshrc` for zsh), then open a new terminal. To skip the PATH change, launch directly with `"$HOME/.local/bin/pi-hand-dev"`.
 
 ### Windows PowerShell
 
@@ -48,34 +48,34 @@ $env:Path = "$bunBin;$HOME\.local\bin;$env:Path"
 bun --version                 # expect 1.5.0
 bun run setup-dev
 pi-hand-dev --self-test       # isolated Pi RPC check
-pi-hand-dev -j                # live TypeScript
+pi-hand-dev                   # live TypeScript with automatic reload
 ```
 
-For **future windows**, open **Edit environment variables for your account → User variables → Path → Edit**. Add the Bun directory and `%USERPROFILE%\.local\bin` as separate entries if missing. Keep existing entries. Quit and reopen Windows Terminal, then run `Get-Command bun.exe, pi-hand-dev.cmd` to verify both paths. If only the launcher is missing from PATH, run `& "$HOME\.local\bin\pi-hand-dev.cmd" -j`.
+For **future windows**, open **Edit environment variables for your account → User variables → Path → Edit**. Add the Bun directory and `%USERPROFILE%\.local\bin` as separate entries if missing. Keep existing entries. Quit and reopen Windows Terminal, then run `Get-Command bun.exe, pi-hand-dev.cmd` to verify both paths. If only the launcher is missing from PATH, run `& "$HOME\.local\bin\pi-hand-dev.cmd"`.
 
 Windows uses a waiting Bun process to restart the frontend in the same terminal. `--workspace` remains unavailable on Windows.
 
 ### Daily development
 
-After setup, launch from the project you want Pi to work in. To have pi-hand edit itself, launch from the setup checkout. Run `pi-hand-dev` for the installed JavaScript build or `pi-hand-dev -j` for live source. Check `/status` → `Frontend` to confirm which is running.
+Run `pi-hand-dev` in the project you want Pi to work in. To edit pi-hand itself, launch from the setup checkout. The launcher runs that checkout’s `tui/main.ts` and pinned Pi CLI under Bun, even if another `pi` is on PATH. `/status` shows `TypeScript source`. Live development uses tangerine highlights when color is enabled. For the packaged client, run `pi-hand` instead.
 
-Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. `/status` shows `TypeScript source`. Source mode uses tangerine highlights instead of violet when color is enabled. Run setup again to switch checkouts or refresh the installed JavaScript build.
+**Upgrading from the two-mode launcher?** Quit all dev sessions and rerun `bun run setup-dev` once from your trusted checkout. Drop the old `-j` or `--source` flag from aliases and saved commands. To resume, use `pi-hand-dev --resume ID`.
 
 ### Live reload
 
-`pi-hand-dev -j` watches the setup checkout’s `src/` and `tui/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and does not send another prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
+`pi-hand-dev` watches the setup checkout’s `src/` and `tui/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and does not send another prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
 
 In a trusted, saved dev session with pi-hand Bash enabled, the default prompt tells the model it can request the same deferred restart by calling Bash with exactly `pi-hand:reload`. The dev profile intercepts that command; it is not executed by a shell. It does not add a tool or enable disabled tools. Custom and forced system prompts still take precedence. Reload is off for the demo, `--no-session`, packaged clients, ordinary `./pi-hand` and `pi --hand`. Only use source mode with a checkout you trust: edits become running code automatically.
 
-### Updating and removing the dev build
+### Updating and removing the dev launcher
 
-Quit open `pi-hand-dev` sessions before running setup again. Setup installs frozen checkout dependencies, packs a private JavaScript tarball at `dist/dev/pi-hand.tgz` with `bun pm pack`, and verifies Pi RPC before replacing the development build. The separate [public packaging and release checks](PUBLISHING.md#run-ci-locally) still use Node and npm. Bun may report a blocked dependency postinstall; no trust step is needed.
+Quit open `pi-hand-dev` sessions before running setup again. Setup installs frozen checkout dependencies and runs an isolated Pi RPC check before replacing the launcher. Rerun setup when switching checkouts or updating dependencies, not after ordinary source edits. The separate [public packaging and release checks](PUBLISHING.md#run-ci-locally) still use Node and npm.
 
-To switch between `main` and the experimental `native-bun` branch, quit the client and rerun `bun run setup-dev` from the desired checkout. Both branches share the same dev prefix. On `main` this replaces a managed native dev build with JavaScript; `-j` still runs live TypeScript under Bun. Check `/status` after switching.
+The `main` and experimental `native-bun` branches share one dev prefix. Running setup from another checkout replaces the active development installation. Check `/status` after switching.
 
 The launcher is `~/.local/bin/pi-hand-dev` (`pi-hand-dev.cmd` on Windows). The development install lives in `~/.local/share/pi-hand-dev`, shared across checkouts. The first upgrade from the manual two-tarball setup saves its previous `node_modules` as `node_modules.manual`. No shell configuration or global `pi-hand` is changed. Like `pi-hand`, the dev command uses your normal Pi profile unless you set `PI_CODING_AGENT_DIR`. Run `pi-hand-dev --self-test` for an isolated check without a model account.
 
-To undo the install, quit `pi-hand-dev` and run `bun run remove-dev`. This removes the generated launcher and marked dependency tree, restores `node_modules.manual` if present, and leaves unrelated files alone. Repeating it is harmless. It does not remove shell functions you added yourself, the global `pi-hand`, your Pi profile, or the checkout’s dependencies and build artifacts.
+To undo the install, quit `pi-hand-dev` and run `bun run remove-dev`. This removes the generated launcher and marked launcher directory, restores `node_modules.manual` if present, and leaves unrelated files alone. Repeating it is harmless. It does not remove shell functions you added yourself, the global `pi-hand`, your Pi profile, or the checkout’s dependencies and build artifacts.
 
 ## Checks and evaluations
 
