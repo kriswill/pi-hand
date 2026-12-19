@@ -1,13 +1,31 @@
 import { test, expect } from "bun:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { Conversation } from "../tui/view.ts";
+import { Conversation, paint } from "../tui/view.ts";
 initTheme("dark");
 const display = (chat: Conversation, width = 80) => {
   const rows = chat.render(width);
   expect(rows.every((line) => visibleWidth(line) <= width)).toBe(true);
   return rows.map(stripTerminalSequences).join("\n");
 };
+
+test("only the failure count is red in folded and expanded shell runs", () => {
+  const chat = new Conversation(() => {});
+  chat.tool("1", "bash", { command: "true" });
+  chat.result("1", "ok", false);
+  chat.tool("2", "bash", { command: "false" });
+  chat.result("2", "missing file\n\nExit code: 1 · 0.001s", true);
+  for (const open of [false, true]) {
+    if (open) chat.toggle();
+    const rendered = chat.render(100).join("\n");
+    expect(rendered).toContain(
+      paint("muted", " · ") + paint("error", "1 failed"),
+    );
+    expect(rendered).toContain(paint("accent", "$ false"));
+    expect(rendered).toContain(paint("muted", "missing file"));
+    expect(rendered).toContain(paint("muted", "Exit code: 1 · 0.001s"));
+  }
+});
 
 test("failed tools lead with validation or status, keep the tail, and expand losslessly", () => {
   const chat = new Conversation(() => {});

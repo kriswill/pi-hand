@@ -618,7 +618,7 @@ function renderCalls(calls: Call[], width: number, open: boolean) {
       : `Ran ${calls.length} shell commands`);
   const summary =
     paint("muted", title.replace(/\s+/g, " ")) +
-    (failed ? paint("error", ` · ${failed} failed`) : "");
+    (failed ? paint("muted", " · ") + paint("error", `${failed} failed`) : "");
   const result = [rail, branch + truncateToWidth(summary, width - 4)];
   for (const c of calls) {
     if (!open && !c.failed) continue;
@@ -631,13 +631,13 @@ function renderCalls(calls: Call[], width: number, open: boolean) {
         ? failurePreview(output, room, c.name === "bash")
         : undefined;
     if (reason) {
-      for (const line of reason) result.push(indent + paint("error", line));
+      for (const line of reason) result.push(indent + paint("muted", line));
     }
     const commandLines = open
       ? wrapTextWithAnsi(command, room)
       : [truncateToWidth(command.replace(/\s+/g, " "), room)];
     for (const line of commandLines)
-      result.push(indent + paint(c.failed ? "error" : "accent", line));
+      result.push(indent + paint("accent", line));
     const body = reason ? [] : wrapTextWithAnsi(output, room);
     if (reason || (!open && body.length > 6))
       result.push(indent + truncateToWidth("… click for full output", room));
