@@ -44,10 +44,14 @@ function* packages(dir, scope = false) {
 }
 
 function decision(path, pkg, hook, command) {
-  const review = reviewed.find((r) => r.name === pkg.name && r.hook === hook);
-  if (!review) return "New";
-  if (review.version !== pkg.version || review.command !== command)
-    return "Changed";
+  const candidates = reviewed.filter(
+    (r) => r.name === pkg.name && r.hook === hook,
+  );
+  if (!candidates.length) return "New";
+  const review = candidates.find(
+    (r) => r.version === pkg.version && r.command === command,
+  );
+  if (!review) return "Changed";
   // Resolve the actual argument to node without importing or executing it.
   const resolver = createRequire(join(path, "package.json"));
   let file;
