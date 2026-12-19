@@ -1,6 +1,6 @@
 // One synthetic investigation, one exclusion, matched branches. Score delivery, not model reasoning.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { SessionManager } from '@earendil-works/pi-coding-agent';
@@ -8,7 +8,7 @@ import { configure, requests, server } from './fixture.ts';
 import { rpcTurn } from './pictx-rpc.ts';
 import { readView } from '../src/context/projection.ts';
 
-const home = await mkdtemp(join(tmpdir(), 'pi-hand-recall-'));
+const home = await realpath(await mkdtemp(join(tmpdir(), 'pi-hand-recall-')));
 const cwd = join(home, 'project'), agent = join(home, 'agent');
 const env = { HOME: home, TMPDIR: home, PATH: process.env.PATH, PI_OFFLINE: '1', PI_CODING_AGENT_DIR: agent };
 const flags = ['--hand-pictx', '--hand-proposals', '--hand-recall'];

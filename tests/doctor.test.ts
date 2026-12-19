@@ -1,11 +1,11 @@
 import { test, expect } from 'bun:test';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { inventory } from '../tui/doctor.ts';
 
 test.skipIf(process.platform === 'win32')('absolute PATH order is independent of active copy; aliases collapse and candidates never execute', () => {
-  const base = mkdtempSync(join(tmpdir(),'pi hand '));
+  const base = realpathSync(mkdtempSync(join(tmpdir(),'pi hand ')));
   try {
     const copy = (prefix:string, dir:string, version:string) => {
       const home = join(base,prefix,dir,'node_modules/@kriswill/pi-hand');

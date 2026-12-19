@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ModelRuntime } from '@earendil-works/pi-coding-agent';
@@ -7,7 +7,7 @@ import { discoverProviders } from '../tui/login.ts';
 import { CommandMenu, filter } from '../tui/commands.ts';
 
 test('login mirrors every interactive method in the isolated Pi CLI registry', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'pi-hand-providers-'));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'pi-hand-providers-')));
   try {
     const pi = await ModelRuntime.create({ modelsPath: null, authPath: join(dir, 'auth.json'),
       refreshOnCreate: false, allowModelNetwork: false });
@@ -43,7 +43,7 @@ test('login mirrors every interactive method in the isolated Pi CLI registry', a
 });
 
 test('Pi profile providers and their local models are searchable without a live connection', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'pi-hand-profile-'));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'pi-hand-profile-')));
   try {
     const modelsPath = join(dir, 'models.json');
     await writeFile(modelsPath, JSON.stringify({ providers: { 'lab-provider': {

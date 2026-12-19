@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import type { ExtensionAPI, ExtensionToolContext, ToolDefinition } from '@earendil-works/pi-coding-agent';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { registerBash } from '../src/bash.ts';
 
 test('aborting a running Pi shell removes its partial overflow file', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'pi-hand-abort-'));
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'pi-hand-abort-')));
   const old = process.env.TMPDIR;
   const controller = new AbortController();
   try {

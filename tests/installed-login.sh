@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Real packaged launcher and Pi auth prompt, synthetic value, no normal profile or model request.
 set -euo pipefail
-work=$(mktemp -d)
+# Pi and pi-hand resolve paths; macOS temporary directories are symlinked.
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; rm -rf -- "$work"' EXIT
 mkdir "$work/home" "$work/bin"
 for tool in node bash sh cat env; do ln -s "$(command -v "$tool")" "$work/bin/$tool"; done

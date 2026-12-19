@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, realpathSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ShellOutput } from '../src/output.ts';
 import { headTail } from '../src/head-tail.ts';
 
 function fixture(run: (dir: string) => void) {
-  const dir = mkdtempSync(join(tmpdir(), 'pi-hand-test-'));
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'pi-hand-test-')));
   try {
     run(dir);
   } finally {

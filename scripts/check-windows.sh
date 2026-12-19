@@ -3,7 +3,8 @@
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+# Pi reports resolved paths; macOS temporary directories are symlinked.
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 (cd dist; sha256sum -c pi-hand-windows-preview.zip.sha256)
 python3 -m zipfile -e dist/pi-hand-windows-preview.zip "$work"

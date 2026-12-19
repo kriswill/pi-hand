@@ -1,6 +1,6 @@
 // A single synthetic turn, not a general RPC client. The host never starts its interactive UI.
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getMarkdownTheme, initTheme, type JsonAgentSessionEvent, type RpcResponse,
@@ -8,7 +8,7 @@ import { getMarkdownTheme, initTheme, type JsonAgentSessionEvent, type RpcRespon
 import { Markdown, rgbColor, styleText, visibleWidth, wrapTextWithAnsi } from '@earendil-works/pi-tui';
 import { configure, fixture, pi, requests, server } from './fixture.ts';
 
-const home = await mkdtemp(join(tmpdir(), 'hand-preview-'));
+const home = await realpath(await mkdtemp(join(tmpdir(), 'hand-preview-')));
 const cwd = join(home, 'project');
 const agent = join(home, 'agent');
 const out = process.stdout;

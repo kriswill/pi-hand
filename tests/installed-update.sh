@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Exercise the packed CLI with a disposable Node layout and no registry traffic.
 set -euo pipefail
-work=$(mktemp -d)
+# Pi and pi-hand resolve paths; macOS temporary directories are symlinked.
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; rm -rf -- "$work"' EXIT
 prefix="$work/test prefix"
 modules="$prefix/lib/node_modules"
@@ -114,7 +115,7 @@ if [ "$1" != add ]; then
   exec "$HOME/../real-bun" --preload "$MOCK" "$@"
 fi
 [ "$*" = 'add --global --exact --ignore-scripts --registry=https://registry.npmjs.org/ @kriswill/pi-hand@99.0.0' ]
-[ "$HOME" = "$PWD" ] && [ -z "${NODE_OPTIONS:-}${PREFIX:-}" ] || exit 1
+[ "$(cd "$HOME" && pwd -P)" = "$(pwd -P)" ] && [ -z "${NODE_OPTIONS:-}${PREFIX:-}" ] || exit 1
 cd "$BUN_INSTALL/install/global"
 (set -C; echo called > called)
 echo '{"dependencies":{"@kriswill/pi-hand":"99.0.0"}}' >package.json

@@ -1,12 +1,12 @@
 // Scripted Pi exercise, not a test of autonomous reasoning. No live provider.
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { configure, requests, server } from './fixture.ts';
 import { rpcTurn } from './pictx-rpc.ts';
 
-const root = await mkdtemp(join(tmpdir(),'hand-maintenance-'));
+const root = await realpath(await mkdtemp(join(tmpdir(),'hand-maintenance-')));
 const agent = join(root,'agent');
 const env = { HOME:root, TMPDIR:root, PATH:process.env.PATH, PI_CODING_AGENT_DIR:agent, PI_OFFLINE:'1' };
 const instruction = 'Preserve quote(cents, units); never round through floats.';
