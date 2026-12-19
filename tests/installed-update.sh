@@ -75,18 +75,6 @@ wait_for 'Runtime '
 [[ ! -e install ]]
 tm send-keys '/quit' Enter
 wait_for 'RESULT=0'
-# Keep the UI check above on JS so its fetch mock stays in the parent.
-# --update itself must stay in JS even with a usable native dependency.
-if [[ -n ${2:-} ]]; then
-  for root in "$pkg" "$bun_pkg"; do
-    platform="$root/node_modules/@kriswill/pi-hand-linux-x64"
-    rm "$root/node_modules"
-    mkdir -p "$platform"
-    ln -s "$OLDPWD/node_modules/@earendil-works" "$root/node_modules/@earendil-works"
-    tar -xzf "$2" -C "$platform" --strip-components=1
-  done
-  "$prefix/bin/node" "$prefix/bin/pi-hand" --self-test | grep -F 'Native frontend RPC check passed.'
-fi
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
 tm send-keys Enter
@@ -111,7 +99,7 @@ echo 'Packed update: cancellation, stale launcher rejection and verified success
 # The shared shim must hand control to Bun before loading Pi. Intercept
 # the version lookup and package-manager write; run the actual client in Bun.
 ln -s "$(command -v bun)" "$work/real-bun"
-# Neither the native Bun entry nor its Pi subprocess may need Node or host Pi.
+# Neither the Bun entry nor its Pi subprocess may need Node or host Pi.
 mkdir "$work/restricted"
 for tool in bash cat env sh; do ln -s "$(command -v "$tool")" "$work/restricted/$tool"; done
 mkdir project

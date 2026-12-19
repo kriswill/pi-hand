@@ -75,6 +75,8 @@ Use `/status` to inspect the session, `/help` for commands, `/resume` to select 
 
 From RC.5, the npm client checks public npm tags at startup. Type `/update` to check again. For standard global npm installs, close all sessions and run `pi-hand.cmd --update`. Confirm the version and destination with `yes`. If the launcher layout is not recognized or you have RC.4 or earlier, use the npm command below. Set `$env:PI_HAND_NO_UPDATE_CHECK = '1'` to disable checks.
 
+When switching from the compiled `0.2.0-rc.2` to a JavaScript release, close all pi-hand sessions first so Windows can remove `pi-hand.exe`.
+
 Update from `latest` (append `@next` for the other channel):
 
 ```powershell
@@ -134,6 +136,6 @@ The ZIP installer detects Pi's managed and global npm layouts. For a custom inst
 
 The [Windows public npm check](https://github.com/kriswill/pi-hand/actions/workflows/windows-npm.yml) checks npm metadata nightly at 09:37 UTC. If the package has not changed since the start of the last successful scheduled run, it skips both Windows jobs. The first scheduled run and manual runs always test both channels.
 
-Each hosted Windows job tests installation, version, native RPC self-test and removal for `latest` or `next` using a temporary npm prefix without a checkout. It does not verify an interactive Windows 11 desktop, clipboard, graphics, resizing or shell restoration.
+Each hosted Windows job tests installation, version, Pi RPC self-test and removal for `latest` or `next` using a temporary npm prefix without a checkout. It does not verify an interactive Windows 11 desktop, clipboard, graphics, resizing or shell restoration.
 
 pi-hand is an independent MIT project inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand) and built on [Pi](https://github.com/earendil-works/pi). No affiliation or endorsement is implied. AI agents helped develop, test and review it under human direction. See `LICENSE.md` and `THIRD_PARTY_NOTICES.md` in the distribution.

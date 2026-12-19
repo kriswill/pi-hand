@@ -1,7 +1,11 @@
 # pi-hand changelog
 
-## Unreleased
+## 0.2.0-rc.3
 
+- Return to one JavaScript package for Node and Bun, without a compiled frontend or platform downloads. Upgrading from RC.2? Close all sessions first, especially on Windows. After publication, use `npm install -g @kriswill/pi-hand@next` or `bun add -g @kriswill/pi-hand@next` with your existing package manager. Verify with `pi-hand --version` and `pi-hand --self-test`.
+- Resume saved conversations with short, project-local IDs. The exit command preserves live development mode. Full session UUIDs and explicit paths still work.
+- Show the active frontend in `/status` and `/usage`. Highlight only the failure count in red in folded and expanded tool runs.
+- For contributors: `bun run setup-dev` installs a private JavaScript build. `pi-hand-dev -j` runs live TypeScript with tangerine highlights and reloads at idle without replaying the conversation. Use `bun run remove-dev` to undo setup.
 - Identify pi-hand and Pi in the default prompt without overriding explicit system prompts.
 - Avoid duplicate public profile flags in the standalone terminal. When older copies conflict, offer a one-time isolated retry with confirmation.
 - `--doctor` warns about possible duplicate profile settings and common Bun launcher locations outside PATH.
@@ -9,13 +13,13 @@
 ## 0.2.0-rc.2
 
 - The RC.2 release package selects a trimmed native terminal on Linux glibc and Windows (x64 and ARM64) and Apple Silicon. Pi still runs under the original interpreter. Intel Macs and installs without the optional package use JavaScript.
-- `pi-hand --self-test` reports a successful native frontend check separately from Pi RPC. See [installation and fallback](CLIENT.md#native-release-candidate).
+- `pi-hand --self-test` reports a successful native frontend check separately from Pi RPC. See [installation and fallback](CLIENT.md#javascript-and-experimental-releases).
 
 ## 0.2.0-rc.1
 
 - Release candidate. Bun installs are now tested with Bun 1.5.0; use that version or later.
 - Ctrl+V reads a clipboard image through `wl-paste` in any Wayland session, not only on Linux.
-- For contributors: the test suites and the Windows ZIP build now run on macOS. An experimental macOS arm64 native frontend can be built for local testing and is not part of this package. See the [native npm pilot](NATIVE-NPM.md).
+- For contributors: the test suites and the Windows ZIP build now run on macOS. An experimental macOS arm64 native frontend can be built for local testing and is not part of this package. See the [native npm pilot](https://github.com/kriswill/pi-hand/blob/v0.2.0-rc.2/docs/NATIVE-NPM.md).
 
 ## 0.1.3
 

@@ -12,7 +12,6 @@ docs/M1c.md
 docs/M2.md
 docs/M3.md
 docs/M3e.md
-docs/NATIVE-NPM.md
 docs/PLAN.md
 docs/PUBLISHING.md
 docs/RELEASE.md
@@ -70,12 +69,12 @@ tui/layout.ts
 tui/login.ts
 tui/main.ts
 tui/model-preference.ts
-tui/native.ts
 tui/options.ts
 tui/paste.ts
 tui/platform.ts
 tui/pressure.ts
 tui/reload.ts
+tui/resume.ts
 tui/rpc.ts
 tui/run.ts
 tui/self-update.ts

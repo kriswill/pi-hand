@@ -2,9 +2,9 @@ import { homedir } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
 import { join, win32, posix } from "node:path";
 
-import { compiled, interpreter, usesBun, root } from "./layout.ts";
+import { usesBun, root } from "./layout.ts";
 
-export const installed = compiled || import.meta.url.endsWith(".mjs");
+export const installed = import.meta.url.endsWith(".mjs");
 // Keep -j on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
 const launcher = Reflect.get(globalThis, Symbol.for("pi-hand.dev.source"));
 export const devLauncher =
@@ -29,12 +29,12 @@ export const bunFlags = [
 export function backend(host = "pi") {
   if (!installed && typeof Bun !== "undefined") {
     if (devPi && process.platform === "win32")
-      return { bin: interpreter, entry: devPi, runtimeArgs: bunFlags };
+      return { bin: process.execPath, entry: devPi, runtimeArgs: bunFlags };
     return { bin: devPi ?? host };
   }
   if (!nativeEntry) throw Error("Launch through the installed client.");
   return {
-    bin: interpreter,
+    bin: process.execPath,
     entry: nativeEntry,
     runtimeArgs: usesBun ? bunFlags : [],
   };

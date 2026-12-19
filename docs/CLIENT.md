@@ -15,11 +15,13 @@ pi-hand --demo
 
 For a local install, omit `-g` and run `npx --no-install pi-hand` in that directory. For global installs, use `pi-hand` instead of `./pi-hand` throughout this guide.
 
-### Native release candidate
+### JavaScript and experimental releases
 
-Starting with 0.2.0-rc.2, the release wrapper requests the matching optional [native frontend](NATIVE-NPM.md). Once published, install the prerelease with **one** of `npm install -g @kriswill/pi-hand@next` or `bun add -g @kriswill/pi-hand@next`. Run `pi-hand --version` to check which RC you received and `pi-hand --self-test` to test the active client. A native run prints `Native frontend RPC check passed.` after the Pi RPC result. `--doctor` runs in the launcher, not the compiled terminal.
+`main` ships one JavaScript package for Node and Bun. No platform-specific frontend is required. Compiled builds live on the [experimental native-bun branch](https://github.com/kriswill/pi-hand/tree/native-bun). They are tested on demand, not published alongside every JavaScript release.
 
-The frontend uses embedded Bun on Linux glibc and Windows (x64 or ARM64) and macOS ARM64. Pi still uses Node for npm installs or Bun for Bun installs. Unsupported targets, missing optional dependencies and damaged package headers use the JavaScript client. No postinstall download is required. If the native frontend crashes after startup, the launcher will not replay your session. For an explicit JS-only npm install use `npm install -g --omit=optional @kriswill/pi-hand@next` in a fresh prefix.
+**Switching from `0.2.0-rc.2`:** That published release included native packages and its updater knows only `latest` and `next`. Close all sessions first. To return to stable JavaScript, use `npm install -g @kriswill/pi-hand@latest` or `bun add -g @kriswill/pi-hand@latest` with your existing package manager. For the JavaScript RC, verify `npm view @kriswill/pi-hand@next version` points to RC.3 or a later JavaScript build before selecting `@next`.
+
+The optional `@native` npm channel is only available after an explicit experimental publication. It uses the same package name and `pi-hand` executable, so switching channels replaces the installed variant. It is not a side-by-side install. `0.2.0-native` sorts below `0.2.0-rc.2`; do not expect an automatic switch.
 
 ### Bun global installs
 
@@ -29,7 +31,7 @@ Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or
 bun add -g @kriswill/pi-hand
 ```
 
-In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. The terminal and Pi then use Bun; the native frontend embeds its own runtime.
+In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. The terminal and Pi then use Bun.
 
 To skip Node entirely, run the installed file directly. These flags prevent Bun from loading the project’s `.env` or `bunfig.toml` at startup.
 
@@ -42,7 +44,7 @@ bun --no-env-file --config=/dev/null "$launcher"
 
 ### Switching between npm and Bun
 
-Installing twice can leave two `pi-hand` commands. **PATH order, not installation order, normally decides which runs.** Use `pi-hand --doctor` to see the active copy, runtime, Pi dependency versions, Bash and launchers in absolute PATH directories. In the terminal, `/status` and `/usage` show the runtime and installation type. The **Frontend** row identifies the running code (`Native binary`, `JavaScript` or `TypeScript source`) and platform. If the launcher falls back to JavaScript, this row says `JavaScript` even if a native package is installed. On Unix, the doctor also checks `$BUN_INSTALL`, `~/.bun` and `~/.cache/.bun` for launchers outside PATH. Compare `bun pm -g bin` with `command -v pi-hand` before updating or removing a package. Diagnostics inspect files without running other launchers. They cannot see shell aliases, cached commands or every custom installation.
+Installing twice can leave two `pi-hand` commands. **PATH order, not installation order, normally decides which runs.** Use `pi-hand --doctor` to see the active copy, runtime, Pi dependency versions, Bash and launchers in absolute PATH directories. In the terminal, `/status` and `/usage` show the runtime and installation type. The **Frontend** row identifies the running code (`JavaScript` or `TypeScript source`) and platform. On Unix, the doctor also checks `$BUN_INSTALL`, `~/.bun` and `~/.cache/.bun` for launchers outside PATH. Compare `bun pm -g bin` with `command -v pi-hand` before updating or removing a package. Diagnostics inspect files without running other launchers. They cannot see shell aliases, cached commands or every custom installation.
 
 `/update` and `--update` warn about other recognized copies on PATH. Only the active installation can be updated. A bare command may target a different copy. Use the same launcher by absolute path with `--update` and verify the destination before confirming. If you want just one copy, close your sessions and choose **one** direction:
 

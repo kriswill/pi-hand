@@ -1,7 +1,7 @@
 name: npm release
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', '!v*-native']
   workflow_dispatch:
 
 permissions:
@@ -15,58 +15,56 @@ jobs:
   qualify:
     uses: ./.github/workflows/ci.yml
 
-  native:
-    uses: ./.github/workflows/native.yml
-
   validate:
-    needs: [qualify, native]
+    needs: qualify
     runs-on: ubuntu-latest
     outputs:
       channel: ${{ steps.manifest.outputs.channel }}
       digest: ${{ steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'push'
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
+          fetch-depth: 0
+      - name: Require release tags to point to commits on main
+        if: github.event_name == 'push'
+        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: native-release
-          path: dist/native/release/all
-      - name: Verify the tested release set and exact tag
+          name: pi-hand-npm
+      - name: Inspect the tested tarball; require an exact version tag on push
         id: manifest
         env:
           LATEST_TAG: ${{ vars.NPM_LATEST_TAG }}
         shell: bash
         run: |
-          node scripts/check-native-release.mjs > SHA256SUMS
-          version=$(jq -r .version package.json)
+          tar -xOzf pi-hand.tgz package/package.json > manifest.json
+          jq -e '.name == "@kriswill/pi-hand" and .license == "MIT" and (.private != true) and (.scripts == null) and (.optionalDependencies == null) and (.dependencies == null) and .repository.url == "git+https://github.com/kriswill/pi-hand.git"' manifest.json
+          version=$(jq -r .version manifest.json)
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "::error::Expected a stable or RC JavaScript version"; exit 1
+          fi
           if [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF_NAME != "v$version" ]]; then
             echo "::error::Expected tag v$version"; exit 1
           fi
+          # An exact, version-scoped opt-in cannot promote a subsequent RC.
           channel=latest
           if [[ $version == *-* && "v$version" != "$LATEST_TAG" ]]; then channel=next; fi
-          if [[ $version == 0.2.0-rc.2 && $channel != next ]]; then
-            echo '::error::The first native RC requires next'; exit 1
-          fi
           echo "npm channel: **$channel**" >> "$GITHUB_STEP_SUMMARY"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
-          echo "digest=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          cat SHA256SUMS
+          echo "digest=$(sha256sum pi-hand.tgz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
   publish:
     name: Publish ${{ github.ref_name }} to npm (${{ needs.validate.outputs.channel }})
     needs: validate
-    if: github.repository == 'kriswill/pi-hand' && github.event_name == 'push' && github.ref_type == 'tag' && vars.NPM_PUBLISH_ENABLED == 'true' && vars.NPM_NATIVE_TAG == github.ref_name
+    if: github.repository == 'kriswill/pi-hand' && github.event_name == 'push' && github.ref_type == 'tag' && vars.NPM_PUBLISH_ENABLED == 'true' && vars.NPM_JS_TAG == github.ref_name
     environment: npm
     permissions:
       contents: read
       id-token: write
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -74,40 +72,38 @@ jobs:
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: native-release
-      - name: Publish verified platform packages before the wrapper
+          name: pi-hand-npm
+      - name: Publish verified package with npm trusted publishing
         env:
           CHANNEL: ${{ needs.validate.outputs.channel }}
           DIGEST: ${{ needs.validate.outputs.digest }}
-          APPROVED_TAG: ${{ vars.NPM_NATIVE_TAG }}
+          APPROVED_TAG: ${{ vars.NPM_JS_TAG }}
         shell: bash
         run: |
           set -euo pipefail
           [[ $APPROVED_TAG == "$GITHUB_REF_NAME" ]]
-          files=(linux-x64.tgz linux-arm64.tgz darwin-arm64.tgz win32-x64.tgz win32-arm64.tgz pi-hand.tgz)
-          [[ $(sha256sum "${files[@]}" | sha256sum | cut -d' ' -f1) == "$DIGEST" ]]
+          echo "$DIGEST  pi-hand.tgz" | sha256sum --check -
           registry=https://registry.npmjs.org
+          name=@kriswill/pi-hand
+          url="$registry/@kriswill%2fpi-hand"
+          file=pi-hand.tgz
           version=${GITHUB_REF_NAME#v}
-          for file in "${files[@]}"; do
-            name=$(tar -xOzf "$file" package/package.json | jq -r .name)
-            url="$registry/${name/\//%2f}"
-            integrity="sha512-$(node -e 'console.log(require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync(process.argv[1])).digest("base64"))' "$file")"
-            status=$(curl -sS --max-time 30 -o metadata.json -w '%{http_code}' "$url/$version")
-            case $status in
-              404) npm publish "./$file" --provenance --access public --ignore-scripts --tag "$CHANNEL" --registry="$registry/" ;;
-              200) echo "Checking previously published $name@$version" ;;
-              *) echo "::error::Unexpected registry response $status for $name"; exit 1 ;;
-            esac
-            # A retry can resume only if the original immutable bytes, provenance
-            # and intended channel are visible. Never republish or move a tag.
-            for attempt in {1..12}; do
-              if curl -fsS --max-time 15 "$url" -o metadata.json &&
-                 jq -e --arg v "$version" --arg hash "$integrity" --arg tag "$CHANNEL" '
-                   .["dist-tags"][$tag] == $v and .versions[$v].dist.integrity == $hash and
-                   .versions[$v].dist.attestations.provenance.predicateType == "https://slsa.dev/provenance/v1"' metadata.json; then
-                break
-              fi
-              if [[ $attempt == 12 ]]; then echo "::error::Registry verification failed for $name"; exit 1; fi
-              sleep 5
-            done
+          integrity="sha512-$(node -e 'console.log(require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync(process.argv[1])).digest("base64"))' "$file")"
+          status=$(curl -sS --max-time 30 -o metadata.json -w '%{http_code}' "$url/$version")
+          case $status in
+            404) npm publish "./$file" --provenance --access public --ignore-scripts --tag "$CHANNEL" --registry="$registry/" ;;
+            200) echo "Checking previously published $name@$version" ;;
+            *) echo "::error::Unexpected registry response $status for $name"; exit 1 ;;
+          esac
+          # A retry can resume only if the original immutable bytes, provenance
+          # and intended channel are visible. Never republish or move a tag.
+          for attempt in {1..12}; do
+            if curl -fsS --max-time 15 "$url" -o metadata.json &&
+               jq -e --arg v "$version" --arg hash "$integrity" --arg tag "$CHANNEL" '
+                 .["dist-tags"][$tag] == $v and .versions[$v].dist.integrity == $hash and
+                 .versions[$v].dist.attestations.provenance.predicateType == "https://slsa.dev/provenance/v1"' metadata.json; then
+              break
+            fi
+            if [[ $attempt == 12 ]]; then echo "::error::Registry verification failed for $name"; exit 1; fi
+            sleep 5
           done
