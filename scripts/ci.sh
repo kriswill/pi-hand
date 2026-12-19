@@ -3,7 +3,8 @@
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
-work=$(mktemp -d)
+# Pi and pi-hand report resolved paths; macOS temporary directories are symlinked.
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 version=$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')
 npm install --prefix "$work/stock" --ignore-scripts --no-audit --no-fund --no-save --no-package-lock "@earendil-works/pi-coding-agent@$version"

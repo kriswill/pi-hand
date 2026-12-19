@@ -6,7 +6,8 @@ cd -P -- "$(dirname -- "$0")/.."
 repo=$PWD
 version=$(bun --print 'require("./package.json").version')
 base="pi-hand-$version"
-work=$(mktemp -d)
+# Pi and pi-hand report resolved paths; macOS temporary directories are symlinked.
+work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 (cd dist; sha256sum -c "$base.tgz.sha256")
 tar -xzf "dist/$base.tgz" -C "$work"
