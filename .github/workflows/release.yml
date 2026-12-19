@@ -58,7 +58,7 @@ jobs:
   publish:
     name: Publish ${{ github.ref_name }} to npm (${{ needs.validate.outputs.channel }})
     needs: validate
-    if: github.repository == 'kriswill/pi-hand' && github.event_name == 'push' && github.ref_type == 'tag' && vars.NPM_PUBLISH_ENABLED == 'true'
+    if: github.repository == 'kriswill/pi-hand' && github.event_name == 'push' && github.ref_type == 'tag' && vars.NPM_PUBLISH_ENABLED == 'true' && vars.NPM_JS_TAG == github.ref_name
     environment: npm
     permissions:
       contents: read
@@ -77,9 +77,11 @@ jobs:
         env:
           CHANNEL: ${{ needs.validate.outputs.channel }}
           DIGEST: ${{ needs.validate.outputs.digest }}
+          APPROVED_TAG: ${{ vars.NPM_JS_TAG }}
         shell: bash
         run: |
           set -euo pipefail
+          [[ $APPROVED_TAG == "$GITHUB_REF_NAME" ]]
           echo "$DIGEST  pi-hand.tgz" | sha256sum --check -
           registry=https://registry.npmjs.org
           name=@kriswill/pi-hand

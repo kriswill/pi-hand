@@ -75,6 +75,8 @@ Use `/status` to inspect the session, `/help` for commands, `/resume` to select 
 
 From RC.5, the npm client checks public npm tags at startup. Type `/update` to check again. For standard global npm installs, close all sessions and run `pi-hand.cmd --update`. Confirm the version and destination with `yes`. If the launcher layout is not recognized or you have RC.4 or earlier, use the npm command below. Set `$env:PI_HAND_NO_UPDATE_CHECK = '1'` to disable checks.
 
+When switching from the compiled `0.2.0-rc.2` to a JavaScript release, close all pi-hand sessions first so Windows can remove `pi-hand.exe`.
+
 Update from `latest` (append `@next` for the other channel):
 
 ```powershell
