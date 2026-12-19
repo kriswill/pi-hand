@@ -68,6 +68,8 @@ Historical RC.1 numbers from a locally patched Nix build of Pi 1.8.0 (not repres
 
 All configurations passed the same oracle. The pinned CLI repeated all 20 exercises. The stock tool surface accounts for much of the difference; pi-hand also changes the prompt, description schema and Bash output. The loopback provider supplies fixed commands and fixes, **not model decisions**. The trials do not measure spontaneous editing, learning, latency, real cache behavior, task-quality differences or cost. They do not justify changing defaults or broadening permissions. A matched live Astra/FreeHand pilot still needs agreement on task access, provider, limits and spend. See [M3e](M3e.md) for the smaller independent controls.
 
-## Separate Windows preview
+## Windows ZIP
 
-Build `bun run release:windows` and run `bun run check:windows` from a trusted development checkout (Linux with Bun, the pinned dependencies, Node, zip, Python 3 and tmux). The preview uses the existing Windows Pi package and Node rather than vendoring a second runtime. See [Windows installation and guest checks](WINDOWS.md). This does not change the signed Linux RC or qualify Windows.
+Run `bun run release:windows` and `bun run check:windows` from a trusted development checkout with Bun, the pinned dependencies, Node, zip, Python 3 and tmux. The `pi-hand-windows` CI artifact contains `pi-hand-windows.zip` and `pi-hand-windows.zip.sha256`.
+
+The [ZIP installer](WINDOWS.md#other-options) uses an existing Pi 1.10.x installation and Node. The host checks cover managed, npm and custom Pi layouts. Windows CI also extracts the ZIP, runs the PowerShell installer and tests Pi RPC.

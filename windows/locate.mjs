@@ -15,7 +15,7 @@ export function installedPi(root) {
     pkg.bin?.pi !== "dist/bundle/cli.js"
   )
     throw Error(
-      "This preview requires Pi 1.10.x with the official npm package layout.",
+      "The Windows ZIP requires Pi 1.10.x with the official npm package layout.",
     );
   const cli = join(physical, pkg.bin.pi);
   if (!statSync(cli).isFile()) throw Error("Missing Pi CLI.");
@@ -37,7 +37,7 @@ export function resolvePi(source) {
       throw Error("Unsupported managed Pi installation.");
     const version = readFileSync(join(dir, "current-version"), "utf8").trim();
     if (!/^1\.10\.\d+$/.test(version))
-      throw Error("This preview requires managed Pi 1.10.x.");
+      throw Error("The Windows ZIP requires managed Pi 1.10.x.");
     const pi = installedPi(
       join(dir, "releases", version, "node_modules", name),
     );
