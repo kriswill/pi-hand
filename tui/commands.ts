@@ -56,7 +56,11 @@ export function localOnly(cmd: string) {
   return cmd.startsWith("/") && reserved.has(cmd.slice(1));
 }
 
-export function catalog(remote: Remote[], workspace = false) {
+export function catalog(
+  remote: Remote[],
+  workspace = false,
+  devReload = false,
+) {
   const names = new Set(
     remote.filter((c) => c.source === "extension").map((c) => c.name),
   );
@@ -67,6 +71,12 @@ export function catalog(remote: Remote[], workspace = false) {
         (name !== "context" || names.has("hand")),
     )
     .map(([group, name, description]) => ({ group, name, description }));
+  if (devReload)
+    items.push({
+      group: "Setup",
+      name: "reload",
+      description: "reload live TypeScript when idle and resume this session",
+    });
   for (const c of remote) {
     if (
       !/^[^\s\p{Cc}\p{Cf}]+$/u.test(c.name) ||

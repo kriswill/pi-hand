@@ -1,4 +1,4 @@
-import { backend, fixtureShell, isolatedEnv } from "./platform.ts";
+import { backend, devPi, fixtureShell, isolatedEnv } from "./platform.ts";
 import { strategies } from "../src/context/strategy.ts";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -73,6 +73,7 @@ export function options(argv: string[]): Options {
     throw Error("--workspace is not supported on Windows.");
   return {
     workspace,
+    devReload: !!devPi && !args.includes("--no-session"),
     ...backend(),
     cwd: process.cwd(),
     args,

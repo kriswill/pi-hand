@@ -1,6 +1,79 @@
 # Development
 
-For a local installation from source, see the [Linux installation guide](RELEASE.md). To test the extension in Pi, see [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout).
+To develop the standalone terminal, follow [Linux or macOS](#linux-or-macos) or [Windows PowerShell](#windows-powershell). For the separate Linux source archive, see [Release](RELEASE.md). To test the extension in Pi, see [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout).
+
+## Local native build
+
+Use [Bun 1.5.0](https://bun.com/docs/installation) (the exact `packageManager` version in `package.json`) and Bash. You don't need Node, npm or a global Pi installation for `setup-dev` or `pi-hand-dev`. Setup installs the checkout dependencies and builds the native client. It does **not** install Bun or edit your PATH.
+
+### Linux or macOS
+
+Target Linux with glibc (x64 or ARM64) or macOS on Apple Silicon. Install Bash and the pinned Bun version. In a fresh Bash or zsh shell, check that both are available before running setup:
+
+```sh
+command -v bun
+command -v bash
+bun --version                 # expect 1.5.0
+```
+
+If `bun` is missing, follow your installer’s PATH instructions. For the standard Bun installer, the directory is usually `${BUN_INSTALL:-$HOME/.bun}/bin`. If `bun` already works, keep that installation on PATH. `bun pm bin -g` reports the directory for **globally installed packages**, not necessarily the directory containing Bun itself. `setup-dev` installs its launcher separately in `~/.local/bin`.
+
+From the root of your trusted checkout:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+bun run setup-dev
+pi-hand-dev --self-test       # isolated native RPC check
+pi-hand-dev -j                # live TypeScript
+```
+
+The `export` lasts only for this shell. To keep it, add that line to your shell startup file (typically `~/.bashrc` for interactive Bash or `~/.zshrc` for zsh), then open a new terminal. To skip the PATH change, launch directly with `"$HOME/.local/bin/pi-hand-dev" -j`.
+
+### Windows PowerShell
+
+On Windows 11 x64, install [Git for Windows](https://gitforwindows.org/) with Git Bash in its default location and the pinned Windows build of Bun. Close and reopen Windows Terminal, then check in PowerShell:
+
+```powershell
+Get-Command bun.exe, git.exe
+bun --version                 # expect 1.5.0
+```
+
+If `bun` is not recognized, check for `bun.exe` in `$HOME\.bun\bin`. A portable copy can be anywhere; use the directory **containing** `bun.exe`, not the executable itself. If you haven't installed Bun, adding a directory to PATH won't install it.
+
+For the current PowerShell window, run the following from the root of your trusted checkout. Adjust `$bunBin` for a portable installation:
+
+```powershell
+$bunBin = "$HOME\.bun\bin"
+$env:Path = "$bunBin;$HOME\.local\bin;$env:Path"
+bun --version                 # expect 1.5.0
+bun run setup-dev
+pi-hand-dev --self-test       # isolated native RPC check
+pi-hand-dev -j                # live TypeScript
+```
+
+For **future windows**, open **Edit environment variables for your account → User variables → Path → Edit**. Add the Bun directory and `%USERPROFILE%\.local\bin` as separate entries if missing. Keep existing entries. Quit and reopen Windows Terminal, then run `Get-Command bun.exe, pi-hand-dev.cmd` to verify both paths. If only the launcher is missing from PATH, run `& "$HOME\.local\bin\pi-hand-dev.cmd" -j`.
+
+Windows uses a waiting Bun process to restart the frontend in the same terminal. `--workspace` remains unavailable on Windows.
+
+### Daily development
+
+After setup, launch from the project you want Pi to work in. To have pi-hand edit itself, launch from the setup checkout. Run `pi-hand-dev` for the native build or `pi-hand-dev -j` for live source. Check `/status` → `Frontend` to confirm which is running.
+
+Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. `/status` shows `TypeScript source`. Source mode uses tangerine highlights instead of violet when color is enabled. Run setup again to switch checkouts or refresh the native build.
+
+### Live reload
+
+`pi-hand-dev -j` watches the setup checkout’s `src/` and `tui/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and does not send another prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
+
+In a trusted, saved dev session with pi-hand Bash enabled, the default prompt tells the model it can request the same deferred restart by calling Bash with exactly `pi-hand:reload`. The dev profile intercepts that command; it is not executed by a shell. It does not add a tool or enable disabled tools. Custom and forced system prompts still take precedence. Reload is off for the demo, `--no-session`, native and packaged clients, ordinary `./pi-hand` and `pi --hand`. Only use source mode with a checkout you trust: edits become running code automatically.
+
+### Updating and removing the dev build
+
+Quit open `pi-hand-dev` sessions before running setup again. Setup installs frozen checkout dependencies, builds private tarballs under `dist/native/dev/` with `bun pm pack`, and checks the native frontend over Pi RPC before replacing the development build. The separate [public packaging and release checks](NATIVE-NPM.md#build) still use Node and npm. The local platform tarball is installed explicitly with optional downloads disabled so a published binary cannot shadow it. Bun may report a blocked dependency postinstall; no trust step is needed.
+
+The launcher is `~/.local/bin/pi-hand-dev` (`pi-hand-dev.cmd` on Windows). The development install lives in `~/.local/share/pi-hand-dev`, shared across checkouts. The first upgrade from the manual two-tarball setup saves its previous `node_modules` as `node_modules.manual`. No shell configuration or global `pi-hand` is changed. Like `pi-hand`, the dev command uses your normal Pi profile unless you set `PI_CODING_AGENT_DIR`. Run `pi-hand-dev --self-test` for an isolated check without a model account.
+
+To undo the install, quit `pi-hand-dev` and run `bun run remove-dev`. This removes the generated launcher and marked dependency tree, restores `node_modules.manual` if present, and leaves unrelated files alone. Repeating it is harmless. It does not remove shell functions you added yourself, the global `pi-hand`, your Pi profile, or the checkout’s dependencies and build artifacts.
 
 ## Checks and evaluations
 
@@ -14,6 +87,9 @@ bun run typecheck                # Bun built-in checker; no standalone TypeScrip
 bun run lint                     # Bun built-in linter
 bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
+bun tests/dev-windows.ts         # Windows 11: ConPTY reload with a disposable checkout and local model fixture
+bun tests/dev-reload.ts          # source reload and session restoration (requires tmux)
+bash tests/dev-bun.sh            # dev lifecycle without Node, npm or host Pi (requires tmux)
 bun run context                  # loopback branch, checkpoint and recovery checks
 bun run eval:m3e                 # local search, feedback and context-edit comparisons
 bun run eval:efficiency          # measure discovery paths and confirmed grouped proposals
@@ -29,7 +105,7 @@ PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, op
 bun run ci                       # full release checks against an isolated stock npm Pi
 ```
 
-`tests/smoke.ts` uses a temporary home and project, an isolated Pi config, synthetic instructions, and a loopback streaming fixture. It checks the provider request, not just the TUI. It needs permission to bind localhost, not a real model account. `bun test` alone is the fast unit suite. The SDK's CLI shadows the system Pi in Bun scripts; the smoke test prefers host Pi and prints its path.
+`tests/smoke.ts` uses a temporary home and project, an isolated Pi config, synthetic instructions, and a loopback streaming fixture. It checks the provider request, not just the TUI. It needs permission to bind localhost, not a real model account. `bun test` alone is the fast unit suite. The SDK's CLI shadows the system Pi in Bun scripts; the smoke test prefers host Pi, falls back to the pinned Bun CLI on Unix, and prints its path. Node-specific signal tests run only when Node is installed.
 
 - [Specification](SPEC.md) — design, invariants and proposed features.
 - [Implementation and comparison plan](PLAN.md) — milestones and acceptance criteria.

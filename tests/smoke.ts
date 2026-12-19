@@ -244,6 +244,7 @@ try {
   );
   const hand = await probe("--hand");
   assert.deepEqual(hand.tools, ["bash"]);
+  assert.match(hand.prompt, /running in Pi with the pi-hand profile/);
   assert.ok(hand.prompt.includes(PREAMBLE), "missing profile preamble");
   const explicit = await probe(
     "--hand",

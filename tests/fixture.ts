@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
-import { installed } from "../tui/platform.ts";
+import { devPi, installed } from "../tui/platform.ts";
 
 // Bun prepends node_modules/.bin, which contains the pinned SDK CLI. Test the host by default.
 const hostPath = (process.env.PATH ?? "")
@@ -10,7 +10,13 @@ const hostPath = (process.env.PATH ?? "")
   .join(delimiter);
 export const pi =
   process.env.PI_HAND_TEST_BIN ??
-  (installed ? process.execPath : Bun.which("pi", { PATH: hostPath }));
+  devPi ??
+  (installed
+    ? process.execPath
+    : (Bun.which("pi", { PATH: hostPath }) ??
+      (process.platform !== "win32"
+        ? Bun.which("pi", { PATH: join(import.meta.dir, "../scripts/bun-bin") })
+        : undefined)));
 if (!pi)
   throw new Error(
     "Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.",

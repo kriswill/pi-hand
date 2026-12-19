@@ -1,6 +1,7 @@
 // Run with Bun. Build only first-party code into the frontend. Pi stays on
 // disk beside the public package so its loaders, themes and WASM still work.
 import assert from "node:assert/strict";
+import { packArchive } from "./pack-archive.mjs";
 import { execFileSync } from "node:child_process";
 import {
   statSync,
@@ -124,11 +125,7 @@ try {
       join(stage, "package.json"),
       JSON.stringify(manifest, null, 2),
     );
-    const [packed] = JSON.parse(
-      execFileSync("npm", ["pack", "--ignore-scripts", "--json"], {
-        cwd: stage,
-      }),
-    );
+    const packed = await packArchive(stage, mode === "dev");
     assert.deepEqual(
       packed.files.map((f) => f.path).sort(),
       [...manifest.files, "package.json"].sort(),

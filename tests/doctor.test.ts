@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { delimiter, join } from "node:path";
 import { tmpdir } from "node:os";
-import { inventory } from "../tui/doctor.ts";
+import { inventory, profileWarnings } from "../tui/doctor.ts";
 
 test.skipIf(process.platform === "win32")(
   "absolute PATH order is independent of active copy; aliases collapse and candidates never execute",
@@ -54,6 +54,11 @@ test.skipIf(process.platform === "win32")(
       }
       expect(inventory(npm.home, alias).other).toBe(false);
       expect(inventory(npm.home, bun.bin).other).toBe(true);
+      const prefixes = [join(base, ".bun"), join(base, ".bun")];
+      expect(inventory(npm.home, npm.bin, prefixes).extra).toEqual([
+        `Bun global 1.0.1 outside PATH · ${JSON.stringify(join(bun.bin, "pi-hand"))}`,
+      ]);
+      expect(inventory(bun.home, bun.bin, prefixes).extra).toEqual([]);
       chmodSync(bun.file, 0o644);
       expect(inventory(npm.home, bun.bin).rows).toEqual([]);
       const odd = join(base, "odd\x1b[2J\n\u202e");
@@ -73,3 +78,38 @@ test.skipIf(process.platform === "win32")(
     }
   },
 );
+
+test("doctor flags checkout plus catalog, not disabled or repeated package references", () => {
+  const dir = mkdtempSync(join(tmpdir(), "hand-settings-"));
+  try {
+    const project = join(dir, ".pi");
+    mkdirSync(project);
+    const source = "npm:@kriswill/pi-hand@latest";
+    const check = (settings: object) => {
+      writeFileSync(join(project, "settings.json"), JSON.stringify(settings));
+      return profileWarnings(dir, project);
+    };
+    writeFileSync(
+      join(dir, "settings.json"),
+      JSON.stringify({ packages: [source] }),
+    );
+    expect(check({ packages: ["npm:@kriswill/pi-hand"] })).toEqual([]);
+    expect(
+      check({ packages: [{ source: "../pi-hand", extensions: [] }] }),
+    ).toEqual([]);
+    expect(check({ extensions: ["!/tmp/pi-hand/src/index.ts"] })).toEqual([]);
+    expect(check({ extensions: ["/tmp/pi-hand/src/index.ts"] })[0]).toContain(
+      "pi list",
+    );
+    expect(check({ packages: ["../pi-hand"] })).toHaveLength(1);
+    expect(check({ packages: ["../pi-hand-native"] })).toHaveLength(1);
+    mkdirSync(join(dir, "extensions"));
+    writeFileSync(
+      join(dir, "extensions/pi-hand.ts"),
+      "throw new Error('must not run')",
+    );
+    expect(check({})).toHaveLength(1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

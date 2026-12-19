@@ -2,6 +2,7 @@ import {
   createBashToolDefinition,
   createLocalBashOperations,
   type ExtensionAPI,
+  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { activity, compactBash } from "./tool-view.ts";
@@ -37,6 +38,7 @@ export function registerBash(
   group?: ReturnType<typeof activity>,
   completed?: (id: string) => void,
   helper?: Helper,
+  canReload?: (ctx: ExtensionContext) => boolean,
 ) {
   const builtin = createBashToolDefinition(cwd);
   pi.registerTool({
@@ -68,6 +70,26 @@ export function registerBash(
       update,
       ctx,
     ) {
+      if (canReload && command.trim() === "pi-hand:reload") {
+        const accepted = !signal?.aborted && canReload(ctx);
+        if (accepted)
+          ctx.ui.setStatus(
+            "pi-hand:dev-reload",
+            ctx.sessionManager.getSessionId(),
+          );
+        return {
+          content: [
+            {
+              type: "text",
+              text: accepted
+                ? "Reload queued for when idle. Finish this turn; no further call is needed."
+                : "Reload unavailable for this session.",
+            },
+          ],
+          details: undefined,
+          isError: !accepted,
+        };
+      }
       if (helper && reserved(command)) {
         return helper(command.trimStart(), id, ctx, signal);
       }

@@ -75,6 +75,7 @@ tui/options.ts
 tui/paste.ts
 tui/platform.ts
 tui/pressure.ts
+tui/reload.ts
 tui/rpc.ts
 tui/run.ts
 tui/self-update.ts

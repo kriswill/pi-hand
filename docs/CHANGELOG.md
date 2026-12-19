@@ -1,5 +1,11 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Identify pi-hand and Pi in the default prompt without overriding explicit system prompts.
+- Avoid duplicate public profile flags in the standalone terminal. When older copies conflict, offer a one-time isolated retry with confirmation.
+- `--doctor` warns about possible duplicate profile settings and common Bun launcher locations outside PATH.
+
 ## 0.2.0-rc.2
 
 - The RC.2 release package selects a trimmed native terminal on Linux glibc and Windows (x64 and ARM64) and Apple Silicon. Pi still runs under the original interpreter. Intel Macs and installs without the optional package use JavaScript.

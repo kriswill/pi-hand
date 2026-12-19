@@ -42,7 +42,7 @@ bun --no-env-file --config=/dev/null "$launcher"
 
 ### Switching between npm and Bun
 
-Installing twice can leave two `pi-hand` commands. **PATH order, not installation order, normally decides which runs.** Use `pi-hand --doctor` to see the active copy, runtime, Pi dependency versions, Bash and launchers in absolute PATH directories. In the terminal, `/status` shows the runtime and installation type. Diagnostics inspect files without running other launchers. They cannot see shell aliases, cached commands or every custom installation.
+Installing twice can leave two `pi-hand` commands. **PATH order, not installation order, normally decides which runs.** Use `pi-hand --doctor` to see the active copy, runtime, Pi dependency versions, Bash and launchers in absolute PATH directories. In the terminal, `/status` and `/usage` show the runtime and installation type. The **Frontend** row identifies the running code (`Native binary`, `JavaScript` or `TypeScript source`) and platform. If the launcher falls back to JavaScript, this row says `JavaScript` even if a native package is installed. On Unix, the doctor also checks `$BUN_INSTALL`, `~/.bun` and `~/.cache/.bun` for launchers outside PATH. Compare `bun pm -g bin` with `command -v pi-hand` before updating or removing a package. Diagnostics inspect files without running other launchers. They cannot see shell aliases, cached commands or every custom installation.
 
 `/update` and `--update` warn about other recognized copies on PATH. Only the active installation can be updated. A bare command may target a different copy. Use the same launcher by absolute path with `--update` and verify the destination before confirming. If you want just one copy, close your sessions and choose **one** direction:
 
@@ -62,7 +62,11 @@ Reopen your shell and run `pi-hand --version` and `pi-hand --self-test`. Both in
 
 ### Using both interfaces
 
+The default prompt identifies the standalone harness as pi-hand, built on Pi. In `pi --hand`, it identifies Pi with the pi-hand profile. Your custom or forced system prompt still takes precedence.
+
 The standalone client uses its bundled extension under separate internal names. You can keep `npm:@kriswill/pi-hand` installed for `pi --hand`. In the standalone terminal, `/hand` and `/context` use the bundled copy. Pi still decides which other extensions and project settings to load.
+
+If both a checkout and a catalog copy register `--hand`, updated public copies skip registration in the standalone terminal. If two older copies still conflict at startup, press Enter to cancel or type `yes` to retry once with `--no-extensions`. This keeps the bundled profile but disables other extensions, including MCP and any extension-based safeguards. It does not edit Pi settings. For a permanent fix, check `pi list` and your user and project `settings.json` for duplicate pi-hand sources. Keep only the one you want for `pi --hand`. `pi-hand --doctor` flags common checkout/catalog combinations without running extensions. It cannot predict project trust or every extension filter.
 
 ## Connect a provider
 

@@ -12,9 +12,11 @@ const targets = [
 export const host = `${process.platform}-${process.arch}`;
 export function nativeBuild(mode, selection = host) {
   assert(
-    ["full", "trim", "release"].includes(mode),
-    "Expected full, trim or release",
+    ["dev", "full", "trim", "release"].includes(mode),
+    "Expected dev, full, trim or release",
   );
+  if (mode === "dev")
+    assert.equal(selection, host, "Dev builds target the host only");
   const release = mode === "release";
   assert(!release || selection === "all", "Release requires all five targets");
   assert(
@@ -23,7 +25,7 @@ export function nativeBuild(mode, selection = host) {
   );
   return {
     release,
-    flavor: release ? "trim" : mode,
+    flavor: release ? "trim" : mode === "dev" ? "full" : mode,
     dest: resolve("dist/native", mode, selection),
     targets: selection === "all" ? targets : [selection],
   };

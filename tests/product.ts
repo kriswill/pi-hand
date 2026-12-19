@@ -71,6 +71,15 @@ try {
   );
   await wait("fixture · off");
   await wait("Starting Pi", true);
+  if (process.env.TEST_FRONTEND) {
+    const panel = await enter("/status", "Frontend");
+    assert.ok(
+      panel.includes(
+        `${process.env.TEST_FRONTEND} · ${process.platform}-${process.arch}`,
+      ),
+      panel,
+    );
+  }
   await enter("/checkpoint dirty.txt", "Checkpoint saved");
   await enter("/new", "forget the checkpoint");
   await writeFile(file, "after\n");

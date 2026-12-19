@@ -163,7 +163,11 @@ coexist '"npm:@kriswill/pi-hand"' x x
 coexist '"npm:@kriswill/pi-hand@latest"' xx xx
 coexist '{"source":"npm:@kriswill/pi-hand","extensions":[]}' xxx xx
 coexist '"npm:@kriswill/pi-hand"' xxx xx --no-extensions
-echo 'Dual install: normal, versioned, filtered and --no-extensions passed.'
+# Both the catalog and an explicit checkout register --hand in ordinary Pi.
+mkdir "$work/pi-hand"
+cp -R "$work/package/src" "$work/package/package.json" "$work/pi-hand/"
+coexist '"npm:@kriswill/pi-hand","'"$work"'/pi-hand"' xxxx xxx
+echo 'Dual install: normal, versioned, filtered, --no-extensions and duplicate checkout passed.'
 
 # Pi preloads user modules for trust decisions. Check the final active copy,
 # not just which modules were evaluated before project filters took effect.

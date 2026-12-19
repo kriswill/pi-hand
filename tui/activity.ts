@@ -5,6 +5,12 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 
+import { devLauncher } from "./platform.ts";
+
+export const accent: readonly [number, number, number] = devLauncher
+  ? [255, 149, 0]
+  : [179, 139, 255];
+
 export const monochrome = !!process.env.NO_COLOR || process.env.TERM === "dumb";
 export const motion = !monochrome && process.env.PI_HAND_REDUCED_MOTION !== "1";
 
@@ -21,14 +27,14 @@ export function wordmark(
 ) {
   const name = "pi-hand";
   if (plain) return `π   ${name}`;
-  const ink = (ch: string, violet: number) =>
+  const ink = (ch: string, strength: number) =>
     styleText(
       ch,
       {
         fg: rgbColor(
-          255 - Math.round(76 * violet),
-          255 - Math.round(116 * violet),
-          255,
+          255 - Math.round((255 - accent[0]) * strength),
+          255 - Math.round((255 - accent[1]) * strength),
+          255 - Math.round((255 - accent[2]) * strength),
         ),
       },
       "truecolor",
@@ -58,7 +64,10 @@ export function activity(
   const pulse = animate
     ? Math.round(21 * (1 - Math.cos(seconds * Math.PI)))
     : 0;
-  const dot = tint("● ", 179 + pulse, 139 + Math.round(pulse / 3), 255 - pulse);
+  const [r, g, b] = accent;
+  const dot = devLauncher
+    ? tint("● ", r, g + pulse, b + pulse)
+    : tint("● ", r + pulse, g + Math.round(pulse / 3), b - pulse);
   const label = `${phase}…`;
   const title =
     animate && !plain
