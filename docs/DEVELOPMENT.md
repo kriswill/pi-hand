@@ -4,7 +4,7 @@ For a local installation from source, see the [Linux installation guide](RELEASE
 
 ## Checks and evaluations
 
-Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. For the optional macOS arm64 binary packaging experiment, see [Native npm pilot](NATIVE-NPM.md).
+Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. For the optional Linux, macOS and Windows binary builds, see [Native npm pilot](NATIVE-NPM.md).
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

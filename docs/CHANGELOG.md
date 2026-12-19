@@ -1,5 +1,10 @@
 # pi-hand changelog
 
+## 0.2.0-rc.2
+
+- For contributors: the [native npm pilot](NATIVE-NPM.md) builds private full and trimmed frontends for Linux and Windows (x64 and ARM64) and Apple Silicon. Intel Macs keep the JavaScript client.
+- The public npm package still ships JavaScript without native dependencies.
+
 ## 0.2.0-rc.1
 
 - Release candidate. Bun installs are now tested with Bun 1.5.0; use that version or later.
