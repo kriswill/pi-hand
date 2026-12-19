@@ -8,18 +8,26 @@ Use [Bun 1.5.0](https://bun.com/docs/installation) (the exact `packageManager` v
 
 ### Linux or macOS
 
-Target Linux with glibc (x64 or ARM64) or macOS on Apple Silicon. Install Bash and the pinned Bun version. In Bash or zsh, from the root of your trusted checkout:
+Target Linux with glibc (x64 or ARM64) or macOS on Apple Silicon. Install Bash and the pinned Bun version. In a fresh Bash or zsh shell, check that both are available before running setup:
 
 ```sh
-export PATH="$HOME/.bun/bin:$HOME/.local/bin:$PATH"
-command -v bun bash
+command -v bun
+command -v bash
 bun --version                 # expect 1.5.0
+```
+
+If `bun` is missing, follow your installer’s PATH instructions. For the standard Bun installer, the directory is usually `${BUN_INSTALL:-$HOME/.bun}/bin`. If `bun` already works, keep that installation on PATH. `bun pm bin -g` reports the directory for **globally installed packages**, not necessarily the directory containing Bun itself. `setup-dev` installs its launcher separately in `~/.local/bin`.
+
+From the root of your trusted checkout:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
 bun run setup-dev
 pi-hand-dev --self-test       # isolated native RPC check
 pi-hand-dev -j                # live TypeScript
 ```
 
-The `export` lasts only for this shell. To keep it, add that line to your shell startup file (typically `~/.bashrc` for interactive Bash or `~/.zshrc` for zsh), then open a new terminal. Substitute the directory containing `bun` if you installed it elsewhere. With Bun already on PATH, you can also launch directly with `"$HOME/.local/bin/pi-hand-dev" -j`.
+The `export` lasts only for this shell. To keep it, add that line to your shell startup file (typically `~/.bashrc` for interactive Bash or `~/.zshrc` for zsh), then open a new terminal. To skip the PATH change, launch directly with `"$HOME/.local/bin/pi-hand-dev" -j`.
 
 ### Windows PowerShell
 
