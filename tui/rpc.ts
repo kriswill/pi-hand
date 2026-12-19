@@ -72,6 +72,8 @@ export function connect(options: Options, receive: (event: Event) => void) {
   };
 }
 
+export class HandFlagConflict extends Error {}
+
 export function rpcTransport(
   options: Options,
   receive: (event: Event) => void,
@@ -97,6 +99,7 @@ export function rpcTransport(
   let seq = 0;
   let closing = false;
   let forced = false;
+  let received = false;
   let diagnostics = "";
   const errors = (async () => {
     const decoder = new TextDecoder();
@@ -138,12 +141,26 @@ export function rpcTransport(
         );
         buffer = lines.pop()!;
         for (const line of lines) {
-          if (line.trim() && !closing) receive(JSON.parse(line));
+          if (line.trim() && !closing) {
+            received = true;
+            receive(JSON.parse(line));
+          }
         }
       }
       const code = await child.exited;
       await errors;
       if (forced) throw new Error("Pi did not shut down in time; forced exit.");
+      // Never offer a restart after receiving any RPC event or during shutdown.
+      if (!received && !closing && code === 1) {
+        const conflict = diagnostics
+          .split("\n")
+          .find((line) =>
+            /Failed to load extension .+: Flag "--hand(?:-[a-z0-9-]+)?" conflicts with /.test(
+              line,
+            ),
+          );
+        if (conflict) throw new HandFlagConflict(conflict);
+      }
       if (code !== 0 || !closing)
         throw new Error(`Pi exited (${code}): ${diagnostics.trim()}`);
     } finally {

@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import piHand from "./index.ts";
+import { registerProfile } from "./index.ts";
 
 // Only the RPC launcher loads this entry. Pi can discover another version of
 // the public extension before or after resolving project trust. Leave it in
@@ -11,5 +11,5 @@ export default function standalone(pi: ExtensionAPI) {
   client.getFlag = (name) => pi.getFlag(`standalone-${name}`);
   client.registerCommand = (name, options) =>
     pi.registerCommand(`standalone-${name}`, options);
-  piHand(client);
+  registerProfile(client, true);
 }

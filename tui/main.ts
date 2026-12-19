@@ -62,7 +62,8 @@ import { localImageLinks } from "./artifacts.ts";
 import { clipboardImage, pasteChoice, windowsPaste } from "./paste.ts";
 import { dialogs } from "./dialog.ts";
 import { makeEditor, attachment } from "./input.ts";
-import { connect, type Event, type Options } from "./rpc.ts";
+import { createInterface } from "node:readline";
+import { connect, HandFlagConflict, type Event, type Options } from "./rpc.ts";
 import { demo, options, usage } from "./options.ts";
 import { Run } from "./run.ts";
 import { catalog, CommandMenu, helpPanel, localOnly } from "./commands.ts";
@@ -278,6 +279,11 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         ].map((l) => truncateToWidth(l, width)),
       ),
     );
+    if (!scripted && config.args.includes("--no-extensions"))
+      chat.note(
+        "Other extensions disabled for this run (--no-extensions).",
+        true,
+      );
     if (scripted)
       chat.note(
         "Auto demo · Scripted replies and usage · Real Bash, trace cleanup and compaction · Esc to stop",
@@ -1285,6 +1291,28 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     resume(state.sessionFile, config.cwd);
 }
 
+async function confirmIsolation(error: HandFlagConflict) {
+  console.error(clean(error.message));
+  console.error(
+    "Duplicate --hand flags. Check `pi list` and Pi extension directories for multiple pi-hand copies.",
+  );
+  console.error(
+    "Retry with pi-hand only? --no-extensions disables other extensions, including MCP and extension-based safeguards, for this run.",
+  );
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  try {
+    return await new Promise<boolean>((resolve) => {
+      rl.once("close", () => resolve(false));
+      rl.once("SIGINT", () => resolve(false));
+      rl.question("Type yes to retry, or Enter to cancel: ", (answer) =>
+        resolve(answer === "yes"),
+      );
+    });
+  } finally {
+    rl.close();
+  }
+}
+
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === "--version")
   console.log(`pi-hand ${pkg.version}`);
@@ -1312,7 +1340,23 @@ else if (!process.stdin.isTTY || !process.stdout.isTTY) {
     const config = sandbox?.config ?? options(args);
     let signedIn: boolean | undefined;
     for (;;) {
-      const provider = await start(config, !!sandbox, signedIn);
+      let provider: Provider | undefined;
+      try {
+        provider = await start(config, !!sandbox, signedIn);
+      } catch (error) {
+        if (
+          !(error instanceof HandFlagConflict) ||
+          sandbox ||
+          config.args.includes("--no-extensions")
+        )
+          throw error;
+        if (!(await confirmIsolation(error))) {
+          process.exitCode = 1;
+          break;
+        }
+        config.args.push("--no-extensions");
+        continue;
+      }
       if (!provider) break;
       signedIn = signIn(config, provider);
     }

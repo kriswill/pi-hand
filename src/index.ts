@@ -20,9 +20,29 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { contextLabel, PREAMBLE, shellOnly } from "./profile.ts";
+import {
+  contextLabel,
+  PREAMBLE,
+  STANDALONE_PREAMBLE,
+  shellOnly,
+} from "./profile.ts";
 
 export default function piHand(pi: ExtensionAPI): void {
+  // The standalone launcher explicitly supplies its own profile. Match its
+  // RPC argument prefix, not user prompt text or an inherited environment flag.
+  const [mode, rpc, extension, , hand, client] = process.argv.slice(2);
+  if (
+    mode === "--mode" &&
+    rpc === "rpc" &&
+    extension === "-e" &&
+    hand === "--standalone-hand" &&
+    client === "--standalone-hand-client"
+  )
+    return;
+  registerProfile(pi, false);
+}
+
+export function registerProfile(pi: ExtensionAPI, standalone: boolean): void {
   pi.registerFlag("hand", {
     type: "boolean",
     default: false,
@@ -162,7 +182,7 @@ export default function piHand(pi: ExtensionAPI): void {
       options.forceSystemPrompt === undefined &&
       options.customPrompt === undefined
     ) {
-      options.customPrompt = PREAMBLE;
+      options.customPrompt = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
       if (
         installed &&
         pictx() &&

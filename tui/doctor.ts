@@ -6,12 +6,13 @@ import {
   existsSync,
   lstatSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   statSync,
 } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
-import { delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import pkg from "../package.json" with { type: "json" };
 
 const windows = process.platform === "win32";
@@ -70,12 +71,21 @@ function metadata(dir: string) {
     return { name, version };
 }
 
-// Only report PATH candidates. Never import them or use them to choose an updater.
-export function inventory(active = root, path = process.env.PATH ?? "") {
+// Never import candidates or use them to choose an updater. Only --doctor probes off-PATH Bun prefixes.
+export function inventory(
+  active = root,
+  path = process.env.PATH ?? "",
+  bunPrefixes: string[] = [],
+) {
   const dirs = path.split(delimiter).filter(isAbsolute);
   const rows: string[] = [];
+  const extra: string[] = [];
+  const bunDirs = windows
+    ? []
+    : bunPrefixes.filter(isAbsolute).map((prefix) => join(prefix, "bin"));
   const seen = new Set<string>();
-  for (const dir of dirs) {
+  for (const dir of new Set([...dirs, ...bunDirs])) {
+    const outside = !dirs.includes(dir);
     const file = join(dir, windows ? "pi-hand.cmd" : "pi-hand");
     if (!executable(file)) continue;
     try {
@@ -85,20 +95,26 @@ export function inventory(active = root, path = process.env.PATH ?? "") {
         : dirname(dirname(target));
       if (windows ? !npmShim(target) : target !== join(home, entry))
         throw Error();
+      if (outside && layout(home) !== "Bun global") continue;
       const info = metadata(home);
       if (info?.name !== pkg.name) throw Error();
       const canonical = realpathSync(home);
       if (seen.has(canonical)) continue;
       seen.add(canonical);
-      rows.push(
-        `${canonical === active ? "active · " : ""}${layout(canonical)} ${info.version} · ${display(file)}`,
-      );
+      if (outside)
+        extra.push(
+          `Bun global ${info.version} outside PATH · ${display(file)}`,
+        );
+      else
+        rows.push(
+          `${canonical === active ? "active · " : ""}${layout(canonical)} ${info.version} · ${display(file)}`,
+        );
     } catch {
-      rows.push(`unverified launcher · ${display(file)}`);
+      if (!outside) rows.push(`unverified launcher · ${display(file)}`);
     }
   }
   const other = [...seen].some((dir) => dir !== active);
-  return { dirs, rows, other };
+  return { dirs, rows, other, extra };
 }
 
 export function updateWarnings() {
@@ -113,18 +129,89 @@ export function updateWarnings() {
     : [];
 }
 
+// Inspect names only: never load extensions or follow paths from project settings.
+// Pi decides which configured entries are actually enabled after project trust.
+export function profileWarnings(agent: string, project: string) {
+  const sources = new Set<string>();
+  for (const dir of [agent, project]) {
+    try {
+      const extensions = join(dir, "extensions");
+      if (lstatSync(extensions).isDirectory()) {
+        for (const name of readdirSync(extensions)) {
+          if (/^pi-hand(?:\.[jt]s)?$/.test(name))
+            sources.add(join(extensions, name));
+        }
+      }
+    } catch {
+      // An extensions directory is optional.
+    }
+    try {
+      const file = join(dir, "settings.json");
+      const stat = dir === agent ? statSync(file) : lstatSync(file);
+      if (!stat.isFile() || stat.size > 256 * 1024) continue;
+      const settings = JSON.parse(readFileSync(file, "utf8"));
+      for (const list of [settings.packages, settings.extensions]) {
+        if (!Array.isArray(list)) continue;
+        for (const item of list) {
+          if (Array.isArray(item?.extensions) && !item.extensions.length)
+            continue;
+          const source = typeof item === "string" ? item : item?.source;
+          if (typeof source !== "string" || /^[!-]/.test(source)) continue;
+          if (/^npm:@kriswill\/pi-hand(?:@|$)/.test(source))
+            sources.add(pkg.name);
+          else if (
+            /(?:^|[/\\])pi-hand(?:-[\w.-]+|\.git)?(?:[/\\]src[/\\]index\.ts)?[/\\]?$/.test(
+              source,
+            )
+          )
+            sources.add(
+              resolve(
+                dir,
+                source
+                  .replace(/^~[/\\]/, () => homedir() + "/")
+                  .replace(/[/\\]src[/\\]index\.ts$/, ""),
+              ),
+            );
+        }
+      }
+    } catch {
+      // Missing or malformed settings are not evidence of a conflict.
+    }
+  }
+  return sources.size > 1
+    ? [
+        "Possible duplicate pi-hand extensions in Pi settings. Check `pi list` and keep one public copy. Project trust and filters may affect loading.",
+      ]
+    : [];
+}
+
 export function doctor() {
-  const { dirs, rows, other } = inventory();
+  const { dirs, rows, other, extra } = inventory(root, process.env.PATH, [
+    process.env.BUN_INSTALL ?? "",
+    join(homedir(), ".bun"),
+    join(homedir(), ".cache/.bun"),
+  ]);
   const lines = [
     runtimeInfo(),
     `Active: ${display(root)}`,
     "PATH order (absolute directories):",
     ...(rows.length ? rows : ["No pi-hand launcher found."]),
   ];
-  if (other)
+  if (other && rows.length)
     lines.push(
       "Multiple pi-hand installations detected. Only the active copy can be updated here.",
     );
+  if (extra.length)
+    lines.push(
+      ...extra,
+      "Compare `bun pm -g bin` with your PATH before updating.",
+    );
+  lines.push(
+    ...profileWarnings(
+      process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent"),
+      join(process.cwd(), ".pi"),
+    ),
+  );
   const find = (cmd: string) =>
     dirs.map((dir) => join(dir, windows ? cmd + ".exe" : cmd)).find(executable);
   const bash =

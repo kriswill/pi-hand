@@ -82,6 +82,17 @@ try {
   await mkdir(cwd);
   await mkdir(join(agent, "extensions"), { recursive: true });
   await configure(agent, true);
+  // A checkout and an older catalog copy both register the public --hand flag.
+  const checkout = join(agent, "extensions", "checkout.ts");
+  const legacy = join(agent, "extensions", "legacy.ts");
+  const oldProfile = `export default function(pi) {
+    pi.registerFlag('hand', { type: 'boolean', default: false });
+  }`;
+  await writeFile(legacy, oldProfile);
+  await writeFile(
+    checkout,
+    `export { default } from ${JSON.stringify(join(import.meta.dir, "../src/index.ts"))};`,
+  );
   await writeFile(
     join(agent, "settings.json"),
     JSON.stringify({ defaultProvider: "localtest", defaultModel: "fixture" }),
@@ -293,6 +304,13 @@ cat pixel.png`,
   assert.ok(done.includes("Visible conclusion."));
   assert.ok(done.includes("image/png") && done.includes("click to expand"));
   assert.equal(requests.length, 2);
+  const instructions = requests[0]!.messages.filter(
+    (m) => m.role === "system" || m.role === "developer",
+  );
+  assert.match(
+    JSON.stringify(instructions),
+    /pi-hand, a terminal harness built on Pi/,
+  );
   const original = JSON.stringify(requests[0]!.messages);
   assert.ok(original.includes(png) && original.includes("show the sample"));
   assert.ok(!original.includes("pixel.png") && !original.includes("[Image #"));
@@ -931,6 +949,33 @@ Only for fixture: SKILL_BODY_7913`,
     tmux("show-environment", "-g", "PI_HAND_TEST_BIN").trimEnd(),
     `PI_HAND_TEST_BIN=${pi}`,
   );
+  // If both public copies predate the guard, isolation requires consent.
+  await writeFile(checkout, oldProfile);
+  const beforeRetry = requests.length;
+  for (const answer of ["Enter", "C-c", "C-d", "yes"]) {
+    restart(
+      '"$CLIENT" --no-session --no-tools --provider localtest --model fixture',
+    );
+    const conflict = await waitFor("Type yes to retry");
+    assert.match(flat(conflict), /legacy\.ts/);
+    assert.match(flat(conflict), /checkout\.ts/);
+    if (answer !== "yes") {
+      keys(answer);
+      await waitFor("EXIT=1");
+      continue;
+    }
+    keys("yes", "Enter");
+    await waitFor("fixture · off");
+    await waitFor("Starting Pi", true);
+    keys("/hand", "Enter");
+    await waitFor("pi-hand on · tools: none");
+    await waitFor("Other extensions disabled");
+    keys("C-d");
+    await waitFor("EXIT=0");
+  }
+  assert.equal(requests.length, beforeRetry);
+  await rm(checkout);
+  await rm(legacy);
   restart('"$CLIENT" --demo');
   const demo = await waitFor("FAIL 32 columns");
   assert.ok(demo.includes("408x116") || demo.includes("▀"));
