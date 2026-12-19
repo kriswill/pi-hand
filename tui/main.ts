@@ -1364,15 +1364,17 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   // Only replace this process after Pi and the terminal shut down successfully.
   if (restarting && devLauncher) {
     const args = reloadArgs(config, restarting);
+    const id = restarting.messageCount ? restarting.sessionId : "empty";
+    if (process.platform === "win32") {
+      if (!process.send) throw Error("Missing dev launcher IPC channel.");
+      process.send({ args, id });
+      process.disconnect?.();
+      return;
+    }
     process.execve!(
       process.execPath,
       [process.execPath, devLauncher, "-j", ...args],
-      {
-        ...process.env,
-        PI_HAND_RELOAD_ID: restarting.messageCount
-          ? restarting.sessionId
-          : "empty",
-      },
+      { ...process.env, PI_HAND_RELOAD_ID: id },
     );
     throw Error("Could not restart the dev launcher.");
   }

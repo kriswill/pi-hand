@@ -4,13 +4,15 @@ For a local installation from source, see the [Linux installation guide](RELEASE
 
 ## Local native build
 
-On Linux glibc (x64 or ARM64) or Apple Silicon, use Bun 1.5.0 and Bash. No Node, npm or global Pi installation is required for the development commands. From the checkout you want to test, run:
+On Linux glibc (x64 or ARM64), Apple Silicon or Windows 11 x64, use Bun 1.5.0 and Bash (Git for Windows on Windows). No Node, npm or global Pi installation is required for the development commands. From the checkout you want to test, run:
 
 ```sh
 bun run setup-dev
 pi-hand-dev       # installed native build
 pi-hand-dev -j    # live TypeScript from the setup checkout
 ```
+
+In PowerShell, use `& "$HOME\.local\bin\pi-hand-dev.cmd" -j` if the launcher directory is not on PATH. Alternatively, set `$env:Path = "$HOME\.local\bin;$env:Path"` for this window. Setup does not modify PATH. Windows uses a waiting Bun process to restart the frontend in the same terminal; `--workspace` remains unavailable on Windows.
 
 Use `-j` (or `--source`) as the first argument, for example `pi-hand-dev -j --no-session`. This runs the checkout’s `tui/main.ts` and the pinned Pi CLI under Bun, even if another `pi` is on PATH. It keeps your current directory as the project. `/status` shows `TypeScript source`. Source mode uses tangerine highlights instead of violet when color is enabled. Run setup again to switch checkouts or refresh the native build.
 
@@ -24,7 +26,7 @@ In a trusted, saved dev session with pi-hand Bash enabled, the default prompt te
 
 Quit open `pi-hand-dev` sessions before running setup again. Setup installs frozen checkout dependencies, builds private tarballs under `dist/native/dev/` with `bun pm pack`, and checks the native frontend over Pi RPC before replacing the development build. The separate [public packaging and release checks](NATIVE-NPM.md#build) still use Node and npm. The local platform tarball is installed explicitly with optional downloads disabled so a published binary cannot shadow it. Bun may report a blocked dependency postinstall; no trust step is needed.
 
-The launcher is `~/.local/bin/pi-hand-dev` (use that path if it isn't on PATH). The development install lives in `~/.local/share/pi-hand-dev`, shared across checkouts. The first upgrade from the manual two-tarball setup saves its previous `node_modules` as `node_modules.manual`. No shell configuration or global `pi-hand` is changed. Like `pi-hand`, the dev command uses your normal Pi profile unless you set `PI_CODING_AGENT_DIR`. Run `pi-hand-dev --self-test` for an isolated check without a model account.
+The launcher is `~/.local/bin/pi-hand-dev` (`pi-hand-dev.cmd` on Windows). The development install lives in `~/.local/share/pi-hand-dev`, shared across checkouts. The first upgrade from the manual two-tarball setup saves its previous `node_modules` as `node_modules.manual`. No shell configuration or global `pi-hand` is changed. Like `pi-hand`, the dev command uses your normal Pi profile unless you set `PI_CODING_AGENT_DIR`. Run `pi-hand-dev --self-test` for an isolated check without a model account.
 
 To undo the install, quit `pi-hand-dev` and run `bun run remove-dev`. This removes the generated launcher and marked dependency tree, restores `node_modules.manual` if present, and leaves unrelated files alone. Repeating it is harmless. It does not remove shell functions you added yourself, the global `pi-hand`, your Pi profile, or the checkout’s dependencies and build artifacts.
 
@@ -40,6 +42,7 @@ bun run typecheck                # Bun built-in checker; no standalone TypeScrip
 bun run lint                     # Bun built-in linter
 bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
+bun tests/dev-windows.ts         # Windows 11: ConPTY reload with a disposable checkout and local model fixture
 bun tests/dev-reload.ts          # source reload and session restoration (requires tmux)
 bash tests/dev-bun.sh            # dev lifecycle without Node, npm or host Pi (requires tmux)
 bun run context                  # loopback branch, checkpoint and recovery checks

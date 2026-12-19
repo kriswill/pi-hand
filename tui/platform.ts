@@ -9,7 +9,14 @@ export const installed = compiled || import.meta.url.endsWith(".mjs");
 const launcher = Reflect.get(globalThis, Symbol.for("pi-hand.dev.source"));
 export const devLauncher =
   !installed && typeof launcher === "string" ? launcher : undefined;
-export const devPi = devLauncher ? join(root, "scripts/bun-bin/pi") : undefined;
+export const devPi = devLauncher
+  ? join(
+      root,
+      process.platform === "win32"
+        ? "node_modules/@earendil-works/pi-coding-agent/dist/bun/cli.js"
+        : "scripts/bun-bin/pi",
+    )
+  : undefined;
 const nativeEntry = installed ? process.env.PI_HAND_NATIVE_ENTRY : undefined;
 if (installed) delete process.env.PI_HAND_NATIVE_ENTRY;
 export const bunFlags = [
@@ -20,7 +27,11 @@ export const bunFlags = [
 // Use the actual CLI entry point instead of passing arguments through a .cmd
 // shim. Only source builds use a host Pi.
 export function backend(host = "pi") {
-  if (!installed && typeof Bun !== "undefined") return { bin: devPi ?? host };
+  if (!installed && typeof Bun !== "undefined") {
+    if (devPi && process.platform === "win32")
+      return { bin: interpreter, entry: devPi, runtimeArgs: bunFlags };
+    return { bin: devPi ?? host };
+  }
   if (!nativeEntry) throw Error("Launch through the installed client.");
   return {
     bin: interpreter,

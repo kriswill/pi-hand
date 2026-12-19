@@ -23,9 +23,16 @@ import pkg from "../package.json" with { type: "json" };
 const root = resolve(import.meta.dir, "..");
 const home = homedir();
 const prefix = join(home, ".local/share/pi-hand-dev");
-const bin = join(home, ".local/bin/pi-hand-dev");
+const windows = process.platform === "win32";
+const bin = join(
+  home,
+  ".local/bin",
+  windows ? "pi-hand-dev.cmd" : "pi-hand-dev",
+);
 const modules = join(prefix, "node_modules");
-const script = `#!/usr/bin/env sh
+const script = windows
+  ? '@echo off\r\nbun.exe "%~dp0..\\share\\pi-hand-dev\\node_modules\\.bin\\pi-hand-dev.mjs" %*\r\n'
+  : `#!/usr/bin/env sh
 exec bun "$HOME/.local/share/pi-hand-dev/node_modules/.bin/pi-hand" "$@"
 `;
 const native = `${pkg.name}-${host}`;
@@ -137,12 +144,12 @@ function install() {
       !stat(join(next, pkg.name, "node_modules", native)),
       "Unexpected nested native package",
     );
-    devLauncher(next, root);
-    const output = execFileSync(
-      process.execPath,
-      [join(next, ".bin/pi-hand"), "--self-test"],
-      { cwd: stage, encoding: "utf8", timeout: 90000 },
-    );
+    const entry = devLauncher(next, root);
+    const output = execFileSync(process.execPath, [entry, "--self-test"], {
+      cwd: stage,
+      encoding: "utf8",
+      timeout: 90000,
+    });
     console.log(output.trim());
     assert.match(output, /Native frontend RPC check passed\./);
     writeFileSync(join(next, marker), signature, { flag: "wx" });
@@ -164,10 +171,6 @@ function install() {
   if (manual) console.log(`Previous manual install saved in ${backup}`);
 }
 
-assert(
-  process.platform !== "win32",
-  "The development installer requires Linux or macOS",
-);
 process.chdir(root);
 const args = process.argv.slice(2);
 if (!args.length) install();

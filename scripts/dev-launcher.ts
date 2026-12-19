@@ -5,11 +5,15 @@ import { pathToFileURL } from "node:url";
 // Replace only the staged Bun bin link, never its target or the public launcher.
 // Both the generated shell command and the original manual function use this path.
 export function devLauncher(modules: string, checkout: string) {
-  const bin = join(modules, ".bin/pi-hand");
-  if (!lstatSync(bin).isSymbolicLink())
+  // Bun generates binary shims on Windows. Leave those alone.
+  const windows = process.platform === "win32";
+  const bin = join(modules, ".bin", windows ? "pi-hand-dev.mjs" : "pi-hand");
+  if (!windows && !lstatSync(bin).isSymbolicLink())
     throw Error(`Expected a Bun bin link: ${bin}`);
-  const entry = pathToFileURL(join(checkout, "tui/main.ts")).href;
-  unlinkSync(bin);
+  const entry = pathToFileURL(
+    join(checkout, windows ? "scripts/dev-windows.ts" : "tui/main.ts"),
+  ).href;
+  if (!windows) unlinkSync(bin);
   writeFileSync(
     bin,
     `#!/usr/bin/env bun
@@ -25,4 +29,5 @@ if (process.argv[2] === "-j" || process.argv[2] === "--source") {
 `,
     { mode: 0o755, flag: "wx" },
   );
+  return bin;
 }

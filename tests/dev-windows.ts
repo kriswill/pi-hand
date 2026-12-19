@@ -1,0 +1,157 @@
+// Real Windows console, synthetic provider and a disposable source tree.
+import assert from "node:assert/strict";
+import {
+  cp,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { devLauncher } from "../scripts/dev-launcher.ts";
+import { isolatedEnv } from "../tui/platform.ts";
+
+assert.equal(process.platform, "win32");
+process.env.PI_HAND_TEST_BIN = process.execPath;
+const { configure, fixture, requests, server } = await import("./fixture.ts");
+const home = await mkdtemp(join(tmpdir(), "pi hand windows "));
+const cwd = join(home, "project"),
+  agent = join(home, "agent"),
+  copy = join(home, "checkout");
+const session = join(home, "my session.jsonl");
+const modules = join(home, "dev/node_modules");
+try {
+  await mkdir(cwd);
+  await mkdir(agent);
+  await configure(agent);
+  await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
+  await mkdir(join(modules, ".bin"), { recursive: true });
+  for (const name of [
+    "package.json",
+    "src",
+    "tui",
+    "scripts",
+    "tests/fixture.ts",
+    "tests/node-loopback.ts",
+  ])
+    await cp(join(import.meta.dir, "..", name), join(copy, name), {
+      recursive: true,
+    });
+  await symlink(
+    join(import.meta.dir, "../node_modules"),
+    join(copy, "node_modules"),
+    "junction",
+  );
+  const launcher = devLauncher(modules, copy);
+  let output = "";
+  const decoder = new TextDecoder();
+  const child = Bun.spawn(
+    [
+      process.execPath,
+      launcher,
+      "-j",
+      "--no-mcp",
+      "--no-extensions",
+      "--provider",
+      "localtest",
+      "--model",
+      "fixture",
+      "--session",
+      session,
+    ],
+    {
+      cwd,
+      env: isolatedEnv(home, agent),
+      terminal: {
+        cols: 120,
+        rows: 40,
+        data(_, data) {
+          output += decoder.decode(data, { stream: true });
+        },
+      },
+    },
+  );
+  const wait = async (text: string) => {
+    for (let i = 0; i < 200; i++) {
+      if (stripTerminalSequences(output).includes(text)) {
+        output = "";
+        return;
+      }
+      if (child.exitCode !== null) break;
+      await Bun.sleep(100);
+    }
+    throw Error(
+      `Expected ${text} (exit ${child.exitCode}): ${stripTerminalSequences(output).slice(-2500)}`,
+    );
+  };
+  const submit = (text: string) => child.terminal!.write(text + "\r");
+  const header = async () =>
+    JSON.parse((await readFile(session, "utf8")).split("\n")[0]!).id;
+  try {
+    await wait("fixture · off");
+    fixture.reply = "ORIGINAL RESPONSE";
+    submit("original user message");
+    await wait("Worked for");
+    const id = await header();
+    assert.match(JSON.stringify(requests[0]!.messages[0]), /pi-hand:reload/);
+    submit("/reload");
+    await wait("session restored");
+    assert.equal(requests.length, 1);
+    const profile = join(copy, "src/profile.ts");
+    const original = await readFile(profile, "utf8");
+    await writeFile(profile, "export const invalid = ;");
+    await wait("Reload failed");
+    await writeFile(
+      profile,
+      original.replace("a terminal harness", "EDIT_MARK a terminal harness"),
+    );
+    await wait("session restored");
+    fixture.bashCall = {
+      description: "Restart live harness",
+      command: "pi-hand:reload",
+    };
+    fixture.repeat = 2;
+    fixture.reply = "MODEL FINISHED";
+    submit("request restart");
+    await wait("session restored");
+    assert.match(JSON.stringify(requests[1]!.messages[0]), /EDIT_MARK/);
+    assert.match(JSON.stringify(requests[2]!.messages.at(-1)), /Reload queued/);
+    assert.equal(requests.length, 3);
+    // Mirror an agent editing its own accent. Keep the shell busy past the
+    // watch debounce so an early restart would interrupt the turn.
+    fixture.bashCall = {
+      description: "Change the development accent",
+      command: `sed -i 's/255, 149, 0/255, 150, 0/' ../checkout/tui/activity.ts && sleep 1 && echo EDIT_COMPLETE`,
+    };
+    fixture.repeat = 4;
+    fixture.reply = "SELF EDIT FINISHED";
+    submit("edit the live accent");
+    await wait("session restored");
+    assert.match(
+      await readFile(join(copy, "tui/activity.ts"), "utf8"),
+      /255, 150, 0/,
+    );
+    assert.match(JSON.stringify(requests[4]!.messages.at(-1)), /EDIT_COMPLETE/);
+    assert.match(await readFile(session, "utf8"), /SELF EDIT FINISHED/);
+    assert.equal(requests.length, 5);
+    assert.equal(await header(), id);
+    submit("/quit");
+    for (let i = 0; i < 100 && child.exitCode === null; i++)
+      await Bun.sleep(100);
+    assert.equal(child.exitCode, 0);
+    console.log(
+      "Windows dev: manual, invalid edit, automatic, model reload and self-edit without replay passed.",
+    );
+  } finally {
+    if (child.exitCode === null) child.kill();
+    child.terminal!.close();
+    await child.exited;
+  }
+} finally {
+  server.stop(true);
+  await rm(home, { recursive: true, force: true });
+}
