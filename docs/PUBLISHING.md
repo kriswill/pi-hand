@@ -35,6 +35,8 @@ sha256sum dist/npm/pi-hand.tgz
 
 `main` accepts `vX.Y.Z` and `vX.Y.Z-rc.N` tags matching the tested JavaScript manifest on commits reachable from `main`. Never reuse the published `v0.2.0-rc.2`. The separate `native-bun` branch owns the compiler, platform tests and `vX.Y.Z-native` releases on the `native` channel. `main` excludes those tags and rejects platform dependencies. Do not merge the experimental release workflow back into `main`.
 
+There is no paired native release or automatic branch sync. To qualify an experiment without publication, manually run **npm release** (`release.yml`) with **Branch: native-bun** and download the resulting test artifacts. An experimental Git tag alone does not authorize npm publication. See the [native qualification guide](https://github.com/kriswill/pi-hand/blob/native-bun/docs/NATIVE-NPM.md#qualification).
+
 Leave `NPM_LATEST_TAG` unset for a normal prerelease (`next`). To make a particular prerelease the default install, set the **repository** variable to its exact upcoming Git tag before starting validation or pushing the tag. For example, for a hypothetical RC.5:
 
 ```sh

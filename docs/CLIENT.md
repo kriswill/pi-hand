@@ -17,7 +17,11 @@ For a local install, omit `-g` and run `npx --no-install pi-hand` in that direct
 
 ### JavaScript and experimental releases
 
-`main` ships one JavaScript package for Node and Bun. No compiled frontend or platform-specific optional package is required. The previously published `0.2.0-rc.2` included native packages; this does not change that release. New experiments use the [native-bun branch](https://github.com/kriswill/pi-hand/tree/native-bun), `vX.Y.Z-native` Git tags and the separate `native` npm channel. Install `@kriswill/pi-hand@latest` to return to the stable client.
+`main` ships one JavaScript package for Node and Bun. No platform-specific frontend is required. Compiled builds live on the [experimental native-bun branch](https://github.com/kriswill/pi-hand/tree/native-bun). They are tested on demand, not published alongside every JavaScript release.
+
+**Switching from `0.2.0-rc.2`:** That published release included native packages and its updater knows only `latest` and `next`. Close all sessions first. To return to stable JavaScript, use `npm install -g @kriswill/pi-hand@latest` or `bun add -g @kriswill/pi-hand@latest` with your existing package manager. For the JavaScript RC, verify `npm view @kriswill/pi-hand@next version` points to RC.3 or a later JavaScript build before selecting `@next`.
+
+The optional `@native` npm channel is only available after an explicit experimental publication. It uses the same package name and `pi-hand` executable, so switching channels replaces the installed variant. It is not a side-by-side install. `0.2.0-native` sorts below `0.2.0-rc.2`; do not expect an automatic switch.
 
 ### Bun global installs
 
