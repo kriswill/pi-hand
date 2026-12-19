@@ -26,6 +26,13 @@ sha256sum dist/npm/pi-hand.tgz
 
 ## Dependency lifecycle policy
 
+1. **Publish no install hooks.** The private checkout has development commands. The generated npm manifest omits `scripts` entirely, and `release.yml` rejects a tarball that includes them.
+2. **Document `--ignore-scripts` by default.** Keep the flag in npm and Bun install and upgrade examples, including PowerShell.
+3. **Keep scripts disabled.** CI, `setup-dev` and both self-updaters pass `--ignore-scripts` explicitly. The update tests check the actual package-manager arguments.
+4. **Review dependency hooks before release.** Block new or changed install hooks in the fresh consumer graph. Reviewing a hook does not enable it.
+
+To check a public release independently, run `npm view @kriswill/pi-hand@latest scripts --json` (or substitute `@next`). Expect no scripts. This checks pi-hand’s own manifest, not its dependencies. To verify operation, follow the [installation instructions](../README.md#standalone-terminal) with `--ignore-scripts` and run `pi-hand --self-test`.
+
 `bun run check:npm` and the Linux, macOS and Windows consumer jobs inspect the **fresh npm installation of the tested tarball**, not the checkout lockfile. They install with `--ignore-scripts` and scan the installed packages, including nested and scoped copies, before starting the client. The table appears in the log and GitHub job summary. No extra install or scanner dependency is required.
 
 - Check `preinstall`, `install`, `postinstall` and npm’s implicit `node-gyp rebuild` for `binding.gyp`. Development and publishing hooks such as `prepare` on registry packages are not consumer install hooks.

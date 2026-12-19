@@ -11,7 +11,9 @@ pi-hand is a FreeHand-inspired coding terminal and extension for [Pi](https://pi
 
 ## Standalone terminal
 
-Choose **one** installer. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)) and Node.js 24 for the shared launcher. Keep `--ignore-scripts` to skip dependency install scripts. pi-hand doesn't need them.
+> pi-hand does not require installation scripts. Our installation, update and release tests run with dependency lifecycle scripts disabled.
+
+Choose **one** installer and keep `--ignore-scripts`. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)) and Node.js 24 for the shared launcher.
 
 **npm**
 
@@ -31,9 +33,9 @@ bun add -g --ignore-scripts @kriswill/pi-hand
 npm.cmd install -g --ignore-scripts @kriswill/pi-hand
 ```
 
-Run `pi-hand --demo` (`pi-hand.cmd --demo` in PowerShell).
+Verify the installation with `pi-hand --self-test` (`pi-hand.cmd --self-test` in PowerShell). See [how we check dependency scripts](docs/PUBLISHING.md#dependency-lifecycle-policy).
 
-The offline demo runs real Bash commands with scripted replies in a temporary project. No account needed.
+Run `pi-hand --demo` (`pi-hand.cmd --demo` in PowerShell) for an offline demo with real Bash commands and scripted replies in a temporary project. No account needed.
 
 Run `pi-hand` in a trusted project. Bash can change files. See [running directly with Bun](docs/CLIENT.md#bun-global-installs) and [updating pi-hand](docs/CLIENT.md#updates). [Installed both?](docs/CLIENT.md#switching-between-npm-and-bun)
 
