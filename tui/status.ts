@@ -1,3 +1,4 @@
+import { compiled } from "./layout.ts";
 import { runtimeInfo } from "./doctor.ts";
 import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type {
@@ -7,6 +8,12 @@ import type {
 import { homedir } from "node:os";
 import { clean, lines, paint } from "./view.ts";
 
+// The launcher may fall back to JavaScript even with a native package installed.
+const frontend = compiled
+  ? "Native binary"
+  : import.meta.url.endsWith(".ts")
+    ? "TypeScript source"
+    : "JavaScript";
 const count = (n: number) => n.toLocaleString("en-US");
 const value = (s: string) => clean(s).replace(/\s+/g, " ");
 
@@ -45,6 +52,7 @@ export function statusPanel(
         : "none",
     ],
     ["Runtime", runtimeInfo()],
+    ["Frontend", `${frontend} · ${process.platform}-${process.arch}`],
     ["Account", profile.account || "not reported by Pi"],
     ["Credentials", profile.auth || "not reported by Pi"],
     ["Context", context],

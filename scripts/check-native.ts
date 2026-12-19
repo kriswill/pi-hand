@@ -139,6 +139,7 @@ try {
       console.log(
         await run(["bun", "run", "product"], process.cwd(), {
           TEST_LAUNCHER: bin,
+          TEST_FRONTEND: "Native binary",
           PI_HAND_TEST_BIN: pi,
         }),
       );

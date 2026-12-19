@@ -274,6 +274,7 @@ cat pixel.png`,
       cold.includes("Attached: pixel.png"),
   );
   assert.match(cold, /Runtime +pi-hand [^ ]+ · Bun [^ ]+ · source/);
+  assert.match(cold, /Frontend +TypeScript source · /);
   assert.match(cold, /Credentials +configured/);
   assert.equal(cold.match(/› \/status/g)?.length, 1);
   assert.match(cold, /› \/status\n +Model +fixture/);
