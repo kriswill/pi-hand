@@ -42,8 +42,8 @@ jobs:
           retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pi-hand-windows-preview
-          path: dist/pi-hand-windows-preview.zip*
+          name: pi-hand-windows
+          path: dist/pi-hand-windows.zip*
           if-no-files-found: error
           retention-days: 7
 
@@ -72,12 +72,12 @@ jobs:
       - if: runner.os == 'Windows'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pi-hand-windows-preview
+          name: pi-hand-windows
       - if: runner.os == 'Windows'
         name: Test native installer with stock npm Pi
         shell: pwsh
         run: |
-          Expand-Archive .\pi-hand-windows-preview.zip -DestinationPath .\expanded
+          Expand-Archive .\pi-hand-windows.zip -DestinationPath .\expanded
           $env:PATH = "$PWD\node_modules\.bin;$env:PATH"
           $dest = Join-Path $env:RUNNER_TEMP 'Pi Hand test'
           & .\expanded\pi-hand\install.ps1 -Destination $dest

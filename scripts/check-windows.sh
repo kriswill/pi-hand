@@ -6,8 +6,8 @@ cd -P -- "$(dirname -- "$0")/.."
 # Pi reports resolved paths; macOS temporary directories are symlinked.
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
-(cd dist; sha256sum -c pi-hand-windows-preview.zip.sha256)
-python3 -m zipfile -e dist/pi-hand-windows-preview.zip "$work"
+(cd dist; sha256sum -c pi-hand-windows.zip.sha256)
+python3 -m zipfile -e dist/pi-hand-windows.zip "$work"
 repo=$PWD
 app=$work/pi-hand
 pi=$PWD/node_modules/@earendil-works/pi-coding-agent
