@@ -15,6 +15,8 @@ Quit open `pi-hand-dev` sessions and repeat `bun run setup-dev` after edits. On 
 
 The launcher is `~/.local/bin/pi-hand-dev` (use that path if it isn't on PATH). The development install lives in `~/.local/share/pi-hand-dev`, shared across checkouts. The first upgrade from the manual two-tarball setup saves its previous `node_modules` as `node_modules.manual`. No shell configuration or global `pi-hand` is changed. Like `pi-hand`, the dev command uses your normal Pi profile unless you set `PI_CODING_AGENT_DIR`. Run `pi-hand-dev --self-test` for an isolated check without a model account.
 
+To undo the install, quit `pi-hand-dev` and run `bun run remove-dev`. This removes the generated launcher and marked dependency tree, restores `node_modules.manual` if present, and leaves unrelated files alone. Repeating it is harmless. It does not remove shell functions you added yourself, the global `pi-hand`, your Pi profile, or the checkout’s dependencies and build artifacts.
+
 ## Checks and evaluations
 
 Bun provides the checker, linter and formatter. `@types/bun` supplies declarations for the `Bun` global and `bun:test`. Use `bun check --no-script` to run just the checker: bare `bun check` runs the repository’s full `check` script.

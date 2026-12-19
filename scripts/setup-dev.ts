@@ -9,6 +9,9 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  rmdirSync,
+  readdirSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -33,10 +36,10 @@ function run(cwd: string, ...args: string[]) {
   execFileSync(process.execPath, args, { cwd, stdio: "inherit" });
 }
 
-function install() {
-  assert(process.platform !== "win32", "setup-dev requires Linux or macOS");
-  process.chdir(root);
-  const { dest } = nativeBuild("full", host);
+const saved = join(prefix, "node_modules.manual");
+const displaced = join(prefix, ".previous");
+
+function inspect() {
   const launcher = stat(bin);
   if (launcher)
     assert(
@@ -55,12 +58,51 @@ function install() {
       managed.isFile() && readFileSync(stamp, "utf8") === signature,
       `Unrecognized marker: ${stamp}`,
     );
-  const manual = previous && !managed;
-  const backup = join(prefix, manual ? "node_modules.manual" : ".previous");
   assert(
-    !stat(backup),
-    `Existing backup: ${backup}. If an upgrade was interrupted and ${modules} is missing, restore the backup there before retrying.`,
+    !stat(displaced),
+    `Interrupted operation: inspect ${displaced} and move it aside before retrying. It may be partially deleted.`,
   );
+  const original = stat(saved);
+  if (original)
+    assert(
+      original.isDirectory() && managed,
+      `Unexpected backup: ${saved}. If ${modules} is missing, restore the manual backup there before retrying.`,
+    );
+  return { launcher, previous, managed, original };
+}
+
+function remove() {
+  const { launcher, managed, original } = inspect();
+  // inspect() accepts only our exact launcher. Remove it before changing the
+  // tree so a read-only bin directory cannot strand a displaced install.
+  if (launcher) unlinkSync(bin);
+  if (!managed) {
+    console.log(
+      launcher
+        ? "Removed leftover pi-hand-dev launcher."
+        : "No managed pi-hand-dev installation to remove.",
+    );
+    return;
+  }
+  // Move aside exactly the marked tree, never the entire development prefix.
+  renameSync(modules, displaced);
+  try {
+    if (original) renameSync(saved, modules);
+  } catch (error) {
+    renameSync(displaced, modules);
+    throw error;
+  }
+  rmSync(displaced, { recursive: true });
+  if (!readdirSync(prefix).length) rmdirSync(prefix);
+  console.log("Removed pi-hand-dev.");
+  if (original) console.log(`Restored manual install at ${modules}`);
+}
+
+function install() {
+  const { launcher, previous, managed } = inspect();
+  const { dest } = nativeBuild("full", host);
+  const manual = previous && !managed;
+  const backup = manual ? saved : displaced;
   if (manual) {
     // Keep the original two-tarball manual install intact as a one-time backup.
     const manifest = JSON.parse(
@@ -118,4 +160,12 @@ function install() {
   if (manual) console.log(`Previous manual install saved in ${backup}`);
 }
 
-install();
+assert(
+  process.platform !== "win32",
+  "The development installer requires Linux or macOS",
+);
+process.chdir(root);
+const args = process.argv.slice(2);
+if (!args.length) install();
+else if (args.length === 1 && args[0] === "--remove") remove();
+else throw Error("Use bun run setup-dev or bun run remove-dev");
