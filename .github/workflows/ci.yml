@@ -125,8 +125,6 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/linux-setup
-        with:
-          tool: tmux
       - name: Install pinned stock Pi
         run: bash scripts/ci.sh stock
       - name: Lint and verify regression gate

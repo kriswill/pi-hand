@@ -14,7 +14,7 @@ import {
   modules,
   launcher,
   session,
-  tm,
+  terminal,
   screen,
   wait,
   submit,
@@ -113,17 +113,9 @@ await symlink(launcher, join(home, ".local/bin/pi-hand-dev"));
 await writeFile(join(cwd, "sample.txt"), "before");
 const cmd =
   'bun "$CLIENT" --no-mcp --no-extensions --workspace --provider localtest --model fixture --session "$HOME/my session.jsonl"';
-tm(
-  "new-session",
-  "-d",
-  "-x",
-  "115",
-  "-y",
-  "40",
-  `${cmd}; echo EXIT=$?; exec bash --norc`,
-);
-await wait("fixture · off");
-assert.match(tm("capture-pane", "-pe"), /38;2;179;139;255m/);
+terminal.start(`${cmd}; echo EXIT=$?; exec bash --norc`, 115, 40);
+await terminal.ready();
+assert.ok(terminal.view.hasColor([179, 139, 255], "›"));
 fixture.reply = "ORIGINAL RESPONSE";
 submit("original user message");
 await wait("Worked for");
@@ -145,7 +137,7 @@ const original = await readFile(profile, "utf8");
 await writeFile(profile, "export const invalid = ;");
 await wait("Reload failed: source did not build");
 assert.ok(screen().includes("ORIGINAL RESPONSE"));
-tm("send-keys", "UNSENT DRAFT");
+terminal.keys("UNSENT DRAFT");
 await writeFile(
   profile,
   original.replace("a terminal harness", "EDIT_MARK a terminal harness"),
@@ -154,7 +146,7 @@ await wait("Source changed");
 await Bun.sleep(650);
 assert.ok(screen().includes("UNSENT DRAFT"));
 assert.ok(screen().includes("reload pending · clear draft"));
-tm("send-keys", "C-c");
+terminal.keys("C-c");
 await restored();
 assert.equal(requests.length, 1);
 fixture.bashCall = {

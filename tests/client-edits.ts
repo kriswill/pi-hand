@@ -1,6 +1,6 @@
 import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
-// Drive the actual standalone executable and Pi through an isolated tmux server.
+// Drive the actual standalone executable and Pi through an isolated PTY.
 import assert from "node:assert/strict";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { readFile } from "node:fs/promises";
@@ -13,7 +13,7 @@ import {
   cwd,
   agent,
   client,
-  tmux,
+  terminal,
   waitFor,
   restart,
   keys,
@@ -28,18 +28,15 @@ assert.match(
   await waitFor("● Running…"),
   / ├─ Wait to be interrupted\n ┆\n ● Running…/,
 );
-// eslint-disable-next-line no-control-regex -- Match literal terminal SGR sequences, not plain text.
-const sgr = /\u001b\[[0-9;]+m/g;
-const colors = () =>
-  tmux("capture-pane", "-pe")
-    .split("\n")
-    .find((line) => line.includes("●"))
-    ?.match(sgr)
-    ?.join("");
-const initial = colors();
-assert.ok(initial, "activity should have terminal colors");
+const colors = () => terminal.view.colors("●");
+const initial = required(colors());
+assert.ok(initial.some(Boolean), "activity should have terminal colors");
 await Bun.sleep(350);
-assert.ok(colors() && colors() !== initial, "activity colors should advance");
+assert.notDeepEqual(
+  required(colors()),
+  initial,
+  "activity colors should advance",
+);
 keys("/status", "Enter");
 await waitFor("model calls 1 · tool calls 1");
 assert.equal(requests.length, 1);
@@ -47,22 +44,21 @@ keys("Escape");
 assert.ok(!(await waitFor("Interrupted after")).includes("┆"));
 assert.equal(colors(), undefined);
 await Bun.sleep(250);
-const settled = tmux("capture-pane", "-pe");
+const settled = terminal.view.styled();
 await Bun.sleep(300);
 assert.equal(
-  tmux("capture-pane", "-pe"),
+  terminal.view.styled(),
   settled,
   "settled viewport should stay still",
 );
 keys("C-d");
 await waitFor("EXIT=0");
-const switched = tmux("capture-pane", "-pJ");
+const switched = terminal.view.text(true);
 assert.ok(
   / --resume [a-f0-9]{8}\b/.test(switched) && !switched.includes("test.jsonl"),
 );
 restart(launch.replace("test.jsonl", "never-saved.jsonl"));
-await waitFor("fixture · off");
-await waitFor("Loading session", true);
+await terminal.ready();
 keys("/exit", "Enter");
 assert.doesNotMatch(
   await waitFor("EXIT=0"),
@@ -70,14 +66,13 @@ assert.doesNotMatch(
 );
 requests.length = 0;
 restart(launch.replace("test.jsonl", "first.jsonl"));
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 keys("interrupt first turn", "Enter");
 await waitFor("Running…");
 keys("C-d");
 await waitFor("EXIT=0");
 const interruptedHint = required(
-  tmux("capture-pane", "-pJ").trim().split("\n")[0],
+  terminal.view.text(true).trim().split("\n")[0],
 );
 assert.equal(interruptedHint, `'${client}' --session '${home}/first.jsonl'`);
 assert.equal(requests.length, 1);
@@ -96,8 +91,7 @@ for (const follow of [false, true]) {
     description: "Testing queued messages",
   };
   restart(follow ? launch + " --hand-telemetry" : launch);
-  await waitFor("fixture · off");
-  await waitFor("Starting Pi", true);
+  await terminal.ready();
   keys("start a task", "Enter");
   await waitFor("Running…");
   const queued = follow ? "my follow up" : "my steering";
@@ -127,8 +121,7 @@ for (const follow of [false, true]) {
 requests.length = 0;
 fixture.bashCall = undefined;
 restart(launch + " --no-hand-telemetry");
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 fixture.reply = "Counters disabled";
 keys("check launch opt-out", "Enter");
 await waitFor("Counters disabled");
@@ -139,8 +132,7 @@ keys("C-d");
 await waitFor("EXIT=0");
 requests.length = 0;
 restart(launch + " --tools read");
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 fixture.reply = "forced reply";
 keys("force test", "Enter");
 await waitFor("forced reply");
@@ -167,8 +159,7 @@ requests.length = 0;
 fixture.reply = "All done";
 await configure(agent, true);
 restart(launch + " --tools read");
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 keys("no tools task", "Enter");
 await waitFor("Worked for");
 assert.equal(requests[0]?.tools?.length ?? 0, 0);
@@ -181,8 +172,7 @@ fixture.bashCall = {
   description: "Report marker",
 };
 restart(launch.replace('--session "$HOME/test.jsonl"', "--no-session"));
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 keys("first task", "Enter");
 await waitFor("Worked for");
 assert.doesNotMatch(JSON.stringify(requests[0]?.tools), /sessionTitle/);
@@ -223,8 +213,7 @@ restart(
     "--no-session --hand-pictx --hand-proposals --hand-strategy instructed",
   ),
 );
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 keys("sample", "Enter");
 await waitFor("Ready for review");
 assert.match(JSON.stringify(requests[0]?.messages[0]), /At task boundaries/);
@@ -243,8 +232,7 @@ fixture.bashCall = {
   command: `pictx summarize ${target} ${summary}`,
   description: "Suggest shorter output",
 };
-const resize = (width: number, height: number) =>
-  tmux("resize-window", "-x", String(width), "-y", String(height));
+const resize = terminal.resize;
 resize(60, 14);
 fixture.reply = "Cancellation checked";
 fixture.repeat = requests.length + 1;
@@ -307,7 +295,7 @@ assert.equal(settledEdit.split("The model edited its own context").length, 2);
 assert.doesNotMatch(settledEdit, /editing its own context/);
 assert.equal(settledEdit.match(/context [━─]+/g)?.length, 1, settledEdit);
 await Bun.sleep(200);
-assert.equal(tmux("capture-pane", "-p"), settledEdit);
+assert.equal(terminal.screen(), settledEdit);
 fixture.bashCall = undefined;
 assert.ok(
   required(requests.at(-1)).messages.some(
@@ -321,8 +309,7 @@ await waitFor("EXIT=0");
 const compacted = join(home, "compacted.jsonl");
 const checkpointLaunch = launch.replace("test.jsonl", "compacted.jsonl");
 restart(checkpointLaunch);
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 fixture.reply = "Checkpoint seed complete";
 keys("before checkpoint", "Enter");
 await waitFor("Checkpoint seed complete");
@@ -336,8 +323,7 @@ SessionManager.open(compacted, home, cwd).appendCompaction(
 requests.length = 0;
 fixture.repeat = undefined;
 restart(checkpointLaunch);
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 fixture.bashCall = {
   command: "printf OLD_LOG; printf %012000d 0",
   description: "Read stale log",
@@ -380,8 +366,7 @@ await waitFor("EXIT=0");
 requests.length = 0;
 const savedBatch = launch.replace("test.jsonl", "batch.jsonl");
 restart(savedBatch + " --hand-pictx --hand-proposals --hand-batch");
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 fixture.sequence = ["ALPHA", "BETA"].map((name) => ({
   command: `printf ${name}`,
   description: `Read ${name}`,
@@ -454,6 +439,4 @@ keys("C-d");
 await waitFor("EXIT=0");
 fixture.repeat = undefined;
 fixture.bashCall = undefined;
-export { moving, switched };
-
-export { resize };
+export { switched };

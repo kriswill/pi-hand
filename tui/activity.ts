@@ -7,6 +7,9 @@ import {
 
 import { devLauncher } from "./platform.ts";
 
+// The scripted provider and its edit animation must advance at the same rate.
+export const demoRate = process.env.PI_HAND_FAST_DEMO === "1" ? 4 : 1;
+
 const ink = (ch: string, strength: number) =>
   styleText(
     ch,

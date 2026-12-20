@@ -109,15 +109,15 @@ bun run lint:strict              # full audit; zero findings required
 bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
 bun tests/dev-windows.ts         # Windows 11: ConPTY reload with a disposable checkout and local model fixture
-bun tests/dev-reload.ts          # source reload and session restoration (requires tmux)
+bun tests/dev-reload.ts          # source reload and session restoration (Ghostty VT)
 bash tests/dev-bun.sh            # dev lifecycle without Node, npm or host Pi (requires tmux)
 bun run context                  # loopback branch, checkpoint and recovery checks
 bun run eval:m3e                 # local search, feedback and context-edit comparisons
 bun run eval:efficiency          # measure discovery paths and confirmed grouped proposals
 bun run eval:recall              # compare one-helper evidence retrieval with full restoration
 bun run pictx                    # discovery, proposals, delegation and provider rejection
-bun run tui                      # interactive extension tests (requires tmux)
-bun run client                   # standalone RPC terminal tests (requires tmux)
+bun run tui                      # interactive extension tests (Ghostty VT)
+bun run client                   # standalone RPC terminal tests (Ghostty VT)
 bun run product                  # project session switch and reviewed checkpoint restore
 bun run eval:maintenance         # six-stage synthetic invoice exercise
 bun run eval:compare             # two scripted rounds of ten profiles
@@ -126,6 +126,12 @@ PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, op
 bun run ci:pr                    # Linux PR checks and basic npm install (requires jq)
 bun run ci                       # main qualification only; excludes PR checks
 ```
+
+### Terminal integration
+
+`bun run ci:terminal` uses Bun PTYs and the pinned, unofficial [`libghostty-vt`](https://www.npmjs.com/package/libghostty-vt) binding. The TypeScript terminal suites require Bash and a binding prebuild (Linux x64/arm64 or Apple Silicon macOS). No Ghostty desktop installation, Zig build or install hook is required. Only tests load the native library. The source installer fetches checkout development dependencies, including the binding; npm and Windows distributions do not ship its native files. Keep the separate native Windows ConPTY tests and the tmux checks for development setup and installed distributions.
+
+`tests/terminal-driver.ts` sends input through a real PTY. Screen assertions inspect the active Ghostty grid on output or fail with the last screen at the deadline. The standalone suite runs three processes with independent profiles and loopback fixtures. Run one with `bun tests/client-history.ts`, `bun tests/client-presentation.ts` or `bun tests/client-demo.ts`. The demo test sets `PI_HAND_FAST_DEMO=1` to run scripted streaming and edit animation at four times normal speed. This does not accelerate real sessions or change the default demo. Use `bun run client` to include shell privacy and replay.
 
 `tests/smoke.ts` uses a temporary home and project, an isolated Pi config, synthetic instructions, and a loopback streaming fixture. It checks the provider request, not just the TUI. It needs permission to bind localhost, not a real model account. `bun test` alone is the fast unit suite. The SDK's CLI shadows the system Pi in Bun scripts; the smoke test prefers host Pi, falls back to the pinned Bun CLI on Unix, and prints its path. Node-specific signal tests run only when Node is installed.
 

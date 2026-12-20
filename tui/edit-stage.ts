@@ -92,10 +92,11 @@ export function editFrame(edit: Edit, time: number, width: number) {
   );
 }
 
-export function editStage(redraw: () => void) {
+export function editStage(redraw: () => void, rate = 1) {
   let active: Edit | undefined,
     start = 0;
   let timer: ReturnType<typeof setInterval> | undefined;
+  const elapsed = () => ((performance.now() - start) * rate) / 1000;
   function finish() {
     clearInterval(timer);
     timer = undefined;
@@ -113,7 +114,7 @@ export function editStage(redraw: () => void) {
     active = edit;
     start = performance.now();
     timer = setInterval(() => {
-      if (performance.now() - start >= duration * 1000) {
+      if (elapsed() >= duration) {
         finish();
       }
       redraw();
@@ -124,9 +125,7 @@ export function editStage(redraw: () => void) {
     finish,
     showing: (edit?: Edit) => !!active && (!edit || edit === active),
     render: (width: number) =>
-      active
-        ? editFrame(active, (performance.now() - start) / 1000, width)
-        : [],
+      active ? editFrame(active, elapsed(), width) : [],
   };
 }
 

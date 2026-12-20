@@ -19,7 +19,7 @@ The timeline is partial. A display-only Markdown transformer marks ordinary pros
 
 ## Reproduce
 
-Run `bun run check` and `bun run tui` on Linux. The latter launches isolated tmux servers on private sockets with disposable homes, projects, sessions and the same synthetic loopback provider as the smoke suite. It needs tmux and Bash. Set `PI_HAND_TEST_BIN` for another Pi executable. Optionally point `PI_HAND_TEST_OPEN_TUI` at an already installed, trusted pi-open-tui package directory for both load orders. No installation or live account is needed.
+Run `bun run check` and `bun run tui` on Linux. The latter launches real Pi in isolated Bun PTYs using Ghostty VT with disposable homes, projects, sessions and the same synthetic loopback provider as the smoke suite. It needs Bash and a [supported test host](DEVELOPMENT.md#terminal-integration). Set `PI_HAND_TEST_BIN` for another Pi executable. Optionally point `PI_HAND_TEST_OPEN_TUI` at an already installed, trusted pi-open-tui package directory for both load orders. No installation or live account is needed.
 
 - Tested Pi 1.8.0, Bun 1.4.5, tmux 3.8. Compared stock Bash, UI off, automatic and explicitly requested presentation. Verified live steering and interrupt hints, prose reflow, expansion, 100→36→100 column resizing, reload, errors, Escape, retries, queued input, footer statuses and single completion. Print-mode smoke tests compare declarations with the UI flag set; unit tests also check RPC/JSON gating.
 - Compared both serialized requests (messages and tools) and saved message roles, content and error flags for the same UI-on/off turn, normalizing the command duration. No display markers entered either representation.
