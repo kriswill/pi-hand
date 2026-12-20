@@ -139,8 +139,10 @@ const exists = fs.existsSync;
 fs.existsSync = path => !String(path).endsWith('/bin/bun') && exists(path);
 syncBuiltinESMExports();
 JS
-info=$(env -i HOME="$work/home" PATH="$PATH" "$prefix/bin/node" --import "$work/no-bun.mjs" "$cache/bin/pi-hand" --doctor)
-[[ $info == *' · Node '*' · Bun global'* ]]
+for tree in "$cache" "$bun_prefix"; do
+  info=$(env -i HOME="$work/home" PATH="$PATH" "$prefix/bin/node" --import "$work/no-bun.mjs" "$tree/bin/pi-hand" --doctor)
+  [[ $info == *' · Node '*' · Bun global'* ]]
+done
 tm respawn-pane -k '"$PREFIX/bin/node" --import "$MOCK" --import "$HOME/../no-bun.mjs" "$HOME/.cache/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
 wait_for 'RESULT=1'
 [[ $screen == *'Not a supported global'* && ! -e $cache/install/global/called ]]

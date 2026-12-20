@@ -20,7 +20,7 @@ if (globalBun && !binary && process.env.BUN_INSTALL)
   throw Error(
     "Bun global install: run with Bun directly or check BUN_INSTALL.",
   );
-// Keep implicit cache installs usable under Node without a known Bun runtime.
+// Keep implicit global installs usable under Node without a known Bun runtime.
 if (binary) {
   const win = process.platform === "win32";
   const bun = realpathSync(binary);

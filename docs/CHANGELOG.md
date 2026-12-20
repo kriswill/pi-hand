@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Recognize Bun global installs in `~/.cache/.bun` or `$XDG_CACHE_HOME/.bun` for startup and `--update` without setting `BUN_INSTALL`.
+- Recognize Bun global installs in `~/.cache/.bun` or `$XDG_CACHE_HOME/.bun` for startup and `--update` without setting `BUN_INSTALL`. With that variable unset and no known Bun executable, the launcher still runs under Node.
 
 ## 0.2.1
 
