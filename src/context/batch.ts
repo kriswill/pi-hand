@@ -5,13 +5,31 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { Pair } from "./inventory.ts";
 
-export const maxTidy = 12;
-export const tidyHint =
-  ' For 2-12 edits use one atomic pictx tidy ["ID",["ID2","fact"]] (string excludes, pair summarizes; distinct IDs; operator undo only).';
+const limits = { 2: 3, 3: 12 } as const;
+export function validGroup(
+  version: 2 | 3,
+  ids: Array<unknown>,
+): ids is Array<string> {
+  return (
+    ids.length >= 2 &&
+    ids.length <= limits[version] &&
+    ids.every((id) => typeof id === "string" && /^[\w-]{1,64}$/.test(id)) &&
+    new Set(ids).size === ids.length
+  );
+}
+// Inverse records instead require the exact group stored at the original edit.
+export function unlocked(
+  ids: Array<string>,
+  active: ReadonlyMap<string, unknown>,
+  manual: ReadonlySet<string>,
+) {
+  return ids.every((id) => !active.has(id) && !manual.has(id));
+}
+export const tidyHint = ` For 2-${limits[3]} edits use one atomic pictx tidy ["ID",["ID2","fact"]] (string excludes, pair summarizes; distinct IDs; operator undo only).`;
 export type Target = Pick<Pair, "id" | "digest"> & { text?: string };
 export type Batch = (
   { v: 2; action: "exclude" | "restore" } | { v: 3; action: "tidy" | "restore" }
-) & { targets: Target[] } & (
+) & { targets: Array<Target> } & (
     | {
         action: "exclude" | "tidy";
         origin: "model";
@@ -19,8 +37,7 @@ export type Batch = (
       }
     | { previous: string }
   );
-export const batchHint =
-  "One exclusion may name 2-3 IDs for joint confirmation.";
+export const batchHint = `One exclusion may name 2-${limits[2]} IDs for joint confirmation.`;
 export const reviewPrefix = "pi-hand-review-v1:";
 export const response = (challenge: string, title: string) =>
   "yes:" +

@@ -10,7 +10,7 @@ export const PREAMBLE = `You are a coding agent running in Pi with the pi-hand p
 export const STANDALONE_PREAMBLE = `You are a coding agent running in pi-hand, a terminal harness built on Pi. ${instructions}`;
 
 /** Restrict only: never turn on a tool the caller did not select. */
-export function shellOnly(names: readonly string[]): string[] {
+export function shellOnly(names: ReadonlyArray<string>): Array<string> {
   return names.includes("bash") ? ["bash"] : [];
 }
 
@@ -18,7 +18,14 @@ export function contextLabel(usage?: {
   tokens: number | null;
   contextWindow: number;
 }): string {
-  if (usage == null || usage.tokens == null || usage.contextWindow <= 0)
+  if (
+    usage === null ||
+    usage === undefined ||
+    usage.tokens === null ||
+    usage.tokens === undefined ||
+    usage.contextWindow <= 0
+  ) {
     return "context unknown";
+  }
   return `context ${usage.tokens}/${usage.contextWindow} tokens`;
 }

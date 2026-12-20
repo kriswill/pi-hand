@@ -23,7 +23,7 @@ const runtime = process.versions.bun
   ? `Bun ${process.versions.bun}`
   : `Node ${process.versions.node}`;
 const display = (path: string) =>
-  JSON.stringify(path).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
+  JSON.stringify(path).replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
 
 // SHA-256 of npm 11 cmd-shim for node_modules/@kriswill/pi-hand/bin/pi-hand.mjs.
 export function npmShim(file: string) {
@@ -38,13 +38,15 @@ export function npmShim(file: string) {
 
 function layout(dir: string) {
   const path = dir.split("\\").join("/");
-  if (path.endsWith("/install/global/node_modules/@kriswill/pi-hand"))
+  if (path.endsWith("/install/global/node_modules/@kriswill/pi-hand")) {
     return "Bun global";
+  }
   if (
     path.endsWith("/lib/node_modules/@kriswill/pi-hand") ||
     (windows && path.endsWith("/node_modules/@kriswill/pi-hand"))
-  )
+  ) {
     return "npm layout";
+  }
   return "package";
 }
 export function runtimeInfo() {
@@ -67,22 +69,25 @@ function executable(file: string) {
 function metadata(dir: string) {
   const file = join(dir, "package.json");
   const stat = lstatSync(file);
-  if (!stat.isFile() || stat.size > 128 * 1024) return;
+  if (!stat.isFile() || stat.size > 128 * 1024) {
+    return;
+  }
   const { name, version } = JSON.parse(readFileSync(file, "utf8"));
-  if (typeof version === "string" && /^[0-9a-z.+-]{1,48}$/i.test(version))
+  if (typeof version === "string" && /^[0-9a-z.+-]{1,48}$/i.test(version)) {
     return { name, version };
+  }
 }
 
 // Never import candidates or use them to choose an updater. Only --doctor probes off-PATH Bun prefixes.
 export function inventory(
   active = root,
   path = process.env.PATH ?? "",
-  bunPrefixes: string[] = [],
+  bunPrefixes: Array<string> = [],
 ) {
   const entries = path.split(delimiter);
   const dirs = entries.filter(isAbsolute);
-  const rows: string[] = [];
-  const extra: string[] = [];
+  const rows: Array<string> = [];
+  const extra: Array<string> = [];
   const bunDirs = windows
     ? []
     : bunPrefixes.filter(isAbsolute).map((prefix) => join(prefix, "bin"));
@@ -91,36 +96,49 @@ export function inventory(
   for (const dir of new Set([...dirs, ...bunDirs])) {
     const outside = !dirs.includes(dir);
     const file = join(dir, windows ? "pi-hand.cmd" : "pi-hand");
-    if (!executable(file)) continue;
+    if (!executable(file)) {
+      continue;
+    }
     try {
       const target = realpathSync(file);
       const home = windows
         ? join(dirname(target), "node_modules", pkg.name)
         : dirname(dirname(target));
-      if (windows ? !npmShim(target) : target !== join(home, entry))
+      if (windows ? !npmShim(target) : target !== join(home, entry)) {
         throw Error();
-      if (outside && layout(home) !== "Bun global") continue;
+      }
+      if (outside && layout(home) !== "Bun global") {
+        continue;
+      }
       const info = metadata(home);
-      if (info?.name !== pkg.name) throw Error();
+      if (info?.name !== pkg.name) {
+        throw Error();
+      }
       const canonical = realpathSync(home);
       // A relative or empty PATH entry could shadow the launcher. Don't
       // inspect the project directory or suggest an unverified bare command.
-      if (!outside && !rows.length)
+      if (!outside && !rows.length) {
         activeFirst =
           canonical === active &&
           entries.slice(0, entries.indexOf(dir)).every(isAbsolute);
-      if (seen.has(canonical)) continue;
+      }
+      if (seen.has(canonical)) {
+        continue;
+      }
       seen.add(canonical);
-      if (outside)
+      if (outside) {
         extra.push(
           `Bun global ${info.version} outside PATH · ${display(file)}`,
         );
-      else
+      } else {
         rows.push(
           `${canonical === active ? "active · " : ""}${layout(canonical)} ${info.version} · ${display(file)}`,
         );
+      }
     } catch {
-      if (!outside) rows.push(`unverified launcher · ${display(file)}`);
+      if (!outside) {
+        rows.push(`unverified launcher · ${display(file)}`);
+      }
     }
   }
   const other = [...seen].some((dir) => dir !== active);
@@ -144,20 +162,27 @@ export function resumeLauncher(
   if (mode === "live" || (mode === "npm" && active === devRoot)) {
     const name = windows ? "pi-hand-dev.cmd" : "pi-hand-dev";
     const bin = join(home, ".local/bin");
-    if (!executable(join(bin, name))) return;
+    if (!executable(join(bin, name))) {
+      return;
+    }
     const first = path
       .split(delimiter)
       .find((dir) => !isAbsolute(dir) || existsSync(join(dir, name)));
     return first === bin
       ? name
       : windows
-        ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd"'
+        ? String.raw`& "$HOME\.local\bin\pi-hand-dev.cmd"`
         : '"$HOME/.local/bin/pi-hand-dev"';
   }
-  if (!short) return;
-  if (mode === "npm" && inventory(active, path).activeFirst)
+  if (!short) {
+    return;
+  }
+  if (mode === "npm" && inventory(active, path).activeFirst) {
     return windows ? "pi-hand.cmd" : "pi-hand";
-  if (mode === "source" && active === cwd && !windows) return "./pi-hand";
+  }
+  if (mode === "source" && active === cwd && !windows) {
+    return "./pi-hand";
+  }
 }
 
 export function updateWarnings() {
@@ -181,8 +206,9 @@ export function profileWarnings(agent: string, project: string) {
       const extensions = join(dir, "extensions");
       if (lstatSync(extensions).isDirectory()) {
         for (const name of readdirSync(extensions)) {
-          if (/^pi-hand(?:\.[jt]s)?$/.test(name))
+          if (/^pi-hand(?:\.[jt]s)?$/.test(name)) {
             sources.add(join(extensions, name));
+          }
         }
       }
     } catch {
@@ -191,22 +217,29 @@ export function profileWarnings(agent: string, project: string) {
     try {
       const file = join(dir, "settings.json");
       const stat = dir === agent ? statSync(file) : lstatSync(file);
-      if (!stat.isFile() || stat.size > 256 * 1024) continue;
+      if (!stat.isFile() || stat.size > 256 * 1024) {
+        continue;
+      }
       const settings = JSON.parse(readFileSync(file, "utf8"));
       for (const list of [settings.packages, settings.extensions]) {
-        if (!Array.isArray(list)) continue;
+        if (!Array.isArray(list)) {
+          continue;
+        }
         for (const item of list) {
-          if (Array.isArray(item?.extensions) && !item.extensions.length)
+          if (Array.isArray(item?.extensions) && !item.extensions.length) {
             continue;
+          }
           const source = typeof item === "string" ? item : item?.source;
-          if (typeof source !== "string" || /^[!-]/.test(source)) continue;
-          if (/^npm:@kriswill\/pi-hand(?:@|$)/.test(source))
+          if (typeof source !== "string" || /^[!-]/.test(source)) {
+            continue;
+          }
+          if (/^npm:@kriswill\/pi-hand(?:@|$)/.test(source)) {
             sources.add(pkg.name);
-          else if (
+          } else if (
             /(?:^|[/\\])pi-hand(?:-[\w.-]+|\.git)?(?:[/\\]src[/\\]index\.ts)?[/\\]?$/.test(
               source,
             )
-          )
+          ) {
             sources.add(
               resolve(
                 dir,
@@ -215,6 +248,7 @@ export function profileWarnings(agent: string, project: string) {
                   .replace(/[/\\]src[/\\]index\.ts$/, ""),
               ),
             );
+          }
         }
       }
     } catch {
@@ -239,15 +273,17 @@ export function doctor() {
     "PATH order (absolute directories):",
     ...(rows.length ? rows : ["No pi-hand launcher found."]),
   ];
-  if (other && rows.length)
+  if (other && rows.length) {
     lines.push(
       "Multiple pi-hand installations detected. Only the active copy can be updated here.",
     );
-  if (extra.length)
+  }
+  if (extra.length) {
     lines.push(
       ...extra,
       "Compare `bun pm -g bin` with your PATH before updating.",
     );
+  }
   lines.push(
     ...profileWarnings(
       process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi/agent"),
@@ -289,7 +325,9 @@ export function doctor() {
       const expected = pkg.devDependencies[name];
       try {
         const module = fileURLToPath(import.meta.resolve(name));
-        if (!existsSync(module)) throw Error();
+        if (!existsSync(module)) {
+          throw Error();
+        }
         const dist = dirname(module);
         const info = metadata(dirname(dist));
         if (
@@ -298,8 +336,9 @@ export function doctor() {
             !existsSync(
               join(dist, process.versions.bun ? "bun/cli.js" : "bundle/cli.js"),
             ))
-        )
+        ) {
           throw Error();
+        }
         lines.push(
           `${name}: ${info.version} (${info.version === expected ? "matches pin" : `expected ${expected}`})`,
         );

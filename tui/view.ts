@@ -1,3 +1,4 @@
+import type { Outcome } from "./run.ts";
 import { padPreview, pngPreview } from "./bitmap.ts";
 import { accent, monochrome } from "./activity.ts";
 import {
@@ -21,9 +22,8 @@ import {
   truncateToWidth,
   visibleWidth,
   wrapTextWithAnsi,
-  type Component,
-  type TuiMouseEvent,
 } from "@earendil-works/pi-tui";
+import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 
 export const palette = {
   dim: rgbColor(88, 88, 88),
@@ -38,7 +38,7 @@ export function paint(key: keyof typeof palette, text: string) {
   return monochrome ? text : styleText(text, { fg: palette[key] }, "truecolor");
 }
 export function clean(text: string) {
-  return stripTerminalSequences(text).replace(/(?!\n)\p{Cc}/gu, " ");
+  return stripTerminalSequences(text).replaceAll(/(?!\n)\p{Cc}/gu, " ");
 }
 const rail = paint("dim", " │");
 const branch = paint("dim", " ├─ ");
@@ -52,10 +52,11 @@ export function image(
 ): Component {
   const size = getImageDimensions(pic.data, pic.mimeType);
   const theme = { fallbackColor: (text: string) => paint("muted", text) };
-  if (!size?.widthPx || !size.heightPx)
+  if (!size?.widthPx || !size.heightPx) {
     return lines((width) => [
       truncateToWidth(paint("muted", imageFallback(pic.mimeType)), width),
     ]);
+  }
   const fallback = new Image(
     pic.data,
     pic.mimeType,
@@ -64,7 +65,7 @@ export function image(
     size,
   );
   let last = "",
-    frame: readonly string[] = [];
+    frame: ReadonlyArray<string> = [];
   const native: Component = {
     invalidate() {
       last = "";
@@ -72,10 +73,14 @@ export function image(
     },
     render(width) {
       const protocol = getCapabilities().images;
-      if (!protocol) return fallback.render(width);
+      if (!protocol) {
+        return fallback.render(width);
+      }
       const cell = getCellDimensions();
       const key = `${protocol}:${width}:${cell.widthPx}:${cell.heightPx}`;
-      if (key === last) return frame;
+      if (key === last) {
+        return frame;
+      }
       const cols = Math.max(1, Math.min(width - 2, maxWidthCells));
       const scale = Math.min(
         1,
@@ -122,21 +127,28 @@ export function image(
             size,
           );
       frame = component.render(width).map((line) => {
-        if (line.startsWith("\x1b_G")) {
+        if (line.startsWith("\u001b_G")) {
           // On very thin images let Kitty infer the sub-cell axis instead of
           // forcing the shorter side to occupy at least one complete cell.
           return line.replace(/,c=(\d+),r=(\d+)/, (_, c, r) => {
-            if (exact) return "";
-            if (Number(c) * cell.widthPx > size.widthPx) return `,r=${r}`;
-            if (Number(r) * cell.heightPx > size.heightPx) return `,c=${c}`;
+            if (exact) {
+              return "";
+            }
+            if (Number(c) * cell.widthPx > size.widthPx) {
+              return `,r=${r}`;
+            }
+            if (Number(r) * cell.heightPx > size.heightPx) {
+              return `,c=${c}`;
+            }
             return `,c=${c},r=${r}`;
           });
         }
-        if (line.includes("\x1b]1337;"))
+        if (line.includes("\u001b]1337;")) {
           return line.replace(
             /;width=\d+;/,
             `;width=${Math.max(1, Math.floor(size.widthPx * scale))}px;`,
           );
+        }
         return line ? fallback.render(width)[0]! : line;
       });
       last = key;
@@ -149,8 +161,9 @@ export function image(
     pic.mimeType === "image/png" &&
     !getCapabilities().images &&
     getCapabilities().trueColor
-  )
+  ) {
     return pngPreview(pic.data, maxHeightCells, native, maxWidthCells);
+  }
   return native;
 }
 
@@ -164,7 +177,9 @@ export function transcriptImage(
   return {
     invalidate: () => preview?.invalidate(),
     render(width) {
-      if (width < 6) return [];
+      if (width < 6) {
+        return [];
+      }
       // Leave room for a caption or status line. Pi fits the aspect ratio
       // within the remaining text column and caches by width, not height.
       const allocated = viewportRows?.();
@@ -178,7 +193,7 @@ export function transcriptImage(
   };
 }
 
-export function lines(render: (width: number) => string[]): Component {
+export function lines(render: (width: number) => Array<string>): Component {
   return {
     render: (width) => (width < 6 ? [] : render(width)),
     invalidate() {},
@@ -188,8 +203,8 @@ export function lines(render: (width: number) => string[]): Component {
 // Pi caches rendered Markdown by text and width. Reuse the styled copy during
 // activity frames, without mutating Pi's rows or changing Markdown layout.
 class Reply extends Markdown {
-  private previous?: readonly string[];
-  private styled: readonly string[] = [];
+  private previous?: ReadonlyArray<string>;
+  private styled: ReadonlyArray<string> = [];
   constructor(private source: string) {
     super(source, 0, 0, getMarkdownTheme());
   }
@@ -211,8 +226,10 @@ class Reply extends Markdown {
 
 // Pi emits unstyled GFM borders. Use the top rule as a column ruler: a
 // literal │ inside a (possibly wide or ANSI-styled) cell is not a separator.
-function tableGrid(rows: readonly string[], source: string) {
-  if (!rows.some((row) => row.startsWith("┌"))) return rows;
+function tableGrid(rows: ReadonlyArray<string>, source: string) {
+  if (!rows.some((row) => row.startsWith("┌"))) {
+    return rows;
+  }
   // A literal diagram can have the same shape as a grid. Prefer leaving an
   // ambiguous outline unstyled over painting the user's artwork.
   const literal = new Set(
@@ -221,32 +238,39 @@ function tableGrid(rows: readonly string[], source: string) {
   const output = rows.slice();
   for (let i = 0; i < rows.length; i++) {
     const top = rows[i]!.trimEnd();
-    if (!/^┌─{3,}(?:┬─{3,})*┐$/.test(top) || literal.has(top)) continue;
+    if (!/^┌─{3,}(?:┬─{3,})*┐$/.test(top) || literal.has(top)) {
+      continue;
+    }
     const separator = top
       .replace("┌", "├")
       .replaceAll("┬", "┼")
       .replace("┐", "┤");
     const bottom = top.replace("┌", "└").replaceAll("┬", "┴").replace("┐", "┘");
     const columns = new Set(Array.from(top.matchAll(/[┌┬┐]/g), (m) => m.index));
-    const block: string[] = [];
+    const block: Array<string> = [];
     let divided = false;
     for (let j = i; j < rows.length; j++) {
       const row = rows[j]!;
       const rule = row.trimEnd();
       if (j === i || rule === separator || rule === bottom) {
         block.push(paint("dim", rule) + row.slice(rule.length));
-        if (rule === separator) divided = true;
+        if (rule === separator) {
+          divided = true;
+        }
         if (rule === bottom) {
-          if (divided)
+          if (divided) {
             block.forEach((line, offset) => {
               output[i + offset] = line;
             });
+          }
           i = j;
           break;
         }
         continue;
       }
-      if (!row.startsWith("│") || !rule.endsWith("│")) break;
+      if (!row.startsWith("│") || !rule.endsWith("│")) {
+        break;
+      }
       let from = 0,
         column = 0,
         count = 0;
@@ -255,11 +279,15 @@ function tableGrid(rows: readonly string[], source: string) {
         from = index + 1;
         const border = columns.has(column);
         column++;
-        if (!border) return bar;
+        if (!border) {
+          return bar;
+        }
         count++;
         return paint("dim", bar);
       });
-      if (count !== columns.size) break;
+      if (count !== columns.size) {
+        break;
+      }
       block.push(line);
     }
   }
@@ -310,8 +338,9 @@ export class ConversationViewport extends ScrollView {
     this.pending = undefined;
     if (anchor !== undefined) {
       this.scrollTo(anchor, { disableFollow: true });
-      if (resizing && this.scrollTop !== anchor)
+      if (resizing && this.scrollTop !== anchor) {
         this.pending = { top: anchor, clamped: this.scrollTop };
+      }
     }
     // Pi measures the transcript before assigning the scroll area. Request
     // a content render (not just a scroll repaint) when the allocation changes.
@@ -320,7 +349,7 @@ export class ConversationViewport extends ScrollView {
 }
 
 export class Conversation extends Container {
-  declare children: Block[];
+  declare children: Array<Block>;
   private viewportRows?: number;
   private hasPictures = false;
   liveTail?: Component;
@@ -336,13 +365,17 @@ export class Conversation extends Container {
   }
   override removeChild(child: Component) {
     const block = this.children.find((b) => b.child === child);
-    if (block) super.removeChild(block);
+    if (block) {
+      super.removeChild(block);
+    }
   }
 
   // Translate the old top row by block identity, not by matching text. Keep
   // its offset inside the block, clamping to the last row if it shrank.
   commitLayout(top?: number) {
-    if (!this.hasPictures) return;
+    if (!this.hasPictures) {
+      return;
+    }
     let before = 0,
       after = 0,
       anchor: number | undefined;
@@ -358,13 +391,17 @@ export class Conversation extends Container {
   }
 
   setViewportHeight(rows: number) {
-    if (this.viewportRows === rows) return;
+    if (this.viewportRows === rows) {
+      return;
+    }
     this.viewportRows = rows;
-    if (this.hasPictures) this.redraw();
+    if (this.hasPictures) {
+      this.redraw();
+    }
   }
 
   lastImageReply = "";
-  private toggles: ((value: boolean) => void)[] = [];
+  private toggles: Array<(value: boolean) => void> = [];
   private expanded = false;
   private streaming = new Reply("");
   private partial = "";
@@ -378,7 +415,7 @@ export class Conversation extends Container {
         ]
       : [],
   );
-  private group?: { calls: Call[] };
+  private group?: { calls: Array<Call> };
   private calls = new Map<string, Call>();
 
   constructor(
@@ -400,7 +437,7 @@ export class Conversation extends Container {
     this.expanded = false;
   }
 
-  private expandable(body: (width: number, open: boolean) => string[]) {
+  private expandable(body: (width: number, open: boolean) => Array<string>) {
     let open = this.expanded;
     this.toggles.push((value) => {
       open = value;
@@ -409,7 +446,9 @@ export class Conversation extends Container {
       new MouseRegion(
         lines((width) => body(width, open)),
         (event) => {
-          if (event.type !== "click" || event.button !== "left") return;
+          if (event.type !== "click" || event.button !== "left") {
+            return;
+          }
           open = !open;
           this.redraw();
           return { handled: true };
@@ -452,38 +491,54 @@ export class Conversation extends Container {
               );
         },
       );
-      if (skill && !open)
+      if (skill && !open) {
         rows.push(
           paint(
             "muted",
             truncateToWidth("   … click for skill instructions", width),
           ),
         );
+      }
       return ["", ...rows];
     };
-    if (skill) this.expandable(render);
-    else this.addChild(lines((width) => render(width, true)));
+    if (skill) {
+      this.expandable(render);
+    } else {
+      this.addChild(lines((width) => render(width, true)));
+    }
   }
 
   delta(text: string) {
-    if (!text) return;
-    if (!this.partial) this.addChild(this.stream);
+    if (!text) {
+      return;
+    }
+    if (!this.partial) {
+      this.addChild(this.stream);
+    }
     this.partial += text;
     this.streaming.setText(clean(this.partial));
   }
 
   endDelta() {
-    if (this.partial) this.removeChild(this.stream);
+    if (this.partial) {
+      this.removeChild(this.stream);
+    }
     this.partial = "";
     this.streaming.setText("");
   }
 
   prose(text: string) {
-    if (!text.trim()) return;
+    if (!text.trim()) {
+      return;
+    }
     this.group = undefined;
     const source = clean(text);
-    if (source.includes("![")) this.lastImageReply = source;
-    if (!/^ {0,3}(```|~~~)/m.test(source)) return this.markdown(source, false);
+    if (source.includes("![")) {
+      this.lastImageReply = source;
+    }
+    if (!/^ {0,3}(```|~~~)/m.test(source)) {
+      return this.markdown(source, false);
+    }
     // Split only top-level long fences. Keep surrounding prose (including conclusions)
     // visible, and let the native Markdown renderer lay out each section.
     let prose = "";
@@ -492,13 +547,17 @@ export class Conversation extends Container {
         this.markdown(prose, false);
         this.markdown(token.raw, true);
         prose = "";
-      } else prose += token.raw;
+      } else {
+        prose += token.raw;
+      }
     }
     this.markdown(prose, false);
   }
 
   private markdown(text: string, foldable: boolean) {
-    if (!text.trim()) return;
+    if (!text.trim()) {
+      return;
+    }
     const markdown = new Reply(text);
     const render = (width: number, open: boolean) => {
       const rendered = markdown.render(width - 4);
@@ -506,7 +565,7 @@ export class Conversation extends Container {
       const body = (fold ? rendered.slice(0, 8) : rendered).map(
         (line, i) => (i ? indent : branch) + line,
       );
-      if (fold)
+      if (fold) {
         body.push(
           indent +
             paint(
@@ -517,10 +576,14 @@ export class Conversation extends Container {
               ),
             ),
         );
+      }
       return [rail, ...body];
     };
-    if (foldable) this.expandable(render);
-    else this.addChild(lines((width) => render(width, true)));
+    if (foldable) {
+      this.expandable(render);
+    } else {
+      this.addChild(lines((width) => render(width, true)));
+    }
   }
 
   tool(
@@ -540,14 +603,18 @@ export class Conversation extends Container {
       name,
     };
     this.calls.set(id, call);
-    if (name !== "bash") this.group = undefined;
+    if (name !== "bash") {
+      this.group = undefined;
+    }
     if (!this.group) {
-      const calls: Call[] = [];
+      const calls: Array<Call> = [];
       this.group = { calls };
       this.expandable((width, open) => renderCalls(calls, width, open));
     }
     this.group.calls.push(call);
-    if (name !== "bash") this.group = undefined;
+    if (name !== "bash") {
+      this.group = undefined;
+    }
   }
 
   result(id: string, text: string, failed: boolean) {
@@ -567,7 +634,7 @@ export class Conversation extends Container {
     this.addChild(transcriptImage(pic, this.demo, () => this.viewportRows));
   }
 
-  edit(render: (width: number) => string[]) {
+  edit(render: (width: number) => Array<string>) {
     this.group = undefined;
     this.addChild(lines(render));
   }
@@ -609,7 +676,7 @@ export class Conversation extends Container {
     );
   }
 
-  finish(outcome: string, elapsed: number) {
+  finish(outcome: Outcome, elapsed: number) {
     this.endDelta();
     this.group = undefined;
     for (const call of this.calls.values()) {
@@ -617,7 +684,13 @@ export class Conversation extends Container {
       call.output = "No completed result";
     }
     this.calls.clear();
-    const ok = outcome === "Worked for";
+    const label = {
+      completed: "Worked for",
+      failed: "Failed after",
+      interrupted: "Interrupted after",
+      truncated: "Reply cut short after",
+    }[outcome];
+    const ok = outcome === "completed";
     const icon = ok ? paint("success", "✓") : paint("error", "✗");
     const duration =
       elapsed < 60
@@ -627,9 +700,7 @@ export class Conversation extends Container {
       lines((width) => [
         rail,
         truncateToWidth(
-          paint("dim", " ╰─ ") +
-            icon +
-            paint("muted", ` ${outcome} ${duration}`),
+          paint("dim", " ╰─ ") + icon + paint("muted", ` ${label} ${duration}`),
           width,
         ),
       ]),
@@ -644,7 +715,7 @@ type Call = {
   output?: string;
   failed?: boolean;
 };
-function renderCalls(calls: Call[], width: number, open: boolean) {
+function renderCalls(calls: Array<Call>, width: number, open: boolean) {
   const failed = calls.filter((c) => c.failed).length;
   const active = calls.find((c) => c.output === undefined);
   const title =
@@ -653,11 +724,13 @@ function renderCalls(calls: Call[], width: number, open: boolean) {
       ? calls[0]!.label
       : `Ran ${calls.length} shell commands`);
   const summary =
-    paint("muted", title.replace(/\s+/g, " ")) +
+    paint("muted", title.replaceAll(/\s+/g, " ")) +
     (failed ? paint("muted", " · ") + paint("error", `${failed} failed`) : "");
   const result = [rail, branch + truncateToWidth(summary, width - 4)];
   for (const c of calls) {
-    if (!open && !c.failed) continue;
+    if (!open && !c.failed) {
+      continue;
+    }
     const prefix = c.name === "bash" ? "$ " : `${c.name} `;
     const command = prefix + c.command;
     const output = c.output ?? "Running…";
@@ -667,18 +740,23 @@ function renderCalls(calls: Call[], width: number, open: boolean) {
         ? failurePreview(output, room, c.name === "bash")
         : undefined;
     if (reason) {
-      for (const line of reason) result.push(indent + paint("muted", line));
+      for (const line of reason) {
+        result.push(indent + paint("muted", line));
+      }
     }
     const commandLines = open
       ? wrapTextWithAnsi(command, room)
-      : [truncateToWidth(command.replace(/\s+/g, " "), room)];
-    for (const line of commandLines)
+      : [truncateToWidth(command.replaceAll(/\s+/g, " "), room)];
+    for (const line of commandLines) {
       result.push(indent + paint("accent", line));
+    }
     const body = reason ? [] : wrapTextWithAnsi(output, room);
-    if (reason || (!open && body.length > 6))
+    if (reason || (!open && body.length > 6)) {
       result.push(indent + truncateToWidth("… click for full output", room));
-    for (const line of open ? body : body.slice(-6))
+    }
+    for (const line of open ? body : body.slice(-6)) {
       result.push(indent + paint("muted", line));
+    }
   }
   return result;
 }
@@ -693,7 +771,9 @@ function failurePreview(output: string, width: number, bash: boolean) {
     const status = start < 0 ? output : output.slice(start + 2);
     if (/^[^\n]+ · \d+\.\d+s$/.test(status)) {
       const head = wrapTextWithAnsi(status, width).slice(0, 3);
-      if (start < 0) return head;
+      if (start < 0) {
+        return head;
+      }
       const body = output.slice(0, start).trimEnd();
       const room = 6 - head.length;
       // Check source lines, not wrapped text: an unrelated continuation can
@@ -701,8 +781,9 @@ function failurePreview(output: string, width: number, bash: boolean) {
       let diagnostic: RegExpMatchArray | undefined;
       for (const match of body.matchAll(
         /^[ \t]*(?:FAIL(?:ED)?|ERROR|FATAL)\b[^\n]*/gim,
-      ))
+      )) {
         diagnostic = match;
+      }
       if (diagnostic) {
         const fromFailure = wrapTextWithAnsi(
           body.slice(diagnostic.index),
@@ -723,9 +804,10 @@ function failurePreview(output: string, width: number, bash: boolean) {
       return [...head, ...wrapTextWithAnsi(body, width).slice(-room)];
     }
   }
-  if (/^(Validation failed|Invalid arguments) for tool /.test(output))
+  if (/^(Validation failed|Invalid arguments) for tool /.test(output)) {
     return wrapTextWithAnsi(
       output.split("\n\nReceived arguments:", 1)[0]!,
       width,
     ).slice(0, 6);
+  }
 }

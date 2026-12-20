@@ -29,7 +29,8 @@ const tool = {
   type: "message",
   message: { role: "toolResult", durationMs: 80, content: "PRIVATE_MARK" },
 };
-const branch = (...entries: object[]) => branchStats(entries as SessionEntry[]);
+const branch = (...entries: Array<object>) =>
+  branchStats(entries as Array<SessionEntry>);
 
 test("branch totals include pre-compaction ancestors, summary and auxiliary usage without counting subsets twice", () => {
   const { session, last } = branch(

@@ -21,8 +21,9 @@ test("only Pi compaction text blocks carry the demo handoff", () => {
     summary,
     `No prior history.${split}${summary}`,
     `${summary}${split}${summary}`,
-  ])
+  ]) {
     expect(probe("user", [block(wrap(body))]).tool).toBeDefined();
+  }
   const text = wrap(summary);
   for (const role of ["user", "assistant", "tool", "system"]) {
     for (const content of [
@@ -45,7 +46,7 @@ test("only Pi compaction text blocks carry the demo handoff", () => {
 
 test("demo cleanup requires one original trace and matching projection and receipt", () => {
   const tool = (content: string) => ({ role: "tool", content });
-  const run = (visible: boolean, ...results: string[]) =>
+  const run = (visible: boolean, ...results: Array<string>) =>
     scene({
       tools: [{ function: { name: "bash", parameters: { required: [] } } }],
       messages: [
@@ -67,8 +68,9 @@ test("demo cleanup requires one original trace and matching projection and recei
     found.replace("a12", "a12; ls"),
     found.replace("original", "exclude"),
     found.replace("trace", "failure"),
-  ])
+  ]) {
     expect(run(true, bad).tool).toBeUndefined();
+  }
   const applied =
     "Applied: exclude (1 Bash pair, confirmed). History preserved.";
   const declined = "Not approved. No change. Do not retry automatically.";

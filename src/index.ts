@@ -1,3 +1,4 @@
+import { contextCapabilities } from "./context/capabilities.ts";
 import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
 import { recallHint } from "./context/excerpt.ts";
@@ -13,12 +14,8 @@ import {
 } from "./context/pictx.ts";
 import { setupRollover } from "./context/rollover.ts";
 import { setupContext } from "./context/commands.ts";
-import {
-  dynamic,
-  instruction,
-  strategies,
-  type Dynamic,
-} from "./context/strategy.ts";
+import { dynamic, instruction, strategies } from "./context/strategy.ts";
+import type { Dynamic } from "./context/strategy.ts";
 import { setupFeedback } from "./feedback.ts";
 import { setupMetrics } from "./metrics.ts";
 import { setupPresentation } from "./presentation.ts";
@@ -44,8 +41,9 @@ export default function piHand(pi: ExtensionAPI): void {
     extension === "-e" &&
     hand === "--standalone-hand" &&
     client === "--standalone-hand-client"
-  )
+  ) {
     return;
+  }
   registerProfile(pi, false);
 }
 
@@ -102,19 +100,14 @@ export function registerProfile(
     description:
       "Ask before model context edits instead of applying them automatically",
   });
-  const proactive = () => enabled() && !pictx();
-  const automatic = () =>
-    proactive() && pi.getFlag("hand-confirm-edits") !== true;
-  const writable = () => enabled() && pi.getFlag("hand-read-only") !== true;
-  const writes = () =>
-    writable() && (proactive() || pi.getFlag("hand-proposals") === true);
-  const batches = () => proactive() || pi.getFlag("hand-batch") === true;
-  // Raw RPC reports hasUI even when nobody handles dialog requests.
-  const interactive = (ctx: ExtensionContext) =>
-    ctx.hasUI &&
-    (ctx.mode !== "rpc" || (standalone && pi.getFlag("hand-client") === true));
-  const permitted = (ctx: ExtensionContext) =>
-    pictx() || (interactive(ctx) && policy?.(ctx) === true);
+  const { proactive, automatic, writes, reads, batches, advertise, permitted } =
+    contextCapabilities(
+      pi,
+      standalone,
+      enabled,
+      pictx,
+      (ctx) => policy?.(ctx) === true,
+    );
   const proposals = setupProposals(
     pi,
     (ctx) => writes() && permitted(ctx),
@@ -128,8 +121,6 @@ export function registerProfile(
     description:
       "With --hand-pictx, allow recall without per-request confirmation (including on resume)",
   });
-  const reads = () =>
-    writable() && (proactive() || pi.getFlag("hand-recall") === true);
   const recall = setupRecall(pi, (ctx) => reads() && permitted(ctx), proactive);
   const monitor = setupMonitor(pi);
   const context = setupContext(pi, enabled, proposals, recall);
@@ -157,7 +148,7 @@ export function registerProfile(
             ctx,
             usage,
             calls,
-            writes() && interactive(ctx) && !proposals.declined(),
+            advertise(ctx).edit && !proposals.declined(),
           )
         : "",
   );
@@ -179,8 +170,13 @@ export function registerProfile(
     !!ctx.sessionManager.getSessionFile() &&
     pi.getActiveTools().includes("bash");
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
-    if (ctx.mode !== "rpc" || !enabled() || pi.getFlag("hand-client") !== true)
+    if (
+      ctx.mode !== "rpc" ||
+      !enabled() ||
+      pi.getFlag("hand-client") !== true
+    ) {
       return;
+    }
     const registry = ctx.modelRegistry;
     const label = !model
       ? "no model"
@@ -196,8 +192,9 @@ export function registerProfile(
     );
   };
   const mcpStatus = (ctx: ExtensionContext) => {
-    if (ctx.mode === "rpc" && enabled() && pi.getFlag("hand-client") === true)
+    if (ctx.mode === "rpc" && enabled() && pi.getFlag("hand-client") === true) {
       ctx.ui.setStatus("pi-hand:mcp", String(pi.getMcpServers().length));
+    }
   };
   pi.on("model_select", ({ model }, ctx) => {
     authStatus(ctx, model);
@@ -206,7 +203,9 @@ export function registerProfile(
     guidance = undefined;
     policy = undefined;
     const compact = ui.start(ctx);
-    if (!enabled()) return;
+    if (!enabled()) {
+      return;
+    }
     authStatus(ctx);
     mcpStatus(ctx);
     const tools = shellOnly(pi.getActiveTools());
@@ -214,7 +213,7 @@ export function registerProfile(
       tools.length && pi.getAllTools().find((tool) => tool.name === "bash");
     installed = !!bash && bash.sourceInfo.source === "builtin";
     configureTitles = undefined;
-    if (installed)
+    if (installed) {
       configureTitles = registerBash(
         pi,
         ctx.cwd,
@@ -225,10 +224,11 @@ export function registerProfile(
           writes() ? proposals.offer : undefined,
           reads() ? recall : undefined,
           proactive() ? monitor.reviewed : undefined,
-          (current) => !permitted(current) || proposals.declined(),
+          (current) => !writes() || !permitted(current) || proposals.declined(),
         ),
         dev ? canReload : undefined,
       );
+    }
     pi.setActiveTools(tools);
     if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
       const manager = ctx.sessionManager;
@@ -241,15 +241,18 @@ export function registerProfile(
           : undefined,
       );
     }
-    if (ctx.hasUI)
+    if (ctx.hasUI) {
       ctx.ui.setStatus(
         "pi-hand",
         tools.length ? "pi-hand · bash" : "pi-hand · no tools",
       );
+    }
   });
 
   pi.on("before_agent_start", (event, ctx) => {
-    if (!enabled()) return;
+    if (!enabled()) {
+      return;
+    }
     guidance = undefined;
     policy = undefined;
     const options = event.systemPromptOptions;
@@ -262,9 +265,10 @@ export function registerProfile(
       if (dev) {
         options.customPrompt +=
           "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/ or tui/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
-        if (options.selectedTools.includes("bash") && canReload(ctx))
+        if (options.selectedTools.includes("bash") && canReload(ctx)) {
           options.customPrompt +=
             " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes. If work must continue after a pending dev reload, start your final reply with exactly `Handoff after reload:` and summarize the objective, completed steps, outstanding work and verification. This requests one automatic follow-up. Omit it when done or awaiting user input.";
+        }
       }
       if (
         installed &&
@@ -273,33 +277,37 @@ export function registerProfile(
       ) {
         options.customPrompt += `\n${hint}`;
         // Preserve the explicit pictx strategy experiments, including passive.
-        if (proactive() && writes() && interactive(ctx))
+        const available = advertise(ctx);
+        if (proactive() && available.edit) {
           options.customPrompt += `\n${contextPolicy}`;
-        if (writes() && (interactive(ctx) || pictx())) {
+        }
+        if (available.edit) {
           if (automatic()) {
             options.customPrompt +=
               " Choose obsolete logs yourself. Edit automatically without asking: pictx exclude ID for superseded output, pictx summarize ID TEXT for useful facts, or pictx restore ID for individual model edits. Check the outcome. Respect explicit instructions.";
-            if (canReview(pi, ctx))
+            if (canReview(pi, ctx)) {
               options.customPrompt +=
                 " One exclusion may name 2-3 IDs." + tidyHint;
+            }
           } else {
-            if (proactive()) options.customPrompt += " " + actionPolicy;
+            if (proactive()) {
+              options.customPrompt += " " + actionPolicy;
+            }
             options.customPrompt += " " + proposalHint;
-            if (batches() && canReview(pi, ctx))
+            if (batches() && canReview(pi, ctx)) {
               options.customPrompt +=
                 " " + batchHint + (proactive() ? tidyHint : "");
+            }
           }
-        } else if (proactive())
+        } else if (proactive()) {
           options.customPrompt +=
             " Read-only metadata. Keep logs intact; use targeted reads and short tool outputs.";
-        if (
-          reads() &&
-          (!proactive() || interactive(ctx)) &&
-          recallDestination(ctx)
-        ) {
+        }
+        if (available.recall && recallDestination(ctx)) {
           options.customPrompt += " " + recallHint;
-          if (proactive())
+          if (proactive()) {
             options.customPrompt += " Recall requires separate confirmation.";
+          }
         }
         if (proactive()) {
           const preamble = options.customPrompt;
@@ -326,12 +334,13 @@ export function registerProfile(
               ? mode
               : undefined;
         }
-        if (strategy === "instructed")
+        if (strategy === "instructed") {
           options.customPrompt += `\n${instruction}`;
+        }
       }
     }
     const expected = options.customPrompt;
-    if (configureTitles && titles)
+    if (configureTitles && titles) {
       configureTitles(
         titles(
           ctx,
@@ -342,6 +351,7 @@ export function registerProfile(
             options.selectedTools.includes("bash"),
         ),
       );
+    }
   });
 
   pi.registerCommand("hand", {
@@ -352,10 +362,12 @@ export function registerProfile(
         writes() &&
         installed &&
         /^context (grant(?: |$)|revoke$)/.test(args.trim())
-      )
+      ) {
         return proposals.permission(args.trim().slice(8), ctx);
-      if (enabled() && /^context(?:\s|$)/.test(args.trim()))
+      }
+      if (enabled() && /^context(?:\s|$)/.test(args.trim())) {
         return context(args.trim().slice(7).trim(), ctx);
+      }
       if (enabled() && args.trim() === "stats") {
         ctx.ui.notify(metrics(ctx), "info");
         return;

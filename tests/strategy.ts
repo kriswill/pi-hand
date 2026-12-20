@@ -1,3 +1,5 @@
+import { branch as forkSession, firstAssistant } from "./branches.ts";
+import { required } from "./required.ts";
 // Compare scripted actions, not model decisions. All measurements use actual RPC request copies.
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
@@ -33,8 +35,8 @@ const adaptive = ["--hand-strategy", "adaptive"];
 const instructed = ["--hand-strategy", "instructed"];
 const run = async (
   path: string,
-  strategy: string[],
-  inputs: number[],
+  strategy: Array<string>,
+  inputs: Array<number>,
   base = flags,
 ) => {
   const turn = await rpcTurn({
@@ -53,8 +55,9 @@ const run = async (
     if (JSON.stringify(entry).includes(instruction)) {
       assert.ok(entry.type === "message" && entry.message.role === "system");
     }
-    if (entry.type === "custom" && entry.customType === "pi-hand:context")
+    if (entry.type === "custom" && entry.customType === "pi-hand:context") {
       assert.notEqual((entry.data as { origin?: string }).origin, "model");
+    }
   }
   const first = turn.first.messages[0];
   for (const body of turn.calls) {
@@ -65,7 +68,9 @@ const run = async (
       /eligible Bash,|Consider pictx list/,
     );
   }
-  const results = turn.calls.slice(1).map((b) => b.messages.at(-1)!.content);
+  const results = turn.calls
+    .slice(1)
+    .map((b) => required(b.messages.at(-1)).content);
   const estimates = results.map((s) => Number(s.match(/context ~(\d+)/)?.[1]));
   const triggered = results.flatMap((s, i) =>
     s.includes(reminder) || s.includes("eligible Bash,") ? [i] : [],
@@ -89,43 +94,46 @@ try {
     message: "Review the obsolete build.",
   });
   const base = SessionManager.open(path, home, cwd);
-  const fork = () => base.createBranchedSession(base.getLeafId()!)!;
+  const fork = () => forkSession(base);
   const calibration = await run(fork(), [], [100]);
   // Use the measured tool-result overhead to hit the exact threshold on both builds.
-  const offset = calibration.estimates[0]! - 100;
+  const offset = required(calibration.estimates[0]) - 100;
   async function compare(
     label: string,
     session: SessionManager,
-    ramp: number[],
-    variants: [string[], number[]][],
+    ramp: Array<number>,
+    variants: Array<[Array<string>, Array<number>]>,
   ) {
     const inputs = ramp.map((n) => n - offset);
     const count = requests.length;
-    const capture = async (strategy: string[], expected: number[]) => {
+    const capture = async (
+      strategy: Array<string>,
+      expected: Array<number>,
+    ) => {
       requests.length = count; // identical fixture call IDs on sibling branches
-      const result = await run(
-        session.createBranchedSession(session.getLeafId()!)!,
-        strategy,
-        inputs,
-      );
+      const result = await run(forkSession(session), strategy, inputs);
       assert.deepEqual(result.estimates, ramp);
       assert.deepEqual(result.triggered, expected, `${label}: ${strategy[1]}`);
       const bodies = result.calls.map((body) =>
-        JSON.stringify(body).replace(/Exit code: 0 · [\d.]+s/g, "Exit code: 0"),
+        JSON.stringify(body).replaceAll(
+          /Exit code: 0 · [\d.]+s/g,
+          "Exit code: 0",
+        ),
       );
-      for (const body of bodies)
+      for (const body of bodies) {
         assert.equal(
           body.split(instruction).length - 1,
           Number(strategy === instructed),
         );
+      }
       return bodies;
     };
-    const pair = session
-      .getBranch()
-      .find((e) => e.type === "message" && e.message.role === "assistant")!;
+    const pair = firstAssistant(session);
     const passive = await capture([], []);
     const originalBytes = Buffer.byteLength(
-      requests[count]!.messages.find((m) => m.role === "tool")!.content,
+      required(
+        required(requests[count]).messages.find((m) => m.role === "tool"),
+      ).content,
     );
     for (const [strategy, expected] of variants) {
       const bodies = await capture(strategy, expected);
@@ -140,7 +148,7 @@ try {
           return Buffer.byteLength(note);
         }
         const clean = body
-          .replace("\\n" + instruction, "")
+          .replace(String.raw`\n` + instruction, "")
           .replace("; " + reminder, "");
         assert.ok(clean === passive[i], `unrelated change at request ${i}`);
         return Buffer.byteLength(body) - Buffer.byteLength(clean);
@@ -151,7 +159,9 @@ try {
       assert.ok(Math.max(...cost) <= 96);
     }
   }
-  const ramp = [69999, 70000, 74000, 60000, 70001, 59999, 71000, 58000, 72000];
+  const ramp = [
+    69_999, 70_000, 74_000, 60_000, 70_001, 59_999, 71_000, 58_000, 72_000,
+  ];
   await compare("thresholds", base, ramp, [
     [["--hand-strategy", "passive"], []],
     [instructed, []],
@@ -160,8 +170,10 @@ try {
     [adaptive, [1, 6]],
     [actionable, [1, 6]],
   ]);
-  const growth = [8000, 35000, 60000, 69999, 70000, 74000, 58000, 72000, 73000];
-  for (const n of [4096, 17271, 36864]) {
+  const growth = [
+    8000, 35_000, 60_000, 69_999, 70_000, 74_000, 58_000, 72_000, 73_000,
+  ];
+  for (const n of [4096, 17_271, 36_864]) {
     const seed = join(home, `size-${n}.jsonl`);
     await writeFile(join(cwd, "log"), "x".repeat(n));
     const prior = await rpcTurn({
@@ -182,8 +194,8 @@ try {
     ]);
   }
   const tiny = join(home, "small.jsonl");
-  assert.deepEqual((await run(tiny, pressure, [71000])).triggered, []);
-  assert.deepEqual((await run(tiny, pressure, [71000])).triggered, []);
+  assert.deepEqual((await run(tiny, pressure, [71_000])).triggered, []);
+  assert.deepEqual((await run(tiny, pressure, [71_000])).triggered, []);
   for (const strategy of [pressure, instructed, size, adaptive, actionable]) {
     for (const baseFlags of [
       ["--hand-feedback"],
@@ -195,14 +207,14 @@ try {
       const result = await run(
         fork(),
         strategy,
-        [strategy === adaptive || strategy === actionable ? 8000 : 71000],
+        [strategy === adaptive || strategy === actionable ? 8000 : 71_000],
         baseFlags,
       );
       assert.deepEqual(result.triggered, []);
       assert.ok(!JSON.stringify(result.first).includes(instruction));
     }
   }
-  for (const mode of [pressure, size, adaptive, actionable])
+  for (const mode of [pressure, size, adaptive, actionable]) {
     for (const override of ["forceSystemPrompt", "customPrompt"]) {
       const late = join(home, override + ".ts");
       await writeFile(
@@ -211,21 +223,20 @@ try {
       event.systemPromptOptions.${override} = 'LATE_OVERRIDE';
     }); };`,
       );
-      const input = mode === pressure ? 71000 : 8000;
+      const input = mode === pressure ? 71_000 : 8000;
       const result = await run(fork(), mode, [input], [...flags, "-e", late]);
       assert.match(JSON.stringify(result.last.messages[0]), /LATE_OVERRIDE/);
       assert.equal(result.estimates[0], input + offset);
       assert.deepEqual(result.triggered, []);
     }
+  }
   // Strategy selection cannot grant proposal permission, even when a reminder was delivered.
   const discover = ["--hand-pictx", "--hand-feedback"];
-  const target = base
-    .getBranch()
-    .find((e) => e.type === "message" && e.message.role === "assistant")!;
+  const target = firstAssistant(base);
   for (const mode of [pressure, size, adaptive, actionable]) {
     const readOnly = fork();
     assert.deepEqual(
-      (await run(readOnly, mode, [mode === pressure ? 71000 : 8000], discover))
+      (await run(readOnly, mode, [mode === pressure ? 71_000 : 8000], discover))
         .triggered,
       [0],
     );
@@ -254,20 +265,22 @@ try {
       n.includes("saved"),
     ),
   );
-  for (const mode of [pressure, size, adaptive, actionable])
+  for (const mode of [pressure, size, adaptive, actionable]) {
     assert.deepEqual(
-      (await run(changed, mode, [mode === pressure ? 71000 : 8000])).triggered,
+      (await run(changed, mode, [mode === pressure ? 71_000 : 8000])).triggered,
       [],
     );
+  }
   assert.ok(
     (await manual("/hand context undo")).notes.some((n) => n.includes("saved")),
   );
-  for (const mode of [pressure, size, adaptive, actionable])
+  for (const mode of [pressure, size, adaptive, actionable]) {
     assert.deepEqual(
-      (await run(changed, mode, [mode === pressure ? 71000 : 8000])).triggered,
+      (await run(changed, mode, [mode === pressure ? 71_000 : 8000])).triggered,
       [],
     );
+  }
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

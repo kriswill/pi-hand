@@ -26,20 +26,26 @@ const reviewed = [
 // Follow npm's physical layout, including scoped and nested copies, not arbitrary
 // package.json files shipped as examples. A registry consumer should have no links.
 function* packages(dir, scope = false) {
-  if (!lstatSync(dir).isDirectory())
+  if (!lstatSync(dir).isDirectory()) {
     throw Error(`Expected a directory: ${dir}`);
+  }
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name.startsWith(".")) continue;
+    if (entry.name.startsWith(".")) {
+      continue;
+    }
     const path = join(dir, entry.name);
-    if (!entry.isDirectory())
+    if (!entry.isDirectory()) {
       throw Error(`Unexpected dependency entry: ${path}`);
+    }
     if (!scope && entry.name.startsWith("@")) {
       yield* packages(path, true);
       continue;
     }
     yield path;
     const nested = join(path, "node_modules");
-    if (existsSync(nested)) yield* packages(nested);
+    if (existsSync(nested)) {
+      yield* packages(nested);
+    }
   }
 }
 
@@ -47,11 +53,15 @@ function decision(path, pkg, hook, command) {
   const candidates = reviewed.filter(
     (r) => r.name === pkg.name && r.hook === hook,
   );
-  if (!candidates.length) return "New";
+  if (!candidates.length) {
+    return "New";
+  }
   const review = candidates.find(
     (r) => r.version === pkg.version && r.command === command,
   );
-  if (!review) return "Changed";
+  if (!review) {
+    return "Changed";
+  }
   // Resolve the actual argument to node without importing or executing it.
   const resolver = createRequire(join(path, "package.json"));
   let file;
@@ -75,17 +85,19 @@ for (const path of packages(modules)) {
     !scripts.preinstall &&
     pkg.gypfile !== false &&
     existsSync(join(path, "binding.gyp"))
-  )
+  ) {
     scripts.install = "node-gyp rebuild";
+  }
   for (const hook of ["preinstall", "install", "postinstall"]) {
     const command = scripts[hook];
-    if (command)
+    if (command) {
       rows.push([
         pkg.name,
         pkg.version,
         hook,
         decision(path, pkg, hook, command),
       ]);
+    }
   }
 }
 const added = rows.filter((row) => row[3] === "New").length;
@@ -107,7 +119,7 @@ const report = [
     row
       .map((value, i) =>
         String(value)
-          .replace(/[^a-zA-Z0-9@/._+-]/g, "?")
+          .replaceAll(/[^a-zA-Z0-9@/._+-]/g, "?")
           .padEnd([28, 16, 16, 0][i]),
       )
       .join(" "),
@@ -121,9 +133,12 @@ const report = [
   passed ? "PASS" : "FAIL",
 ].join("\n");
 console.log(report);
-if (process.env.GITHUB_STEP_SUMMARY)
+if (process.env.GITHUB_STEP_SUMMARY) {
   appendFileSync(
     process.env.GITHUB_STEP_SUMMARY,
     `\n\`\`\`text\n${report}\n\`\`\`\n`,
   );
-if (!passed) process.exitCode = 1;
+}
+if (!passed) {
+  process.exitCode = 1;
+}

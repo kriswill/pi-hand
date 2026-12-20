@@ -1,9 +1,23 @@
+import type {
+  PhotonImage,
+  Rgba,
+  SamplingFilter,
+  resize,
+  padding_bottom,
+} from "@silvia-odwyer/photon-node";
 import { createRequire } from "node:module";
-import { getCellDimensions, type Component } from "@earendil-works/pi-tui";
+import { getCellDimensions } from "@earendil-works/pi-tui";
+import type { Component } from "@earendil-works/pi-tui";
 
 // Pi ships Photon. Resolve from Pi (including the ZIP launcher's managed
 // installation), not from the user's project. Load WASM only on first use.
-function photon(): typeof import("@silvia-odwyer/photon-node") {
+function photon(): {
+  PhotonImage: typeof PhotonImage;
+  Rgba: typeof Rgba;
+  SamplingFilter: typeof SamplingFilter;
+  resize: typeof resize;
+  padding_bottom: typeof padding_bottom;
+} {
   return createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"))(
     "@silvia-odwyer/photon-node",
   );
@@ -12,8 +26,9 @@ function photon(): typeof import("@silvia-odwyer/photon-node") {
 // Pi's Windows clipboard helper returns a BMP with a BITMAPV5HEADER.
 // Accept only the exact packed, 32-bit BGR layout before invoking the decoder.
 export function clipboardPng(bytes: Uint8Array, limit: number) {
-  if (bytes.length > limit || bytes.length < 138)
+  if (bytes.length > limit || bytes.length < 138) {
     throw Error("Invalid bitmap length");
+  }
   const b = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const width = b.readInt32LE(18),
     height = Math.abs(b.readInt32LE(22));
@@ -23,26 +38,29 @@ export function clipboardPng(bytes: Uint8Array, limit: number) {
     b.length === 150 + width * height * 4 &&
     b.subarray(138, 150).equals(b.subarray(54, 66));
   if (
-    b.readUInt16LE() !== 0x4d42 ||
+    b.readUInt16LE() !== 0x4d_42 ||
     b.readUInt32LE(2) !== b.length ||
     b.readUInt32LE(10) !== 138 ||
     b.readUInt32LE(14) !== 124 ||
     width < 1 ||
     !height ||
-    width > 16384 ||
-    height > 16384 ||
+    width > 16_384 ||
+    height > 16_384 ||
     (!repeated && width * height * 4 !== b.length - 138) ||
     b.readUInt16LE(26) !== 1 ||
     b.readUInt16LE(28) !== 32 ||
     b.readUInt32LE(30) !== 3 ||
-    b.readUInt32LE(54) !== 0xff0000 ||
-    b.readUInt32LE(58) !== 0xff00 ||
+    b.readUInt32LE(54) !== 0xff_00_00 ||
+    b.readUInt32LE(58) !== 0xff_00 ||
     b.readUInt32LE(62) !== 0xff ||
-    ![0, 0xff000000].includes(b.readUInt32LE(66))
-  )
+    ![0, 0xff_00_00_00].includes(b.readUInt32LE(66))
+  ) {
     throw Error("Unsupported bitmap");
+  }
   const source = Buffer.from(b);
-  if (repeated) source.writeUInt32LE(150, 10);
+  if (repeated) {
+    source.writeUInt32LE(150, 10);
+  }
   const image = photon().PhotonImage.new_from_byteslice(source);
   try {
     return image.get_bytes();
@@ -59,15 +77,18 @@ export function padPreview(
   height: number,
   bottom: number,
 ) {
-  if (data.length > 14_000_000 || width * (height + bottom) > 4_194_304) return;
+  if (data.length > 14_000_000 || width * (height + bottom) > 4_194_304) {
+    return;
+  }
   try {
     const lib = photon();
     const source = lib.PhotonImage.new_from_byteslice(
       Buffer.from(data, "base64"),
     );
     try {
-      if (source.get_width() !== width || source.get_height() !== height)
+      if (source.get_width() !== width || source.get_height() !== height) {
         return;
+      }
       const padded = lib.padding_bottom(
         source,
         bottom,
@@ -89,32 +110,41 @@ export function padPreview(
 // Two RGB samples per terminal cell. No cursor movement, graphics escapes or
 // changes to the original attachment. Composite transparency over dark gray.
 function thumbnail(data: string, width: number, rows: number) {
-  if (width < 6 || data.length > 14_000_000 || !data.startsWith("iVBORw0KGgo"))
+  if (
+    width < 6 ||
+    data.length > 14_000_000 ||
+    !data.startsWith("iVBORw0KGgo")
+  ) {
     return;
+  }
   const bytes = Buffer.from(data, "base64");
   if (
     bytes.length < 45 ||
     bytes.readUInt32BE(8) !== 13 ||
     bytes.toString("latin1", 12, 16) !== "IHDR"
-  )
+  ) {
     return;
+  }
   const w = bytes.readUInt32BE(16),
     h = bytes.readUInt32BE(20);
   if (
     !w ||
     !h ||
-    w > 16384 ||
-    h > 16384 ||
+    w > 16_384 ||
+    h > 16_384 ||
     w * h > 4_194_304 ||
     bytes[24] !== 8
-  )
+  ) {
     return;
+  }
   // A half-block sample is much larger than one physical pixel. Clamp the
   // displayed cell footprint, not just the decoded sample count.
   const cell = getCellDimensions();
   const cols = Math.min(width, Math.floor(w / cell.widthPx));
   const lines = Math.min(rows, Math.floor(h / cell.heightPx));
-  if (!cols || !lines) return;
+  if (!cols || !lines) {
+    return;
+  }
   const scale = Math.min(
     (cols * cell.widthPx) / w,
     (lines * cell.heightPx) / h,
@@ -145,12 +175,14 @@ function thumbnail(data: string, width: number, rows: number) {
       previous = "";
     for (let col = 0; col < x; col++) {
       const i = 4 * (row * 2 * x + col);
-      const style = `\x1b[38;2;${color(i)};48;2;${color(i + 4 * x)}m`;
-      if (style !== previous) line += style;
+      const style = `\u001b[38;2;${color(i)};48;2;${color(i + 4 * x)}m`;
+      if (style !== previous) {
+        line += style;
+      }
       previous = style;
       line += "▀";
     }
-    return line + "\x1b[0m";
+    return line + "\u001b[0m";
   });
 }
 
@@ -161,7 +193,7 @@ export function pngPreview(
   maxWidth = 64,
 ): Component {
   let last = "",
-    cache: readonly string[] | undefined;
+    cache: ReadonlyArray<string> | undefined;
   return {
     invalidate() {
       last = "";

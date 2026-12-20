@@ -40,8 +40,9 @@ function isHandoff({ role, content }: { role: string; content: unknown }) {
     !Array.isArray(content) ||
     content.length !== 1 ||
     content[0]?.type !== "text"
-  )
+  ) {
     return false;
+  }
   const text = content[0].text;
   return [
     summary,
@@ -52,7 +53,9 @@ function isHandoff({ role, content }: { role: string; content: unknown }) {
 
 function tracePair(result: string) {
   const rows = result.split("\n");
-  if (rows.length !== 2) return;
+  if (rows.length !== 2) {
+    return;
+  }
   try {
     const pair = JSON.parse(rows[1]!);
     if (
@@ -60,12 +63,13 @@ function tracePair(result: string) {
       pair.state === "original" &&
       typeof pair.id === "string" &&
       /^[\w-]{1,64}$/.test(pair.id)
-    )
+    ) {
       return {
         id: pair.id as string,
         result: pair.result as unknown,
         bytes: pair.bytes as unknown,
       };
+    }
   } catch {
     /* discovery failed */
   }
@@ -88,8 +92,9 @@ export function demoReview() {
         pair.id === pair.result ||
         !Number.isSafeInteger(pair.bytes) ||
         Number(pair.bytes) <= 0
-      )
+      ) {
         return;
+      }
       saved = `Model context saved: exclude ${pair.id} (confirmed) · /hand context undo`;
       expected =
         `Model proposal: exclude ${pair.id} + ${pair.result}?\n` +
@@ -98,9 +103,13 @@ export function demoReview() {
         "History stays on this branch. /hand context undo reverses the change. Type yes to confirm.";
     },
     accept(title: string, placeholder?: string) {
-      if (consumed) return false;
+      if (consumed) {
+        return false;
+      }
       consumed = true;
-      if (placeholder !== "yes" || expected !== title) saved = undefined;
+      if (placeholder !== "yes" || expected !== title) {
+        saved = undefined;
+      }
       return saved !== undefined;
     },
     saved(message: string) {
@@ -118,13 +127,16 @@ interface Scene {
 // Select the next scene from the wire, not a timer or a mutable script cursor.
 // Shell commands are fixed. Only a validated entry ID goes into the reserved pictx helper.
 export function scene(body: RequestBody): Scene {
-  if (!body.tools?.length) return { text: summary };
+  if (!body.tools?.length) {
+    return { text: summary };
+  }
   const start = body.messages.findLastIndex((m) => m.role === "user");
   const content = body.messages[start]?.content;
   const prompt =
     typeof content === "string"
       ? content
-      : (content as { text?: string }[] | undefined)?.find((p) => p.text)?.text;
+      : (content as Array<{ text?: string }> | undefined)?.find((p) => p.text)
+          ?.text;
   const results = body.messages
     .slice(start + 1)
     .filter((m) => m.role === "tool")
@@ -133,11 +145,12 @@ export function scene(body: RequestBody): Scene {
     text: "I couldn’t verify the sample. Expand the shell output with **Ctrl+O**, then type `demo` to retry.",
   };
   if (prompt === followup) {
-    if (!body.messages.slice(0, start).some(isHandoff))
+    if (!body.messages.slice(0, start).some(isHandoff)) {
       return {
         text: "The handoff was missing from the next request. Type `demo` to retry.",
       };
-    if (!results.length)
+    }
+    if (!results.length) {
       return {
         text: "The summary kept the **40-column breakpoint** and the three test widths. I’ll run the same check again.",
         tool: {
@@ -145,8 +158,10 @@ export function scene(body: RequestBody): Scene {
           command: check,
         },
       };
-    if (![32, 40, 80].every((n) => results[0]?.includes(`PASS ${n} columns`)))
+    }
+    if (![32, 40, 80].every((n) => results[0]?.includes(`PASS ${n} columns`))) {
       return failed;
+    }
     return {
       text: [
         "## All three layouts fit",
@@ -171,7 +186,7 @@ export function scene(body: RequestBody): Scene {
         typeof m.content === "string" &&
         m.content.includes(marker),
     );
-    if (!results.length && hasTrace)
+    if (!results.length && hasTrace) {
       return {
         text: "I’ll look for the 300 measurements, not the failure or the patch.",
         tool: {
@@ -179,9 +194,12 @@ export function scene(body: RequestBody): Scene {
           command: `pictx find ${trace}`,
         },
       };
+    }
     const id = tracePair(results[0] ?? "")?.id;
-    if (!id || results.length > 2) return failed;
-    if (results.length === 1 && hasTrace)
+    if (!id || results.length > 2) {
+      return failed;
+    }
+    if (results.length === 1 && hasTrace) {
       return {
         text: "I’ll drop the trace from working memory. The failure and the fix stay in view.",
         tool: {
@@ -189,6 +207,7 @@ export function scene(body: RequestBody): Scene {
           command: `pictx exclude ${id}`,
         },
       };
+    }
     const applied =
       results[1] ===
         "Applied: exclude (1 Bash pair, confirmed). History preserved." &&
@@ -196,7 +215,9 @@ export function scene(body: RequestBody): Scene {
     const declined =
       results[1] === "Not approved. No change. Do not retry automatically." &&
       hasTrace;
-    if (!applied && !declined) return failed;
+    if (!applied && !declined) {
+      return failed;
+    }
     // Let the real edit stage snap and rebound before the next streamed paragraph.
     return {
       input: contextWindow - 196,
@@ -208,11 +229,12 @@ export function scene(body: RequestBody): Scene {
         "\n\nNext, Pi will compact the conversation. Let’s see if the breakpoint survives.",
     };
   }
-  if (prompt !== opening)
+  if (prompt !== opening) {
     return {
       text: "This is a scripted local demo. Type `demo` to replay or `/status` to see usage.",
     };
-  if (!results.length)
+  }
+  if (!results.length) {
     return {
       text: "",
       tool: {
@@ -222,8 +244,11 @@ n=\${#label}
 for ((w=21; w<=320; w++)); do printf 'width=%d label=%d spare=%d\\n' "$w" "$n" "$((w-n))"; done`,
       },
     };
-  if (!results.shift()?.includes(marker)) return failed;
-  if (!results.length)
+  }
+  if (!results.shift()?.includes(marker)) {
+    return failed;
+  }
+  if (!results.length) {
     return {
       text: "The editor and timeline passed. I’ll reproduce the **narrow footer** failure first.",
       tool: {
@@ -231,8 +256,11 @@ for ((w=21; w<=320; w++)); do printf 'width=%d label=%d spare=%d\\n' "$w" "$n" "
         command: `echo 24 > breakpoint.txt\n${check}`,
       },
     };
-  if (!results[0]?.includes("FAIL 32 columns")) return failed;
-  if (results.length === 1)
+  }
+  if (!results[0]?.includes("FAIL 32 columns")) {
+    return failed;
+  }
+  if (results.length === 1) {
     return {
       text: "At 32 columns the shortcut crowds out the meter. I’ll hide the shortcut below 40, not the meter.",
       tool: {
@@ -240,7 +268,10 @@ for ((w=21; w<=320; w++)); do printf 'width=%d label=%d spare=%d\\n' "$w" "$n" "
         command: "echo 40 > breakpoint.txt && cat breakpoint.txt",
       },
     };
-  if (!results[1]?.includes("40")) return failed;
+  }
+  if (!results[1]?.includes("40")) {
+    return failed;
+  }
   return {
     text: [
       "### One change in `breakpoint.txt`",
@@ -255,7 +286,7 @@ for ((w=21; w<=320; w++)); do printf 'width=%d label=%d spare=%d\\n' "$w" "$n" "
 
 export function showcase(body: RequestBody) {
   const { text, tool, input = 420, pause } = scene(body);
-  const encode = (choices: unknown[], usage?: unknown) =>
+  const encode = (choices: Array<unknown>, usage?: unknown) =>
     new TextEncoder().encode(
       `data: ${JSON.stringify({
         id: "demo",
@@ -274,7 +305,7 @@ export function showcase(body: RequestBody) {
       delta({ content: m[0] }),
     ),
   ];
-  if (tool)
+  if (tool) {
     frames.push(
       delta({
         tool_calls: [
@@ -287,6 +318,7 @@ export function showcase(body: RequestBody) {
         ],
       }),
     );
+  }
   frames.push(
     delta({}, tool ? "tool_calls" : "stop"),
     encode([], {
@@ -302,8 +334,11 @@ export function showcase(body: RequestBody) {
       start(controller) {
         function send() {
           controller.enqueue(frames.shift()!);
-          if (!frames.length) controller.close();
-          else timer = setTimeout(send, 65);
+          if (!frames.length) {
+            controller.close();
+          } else {
+            timer = setTimeout(send, 65);
+          }
         }
         timer = setTimeout(send, pause ?? (body.tools?.length ? 420 : 1100));
       },

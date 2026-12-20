@@ -1,10 +1,8 @@
 import { ink } from "./colors.ts";
 import type { Keys } from "./live.ts";
 import { homedir } from "node:os";
-import {
-  CustomEditor,
-  type ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import { CustomEditor } from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   stripTerminalSequences,
   truncateToWidth,
@@ -57,7 +55,9 @@ export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
         override render(width: number) {
           const lines = super.render(width);
           const first = lines[1];
-          if (!first?.startsWith("  ") || width < 6) return lines;
+          if (!first?.startsWith("  ") || width < 6) {
+            return lines;
+          }
           let body = first.slice(2);
           if (!this.getText() && !this.isShowingAutocomplete()) {
             const prompt = working()
@@ -68,10 +68,11 @@ export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
               width - this.getPaddingX() - 2,
             );
             const cells = visibleWidth(hint);
-            if (cells && body.endsWith(" ".repeat(cells)))
+            if (cells && body.endsWith(" ".repeat(cells))) {
               body =
                 body.slice(0, -cells).trimEnd() +
                 ink(ctx.ui.theme, "muted", hint);
+            }
           }
           lines[1] = ink(ctx.ui.theme, "accent", "› ") + body;
           return lines;

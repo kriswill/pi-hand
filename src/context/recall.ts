@@ -1,3 +1,4 @@
+import { liveContext } from "./capabilities.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -5,20 +6,18 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { excerpt, selection, type Selection } from "./excerpt.ts";
+import { excerpt, selection } from "./excerpt.ts";
+import type { Selection } from "./excerpt.ts";
 import { ordinaryBash } from "./inventory.ts";
 import type { Helper } from "./pictx.ts";
 import { readView } from "./projection.ts";
-import { uniqueCall } from "./proposals.ts";
+import { uniqueCall, bashReceipt } from "./receipt.ts";
+import type { BashCall } from "./receipt.ts";
 
 type View = ReturnType<typeof readView>;
-type Pending = {
+type Pending = BashCall & {
   query: Selection;
   digest: string;
-  session: string;
-  leaf: string;
-  call: string;
-  command: string;
   model: string;
   prefix: string;
   retry?: string;
@@ -28,10 +27,13 @@ const placeholder = "Recall requested. No excerpt retained here.";
 // Virtual selections can route each request to a different physical provider.
 export function recallDestination(ctx: ExtensionContext) {
   const m = ctx.model;
-  if (!m || m.api === "pi-virtual") return;
+  if (!m || m.api === "pi-virtual") {
+    return;
+  }
   const key = [m.provider, m.id, m.api, m.baseUrl];
-  if (key.every((value) => typeof value === "string" && value.trim()))
+  if (key.every((value) => typeof value === "string" && value.trim())) {
     return JSON.stringify(key);
+  }
 }
 const fingerprint = (rows: View["rows"]) =>
   createHash("sha256").update(JSON.stringify(rows)).digest("hex");
@@ -47,14 +49,19 @@ function source(view: View, id: string) {
     decision.digest !== pair.digest ||
     view.manual.has(id) ||
     view.groups.has(id)
-  )
+  ) {
     return;
+  }
   const a = view.rows.find((r) => r.id === id)?.message;
   const b = view.rows.find((r) => r.id === pair.result)?.message;
-  if (a?.role !== "assistant" || b?.role !== "toolResult") return;
+  if (a?.role !== "assistant" || b?.role !== "toolResult") {
+    return;
+  }
   const output = b.content[0];
-  if (!ordinaryBash(a) || output?.type !== "text") return;
-  return { digest: pair.digest, text: output.text };
+  if (!ordinaryBash(a) || output?.type !== "text") {
+    return;
+  }
+  return { pair, digest: pair.digest, text: output.text };
 }
 
 export function setupRecall(
@@ -86,10 +93,7 @@ export function setupRecall(
   const allowed = (ctx: ExtensionContext) =>
     enabled(ctx) &&
     (!confirm() || (ctx.hasUI && !declined)) &&
-    ctx.isProjectTrusted() &&
-    pi.getActiveTools().includes("bash") &&
-    !ctx.signal?.aborted &&
-    !ctx.hasPendingMessages();
+    liveContext(pi, ctx);
   const offer: Helper = async (command, call, ctx, signal) => {
     expire();
     const reject = {
@@ -116,20 +120,24 @@ export function setupRecall(
       !model ||
       !session ||
       !leaf
-    )
+    ) {
       return reject;
+    }
     const view = readView(manager);
     if (
       !uniqueCall(view, { command, call, leaf }) ||
       view.rows.at(-1)?.id !== leaf
-    )
+    ) {
       return reject;
+    }
     const target = source(view, query.id);
-    if (!target) return reject;
+    if (!target) {
+      return reject;
+    }
     remaining--;
     if (confirm()) {
       const version = epoch;
-      const pair = view.pairs.get(query.id)!;
+      const { pair } = target;
       const title = [
         `Allow pictx recall from ${query.id}?`,
         `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}`,
@@ -147,8 +155,9 @@ export function setupRecall(
         manager.getSessionId() !== session ||
         manager.getLeafId() !== leaf ||
         recallDestination(ctx) !== model
-      )
+      ) {
         return reject;
+      }
       if (answer !== "yes") {
         declined = true;
         return {
@@ -194,32 +203,31 @@ export function setupRecall(
       !allowed(ctx) ||
       p.signal?.aborted ||
       recallDestination(ctx) !== p.model
-    )
+    ) {
       return;
-    const manager = ctx.sessionManager,
-      leaf = manager.getBranch().at(-1),
-      last = messages.at(-1);
+    }
+    const receipt = bashReceipt(ctx.sessionManager, p, placeholder);
+    const last = messages.at(-1);
+    const row = view.rows.at(-1);
     if (
-      manager.getSessionId() !== p.session ||
-      leaf?.type !== "message" ||
-      leaf.parentId !== p.leaf ||
-      leaf.id !== manager.getLeafId() ||
-      view.rows.at(-1)?.id !== leaf.id ||
-      !view.rows.at(-1)?.original ||
+      !receipt ||
+      !row?.original ||
+      row.id !== receipt.id ||
       last?.role !== "toolResult" ||
-      last.toolCallId !== p.call ||
-      last.toolName !== "bash" ||
-      last.isError !== false ||
-      !isDeepStrictEqual(leaf.message, last) ||
-      !isDeepStrictEqual(last.content, [{ type: "text", text: placeholder }]) ||
+      !isDeepStrictEqual(receipt.result, last) ||
       !uniqueCall(view, p) ||
       fingerprint(view.rows.slice(0, -1)) !== p.prefix
-    )
+    ) {
       return;
+    }
     const target = source(view, p.query.id);
-    if (!target || target.digest !== p.digest) return;
+    if (!target || target.digest !== p.digest) {
+      return;
+    }
     const retry = fingerprint(view.rows.slice(-1));
-    if (p.retry && p.retry !== retry) return;
+    if (p.retry && p.retry !== retry) {
+      return;
+    }
     const text = excerpt(target.text, p.query);
     pending = { ...p, retry };
     return {

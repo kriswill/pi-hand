@@ -1,3 +1,6 @@
+import { replayCall } from "./replay-call.ts";
+import { branch as forkSession } from "./branches.ts";
+import { required } from "./required.ts";
 import { batchHint } from "../src/context/batch.ts";
 // Replay verifies actual single and batch requests apart from the explicit batch hint.
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -73,12 +76,12 @@ async function measure(old: boolean) {
         : [],
     );
   assert.equal(ids.length, command.length);
-  const targets = logs.map((log) => ids[command.indexOf(log)]!);
+  const targets = logs.map((log) => required(ids[command.indexOf(log)]));
   const pages = old ? 3 : 1;
   const plan = ["pictx list", "pictx list 2", "pictx list 3"]
     .slice(0, pages)
     .concat(targets.map((id) => `pictx exclude ${id}`));
-  const fork = () => open(path).createBranchedSession(base.getLeafId()!)!;
+  const fork = () => forkSession(open(path), base.getLeafId());
   const passive = await rpcTurn({
     cwd,
     env,
@@ -120,8 +123,8 @@ async function measure(old: boolean) {
     );
     assert.ok(
       i > 0 &&
-        original[i]!.role === "assistant" &&
-        original[i + 1]!.role === "tool",
+        required(original[i]).role === "assistant" &&
+        required(original[i + 1]).role === "tool",
     );
     return original.slice(i, i + 2);
   });
@@ -147,7 +150,7 @@ async function measure(old: boolean) {
   }
   const metadata = actual.calls
     .slice(1, pages + 1)
-    .map((body) => body.messages.at(-1)!.content);
+    .map((body) => required(body.messages.at(-1)).content);
   // Fill in unseen rows on a separate unscored fork for offline comparisons.
   const catalog = old
     ? metadata
@@ -162,7 +165,7 @@ async function measure(old: boolean) {
         })
       ).calls
         .slice(1)
-        .map((b) => b.messages.at(-1)!.content);
+        .map((b) => required(b.messages.at(-1)).content);
   const rows = catalog.flatMap((page) =>
     page
       .split("\n")
@@ -187,7 +190,7 @@ async function measure(old: boolean) {
     .slice()
     .sort((a, b) => b.bytes - a.bytes)
     .slice(0, 6);
-  assert.equal(ranked[0]!.description, keep.description);
+  assert.equal(required(ranked[0]).description, keep.description);
   assert.deepEqual(
     ranked.filter((r) => r.description.startsWith("Obsolete")).map((r) => r.id),
     targets,
@@ -195,38 +198,28 @@ async function measure(old: boolean) {
   // Rebuild calls with the fixture’s wire IDs. Use identical IDs across forks.
   // Only the immediate result reports application. The prior tool result
   // reverts to its original, pre-approval text on the next request.
-  const receipt = actual.last.messages.at(-3)!.content;
+  const receipt = required(actual.last.messages.at(-3)).content;
   assert.match(receipt, /not an approval/);
   assert.equal(
     actual.output,
     "Applied: exclude (1 Bash pair, confirmed). History preserved.",
   );
-  const first = actual.calls[1]!.messages.at(-1)!;
+  const first = required(required(actual.calls[1]).messages.at(-1));
   assert.ok("tool_call_id" in first && typeof first.tool_call_id === "string");
   const firstId = Number(first.tool_call_id.split("_").at(-1));
   function replay(
-    list: readonly string[],
-    commands: readonly string[],
+    list: ReadonlyArray<string>,
+    commands: ReadonlyArray<string>,
     batch = false,
   ) {
-    const bodies: unknown[] = [actual.first];
-    const tail: unknown[] = [];
+    const bodies: Array<unknown> = [actual.first];
+    const tail: Array<unknown> = [];
     const edits = batch
       ? [`pictx exclude ${targets.join(" ")}`]
       : plan.slice(pages);
     for (const [i, cmd] of [...commands, ...edits].entries()) {
       const id = `call_fixture_${firstId + i}`;
-      const call = {
-        role: "assistant",
-        content: null,
-        tool_calls: [
-          {
-            id,
-            type: "function",
-            function: { name: "bash", arguments: JSON.stringify(helper(cmd)) },
-          },
-        ],
-      };
+      const call = replayCall(id, helper(cmd));
       const result = {
         role: "tool",
         content: list[i] ?? receipt,
@@ -267,9 +260,9 @@ async function measure(old: boolean) {
       filtered,
     ),
   ];
-  const total = (bodies: unknown[]) =>
+  const total = (bodies: Array<unknown>) =>
     bodies.reduce<number>((s, b) => s + bytes(b), 0);
-  const report = (name: string, bodies: unknown[]) => {
+  const report = (name: string, bodies: Array<unknown>) => {
     console.log(
       `${name}: requests=${bodies.length}, total=${total(bodies)}, final=${bytes(bodies.at(-1))}`,
     );
@@ -295,12 +288,17 @@ async function measure(old: boolean) {
     assert.equal(test.errors, 0);
     assert.equal(test.dialogs, 2);
     assert.deepEqual(test.previews, actual.previews);
-    assert.equal(test.calls[1]!.messages.at(-1)!.content, expected[0]);
+    assert.equal(
+      required(required(test.calls[1]).messages.at(-1)).content,
+      expected[0],
+    );
     assert.ok(
       JSON.stringify(test.calls) === JSON.stringify(replay(expected, [cmd])),
       `${name} differs from replay`,
     );
-    if (old) assert.ok(total(test.calls) < total(actual.calls));
+    if (old) {
+      assert.ok(total(test.calls) < total(actual.calls));
+    }
     report(`actual ${name}`, test.calls);
   }
   const batch = `pictx exclude ${targets.join(" ")}`;
@@ -323,8 +321,10 @@ async function measure(old: boolean) {
     assert.equal(test.errors, 0);
     assert.equal(test.dialogs, 1);
     assert.equal(test.previews.length, 1);
-    for (const id of targets) assert.ok(test.previews[0]!.includes(id));
-    assert.match(test.previews[0]!, /24624 original output bytes/);
+    for (const id of targets) {
+      assert.ok(required(test.previews[0]).includes(id));
+    }
+    assert.match(required(test.previews[0]), /24624 original output bytes/);
     assert.equal(
       open(branch)
         .getBranch()
@@ -336,7 +336,7 @@ async function measure(old: boolean) {
     const expected = replay(listings, discovery, true);
     const clean = test.calls.map((body) => {
       const copy = structuredClone(body);
-      const system = copy.messages[0]!;
+      const system = required(copy.messages[0]);
       assert.ok(system.content.includes(batchHint));
       system.content = system.content.replace(" " + batchHint, "");
       return copy;
@@ -347,7 +347,7 @@ async function measure(old: boolean) {
     );
     report(`actual ${name} batch`, test.calls);
     const session = open(branch);
-    const child = session.createBranchedSession(session.getLeafId()!)!;
+    const child = forkSession(session);
     const resumed = await rpcTurn({
       cwd,
       env,
@@ -414,7 +414,7 @@ async function measure(old: boolean) {
     flags: enabled,
     message: review,
     command: batch,
-    grant: { id: targets[0]! },
+    grant: { id: required(targets[0]) },
   }); // fixture accepts only the grant
   assert.match(declined.output, /^Not approved\. No change/);
   assert.equal(declined.errors, 0);
@@ -424,8 +424,8 @@ async function measure(old: boolean) {
     ),
   );
   assert.equal(declined.dialogs, 2);
-  assert.match(declined.previews[0]!, /^Delegate ONE/);
-  assert.match(declined.previews[1]!, /Omit ALL 2/);
+  assert.match(required(declined.previews[0]), /^Delegate ONE/);
+  assert.match(required(declined.previews[1]), /Omit ALL 2/);
   assert.deepEqual(
     declined.last.messages.slice(1, original.length),
     original.slice(1),
@@ -487,15 +487,16 @@ try {
   await configure(agent);
   fixture.usage = true;
   for (const [name, size] of [
-    ["a", 16384],
+    ["a", 16_384],
     ["b", 8192],
-    ["decision", 24576],
-  ] as const)
+    ["decision", 24_576],
+  ] as const) {
     await writeFile(join(cwd, name), `${name}:`.padEnd(size, "x"));
+  }
   await measure(true);
   await measure(false);
   assert.equal(await readFile(join(cwd, "runs"), "utf8"), "a\nb\na\nb\n");
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

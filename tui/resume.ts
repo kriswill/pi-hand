@@ -29,16 +29,21 @@ export function sessionHeader(file: string) {
       file,
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
-    if (!fstatSync(fd).isFile()) return;
-    const buffer = Buffer.alloc(65536);
+    if (!fstatSync(fd).isFile()) {
+      return;
+    }
+    const buffer = Buffer.alloc(65_536);
     const bytes = readSync(fd, buffer, 0, buffer.length, 0);
     const header = JSON.parse(
       buffer.toString("utf8", 0, bytes).split("\n", 1)[0]!,
     );
-    if (header.type === "session" && typeof header.id === "string")
+    if (header.type === "session" && typeof header.id === "string") {
       return { id: header.id as string, cwd: header.cwd as unknown };
+    }
   } finally {
-    if (fd !== undefined) closeSync(fd);
+    if (fd !== undefined) {
+      closeSync(fd);
+    }
   }
 }
 
@@ -62,7 +67,9 @@ function candidates(cwd: string) {
 
 type Candidate = ReturnType<typeof candidates>[number];
 function valid(cwd: string, target: Candidate) {
-  if (!lstatSync(target.path).isFile()) return false;
+  if (!lstatSync(target.path).isFile()) {
+    return false;
+  }
   const header = sessionHeader(target.path);
   return (
     header?.id === target.id &&
@@ -77,10 +84,14 @@ export function shortSession(cwd: string, file: string, id: string) {
     const current = files.find(
       (f) => f.id === id && sessionPath(f.path) === sessionPath(file),
     );
-    if (!current || !valid(cwd, current)) return;
+    if (!current || !valid(cwd, current)) {
+      return;
+    }
     for (let size = 8; size <= current.key.length; size++) {
       const key = current.key.slice(-size);
-      if (!files.some((f) => f !== current && f.key.endsWith(key))) return key;
+      if (!files.some((f) => f !== current && f.key.endsWith(key))) {
+        return key;
+      }
     }
   } catch {
     // Custom storage or an unreadable directory: keep the exact path hint.
@@ -88,22 +99,28 @@ export function shortSession(cwd: string, file: string, id: string) {
 }
 
 export function resolveShortSession(cwd: string, key: string) {
-  if (uuid.test(key)) key = key.replaceAll("-", "");
-  if (!/^[0-9a-f]{8,32}$/i.test(key))
+  if (uuid.test(key)) {
+    key = key.replaceAll("-", "");
+  }
+  if (!/^[0-9a-f]{8,32}$/i.test(key)) {
     throw Error(
       "Expected 8–32 hex digits or a full session UUID after --resume.",
     );
-  let files: Candidate[];
+  }
+  let files: Array<Candidate>;
   try {
     files = candidates(cwd).filter((f) => f.key.endsWith(key.toLowerCase()));
   } catch {
     files = [];
   }
-  if (files.length > 1)
+  if (files.length > 1) {
     throw Error("Ambiguous session ID. Use a longer suffix or --session PATH.");
+  }
   const target = files[0];
   try {
-    if (target && valid(cwd, target)) return target;
+    if (target && valid(cwd, target)) {
+      return target;
+    }
   } catch {
     /* Missing or changed since listing. */
   }

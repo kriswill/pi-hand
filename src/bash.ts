@@ -1,13 +1,16 @@
 import {
   createBashToolDefinition,
   createLocalBashOperations,
-  type BashToolDetails,
-  type ToolDefinition,
-  type ExtensionAPI,
-  type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import type {
+  BashToolDetails,
+  ToolDefinition,
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { activity, compactBash } from "./tool-view.ts";
+import type { activity } from "./tool-view.ts";
+import { compactBash } from "./tool-view.ts";
 import { ShellOutput } from "./output.ts";
 import { shellOnly } from "./profile.ts";
 
@@ -75,11 +78,12 @@ export function registerBash(
     ) {
       if (canReload && command.trim() === "pi-hand:reload") {
         const accepted = !signal?.aborted && canReload(ctx);
-        if (accepted)
+        if (accepted) {
           ctx.ui.setStatus(
             "pi-hand:dev-reload",
             ctx.sessionManager.getSessionId(),
           );
+        }
         return {
           content: [
             {
@@ -147,7 +151,9 @@ export function registerBash(
       const body = [text, artifact, `${status} · ${elapsed}s`]
         .filter(Boolean)
         .join("\n\n");
-      if (!signal?.aborted) completed?.(id);
+      if (!signal?.aborted) {
+        completed?.(id);
+      }
       return {
         content: [{ type: "text", text: body }],
         details: undefined,
@@ -158,7 +164,9 @@ export function registerBash(
   pi.registerTool(tool);
   let active = false;
   return (titles: boolean) => {
-    if (active === titles) return;
+    if (active === titles) {
+      return;
+    }
     // Pi refreshes the entire registry on registration, reactivating every
     // --tools match. Preserve the pre-refresh selection, even if Bash is off.
     const selected = shellOnly(pi.getActiveTools());

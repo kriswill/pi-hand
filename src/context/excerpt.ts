@@ -11,17 +11,21 @@ export function selection(command: string) {
   if (range) {
     const start = Number(range[2]),
       end = Number(range[3]);
-    if (start <= end && end - start < lines)
+    if (start <= end && end - start < lines) {
       return { id: range[1]!, start, end };
+    }
   }
   const search =
     /^pictx search ([\w-]{1,64}) (?:"([^"]+)"|'([^']+)'|([^"';|&<>`$]+))$/u.exec(
       command,
     );
-  if (!search || /(?:^|\s)--/.test(search[4] ?? "")) return;
+  if (!search || /(?:^|\s)--/.test(search[4] ?? "")) {
+    return;
+  }
   const needle = (search[2] ?? search[3] ?? search[4]!).trim();
-  if (needle && Array.from(needle).length <= 120)
+  if (needle && Array.from(needle).length <= 120) {
     return { id: search[1]!, needle: needle.toLowerCase() };
+  }
 }
 export type Selection = NonNullable<ReturnType<typeof selection>>;
 
@@ -32,21 +36,29 @@ export function excerpt(text: string, query: Selection) {
   let count = 0;
   for (const [i, raw] of text.split("\n").entries()) {
     const n = i + 1;
-    if (query.start !== undefined && (n < query.start || n > query.end))
+    if (query.start !== undefined && (n < query.start || n > query.end)) {
       continue;
-    const line = stripTerminalSequences(raw).replace(
+    }
+    const line = stripTerminalSequences(raw).replaceAll(
       /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
       " ",
     );
-    if (query.needle && !line.toLowerCase().includes(query.needle)) continue;
-    if (++count > lines) return body + clipped;
+    if (query.needle && !line.toLowerCase().includes(query.needle)) {
+      continue;
+    }
+    if (++count > lines) {
+      return body + clipped;
+    }
     const row = `\n${n}: ${JSON.stringify(line)}`;
     let remaining = limit - Buffer.byteLength(body + clipped);
-    if (Buffer.byteLength(row) <= remaining) body += row;
-    else {
+    if (Buffer.byteLength(row) <= remaining) {
+      body += row;
+    } else {
       for (const char of row) {
         remaining -= Buffer.byteLength(char);
-        if (remaining < 0) break;
+        if (remaining < 0) {
+          break;
+        }
         body += char;
       }
       return body + clipped;

@@ -11,7 +11,7 @@ const frontend = import.meta.url.endsWith(".ts")
   ? "TypeScript source"
   : "JavaScript";
 const count = (n: number) => n.toLocaleString("en-US");
-const value = (s: string) => clean(s).replace(/\s+/g, " ");
+const value = (s: string) => clean(s).replaceAll(/\s+/g, " ");
 
 // Snapshot only the display values. Never put model headers or provider config in a component.
 export type Profile = { auth?: string; account?: string; mcp?: string };
@@ -26,7 +26,7 @@ export function statusPanel(
   const ctx = stats.contextUsage;
   const window = ctx?.contextWindow || model?.contextWindow;
   const context =
-    ctx?.tokens != null && window && window > 0
+    ctx?.tokens !== null && ctx?.tokens !== undefined && window && window > 0
       ? `${count(ctx.tokens)} tokens of ${count(window)} (${((100 * ctx.tokens) / window).toFixed(1)}%)`
       : `unknown${window ? ` of ${count(window)}` : ""}`;
   const { input, cacheRead, cacheWrite, output } = stats.tokens;
@@ -49,7 +49,7 @@ export function statusPanel(
     ],
     ["Runtime", runtimeInfo()],
     ...(state.sessionName
-      ? [["Title", state.sessionName.replace(/\p{Cf}/gu, " ")] as const]
+      ? [["Title", state.sessionName.replaceAll(/\p{Cf}/gu, " ")] as const]
       : []),
     ["Frontend", `${frontend} · ${process.platform}-${process.arch}`],
     ["Account", profile.account || "not reported by Pi"],
@@ -89,7 +89,9 @@ export function statusPanel(
       const pad = stacked ? 2 : 16;
       const content = wrapTextWithAnsi(value(text), width - pad);
       const title = " " + paint("muted", label.padEnd(stacked ? 0 : pad - 1));
-      if (stacked) return [title, ...content.map((s) => "  " + s)];
+      if (stacked) {
+        return [title, ...content.map((s) => "  " + s)];
+      }
       return content.map((s, i) => (i ? " ".repeat(pad) : title) + s);
     }),
     "",

@@ -1,0 +1,296 @@
+import type { Client, Controls, Reply } from "./client.ts";
+
+import { unchanged } from "./sessions.ts";
+import type { Target } from "./sessions.ts";
+import { handoffMark } from "./dev-handoff.ts";
+import { catalog } from "./commands.ts";
+import { header } from "./screen.ts";
+import { noModel, setupHint } from "./login.ts";
+import type { RpcResponse } from "@earendil-works/pi-coding-agent";
+
+export class SessionSync {
+  constructor(
+    private readonly client: Client,
+    private readonly controls: Omit<Controls, "actions" | "exit">,
+    private readonly signedIn?: boolean,
+  ) {}
+  private readonly outstanding = new Map<string, string>();
+  private changedSession = false;
+  private replacing?: string;
+
+  private block() {
+    const { drafts, models, stats } = this.controls;
+    const { menu, session } = this.client;
+    drafts.cancelPaste();
+    models.cancelPicker();
+    menu.dismiss();
+    stats.cancelStatus();
+    session.ready = false;
+    session.syncFailed = false;
+  }
+
+  replace(target: "new_session" | "clone" | Target) {
+    const { api, session } = this.client;
+    this.block();
+    this.controls.stats.cancel();
+    this.outstanding.clear();
+    session.syncing = undefined;
+    session.switching = typeof target === "string" ? undefined : target;
+    this.replacing = api.send(
+      typeof target === "string"
+        ? { type: target }
+        : { type: "switch_session", sessionPath: target.path },
+    );
+  }
+
+  refresh(block = false) {
+    if (this.replacing || (!block && this.client.session.syncFailed)) {
+      return;
+    }
+    const { api, session } = this.client;
+    this.controls.stats.cancel();
+    this.outstanding.clear();
+    if (block) {
+      this.block();
+    }
+    session.syncing = api.send({ type: "get_state" });
+  }
+
+  private verify(e: Reply<"get_state">) {
+    const { restart } = this.controls;
+    const { config, session } = this.client;
+    if (
+      session.firstSync &&
+      config.resumeId &&
+      config.resumeId !== e.data.sessionId
+    ) {
+      throw Error("Resume stopped: Pi opened a different session.");
+    }
+    if (
+      restart.reload &&
+      session.firstSync &&
+      restart.boot.reloadId &&
+      restart.boot.reloadId !== "empty" &&
+      e.data.sessionId !== restart.boot.reloadId
+    ) {
+      throw Error("Reload stopped: Pi opened a different session.");
+    }
+    if (session.switching) {
+      if (
+        session.switching.id !== e.data.sessionId ||
+        session.switching.path !== e.data.sessionFile ||
+        !unchanged(session.switching)
+      ) {
+        throw Error(
+          "Session changed during switch. Reopen a verified session.",
+        );
+      }
+      session.switching = undefined;
+    }
+  }
+
+  private state(e: Reply<"get_state">) {
+    const { drafts, models, stats } = this.controls;
+    const { api, edit, checkpoint, devHandoff, session } = this.client;
+
+    this.verify(e);
+    if (models.restore(e.data)) {
+      return;
+    }
+    const changed = session.state?.sessionId !== e.data.sessionId;
+    if (changed) {
+      devHandoff?.reset();
+      checkpoint?.clear();
+      drafts.changeSession();
+      this.client.run.queued = 0;
+      session.usage = null;
+      session.observedSession = undefined;
+      edit.finish();
+      stats.pressure.reset();
+    }
+    session.state = e.data;
+    stats.pressure.link(e.data.sessionId, e.id, stats.requestUsage());
+    this.changedSession ||= changed;
+    if (this.changedSession || !session.ready) {
+      session.ready = false;
+      for (const type of ["get_messages", "get_commands"] as const) {
+        const id = api.send({ type });
+        if (!id) {
+          this.failedRefresh();
+          return;
+        }
+        this.outstanding.set(type, id);
+      }
+    }
+  }
+
+  private messages(e: Reply<"get_messages">) {
+    const { restart } = this.controls;
+    const { edit, chat, run, session } = this.client;
+    if (session.firstSync && restart.boot.incoming) {
+      restart.restoredMark = handoffMark(e.data.messages.at(-1));
+    }
+    run.reconcile(e.data.messages, this.changedSession, () => {
+      edit.finish();
+      chat.clear();
+      header(this.client);
+    });
+    this.changedSession = false;
+  }
+
+  private complete() {
+    const { models, playback, restart } = this.controls;
+    const { scripted, chat, run, status, session } = this.client;
+    session.ready = true;
+    status(run.busy ? "working" : "idle");
+    if (session.firstSync && !scripted) {
+      session.firstSync = false;
+      restart.restoreInput();
+      models.report();
+      if (this.signedIn === false) {
+        chat.note(
+          "Sign-in cancelled or incomplete. Retry /login or use /model to check existing models.",
+        );
+      }
+      if (noModel(session.state?.model)) {
+        chat.note(setupHint);
+      } else if (this.signedIn) {
+        chat.note(
+          "Pi setup finished. Use /model to choose a model and /status to check your selection.",
+        );
+      }
+    }
+    playback.ready();
+  }
+
+  private failure(e: Extract<RpcResponse, { success: false }>) {
+    const { models, playback, stats } = this.controls;
+    const { chat, session } = this.client;
+    if (models.failure(e.id)) {
+      this.refresh(true);
+    }
+    stats.failure(e.id);
+    chat.note(e.error, true);
+    if (e.command === "switch_session") {
+      session.switching = undefined;
+    }
+    if (e.command === "new_session") {
+      playback.playSample = false;
+    }
+    if (["new_session", "clone", "switch_session"].includes(e.command)) {
+      this.refresh(true);
+    }
+  }
+
+  private failedRefresh() {
+    this.outstanding.clear();
+    this.client.session.syncFailed = true;
+    this.client.chat.note(
+      "Session refresh failed. Enter /sync to retry or /exit to quit.",
+      true,
+    );
+  }
+
+  // Check ownership before changing the transcript, command catalog or readiness.
+  response(e: RpcResponse) {
+    const { drafts, restart, stats } = this.controls;
+    const { session } = this.client;
+    const part = e.command === "get_commands" || e.command === "get_messages";
+    if (e.command === "get_state") {
+      if (restart.reload?.response(e.id, e.success ? e.data : undefined)) {
+        return false;
+      }
+      if (stats.capture(e)) {
+        return true;
+      }
+      if (!e.id || e.id !== session.syncing) {
+        return false;
+      }
+      session.syncing = undefined;
+    } else if (part) {
+      if (!e.id || this.outstanding.get(e.command) !== e.id) {
+        return false;
+      }
+      this.outstanding.delete(e.command);
+    } else if (["new_session", "clone", "switch_session"].includes(e.command)) {
+      if (!e.id || e.id !== this.replacing) {
+        return false;
+      }
+      this.replacing = undefined;
+    }
+    drafts.acknowledge(e.id, e.success);
+    if (!e.success) {
+      this.failure(e);
+      if (!session.ready && (part || e.command === "get_state")) {
+        this.failedRefresh();
+      }
+    } else {
+      this.success(e);
+      if (part && !this.outstanding.size) {
+        this.complete();
+      }
+    }
+    return true;
+  }
+
+  private success(e: Extract<RpcResponse, { success: true }>) {
+    const { models, playback, restart, stats } = this.controls;
+    const { chat, menu, canRecover, session } = this.client;
+    switch (e.command) {
+      case "prompt":
+        if (e.data.disposition === "handled") {
+          this.refresh(true);
+        }
+        break;
+      case "get_state":
+        return this.state(e);
+      case "get_session_stats":
+        return stats.receive(e);
+      case "get_messages":
+        return this.messages(e);
+      case "get_commands": {
+        menu.items = catalog(e.data.commands, canRecover(), !!restart.reload);
+        session.skills = e.data.commands.filter(
+          (c) => c.source === "skill",
+        ).length;
+        break;
+      }
+      case "get_available_models":
+        return models.models(e);
+      case "get_available_thinking_levels":
+        return models.levels(e);
+      case "set_model":
+      case "set_thinking_level": {
+        const result =
+          e.command === "set_model" ? models.selected(e) : models.effort(e);
+        if (result !== "pending") {
+          this.refresh(result === "restore");
+        }
+        break;
+      }
+      case "set_session_name":
+        chat.note("Session renamed.");
+        this.refresh();
+        break;
+      case "clone":
+        this.refresh(true);
+        break;
+      case "new_session":
+        if (e.data.cancelled) {
+          playback.playSample = false;
+        }
+        this.refresh(true);
+        break;
+      case "switch_session":
+        if (e.data.cancelled) {
+          session.switching = undefined;
+          chat.note("Session switch cancelled.");
+        }
+        this.refresh(true);
+        break;
+      default:
+        // Other Pi events and replies have no effect on this controller.
+        return;
+    }
+  }
+}

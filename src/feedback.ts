@@ -1,4 +1,5 @@
-import { candidates, reviewGate, type Dynamic } from "./context/strategy.ts";
+import { candidates, reviewGate } from "./context/strategy.ts";
+import type { Dynamic } from "./context/strategy.ts";
 import type {
   ContextEvent,
   ContextUsage,
@@ -22,22 +23,29 @@ export function withFeedback(
     last.toolCallId !== id ||
     last.toolName !== "bash" ||
     last.content.length !== 1
-  )
+  ) {
     return;
+  }
   const block = last.content[0];
-  if (block?.type !== "text") return;
+  if (block?.type !== "text") {
+    return;
+  }
   const current = usage();
   if (
     !current ||
-    current.tokens == null ||
+    current.tokens === null ||
+    current.tokens === undefined ||
     !Number.isSafeInteger(current.tokens) ||
     current.tokens < 0 ||
     !Number.isSafeInteger(current.contextWindow) ||
     current.contextWindow <= 0
-  )
+  ) {
     return;
+  }
   const extra = guidance?.(current.tokens, current.contextWindow);
-  if (separateStats && !extra) return;
+  if (separateStats && !extra) {
+    return;
+  }
   const fields = separateStats
     ? extra
     : `context ~${current.tokens}/${current.contextWindow} tokens${extra ? "; " + extra : ""}`;
@@ -78,19 +86,24 @@ export function setupFeedback(
       latest &&
       message.role === "assistant" &&
       message.content.some((p) => p.type === "toolCall")
-    )
+    ) {
       clear();
+    }
   });
   pi.on("context", ({ messages }, ctx) => {
     const result = latest;
-    if (!result || !active()) return;
+    if (!result || !active()) {
+      return;
+    }
     return withFeedback(
       messages,
       result.id,
       () => ctx.getContextUsage(),
       (tokens, window) => {
         const mode = strategy(ctx);
-        if (!mode || !ctx.isProjectTrusted()) return "";
+        if (!mode || !ctx.isProjectTrusted()) {
+          return "";
+        }
         // Provider retries see the same suggestion without consuming a second slot.
         return (result.guidance ??= gate(mode, tokens, window, () =>
           candidates(ctx),
@@ -102,7 +115,9 @@ export function setupFeedback(
   return {
     active,
     completed: (id: string) => {
-      if (active()) latest = { id };
+      if (active()) {
+        latest = { id };
+      }
     },
   };
 }

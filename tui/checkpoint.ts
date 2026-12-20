@@ -22,8 +22,9 @@ import { randomBytes } from "node:crypto";
 const token = () => randomBytes(6).toString("hex");
 const limit = 64 * 1024;
 function read(path: string) {
-  if (!lstatSync(path).isFile() || realpathSync(path) !== path)
+  if (!lstatSync(path).isFile() || realpathSync(path) !== path) {
     throw Error("Expected a regular file without symbolic links.");
+  }
   const fd = openSync(
     path,
     constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW,
@@ -36,10 +37,11 @@ function read(path: string) {
       info.size > BigInt(limit) ||
       info.uid !== BigInt(process.getuid!()) ||
       Number(info.mode) & 0o7000
-    )
+    ) {
       throw Error(
         "Expected a single-link owned text file, at most 64 KiB, without special mode bits.",
       );
+    }
     const data = readFileSync(fd);
     const text = data.toString("utf8");
     if (
@@ -48,8 +50,9 @@ function read(path: string) {
       /(?![\t\n])[\p{Cf}\p{Zl}\p{Zp}\p{Cc}]/u.test(
         text.replaceAll("\r\n", "\n"),
       )
-    )
+    ) {
       throw Error("Only stable UTF-8 text is supported.");
+    }
     return {
       text,
       mode: Number(info.mode) & 0o777,
@@ -66,29 +69,33 @@ function matches(a: Version, b: Version) {
 // ASCII-only escaped source rows survive terminal word-wrap without hiding
 // whitespace, lookalikes or combining characters. Literal backslashes double.
 const literal = (s: string) =>
-  JSON.stringify(s).replace(
+  JSON.stringify(s).replaceAll(
     /[^!-~]/g,
-    (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"),
+    (c) => String.raw`\u` + c.charCodeAt(0).toString(16).padStart(4, "0"),
   );
 function diff(before: Version, after: Version) {
   const a = before.text.split("\n"),
     b = after.text.split("\n");
   let i = 0,
     j = 0;
-  while (i < a.length && a[i] === b[i]) i++;
+  while (i < a.length && a[i] === b[i]) {
+    i++;
+  }
   while (
     j < Math.min(a.length, b.length) - i &&
     a[a.length - j - 1] === b[b.length - j - 1]
-  )
+  ) {
     j++;
+  }
   // One contiguous hunk, including unchanged lines between separated changes.
   const rows = [
     `@@ line ${i + 1} (escaped) @@`,
     ...a.slice(i, a.length - j).map((s) => `- ${literal(s)}`),
     ...b.slice(i, b.length - j).map((s) => `+ ${literal(s)}`),
   ];
-  if (before.mode !== after.mode)
+  if (before.mode !== after.mode) {
     rows.unshift(`Mode ${before.mode.toString(8)} → ${after.mode.toString(8)}`);
+  }
   return rows.join("\n");
 }
 export class Checkpoint {
@@ -98,7 +105,9 @@ export class Checkpoint {
     this.root = realpathSync(root);
   }
   allows(status: string | undefined, session: string | undefined) {
-    if (!status || !session) return false;
+    if (!status || !session) {
+      return false;
+    }
     try {
       const grant = JSON.parse(status);
       return (
@@ -119,18 +128,21 @@ export class Checkpoint {
   }
   command(cmd: string, arg: string) {
     if (cmd === "/checkpoint") {
-      if (!arg)
+      if (!arg) {
         return this.base
           ? `Checkpoint: ${this.base.file}. /diff to review, /discard to forget.`
           : "Use /checkpoint relative/path before making changes.";
-      if (this.base)
+      }
+      if (this.base) {
         throw Error("Use /discard to forget the current checkpoint first.");
+      }
       if (
         !arg
           .split("/")
           .every((s) => /^[\w][\w. -]*$/.test(s) && !s.endsWith(" "))
-      )
+      ) {
         throw Error("Use a non-hidden project-relative file path.");
+      }
       const path = resolve(this.root, arg);
       this.base = { file: arg, path, version: read(path) };
       return `Checkpoint saved in memory: ${arg}. Use /diff after changes.`;
@@ -139,15 +151,17 @@ export class Checkpoint {
       this.clear();
       return "Checkpoint forgotten. No files changed.";
     }
-    if (!this.base)
+    if (!this.base) {
       throw Error("No checkpoint. Use /checkpoint relative/path first.");
+    }
     const { file, path, version } = this.base;
     const approval = this.review;
     this.review = undefined;
     const current = read(path);
     if (cmd === "/diff") {
-      if (current.text === version.text && current.mode === version.mode)
+      if (current.text === version.text && current.mode === version.mode) {
         return `Unchanged: ${file}`;
+      }
       const code = token();
       this.review = { version: current, code };
       return `${literal(file)} · all changes since checkpoint, including yours\n${diff(version, current)}\nRestore checkpoint and retain current file in a private backup: /undo ${code}`;
@@ -157,10 +171,11 @@ export class Checkpoint {
       !approval ||
       approval.code !== arg ||
       !matches(current, approval.version)
-    )
+    ) {
       throw Error(
         "Missing or stale confirmation. Run /diff and check all changes first.",
       );
+    }
     const folder = join(this.root, `.pi-hand-${token()}`),
       backup = join(folder, "before-undo"),
       replacement = join(folder, "restored");
@@ -173,11 +188,14 @@ export class Checkpoint {
     } finally {
       closeSync(fd);
     }
-    if (!matches(read(path), current))
+    if (!matches(read(path), current)) {
       throw Error("File changed during undo; stopped.");
+    }
     renameSync(path, backup);
     try {
-      if (!matches(read(backup), current)) throw Error("Concurrent change");
+      if (!matches(read(backup), current)) {
+        throw Error("Concurrent change");
+      }
       // link fails if another writer has already recreated the destination.
       linkSync(replacement, path);
     } catch {

@@ -9,8 +9,9 @@ test("matches complete names before prefixes, then substrings; no pretend comman
   expect(filter(items, "undo")).toHaveLength(0);
   expect(filter(items, "context")).toHaveLength(0);
   for (const width of [12, 28, 36, 80]) {
-    for (const line of helpPanel(items).render(width))
+    for (const line of helpPanel(items).render(width)) {
       expect(visibleWidth(line)).toBeLessThanOrEqual(width);
+    }
   }
 });
 
@@ -22,7 +23,7 @@ test("picker completes partial changes without executing; choice queries never s
     input = s;
     menu.change(s);
   };
-  const sent: string[] = [];
+  const sent: Array<string> = [];
   const key = (data: string) =>
     menu.handle(data, input, set, (s) => sent.push(s));
   set("/qu");
@@ -30,17 +31,17 @@ test("picker completes partial changes without executing; choice queries never s
   expect(input).toBe("/quit ");
   expect(sent).toEqual([]);
   set("/");
-  key("\x1b[B");
+  key("\u001b[B");
   expect(menu.render(30).map(stripTerminalSequences).join("")).toContain(
     "❯ /image",
   );
-  key("\x1b");
+  key("\u001b");
   expect(input).toBe("/");
   expect(menu.active).toBe(false);
   menu.choose("Model", menu.items, (s) => sent.push(s));
   set("no-matches");
   expect(key("\r")).toBe(true);
-  key("\x1b");
+  key("\u001b");
   expect(sent).toEqual([]);
   expect(input).toBe("");
 });
@@ -50,7 +51,7 @@ test("Tab completes a choice without committing, Escape cancels and Enter commit
   const items = [
     { name: "fixture/sample", group: "Model", description: "current" },
   ];
-  const chosen: string[] = [];
+  const chosen: Array<string> = [];
   const open = () =>
     menu.choose("Choose model", items, (name) => chosen.push(name));
   let draft = "";
@@ -70,7 +71,7 @@ test("Tab completes a choice without committing, Escape cancels and Enter commit
   key("\t");
   expect(draft).toBe("fixture/sample");
   expect(menu.choosing).toBe(true);
-  key("\x1b");
+  key("\u001b");
   expect(chosen).toEqual([]);
   open();
   key("\t");

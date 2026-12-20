@@ -45,38 +45,52 @@ export class Totals {
       this.writes += usage.cacheWrite;
     }
     const cost = usage?.cost;
-    if (!valid(cost?.total) || (!cost.totalFromProvider && cost.total === 0))
+    if (!valid(cost?.total) || (!cost.totalFromProvider && cost.total === 0)) {
       this.unpriced = true;
-    else {
+    } else {
       this.estimated ||= !cost.totalFromProvider;
       this.cost += cost.total;
     }
   }
 
   record(message: Message) {
-    if (message.role === "user") this.prompts++;
+    if (message.role === "user") {
+      this.prompts++;
+    }
     if (message.role === "assistant") {
       this.calls++;
       this.add(message.usage);
-      if (valid(message.durationMs)) this.modelMs += message.durationMs;
-      else this.missingModelTime = true;
+      if (valid(message.durationMs)) {
+        this.modelMs += message.durationMs;
+      } else {
+        this.missingModelTime = true;
+      }
     } else if (message.role === "toolResult") {
       this.tools++;
-      if (message.usage) this.auxiliary(message.usage);
-      if (valid(message.durationMs)) this.toolMs += message.durationMs;
-      else this.missingToolTime = true;
+      if (message.usage) {
+        this.auxiliary(message.usage);
+      }
+      if (valid(message.durationMs)) {
+        this.toolMs += message.durationMs;
+      } else {
+        this.missingToolTime = true;
+      }
     }
   }
 
   auxiliary(usage?: Usage) {
     // A local summary need not involve a model at all.
-    if (!usage) return;
+    if (!usage) {
+      return;
+    }
     this.extra++;
     this.add(usage);
   }
 
   private price() {
-    if (this.unpriced || (!this.calls && !this.extra)) return "?";
+    if (this.unpriced || (!this.calls && !this.extra)) {
+      return "?";
+    }
     return `${this.estimated ? "~" : ""}$${Number(this.cost.toPrecision(6))}`;
   }
 
@@ -98,19 +112,26 @@ export class Totals {
 
   describe(label: string) {
     const lines = [label];
-    if (this.prompts) lines.push(`prompts ${this.prompts}`);
-    if (this.calls)
+    if (this.prompts) {
+      lines.push(`prompts ${this.prompts}`);
+    }
+    if (this.calls) {
       lines.push(
         `calls ${this.calls} (${this.missingModelTime ? "?" : seconds(this.modelMs)})`,
       );
-    if (this.tools)
+    }
+    if (this.tools) {
       lines.push(
         `tools ${this.tools} (${this.missingToolTime ? "?" : seconds(this.toolMs)})`,
       );
-    if (this.extra) lines.push(`aux ${this.extra}`);
+    }
+    if (this.extra) {
+      lines.push(`aux ${this.extra}`);
+    }
     const n = this.calls + this.extra;
-    if (!n)
+    if (!n) {
       return lines.length === 1 ? `${label} · no calls` : lines.join(" · ");
+    }
     const price = this.unpriced ? "unknown" : this.price();
     const prompt = this.input + this.reads + this.writes;
     const hit = prompt ? ` (${((100 * this.reads) / prompt).toFixed(1)}%)` : "";
@@ -123,15 +144,19 @@ export class Totals {
 }
 
 // getBranch includes pre-compaction ancestors, unlike getMessages. Never walk siblings.
-export function branchStats(entries: readonly SessionEntry[]) {
+export function branchStats(entries: ReadonlyArray<SessionEntry>) {
   const session = new Totals();
   let last: Totals | undefined;
   for (const entry of entries) {
     if (entry.type === "message") {
       const m = entry.message;
       session.record(m);
-      if (m.role === "assistant") last = new Totals();
-      if (m.role === "assistant" || m.role === "toolResult") last?.record(m);
+      if (m.role === "assistant") {
+        last = new Totals();
+      }
+      if (m.role === "assistant" || m.role === "toolResult") {
+        last?.record(m);
+      }
     } else if (
       entry.type === "usage" ||
       entry.type === "compaction" ||
@@ -155,7 +180,9 @@ export class Run {
   }
   record(message: Message) {
     this.totals.record(message);
-    if (message.role === "assistant") this.stop = message.stopReason;
+    if (message.role === "assistant") {
+      this.stop = message.stopReason;
+    }
   }
   settle(aborted: boolean) {
     this.end = performance.now();

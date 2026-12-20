@@ -18,7 +18,9 @@ export const devPi = devLauncher
     )
   : undefined;
 const nativeEntry = installed ? process.env.PI_HAND_NATIVE_ENTRY : undefined;
-if (installed) delete process.env.PI_HAND_NATIVE_ENTRY;
+if (installed) {
+  delete process.env.PI_HAND_NATIVE_ENTRY;
+}
 export const bunFlags = [
   "--no-env-file",
   `--config=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
@@ -28,11 +30,14 @@ export const bunFlags = [
 // shim. Only source builds use a host Pi.
 export function backend(host = "pi") {
   if (!installed && typeof Bun !== "undefined") {
-    if (devPi && process.platform === "win32")
+    if (devPi && process.platform === "win32") {
       return { bin: process.execPath, entry: devPi, runtimeArgs: bunFlags };
+    }
     return { bin: devPi ?? host };
   }
-  if (!nativeEntry) throw Error("Launch through the installed client.");
+  if (!nativeEntry) {
+    throw Error("Launch through the installed client.");
+  }
   return {
     bin: process.execPath,
     entry: nativeEntry,
@@ -64,7 +69,9 @@ export function isolatedEnv(
       "ProgramW6432",
       "PROCESSOR_ARCHITECTURE",
     ]) {
-      if (process.env[key]) env[key] = process.env[key];
+      if (process.env[key]) {
+        env[key] = process.env[key];
+      }
     }
     Object.assign(env, {
       USERPROFILE: home,
@@ -95,7 +102,9 @@ export function resumeCommand(
   key?: string,
   command?: string,
 ) {
-  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + file)) return;
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + file)) {
+    return;
+  }
   const runtime = bun
     ? `bun --no-env-file --config=${windows ? "NUL" : "/dev/null"}`
     : "node";
@@ -107,15 +116,16 @@ export function resumeCommand(
       !drivePath(root) ||
       !drivePath(file) ||
       /[\u2018-\u201b]/u.test(root + file)
-    )
+    ) {
       return;
+    }
     const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
     const launcher = npm
       ? `${runtime} ${quote(win32.join(root, "bin", "pi-hand.mjs"))}`
       : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
     return hint(launcher, quote(file));
   }
-  const quote = (s: string) => "'" + s.replaceAll("'", "'\\''") + "'";
+  const quote = (s: string) => "'" + s.replaceAll("'", String.raw`'\''`) + "'";
   const launcher = npm
     ? `${runtime} ${quote(posix.join(root, "bin", "pi-hand.mjs"))}`
     : quote(join(root, "pi-hand"));
@@ -136,10 +146,12 @@ export function fixtureShell(
     "bin",
     "bash.exe",
   );
-  if (process.platform === "win32" && existsSync(shellPath))
+  if (process.platform === "win32" && existsSync(shellPath)) {
     settings.shellPath = shellPath;
-  if (Object.keys(settings).length)
+  }
+  if (Object.keys(settings).length) {
     writeFileSync(join(agent, "settings.json"), JSON.stringify(settings), {
       flag: "wx",
     });
+  }
 }

@@ -1,4 +1,5 @@
-import { maxTidy, type Batch } from "./batch.ts";
+import { validGroup, unlocked } from "./batch.ts";
+import type { Batch } from "./batch.ts";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ContextEvent,
@@ -30,13 +31,18 @@ export const validModelSummary = (text: unknown): text is string =>
 
 // A checkpoint is a new base, not an instruction to reapply decisions to
 // retained fragments. Real Pi compaction always sees the authoritative history.
-export function decisions(branch: SessionEntry[]) {
+export function decisions(branch: Array<SessionEntry>) {
   const entries = [];
   for (const entry of branch) {
-    if (entry.type === "compaction") entries.length = 0;
+    if (entry.type === "compaction") {
+      entries.length = 0;
+    }
     if (entry.type === "custom" && entry.customType === kind) {
-      if (isDeepStrictEqual(entry.data, resetDecision)) entries.length = 0;
-      else entries.push(entry);
+      if (isDeepStrictEqual(entry.data, resetDecision)) {
+        entries.length = 0;
+      } else {
+        entries.push(entry);
+      }
     }
   }
   return entries;
@@ -62,8 +68,9 @@ function validate(data: unknown): Decision {
       d.action === "restore" ||
       (d.action === "summary" && validSummary(d.text))
     )
-  )
+  ) {
     throw new Error("invalid or stale context decision");
+  }
   return d as Decision;
 }
 
@@ -86,15 +93,15 @@ export function readView(
       const bad = () => {
         throw new Error("invalid or overlapping batch decision");
       };
+      if (!Array.isArray(targets)) {
+        throw Error("invalid batch targets");
+      }
+      const ids = targets.map((t) => t?.id);
       if (
-        !Array.isArray(targets) ||
-        targets.length < 2 ||
-        targets.length > (version === 3 ? maxTidy : 3) ||
+        !validGroup(version, ids) ||
         targets.some(
           (t) =>
             !t ||
-            typeof t.id !== "string" ||
-            !/^[\w-]{1,64}$/.test(t.id) ||
             typeof t.digest !== "string" ||
             !/^[a-f0-9]{64}$/.test(t.digest) ||
             !isDeepStrictEqual(
@@ -103,10 +110,10 @@ export function readView(
                 ? { id: t.id, digest: t.digest, text: t.text }
                 : { id: t.id, digest: t.digest },
             ),
-        ) ||
-        new Set(targets.map((t) => t.id)).size !== targets.length
-      )
+        )
+      ) {
         bad();
+      }
       const inverse: Batch = {
         previous: entry.id,
         targets,
@@ -120,8 +127,9 @@ export function readView(
           action === "restore"
             ? !targets.every((t) => isDeepStrictEqual(groups.get(t.id), batch))
             : !isDeepStrictEqual(undo, batch)
-        )
+        ) {
           bad();
+        }
       } else if (
         !isDeepStrictEqual(batch, {
           v: version,
@@ -131,11 +139,14 @@ export function readView(
           authorization:
             batch.authorization === "automatic" ? "automatic" : "confirmed",
         }) ||
-        targets.some((t) => active.has(t.id) || manual.has(t.id))
-      )
+        !unlocked(ids, active, manual)
+      ) {
         bad();
+      }
       for (const t of targets) {
-        if ("previous" in batch) manual.add(t.id);
+        if ("previous" in batch) {
+          manual.add(t.id);
+        }
         if (action === "restore") {
           active.delete(t.id);
           groups.delete(t.id);
@@ -159,34 +170,45 @@ export function readView(
       continue;
     }
     const d = validate(entry.data);
-    if (groups.has(d.id)) throw new Error("individual edit overlaps batch");
-    if (d.origin === "model" && manual.has(d.id))
+    if (groups.has(d.id)) {
+      throw new Error("individual edit overlaps batch");
+    }
+    if (d.origin === "model" && manual.has(d.id)) {
       throw new Error("manual decision conflict");
-    if (!d.origin) manual.add(d.id);
-    if (active.has(d.id) && active.get(d.id)?.digest !== d.digest)
+    }
+    if (!d.origin) {
+      manual.add(d.id);
+    }
+    if (active.has(d.id) && active.get(d.id)?.digest !== d.digest) {
       throw new Error("stale context fingerprint");
+    }
     undo = active.get(d.id) ?? {
       v: 1,
       id: d.id,
       digest: d.digest,
       action: "restore",
     };
-    if (d.action === "restore") active.delete(d.id);
-    else active.set(d.id, d);
+    if (d.action === "restore") {
+      active.delete(d.id);
+    } else {
+      active.set(d.id, d);
+    }
   }
   // Validate record shapes during replay, but only require targets that still
   // affect the projection. A restored target may since have been edited by Pi.
   for (const d of active.values()) {
-    if (pairs.get(d.id)?.digest !== d.digest)
+    if (pairs.get(d.id)?.digest !== d.digest) {
       throw new Error("invalid or stale context decision");
+    }
   }
   if (
     undo &&
     (undo.v !== 1 ? undo.targets : [undo]).some(
       (t) => pairs.get(t.id)?.digest !== t.digest,
     )
-  )
+  ) {
     undo = undefined;
+  }
   return { rows, pairs, active, undo, manual, groups };
 }
 
@@ -198,9 +220,12 @@ export function project(
   if (
     messages.length !== view.rows.length ||
     view.rows.some((r, i) => !isDeepStrictEqual(r.message, messages[i]))
-  )
+  ) {
     throw new Error("request differs from Pi projection");
-  if (!view.active.size) return;
+  }
+  if (!view.active.size) {
+    return;
+  }
   return { messages: projectedRows(view, messages).map((r) => r.message) };
 }
 
@@ -218,16 +243,21 @@ export function projectedRows(
       skip.add(pair.id);
       skip.add(pair.result);
     }
-    if (d.action === "summary")
+    if (d.action === "summary") {
       replace.set(
         pair.result,
         `[${d.origin === "model" || d.author === "model" ? "Model" : "Manual"} summary of Bash output] ${d.text}`,
       );
+    }
   }
-  const output: { id: string; message: ContextEvent["messages"][number] }[] =
-    [];
+  const output: Array<{
+    id: string;
+    message: ContextEvent["messages"][number];
+  }> = [];
   for (const [i, { id }] of view.rows.entries()) {
-    if (skip.has(id)) continue;
+    if (skip.has(id)) {
+      continue;
+    }
     const text = replace.get(id);
     const m = messages[i]!;
     output.push({

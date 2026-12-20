@@ -20,7 +20,9 @@ export class ShellOutput {
   constructor(private readonly directory = tmpdir()) {}
 
   private save(data: Buffer) {
-    if (this.error) return;
+    if (this.error) {
+      return;
+    }
     try {
       if (!this.file) {
         const path = join(this.directory, `pi-hand-${randomUUID()}.log`);
@@ -28,8 +30,8 @@ export class ShellOutput {
       }
       // Synchronous writes apply backpressure instead of queuing unbounded buffers.
       writeFileSync(this.file.fd, data);
-    } catch (e) {
-      this.error = String(e);
+    } catch (error) {
+      this.error = String(error);
     }
   }
 
@@ -38,7 +40,9 @@ export class ShellOutput {
     this.length += chunk.length;
     if (before < windowBytes) {
       chunk.copy(this.first, before);
-      if (this.length <= windowBytes) return;
+      if (this.length <= windowBytes) {
+        return;
+      }
     }
     if (before <= windowBytes) {
       this.save(this.first);
@@ -68,19 +72,20 @@ export class ShellOutput {
         ]).toString("utf8")
       : prefix;
     const text = headTail(sample, budget);
-    if (!large && text !== sample && !cancelled)
+    if (!large && text !== sample && !cancelled) {
       this.save(this.first.subarray(0, this.length));
+    }
     if (this.file) {
       try {
         closeSync(this.file.fd);
-      } catch (e) {
-        this.error = String(e);
+      } catch (error) {
+        this.error = String(error);
       }
       if (this.error || cancelled) {
         try {
           unlinkSync(this.file.path);
-        } catch (e) {
-          this.error = `${this.error ?? "Cancelled"}; cleanup failed: ${String(e)}`;
+        } catch (error) {
+          this.error = `${this.error ?? "Cancelled"}; cleanup failed: ${String(error)}`;
         }
       }
     }

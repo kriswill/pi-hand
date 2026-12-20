@@ -69,7 +69,7 @@ A message shown as queued (Enter for steering, Alt+Enter for follow-up) is alrea
 
 During startup sync and shutdown, navigation, expansion and image-paste shortcuts are unavailable. On Windows the client does not drain console input during a restart; a stray printable fragment may appear as a draft. This protects text and complete bracketed pastes received by the client, not attachments, partial terminal sequences, crashes, or input the terminal never delivers. For automated reviews, keep a separate report file and wait for the restored prompt before pasting a notification.
 
-Pending reloads appear at the top right of the prompt border, not in the activity stream. When space permits, the notice identifies a draft, attachment or checkpoint holding up the restart. The green ♻ line reports elapsed time from shutdown to the new client’s first completed session sync, excluding the wait for idle.
+Pending reloads appear at the top right of the prompt border, not in the activity stream. When space permits, the notice explains what needs attention, such as a draft, attachment, checkpoint, paste or open menu. It also indicates when reload is waiting for queued work or session synchronization. The green ♻ line reports elapsed time from shutdown to the new client’s first completed session sync, excluding the wait for idle.
 
 In a trusted, saved dev session with pi-hand Bash enabled, the default prompt tells the model it can request the same deferred restart by calling Bash with exactly `pi-hand:reload`. The dev profile intercepts that command; it is not executed by a shell. It does not add a tool or enable disabled tools. Custom and forced system prompts still take precedence. Reload is off for the demo, `--no-session`, packaged clients, ordinary `./pi-hand` and `pi --hand`. Only use source mode with a checkout you trust: edits become running code automatically.
 
@@ -93,12 +93,18 @@ To undo the install, quit `pi-hand-dev` and run `bun run remove-dev`. This remov
 
 Bun provides the checker, linter and formatter. `@types/bun` supplies declarations for the `Bun` global and `bun:test`. Use `bun check --no-script` to run just the checker: bare `bun check` runs the repository’s full `check` script.
 
+Bun lint runs the pinned Cloudflare Oxlint preset with type-aware rules. Bun 1.5 does not support `allowMixedPromiseArrays`, so `await-thenable` runs without that option. Terminal entry points and test programs may use `console.log` and `console.error`. Keep files within **500 lines**, functions within **60 lines** (excluding comments and blanks), complexity at most **12**, and nesting at most **3**. Prefer code with a clear responsibility over extracting one-line wrappers.
+
+`bun run lint` is the migration gate in `check` and CI. It compares diagnostics to `lint-baseline.txt` by file, rule and message, not line number. Duplicate messages count separately; a replacement with the same message in the same file is indistinguishable. Increasing a reported length, complexity or depth fails. New files have no allowance. Never add entries to pass a check. PR CI also checks diagnostics against the target branch baseline (the reviewed seed on the initial migration PR). After resolving an existing finding, run `bun run lint:prune` and commit the reduction. Use `bun lint --no-script path/to/file.ts` to see all findings for one file. `bash tests/lint.sh` verifies the gate in a temporary project.
+
 Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. Compiled executables are built and tested only on `native-bun`.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run typecheck                # Bun built-in checker; no standalone TypeScript compiler
-bun run lint                     # Bun built-in linter
+bun run lint                     # required: no new lint diagnostics or stale entries
+bun run lint:strict              # full audit, including existing debt (currently fails)
+bun run lint:prune               # after fixes: only remove or reduce existing entries
 bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
 bun tests/dev-windows.ts         # Windows 11: ConPTY reload with a disposable checkout and local model fixture

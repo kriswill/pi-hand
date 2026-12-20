@@ -8,7 +8,7 @@ if (import.meta.main) {
   let env = process.env;
   for (;;) {
     let restart:
-      | { args: string[]; id: string; restartAt: number; handoff?: string }
+      | { args: Array<string>; id: string; restartAt: number; handoff?: string }
       | undefined;
     const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
       stdio: ["inherit", "inherit", "inherit"],

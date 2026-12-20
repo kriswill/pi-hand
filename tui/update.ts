@@ -3,12 +3,16 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 // Accept only the release formats pi-hand publishes. Compare numeric RC
 // identifiers numerically; a stable release follows every RC of its version.
 function parts(value: unknown) {
-  if (typeof value !== "string" || value.length > 48) return;
+  if (typeof value !== "string" || value.length > 48) {
+    return;
+  }
   const match =
     /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-rc\.(0|[1-9]\d*))?$/.exec(
       value,
     );
-  if (!match) return;
+  if (!match) {
+    return;
+  }
   const numbers = match
     .slice(1)
     .map((n) => (n === undefined ? Infinity : Number(n)));
@@ -16,14 +20,17 @@ function parts(value: unknown) {
     numbers.some(
       (n, i) => match[i + 1] !== undefined && !Number.isSafeInteger(n),
     )
-  )
+  ) {
     return;
+  }
   return numbers;
 }
 export function newer(current: string, target: string) {
   const a = parts(current),
     b = parts(target);
-  if (!a || !b) return false;
+  if (!a || !b) {
+    return false;
+  }
   const i = a.findIndex((n, k) => n !== b[k]);
   return i >= 0 && b[i]! > a[i]!;
 }
@@ -49,22 +56,29 @@ export async function lookup(
       signal: AbortSignal.any([signal, AbortSignal.timeout(3500)]),
     },
   );
-  if (!response.ok || !response.body) throw Error("npm unavailable");
+  if (!response.ok || !response.body) {
+    throw Error("npm unavailable");
+  }
   const reader = response.body.getReader();
   let text = "";
   try {
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
-      if (text.length + value.length > 4096)
+      if (done) {
+        break;
+      }
+      if (text.length + value.length > 4096) {
         throw Error("Unexpected npm response");
+      }
       text += Buffer.from(value).toString("latin1");
     }
   } finally {
     await reader.cancel();
   }
   const version = JSON.parse(text)?.[channel];
-  if (!parts(version)) throw Error("Unsupported release");
+  if (!parts(version)) {
+    throw Error("Unsupported release");
+  }
   return version as string;
 }
 
@@ -98,7 +112,9 @@ export function updates(
       controller.abort();
     },
     async refresh() {
-      if (disabled) return `pi-hand ${current} · Update checks disabled.`;
+      if (disabled) {
+        return `pi-hand ${current} · Update checks disabled.`;
+      }
       try {
         const version = await (pending ??= check(channel, controller.signal));
         failed = false;

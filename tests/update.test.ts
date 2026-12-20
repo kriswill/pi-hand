@@ -31,12 +31,14 @@ test("numeric versions, stable after RC, no downgrades or invalid targets", () =
     "9.0.0-rc.01",
     "9.0.0; echo",
     "990000000000000000.0.0",
-  ])
+  ]) {
     expect(newer("1.0.0", bad)).toBe(false);
-  for (const width of [10, 20, 44])
+  }
+  for (const width of [10, 20, 44]) {
     expect(visibleWidth(updateLabel("0.1.0-rc.10", width))).toBeLessThanOrEqual(
       width,
     );
+  }
 });
 
 test("public dist-tags only, bounded body, strict tag", async () => {
@@ -56,25 +58,29 @@ test("public dist-tags only, bounded body, strict tag", async () => {
     "bad",
     '{"latest":"2.0.0 --flag"}',
     " ".repeat(4097) + '{"latest":"2.0.0"}',
-  ])
+  ]) {
     await expect(
       lookup("latest", signal, async () => new Response(body)),
     ).rejects.toThrow();
+  }
 });
 
 test("disabled sessions never check; requests coalesce, cancel and clear stale notices", async () => {
   let calls = 0;
   const probe = async (channel: string, signal: AbortSignal) => {
     calls++;
-    if (signal.aborted) throw Error();
+    if (signal.aborted) {
+      throw Error();
+    }
     return channel === "next" ? "2.0.0" : "1.0.0";
   };
   for (const key of [
     "PI_OFFLINE",
     "PI_HAND_NO_UPDATE_CHECK",
     "PI_SKIP_VERSION_CHECK",
-  ])
+  ]) {
     await updates("1.0.0", false, { [key]: "1" }, probe).refresh();
+  }
   await updates("1.0.0", true, {}, probe).refresh();
   expect(calls).toBe(0);
   const check = updates(

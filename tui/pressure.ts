@@ -18,15 +18,23 @@ export function pressureWatch() {
     ticket = session && state ? { session, state } : undefined;
   }
   function link(session: string, state?: string, stats?: string) {
-    if (state && stats && ticket?.state === state && ticket.session === session)
+    if (
+      state &&
+      stats &&
+      ticket?.state === state &&
+      ticket.session === session
+    ) {
       ticket = { session, stats };
+    }
   }
   function sample(
     session: string,
     stats: string | undefined,
     percent: number | null,
   ) {
-    if (!stats || ticket?.stats !== stats) return false;
+    if (!stats || ticket?.stats !== stats) {
+      return false;
+    }
     const expected = ticket.session;
     cancel();
     if (
@@ -34,10 +42,15 @@ export function pressureWatch() {
       percent === null ||
       !Number.isFinite(percent) ||
       percent < 0
-    )
+    ) {
       return false;
-    if (percent < 75) warned = false;
-    if (percent < 85 || warned) return false;
+    }
+    if (percent < 75) {
+      warned = false;
+    }
+    if (percent < 85 || warned) {
+      return false;
+    }
     warned = true;
     return true;
   }

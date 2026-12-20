@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import {
-  estimateTokens,
-  type ContextEvent,
-  type ExtensionAPI,
-  type ExtensionContext,
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
+import type {
+  ContextEvent,
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
 type Message = ContextEvent["messages"][number];
@@ -14,7 +14,7 @@ const abandoned = "pi-hand:rollover-cancelled";
 const fail = (): never => {
   throw new Error("protected user history cannot be verified");
 };
-const digest = (users: User[]) =>
+const digest = (users: Array<User>) =>
   createHash("sha256").update(JSON.stringify(users)).digest("hex");
 
 // Record intent *before* Pi writes its checkpoint. Even a branch ending at the
@@ -31,7 +31,9 @@ function protectedUsers(ctx: ExtensionContext) {
       ),
     );
   const missing: typeof visible = [];
-  if (cut < 0) return { missing, visible };
+  if (cut < 0) {
+    return { missing, visible };
+  }
   const marker = branch
     .slice(0, cut)
     .findLast(
@@ -40,15 +42,22 @@ function protectedUsers(ctx: ExtensionContext) {
         (e.type === "custom" &&
           (e.customType === kind || e.customType === abandoned)),
     );
-  if (marker?.type !== "custom" || marker.customType === abandoned)
+  if (marker?.type !== "custom" || marker.customType === abandoned) {
     return { missing, visible };
-  const data = marker.data as { v: number; ids: string[]; digest: string };
-  if (data?.v !== 1 || !Array.isArray(data.ids)) return fail();
+  }
+  const data = marker.data as { v: number; ids: Array<string>; digest: string };
+  if (data?.v !== 1 || !Array.isArray(data.ids)) {
+    return fail();
+  }
   const ids = new Set(data.ids);
   const source = branch.slice(0, branch.indexOf(marker));
   const originals = source.flatMap((e) => {
-    if (!ids.has(e.id)) return [];
-    if (e.type !== "message" || e.message.role !== "user") return fail();
+    if (!ids.has(e.id)) {
+      return [];
+    }
+    if (e.type !== "message" || e.message.role !== "user") {
+      return fail();
+    }
     return [{ id: e.id, message: e.message }];
   });
   if (
@@ -62,8 +71,9 @@ function protectedUsers(ctx: ExtensionContext) {
     branch
       .slice(source.length, cut)
       .some((e) => e.type === "message" && e.message.role === "user")
-  )
+  ) {
     fail();
+  }
   const retained = new Set(visible.map((u) => u.id));
   const omitted = originals.filter((u) => !retained.has(u.id));
   if (
@@ -71,14 +81,17 @@ function protectedUsers(ctx: ExtensionContext) {
       [...omitted, ...visible].slice(0, originals.length),
       originals,
     )
-  )
+  ) {
     fail();
+  }
   return { missing: omitted, visible };
 }
 
-function fits(ctx: ExtensionContext, messages: Message[]) {
+function fits(ctx: ExtensionContext, messages: Array<Message>) {
   const model = ctx.model;
-  if (!model?.contextWindow) return false;
+  if (!model?.contextWindow) {
+    return false;
+  }
   const input = messages.reduce(
     (sum, m) => sum + estimateTokens(m),
     Math.ceil(ctx.getSystemPrompt().length / 4),
@@ -107,14 +120,19 @@ export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
           (e.type === "custom" &&
             (e.customType === kind || e.customType === abandoned)),
       );
-    if (last?.type === "custom" && last.customType === kind)
+    if (last?.type === "custom" && last.customType === kind) {
       pi.appendEntry(abandoned, { v: 1 });
+    }
   }
   pi.on("session_compact_failed", (_, ctx) => {
-    if (active()) retire(ctx);
+    if (active()) {
+      retire(ctx);
+    }
   });
   pi.on("session_before_compact", (event, ctx) => {
-    if (!active()) return;
+    if (!active()) {
+      return;
+    }
     // Also cover a restart after intent but before Pi could report cancellation.
     if (event.reason === "manual") {
       retire(ctx);
@@ -143,7 +161,9 @@ export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
     }
   });
   pi.on("context", ({ messages }, ctx) => {
-    if (!active()) return;
+    if (!active()) {
+      return;
+    }
     try {
       const { missing, visible } = protectedUsers(ctx);
       if (
@@ -151,27 +171,34 @@ export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
           visible.map((u) => u.message),
           messages.filter((m) => m.role === "user"),
         )
-      )
+      ) {
         fail();
+      }
       const carry = missing.map((u) => u.message);
       const users = [...carry, ...visible.map((u) => u.message)];
-      if (!fits(ctx, users))
+      if (!fits(ctx, users)) {
         return stop(
           ctx,
           "protected input exceeds the estimated context budget",
         );
-      if (!carry.length) return;
-      if (messages[0]?.role !== "compactionSummary") fail();
+      }
+      if (!carry.length) {
+        return;
+      }
+      if (messages[0]?.role !== "compactionSummary") {
+        fail();
+      }
       const next = [
         messages[0]!,
         ...structuredClone(carry),
         ...messages.slice(1),
       ];
-      if (!fits(ctx, next))
+      if (!fits(ctx, next)) {
         return stop(
           ctx,
           "protected history plus checkpoint exceeds the estimated context budget",
         );
+      }
       return { messages: next };
     } catch {
       stop(ctx, "cannot verify protected user history");

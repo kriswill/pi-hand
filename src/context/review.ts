@@ -19,13 +19,16 @@ export function review(view: View, id: string | undefined, opts: Options) {
   let turns = 0;
   for (let i = view.rows.length - 1; i >= 0; i--) {
     const row = view.rows[i]!;
-    if (row.message.role === "user") turns++;
+    if (row.message.role === "user") {
+      turns++;
+    }
     if (
       view.pairs.has(row.id) &&
       /^[\w-]{1,64}$/.test(row.id) &&
       ordinaryBash(row.message)
-    )
+    ) {
       age.set(row.id, turns);
+    }
   }
   const elapsed = (key: string) =>
     `${age.get(key)} later user turn${age.get(key) === 1 ? "" : "s"}`;
@@ -40,16 +43,20 @@ export function review(view: View, id: string | undefined, opts: Options) {
     const rows = [
       `${candidates.length} unlocked original Bash pair${candidates.length === 1 ? "" : "s"}, ${sum(candidates)} B; ${big.length} >=16 KiB, ${sum(big)} B. Earlier turns only.`,
     ];
-    for (const p of candidates.slice(0, 3))
+    for (const p of candidates.slice(0, 3)) {
       rows.push(`${p.id}: ${p.bytes} B, ${elapsed(p.id)}`);
-    if (candidates.length)
+    }
+    if (candidates.length) {
       rows.push(
         "pictx review ID for estimates. Size and age do not establish relevance.",
       );
+    }
     opts.onOverview?.(big.length > 0);
     return rows.join("\n");
   }
-  if (!age.has(id)) return;
+  if (!age.has(id)) {
+    return;
+  }
   const p = view.pairs.get(id)!;
   const { state, lock, prefix, visible, suffix, gross } = measures(
     view,
@@ -62,17 +69,22 @@ export function review(view: View, id: string | undefined, opts: Options) {
     `Gross original ${gross} tokens. Projected non-system tokens before/pair/after: ${prefix}/${visible}/${suffix}.`,
     "Net savings and cache impact unknown.",
   ];
-  if (lock !== "none")
+  if (lock !== "none") {
     lines.push("Operator-controlled. No individual model edit or recall.");
-  else if (state !== "original") {
-    if (state === "exclude" && opts.recall > 0)
+  } else if (state !== "original") {
+    if (state === "exclude" && opts.recall > 0) {
       lines.push(`One fact: pictx search ${id} TEXT (${budget}).`);
-    else lines.push("Selective recall unavailable.");
-    if (opts.proposals)
+    } else {
+      lines.push("Selective recall unavailable.");
+    }
+    if (opts.proposals) {
       lines.push(`For repeated use, consider pictx restore ${id}.`);
-  } else if (!opts.proposals) lines.push("No edit proposals available.");
-  else if (p.bytes < medium) lines.push("Small output: usually keep it.");
-  else {
+    }
+  } else if (!opts.proposals) {
+    lines.push("No edit proposals available.");
+  } else if (p.bytes < medium) {
+    lines.push("Small output: usually keep it.");
+  } else {
     lines.push(
       p.bytes >= large
         ? "Large output: consider exclusion only if obsolete and work remains."

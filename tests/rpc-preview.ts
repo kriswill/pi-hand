@@ -1,14 +1,14 @@
+import { required } from "./required.ts";
 // A single synthetic turn, not a general RPC client. The host never starts its interactive UI.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import {
-  getMarkdownTheme,
-  initTheme,
-  type JsonAgentSessionEvent,
-  type RpcResponse,
-  type RpcExtensionUIRequest,
+import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
+import type {
+  JsonAgentSessionEvent,
+  RpcResponse,
+  RpcExtensionUIRequest,
 } from "@earendil-works/pi-coding-agent";
 import {
   Markdown,
@@ -30,7 +30,7 @@ const tangerine = rgbColor(255, 149, 0);
 const green = rgbColor(48, 220, 125);
 const color = (fg: typeof dim, text: string) =>
   styleText(text, { fg }, "truecolor");
-const messages: { kind: "prose" | "tool"; text: string }[] = [];
+const messages: Array<{ kind: "prose" | "tool"; text: string }> = [];
 let user = "";
 let pending = "";
 let settled: number | undefined;
@@ -80,20 +80,28 @@ function frame(width: number) {
 }
 
 function display() {
-  if (out.isTTY)
-    out.write("\x1b[2J\x1b[H" + frame(Math.max(12, out.columns - 1)) + "\n");
+  if (out.isTTY) {
+    out.write(
+      "\u001b[2J\u001b[H" + frame(Math.max(12, out.columns - 1)) + "\n",
+    );
+  }
 }
 
 type Record = JsonAgentSessionEvent | RpcResponse | RpcExtensionUIRequest;
 function consume(event: Record) {
   switch (event.type) {
     case "response":
-      if (!event.success) throw new Error(event.error);
-      if (event.command === "prompt" && event.id === "demo") accepted = true;
+      if (!event.success) {
+        throw new Error(event.error);
+      }
+      if (event.command === "prompt" && event.id === "demo") {
+        accepted = true;
+      }
       break;
     case "extension_ui_request":
-      if (event.method !== "setStatus")
+      if (event.method !== "setStatus") {
         throw new Error(`Unexpected UI request: ${event.method}`);
+      }
       break;
     case "agent_start":
       start = performance.now();
@@ -108,19 +116,24 @@ function consume(event: Record) {
     }
     case "message_end": {
       const m = event.message;
-      if (m.role !== "user" && m.role !== "assistant") break;
+      if (m.role !== "user" && m.role !== "assistant") {
+        break;
+      }
       const text =
         typeof m.content === "string"
           ? m.content
           : m.content.map((p) => (p.type === "text" ? p.text : "")).join("");
-      if (m.role === "user") user = text;
-      else {
+      if (m.role === "user") {
+        user = text;
+      } else {
         assert.ok(
           m.stopReason === "stop" || m.stopReason === "toolUse",
           `Unexpected stop: ${m.stopReason}`,
         );
         pending = "";
-        if (text) messages.push({ kind: "prose", text });
+        if (text) {
+          messages.push({ kind: "prose", text });
+        }
       }
       break;
     }
@@ -135,7 +148,9 @@ function consume(event: Record) {
     default:
       return;
   }
-  if (user) display();
+  if (user) {
+    display();
+  }
 }
 
 try {
@@ -152,7 +167,7 @@ try {
     "Both checks passed.\n\n- **Editor**: passed\n- **Timeline**: passed\n\nThis is a scripted local turn. Pi ran the command; pi-hand drew the entire conversation.";
   const child = Bun.spawn(
     [
-      pi!,
+      required(pi),
       "--mode",
       "rpc",
       "--no-extensions",
@@ -178,11 +193,11 @@ try {
       stdin: "pipe",
       stdout: "pipe",
       stderr: "inherit",
-      timeout: 15000,
+      timeout: 15_000,
     },
   );
   try {
-    child.stdin.write(
+    await child.stdin.write(
       JSON.stringify({ id: "demo", type: "prompt", message: prompt }) + "\n",
     );
     await child.stdin.flush();
@@ -193,25 +208,30 @@ try {
       const lines = (buffer + decoder.decode(chunk, { stream: true })).split(
         "\n",
       );
-      buffer = lines.pop()!;
+      buffer = required(lines.pop());
       for (const line of lines) {
-        if (line.trim()) consume(JSON.parse(line));
+        if (line.trim()) {
+          consume(JSON.parse(line));
+        }
       }
       // Close input once the turn settles, but drain stdout through Pi's final writes.
       if (!closed && settled && accepted) {
-        child.stdin.end();
+        await child.stdin.end();
         closed = true;
       }
     }
   } finally {
-    if (child.exitCode === null) child.stdin.end();
+    if (child.exitCode === null) {
+      await child.stdin.end();
+    }
     await child.exited;
   }
   assert.equal(child.exitCode, 0);
   assert.ok(accepted && settled && deltas > 0 && user === prompt);
   assert.equal(requests.length, 2);
   assert.match(
-    requests[1]!.messages.find((m) => m.role === "tool")!.content,
+    required(required(requests[1]).messages.find((m) => m.role === "tool"))
+      .content,
     /PASS editor\nPASS timeline/,
   );
   assert.deepEqual(
@@ -230,8 +250,10 @@ try {
       `overflow at ${width} columns`,
     );
   }
-  if (!out.isTTY) console.log(frame(80));
+  if (!out.isTTY) {
+    console.log(frame(80));
+  }
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

@@ -1,3 +1,5 @@
+import { terminalDriver } from "./terminal-driver.ts";
+import { required } from "./required.ts";
 // Drive the actual standalone executable and Pi through an isolated tmux server.
 import assert from "node:assert/strict";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -24,22 +26,15 @@ const env = {
   CLIENT: client,
   HOME: home,
   TMPDIR: home,
-  PATH: dirname(pi!) + delimiter + process.env.PATH,
+  PATH: dirname(required(pi)) + delimiter + process.env.PATH,
   PI_CODING_AGENT_DIR: agent,
   // --demo reloads fixture.ts, which skips node_modules/.bin during host discovery.
-  PI_HAND_TEST_BIN: pi!,
+  PI_HAND_TEST_BIN: required(pi),
   PI_OFFLINE: "1",
   LANG: "C.UTF-8",
-  SHELL: Bun.which("bash")!,
+  SHELL: required(Bun.which("bash")),
 };
-function tmux(...args: string[]) {
-  const p = Bun.spawnSync(["tmux", "-S", socket, "-f", "/dev/null", ...args], {
-    cwd,
-    env,
-  });
-  if (p.exitCode) throw new Error(p.stderr.toString());
-  return p.stdout.toString();
-}
+const { tmux, waitFor, flat } = terminalDriver(socket, cwd, env);
 function restart(command: string) {
   tmux(
     "respawn-pane",
@@ -53,27 +48,11 @@ function paste(text: string) {
   tmux("set-buffer", "--", text);
   tmux("paste-buffer", "-p", "-d");
 }
-const keys = (...args: string[]) => tmux("send-keys", ...args);
-// A long temporary path (macOS) wraps in the editor: `wrapped` ignores whitespace.
-const flat = (text: string) => text.replace(/\s+/g, "");
-async function waitFor(text: string, absent = false, wrapped = false) {
-  const deadline = Date.now() + 8000;
-  let pane = "";
-  while (Date.now() < deadline) {
-    pane = tmux("capture-pane", "-p");
-    if (
-      (wrapped ? flat(pane).includes(flat(text)) : pane.includes(text)) !==
-      absent
-    )
-      return pane;
-    await Bun.sleep(50);
-  }
-  throw new Error(`Expected ${absent ? "no " : ""}${text}:\n${pane}`);
-}
+const keys = (...args: Array<string>) => tmux("send-keys", ...args);
 async function click(text: string) {
   const pane = await waitFor(text);
   const row = pane.split("\n").findIndex((line) => line.includes(text)) + 1;
-  tmux("send-keys", "-l", `\x1b[<0;10;${row}M\x1b[<0;10;${row}m`);
+  tmux("send-keys", "-l", `\u001b[<0;10;${row}M\u001b[<0;10;${row}m`);
 }
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -306,7 +285,7 @@ cat pixel.png`,
   assert.ok(done.includes("Visible conclusion."));
   assert.ok(done.includes("image/png") && done.includes("click to expand"));
   assert.equal(requests.length, 2);
-  const instructions = requests[0]!.messages.filter(
+  const instructions = required(requests[0]).messages.filter(
     (m) => m.role === "system" || m.role === "developer",
   );
   assert.match(
@@ -317,11 +296,12 @@ cat pixel.png`,
     JSON.stringify(instructions),
     /Development mode:|pi-hand:reload/,
   );
-  const original = JSON.stringify(requests[0]!.messages);
+  const original = JSON.stringify(required(requests[0]).messages);
   assert.ok(original.includes(png) && original.includes("show the sample"));
   assert.ok(!original.includes("pixel.png") && !original.includes("[Image #"));
   assert.match(
-    requests[1]!.messages.find((m) => m.role === "tool")!.content,
+    required(required(requests[1]).messages.find((m) => m.role === "tool"))
+      .content,
     /TOOL_OUTPUT/,
   );
   keys("/usage", "Enter");
@@ -332,7 +312,7 @@ cat pixel.png`,
   assert.match(priced, /model calls 2 · tool calls 1/);
   assert.equal(requests.length, 2);
   assert.match(
-    requests[1]!.messages.at(-1)!.content,
+    required(required(requests[1]).messages.at(-1)).content,
     /\[pi-hand: context ~\d+\/100000 tokens\]$/,
   );
   await click("Read a sample");
@@ -345,7 +325,7 @@ cat pixel.png`,
   await click("click to expand");
   assert.ok(!(await waitFor("END_SCRIPT")).includes("TOOL_OUTPUT"));
   // Windows Terminal enhanced keyboard: press, auto-repeat, release.
-  keys("-l", "\x1b[111;5u\x1b[111;5:2u\x1b[111;5:3u");
+  keys("-l", "\u001b[111;5u\u001b[111;5:2u\u001b[111;5:3u");
   await waitFor("TOOL_OUTPUT");
   keys("C-o");
   await waitFor("END_SCRIPT", true);
@@ -353,7 +333,7 @@ cat pixel.png`,
   await waitFor("Read a sample");
   tmux("resize-window", "-x", "106");
   keys("/hand stats", "Enter");
-  const stats = (await waitFor("Session branch")).replace(/\s+/g, " ");
+  const stats = (await waitFor("Session branch")).replaceAll(/\s+/g, " ");
   assert.ok(
     stats.includes(
       "in 30 · read 70 (70.0%) · write 0 · out 12 · cost ~$0.00019",
@@ -385,7 +365,7 @@ cat pixel.png`,
   await waitFor("Loading session", true);
   keys("/quit", "Enter");
   await waitFor("EXIT=0");
-  const hint = tmux("capture-pane", "-pJ").trim().split("\n")[0]!;
+  const hint = required(tmux("capture-pane", "-pJ").trim().split("\n")[0]);
   assert.equal(
     hint,
     `'${client}' --session '${home}/a user'\\''s report.jsonl' --hand-pictx`,
@@ -410,7 +390,7 @@ cat pixel.png`,
   await waitFor("Read a sample");
   assert.equal(requests.length, 2, "resume executed another request");
   keys("/hand stats", "Enter");
-  const resumed = (await waitFor("Run · not observed")).replace(/\s+/g, " ");
+  const resumed = (await waitFor("Run · not observed")).replaceAll(/\s+/g, " ");
   assert.ok(resumed.includes("Session branch · prompts 1 · calls 2"));
   assert.ok(resumed.includes("out 24 · cost ~$0.00038"));
   assert.equal(requests.length, 2);
@@ -434,7 +414,7 @@ cat pixel.png`,
     / ├─ Wait to be interrupted\n ┆\n ● Running…/,
   );
   // eslint-disable-next-line no-control-regex -- Match literal terminal SGR sequences, not plain text.
-  const sgr = /\x1b\[[0-9;]+m/g;
+  const sgr = /\u001b\[[0-9;]+m/g;
   const colors = () =>
     tmux("capture-pane", "-pe")
       .split("\n")
@@ -482,7 +462,9 @@ cat pixel.png`,
   await waitFor("Running…");
   keys("C-d");
   await waitFor("EXIT=0");
-  const interruptedHint = tmux("capture-pane", "-pJ").trim().split("\n")[0]!;
+  const interruptedHint = required(
+    tmux("capture-pane", "-pJ").trim().split("\n")[0],
+  );
   assert.equal(interruptedHint, `'${client}' --session '${home}/first.jsonl'`);
   assert.equal(requests.length, 1);
   restart(interruptedHint);
@@ -491,7 +473,7 @@ cat pixel.png`,
   keys("/exit", "Enter");
   await waitFor("EXIT=0");
   assert.equal(requests.length, 1, "interrupted session replayed");
-  await configure(agent, true, 100000, true);
+  await configure(agent, true, 100_000, true);
   for (const follow of [false, true]) {
     requests.length = 0;
     fixture.reply = "All done";
@@ -509,8 +491,9 @@ cat pixel.png`,
     await waitFor("1 queued");
     await waitFor("Worked for");
     assert.ok(JSON.stringify(requests.at(-1)?.messages).includes(queued));
-    for (const request of requests)
+    for (const request of requests) {
       assert.doesNotMatch(JSON.stringify(request.tools), /sessionTitle/);
+    }
     assert.ok(
       requests.every((body) =>
         body.messages.at(-1)?.content.startsWith("[pi-hand: turn "),
@@ -551,7 +534,7 @@ cat pixel.png`,
   keys("/hand", "Enter");
   await waitFor("telemetry unavailable");
   assert.equal(requests.length, 1);
-  assert.equal(requests.at(-1)!.messages[0]?.content, "FIXED");
+  assert.equal(required(requests.at(-1)).messages[0]?.content, "FIXED");
   assert.ok(!JSON.stringify(requests).includes("[pi-hand: turn "));
   fixture.reply = "normal reply";
   keys("normal test", "Enter");
@@ -560,7 +543,9 @@ cat pixel.png`,
   await waitFor("telemetry per call");
   assert.equal(requests.length, 2);
   assert.ok(
-    requests.at(-1)!.messages.at(-1)!.content.startsWith("[pi-hand: turn "),
+    required(required(requests.at(-1)).messages.at(-1)).content.startsWith(
+      "[pi-hand: turn ",
+    ),
   );
   keys("C-d");
   await waitFor("EXIT=0");
@@ -667,11 +652,9 @@ cat pixel.png`,
     /editing its own context|edited its own context/,
   );
   assert.ok(
-    requests
-      .at(-1)!
-      .messages.some(
-        (m) => m.role === "tool" && m.content.includes("ORIGINAL_MARK"),
-      ),
+    required(requests.at(-1)).messages.some(
+      (m) => m.role === "tool" && m.content.includes("ORIGINAL_MARK"),
+    ),
   );
   fixture.reply = "Approval checked";
   fixture.repeat = requests.length + 1;
@@ -687,8 +670,9 @@ cat pixel.png`,
     "Replace output with model summary",
     "BEGIN_MARK",
     "END_MARK",
-  ])
+  ]) {
     assert.ok(review.includes(text), `Missing ${text} in ${review}`);
+  }
   resize(60, 14);
   await waitFor("Resize");
   keys("yes");
@@ -714,11 +698,9 @@ cat pixel.png`,
   assert.equal(tmux("capture-pane", "-p"), settledEdit);
   fixture.bashCall = undefined;
   assert.ok(
-    requests
-      .at(-1)!
-      .messages.some(
-        (m) => m.content === "[Model summary of Bash output] " + summary,
-      ),
+    required(requests.at(-1)).messages.some(
+      (m) => m.content === "[Model summary of Bash output] " + summary,
+    ),
   );
   resize(106, 46);
   keys("C-d");
@@ -737,7 +719,7 @@ cat pixel.png`,
   SessionManager.open(compacted, home, cwd).appendCompaction(
     "CHECKPOINT_MARK",
     null,
-    80000,
+    80_000,
   );
   requests.length = 0;
   fixture.repeat = undefined;
@@ -759,7 +741,7 @@ cat pixel.png`,
     /(\w+) +assistant +Bash pair/,
   )?.[1];
   assert.ok(id);
-  assert.match(JSON.stringify(requests.at(-1)!.messages), /OLD_LOG/);
+  assert.match(JSON.stringify(required(requests.at(-1)).messages), /OLD_LOG/);
   fixture.bashCall = {
     command: `pictx exclude ${id}`,
     description: "Retire stale log",
@@ -770,7 +752,7 @@ cat pixel.png`,
   const automatic = await waitFor(moving);
   assert.match(automatic, /context ━/);
   await waitFor("Automatic cleanup done");
-  const wire = JSON.stringify(requests.at(-1)!.messages);
+  const wire = JSON.stringify(required(requests.at(-1)).messages);
   assert.match(wire, /CHECKPOINT_MARK/);
   assert.match(wire, /Applied: exclude .*automatic/);
   assert.doesNotMatch(wire, /OLD_LOG|pi-hand:edit-v1|editing its own context/);
@@ -802,8 +784,8 @@ cat pixel.png`,
   await waitFor("Batch now eligible");
   keys("/hand context", "Enter");
   const list = await waitFor("2 eligible");
-  const ids = [...list.matchAll(/(\w+) +assistant +Bash pair/g)].map(
-    (m) => m[1]!,
+  const ids = [...list.matchAll(/(\w+) +assistant +Bash pair/g)].map((m) =>
+    required(m[1]),
   );
   assert.equal(ids.length, 2);
   await waitFor("Loading session", true);
@@ -812,11 +794,9 @@ cat pixel.png`,
     description: "Review as a group",
   };
   const present = () =>
-    requests
-      .at(-1)!
-      .messages.filter(
-        (m) => m.role === "tool" && /^(ALPHA|BETA)/.test(m.content),
-      ).length;
+    required(requests.at(-1)).messages.filter(
+      (m) => m.role === "tool" && /^(ALPHA|BETA)/.test(m.content),
+    ).length;
   for (const choice of ["Escape", "yes:forged", "yes"]) {
     fixture.reply = `Batch handled ${choice}!`;
     fixture.repeat = requests.length + 1;
@@ -839,8 +819,9 @@ cat pixel.png`,
         "Read BETA",
         "original output bytes",
         "Type yes to confirm",
-      ])
+      ]) {
         assert.ok(preview.includes(value));
+      }
       keys(choice, "Enter");
     }
     await waitFor(fixture.reply);
@@ -869,13 +850,13 @@ cat pixel.png`,
     join(agent, "settings.json"),
     JSON.stringify({ compaction: { enabled: false } }),
   );
-  await configure(agent, true, 100000, true);
+  await configure(agent, true, 100_000, true);
   restart(launch.replace("test.jsonl", "pressure.jsonl"));
   await waitFor("fixture · off");
   await waitFor("Starting Pi", true);
   // Keep each side of a tool result open. Neither /status nor settlement
   // should be necessary for the bar to reflect the same usage Pi sees.
-  fixture.nextInput = 87000;
+  fixture.nextInput = 87_000;
   fixture.bashCall = {
     command:
       "while [ ! -e release-tool ]; do sleep 0.05; done; printf '%024000d' 1",
@@ -896,9 +877,11 @@ cat pixel.png`,
     await writeFile(join(cwd, "release-tool"), "");
     const afterResult = await waitFor(" 93%");
     assert.doesNotMatch(afterResult, /Worked for|The context is/);
-    for (let i = 0; i < 100 && requests.length < 2; i++) await Bun.sleep(20);
+    for (let i = 0; i < 100 && requests.length < 2; i++) {
+      await Bun.sleep(20);
+    }
     assert.equal(requests.length, 2);
-    const telemetry = requests[1]!.messages.at(-1)!.content;
+    const telemetry = required(required(requests[1]).messages.at(-1)).content;
     const tokens = /context ~(\d+)\/100000 /.exec(telemetry);
     assert.ok(tokens, telemetry);
     assert.ok(
@@ -914,7 +897,7 @@ cat pixel.png`,
   fixture.bashCall = undefined;
   requests.length = 0;
   const alert = "The context is 86% full.";
-  for (const [i, level] of [86000, 89000, 72000, 86000].entries()) {
+  for (const [i, level] of [86_000, 89_000, 72_000, 86_000].entries()) {
     fixture.nextInput = level;
     fixture.reply = `pressure reply ${i}`;
     keys(`step ${i}`, "Enter");
@@ -954,7 +937,7 @@ cat pixel.png`,
   keys("Enter");
   await waitFor(fixture.reply);
   assert.equal(requests.length, 1);
-  const transmitted = JSON.stringify(requests[0]!.messages.at(-1));
+  const transmitted = JSON.stringify(required(requests[0]).messages.at(-1));
   assert.ok(transmitted.includes(png) && transmitted.includes("caption"));
   assert.doesNotMatch(transmitted, /Image #|pixel\.png/);
   keys("C-d");
@@ -986,9 +969,12 @@ Only for fixture: SKILL_BODY_7913`,
   );
   assert.doesNotMatch(folded, /SKILL_BODY_7913|TAIL_ARGS/);
   assert.equal(requests.length, 2);
-  assert.match(JSON.stringify(requests[0]!.messages), /SKILL_BODY_7913/);
   assert.match(
-    JSON.stringify(requests[1]!.messages.at(-1)),
+    JSON.stringify(required(requests[0]).messages),
+    /SKILL_BODY_7913/,
+  );
+  assert.match(
+    JSON.stringify(required(requests[1]).messages.at(-1)),
     /Received arguments.*TAIL_ARGS/,
   );
   await click("click for skill instructions");
@@ -1032,7 +1018,7 @@ Only for fixture: SKILL_BODY_7913`,
   fixture.reply = "Preview check done";
   keys("single attachment", "Enter");
   await waitFor(fixture.reply);
-  const user = JSON.stringify(requests[1]!.messages.at(-1));
+  const user = JSON.stringify(required(requests[1]).messages.at(-1));
   assert.ok(user.includes(png) && !user.includes(chart.toString("base64")));
   keys("/preview local chart.png", "Enter");
   await waitFor("Ctrl+P preview");
@@ -1054,7 +1040,7 @@ Only for fixture: SKILL_BODY_7913`,
   keys("only two please", "Enter");
   await waitFor(fixture.reply);
   assert.equal(requests.length, 3);
-  const wireImages = JSON.stringify(requests[2]!.messages.at(-1));
+  const wireImages = JSON.stringify(required(requests[2]).messages.at(-1));
   assert.ok(
     wireImages.includes(chart.toString("base64")) &&
       wireImages.indexOf(tinyGif) >
@@ -1119,7 +1105,7 @@ Only for fixture: SKILL_BODY_7913`,
   await waitFor("Compacting…");
   await waitFor("Context compacted");
   const comparison = await waitFor("summary kept the 40-column breakpoint");
-  const second = comparison.split("verify all three widths?").at(-1)!;
+  const second = required(comparison.split("verify all three widths?").at(-1));
   assert.ok(second.includes("640x168") || second.includes("▀"));
   await waitFor("demo replay");
   const report = await waitFor("? for shortcuts");
@@ -1144,7 +1130,7 @@ Only for fixture: SKILL_BODY_7913`,
     /--session|--resume|Ask anything|for shortcuts/,
   );
   // A mismatched first get_state must stop before the resumed session is usable.
-  const resumeKey = switched.match(/ --resume ([a-f0-9]{8})\b/)![1];
+  const resumeKey = required(switched.match(/ --resume ([a-f0-9]{8})\b/))[1];
   await writeFile(
     join(home, "pi"),
     `#!/usr/bin/env bun
@@ -1232,6 +1218,6 @@ for await (const line of console) {
   } catch {
     /* not started */
   }
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

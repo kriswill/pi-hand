@@ -5,47 +5,15 @@ import {
   stripTerminalSequences,
 } from "@earendil-works/pi-tui";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
-import { watch, type FSWatcher } from "node:fs";
+import { watch } from "node:fs";
+import type { FSWatcher } from "node:fs";
 import { sessionHeader } from "./resume.ts";
-import { join, resolve } from "node:path";
-import type { Options } from "./rpc.ts";
-import { noModel } from "./login.ts";
-
-// Never use --continue: another process can make a different session the newest.
-export function reloadArgs(config: Options, state: RpcSessionState) {
-  const args: string[] = [];
-  if (config.workspace) args.push("--workspace");
-  if (config.telemetry === false) args.push("--no-hand-telemetry");
-  for (let i = 0; i < config.args.length; i++) {
-    const arg = config.args[i]!;
-    if (arg === "--continue") continue;
-    if (
-      arg === "--session" ||
-      arg === "--thinking" ||
-      (state.model && (arg === "--model" || arg === "--provider"))
-    ) {
-      i++;
-      continue;
-    }
-    args.push(arg);
-  }
-  if (state.model && !noModel(state.model))
-    args.push("--provider", state.model.provider, "--model", state.model.id);
-  args.push("--thinking", state.thinkingLevel);
-  // Do not turn a fresh, unsaved launch into an explicit resume: /login
-  // requires an empty session with neither --session nor --continue.
-  if (
-    state.sessionFile &&
-    (state.messageCount ||
-      state.sessionName ||
-      config.args.includes("--session"))
-  )
-    args.push("--session", resolve(config.cwd, state.sessionFile));
-  return args;
-}
+import { join } from "node:path";
 
 export function savedSession(state: RpcSessionState) {
-  if (!state.sessionFile) return !state.messageCount;
+  if (!state.sessionFile) {
+    return !state.messageCount;
+  }
   try {
     return sessionHeader(state.sessionFile)?.id === state.sessionId;
   } catch (error) {
@@ -74,10 +42,14 @@ export function liveReload(
   let target: string | undefined;
   let probe: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const watchers: FSWatcher[] = [];
+  const watchers: Array<FSWatcher> = [];
   function poll() {
-    if (client.idle()) probe = client.probe();
-    if (!probe) timer = setTimeout(poll, 250);
+    if (client.idle()) {
+      probe = client.probe();
+    }
+    if (!probe) {
+      timer = setTimeout(poll, 250);
+    }
   }
   // Parse and resolve local imports without executing edited code. A partial
   // save must not destroy the running terminal. A newer save supersedes this one.
@@ -99,9 +71,12 @@ export function liveReload(
     } catch {
       /* The entry itself may be temporarily missing during a save. */
     }
-    if (ticket !== revision) return;
-    if (valid) poll();
-    else {
+    if (ticket !== revision) {
+      return;
+    }
+    if (valid) {
+      poll();
+    } else {
       pending = "";
       client.warn(
         "Reload failed: source did not build. The old frontend is still running. Fix the edit and save again.",
@@ -110,7 +85,9 @@ export function liveReload(
     }
   }
   function request(reason: string) {
-    if (!pending) target = client.current();
+    if (!pending) {
+      target = client.current();
+    }
     pending = reason;
     clearTimeout(timer);
     probe = undefined;
@@ -122,7 +99,9 @@ export function liveReload(
     const failed = () => client.warn(`Cannot watch ${dir}/. Use /reload.`);
     try {
       const watcher = watch(join(root, dir), { recursive: true }, (_, file) => {
-        if (file?.endsWith(".ts")) request("Source changed");
+        if (file?.endsWith(".ts")) {
+          request("Source changed");
+        }
       });
       watcher.on("error", failed);
       watchers.push(watcher);
@@ -136,7 +115,9 @@ export function liveReload(
     },
     request,
     response(id: string | undefined, state?: RpcSessionState) {
-      if (!probe || id !== probe) return false;
+      if (!probe || id !== probe) {
+        return false;
+      }
       probe = undefined;
       if (
         !state ||
@@ -154,7 +135,9 @@ export function liveReload(
         return true;
       } else if (!savedSession(state)) {
         client.warn("Reload cancelled: saved session missing or changed.");
-      } else client.restart(state);
+      } else {
+        client.restart(state);
+      }
       pending = "";
       client.redraw();
       return true;
@@ -162,7 +145,9 @@ export function liveReload(
     close() {
       revision++;
       clearTimeout(timer);
-      for (const watcher of watchers) watcher.close();
+      for (const watcher of watchers) {
+        watcher.close();
+      }
     },
   };
 }
@@ -177,7 +162,9 @@ export class ReloadDraft {
   private submitted = false;
 
   capture(data: string) {
-    if (isKeyRelease(data)) return;
+    if (isKeyRelease(data)) {
+      return;
+    }
     if (matchesKey(data, "enter") || matchesKey(data, "alt+enter")) {
       this.submitted = !!this.text;
       return;
@@ -188,30 +175,38 @@ export class ReloadDraft {
       return;
     }
     if (matchesKey(data, "ctrl+u")) {
-      if (!this.submitted)
+      if (!this.submitted) {
         this.text = this.text.slice(0, this.text.lastIndexOf("\n") + 1);
-      return;
-    }
-    if (matchesKey(data, "backspace")) {
-      if (this.submitted) this.submitted = false;
-      else {
-        const last = graphemes
-          .segment(this.text)
-          .containing(this.text.length - 1);
-        if (last) this.text = this.text.slice(0, last.index);
       }
       return;
     }
-    const paste = data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~");
+    if (matchesKey(data, "backspace")) {
+      if (this.submitted) {
+        this.submitted = false;
+      } else {
+        const last = graphemes
+          .segment(this.text)
+          .containing(this.text.length - 1);
+        if (last) {
+          this.text = this.text.slice(0, last.index);
+        }
+      }
+      return;
+    }
+    const paste =
+      data.startsWith("\u001b[200~") && data.endsWith("\u001b[201~");
     if (
       !paste &&
-      !data.includes("\x1b") &&
+      !data.includes("\u001b") &&
       data.length > 1 &&
       /\p{Cc}/u.test(data)
     ) {
-      for (const key of data.replace(/\r\n?/g, "\n")) {
-        if (key === "\n") this.append(key);
-        else this.capture(key);
+      for (const key of data.replaceAll(/\r\n?/g, "\n")) {
+        if (key === "\n") {
+          this.append(key);
+        } else {
+          this.capture(key);
+        }
       }
       return;
     }
@@ -221,15 +216,19 @@ export class ReloadDraft {
         ? "\n"
         : paste
           ? stripTerminalSequences(
-              data.slice(6, -6).replace(/\r\n?/g, "\n"),
-            ).replace(/(?!\n|\t)\p{Cc}/gu, "")
+              data.slice(6, -6).replaceAll(/\r\n?/g, "\n"),
+            ).replaceAll(/(?!\n|\t)\p{Cc}/gu, "")
           : (decodePrintableKey(data) ?? (/\p{Cc}/u.test(data) ? "" : data));
     this.append(value);
   }
 
   private append(value: string) {
-    if (!value) return;
-    if (this.submitted && this.text) this.text += "\n";
+    if (!value) {
+      return;
+    }
+    if (this.submitted && this.text) {
+      this.text += "\n";
+    }
     this.submitted = false;
     this.text += value;
   }

@@ -18,8 +18,9 @@ test("checkpoint starts from dirty bytes, binds the review and retains displaced
     const w = new Checkpoint(root);
     writeFileSync(file, "dirty\n");
     symlinkSync(file, join(root, "link"));
-    for (const p of ["../file", "link", ".git/config", file])
+    for (const p of ["../file", "link", ".git/config", file]) {
       expect(() => w.command("/checkpoint", p)).toThrow();
+    }
     w.command("/checkpoint", "work space.txt");
     writeFileSync(file, "later\n");
     const code = w.command("/diff", "").split(" ").at(-1)!;
@@ -58,9 +59,9 @@ test("diff distinguishes repeated spaces at a terminal wrap", async () => {
       .map(stripTerminalSequences)
       .map((s) => s.trim())
       .join("");
-    expect(shown).toContain("12345678901234567890123\\u0020xyz");
+    expect(shown).toContain(String.raw`12345678901234567890123\u0020xyz`);
     expect(shown).toContain(
-      "12345678901234567890123" + "\\u0020".repeat(4) + "xyz",
+      "12345678901234567890123" + String.raw`\u0020`.repeat(4) + "xyz",
     );
   } finally {
     rmSync(root, { recursive: true, force: true });

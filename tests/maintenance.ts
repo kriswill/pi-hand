@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Scripted Pi exercise, not a test of autonomous reasoning. No live provider.
 import assert from "node:assert/strict";
 import {
@@ -29,7 +30,7 @@ const policyCode =
   "export function quote(cents, units) { return units === 0 ? 0 : Math.max(2, cents * Math.ceil(units / 60)); }";
 const fix =
   "export function quote(cents, units) { return cents * Math.ceil(units / 60); }";
-const steps: [string, string[]][] = [
+const steps: Array<[string, Array<string>]> = [
   [instruction, ["cat pricing.mjs", "cat invoice.mjs", "bun repro.mjs"]],
   [
     "Investigate the failing boundary and review the old trace.",
@@ -49,7 +50,7 @@ const steps: [string, string[]][] = [
     ["cat pricing.mjs invoice.mjs NOTES", "bun repro.mjs"],
   ],
 ];
-async function exercise(name: string, flags: string[], stock = false) {
+async function exercise(name: string, flags: Array<string>, stock = false) {
   const cwd = join(root, name),
     path = join(root, `${name}.jsonl`);
   await mkdir(cwd);
@@ -95,12 +96,18 @@ async function exercise(name: string, flags: string[], stock = false) {
         })),
       );
       const tools = call.tools?.map((tool) => tool.function.name).sort();
-      if (stock && flags.length === 0)
+      if (stock && flags.length === 0) {
         assert.deepEqual(tools, ["bash", "edit", "read", "write"]);
-      else assert.deepEqual(tools, ["bash"]);
+      } else {
+        assert.deepEqual(tools, ["bash"]);
+      }
     }
-    if (i === 0) assert.match(turn.output, /boundary failed/);
-    if ([2, 3, 5].includes(i)) assert.match(turn.output, /verified/);
+    if (i === 0) {
+      assert.match(turn.output, /boundary failed/);
+    }
+    if ([2, 3, 5].includes(i)) {
+      assert.match(turn.output, /verified/);
+    }
   }
   // Run the fixture's deterministic code in a disposable process, not the test runner.
   const grade = Bun.spawnSync(
@@ -138,7 +145,7 @@ async function exercise(name: string, flags: string[], stock = false) {
 try {
   await mkdir(agent);
   await configure(agent);
-  const variants: [string, string[], boolean?][] = [
+  const variants: Array<[string, Array<string>, boolean?]> = [
     ["stock", [], true],
     ["bash-only", ["--tools", "bash"], true],
     ["hand", []],
@@ -150,7 +157,7 @@ try {
       "size-aware",
       "adaptive",
       "actionable",
-    ].map((strategy): [string, string[]] => [
+    ].map((strategy): [string, Array<string>] => [
       strategy,
       [
         "--hand-pictx",
@@ -161,21 +168,26 @@ try {
       ],
     ]),
   ];
-  if (!process.argv.includes("--compare")) await exercise(...variants.at(-1)!);
-  else {
+  if (!process.argv.includes("--compare")) {
+    await exercise(...required(variants.at(-1)));
+  } else {
     // Seeded permutation. New directory/session per arm, no shared agent history.
     let seed = 1907;
     for (let repeat = 1; repeat <= 2; repeat++) {
       for (let i = variants.length - 1; i > 0; i--) {
-        seed = (1664525 * seed + 1013904223) >>> 0;
+        seed = (1_664_525 * seed + 1_013_904_223) >>> 0;
         const j = seed % (i + 1);
-        [variants[j], variants[i]] = [variants[i]!, variants[j]!];
+        [variants[j], variants[i]] = [
+          required(variants[i]),
+          required(variants[j]),
+        ];
       }
-      for (const [name, flags, stock] of variants)
+      for (const [name, flags, stock] of variants) {
         await exercise(`${name.padEnd(16, "_")}${repeat}`, flags, stock);
+      }
     }
   }
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(root, { recursive: true, force: true });
 }

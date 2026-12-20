@@ -10,11 +10,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { runtimeFiles } from "./runtime.mjs";
 import pkg from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 
 process.chdir(resolve(import.meta.dirname, ".."));
 assert.equal(process.argv.length, 2, "Usage: pack:npm");
+const runtime = runtimeFiles();
 const dest = resolve("dist/npm");
 mkdirSync(dest, { recursive: true });
 const stage = mkdtempSync(join(dest, ".pack-"));
@@ -56,23 +58,21 @@ try {
       ]),
     ),
   };
-  const files = readFileSync("scripts/runtime.files", "utf8")
-    .trim()
-    .split("\n")
-    .filter(
-      (p) =>
-        p.startsWith("src/") ||
-        p.startsWith("docs/") ||
-        p === "README.md" ||
-        p === "tests/assets/checks.png" ||
-        p === "tests/assets/footer.png",
-    );
+  const files = runtime.filter(
+    (p) =>
+      p.startsWith("src/") ||
+      p.startsWith("docs/") ||
+      p === "README.md" ||
+      p === "tests/assets/checks.png" ||
+      p === "tests/assets/footer.png",
+  );
   assert.equal(license, "MIT");
   // Check the catalog contract against the files shipped, not just the checkout.
   assert(keywords.includes("pi-package"));
   assert.equal(new URL(pi.image).protocol, "https:");
-  for (const path of [...pi.extensions, pi.changelogPath])
+  for (const path of [...pi.extensions, pi.changelogPath]) {
     assert(files.includes(path.replace(/^\.\//, "")), path);
+  }
   assert(
     readFileSync(pi.changelogPath, "utf8")
       .split("\n")

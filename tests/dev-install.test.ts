@@ -115,7 +115,7 @@ unix(
       const bin = join(f.modules, ".bin/pi-hand");
       mkdirSync(join(checkout, "tui"), { recursive: true });
       devLauncher(f.modules, checkout);
-      const launch = (...args: string[]) =>
+      const launch = (...args: Array<string>) =>
         Bun.spawnSync([process.execPath, bin, ...args], { cwd: f.prefix });
       for (const args of [[], ["--session", "some file.jsonl"]]) {
         writeFileSync(

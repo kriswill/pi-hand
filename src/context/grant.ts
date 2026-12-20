@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { readView, type Decision } from "./projection.ts";
+import { readView } from "./projection.ts";
+import type { Decision } from "./projection.ts";
 
 // The sole delegated operation is one exclusion. Never serialize this ability.
 type Grant = {
@@ -32,7 +33,9 @@ export function exclusionGrant() {
         "No grant. Choose an eligible ID during active work: /hand context grant exclude ID",
         "warning",
       );
-    if (!id || !session || !leaf || !signal) return refuse();
+    if (!id || !session || !leaf || !signal) {
+      return refuse();
+    }
     const target = () => {
       if (
         version !== revision ||
@@ -41,14 +44,18 @@ export function exclusionGrant() {
         signal.aborted ||
         manager.getSessionId() !== session ||
         manager.getLeafId() !== leaf
-      )
+      ) {
         return;
+      }
       const view = readView(manager);
-      if (!view.active.has(id) && !view.manual.has(id))
+      if (!view.active.has(id) && !view.manual.has(id)) {
         return view.pairs.get(id);
+      }
     };
     const pair = target();
-    if (!pair) return refuse();
+    if (!pair) {
+      return refuse();
+    }
     const prompt =
       `Delegate ONE exclusion of ${id} + ${pair.result} (${pair.bytes} bytes)?\n` +
       `Untrusted description: ${JSON.stringify(pair.description)}\n` +
@@ -56,8 +63,9 @@ export function exclusionGrant() {
     if (
       (await ctx.ui.input(prompt, "yes", { signal })) !== "yes" ||
       target()?.digest !== pair.digest
-    )
+    ) {
       return refuse();
+    }
     grant = { session, leaf, id, digest: pair.digest, signal };
     ctx.ui.notify(
       `One exclusion granted: ${id} · /hand context revoke`,
@@ -67,7 +75,9 @@ export function exclusionGrant() {
   function consume(ctx: ExtensionContext, decision: Decision, leaf: string) {
     const g = grant;
     clear();
-    if (!g) return false;
+    if (!g) {
+      return false;
+    }
     const manager = ctx.sessionManager;
     const call = manager.getEntry(leaf);
     return (

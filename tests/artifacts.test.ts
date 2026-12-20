@@ -1,11 +1,8 @@
 import { Attachments } from "../tui/attachments.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { inlineMarker, makeEditor, maxImageBytes } from "../tui/input.ts";
-import {
-  stripTerminalSequences,
-  visibleWidth,
-  type TUI,
-} from "@earendil-works/pi-tui";
+import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import type { TUI } from "@earendil-works/pi-tui";
 import { expect, test } from "bun:test";
 import { localImageLinks } from "../tui/artifacts.ts";
 import { pasteChoice } from "../tui/paste.ts";
@@ -34,23 +31,23 @@ test("local preview finds image links, not remote URLs, HTML, code or unrelated 
 test("local preview never accepts attach keys, requires full review and is single-use", () => {
   const screen = { columns: 36, rows: 1 };
   const ui = pasteChoice(() => screen);
-  const opened: string[] = [];
+  const opened: Array<string> = [];
   const reject = () => {
     throw Error("unexpected attachment or text");
   };
   const key = (key: string) => ui.handle(key, reject, reject);
   expect(ui.preview("/tmp/chart.png", (f) => opened.push(f))).toBe(true);
   ui.panel.render(36);
-  key("\x10");
+  key("\u0010");
   screen.rows = 10;
-  key("\x10");
+  key("\u0010");
   ui.panel.render(36);
-  key("\x01");
-  key("\x14");
+  key("\u0001");
+  key("\u0014");
   key("\r");
   expect(opened).toEqual([]);
-  key("\x10");
-  key("\x10");
+  key("\u0010");
+  key("\u0010");
   expect(opened).toEqual(["/tmp/chart.png"]);
 });
 
@@ -58,7 +55,9 @@ test("ordered, bounded attachment snapshots survive removal and recovery", () =>
   const editor = { marker: "" };
   const tray = new Attachments(editor);
   const pic = { type: "image" as const, data: "YWJj", mimeType: "image/png" };
-  for (const name of ["a", "b", "c", "d"]) tray.add(pic, name);
+  for (const name of ["a", "b", "c", "d"]) {
+    tray.add(pic, name);
+  }
   expect(() => tray.add(pic, "extra")).toThrow("Four");
   const snapshot = tray.current;
   expect(tray.remove(3)).toBe(true);
@@ -79,11 +78,12 @@ test("ordered, bounded attachment snapshots survive removal and recovery", () =>
 test("narrow panes keep all image IDs visible and reserve typing space", () => {
   const editor = { marker: "" };
   const tray = new Attachments(editor);
-  for (let i = 0; i < 4; i++)
+  for (let i = 0; i < 4; i++) {
     tray.add(
       { type: "image", data: "YWJj", mimeType: "image/png" },
       "file.png",
     );
+  }
   for (const width of [12, 20, 32, 52, 80, 106, 132]) {
     expect(inlineMarker(width, editor.marker)).toBe(false);
     const rows = tray.panel.render(width);
@@ -118,8 +118,11 @@ test("pending reload fits the top rule without displacing scroll counts or the d
     expect(visibleWidth(top!)).toBe(width);
     const plain = stripTerminalSequences(top!);
     expect(plain).toContain("↑ 8 more");
-    if (width >= 25) expect(plain).toContain("reload");
-    if (width >= 80)
+    if (width >= 25) {
+      expect(plain).toContain("reload");
+    }
+    if (width >= 80) {
       expect(plain).toEndWith("Source changed · reload pending until idle ──");
+    }
   }
 });

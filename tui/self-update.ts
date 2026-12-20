@@ -19,11 +19,11 @@ const root = resolve(import.meta.dirname, "..");
 
 // Never search the project or PATH for an updater. Only use Node's adjacent
 // npm CLI and refuse local dependencies, linked checkouts and alternate layouts.
-function npm(...args: string[]) {
+function npm(...args: Array<string>) {
   return execFileSync(process.execPath, [cli, ...args], {
     cwd: homedir(),
     encoding: "utf8",
-    timeout: 120000,
+    timeout: 120_000,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }
@@ -39,39 +39,62 @@ export function globalTarget(home: string, prefix: string, win = windows) {
 export function launcherMatches(home: string, prefix: string, win = windows) {
   const shim = win ? join(prefix, "pi-hand.cmd") : join(prefix, "bin/pi-hand");
   const entry = join(home, "bin/pi-hand.mjs");
-  if (!existsSync(shim) || !existsSync(entry) || !lstatSync(entry).isFile())
+  if (!existsSync(shim) || !existsSync(entry) || !lstatSync(entry).isFile()) {
     return false;
-  if (!win) return realpathSync(shim) === realpathSync(entry);
+  }
+  if (!win) {
+    return realpathSync(shim) === realpathSync(entry);
+  }
   return npmShim(shim);
 }
 function installation(version: string) {
-  if (!packaged || !existsSync(join(root, "bin/pi-hand.mjs"))) return;
+  if (!packaged || !existsSync(join(root, "bin/pi-hand.mjs"))) {
+    return;
+  }
   const bun = bunInstallation(root, name, version);
-  if (typeof Bun !== "undefined") return bun;
-  if (bun) return;
-  if (!existsSync(cli)) return;
+  if (typeof Bun !== "undefined") {
+    return bun;
+  }
+  if (bun) {
+    return;
+  }
+  if (!existsSync(cli)) {
+    return;
+  }
   const prefix = npm("prefix", "-g");
-  if (!isAbsolute(prefix) || !globalTarget(root, prefix)) return;
-  if (!launcherMatches(root, prefix)) return;
+  if (!isAbsolute(prefix) || !globalTarget(root, prefix)) {
+    return;
+  }
+  if (!launcherMatches(root, prefix)) {
+    return;
+  }
   if (
     npm("config", "get", "registry", "--global") !==
     "https://registry.npmjs.org/"
-  )
+  ) {
     return;
+  }
   const registry = npm("config", "get", "@kriswill:registry", "--global");
-  if (!["undefined", "https://registry.npmjs.org/"].includes(registry)) return;
+  if (!["undefined", "https://registry.npmjs.org/"].includes(registry)) {
+    return;
+  }
   return { manager: "npm" as const, prefix, binary: cli };
 }
 
 export async function selfUpdate(current: string) {
-  if (!process.stdin.isTTY || !process.stdout.isTTY)
+  if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw Error("Run --update in an interactive terminal.");
-  for (const line of updateWarnings()) console.log(line);
+  }
+  for (const line of updateWarnings()) {
+    console.log(line);
+  }
   const check = updates(current, false, process.env);
   console.log(await check.refresh());
   const version = check.available;
   if (!version) {
-    if (!check.disabled && check.failed) process.exitCode = 1;
+    if (!check.disabled && check.failed) {
+      process.exitCode = 1;
+    }
     return;
   }
   const selected = installation(current);
@@ -102,18 +125,22 @@ export async function selfUpdate(current: string) {
   } finally {
     rl.close();
   }
-  if (answer !== "yes") return console.log("Cancelled.");
+  if (answer !== "yes") {
+    return console.log("Cancelled.");
+  }
   const installed = () =>
     JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   if (
     !matches(current) ||
     installed().name !== name ||
     installed().version !== current
-  )
+  ) {
     throw Error("Installation changed. Run --update again.");
+  }
   console.log(`Installing ${target}…`);
-  if (manager === "bun") bunInstall(prefix, binary, target);
-  else
+  if (manager === "bun") {
+    bunInstall(prefix, binary, target);
+  } else {
     npm(
       "install",
       "--global",
@@ -124,12 +151,14 @@ export async function selfUpdate(current: string) {
       "--registry=https://registry.npmjs.org/",
       target,
     );
+  }
   if (
     !matches(version) ||
     installed().name !== name ||
     installed().version !== version
-  )
+  ) {
     throw Error("Could not verify the installed version.");
+  }
   const reported = execFileSync(
     process.execPath,
     [
@@ -140,12 +169,13 @@ export async function selfUpdate(current: string) {
     {
       cwd: homedir(),
       encoding: "utf8",
-      timeout: 15000,
+      timeout: 15_000,
       stdio: ["ignore", "pipe", "pipe"],
     },
   ).trim();
-  if (reported !== `pi-hand ${version}`)
+  if (reported !== `pi-hand ${version}`) {
     throw Error("Launcher version mismatch.");
+  }
   console.log(
     `${motion ? "(╯°□°)╯︵ ┻━┻  " : ""}Installed pi-hand ${version}. Start pi-hand again.`,
   );

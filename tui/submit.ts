@@ -1,0 +1,278 @@
+import type { Client, Controls } from "./client.ts";
+import type { SessionSync } from "./session-sync.ts";
+import { helpPanel, resolveCommand } from "./commands.ts";
+import { updateWarnings } from "./doctor.ts";
+
+export class Submission {
+  constructor(
+    private readonly client: Client,
+    private readonly controls: Controls,
+    private readonly sync: SessionSync,
+  ) {}
+  submit = (text: string, followUp = false) => {
+    const { actions, exit, restart } = this.controls;
+    const { devHandoff, chat } = this.client;
+    const input = text.trim();
+    if (!input) {
+      return;
+    }
+    const action = resolveCommand(
+      input,
+      this.client.menu.items,
+      !!restart.reload,
+    );
+    devHandoff?.reset();
+    if (action.kind === "login") {
+      return actions.signIn(input);
+    }
+    if (action.kind === "exit") {
+      return exit();
+    }
+    if (action.kind === "reload") {
+      return action.arg
+        ? chat.note("Use /reload without arguments.", true)
+        : restart.reload?.request("Manual reload");
+    }
+    if (action.kind === "sync") {
+      return this.retrySync(text);
+    }
+    if (!this.ready(text) || this.replayDemo(input)) {
+      return;
+    }
+    this.dispatch(action, text, followUp);
+  };
+
+  private ready(text: string) {
+    const { session, editor, chat } = this.client;
+    if (session.ready && !this.controls.drafts.pending) {
+      return true;
+    }
+    editor.setText(text);
+    chat.note(
+      "Pi is busy preparing the session. Press Enter again when ready.",
+    );
+    return false;
+  }
+
+  private retrySync(text: string) {
+    const { session, chat } = this.client;
+    if (session.syncFailed && !session.ready && !this.controls.drafts.pending) {
+      return this.sync.refresh(true);
+    }
+    if (this.ready(text)) {
+      chat.note("No failed session refresh to retry.");
+    }
+  }
+
+  private replayDemo(input: string) {
+    const { scripted, run } = this.client;
+    const { drafts, playback } = this.controls;
+    if (scripted && input === "demo" && !run.busy && !drafts.pictures.count) {
+      // A checkpoint retires pre-compaction measurements. Replay in a fresh sandbox session.
+      playback.playSample = true;
+      this.sync.replace("new_session");
+      return true;
+    }
+    return false;
+  }
+
+  private dispatch(
+    action: Exclude<
+      ReturnType<typeof resolveCommand>,
+      { kind: "login" | "exit" | "reload" | "sync" }
+    >,
+    text: string,
+    followUp: boolean,
+  ) {
+    const { editor, ui, chat, redraw } = this.client;
+    editor.addToHistory(text);
+    ui.scrollToBottom();
+    switch (action.kind) {
+      case "error":
+        chat.note(action.message, true);
+        break;
+      case "local":
+        this.local(action.cmd, action.arg);
+        break;
+      case "context":
+      case "remote":
+      case "text":
+        this.prompt(action, text, followUp);
+        break;
+    }
+    redraw();
+  }
+
+  private local(cmd: string, arg: string) {
+    const { actions, drafts, stats } = this.controls;
+    const { chat, menu } = this.client;
+    switch (cmd) {
+      case "/checkpoint":
+      case "/diff":
+      case "/undo":
+      case "/discard":
+        return this.workspace(cmd, arg);
+      case "/status":
+      case "/usage":
+        return stats.show(cmd);
+      case "/update":
+        return this.checkUpdate();
+      case "/resume":
+        return void actions.browse();
+      case "/help":
+        return chat.addChild(helpPanel(menu.items));
+      case "/skills":
+        return this.skillsList();
+      case "/model":
+      case "/effort":
+      case "/rename":
+      case "/fork":
+      case "/new":
+        return this.sessionCommand(cmd, arg);
+      case "/preview":
+        return drafts.showPreview(arg);
+      case "/detach":
+        return drafts.detach(arg);
+      case "/recover":
+        return drafts.recover();
+      case "/image":
+        return arg
+          ? drafts.stagePath(arg)
+          : chat.note("Usage: /image PATH", true);
+    }
+  }
+
+  private workspace(cmd: string, arg: string) {
+    const { chat, run, checkpoint, canRecover } = this.client;
+    if (!checkpoint || !canRecover()) {
+      chat.note("Requires --workspace and trusted pi-hand Bash.", true);
+    } else if (run.busy) {
+      chat.note("Wait for the run to finish first.", true);
+    } else {
+      try {
+        chat.note(checkpoint.command(cmd, arg));
+      } catch (error) {
+        chat.note(String(error), true);
+      }
+    }
+  }
+
+  private checkUpdate() {
+    const { scripted, redraw, chat, update, packaged, session } = this.client;
+    void update.refresh().then((message) => {
+      if (session.closing) {
+        return;
+      }
+      chat.note(message);
+      const warnings = scripted ? [] : updateWarnings();
+      for (const line of warnings) {
+        chat.note(line);
+      }
+      if (update.available && packaged && warnings.length) {
+        chat.note(
+          "Quit and use the same launcher by absolute path with --update. Verify the destination before confirming.",
+        );
+      } else if (update.available) {
+        chat.note(
+          packaged
+            ? `For global npm or Bun installs, quit and run ${process.platform === "win32" ? "pi-hand.cmd" : "pi-hand"} --update. Otherwise use your original installer.`
+            : "Update using your original installer.",
+        );
+      }
+      redraw();
+    });
+  }
+
+  private skillsList() {
+    const { chat, menu } = this.client;
+    const list = menu.items.filter((item) => item.source === "skill");
+    chat.note(
+      list.length
+        ? list.map((item) => `/${item.name}  ${item.description}`).join("\n")
+        : "No skill commands available.",
+    );
+  }
+
+  private sessionCommand(
+    cmd: "/model" | "/effort" | "/new" | "/fork" | "/rename",
+    name: string,
+  ) {
+    const { models } = this.controls;
+    const { api, chat, run, editor, checkpoint } = this.client;
+    if (checkpoint?.active && ["/fork", "/new"].includes(cmd)) {
+      return chat.note(
+        "Use /discard to forget the checkpoint before switching.",
+        true,
+      );
+    }
+    if (run.busy) {
+      return chat.note(
+        cmd === "/new"
+          ? "Wait for the run to finish before starting a new session."
+          : "Wait for the run to finish first.",
+        cmd !== "/new",
+      );
+    }
+    if (cmd === "/rename") {
+      if (name) {
+        api.send({ type: "set_session_name", name });
+      } else {
+        editor.setText("/rename ");
+      }
+    } else if (cmd === "/fork" || cmd === "/new") {
+      this.sync.replace(cmd === "/fork" ? "clone" : "new_session");
+    } else {
+      models.request(cmd);
+    }
+  }
+
+  private prompt(
+    action: Extract<
+      ReturnType<typeof resolveCommand>,
+      { kind: "text" | "remote" | "context" }
+    >,
+    text: string,
+    followUp: boolean,
+  ) {
+    const { drafts, playback, restart } = this.controls;
+    const { api, chat, editor, devHandoff, session } = this.client;
+    if (action.kind === "context") {
+      const id = api.send({
+        type: "prompt",
+        message: "/hand context",
+        streamingBehavior: "steer",
+      });
+      if (id) {
+        drafts.sent(id, { text });
+      }
+      return;
+    }
+    const slash = action.kind === "remote";
+    if (
+      drafts.pictures.count &&
+      !slash &&
+      !session.state?.model?.input.includes("image")
+    ) {
+      chat.note("This model does not accept images. Use /detach.", true);
+      editor.setText(text);
+      return;
+    }
+    playback.cancel();
+    const message = slash ? action.message : text;
+    const staged =
+      !slash && drafts.pictures.count ? drafts.pictures.current : undefined;
+    const id = api.send({
+      type: "prompt",
+      message,
+      images: staged?.map((item) => item.picture),
+      streamingBehavior: followUp ? "followUp" : "steer",
+    });
+    if (id) {
+      devHandoff?.reset(!slash && !restart.reload?.pending);
+      drafts.sent(id, { text, pictures: staged });
+      if (staged) {
+        drafts.pictures.show();
+      }
+    }
+  }
+}

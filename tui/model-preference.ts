@@ -15,7 +15,7 @@ const valid = (s: unknown): s is string =>
 
 // The selection belongs to this standalone profile, not Pi's global settings.
 // Never pass stored IDs to CLI argument parsing or fuzzy model resolution.
-export function modelPreference(args: string[], dir = getAgentDir()) {
+export function modelPreference(args: Array<string>, dir = getAgentDir()) {
   if (
     args.some((arg) =>
       [
@@ -26,24 +26,30 @@ export function modelPreference(args: string[], dir = getAgentDir()) {
         "--no-session",
       ].includes(arg),
     )
-  )
+  ) {
     return;
+  }
   const path = join(dir, "pi-hand-model.json");
   return {
     read(): Choice | undefined {
       try {
         const stat = lstatSync(path);
-        if (!stat.isFile() || stat.size > 8192) return;
+        if (!stat.isFile() || stat.size > 8192) {
+          return;
+        }
         const { provider, id } = JSON.parse(readFileSync(path, "utf8"));
-        if (valid(provider) && valid(id)) return { provider, id };
+        if (valid(provider) && valid(id)) {
+          return { provider, id };
+        }
       } catch {
         /* absent or unreadable: keep Pi's selection */
       }
     },
     save({ provider, id }: Choice) {
       const data = JSON.stringify({ provider, id }) + "\n";
-      if (!valid(provider) || !valid(id) || Buffer.byteLength(data) > 8192)
+      if (!valid(provider) || !valid(id) || Buffer.byteLength(data) > 8192) {
         return false;
+      }
       const temp = `${path}.${randomUUID()}.tmp`;
       try {
         writeFileSync(temp, data, { flag: "wx", mode: 0o600 });

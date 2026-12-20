@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Exercise the installed Pi CLI and its actual serialized request, not a mock ExtensionAPI.
 import assert from "node:assert/strict";
 import {
@@ -13,20 +14,14 @@ import { join } from "node:path";
 import { headTail } from "../src/head-tail.ts";
 import { PREAMBLE } from "../src/profile.ts";
 
-import {
-  configure,
-  fixture,
-  pi,
-  requests,
-  server,
-  type BashCall,
-} from "./fixture.ts";
+import { configure, fixture, pi, requests, server } from "./fixture.ts";
+import type { BashCall } from "./fixture.ts";
 
 const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-")));
 const agent = join(home, "agent");
 const cwd = join(home, "project");
-async function run(...args: string[]) {
-  const cmd = Bun.spawn([pi!, ...args], {
+async function run(...args: Array<string>) {
+  const cmd = Bun.spawn([required(pi), ...args], {
     cwd,
     env: {
       HOME: home,
@@ -38,7 +33,7 @@ async function run(...args: string[]) {
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
-    timeout: 15000,
+    timeout: 15_000,
   });
   const [code, out, err] = await Promise.all([
     cmd.exited,
@@ -48,7 +43,7 @@ async function run(...args: string[]) {
   assert.equal(code, 0, `${out}\n${err}`.slice(0, 500));
   return out;
 }
-async function probe(...args: string[]) {
+async function probe(...args: Array<string>) {
   requests.length = 0;
   const out = await run(
     "--approve",
@@ -66,7 +61,7 @@ async function probe(...args: string[]) {
   );
   assert.match(out, /OK/);
   assert.equal(requests.length, fixture.bashCall ? 2 : 1);
-  const body = requests[0]!;
+  const body = required(requests[0]);
   const prompt = body.messages
     .filter((m) => ["system", "developer"].includes(m.role))
     .map((m) => m.content)
@@ -76,9 +71,11 @@ async function probe(...args: string[]) {
   return { prompt, tools: body.tools?.map((t) => t.function.name) ?? [] };
 }
 function toolText() {
-  const results = requests[1]!.messages.filter((m) => m.role === "tool");
+  const results = required(requests[1]).messages.filter(
+    (m) => m.role === "tool",
+  );
   assert.equal(results.length, 1);
-  return results[0]!.content;
+  return required(results[0]).content;
 }
 
 async function handCall(root: string, args: BashCall) {
@@ -132,19 +129,19 @@ async function feedbackProbe(root: string, enabled: boolean) {
   assert.ok(!history.includes("[pi-hand: context"));
   assert.equal(requests.length, 3);
   const note = /\n\n\[pi-hand: context ~(\d+)\/100000 tokens\]$/;
-  const overhead: number[] = [];
+  const overhead: Array<number> = [];
   const comparable = requests.map(({ messages, tools }, i) => {
     const original = JSON.stringify(messages);
     if (i) {
-      const previous = JSON.stringify(requests[i - 1]!.messages);
-      const suffix = previous.lastIndexOf("\\n\\n[pi-hand: context");
+      const previous = JSON.stringify(required(requests[i - 1]).messages);
+      const suffix = previous.lastIndexOf(String.raw`\n\n[pi-hand: context`);
       const prefix = previous.slice(0, suffix < 0 ? -1 : suffix);
       assert.ok(
         original.startsWith(prefix),
         `request ${i + 1} changed the earlier serialized prefix`,
       );
     }
-    const last = messages.at(-1)!;
+    const last = required(messages.at(-1));
     assert.equal(
       original.split("[pi-hand: context").length - 1,
       Number(enabled && i > 0),
@@ -152,7 +149,7 @@ async function feedbackProbe(root: string, enabled: boolean) {
     if (enabled && i > 0) {
       assert.equal(last.role, "tool");
       assert.match(last.content, note);
-      assert.ok(Number(last.content.match(note)![1]) >= 112);
+      assert.ok(Number(required(last.content.match(note))[1]) >= 112);
     }
     const stripped = messages.map((m) =>
       m.role === "tool" ? { ...m, content: m.content.replace(note, "") } : m,
@@ -160,13 +157,14 @@ async function feedbackProbe(root: string, enabled: boolean) {
     overhead.push(
       Buffer.byteLength(original) - Buffer.byteLength(JSON.stringify(stripped)),
     );
-    if (i)
+    if (i) {
       assert.deepEqual(
-        stripped.slice(0, requests[0]!.messages.length),
-        requests[0]!.messages,
+        stripped.slice(0, required(requests[0]).messages.length),
+        required(requests[0]).messages,
       );
+    }
     return JSON.parse(
-      JSON.stringify({ messages: stripped, tools }).replace(
+      JSON.stringify({ messages: stripped, tools }).replaceAll(
         /Exit code: 0 · [\d.]+s/g,
         "Exit code: 0",
       ),
@@ -206,7 +204,9 @@ async function probeBash(
       "incomplete overflow file",
     );
     assert.equal(notice.includes("Command exited with code"), exit !== 0);
-    if (exit) assert.ok(notice.endsWith(`Command exited with code ${exit}`));
+    if (exit) {
+      assert.ok(notice.endsWith(`Command exited with code ${exit}`));
+    }
     console.log(
       `stock: ${log.length} -> ${marker} + ${notice.length} chars, exit ${exit}`,
     );
@@ -226,7 +226,9 @@ async function probeBash(
   if (output !== log) {
     assert.ok(file && file.startsWith(`${home}/`));
     assert.ok((await readFile(file, "utf8")) === log);
-  } else assert.equal(file, undefined);
+  } else {
+    assert.equal(file, undefined);
+  }
   console.log(
     `hand: ${Buffer.byteLength(log)} bytes -> ${Array.from(output).length} points, exit ${exit}`,
   );
@@ -260,9 +262,9 @@ try {
   );
   await run("remove", "-l", root, "--approve");
   await probe("--no-extensions", "--tools", "bash");
-  const stock = requests[0]!.tools;
+  const stock = required(requests[0]).tools;
   await probe("--no-extensions", "--tools", "bash", "-e", root);
-  assert.deepEqual(requests[0]!.tools, stock);
+  assert.deepEqual(required(requests[0]).tools, stock);
   await probe(
     "--no-extensions",
     "--tools",
@@ -272,7 +274,7 @@ try {
     "--hand-ui",
     "on",
   );
-  assert.deepEqual(requests[0]!.tools, stock);
+  assert.deepEqual(required(requests[0]).tools, stock);
   const dev = await probe(
     "--no-extensions",
     "--tools",
@@ -284,11 +286,11 @@ try {
   assert.deepEqual(dev.tools, ["bash"]);
   assert.ok(dev.prompt.includes(PREAMBLE));
   assert.ok(
-    requests[0]!.tools![0]!.function.parameters.required.includes(
-      "description",
-    ),
+    required(
+      required(required(requests[0]).tools)[0],
+    ).function.parameters.required.includes("description"),
   );
-  const handTools = requests[0]!.tools;
+  const handTools = required(requests[0]).tools;
   assert.doesNotMatch(JSON.stringify(handTools), /sessionTitle/);
   const forced = await probe(
     "--no-extensions",
@@ -301,7 +303,7 @@ try {
     "on",
   );
   assert.ok(forced.prompt.includes(PREAMBLE));
-  assert.deepEqual(requests[0]!.tools, handTools);
+  assert.deepEqual(required(requests[0]).tools, handTools);
   const control = await feedbackProbe(root, false);
   assert.deepEqual(await feedbackProbe(root, true), control);
   fixture.bashCall = { command: "printf INERT_MARK" };
@@ -345,11 +347,11 @@ try {
   assert.ok(thirdParty.prompt.includes(PREAMBLE));
   assert.deepEqual(thirdParty.tools, ["bash"]);
   assert.equal(toolText(), "CUSTOM_RESULT");
-  const long = `BEGIN_MARK${"x".repeat(60000)}END_MARK`;
-  await probeBash(root, long, 7, long.slice(-51200));
+  const long = `BEGIN_MARK${"x".repeat(60_000)}END_MARK`;
+  await probeBash(root, long, 7, long.slice(-51_200));
   const lines = `BEGIN_MARK\n${"row\n".repeat(2200)}END_MARK`;
   await probeBash(root, lines, 0, lines.split("\n").slice(-2000).join("\n"));
-  await probeBash(root, `BEGIN_MARK${"🐈猫".repeat(45000)}END_MARK`, 0);
+  await probeBash(root, `BEGIN_MARK${"🐈猫".repeat(45_000)}END_MARK`, 0);
   await writeFile(
     join(agent, "settings.json"),
     JSON.stringify({
@@ -378,6 +380,6 @@ try {
     "Pi CLI: local install, defaults, --hand, constraints, removal and one-shot loading passed.",
   );
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

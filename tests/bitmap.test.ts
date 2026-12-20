@@ -16,14 +16,17 @@ function bmp(extra: boolean) {
     [22, 2],
     [30, 3],
     [34, 16],
-    [54, 0xff0000],
-    [58, 0xff00],
+    [54, 0xff_00_00],
+    [58, 0xff_00],
     [62, 0xff],
-  ] as const)
+  ] as const) {
     b.writeUInt32LE(value, offset);
+  }
   b.writeUInt16LE(1, 26);
   b.writeUInt16LE(32, 28);
-  if (extra) b.copy(b, 138, 54, 66);
+  if (extra) {
+    b.copy(b, 138, 54, 66);
+  }
   b.set(
     [255, 0, 0, 255, 255, 255, 255, 255, 0, 0, 255, 255, 0, 255, 0, 255],
     b.length - 16,
@@ -77,10 +80,11 @@ test("Windows thumbnail respects width, height and invalid input fallback on res
   const preview = pngPreview(data, 6, fallback);
   const frame = preview.render(80);
   expect(frame.length).toBe(6);
-  expect(frame[0]).toContain("\x1b[38;2;");
+  expect(frame[0]).toContain("\u001b[38;2;");
   expect(preview.render(80)).toBe(frame);
-  for (const row of preview.render(12))
+  for (const row of preview.render(12)) {
     expect(stripTerminalSequences(row)).toBe("▀".repeat(12));
+  }
   expect(preview.render(4)).toEqual(["label"]);
   expect(preview.render(80)).toEqual(frame);
   expect(pngPreview("invalid", 6, fallback).render(80)).toEqual(["label"]);

@@ -10,8 +10,9 @@ export interface Target {
 }
 function identity(path: string) {
   const info = lstatSync(path, { bigint: true });
-  if (!info.isFile() || info.nlink !== 1n || realpathSync(path) !== path)
+  if (!info.isFile() || info.nlink !== 1n || realpathSync(path) !== path) {
     throw Error("Not a regular session file");
+  }
   return `${info.dev}:${info.ino}:${info.ctimeNs}:${info.size}`;
 }
 export function unchanged(target: Target) {
@@ -22,7 +23,9 @@ export function unchanged(target: Target) {
   }
 }
 export async function revalidate(cwd: string, active: string, target: Target) {
-  if (!unchanged(target)) return false;
+  if (!unchanged(target)) {
+    return false;
+  }
   const current = await projectSessions(cwd, active);
   return current.some(
     (s) =>
@@ -39,12 +42,13 @@ export async function projectSessions(cwd: string, active: string) {
       resolve(s.cwd) !== resolve(cwd) ||
       s.id === active ||
       !s.messageCount
-    )
+    ) {
       return [];
+    }
     try {
       const stamp = identity(s.path);
       const title = clean(s.name || `Session ${s.id.slice(-8)}`)
-        .replace(/[\p{Cf}\s]+/gu, " ")
+        .replaceAll(/[\p{Cf}\s]+/gu, " ")
         .slice(0, 60);
       return [
         {

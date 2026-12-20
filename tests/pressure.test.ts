@@ -23,7 +23,9 @@ test("warn once per high-pressure interval using only a fresh settlement", () =>
   watch.link("a", "s", "t");
   watch.cancel();
   expect(watch.sample("a", "t", 99)).toBe(false);
-  expect([null, NaN, 84.99, 85, 99, null, 75, 90, 74, 86].map(sample)).toEqual([
+  expect(
+    [null, Number.NaN, 84.99, 85, 99, null, 75, 90, 74, 86].map(sample),
+  ).toEqual([
     false,
     false,
     false,
@@ -44,7 +46,7 @@ test("notice wraps after a blank row, never implies the model sees usage", () =>
     const rows = pressureNotice(85.9, true).render(width);
     expect(rows[0]).toBe("");
     expect(rows.every((line) => visibleWidth(line) <= width)).toBe(true);
-    expect(rows.map(plain).join(" ").trim().replace(/\s+/g, " ")).toBe(
+    expect(rows.map(plain).join(" ").trim().replaceAll(/\s+/g, " ")).toBe(
       "The context is 86% full. Use /context to review older Bash results.",
     );
     expect(rows.join("").includes("242;184;75")).toBe(!monochrome);

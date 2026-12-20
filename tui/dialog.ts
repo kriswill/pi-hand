@@ -8,9 +8,8 @@ import {
   Text,
   truncateToWidth,
   visibleWidth,
-  type Component,
-  type TUI,
 } from "@earendil-works/pi-tui";
+import type { Component, TUI } from "@earendil-works/pi-tui";
 import { clean, paint } from "./view.ts";
 import { makeEditor } from "./input.ts";
 
@@ -39,7 +38,9 @@ export function dialogs(
     },
     render(width) {
       shown = undefined;
-      if (!pending) return [];
+      if (!pending) {
+        return [];
+      }
       const height = ui.terminal.rows;
       const rows = width >= 8 ? content.render(width) : [];
       if (
@@ -66,7 +67,9 @@ export function dialogs(
     restore();
   }
   function cancel() {
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
     send({ type: "extension_ui_response", id: pending.id, cancelled: true });
     close();
   }
@@ -91,32 +94,43 @@ export function dialogs(
       q.placeholder &&
       q.placeholder.trim().toLowerCase() !== "yes" &&
       !q.placeholder.startsWith(reviewPrefix)
-        ? "Hint: " + clean(q.placeholder).replace(/\s+/g, " ")
+        ? "Hint: " + clean(q.placeholder).replaceAll(/\s+/g, " ")
         : undefined;
     const input = makeEditor(ui, () =>
       q.method === "select" ? "Enter a number" : hint || "Esc to cancel",
     );
-    if (q.method === "editor") input.setText(q.prefill ?? "");
+    if (q.method === "editor") {
+      input.setText(q.prefill ?? "");
+    }
     input.onSubmit = (value) => {
-      if (pending !== q || !readable()) return;
+      if (pending !== q || !readable()) {
+        return;
+      }
       const base = { type: "extension_ui_response" as const, id: q.id };
       if (q.method === "input" && q.placeholder?.startsWith(reviewPrefix)) {
-        if (value !== "yes" || clean(q.title) !== q.title)
+        if (value !== "yes" || clean(q.title) !== q.title) {
           send({ ...base, cancelled: true });
-        else send({ ...base, value: response(q.placeholder, q.title) });
-      } else if (q.method === "confirm")
+        } else {
+          send({ ...base, value: response(q.placeholder, q.title) });
+        }
+      } else if (q.method === "confirm") {
         send({ ...base, confirmed: value === "yes" });
-      else if (q.method === "select") {
+      } else if (q.method === "select") {
         const option = q.options[Number(value) - 1];
-        if (option === undefined) return;
+        if (option === undefined) {
+          return;
+        }
         send({ ...base, value: option });
-      } else send({ ...base, value });
+      } else {
+        send({ ...base, value });
+      }
       close();
     };
     content.addChild(input);
     ui.setFocus(input);
-    if ("timeout" in q && q.timeout !== undefined)
+    if ("timeout" in q && q.timeout !== undefined) {
       timer = setTimeout(close, q.timeout);
+    }
   }
   return {
     panel,

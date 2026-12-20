@@ -45,8 +45,9 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
       ctx,
     );
     const deadline = Date.now() + 1500;
-    while ((await readdir(dir)).length === 1 && Date.now() < deadline)
+    while ((await readdir(dir)).length === 1 && Date.now() < deadline) {
       await Bun.sleep(10);
+    }
     const files = await readdir(dir);
     controller.abort();
     const result = await pending;
@@ -58,8 +59,11 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
     expect(await readdir(dir)).toEqual(["log"]);
   } finally {
     controller.abort();
-    if (old === undefined) delete process.env.TMPDIR;
-    else process.env.TMPDIR = old;
+    if (old === undefined) {
+      delete process.env.TMPDIR;
+    } else {
+      process.env.TMPDIR = old;
+    }
     await rm(dir, { recursive: true, force: true });
   }
 });

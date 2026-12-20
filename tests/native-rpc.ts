@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 // Installed native CLI acceptance probe. No account, real project or tmux needed.
 import assert from "node:assert/strict";
@@ -5,7 +6,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configure, fixture, requests, server } from "./fixture.ts";
-import { connect, type Event } from "../tui/rpc.ts";
+import { connect } from "../tui/rpc.ts";
+import type { Event } from "../tui/rpc.ts";
 import { fixtureShell, isolatedEnv, backend } from "../tui/platform.ts";
 
 const root = await mkdtemp(join(tmpdir(), "pi hand native "));
@@ -15,7 +17,7 @@ const cwd = join(root, "project's Δ"),
 const runtime = backend();
 const env = isolatedEnv(root, agent);
 async function probe(kind: "start" | "resume" | "disabled") {
-  const events: Event[] = [];
+  const events: Array<Event> = [];
   const api = connect(
     {
       ...runtime,
@@ -51,19 +53,24 @@ async function probe(kind: "start" | "resume" | "disabled") {
         ? { type: "get_messages" }
         : { type: "prompt", message: "Synthetic Windows integration check" },
     );
-    const deadline = Date.now() + 30000;
+    const deadline = Date.now() + 30_000;
     for (;;) {
-      if (Date.now() > deadline || done)
+      if (Date.now() > deadline || done) {
         throw Error(
           `Pi RPC stopped or timed out during ${kind}. Check Node and Git Bash.`,
         );
+      }
       const e = events.shift();
       if (!e) {
         await sleep(10);
         continue;
       }
-      if (e.type === "extension_error" || (e.type === "response" && !e.success))
+      if (
+        e.type === "extension_error" ||
+        (e.type === "response" && !e.success)
+      ) {
         throw Error(e.error);
+      }
       if (
         kind === "resume" &&
         e.type === "response" &&
@@ -76,7 +83,9 @@ async function probe(kind: "start" | "resume" | "disabled") {
         );
         break;
       }
-      if (e.type === "agent_end" && kind !== "resume") break;
+      if (e.type === "agent_end" && kind !== "resume") {
+        break;
+      }
     }
   } finally {
     api.close();
@@ -97,15 +106,17 @@ try {
   assert.equal(requests.length, 2);
   const [initial, last] = requests;
   assert.deepEqual(
-    initial!.tools?.map((t) => t.function.name),
+    required(initial).tools?.map((t) => t.function.name),
     ["bash"],
   );
   assert.ok(
-    initial!.tools![0]!.function.parameters.required.includes("description"),
+    required(
+      required(initial).tools?.[0],
+    ).function.parameters.required.includes("description"),
   );
-  assert.equal(last!.messages.at(-1)?.role, "tool");
+  assert.equal(required(last).messages.at(-1)?.role, "tool");
   assert.match(
-    last!.messages.at(-1)!.content,
+    required(required(last).messages.at(-1)).content,
     /Café Δ — file verified[\s\S]*Exit code: 0/,
   );
   await probe("resume");
@@ -113,11 +124,11 @@ try {
   fixture.bashCall = undefined;
   await probe("disabled");
   assert.equal(requests.length, 3);
-  assert.equal(requests[2]!.tools?.length ?? 0, 0);
+  assert.equal(required(requests[2]).tools?.length ?? 0, 0);
   console.log(
     `Native Pi RPC (${process.platform}): Bash, Unicode, session resume without replay, no-tools passed.`,
   );
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(root, { recursive: true, force: true, maxRetries: 4 });
 }

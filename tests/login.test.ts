@@ -111,7 +111,7 @@ test("a late provider response cannot reopen a cancelled or replaced picker", ()
   menu.change("anthropic");
   expect(current()).toBe(true);
   menu.handle(
-    "\x1b",
+    "\u001b",
     "",
     () => {},
     () => {},

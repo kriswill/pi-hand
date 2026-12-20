@@ -1,12 +1,22 @@
 import { createHash } from "node:crypto";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { continuation, continuationText, isHandoff } from "./dev-handoff.ts";
-import { Conversation } from "./view.ts";
+import type { Conversation } from "./view.ts";
 
 type Message = Extract<
   JsonAgentSessionEvent,
   { type: "message_end" }
 >["message"];
+
+function isVisible(m: Message) {
+  return (
+    m.role === "user" ||
+    m.role === "assistant" ||
+    m.role === "toolResult" ||
+    m.role === "custom"
+  );
+}
+export type Outcome = "completed" | "failed" | "interrupted" | "truncated";
 
 export class Run {
   started?: number;
@@ -16,7 +26,7 @@ export class Run {
   private tokens = 0;
   private partial = 0;
   private tools = 0;
-  private displayed: string[] = [];
+  private displayed: Array<string> = [];
   private afterHandoff = false;
   constructor(
     readonly chat: Conversation,
@@ -40,10 +50,8 @@ export class Run {
 
   // A tree navigation can change the active messages without changing sessionId.
   // Keep fingerprints, not a second copy of the conversation or attachment data.
-  reconcile(messages: Message[], changed: boolean, reset: () => void) {
-    const visible = messages.filter((m) =>
-      ["user", "assistant", "toolResult", "custom"].includes(m.role),
-    );
+  reconcile(messages: Array<Message>, changed: boolean, reset: () => void) {
+    const visible = messages.filter(isVisible);
     if (
       !changed &&
       visible.length === this.displayed.length &&
@@ -52,53 +60,80 @@ export class Run {
           createHash("sha256").update(JSON.stringify(m)).digest("hex") ===
           this.displayed[i],
       )
-    )
+    ) {
       return;
+    }
     reset();
     this.displayed = [];
     this.afterHandoff = false;
-    for (const message of visible) this.message(message);
+    for (const message of visible) {
+      this.render(message);
+    }
   }
 
+  // Only live completions can settle a turn or change the token meter.
   message(m: Message) {
-    const afterHandoff = this.afterHandoff;
-    if (["user", "assistant", "toolResult", "custom"].includes(m.role)) {
-      this.afterHandoff = this.dev && isHandoff(m);
-      this.displayed.push(
-        createHash("sha256").update(JSON.stringify(m)).digest("hex"),
-      );
-    }
-    if (m.role === "user") {
-      const text =
-        typeof m.content === "string"
-          ? m.content
-          : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n");
-      const self = afterHandoff && text === continuation;
-      this.chat.user(self ? `[Self-prompt] ${continuationText}` : text, self);
-      if (typeof m.content !== "string")
-        for (const p of m.content) if (p.type === "image") this.chat.picture(p);
-    } else if (m.role === "assistant") {
-      this.chat.endDelta();
+    if (m.role === "assistant") {
       this.outcome = m.stopReason;
       this.partial = 0;
       this.tokens += m.usage.output;
-      for (const p of m.content) {
-        if (p.type === "text") this.chat.prose(p.text);
-        if (p.type === "toolCall") this.chat.tool(p.id, p.name, p.arguments);
+    }
+    this.render(m);
+  }
+
+  private render(m: Message) {
+    if (!isVisible(m)) {
+      return;
+    }
+    const afterHandoff = this.afterHandoff;
+    this.afterHandoff = this.dev && isHandoff(m);
+    this.displayed.push(
+      createHash("sha256").update(JSON.stringify(m)).digest("hex"),
+    );
+    if (m.role === "assistant") {
+      return this.assistant(m);
+    }
+    const text =
+      typeof m.content === "string"
+        ? m.content
+        : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+    if (m.role === "custom") {
+      if (m.display) {
+        this.chat.note(text);
       }
-      if (m.errorMessage) this.chat.note(m.errorMessage, true);
-    } else if (m.role === "toolResult") {
-      const text = m.content
-        .map((p) => (p.type === "text" ? p.text : ""))
-        .join("\n");
+      return;
+    }
+    if (m.role === "user") {
+      const self = afterHandoff && text === continuation;
+      this.chat.user(self ? `[Self-prompt] ${continuationText}` : text, self);
+    } else {
       this.chat.result(m.toolCallId, text, m.isError);
-      for (const p of m.content) if (p.type === "image") this.chat.picture(p);
-    } else if (m.role === "custom" && m.display) {
-      this.chat.note(
-        typeof m.content === "string"
-          ? m.content
-          : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n"),
-      );
+    }
+    if (typeof m.content !== "string") {
+      this.pictures(m.content);
+    }
+  }
+  private pictures(
+    content: Extract<Message, { role: "toolResult" }>["content"],
+  ) {
+    for (const part of content) {
+      if (part.type === "image") {
+        this.chat.picture(part);
+      }
+    }
+  }
+  private assistant(m: Extract<Message, { role: "assistant" }>) {
+    this.chat.endDelta();
+    for (const part of m.content) {
+      if (part.type === "text") {
+        this.chat.prose(part.text);
+      }
+      if (part.type === "toolCall") {
+        this.chat.tool(part.id, part.name, part.arguments);
+      }
+    }
+    if (m.errorMessage) {
+      this.chat.note(m.errorMessage, true);
     }
   }
 
@@ -127,6 +162,31 @@ export class Run {
       case "message_end":
         this.message(e.message);
         break;
+      case "agent_settled":
+        return this.settle(e.aborted);
+      default:
+        this.activity(e);
+    }
+  }
+  private settle(aborted: boolean) {
+    if (!this.busy) {
+      return;
+    }
+    const outcome: Outcome =
+      aborted || this.outcome === "aborted"
+        ? "interrupted"
+        : this.outcome === "length"
+          ? "truncated"
+          : this.outcome === "stop"
+            ? "completed"
+            : "failed";
+    this.chat.finish(outcome, this.elapsed);
+    this.started = undefined;
+    this.tools = 0;
+    return outcome;
+  }
+  private activity(e: JsonAgentSessionEvent) {
+    switch (e.type) {
       case "tool_execution_start":
         this.tools++;
         break;
@@ -143,28 +203,20 @@ export class Run {
         this.phase = "Compacting";
         break;
       case "compaction_end":
-        if (e.errorMessage) this.chat.note(e.errorMessage, true);
+        if (e.errorMessage) {
+          this.chat.note(e.errorMessage, true);
+        }
         this.phase = "Thinking";
         break;
       case "auto_retry_end":
-        if (e.finalError) this.chat.note(e.finalError, true);
+        if (e.finalError) {
+          this.chat.note(e.finalError, true);
+        }
         this.phase = "Thinking";
         break;
-      case "agent_settled": {
-        if (!this.busy) break;
-        const label =
-          e.aborted || this.outcome === "aborted"
-            ? "Interrupted after"
-            : this.outcome === "length"
-              ? "Reply cut short after"
-              : this.outcome === "stop"
-                ? "Worked for"
-                : "Failed after";
-        this.chat.finish(label, this.elapsed);
-        this.started = undefined;
-        this.tools = 0;
-        return label;
-      }
+      default:
+        // Other Pi events and replies have no effect on this controller.
+        return;
     }
   }
 }

@@ -10,7 +10,9 @@ const marker = "pi-hand:auto-title";
 function managed(manager: ExtensionContext["sessionManager"]) {
   const entries = manager.getEntries();
   const index = entries.findLastIndex((e) => e.type === "session_info");
-  if (index < 0) return true;
+  if (index < 0) {
+    return true;
+  }
   const next = entries[index + 1];
   return (
     next?.type === "custom" &&
@@ -33,19 +35,26 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
   // active declaration if a late override or missing setup requires it.
   // Leave superseded declarations intact for providers with in-place updates.
   pi.on("context_with_system", ({ messages }, ctx) => {
-    if (!installed()) return;
+    if (!installed()) {
+      return;
+    }
     if (
       session === ctx.sessionManager.getSessionId() &&
       eligible?.() &&
       managed(ctx.sessionManager)
-    )
+    ) {
       return;
+    }
     for (let i = messages.length - 1; i >= 0; i--) {
       const message = messages[i]!;
-      if (message.role !== "system") continue;
+      if (message.role !== "system") {
+        continue;
+      }
       const tool = message.toolsAdded?.find((t) => t.name === "bash");
       if (!tool) {
-        if (message.toolsRemoved?.some((t) => t.name === "bash")) return;
+        if (message.toolsRemoved?.some((t) => t.name === "bash")) {
+          return;
+        }
         continue;
       }
       const schema = tool.parameters;
@@ -54,8 +63,9 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
         !schema.properties ||
         typeof schema.properties !== "object" ||
         !("sessionTitle" in schema.properties)
-      )
+      ) {
         return;
+      }
       const properties: Record<string, unknown> = { ...schema.properties };
       delete properties.sessionTitle;
       const toolsAdded = message.toolsAdded?.map((t) =>
@@ -71,16 +81,18 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
       event.toolName !== "bash" ||
       event.isError ||
       event.parentToolCallId
-    )
+    ) {
       return;
+    }
     const title = event.input.sessionTitle;
     if (
       typeof title === "string" &&
       !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(title) &&
-      [...title].length <= 60 &&
+      Array.from(title).length <= 60 &&
       /[\p{L}\p{N}]/u.test(title)
-    )
-      suggestion = title.trim().replace(/\s+/gu, " ");
+    ) {
+      suggestion = title.trim().replaceAll(/\s+/gu, " ");
+    }
   });
   pi.on("agent_settled", ({ aborted }, ctx) => {
     const title = suggestion;
@@ -93,8 +105,9 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
       !ctx.isProjectTrusted() ||
       title === manager.getSessionName() ||
       !managed(manager)
-    )
+    ) {
       return;
+    }
     // A synchronous session_info_changed listener may append its own name,
     // even with identical text. Claim only a single, uncontested append.
     const count = manager.getEntries().length;
@@ -106,8 +119,9 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
       entry?.type === "session_info" &&
       entry.name === title &&
       session === manager.getSessionId()
-    )
+    ) {
       pi.appendEntry(marker, {});
+    }
   });
   return (ctx: ExtensionContext, allowed: () => boolean) => {
     eligible = allowed;

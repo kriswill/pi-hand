@@ -5,16 +5,20 @@ import {
   reviewGate,
 } from "../src/context/strategy.ts";
 
-const pair = (digest: string, bytes = 16384) => ({ id: digest, digest, bytes });
+const pair = (digest: string, bytes = 16_384) => ({
+  id: digest,
+  digest,
+  bytes,
+});
 const unused = (): never => {
   throw new Error("unexpected inventory scan");
 };
 
 test("size-aware: single result floor, cohort deduplication and hard limit", () => {
   const gate = reviewGate();
-  const sample = (...results: ReturnType<typeof pair>[]) =>
+  const sample = (...results: Array<ReturnType<typeof pair>>) =>
     gate("size-aware", 90, 100, () => results);
-  expect(sample(pair("a", 16383), pair("b", 16383))).toBe("");
+  expect(sample(pair("a", 16_383), pair("b", 16_383))).toBe("");
   expect(sample(pair("a"), pair("b"))).toBe(reminder);
   expect(sample(pair("b"))).toBe("");
   expect(sample()).toBe("");

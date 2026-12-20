@@ -26,7 +26,9 @@ export function wordmark(
   plain = monochrome,
 ) {
   const name = "pi-hand";
-  if (plain) return `π   ${name}`;
+  if (plain) {
+    return `π   ${name}`;
+  }
   const ink = (ch: string, strength: number) =>
     styleText(
       ch,
@@ -98,8 +100,9 @@ export function activity(
 export function activityClock(redraw: () => void, animate = motion) {
   let timer: ReturnType<typeof setInterval> | undefined;
   return (visible: boolean) => {
-    if (visible && timer === undefined)
+    if (visible && timer === undefined) {
       timer = setInterval(redraw, animate ? 100 : 1000);
+    }
     if (!visible && timer !== undefined) {
       clearInterval(timer);
       timer = undefined;
