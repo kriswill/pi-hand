@@ -1,35 +1,91 @@
 #!/usr/bin/env bash
-# Install the upstream npm CLI in a disposable prefix, without touching host Pi.
+# Local suites and hosted steps share the same tasks. Never rebuild in a test suite.
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
-# Pi and pi-hand report resolved paths; macOS temporary directories are symlinked.
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
-version=$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')
-npm install --prefix "$work/stock" --ignore-scripts --no-audit --no-fund --no-save --no-package-lock "@earendil-works/pi-coding-agent@$version"
-export PI_HAND_TEST_BIN="$work/stock/node_modules/.bin/pi"
-export PATH="$work/stock/node_modules/.bin:$PATH" PI_OFFLINE=1
-[[ $("$PI_HAND_TEST_BIN" --version) == "$version" ]]
-bash tests/lint.sh
-if [[ ${1:-} == pr ]]; then
-  bun run format:check
-  bash tests/release-ci.sh
-  if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
-  bun run check
-  bun run pack:npm
-  bash scripts/check-npm.sh basic
-  exit 0
-fi
-bun run lint
-bun run tui
-bun run client
-bun run product
-bash tests/dev-bun.sh
-bun tests/dev-reload.ts
-bun run pack:npm
-bash tests/installed-login.sh
-bash tests/installed-update.sh
-bun run check:npm
-bun run release:windows
-bun run check:windows
+
+stock() {
+  local prefix=$1 version
+  version=$(node -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')
+  npm install --prefix "$prefix" --ignore-scripts --no-audit --no-fund --no-save --no-package-lock "@earendil-works/pi-coding-agent@$version"
+  export PI_HAND_TEST_BIN="$prefix/node_modules/.bin/pi"
+  export PATH="$prefix/node_modules/.bin:$PATH" PI_OFFLINE=1
+  [[ $("$PI_HAND_TEST_BIN" --version) == "$version" ]]
+}
+
+consumer() {
+  mkdir "$work/consumer"
+  cp dist/npm/pi-hand.tgz scripts/check-lifecycle.mjs "$work/consumer/"
+  (
+    cd "$work/consumer"
+    npm install --ignore-scripts --no-audit --no-fund ./pi-hand.tgz
+    node check-lifecycle.mjs
+  )
+}
+
+task() {
+  echo "==> $1"
+  case $1 in
+    lint) bash tests/lint.sh; bun run lint ;;
+    native) bun run tui ;;
+    standalone) bun run tests/client.ts ;;
+    shell) bun run tests/shell.ts ;;
+    product) bun run product ;;
+    setup) bash tests/dev-bun.sh ;;
+    reload) bun tests/dev-reload.ts ;;
+    npm) bun run pack:npm ;;
+    zip) bun run release:windows ;;
+    login) bash tests/installed-login.sh ;;
+    update) bash tests/installed-update.sh ;;
+    package) bun run check:npm ;;
+    windows) bun run check:windows ;;
+    *) echo "Unknown CI task: $1" >&2; exit 2 ;;
+  esac
+}
+
+suite() {
+  local step mode=${2:-run}
+  case $1 in
+    terminal) set -- lint native standalone shell product ;;
+    development) set -- setup reload ;;
+    build) set -- npm zip ;;
+    distribution) set -- login update package windows ;;
+    *) echo "Unknown CI suite: $1" >&2; exit 2 ;;
+  esac
+  if [[ $mode == list ]]; then printf '%s\n' "$@"; return; fi
+  for step in "$@"; do task "$step"; done
+}
+
+case ${1:-all} in
+  pr)
+    stock "$work/stock"
+    bash tests/lint.sh
+    bun run format:check
+    bash tests/release-ci.sh
+    if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
+    if [[ -f .github/workflows/ci.yml ]]; then bash tests/ci-workflow.sh; fi
+    bun run check
+    bun run pack:npm
+    bash scripts/check-npm.sh basic ;;
+  stock)
+    # GitHub owns RUNNER_TEMP until the job finishes, including subsequent steps.
+    prefix=$(mktemp -d "${RUNNER_TEMP:?}/stock.XXXXXXXX")
+    stock "$prefix"
+    printf 'PI_HAND_TEST_BIN=%s\nPI_OFFLINE=1\n' "$PI_HAND_TEST_BIN" >> "${GITHUB_ENV:?}"
+    dirname "$PI_HAND_TEST_BIN" >> "${GITHUB_PATH:?}" ;;
+  list) suite "${2:?Expected a CI suite}" list ;;
+  task) task "${2:?Expected a CI task}" ;;
+  build) suite build ;;
+  consumer) consumer ;;
+  terminal|development|distribution) stock "$work/stock"; suite "$1" ;;
+  all)
+    suite build
+    stock "$work/stock"
+    suite terminal
+    suite development
+    suite distribution
+    consumer ;;
+  *) echo "Unknown CI suite: $1" >&2; exit 2 ;;
+esac
