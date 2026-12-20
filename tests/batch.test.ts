@@ -51,13 +51,16 @@ function history(count = 5) {
   message(user);
   const manager = {
     getSessionId: () => "session",
-    getLeafId: () => entries.at(-1)!.id,
+    getLeafId: () => required(entries.at(-1)).id,
     getBranch: () => entries,
     getEntry: (id: string) => entries.find((e) => e.id === id),
     buildSessionProjection: () => buildSessionProjection(entries),
   };
   const { pairs } = readView(manager);
-  const target = (id: string) => ({ id, digest: pairs.get(id)!.digest });
+  const target = (id: string) => ({
+    id,
+    digest: required(pairs.get(id)).digest,
+  });
   const group = (...ids: Array<string>): Batch => ({
     v: 2,
     action: "exclude",
@@ -144,7 +147,7 @@ test("invalid, overlapping, split or stale active groups fail closed; retired me
     h.record(resetDecision);
   }
   h.record(group);
-  const undo = h.view().undo!;
+  const undo = required(h.view().undo);
   h.record({ ...undo, targets: [...group.targets].reverse() });
   expect(h.view).toThrow();
   h.record(resetDecision);
@@ -297,7 +300,7 @@ test("impact distinguishes batch locks from manual recovery and loses positions 
   const h = history();
   const inspect = (cut = false) => {
     const view = h.view();
-    return impact(view, view.pairs.get("s1")!, cut);
+    return impact(view, required(view.pairs.get("s1")), cut);
   };
   const original = inspect();
   h.record(h.group("s1", "s3"));
@@ -325,7 +328,7 @@ test("status and verify count edited pairs, not approvals", async () => {
   );
   for (const command of ["status", "verify"]) {
     const reply = await helper(`pictx ${command}`, "tool", ctx);
-    expect(reply.content[0]!.text).toContain(
+    expect(required(reply.content[0]).text).toContain(
       `${command}: 5 eligible Bash pairs, 2 edited pairs;`,
     );
   }
@@ -388,7 +391,7 @@ test("tidy inverses preserve exact summaries, protect all members and reject tam
     authorization: "automatic",
     targets,
   });
-  const undo = h.view().undo!;
+  const undo = required(h.view().undo);
   h.record(undo);
   expect(h.view().active.size).toBe(0);
   expect(h.view().manual.size).toBe(2);

@@ -24,7 +24,7 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
   ]) {
     expect(selection("pictx " + args)).toBeUndefined();
   }
-  const query = selection("pictx search a [x]")!;
+  const query = required(selection("pictx search a [x]"));
   const text = excerpt(
     "other\n" + "\u001b[31m[X]\u001b[0m\u202e!\n".repeat(10),
     query,
@@ -33,7 +33,10 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
   expect(text).not.toContain("\u001b");
   expect(text).not.toMatch(/\u202e|10:/);
   expect(text).toEndWith("[truncated]");
-  const long = excerpt("🙂".repeat(2000), selection("pictx read a 1:8")!);
+  const long = excerpt(
+    "🙂".repeat(2000),
+    required(selection("pictx read a 1:8")),
+  );
   expect(Buffer.byteLength(long)).toBeLessThanOrEqual(2048);
   expect(Buffer.from(long).toString()).toBe(long);
   expect(long).toEndWith("[truncated]");
@@ -68,7 +71,7 @@ function recallLog(command: unknown, mode: string) {
     getBranch: () => entries,
     buildSessionProjection: () => buildSessionProjection(entries),
   };
-  const { digest } = readView(manager).pairs.get("e1")!;
+  const { digest } = required(readView(manager).pairs.get("e1"));
   const d = {
     v: 1,
     id: "e1",
@@ -151,7 +154,7 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
       id = `c${entries.length}`;
     assistant(id, cmd);
     const r = await recall.offer(cmd, id, ctx);
-    result(id, forged ? "bogus" : r.content[0]!.text);
+    result(id, forged ? "bogus" : required(r.content[0]).text);
     return !r.isError;
   }
   async function send(truncate = false) {

@@ -99,7 +99,7 @@ async function sendTrial(
         v: 1,
         action: "restore",
         id: "id-1",
-        digest: readView(manager).pairs.get("id-1")!.digest,
+        digest: required(readView(manager).pairs.get("id-1")).digest,
       },
     });
   }
@@ -253,7 +253,7 @@ test("a grant allows exactly one matching exclusion on the same live branch", as
   const { exclusionGrant } = await import("../src/context/grant.ts");
   for (const mode of grantModes) {
     const s = state();
-    const pair = readView(s).pairs.get("id-1")!;
+    const pair = required(readView(s).pairs.get("id-1"));
     const grant = exclusionGrant();
     const controller = new AbortController();
 
@@ -299,10 +299,12 @@ test("a grant allows exactly one matching exclusion on the same live branch", as
       id: mode === "other" ? "id-3" : decision.id,
       digest: mode === "digest" ? "changed" : decision.digest,
     };
-    expect(instance.consume(ctx, attempted, s.getLeafId()!)).toBe(
+    expect(instance.consume(ctx, attempted, required(s.getLeafId()))).toBe(
       mode === "match",
     );
-    expect(instance.consume(ctx, decision, s.getLeafId()!)).toBe(false);
+    expect(instance.consume(ctx, decision, required(s.getLeafId()))).toBe(
+      false,
+    );
   }
 });
 
@@ -322,7 +324,7 @@ async function restoreMessages(
         origin: "model",
         authorization: "confirmed",
         id: "id-1",
-        digest: readView(manager).pairs.get("id-1")!.digest,
+        digest: required(readView(manager).pairs.get("id-1")).digest,
       },
     });
   }

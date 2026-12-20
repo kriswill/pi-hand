@@ -44,9 +44,8 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
     const result = await pending;
     expect(files.some((file) => file.startsWith("pi-hand-"))).toBe(true);
     expect(result.isError).toBe(true);
-    expect(result.content[0]).toMatchObject({
-      text: expect.stringContaining("Command aborted"),
-    });
+    const item = required(result.content[0]);
+    expect(item.type === "text" && item.text).toContain("Command aborted");
     expect(await readdir(dir)).toEqual(["log"]);
   } finally {
     controller.abort();

@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { assistantMessage } from "./messages.ts";
 import { promptOptions, hooks as listeners } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
@@ -28,7 +29,7 @@ const messages: Messages = [
 const usage = () => ({ tokens: 123, contextWindow: 1000, percent: 12.3 });
 
 test("retry builds the same suffix from the unmodified call and leaves the prefix alone", () => {
-  const first = withFeedback(messages, "owned", usage)!;
+  const first = required(withFeedback(messages, "owned", usage));
   expect(first.messages[0]).toBe(messages[0]);
   expect(first.messages[1]).toMatchObject({
     role: "toolResult",
@@ -56,9 +57,9 @@ test("skip unknown estimates and unrelated, multimodal or steered tails", () => 
 
   expect(withFeedback(messages, "other", unused)).toBeUndefined();
   expect(
-    withFeedback([...messages, messages[0]!], "owned", unused),
+    withFeedback([...messages, required(messages[0])], "owned", unused),
   ).toBeUndefined();
-  const last = messages[1]!;
+  const last = required(messages[1]);
   if (last.role !== "toolResult") {
     throw new Error("bad fixture");
   }
@@ -167,17 +168,16 @@ test("per-call telemetry respects the launch setting, trust and adapter support;
   settings.compatible = false;
   expect(project()).toBeUndefined();
   settings.compatible = true;
-  const result = project()!.messages!;
+  const result = required(project()?.messages);
   expect(result.slice(0, -1)).toEqual(original);
-  expect(result.at(-1)).toMatchObject({
-    role: "system",
-    content: expect.stringContaining("turn 1 | context ? |"),
-  });
-  expect(project()!.messages!).toHaveLength(4);
+  const tail = required(result.at(-1));
+  if (tail.role !== "system") {
+    throw Error("Expected system feedback");
+  }
+  expect(tail.content).toContain("turn 1 | context ? |");
+  expect(required(project()?.messages)).toHaveLength(4);
   verifyCompaction(state);
-  expect(result.at(-1)).toMatchObject({
-    content: expect.stringContaining("elapsed ? |"),
-  });
+  expect(tail.content).toContain("elapsed ? |");
   verifyOverrides(state);
 });
 async function telemetryFixture() {
@@ -242,7 +242,7 @@ function verifyCompaction({
   compact,
   telemetry,
 }: TelemetryFixture) {
-  const tail = () => JSON.stringify(project()!.messages!.at(-1));
+  const tail = () => JSON.stringify(required(project()?.messages).at(-1));
   compact();
   expect(tail()).toContain(
     "manual; before ~900/1000 (90.0%); saved projection after ~2/1000 (0.2%)",

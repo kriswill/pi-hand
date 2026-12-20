@@ -4,6 +4,17 @@ export default {
   ...cloudflare,
   overrides: [
     ...cloudflare.overrides,
+    // Require the same value safety from test fixtures as application code.
+    {
+      files: ["**/*.ts"],
+      rules: {
+        "typescript/no-explicit-any": "error",
+        "typescript/no-non-null-assertion": "error",
+        "typescript/no-unsafe-argument": "error",
+        "typescript/no-unsafe-assignment": "error",
+        "typescript/no-unsafe-member-access": "error",
+      },
+    },
     // The launcher, operator commands and fixture programs write to the terminal.
     {
       files: [

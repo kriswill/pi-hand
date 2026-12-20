@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { monochrome } from "../tui/activity.ts";
 import { expect, test } from "bun:test";
 import { PhotonImage } from "@silvia-odwyer/photon-node";
@@ -236,8 +237,10 @@ test("Kitty crops the actual padded display bitmap at native resolution when scr
     ui.renderNow();
     viewport.scrollTo(0);
     ui.renderNow();
-    // eslint-disable-next-line no-control-regex -- Kitty APC packets start and end with ESC sequences.
-    const data = /\u001b_Ga=T,[^;]+;([^\u001b]+)/.exec(output())![1]!;
+    const data = required(
+      // eslint-disable-next-line no-control-regex -- Kitty APC packets start and end with ESC sequences.
+      required(/\u001b_Ga=T,[^;]+;([^\u001b]+)/.exec(output()))[1],
+    );
     const preview = PhotonImage.new_from_byteslice(Buffer.from(data, "base64"));
     try {
       expect(preview.get_width()).toBe(203);

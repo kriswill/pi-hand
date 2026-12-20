@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { expect, test } from "bun:test";
 import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
 import {
@@ -67,7 +68,7 @@ function verifyGrid(line: string, reference: ReadonlyArray<string>, i: number) {
       monochrome ? plain(line).split("│").length - 1 : 3,
     );
     if (!monochrome) {
-      expect(line.replaceAll(grid("│"), "│")).toBe(reference[i]!);
+      expect(line.replaceAll(grid("│"), "│")).toBe(required(reference[i]));
     }
   } else {
     expect(line.trimEnd()).toBe(grid(plain(line).trimEnd()));

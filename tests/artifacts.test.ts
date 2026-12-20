@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { Attachments } from "../tui/attachments.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { inlineMarker, makeEditor, maxImageBytes } from "../tui/input.ts";
@@ -106,7 +107,7 @@ test("pending reload fits the top rule without displacing scroll counts or the d
   );
   pending = "Source changed";
   for (const width of [8, 12, 24, 48]) {
-    const top = editor.render(width)[0]!;
+    const top = required(editor.render(width)[0]);
     expect(visibleWidth(top)).toBe(width);
     expect(stripTerminalSequences(top)).toContain(width < 12 ? "↻" : "reload");
   }
@@ -117,8 +118,8 @@ test("pending reload fits the top rule without displacing scroll counts or the d
     pending = "Source changed";
     const [top, ...rest] = editor.render(width);
     expect(rest).toEqual(before.slice(1));
-    expect(visibleWidth(top!)).toBe(width);
-    const plain = stripTerminalSequences(top!);
+    expect(visibleWidth(required(top))).toBe(width);
+    const plain = stripTerminalSequences(required(top));
     expect(plain).toContain("↑ 8 more");
     if (width >= 25) {
       expect(plain).toContain("reload");

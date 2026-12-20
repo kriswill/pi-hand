@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { expect, test } from "bun:test";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { PhotonImage } from "@silvia-odwyer/photon-node";
@@ -57,7 +58,7 @@ test("reject malformed headers, invalid dimensions, unrecognized trailing data a
     0, 2, 10, 14, 18, 22, 26, 28, 30, 54, 58, 62, 66, 138,
   ]) {
     const b = bmp(true);
-    b[offset] = b[offset]! ^ 1;
+    b[offset] = required(b[offset]) ^ 1;
     expect(() => clipboardPng(b, maxImageBytes)).toThrow();
   }
   expect(() => clipboardPng(bmp(false), 140)).toThrow();
@@ -73,9 +74,11 @@ test("Windows thumbnail respects width, height and invalid input fallback on res
   const fallback = { render: () => ["label"], invalidate() {} };
   const full = pngPreview(data, 40, fallback, Infinity).render(160);
   expect(full).toHaveLength(6);
-  expect(stripTerminalSequences(full[0]!)).toBe("▀".repeat(42));
+  expect(stripTerminalSequences(required(full[0]))).toBe("▀".repeat(42));
   expect(
-    stripTerminalSequences(pngPreview(data, 40, fallback).render(160)[0]!),
+    stripTerminalSequences(
+      required(pngPreview(data, 40, fallback).render(160)[0]),
+    ),
   ).toBe("▀".repeat(42));
   const preview = pngPreview(data, 6, fallback);
   const frame = preview.render(80);

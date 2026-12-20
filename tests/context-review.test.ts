@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { assistantMessage } from "./messages.ts";
 import { hooks as listeners } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
@@ -84,14 +85,14 @@ test("impact anchors on IDs despite identical text, accounting for every visible
       data: {
         v: 1,
         id,
-        digest: readView(manager).pairs.get(id)!.digest,
+        digest: required(readView(manager).pairs.get(id)).digest,
         action,
         ...(action === "summary" && { text: "MARK" }),
       },
     });
   const inspect = () => {
     const view = readView(manager);
-    return impact(view, view.pairs.get("id-3")!, false);
+    return impact(view, required(view.pairs.get("id-3")), false);
   };
   expect(inspect()).toContain(
     `before ~${tokens(entries.slice(0, 3))}, pair ~${original}, after ~${tokens(entries.slice(5))}`,
@@ -99,7 +100,7 @@ test("impact anchors on IDs despite identical text, accounting for every visible
   edit("id-1", "exclude");
   edit("id-3", "summary");
   edit("id-5", "summary");
-  const projected = project(readView(manager), entries)!.messages;
+  const projected = required(project(readView(manager), entries)).messages;
   const visible = tokens(projected.slice(1, 3));
   expect(visible).toBeLessThan(original);
   expect(inspect()).toContain(
@@ -136,7 +137,7 @@ test("review ranks unlocked original pairs only; sizes and age inform, never gra
   const manager = state([user, ...rows, stop, user, stop, user]);
   const opts = { proposals: true, recall: 4, checkpoint: false };
   const ask = (id?: string) => review(readView(manager), id, opts);
-  const overview = ask()!;
+  const overview = required(ask());
   expect(overview).toContain(
     "4 unlocked original Bash pairs, 40959 B; 2 >=16 KiB, 32768 B",
   );
@@ -158,7 +159,7 @@ test("review ranks unlocked original pairs only; sizes and age inform, never gra
       data: {
         v: 1,
         id,
-        digest: readView(manager).pairs.get(id)!.digest,
+        digest: required(readView(manager).pairs.get(id)).digest,
         action,
       },
     });
@@ -306,7 +307,7 @@ test("an overview during denial only acknowledges large results it actually saw"
   const run = discovery(pi, undefined, undefined, monitor.reviewed);
   const sample = (active: boolean) => monitor.signal(ctx, undefined, 1, active);
   const overview = await run("pictx review", "first", ctx);
-  expect(overview.content[0]!.text).toContain("0 >=16 KiB");
+  expect(required(overview.content[0]).text).toContain("0 >=16 KiB");
   for (const message of [
     user,
     { ...assistant, content: [{ ...call, id: "big" }] },
@@ -325,7 +326,7 @@ test("an overview during denial only acknowledges large results it actually saw"
   await run("pictx review id-1", "detail", ctx);
   expect(sample(true)).toContain("LARGE");
   const updated = await run("pictx review", "second", ctx);
-  expect(updated.content[0]!.text).toContain("1 >=16 KiB");
+  expect(required(updated.content[0]).text).toContain("1 >=16 KiB");
   expect(sample(true)).not.toMatch(/LARGE|review due/);
 });
 async function searchFixture() {
@@ -372,7 +373,7 @@ async function searchFixture() {
   async function ids(query: string) {
     const response = await run(query);
     expect(response.isError).toBe(false);
-    const text = response.content[0]!.text;
+    const text = required(response.content[0]).text;
     expect(text).not.toContain("HIDDEN");
     return text
       .split("\n")

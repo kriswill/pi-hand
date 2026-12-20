@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { assistantMessage, tokens } from "./messages.ts";
 import { hooks as listeners } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
@@ -103,7 +104,7 @@ function activeUI() {
       },
     },
   });
-  const group = setupPresentation(pi).start(ctx)!;
+  const group = required(setupPresentation(pi).start(ctx));
   return { handlers, ctx, group, summaries };
 }
 

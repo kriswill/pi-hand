@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { expect, test } from "bun:test";
 import {
   mkdtempSync,
@@ -28,7 +29,7 @@ test("save only the exact model pair in its own profile and tolerate broken or m
     const file = join(dir, "pi-hand-model.json");
     const settings = join(dir, "settings.json");
     writeFileSync(settings, '{"defaultModel":"original"}');
-    const store = modelPreference([], dir)!;
+    const store = required(modelPreference([], dir));
     for (const bad of [
       "{",
       "null",
@@ -48,7 +49,7 @@ test("save only the exact model pair in its own profile and tolerate broken or m
     expect(store.save({ provider: "local", id: "bad\nname" })).toBe(false);
     expect(store.read()?.id).toBe("example/v2");
     expect(readFileSync(settings, "utf8")).toBe('{"defaultModel":"original"}');
-    const other = modelPreference([], join(dir, "missing"))!;
+    const other = required(modelPreference([], join(dir, "missing")));
     expect(other.read()).toBeUndefined();
     expect(other.save(choice)).toBe(false);
   } finally {

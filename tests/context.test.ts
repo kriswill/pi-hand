@@ -1,3 +1,4 @@
+import { required, catalogRow } from "./required.ts";
 import { hooks as listeners } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
 
@@ -50,7 +51,7 @@ test("protect recent, incomplete, mixed, failed, multi-call and ambiguous exchan
   });
   expect(readView(s).pairs.size).toBe(0);
   const projection = state().buildSessionProjection();
-  projection.entries.push(projection.entries[0]!);
+  projection.entries.push(required(projection.entries[0]));
   expect(() => inventory(projection)).toThrow("ambiguous");
 });
 
@@ -60,7 +61,7 @@ test("reject stale fingerprints and changed or newly extended request copies wit
     v: 1,
     id: "id-1",
     action: "exclude",
-    digest: readView(s).pairs.get("id-1")!.digest,
+    digest: required(readView(s).pairs.get("id-1")).digest,
   };
   const messages = s.buildSessionProjection().messages;
   expect(project(readView(s), messages)).toBeUndefined();
@@ -69,7 +70,9 @@ test("reject stale fingerprints and changed or newly extended request copies wit
   expect(
     project(view, structuredClone(messages))?.messages.map((m) => m.role),
   ).toEqual(["user", "assistant", "user", "assistant"]);
-  expect(() => project(view, [...messages, messages[0]!])).toThrow("differs");
+  expect(() => project(view, [...messages, required(messages[0])])).toThrow(
+    "differs",
+  );
   expect(() => project(view, messages.toReversed())).toThrow("differs");
   expect(s.buildSessionProjection().messages).toEqual(messages);
   s.append({
@@ -177,7 +180,7 @@ test("restored A becoming ineligible does not disable B or prevent undoing B", (
     s.append({
       type: "custom",
       customType: kind,
-      data: { v: 1, id, action, digest: pairs.get(id)!.digest },
+      data: { v: 1, id, action, digest: required(pairs.get(id)).digest },
     });
   }
   decide("id-1", "exclude");
@@ -190,7 +193,9 @@ test("restored A becoming ineligible does not disable B or prevent undoing B", (
   });
   const view = readView(s);
   expect([...view.active.keys()]).toEqual(["id-3"]);
-  const projected = project(view, s.buildSessionProjection().messages)!;
+  const projected = required(
+    project(view, s.buildSessionProjection().messages),
+  );
   expect(
     projected.messages
       .filter((m) => m.role === "toolResult")
@@ -228,17 +233,17 @@ test("pictx bounds pages and descriptions and denies missing session identity", 
     }),
   );
   const page = async (n: number) => helper(`pictx list ${n}`, "tool", ctx);
-  const first = (await page(1)).content[0]!.text.split("\n");
+  const first = required((await page(1)).content[0]).text.split("\n");
   expect(first.length).toBe(7);
   expect(first[0]).toBe(
     "7 Bash pairs (newest) · page 1/2 · current turn excluded",
   );
   const search = await helper("pictx find xxx --page 2", "tool", ctx);
-  expect(search.content[0]!.text.split("\n")[0]).toBe(
+  expect(required(search.content[0]).text.split("\n")[0]).toBe(
     "7 matches (descriptions only) · page 2/2 · current turn excluded",
   );
-  expect(JSON.parse(first[1]!).description.length).toBe(160);
-  expect((await page(2)).content[0]!.text.split("\n").length).toBe(2);
+  expect(catalogRow(required(first[1])).description.length).toBe(160);
+  expect(required((await page(2)).content[0]).text.split("\n").length).toBe(2);
   expect((await page(3)).isError).toBe(true);
   manager.getSessionId = () => "";
   expect((await page(1)).isError).toBe(true);

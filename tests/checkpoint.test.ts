@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { expect, test } from "bun:test";
 import {
   mkdtempSync,
@@ -23,15 +24,15 @@ test("checkpoint starts from dirty bytes, binds the review and retains displaced
     }
     w.command("/checkpoint", "work space.txt");
     writeFileSync(file, "later\n");
-    const code = w.command("/diff", "").split(" ").at(-1)!;
+    const code = required(w.command("/diff", "").split(" ").at(-1));
     writeFileSync(file, "different\n");
     expect(() => w.command("/undo", code)).toThrow(/stale/);
     expect(readFileSync(file, "utf8")).toBe("different\n");
     const review = w.command("/diff", "");
     expect(review).toContain('- "dirty"\n+ "different"');
-    const note = w.command("/undo", review.split(" ").at(-1)!);
+    const note = w.command("/undo", required(review.split(" ").at(-1)));
     expect(readFileSync(file, "utf8")).toBe("dirty\n");
-    expect(readFileSync(note.split("version: ")[1]!, "utf8")).toBe(
+    expect(readFileSync(required(note.split("version: ")[1]), "utf8")).toBe(
       "different\n",
     );
     expect(w.active).toBe(false);
