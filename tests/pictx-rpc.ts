@@ -7,19 +7,7 @@ import type { Event } from "../tui/rpc.ts";
 import { fixture, pi, requests } from "./fixture.ts";
 import type { BashCall } from "./fixture.ts";
 
-export async function rpcTurn({
-  cwd,
-  env,
-  path,
-  command,
-  flags,
-  message,
-  approve = false,
-  grant,
-  inputs,
-  stock = false,
-  description = "Inspect data",
-}: {
+type Options = {
   cwd: string;
   env: NodeJS.ProcessEnv;
   path: string;
@@ -31,7 +19,8 @@ export async function rpcTurn({
   approve?: boolean;
   grant?: { id: string; revoke?: boolean };
   description?: string;
-}) {
+};
+function openTurn({ stock, cwd, env, path, flags }: Options) {
   const events: Array<Event> = [];
   const rpc = (stock ? rpcTransport : connect)(
     {
@@ -52,6 +41,122 @@ export async function rpcTurn({
     },
     (e) => events.push(e),
   );
+  return { events, rpc };
+}
+type Turn = ReturnType<typeof openTurn>;
+function observations() {
+  return {
+    previews: new Array<string>(),
+    timeouts: new Array<number | undefined>(),
+    notes: new Array<string>(),
+    errors: 0,
+    dialogs: 0,
+  };
+}
+type Report = ReturnType<typeof observations>;
+function dialog(
+  e: Extract<Event, { type: "extension_ui_request" }>,
+  { approve = false, grant }: Options,
+  rpc: Turn["rpc"],
+  report: Report,
+) {
+  const { previews, timeouts, notes } = report;
+  if (e.method === "input" || e.method === "confirm") {
+    report.dialogs++;
+  }
+  if (e.method === "input") {
+    previews.push(e.title);
+    timeouts.push(e.timeout);
+    const yes = approve || (grant && e.title.startsWith("Delegate ONE"));
+    const reply = e.placeholder?.startsWith(reviewPrefix)
+      ? response(e.placeholder, e.title)
+      : "yes";
+    rpc.send({
+      type: "extension_ui_response",
+      id: e.id,
+      value: yes ? reply : "",
+    });
+  }
+  if (e.method === "confirm") {
+    rpc.send({
+      type: "extension_ui_response",
+      id: e.id,
+      confirmed: approve,
+    });
+  }
+  if (e.method === "notify") {
+    notes.push(e.message);
+  }
+}
+function settled(e: Event, options: Options, rpc: Turn["rpc"], report: Report) {
+  if (
+    e.type === "message_end" &&
+    e.message.role === "assistant" &&
+    e.message.stopReason === "error"
+  ) {
+    report.errors++;
+  }
+  if (e.type === "extension_ui_request") {
+    dialog(e, options, rpc, report);
+  }
+  return (
+    e.type === "agent_settled" ||
+    (e.type === "response" &&
+      e.success &&
+      e.command === "prompt" &&
+      e.data.disposition === "handled")
+  );
+}
+function validate(e: Event) {
+  if (e.type === "extension_error" || (e.type === "response" && !e.success)) {
+    throw new Error(e.error);
+  }
+}
+async function observe(
+  { events, rpc }: Turn,
+  options: Options,
+  start: number,
+  release: () => void,
+) {
+  const { grant } = options;
+  const report = observations();
+  const deadline = Date.now() + 8000;
+  let action: string | undefined;
+  for (;;) {
+    if (grant && !action && requests.length > start) {
+      action = rpc.send({
+        type: "prompt",
+        message: `/hand context grant exclude ${grant.id}`,
+      });
+    }
+    assert.ok(Date.now() < deadline, "RPC timeout");
+    const e = events.shift();
+    if (!e) {
+      await Bun.sleep(10);
+      continue;
+    }
+    validate(e);
+    if (e.type === "response" && e.id === action && grant) {
+      if (grant.revoke) {
+        grant.revoke = false;
+        action = rpc.send({
+          type: "prompt",
+          message: "/hand context revoke",
+        });
+      } else {
+        release();
+      }
+      continue;
+    }
+    if (settled(e, options, rpc, report)) {
+      return report;
+    }
+  }
+}
+export async function rpcTurn(options: Options) {
+  const { message, grant, command } = options;
+  const turn = openTurn(options);
+  const { rpc } = turn;
   const running = rpc.run();
   let release: () => void = ignoreRelease;
   if (grant) {
@@ -60,103 +165,13 @@ export async function rpcTurn({
     });
   }
   try {
-    const previews: Array<string> = [];
-    const timeouts: Array<number | undefined> = [];
-    const notes: Array<string> = [];
-    let errors = 0,
-      dialogs = 0;
     const start = requests.length;
-    fixture.sequence = Array.isArray(command) ? command.slice() : undefined;
-    fixture.bashCall =
-      typeof command === "string" ? { command, description } : undefined;
-    const steps = fixture.sequence?.length ?? inputs?.length ?? 1;
-    fixture.inputSequence = inputs?.slice();
-    fixture.repeat = start + steps;
+    const steps = configureTurn(options, start);
     rpc.send({ type: "prompt", message });
-    const deadline = Date.now() + 8000;
-    let action: string | undefined;
-    for (;;) {
-      if (grant && !action && requests.length > start) {
-        action = rpc.send({
-          type: "prompt",
-          message: `/hand context grant exclude ${grant.id}`,
-        });
-      }
-      assert.ok(Date.now() < deadline, "RPC timeout");
-      const e = events.shift();
-      if (!e) {
-        await Bun.sleep(10);
-        continue;
-      }
-      if (
-        e.type === "extension_error" ||
-        (e.type === "response" && !e.success)
-      ) {
-        throw new Error(e.error);
-      }
-      if (e.type === "response" && e.id === action && grant) {
-        if (grant.revoke) {
-          grant.revoke = false;
-          action = rpc.send({
-            type: "prompt",
-            message: "/hand context revoke",
-          });
-        } else {
-          release();
-        }
-        continue;
-      }
-      if (
-        e.type === "message_end" &&
-        e.message.role === "assistant" &&
-        e.message.stopReason === "error"
-      ) {
-        errors++;
-      }
-      if (e.type === "extension_ui_request") {
-        if (e.method === "input" || e.method === "confirm") {
-          dialogs++;
-        }
-        if (e.method === "input") {
-          previews.push(e.title);
-          timeouts.push(e.timeout);
-          const yes = approve || (grant && e.title.startsWith("Delegate ONE"));
-          const reply = e.placeholder?.startsWith(reviewPrefix)
-            ? response(e.placeholder, e.title)
-            : "yes";
-          rpc.send({
-            type: "extension_ui_response",
-            id: e.id,
-            value: yes ? reply : "",
-          });
-        }
-        if (e.method === "confirm") {
-          rpc.send({
-            type: "extension_ui_response",
-            id: e.id,
-            confirmed: approve,
-          });
-        }
-        if (e.method === "notify") {
-          notes.push(e.message);
-        }
-      }
-      if (
-        e.type === "agent_settled" ||
-        (e.type === "response" &&
-          e.command === "prompt" &&
-          e.data.disposition === "handled")
-      ) {
-        break;
-      }
-    }
+    const report = await observe(turn, options, start, release);
     const calls = turnRequests(start, message, command ? steps + 1 : 1);
     return {
-      previews,
-      timeouts,
-      notes,
-      errors,
-      dialogs,
+      ...report,
       get first() {
         return required(calls[0]);
       },
@@ -213,3 +228,16 @@ function turnRequests(start: number, message: string, expected: number) {
 }
 
 function ignoreRelease() {}
+
+function configureTurn(
+  { inputs, command, description = "Inspect data" }: Options,
+  start: number,
+) {
+  fixture.sequence = Array.isArray(command) ? command.slice() : undefined;
+  fixture.bashCall =
+    typeof command === "string" ? { command, description } : undefined;
+  const steps = fixture.sequence?.length ?? inputs?.length ?? 1;
+  fixture.inputSequence = inputs?.slice();
+  fixture.repeat = start + steps;
+  return steps;
+}

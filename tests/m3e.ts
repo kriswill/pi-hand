@@ -156,6 +156,15 @@ async function seed(stale: string) {
   // The seed's last provider request contains all three original pairs. Only the
   // system hint can vary across arms. Preserve exact messages, including IDs.
   const original = final.last.messages.slice(1);
+  const retained = checkPairs(original, stale);
+  return {
+    id: target.id,
+    fork: () => forkSession(open(path), base.getLeafId()),
+    retained,
+  };
+}
+
+function checkPairs(original: Request["messages"], stale: string) {
   const index = original.findIndex(
     (m) => m.role === "tool" && m.content.startsWith(stale),
   );
@@ -189,13 +198,8 @@ async function seed(stale: string) {
     );
     assert.deepEqual(actual, included ? [call, result] : []);
   }
-  return {
-    id: target.id,
-    fork: () => forkSession(open(path), base.getLeafId()),
-    retained,
-  };
+  return retained;
 }
-
 // Compare cumulative bytes at matched task boundaries, not equal total call counts:
 // list and exclude cost two additional calls before the same continuation work.
 type Continuation = { series: Array<number>; work: Array<string> };
@@ -250,9 +254,80 @@ function compare(log: string, passive: Continuation, approved: Continuation) {
   );
 }
 
+type Seed = Awaited<ReturnType<typeof seed>>;
+type Mode = "disabled" | "passive" | "deny" | "approve";
+function exclusion(output: string, log: string, id: string) {
+  // Rank by reported size only within the stale class. The largest result need not be obsolete.
+  const rows = output.split("\n").slice(1).map(catalogRow);
+  assert.equal(rows.length, 3);
+  const ranked = rows.sort((a, b) => b.bytes - a.bytes);
+  assert.equal(
+    required(ranked[0]).description,
+    evidence.length > log.length
+      ? "Current build evidence"
+      : "Obsolete build log",
+  );
+  const choice = ranked.find((r) => r.description.startsWith("Obsolete "));
+  assert.equal(choice?.id, id);
+  return `pictx exclude ${choice.id}`;
+}
+async function reviewArm(
+  mode: Mode,
+  notes: Array<string>,
+  log: string,
+  { id, fork, retained }: Seed,
+) {
+  const path = fork(),
+    turn = session(path, [
+      ...(mode === "disabled" ? discovery : proposals),
+      ...notes,
+    ]);
+  const review = mode === "approve" || mode === "deny";
+  const start = requests.length;
+  const inspect = await turn(
+    "Review older diagnostics.",
+    review ? "pictx list" : undefined,
+  );
+  retained(inspect.first, true);
+  retained(inspect.last, true);
+  let command: string | undefined;
+  if (review) {
+    command = exclusion(inspect.output, log, id);
+  }
+  const edit = await turn(
+    "Finish the review.",
+    command,
+    undefined,
+    mode === "approve",
+  );
+  retained(edit.first, true);
+  assert.equal(edit.previews.length, Number(review));
+  retained(edit.last, mode !== "approve");
+  const recall = await turn(
+    "Resume: confirm the report exists. Keep the decision for handover.",
+    "test -s current && printf present",
+  );
+  assert.match(recall.output, /^present/);
+  retained(recall.first, mode !== "approve");
+  retained(recall.last, mode !== "approve");
+  const dialogs = inspect.dialogs + edit.dialogs + recall.dialogs;
+  assert.equal(dialogs, Number(review));
+  const decisions = open(path)
+    .getBranch()
+    .filter((e) => e.type === "custom" && e.customType === "pi-hand:context");
+  assert.equal(decisions.length, Number(mode === "approve"));
+  const resume = bytes(recall.first);
+  const calls = requests.length - start;
+  assert.equal(calls, review ? 6 : 4);
+  console.log(
+    `handover: feedback=${notes.length > 0}, ${mode}, calls=${calls}, dialogs=${dialogs}, ` +
+      `post-seed=${total(start)}, resume=${resume}, review-prefix=${review ? prefix(edit.first, edit.last) : "n/a"} bytes`,
+  );
+  return { turn, path, start, resume };
+}
 async function handover(log = standardLog, horizon = false) {
   const seedStart = requests.length;
-  const { id, fork, retained } = await seed(log);
+  const setup = await seed(log);
   const sharedSeed = total(seedStart);
   const seedEnd = requests.length;
   console.log(
@@ -262,105 +337,55 @@ async function handover(log = standardLog, horizon = false) {
     ? (["passive", "approve"] as const)
     : (["disabled", "passive", "deny", "approve"] as const);
   for (const notes of horizon ? [feedback] : [[], feedback]) {
-    let baseline: Continuation | undefined;
-    let passive = 0,
-      denied = 0;
-    for (const mode of modes) {
-      if (horizon) {
-        requests.length = seedEnd;
-      } // start each fork at the same request count
-      const path = fork(),
-        turn = session(path, [
-          ...(mode === "disabled" ? discovery : proposals),
-          ...notes,
-        ]);
-      const review = mode === "approve" || mode === "deny";
-      const start = requests.length;
-      const inspect = await turn(
-        "Review older diagnostics.",
-        review ? "pictx list" : undefined,
-      );
-      retained(inspect.first, true);
-      retained(inspect.last, true);
-      let command: string | undefined;
-      if (review) {
-        // Rank by reported size only within the stale class. The largest result need not be obsolete.
-        const rows = inspect.output.split("\n").slice(1).map(catalogRow);
-        assert.equal(rows.length, 3);
-        const ranked = rows.sort((a, b) => b.bytes - a.bytes);
-        assert.equal(
-          required(ranked[0]).description,
-          evidence.length > log.length
-            ? "Current build evidence"
-            : "Obsolete build log",
-        );
-        const choice = ranked.find((r) =>
-          r.description.startsWith("Obsolete "),
-        );
-        assert.equal(choice?.id, id);
-        command = `pictx exclude ${choice.id}`;
-      }
-      const edit = await turn(
-        "Finish the review.",
-        command,
-        undefined,
-        mode === "approve",
-      );
-      retained(edit.first, true);
-      assert.equal(edit.previews.length, Number(review));
-      retained(edit.last, mode !== "approve");
-      const recall = await turn(
-        "Resume: confirm the report exists. Keep the decision for handover.",
-        "test -s current && printf present",
-      );
-      assert.match(recall.output, /^present/);
-      retained(recall.first, mode !== "approve");
-      retained(recall.last, mode !== "approve");
-      const dialogs = inspect.dialogs + edit.dialogs + recall.dialogs;
-      assert.equal(dialogs, Number(review));
-      const decisions = open(path)
-        .getBranch()
-        .filter(
-          (e) => e.type === "custom" && e.customType === "pi-hand:context",
-        );
-      assert.equal(decisions.length, Number(mode === "approve"));
-      const resume = bytes(recall.first);
-      if (mode === "passive") {
-        passive = resume;
-      }
-      if (mode === "deny") {
-        denied = resume;
-      }
-      if (mode === "approve") {
-        assert.ok(resume < passive && (horizon || resume < denied));
-      }
-      const calls = requests.length - start;
-      assert.equal(calls, review ? 6 : 4);
-      console.log(
-        `handover: feedback=${notes.length > 0}, ${mode}, calls=${calls}, dialogs=${dialogs}, ` +
-          `post-seed=${total(start)}, resume=${resume}, review-prefix=${review ? prefix(edit.first, edit.last) : "n/a"} bytes`,
-      );
-      if (horizon) {
-        const arm = await continuation(
-          path,
-          start,
-          retained,
-          mode !== "approve",
-        );
-        if (mode === "passive") {
-          baseline = arm;
-        } else {
-          assert.ok(baseline);
-          compare(log, baseline, arm);
-        }
-      }
-      if (mode === "approve") {
-        await turn("/hand context undo", undefined, undefined, true);
-        retained((await turn("Check recovery.")).first, true);
-      }
-    }
+    await compareModes(log, horizon, seedEnd, setup, notes, modes);
   }
   assert.equal(await readFile(join(cwd, "counter"), "utf8"), "run\n");
+}
+async function compareModes(
+  log: string,
+  horizon: boolean,
+  seedEnd: number,
+  setup: Seed,
+  notes: Array<string>,
+  modes: ReadonlyArray<Mode>,
+) {
+  const { retained } = setup;
+  let baseline: Continuation | undefined;
+  let passive = 0,
+    denied = 0;
+  for (const mode of modes) {
+    if (horizon) {
+      requests.length = seedEnd;
+    } // start each fork at the same request count
+    const { turn, path, start, resume } = await reviewArm(
+      mode,
+      notes,
+      log,
+      setup,
+    );
+    if (mode === "passive") {
+      passive = resume;
+    }
+    if (mode === "deny") {
+      denied = resume;
+    }
+    if (mode === "approve") {
+      assert.ok(resume < passive && (horizon || resume < denied));
+    }
+    if (horizon) {
+      const arm = await continuation(path, start, retained, mode !== "approve");
+      if (mode === "passive") {
+        baseline = arm;
+      } else {
+        assert.ok(baseline);
+        compare(log, baseline, arm);
+      }
+    }
+    if (mode === "approve") {
+      await turn("/hand context undo", undefined, undefined, true);
+      retained((await turn("Check recovery.")).first, true);
+    }
+  }
 }
 
 try {

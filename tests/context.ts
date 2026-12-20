@@ -15,11 +15,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect } from "../tui/rpc.ts";
-import type { Event } from "../tui/rpc.ts";
 import { reminder } from "../src/context/strategy.ts";
-import { configure, fixture, pi, requests, server } from "./fixture.ts";
+import { configure, fixture, requests, server } from "./fixture.ts";
 
+import { createClient, png } from "./context-rpc.ts";
+import { autoCompaction } from "./context-compaction.ts";
 const wire = () => required(requests.at(-1)).messages;
 
 const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-context-")));
@@ -34,143 +34,7 @@ const env = {
 };
 const session = join(home, "test.jsonl");
 const probe = join(home, "probe.ts");
-type Input = {
-  text: string;
-  image?: boolean;
-  during?: boolean;
-  queue?: "steer" | "followUp";
-};
-const png =
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-async function client(
-  path: string,
-  test: (
-    prompt: (text: string | Input, confirm?: boolean) => Promise<string>,
-  ) => Promise<void>,
-  guarded = false,
-  extra: Array<string> = [],
-) {
-  const events: Array<Event> = [];
-  const rpc = connect(
-    {
-      bin: required(pi),
-      cwd,
-      env,
-      args: [
-        "--no-extensions",
-        "--no-mcp",
-        "--provider",
-        "localtest",
-        "--model",
-        "fixture",
-        "--session",
-        path,
-        "-e",
-        probe,
-        ...(guarded ? ["--hand-pictx"] : []),
-        "--hand-telemetry",
-        ...extra,
-      ],
-    },
-    (e) => events.push(e),
-  );
-  const running = rpc.run();
-  async function prompt(input: string | Input, confirm = false) {
-    const { text, image, queue, during } =
-      typeof input === "string" ? { text: input } : input;
-    const id =
-      text === "/compact"
-        ? rpc.send({ type: "compact" })
-        : rpc.send({
-            type: "prompt",
-            message: text,
-            images: image
-              ? [{ type: "image", mimeType: "image/png", data: png }]
-              : undefined,
-          });
-    const limit = Date.now() + 8000;
-    const notes: Array<string> = [];
-    let acknowledged = false,
-      done = false;
-    while (Date.now() < limit) {
-      const e = events.shift();
-      if (!e) {
-        await Bun.sleep(10);
-        continue;
-      }
-      if (
-        queue &&
-        e.type === (during ? "compaction_start" : "tool_execution_start")
-      ) {
-        if (during) {
-          await Bun.sleep(90);
-        }
-        rpc.send({
-          type: "prompt",
-          message: "QUEUED_" + queue,
-          streamingBehavior: queue,
-        });
-      }
-      if (e.type === "response" && !e.success) {
-        throw new Error(e.error);
-      }
-      if (
-        e.type === "message_end" &&
-        e.message.role === "assistant" &&
-        e.message.stopReason === "error"
-      ) {
-        notes.push("model error");
-      }
-      if (e.type === "extension_error") {
-        throw new Error(e.error);
-      }
-      if (e.type === "extension_ui_request") {
-        if (e.method === "notify") {
-          notes.push(e.message);
-        }
-        if (e.method === "confirm") {
-          rpc.send({
-            type: "extension_ui_response",
-            id: e.id,
-            confirmed: confirm,
-          });
-        }
-      }
-      if (e.type === "compaction_end") {
-        notes.push(
-          `compacted ${e.reason} retry=${e.willRetry} ok=${!!e.result}`,
-        );
-      }
-      if (e.type === "agent_settled") {
-        done = true;
-      }
-      if (e.type === "response" && e.id === id) {
-        // Failed RPC responses throw above, including manual compaction.
-        if (e.command === "compact") {
-          assert.ok(e.data.summary.includes("SUMMARY_FIXTURE"));
-          return notes.join("\n");
-        }
-        assert.equal(e.command, "prompt");
-        acknowledged = true;
-        if (text.startsWith("/")) {
-          assert.equal(e.data.disposition, "handled");
-          done = true;
-        }
-      }
-      if (done && acknowledged) {
-        return notes.join("\n");
-      }
-    }
-    throw new Error(`Timed out: ${text.slice(0, 40)}`);
-  }
-  try {
-    await test(prompt);
-  } finally {
-    rpc.close();
-    await running;
-  }
-}
-
+const client = createClient(cwd, env, probe);
 try {
   await mkdir(cwd);
   await mkdir(agent);
@@ -308,96 +172,7 @@ try {
   fixture.summaryReply = "SUMMARY_FIXTURE";
 
   assert.ok(!fixture.bashCall.command.includes("RESULT_MARK"));
-  for (const [reason, modified, words] of [
-    ["threshold", true, 100],
-    ["overflow", true, 100],
-    ["overflow", false, 100],
-    ["overflow", true, 5],
-  ] as const) {
-    const path = required(
-      open().createBranchedSession(
-        modified ? edit.id : required(edit.parentId),
-      ),
-    );
-    await client(path, async (prompt) => {
-      const start = requests.length;
-      if (reason === "threshold") {
-        fixture.nextInput = 3900;
-      } else {
-        fixture.failOnce = "overflow";
-      }
-      const latest = "LATEST_MARK " + "word ".repeat(words) + "END_MARK";
-      const notes = await prompt(latest);
-      const overflow = reason === "overflow";
-      assert.ok(
-        notes.includes(`compacted ${reason} retry=${overflow} ok=true`),
-        notes,
-      );
-      assert.equal(notes.split("compacted ").length, 2);
-      const batch = requests.slice(start);
-      const primary = batch.filter((r) =>
-        r.messages.some(
-          (m) =>
-            m.role === "system" &&
-            JSON.stringify(m.content).includes("PROJECT_MARK"),
-        ),
-      );
-      assert.equal(
-        primary.length,
-        overflow ? 2 : 1,
-        "only overflow retries the primary request",
-      );
-      const firstRequest = JSON.stringify(required(primary[0]).messages);
-      assert.equal(userTexts(required(primary[0]).messages).at(-1), latest);
-      assert.equal(firstRequest.includes("RESULT_MARK"), !modified);
-      const summaries = batch
-        .filter((r) => !primary.includes(r))
-        .flatMap((r) => userTexts(r.messages));
-      // Native compaction is not a redaction boundary: it reads the original result.
-      assert.ok(summaries.some((s) => s.includes("RESULT_MARK")));
-      if (overflow) {
-        const retry = userTexts(required(primary[1]).messages);
-        assert.ok(retry.some((s) => s.includes("SUMMARY_FIXTURE")));
-        if (words === 5) {
-          assert.equal(retry.at(-1), latest);
-        } else {
-          assert.ok(summaries.some((s) => s.includes(latest)));
-          assert.equal(retry.length, 1);
-          assert.ok(!required(retry[0]).includes("LATEST_MARK"));
-        }
-      }
-      assert.match(await prompt(`${cmd} verify`), /0 active/);
-      assert.match(await prompt("AFTER_AUTO"), /true/);
-      const receipt = required(
-        (overflow ? required(primary[1]).messages : wire()).at(-1),
-      ).content;
-      assert.match(receipt, /compactions 1 .*last review none/);
-      assert.ok(
-        receipt.includes(`context compacted: automatic ${reason};`),
-        receipt,
-      );
-      assert.match(
-        receipt,
-        /before ~\d+\/4096 .*saved projection after ~\d+\/4096 .*summary retained/,
-      );
-      assert.equal(
-        JSON.stringify(requests.slice(start)).split("context compacted:")
-          .length,
-        2,
-      );
-      assert.ok(!(await readFile(path, "utf8")).includes("context compacted:"));
-      const next = JSON.stringify(wire());
-      for (const mark of ["PROJECT_MARK", "SUMMARY_FIXTURE", "AFTER_AUTO"]) {
-        assert.ok(next.includes(mark));
-      }
-      if (!overflow || words === 5) {
-        assert.ok(userTexts(wire()).includes(latest));
-      }
-      console.log(
-        `Auto ${reason}: edited=${modified}, latest=${words} words, primary requests=${primary.length}`,
-      );
-    });
-  }
+  await autoCompaction(client, open, edit, cmd);
   const manual = forkSession(open(), edit.id);
   await client(manual, async (prompt) => {
     await prompt("BEFORE_MANUAL");

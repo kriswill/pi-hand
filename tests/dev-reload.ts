@@ -1,235 +1,27 @@
-import { terminalDriver } from "./terminal-driver.ts";
-import { required, sessionId } from "./required.ts";
+import { required } from "./required.ts";
 // Exercise real source edits only inside a disposable copy of the checkout.
 import assert from "node:assert/strict";
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import {
-  cp,
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { continuation } from "../tui/dev-handoff.ts";
-import { devLauncher } from "../scripts/dev-launcher.ts";
 import { configure, fixture, requests, server } from "./fixture.ts";
 
-const tail = () => required(required(requests.at(-1)).messages.at(-1));
-
-const home = await realpath(await mkdtemp(join(tmpdir(), "hand-reload-")));
-const cwd = join(home, "project"),
-  agent = join(home, "agent"),
-  socket = join(home, "socket");
-const copy = join(home, "checkout"),
-  modules = join(home, "dev/node_modules");
-const launcher = join(modules, ".bin/pi-hand"),
-  session = join(home, "my session.jsonl");
-const env = {
-  HOME: home,
-  TMPDIR: home,
-  PATH: `${home}/.local/bin:${process.env.PATH}`,
-  LANG: "C.UTF-8",
-  PI_CODING_AGENT_DIR: agent,
-  PI_OFFLINE: "1",
-  SHELL: required(Bun.which("bash")),
-  CLIENT: launcher,
-};
-const {
-  tmux: tm,
+import {
+  countRestart,
+  tail,
+  home,
+  cwd,
+  agent,
+  copy,
+  session,
+  tm,
   screen,
-  waitFor: wait,
-} = terminalDriver(socket, cwd, env, 10_800);
-const submit = (text: string) => tm("send-keys", text, "Enter");
-// The old screen can briefly show a prior receipt with no pending notice.
-// Count restored receipts, not reconnects, and inspect text and color in one frame.
-let generation = 0;
-async function restored(after?: string) {
-  const tag = `[restart ${++generation}]`;
-  let pane = "";
-  for (let i = 0; i < 180; i++) {
-    const frame = tm("capture-pane", "-pe");
-    pane = stripTerminalSequences(frame);
-    const receipt = pane.split("\n").find((line) => line.includes(tag));
-    if (receipt && !pane.includes("reload pending")) {
-      assert.match(
-        receipt,
-        / ╰─ ♻ Reloaded TypeScript · session restored in \d+\.\ds/,
-      );
-      assert.match(
-        required(frame.split("\n").find((line) => line.includes(tag))),
-        /38;2;48;220;125m♻/,
-      );
-      if (after) {
-        const index = pane.lastIndexOf(after);
-        assert.ok(index >= 0 && index < pane.indexOf(tag), pane);
-      }
-      return;
-    }
-    await Bun.sleep(60);
-  }
-  throw Error(`Missing fresh reload receipt ${tag}: ${pane}`);
-}
-
+  wait,
+  submit,
+  restored,
+} from "./reload-workspace.ts";
 try {
-  await mkdir(cwd);
-  await mkdir(agent);
-  await configure(agent);
-  await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
-  await mkdir(copy);
-  await mkdir(join(modules, ".bin"), { recursive: true });
-  for (const name of [
-    "package.json",
-    "src",
-    "tui",
-    "scripts",
-    "tests/fixture.ts",
-    "tests/node-loopback.ts",
-  ]) {
-    await cp(join(import.meta.dir, "..", name), join(copy, name), {
-      recursive: true,
-    });
-  }
-  await symlink(
-    join(import.meta.dir, "../node_modules"),
-    join(copy, "node_modules"),
-  );
-  // Stretch only the selected shutdown so the test can inject terminal input
-  // after the final idle probe, not into Pi's normal message queue.
-  const transport = join(copy, "tui/rpc.ts");
-  const rpcSource = await readFile(transport, "utf8");
-  const closeAnchor = "    closing = true;";
-  assert.ok(rpcSource.includes(closeAnchor), "missing RPC shutdown hook");
-  await writeFile(
-    transport,
-    rpcSource.replace(
-      closeAnchor,
-      `
-    if (require("node:fs").existsSync("delay-close")) {
-      require("node:fs").renameSync("delay-close", "closing-now");
-      const release = setInterval(() => {
-        if (!require("node:fs").existsSync("release-close")) return;
-        clearInterval(release);
-        close();
-      }, 20);
-      return;
-    }
-    ${closeAnchor}`,
-    ),
-  );
-  const devProfile = join(copy, "scripts/dev-profile.ts");
-  const profileSource = await readFile(devProfile, "utf8");
-  const startAnchor = "setupStandalone(pi, true);";
-  assert.ok(profileSource.includes(startAnchor), "missing dev profile hook");
-  await writeFile(
-    devProfile,
-    `import { existsSync, renameSync } from "node:fs";\n` +
-      profileSource.replace(
-        startAnchor,
-        `${startAnchor}
-      pi.on("session_start", async () => {
-        if (!existsSync("delay-start")) return;
-        renameSync("delay-start", "starting-now");
-        while (!existsSync("release-start")) await new Promise(resolve => setTimeout(resolve, 20));
-      });`,
-      ),
-  );
-  // Tag receipt creation, not render calls. The copied client still renders
-  // the actual timing and colors; reconnects without a restart have no receipt.
-  const view = join(copy, "tui/view.ts");
-  const source = await readFile(view, "utf8");
-  const hook = "reloaded(restored: boolean, elapsedMs: number) {";
-  const timing = "const full = ` ${label}${timing}`;";
-  assert.ok(
-    source.includes(hook) && source.includes(timing),
-    "missing receipt hooks",
-  );
-  await writeFile(
-    view,
-    source
-      .replace(
-        hook,
-        `${hook}
-    const fs = require("node:fs");
-    fs.appendFileSync("restart-count", "x");
-    const generation = fs.statSync("restart-count").size;`,
-      )
-      .replace(
-        timing,
-        "const full = ` ${label}${timing} [restart ${generation}]`;",
-      ),
-  );
-  devLauncher(modules, copy);
-  await mkdir(join(home, ".local/bin"), { recursive: true });
-  await symlink(launcher, join(home, ".local/bin/pi-hand-dev"));
-  await writeFile(join(cwd, "sample.txt"), "before");
-  const cmd =
-    'bun "$CLIENT" --no-mcp --no-extensions --workspace --provider localtest --model fixture --session "$HOME/my session.jsonl"';
-  tm(
-    "new-session",
-    "-d",
-    "-x",
-    "115",
-    "-y",
-    "40",
-    `${cmd}; echo EXIT=$?; exec bash --norc`,
-  );
-  await wait("fixture · off");
-  assert.match(tm("capture-pane", "-pe"), /38;2;179;139;255m/);
-  fixture.reply = "ORIGINAL RESPONSE";
-  submit("original user message");
-  await wait("Worked for");
-  assert.match(
-    JSON.stringify(required(requests[0]).messages[0]),
-    /pi-hand:reload/,
-  );
-  const header = async () =>
-    sessionId(required((await readFile(session, "utf8")).split("\n")[0]));
-  const id = await header();
-  submit("/reload");
-  await wait("Manual reload");
-  await restored();
-  assert.equal(await header(), id);
-  assert.ok(screen().includes("ORIGINAL RESPONSE"));
-  assert.equal(requests.length, 1);
-  const profile = join(copy, "src/profile.ts");
-  const original = await readFile(profile, "utf8");
-  await writeFile(profile, "export const invalid = ;");
-  await wait("Reload failed: source did not build");
-  assert.ok(screen().includes("ORIGINAL RESPONSE"));
-  tm("send-keys", "UNSENT DRAFT");
-  await writeFile(
-    profile,
-    original.replace("a terminal harness", "EDIT_MARK a terminal harness"),
-  );
-  await wait("Source changed");
-  await Bun.sleep(650);
-  assert.ok(screen().includes("UNSENT DRAFT"));
-  assert.ok(screen().includes("reload pending · clear draft"));
-  tm("send-keys", "C-c");
-  await restored();
-  assert.equal(requests.length, 1);
-  fixture.bashCall = {
-    description: "Restart live harness",
-    command: "pi-hand:reload",
-  };
-  fixture.repeat = 2;
-  fixture.reply = "MODEL FINISHED";
-  submit("request restart");
-  await wait("Model requested reload");
-  await restored();
-  assert.match(JSON.stringify(required(requests[1]).messages[0]), /EDIT_MARK/);
-  assert.match(
-    JSON.stringify(required(requests[2]).messages.at(-1)),
-    /Reload queued/,
-  );
-  assert.equal(requests.length, 3);
-  assert.equal(await header(), id);
-  assert.ok(screen().includes("MODEL FINISHED"));
+  const { header, id, cmd } = await import("./reload-start.ts");
   // A checkpoint is process-local. No restart until the operator discards it.
   submit("/checkpoint sample.txt");
   await wait("Checkpoint saved");
@@ -300,7 +92,7 @@ try {
   };
   fixture.repeat = 6;
   await wait("↻ [Self-prompt]");
-  generation++; // The continuation already completed the first restart.
+  countRestart(); // The continuation already completed the first restart.
   assert.match(
     tm("capture-pane", "-pe"),
     /38;2;98;205;227[^m]*m.*?↻ \[Self-prompt\]/,
