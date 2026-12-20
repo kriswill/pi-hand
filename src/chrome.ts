@@ -15,37 +15,7 @@ const emptyKeys: Keys = () => "";
 
 export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
   let binding: Keys = emptyKeys;
-  ctx.ui.setHeader((_tui, theme) => ({
-    invalidate() {},
-    render(width) {
-      const title =
-        theme.bold("pi-hand") + theme.fg("dim", `  v${pkg.version}`);
-      const model = [ctx.model?.id, ctx.thinkingLevel, ctx.model?.provider]
-        .filter(Boolean)
-        .join(" · ");
-      const path = ctx.cwd.startsWith(homedir() + "/")
-        ? "~" + ctx.cwd.slice(homedir().length)
-        : ctx.cwd;
-      const lines = [
-        title,
-        theme.italic("A terminal and a free hand."),
-        "",
-        model,
-        stripTerminalSequences(path),
-      ];
-      const mark = [" ⢀⣀⣀⣀⣀⡀ ", " ⠉⡏⠉⢹⠉⠁ ", "  ⡇  ⢸  ", " ⢀⡇  ⢸⡀ ", " ⠈⠁  ⠈⠁ "];
-      return lines.map((line, i) => {
-        const logo =
-          width < 46
-            ? ""
-            : theme.fg(i < 2 ? "accent" : "muted", present(mark[i])) + "  ";
-        return truncateToWidth(
-          ` ${logo}${i ? theme.fg("muted", line) : line}`,
-          width,
-        );
-      });
-    },
-  }));
+  header(ctx);
   // Use the native editor's padding for the prompt. No changes to cursor coordinates,
   // completion rows, pasted text or key handling.
 
@@ -85,4 +55,38 @@ export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
     });
   }
   return binding;
+}
+
+function header(ctx: ExtensionContext) {
+  ctx.ui.setHeader((_tui, theme) => ({
+    invalidate() {},
+    render(width) {
+      const title =
+        theme.bold("pi-hand") + theme.fg("dim", `  v${pkg.version}`);
+      const model = [ctx.model?.id, ctx.thinkingLevel, ctx.model?.provider]
+        .filter(Boolean)
+        .join(" · ");
+      const path = ctx.cwd.startsWith(homedir() + "/")
+        ? "~" + ctx.cwd.slice(homedir().length)
+        : ctx.cwd;
+      const lines = [
+        title,
+        theme.italic("A terminal and a free hand."),
+        "",
+        model,
+        stripTerminalSequences(path),
+      ];
+      const mark = [" ⢀⣀⣀⣀⣀⡀ ", " ⠉⡏⠉⢹⠉⠁ ", "  ⡇  ⢸  ", " ⢀⡇  ⢸⡀ ", " ⠈⠁  ⠈⠁ "];
+      return lines.map((line, i) => {
+        const logo =
+          width < 46
+            ? ""
+            : theme.fg(i < 2 ? "accent" : "muted", present(mark[i])) + "  ";
+        return truncateToWidth(
+          ` ${logo}${i ? theme.fg("muted", line) : line}`,
+          width,
+        );
+      });
+    },
+  }));
 }

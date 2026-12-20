@@ -10,9 +10,9 @@ import {
 import { ink } from "./colors.ts";
 import type { BashParameters } from "./bash.ts";
 
-type Row = { count?: number; hidden?: boolean };
+export type Row = { count?: number; hidden?: boolean };
 type Renderers = Pick<
-  ToolDefinition<BashParameters, BashToolDetails | undefined>,
+  ToolDefinition<BashParameters, BashToolDetails | undefined, Row>,
   "renderShell" | "renderCall" | "renderResult"
 >;
 
@@ -62,47 +62,65 @@ export const compactBash = (
         0,
       );
     }
-    const timer =
-      ctx.durationMs === undefined
-        ? ""
-        : ` · ${(ctx.durationMs / 1000).toFixed(1)}s`;
-    const timeout =
-      typeof args?.timeout === "number" ? args.timeout : defaultTimeout;
-    const command = stripTerminalSequences(String(args?.command ?? ""));
-    const preview = ctx.expanded
-      ? command
-      : truncateToWidth(command.replaceAll(/\s+/g, " "), 64);
-    const text =
-      rail +
-      theme.fg(ctx.isError ? "error" : "muted", title) +
-      `\n│  $ ${preview}` +
-      theme.fg("dim", ` · timeout ${timeout}s${timer}`);
-    return new Text(text, ctx.outputPad, 0);
+    return renderCommand(args, theme, ctx, defaultTimeout, title, rail);
   },
-  renderResult(result, options, theme, ctx) {
-    if (options.isPartial || (!options.expanded && !ctx.isError)) {
-      return new Text("", 0, 0);
-    }
-    const output = result.content
-      .map((part) => (part.type === "text" ? part.text : ""))
-      .join("\n");
-    const lines = stripTerminalSequences(output).trimEnd().split("\n");
-    const body = options.expanded
-      ? lines
-      : lines.slice(-7).map((line) => truncateToWidth(line, 120));
-    if (body.length < lines.length) {
-      const key = ctx.keyText("app.tools.expand");
-      body.unshift(
-        `… +${lines.length - body.length} earlier lines${key ? ` (${key})` : ""}`,
-      );
-    }
-    return new Text(
-      theme.fg(
-        ctx.isError ? "error" : "toolOutput",
-        "│    " + body.join("\n│    "),
-      ),
-      ctx.outputPad,
-      0,
-    );
-  },
+  renderResult,
 });
+
+const renderResult: NonNullable<Renderers["renderResult"]> = (
+  result,
+  options,
+  theme,
+  ctx,
+) => {
+  if (options.isPartial || (!options.expanded && !ctx.isError)) {
+    return new Text("", 0, 0);
+  }
+  const output = result.content
+    .map((part) => (part.type === "text" ? part.text : ""))
+    .join("\n");
+  const lines = stripTerminalSequences(output).trimEnd().split("\n");
+  const body = options.expanded
+    ? lines
+    : lines.slice(-7).map((line) => truncateToWidth(line, 120));
+  if (body.length < lines.length) {
+    const key = ctx.keyText("app.tools.expand");
+    body.unshift(
+      `… +${lines.length - body.length} earlier lines${key ? ` (${key})` : ""}`,
+    );
+  }
+  return new Text(
+    theme.fg(
+      ctx.isError ? "error" : "toolOutput",
+      "│    " + body.join("\n│    "),
+    ),
+    ctx.outputPad,
+    0,
+  );
+};
+type Call = Parameters<NonNullable<Renderers["renderCall"]>>;
+function renderCommand(
+  args: Call[0],
+  theme: Call[1],
+  ctx: Call[2],
+  defaultTimeout: number,
+  title: string,
+  rail: string,
+) {
+  const timer =
+    ctx.durationMs === undefined
+      ? ""
+      : ` · ${(ctx.durationMs / 1000).toFixed(1)}s`;
+  const timeout =
+    typeof args?.timeout === "number" ? args.timeout : defaultTimeout;
+  const command = stripTerminalSequences(String(args?.command ?? ""));
+  const preview = ctx.expanded
+    ? command
+    : truncateToWidth(command.replaceAll(/\s+/g, " "), 64);
+  const text =
+    rail +
+    theme.fg(ctx.isError ? "error" : "muted", title) +
+    `\n│  $ ${preview}` +
+    theme.fg("dim", ` · timeout ${timeout}s${timer}`);
+  return new Text(text, ctx.outputPad, 0);
+}

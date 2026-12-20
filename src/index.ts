@@ -42,21 +42,59 @@ export function registerProfile(
   pi: ExtensionAPI,
   standalone: boolean,
   dev = false,
-): void {
-  pi.registerFlag("hand", {
-    type: "boolean",
-    default: false,
-    description:
-      "Use pi-hand: minimal default preamble and only already-enabled Bash",
+) {
+  const profile = profileServices(pi, standalone, dev);
+  startSessions(profile);
+  configurePrompt(profile);
+  registerHand(profile);
+}
+function profileServices(pi: ExtensionAPI, standalone: boolean, dev = false) {
+  const state: ProfileState = { installed: false };
+  const { ui, enabled, metrics } = features(pi);
+  const pictx = contextFlags(pi, enabled);
+  const services = contexts(
+    pi,
+    standalone,
+    enabled,
+    pictx,
+    (ctx) => state.policy?.(ctx) === true,
+  );
+  const counters = reporting(pi, standalone, enabled, state, services);
+  const profile = {
+    pi,
+    standalone,
+    dev,
+    state,
+    enabled,
+    ui,
+    metrics,
+    pictx,
+    ...services,
+    ...counters,
+  };
+  return profile;
+}
+
+function publishAuth(ctx: ExtensionContext, model = ctx.model) {
+  const registry = ctx.modelRegistry;
+  if (model && !registryModel(model)) {
+    return;
+  }
+  const label = !model
+    ? "no model"
+    : registry.isUsingOAuth(model)
+      ? "OAuth configured"
+      : registry.hasConfiguredAuth(model)
+        ? "configured"
+        : "not configured";
+  publish(ctx.ui, { kind: "auth", value: label });
+  publish(ctx.ui, {
+    kind: "account",
+    value: model ? registry.getProviderDisplayName(model.provider) : "unknown",
   });
-  pi.registerFlag("hand-client", {
-    type: "boolean",
-    default: false,
-    description: "Report auth mode to the standalone client",
-  });
-  const ui = setupPresentation(pi);
-  const enabled = () => pi.getFlag("hand") === true;
-  const metrics = setupMetrics(pi, enabled);
+}
+
+function contextFlags(pi: ExtensionAPI, enabled: () => boolean) {
   pi.registerFlag("hand-pictx", {
     type: "boolean",
     default: false,
@@ -91,14 +129,34 @@ export function registerProfile(
     description:
       "Ask before model context edits instead of applying them automatically",
   });
+  return pictx;
+}
+function features(pi: ExtensionAPI) {
+  pi.registerFlag("hand", {
+    type: "boolean",
+    default: false,
+    description:
+      "Use pi-hand: minimal default preamble and only already-enabled Bash",
+  });
+  pi.registerFlag("hand-client", {
+    type: "boolean",
+    default: false,
+    description: "Report auth mode to the standalone client",
+  });
+  const ui = setupPresentation(pi);
+  const enabled = () => pi.getFlag("hand") === true;
+  const metrics = setupMetrics(pi, enabled);
+  return { ui, enabled, metrics };
+}
+function contexts(
+  pi: ExtensionAPI,
+  standalone: boolean,
+  enabled: () => boolean,
+  pictx: () => boolean,
+  allowed: (ctx: ExtensionContext) => boolean,
+) {
   const { proactive, automatic, writes, reads, batches, advertise, permitted } =
-    contextCapabilities(
-      pi,
-      standalone,
-      enabled,
-      pictx,
-      (ctx) => policy?.(ctx) === true,
-    );
+    contextCapabilities(pi, standalone, enabled, pictx, allowed);
   const proposals = setupProposals(
     pi,
     (ctx) => writes() && permitted(ctx),
@@ -116,25 +174,41 @@ export function registerProfile(
   const monitor = setupMonitor(pi);
   const context = setupContext(pi, enabled, proposals, recall);
   setupRollover(pi, pictx);
-  let installed = false;
-  let configureTitles: ReturnType<typeof registerBash> | undefined;
+  return {
+    proactive,
+    automatic,
+    writes,
+    reads,
+    batches,
+    advertise,
+    permitted,
+    proposals,
+    recall,
+    monitor,
+    context,
+  };
+}
+function reporting(
+  pi: ExtensionAPI,
+  standalone: boolean,
+  enabled: () => boolean,
+  state: ProfileState,
+  { monitor, advertise, proposals }: ReturnType<typeof contexts>,
+) {
   const titles = standalone
-    ? setupTitles(pi, () => installed && enabled())
+    ? setupTitles(pi, () => state.installed && enabled())
     : undefined;
   pi.registerFlag("hand-strategy", {
     type: "string",
     default: "passive",
     description: `With --hand-feedback and --hand-pictx: ${strategies.join(", ")}`,
   });
-  let guidance: ((ctx: ExtensionContext) => Dynamic | undefined) | undefined;
-  // The standalone launcher resolves its own default and explicit opt-out.
-  let policy: ((ctx: ExtensionContext) => boolean) | undefined;
   const telemetry = setupTelemetry(
     pi,
     enabled,
     !standalone,
     (ctx, usage, calls) =>
-      policy?.(ctx)
+      state.policy?.(ctx)
         ? monitor.signal(
             ctx,
             usage,
@@ -146,19 +220,38 @@ export function registerProfile(
   const feedback = setupFeedback(
     pi,
     enabled,
-    (ctx) => guidance?.(ctx),
+    (ctx) => state.guidance?.(ctx),
     telemetry.active,
   );
 
-  const canReload = (ctx: ExtensionContext) =>
-    dev &&
-    standalone &&
-    installed &&
-    enabled() &&
-    clientAttached(pi, ctx) &&
-    ctx.isProjectTrusted() &&
-    !!ctx.sessionManager.getSessionFile() &&
-    pi.getActiveTools().includes("bash");
+  return { feedback, telemetry, titles };
+}
+function publishWorkspace(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  tools: Array<string>,
+  installed: boolean,
+) {
+  if (clientAttached(pi, ctx)) {
+    const manager = ctx.sessionManager;
+    const sameRoot =
+      manager.getCwd() === ctx.cwd && manager.getHeader()?.cwd === ctx.cwd;
+    publish(ctx.ui, {
+      kind: "workspace",
+      value:
+        installed && ctx.isProjectTrusted() && sameRoot
+          ? { id: manager.getSessionId(), cwd: ctx.cwd }
+          : undefined,
+    });
+  }
+  if (ctx.hasUI) {
+    ctx.ui.setStatus(
+      "pi-hand",
+      tools.length ? "pi-hand · bash" : "pi-hand · no tools",
+    );
+  }
+}
+function clientStatus(pi: ExtensionAPI, enabled: () => boolean) {
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
     if (!enabled() || !clientAttached(pi, ctx)) {
       return;
@@ -176,22 +269,57 @@ export function registerProfile(
   pi.on("model_select", ({ model }, ctx) => {
     authStatus(ctx, model);
   });
+  return (ctx: ExtensionContext) => {
+    authStatus(ctx);
+    mcpStatus(ctx);
+  };
+}
+type Profile = ReturnType<typeof profileServices>;
+function reloadGuard({ pi, state, dev, standalone, enabled }: Profile) {
+  const canReload = (ctx: ExtensionContext) =>
+    dev &&
+    standalone &&
+    state.installed &&
+    enabled() &&
+    clientAttached(pi, ctx) &&
+    ctx.isProjectTrusted() &&
+    !!ctx.sessionManager.getSessionFile() &&
+    pi.getActiveTools().includes("bash");
+  return canReload;
+}
+function startSessions(profile: Profile) {
+  const {
+    pi,
+    state,
+    enabled,
+    ui,
+    feedback,
+    writes,
+    proposals,
+    reads,
+    recall,
+    proactive,
+    monitor,
+    permitted,
+    dev,
+  } = profile;
+  const canReload = reloadGuard(profile);
+  const notify = clientStatus(pi, enabled);
   pi.on("session_start", (_event, ctx) => {
-    guidance = undefined;
-    policy = undefined;
+    state.guidance = undefined;
+    state.policy = undefined;
     const compact = ui.start(ctx);
     if (!enabled()) {
       return;
     }
-    authStatus(ctx);
-    mcpStatus(ctx);
+    notify(ctx);
     const tools = shellOnly(pi.getActiveTools());
     const bash =
       tools.length && pi.getAllTools().find((tool) => tool.name === "bash");
-    installed = !!bash && bash.sourceInfo.source === "builtin";
-    configureTitles = undefined;
-    if (installed) {
-      configureTitles = registerBash(
+    state.installed = !!bash && bash.sourceInfo.source === "builtin";
+    state.configureTitles = undefined;
+    if (state.installed) {
+      state.configureTitles = registerBash(
         pi,
         ctx.cwd,
         compact,
@@ -207,38 +335,37 @@ export function registerProfile(
       );
     }
     pi.setActiveTools(tools);
-    if (clientAttached(pi, ctx)) {
-      const manager = ctx.sessionManager;
-      const sameRoot =
-        manager.getCwd() === ctx.cwd && manager.getHeader()?.cwd === ctx.cwd;
-      publish(ctx.ui, {
-        kind: "workspace",
-        value:
-          installed && ctx.isProjectTrusted() && sameRoot
-            ? { id: manager.getSessionId(), cwd: ctx.cwd }
-            : undefined,
-      });
-    }
-    if (ctx.hasUI) {
-      ctx.ui.setStatus(
-        "pi-hand",
-        tools.length ? "pi-hand · bash" : "pi-hand · no tools",
-      );
-    }
+    publishWorkspace(pi, ctx, tools, state.installed);
   });
-
+}
+function configurePrompt(profile: Profile) {
+  const {
+    pi,
+    enabled,
+    state,
+    standalone,
+    dev,
+    advertise,
+    proactive,
+    automatic,
+    batches,
+    pictx,
+    feedback,
+    titles,
+  } = profile;
+  const canReload = reloadGuard(profile);
   pi.on("before_agent_start", (event, ctx) => {
     if (!enabled()) {
       return;
     }
-    guidance = undefined;
-    policy = undefined;
+    state.guidance = undefined;
+    state.policy = undefined;
     const prompt = composePrompt(event.systemPromptOptions, {
       standalone,
       dev,
       canReload: () => canReload(ctx),
       context: () => {
-        if (!installed || !ctx.isProjectTrusted()) {
+        if (!state.installed || !ctx.isProjectTrusted()) {
           return;
         }
         const available = advertise(ctx);
@@ -259,23 +386,36 @@ export function registerProfile(
     const resolved = (current: ExtensionContext) =>
       prompt.resolved(current.getSystemPrompt(), pi.getActiveTools());
     if (prompt.proactive) {
-      policy = resolved;
+      state.policy = resolved;
     }
     if (prompt.mode) {
-      guidance = (current) => (resolved(current) ? prompt.mode : undefined);
+      state.guidance = (current) =>
+        resolved(current) ? prompt.mode : undefined;
     }
-    if (configureTitles && titles) {
-      configureTitles(titles(ctx, prompt.title));
+    if (state.configureTitles && titles) {
+      state.configureTitles(titles(ctx, prompt.title));
     }
   });
-
+}
+function registerHand({
+  pi,
+  state,
+  writes,
+  proposals,
+  enabled,
+  context,
+  metrics,
+  telemetry,
+  ui,
+  feedback,
+}: Profile) {
   pi.registerCommand("hand", {
     description:
       "Status, /hand stats, /hand telemetry [on|off] or /hand context",
     handler: async (args, ctx) => {
       if (
         writes() &&
-        installed &&
+        state.installed &&
         /^context (grant(?: |$)|revoke$)/.test(args.trim())
       ) {
         return proposals.permission(args.trim().slice(8), ctx);
@@ -288,40 +428,42 @@ export function registerProfile(
         return;
       }
       if (enabled() && /^telemetry(?:\s|$)/.test(args.trim())) {
-        const mode = args.trim().slice(9).trim();
-        if (mode === "on" || mode === "off") {
-          telemetry.set(mode === "on");
-        } else if (mode) {
-          ctx.ui.notify("Usage: /hand telemetry [on|off]", "warning");
-          return;
-        }
-        ctx.ui.notify(
-          `pi-hand${telemetry.label(ctx) || " · telemetry off"}`,
-          "info",
-        );
+        showTelemetry(args, ctx, telemetry);
         return;
       }
-      const tools = pi.getActiveTools().join(", ") || "none";
-      ctx.ui.notify(
-        `pi-hand ${enabled() ? "on" : "off"} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? " · feedback requested" : ""}${telemetry.label(ctx)}`,
-        "info",
-      );
+      showStatus(ctx);
     },
   });
+  function showStatus(ctx: ExtensionContext) {
+    const tools = pi.getActiveTools().join(", ") || "none";
+    ctx.ui.notify(
+      `pi-hand ${enabled() ? "on" : "off"} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? " · feedback requested" : ""}${telemetry.label(ctx)}`,
+      "info",
+    );
+  }
 }
-
-function publishAuth(ctx: ExtensionContext, model = ctx.model) {
-  const registry = ctx.modelRegistry;
-  const label = !model
-    ? "no model"
-    : registry.isUsingOAuth(model)
-      ? "OAuth configured"
-      : registry.hasConfiguredAuth(model)
-        ? "configured"
-        : "not configured";
-  publish(ctx.ui, { kind: "auth", value: label });
-  publish(ctx.ui, {
-    kind: "account",
-    value: model ? registry.getProviderDisplayName(model.provider) : "unknown",
-  });
+function showTelemetry(
+  args: string,
+  ctx: ExtensionContext,
+  telemetry: Profile["telemetry"],
+) {
+  const mode = args.trim().slice(9).trim();
+  if (mode === "on" || mode === "off") {
+    telemetry.set(mode === "on");
+  } else if (mode) {
+    ctx.ui.notify("Usage: /hand telemetry [on|off]", "warning");
+    return;
+  }
+  ctx.ui.notify(`pi-hand${telemetry.label(ctx) || " · telemetry off"}`, "info");
+}
+type ProfileState = {
+  installed: boolean;
+  configureTitles?: ReturnType<typeof registerBash>;
+  policy?: (ctx: ExtensionContext) => boolean;
+  guidance?: (ctx: ExtensionContext) => Dynamic | undefined;
+};
+function registryModel(
+  model: NonNullable<ExtensionContext["model"]>,
+): model is Parameters<ExtensionContext["modelRegistry"]["isUsingOAuth"]>[0] {
+  return typeof model.api === "string";
 }

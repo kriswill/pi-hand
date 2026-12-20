@@ -35,6 +35,56 @@ export function setupTelemetry(
     calls: number,
   ) => string,
 ) {
+  const launchSetting = registerFlags(pi, defaultOn);
+  const state: TelemetryState = { forced: notForced };
+  const requested = () => enabled() && (state.override ?? launchSetting());
+  // Pi folds a forced prompt into the head *after* context_with_system,
+  // discarding later system updates. Retain M2b on that path.
+
+  pi.on("before_agent_start", ({ systemPromptOptions }) => {
+    if (enabled()) {
+      state.forced = () => forcedPrompt(systemPromptOptions);
+    }
+  });
+  const active = (ctx: ExtensionContext) => {
+    if (!requested() || state.forced() || !ctx.isProjectTrusted()) {
+      return false;
+    }
+    const compat = ctx.model?.compat;
+    return (
+      !!compat &&
+      "supportsMidConvoSystemMessages" in compat &&
+      compat.supportsMidConvoSystemMessages === true
+    );
+  };
+  const clearReceipt = observe(pi, enabled, active, details, state);
+  return {
+    active,
+    set(value: boolean) {
+      if (!value) {
+        clearReceipt();
+      }
+      state.override = value;
+    },
+    label(ctx: ExtensionContext) {
+      if (!requested() && state.override === undefined) {
+        return "";
+      }
+      const status = !requested()
+        ? "off"
+        : active(ctx)
+          ? "per call"
+          : "unavailable (trust/model/prompt)";
+      const scope =
+        state.override === undefined ? "" : " (until session change or reload)";
+      return ` · telemetry ${status}${scope}`;
+    },
+  };
+}
+
+const notForced: () => boolean = () => false;
+
+function registerFlags(pi: ExtensionAPI, defaultOn: boolean) {
   pi.registerFlag("hand-telemetry", {
     type: "boolean",
     default: defaultOn,
@@ -51,31 +101,67 @@ export function setupTelemetry(
   const launchSetting = () =>
     pi.getFlag("hand-telemetry") === true &&
     (!defaultOn || pi.getFlag("no-hand-telemetry") !== true);
-  let override: boolean | undefined;
-  const requested = () => enabled() && (override ?? launchSetting());
-  // Pi folds a forced prompt into the head *after* context_with_system,
-  // discarding later system updates. Retain M2b on that path.
-  let forced = notForced;
-  pi.on("before_agent_start", ({ systemPromptOptions }) => {
-    if (enabled()) {
-      forced = () => forcedPrompt(systemPromptOptions);
-    }
-  });
-  const active = (ctx: ExtensionContext) => {
-    if (!requested() || forced() || !ctx.isProjectTrusted()) {
-      return false;
-    }
-    const compat = ctx.model?.compat;
-    return (
-      !!compat &&
-      "supportsMidConvoSystemMessages" in compat &&
-      compat.supportsMidConvoSystemMessages === true
-    );
-  };
+  return launchSetting;
+}
+function observe(
+  pi: ExtensionAPI,
+  enabled: () => boolean,
+  active: (ctx: ExtensionContext) => boolean,
+  details: Parameters<typeof setupTelemetry>[3],
+  state: TelemetryState,
+) {
   let start: number | undefined;
   let receipt = "";
-  pi.on("session_compact", ({ reason, compactionEntry }, ctx) => {
+  recordCompaction(pi, active, (text) => {
+    receipt = text;
+  });
+  const reset = () => {
     receipt = "";
+    start = undefined;
+    state.forced = notForced;
+  };
+  pi.on("session_start", () => {
+    state.override = undefined;
+    reset();
+  });
+  pi.on("session_tree", reset);
+  pi.on("agent_settled", () => {
+    start = undefined;
+    // Keep /hand accurate until the next prompt, without retaining its contents.
+    const wasForced = state.forced();
+    state.forced = () => wasForced;
+  });
+  pi.on("agent_start", () => {
+    if (enabled()) {
+      start ??= performance.now();
+    }
+  });
+  pi.on("context_with_system", ({ messages }, ctx) => {
+    // Do not carry an ineligible request’s receipt into a later task.
+    const compacted = receipt;
+    receipt = "";
+    if (!active(ctx) || messages[0]?.role !== "system") {
+      return;
+    }
+    const content = summary(ctx, start, compacted, details);
+    return {
+      messages: [
+        ...messages,
+        { role: "system", content, timestamp: Date.now() },
+      ],
+    };
+  });
+  return () => {
+    receipt = "";
+  };
+}
+function recordCompaction(
+  pi: ExtensionAPI,
+  active: (ctx: ExtensionContext) => boolean,
+  set: (text: string) => void,
+) {
+  pi.on("session_compact", ({ reason, compactionEntry }, ctx) => {
+    set("");
     if (!active(ctx)) {
       return;
     }
@@ -91,76 +177,29 @@ export function setupTelemetry(
       .messages.reduce((sum, message) => sum + estimateTokens(message), 0);
     const after = occupancy({ tokens, contextWindow });
     const trigger = reason === "manual" ? reason : `automatic ${reason}`;
-    receipt = ` | context compacted: ${trigger}; before ${before}; saved projection after ${after}; summary retained`;
+    set(
+      ` | context compacted: ${trigger}; before ${before}; saved projection after ${after}; summary retained`,
+    );
   });
-  const reset = () => {
-    receipt = "";
-    start = undefined;
-    forced = notForced;
-  };
-  pi.on("session_start", () => {
-    override = undefined;
-    reset();
-  });
-  pi.on("session_tree", reset);
-  pi.on("agent_settled", () => {
-    start = undefined;
-    // Keep /hand accurate until the next prompt, without retaining its contents.
-    const wasForced = forced();
-    forced = () => wasForced;
-  });
-  pi.on("agent_start", () => {
-    if (enabled()) {
-      start ??= performance.now();
-    }
-  });
-  pi.on("context_with_system", ({ messages }, ctx) => {
-    // Do not carry an ineligible request’s receipt into a later task.
-    const compacted = receipt;
-    receipt = "";
-    if (!active(ctx) || messages[0]?.role !== "system") {
-      return;
-    }
-    const { session } = branchStats(ctx.sessionManager.getBranch());
-    const elapsed =
-      start === null || start === undefined
-        ? "?"
-        : `${Math.floor((performance.now() - start) / 1000)}s`;
-    const created = Date.parse(ctx.sessionManager.getHeader()?.timestamp ?? "");
-    const age = Date.now() - created;
-    const elapsedSession = age >= 0 ? `${Math.floor(age / 1000)}s` : "?";
-    const usage = ctx.getContextUsage();
-    const inventory = details?.(ctx, usage, session.calls) ?? "";
-    const content = `[pi-hand: turn ${session.calls + 1} | context ${occupancy(usage)} | ${session.snapshot()}${inventory} | elapsed ${elapsedSession} | run ${elapsed}${compacted}]`;
-    return {
-      messages: [
-        ...messages,
-        { role: "system", content, timestamp: Date.now() },
-      ],
-    };
-  });
-  return {
-    active,
-    set(value: boolean) {
-      if (!value) {
-        receipt = "";
-      }
-      override = value;
-    },
-    label(ctx: ExtensionContext) {
-      if (!requested() && override === undefined) {
-        return "";
-      }
-      const status = !requested()
-        ? "off"
-        : active(ctx)
-          ? "per call"
-          : "unavailable (trust/model/prompt)";
-      const scope =
-        override === undefined ? "" : " (until session change or reload)";
-      return ` · telemetry ${status}${scope}`;
-    },
-  };
 }
 
-const notForced: () => boolean = () => false;
+type TelemetryState = { forced: () => boolean; override?: boolean };
+function summary(
+  ctx: ExtensionContext,
+  start: number | undefined,
+  compacted: string,
+  details: Parameters<typeof setupTelemetry>[3],
+) {
+  const { session } = branchStats(ctx.sessionManager.getBranch());
+  const elapsed =
+    start === null || start === undefined
+      ? "?"
+      : `${Math.floor((performance.now() - start) / 1000)}s`;
+  const created = Date.parse(ctx.sessionManager.getHeader()?.timestamp ?? "");
+  const age = Date.now() - created;
+  const elapsedSession = age >= 0 ? `${Math.floor(age / 1000)}s` : "?";
+  const usage = ctx.getContextUsage();
+  const inventory = details?.(ctx, usage, session.calls) ?? "";
+  const content = `[pi-hand: turn ${session.calls + 1} | context ${occupancy(usage)} | ${session.snapshot()}${inventory} | elapsed ${elapsedSession} | run ${elapsed}${compacted}]`;
+  return content;
+}

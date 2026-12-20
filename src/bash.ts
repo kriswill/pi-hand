@@ -11,7 +11,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import type { activity } from "./tool-view.ts";
+import type { activity, Row } from "./tool-view.ts";
 import { compactBash } from "./tool-view.ts";
 import { ShellOutput } from "./output.ts";
 import { shellOnly } from "./profile.ts";
@@ -40,6 +40,14 @@ const parameters = Type.Object({
 
 export type BashParameters = typeof parameters;
 
+type NativeCall = NonNullable<
+  ReturnType<typeof createBashToolDefinition>["renderCall"]
+>;
+type Bash = ToolDefinition<
+  BashParameters,
+  BashToolDetails | undefined,
+  Row & Parameters<NativeCall>[2]["state"]
+>;
 export function registerBash(
   pi: ExtensionAPI,
   cwd: string,
@@ -49,7 +57,7 @@ export function registerBash(
   canReload?: (ctx: ExtensionContext) => boolean,
 ) {
   const builtin = createBashToolDefinition(cwd);
-  const tool: ToolDefinition<BashParameters, BashToolDetails | undefined> = {
+  const tool: Bash = {
     name: "bash",
     label: "Bash",
     parameters,
@@ -70,98 +78,8 @@ export function registerBash(
       );
     },
     renderResult: builtin.renderResult,
-    ...(group ? compactBash(defaultTimeout, group) : {}),
-    async execute(
-      id,
-      { command, timeout = defaultTimeout },
-      signal,
-      update,
-      ctx,
-    ) {
-      if (canReload && command.trim() === "pi-hand:reload") {
-        const accepted = !signal?.aborted && canReload(ctx);
-        if (accepted) {
-          publish(ctx.ui, {
-            kind: "reload",
-            value: ctx.sessionManager.getSessionId(),
-          });
-        }
-        return {
-          content: [
-            {
-              type: "text",
-              text: accepted
-                ? "Reload queued for when idle. Finish this turn; no further call is needed."
-                : "Reload unavailable for this session.",
-            },
-          ],
-          details: undefined,
-          isError: !accepted,
-        };
-      }
-      if (helper && reserved(command)) {
-        return helper(command.trimStart(), id, ctx, signal);
-      }
-      const { shellPath, shellCommandPrefix } = pi.getSettings();
-      const local = createLocalBashOperations({ shellPath });
-      const output = new ShellOutput();
-      // Let Pi construct the spawn context and handle termination. Divert the
-      // stream before its accumulator so there is only one overflow artifact.
-      const tool = createBashToolDefinition(cwd, {
-        commandPrefix: shellCommandPrefix,
-        operations: {
-          exec: (cmd, dir, options) =>
-            local.exec(cmd, dir, {
-              ...options,
-              onData: (chunk) => output.append(chunk),
-            }),
-        },
-      });
-      const start = performance.now();
-      let status: string;
-      let isError = true;
-      try {
-        const result = await tool.execute(
-          id,
-          { command, timeout },
-          signal,
-          update,
-          ctx,
-        );
-        const data = result.structuredContent;
-        if (
-          !data ||
-          typeof data !== "object" ||
-          !("exit_code" in data) ||
-          typeof data.exit_code !== "number"
-        ) {
-          throw new Error("Missing Bash exit code");
-        }
-        const code = data.exit_code;
-        status = `Exit code: ${code}`;
-        isError = code !== 0;
-      } catch (error) {
-        status = error instanceof Error ? error.message : String(error);
-      }
-      const { text, path, error } = output.finish(signal?.aborted);
-      const elapsed = ((performance.now() - start) / 1000).toFixed(3);
-      const artifact = path
-        ? `Full output: ${path}`
-        : error
-          ? `Could not save full output: ${error}`
-          : "";
-      const body = [text, artifact, `${status} · ${elapsed}s`]
-        .filter(Boolean)
-        .join("\n\n");
-      if (!signal?.aborted) {
-        completed?.(id);
-      }
-      return {
-        content: [{ type: "text", text: body }],
-        details: undefined,
-        isError,
-      };
-    },
+    ...(group ? compactBash(defaultTimeout, group) : null),
+    execute: executor(pi, cwd, completed, helper, canReload),
   };
   pi.registerTool(tool);
   let active = false;
@@ -189,4 +107,126 @@ export function registerBash(
     pi.setActiveTools(selected);
     active = titles;
   };
+}
+
+function executor(
+  pi: ExtensionAPI,
+  cwd: string,
+  completed?: (id: string) => void,
+  helper?: Helper,
+  canReload?: (ctx: ExtensionContext) => boolean,
+): Bash["execute"] {
+  return async (
+    id,
+    { command, timeout = defaultTimeout },
+    signal,
+    update,
+    ctx,
+  ) => {
+    if (canReload && command.trim() === "pi-hand:reload") {
+      return reload(ctx, canReload, signal);
+    }
+    if (helper && reserved(command)) {
+      return helper(command.trimStart(), id, ctx, signal);
+    }
+    const { tool, output } = shell(pi, cwd);
+    const start = performance.now();
+    let status: string;
+    let isError = true;
+    try {
+      const result = await tool.execute(
+        id,
+        { command, timeout },
+        signal,
+        update,
+        ctx,
+      );
+      const code = exitCode(result.structuredContent);
+      status = `Exit code: ${code}`;
+      isError = code !== 0;
+    } catch (error) {
+      status = error instanceof Error ? error.message : String(error);
+    }
+    const body = receipt(output.finish(signal?.aborted), start, status);
+    if (!signal?.aborted) {
+      completed?.(id);
+    }
+    return {
+      content: [{ type: "text", text: body }],
+      details: undefined,
+      isError,
+    };
+  };
+}
+function reload(
+  ctx: ExtensionContext,
+  canReload: (ctx: ExtensionContext) => boolean,
+  signal?: AbortSignal,
+) {
+  const accepted = !signal?.aborted && canReload(ctx);
+  if (accepted) {
+    publish(ctx.ui, {
+      kind: "reload",
+      value: ctx.sessionManager.getSessionId(),
+    });
+  }
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: accepted
+          ? "Reload queued for when idle. Finish this turn; no further call is needed."
+          : "Reload unavailable for this session.",
+      },
+    ],
+    details: undefined,
+    isError: !accepted,
+  };
+}
+function shell(pi: ExtensionAPI, cwd: string) {
+  const { shellPath, shellCommandPrefix } = pi.getSettings();
+  const local = createLocalBashOperations({ shellPath });
+  const output = new ShellOutput();
+  // Let Pi construct the spawn context and handle termination. Divert the
+  // stream before its accumulator so there is only one overflow artifact.
+  const tool = createBashToolDefinition(cwd, {
+    commandPrefix: shellCommandPrefix,
+    operations: {
+      exec: (cmd, dir, options) =>
+        local.exec(cmd, dir, {
+          ...options,
+          onData: (chunk) => output.append(chunk),
+        }),
+    },
+  });
+  return { tool, output };
+}
+function exitCode(data: unknown) {
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("exit_code" in data) ||
+    typeof data.exit_code !== "number"
+  ) {
+    throw new Error("Missing Bash exit code");
+  }
+  return data.exit_code;
+}
+
+function receipt(
+  result: ReturnType<ShellOutput["finish"]>,
+  start: number,
+  status: string,
+) {
+  const { text, path, error } = result;
+  const elapsed = ((performance.now() - start) / 1000).toFixed(3);
+  const artifact = path
+    ? `Full output: ${path}`
+    : error
+      ? `Could not save full output: ${error}`
+      : "";
+  const body = [text, artifact, `${status} · ${elapsed}s`]
+    .filter(Boolean)
+    .join("\n\n");
+  return body;
 }

@@ -16,30 +16,13 @@ export function withFeedback(
   guidance?: (tokens: number, window: number) => string,
   separateStats = false,
 ) {
-  const last = messages.at(-1);
-  if (
-    !id ||
-    last?.role !== "toolResult" ||
-    last.toolCallId !== id ||
-    last.toolName !== "bash" ||
-    last.content.length !== 1
-  ) {
+  const target = feedbackTarget(messages, id);
+  if (!target) {
     return;
   }
-  const block = last.content[0];
-  if (block?.type !== "text") {
-    return;
-  }
+  const { last, block } = target;
   const current = usage();
-  if (
-    !current ||
-    current.tokens === null ||
-    current.tokens === undefined ||
-    !Number.isSafeInteger(current.tokens) ||
-    current.tokens < 0 ||
-    !Number.isSafeInteger(current.contextWindow) ||
-    current.contextWindow <= 0
-  ) {
+  if (!usable(current)) {
     return;
   }
   const extra = guidance?.(current.tokens, current.contextWindow);
@@ -79,17 +62,7 @@ export function setupFeedback(
   pi.on("session_tree", clear);
   pi.on("session_compact", clear);
   pi.on("agent_settled", clear);
-  // Pi can reject the next batch before execute() runs, even for a reused ID.
-  // Retain the prior completion for provider retries without a new tool batch.
-  pi.on("message_end", ({ message }) => {
-    if (
-      latest &&
-      message.role === "assistant" &&
-      message.content.some((p) => p.type === "toolCall")
-    ) {
-      clear();
-    }
-  });
+  clearOnBatch(pi, () => !!latest, clear);
   pi.on("context", ({ messages }, ctx) => {
     const result = latest;
     if (!result || !active()) {
@@ -120,4 +93,53 @@ export function setupFeedback(
       }
     },
   };
+}
+
+function usable(
+  current?: ContextUsage,
+): current is ContextUsage & { tokens: number } {
+  return !(
+    !current ||
+    current.tokens === null ||
+    current.tokens === undefined ||
+    !Number.isSafeInteger(current.tokens) ||
+    current.tokens < 0 ||
+    !Number.isSafeInteger(current.contextWindow) ||
+    current.contextWindow <= 0
+  );
+}
+function clearOnBatch(
+  pi: ExtensionAPI,
+  pending: () => boolean,
+  clear: () => void,
+) {
+  // Pi can reject the next batch before execute() runs, even for a reused ID.
+  // Retain the prior completion for provider retries without a new tool batch.
+  pi.on("message_end", ({ message }) => {
+    if (
+      pending() &&
+      message.role === "assistant" &&
+      message.content.some((p) => p.type === "toolCall")
+    ) {
+      clear();
+    }
+  });
+}
+
+function feedbackTarget(messages: ContextEvent["messages"], id?: string) {
+  const last = messages.at(-1);
+  if (
+    !id ||
+    last?.role !== "toolResult" ||
+    last.toolCallId !== id ||
+    last.toolName !== "bash" ||
+    last.content.length !== 1
+  ) {
+    return;
+  }
+  const block = last.content[0];
+  if (block?.type !== "text") {
+    return;
+  }
+  return { last, block };
 }

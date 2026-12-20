@@ -9,11 +9,13 @@ export default function standalone(pi: ExtensionAPI) {
 }
 
 export function setupStandalone(pi: ExtensionAPI, dev: boolean) {
-  const client: ExtensionAPI = Object.create(pi);
-  client.registerFlag = (name, options) =>
-    pi.registerFlag(`standalone-${name}`, options);
-  client.getFlag = (name) => pi.getFlag(`standalone-${name}`);
-  client.registerCommand = (name, options) =>
-    pi.registerCommand(`standalone-${name}`, options);
+  const client: ExtensionAPI = {
+    ...pi,
+    registerFlag: (name, options) =>
+      pi.registerFlag(`standalone-${name}`, options),
+    getFlag: (name) => pi.getFlag(`standalone-${name}`),
+    registerCommand: (name, options) =>
+      pi.registerCommand(`standalone-${name}`, options),
+  };
   registerProfile(client, true, dev);
 }

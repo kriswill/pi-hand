@@ -57,6 +57,22 @@ export class ShellOutput {
     this.cursor = (this.cursor + end.length) % windowBytes;
   }
 
+  private close(cancelled: boolean) {
+    if (this.file) {
+      try {
+        closeSync(this.file.fd);
+      } catch (error) {
+        this.error = String(error);
+      }
+      if (this.error || cancelled) {
+        try {
+          unlinkSync(this.file.path);
+        } catch (error) {
+          this.error = `${this.error ?? "Cancelled"}; cleanup failed: ${String(error)}`;
+        }
+      }
+    }
+  }
   finish(cancelled = false) {
     const prefix = this.first.toString(
       "utf8",
@@ -75,20 +91,7 @@ export class ShellOutput {
     if (!large && text !== sample && !cancelled) {
       this.save(this.first.subarray(0, this.length));
     }
-    if (this.file) {
-      try {
-        closeSync(this.file.fd);
-      } catch (error) {
-        this.error = String(error);
-      }
-      if (this.error || cancelled) {
-        try {
-          unlinkSync(this.file.path);
-        } catch (error) {
-          this.error = `${this.error ?? "Cancelled"}; cleanup failed: ${String(error)}`;
-        }
-      }
-    }
+    this.close(cancelled);
     const path = !cancelled && !this.error ? this.file?.path : undefined;
     return { text, path, error: this.error };
   }

@@ -133,13 +133,17 @@ export class Totals {
       return lines.length === 1 ? `${label} · no calls` : lines.join(" · ");
     }
     const price = this.unpriced ? "unknown" : this.price();
+    const usage = this.usage(n);
+    return `${lines.join(" · ")}\n  ${usage} · cost ${price}`;
+  }
+  private usage(n: number) {
     const prompt = this.input + this.reads + this.writes;
     const hit = prompt ? ` (${((100 * this.reads) / prompt).toFixed(1)}%)` : "";
     const usage =
       n === this.unknown
         ? "tokens unknown"
         : `${this.unknown ? "partial " : ""}in ${this.input} · read ${this.reads}${hit} · write ${this.writes} · out ${this.output}`;
-    return `${lines.join(" · ")}\n  ${usage} · cost ${price}`;
+    return usage;
   }
 }
 

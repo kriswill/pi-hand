@@ -106,18 +106,7 @@ function mount(ctx: ExtensionContext, live: ReturnType<typeof liveStatus>) {
           lastLeaf = leaf;
           lastModel = model;
         }
-        const label = [
-          model?.name ?? model?.id ?? "No model",
-          ctx.thinkingLevel,
-        ]
-          .filter(Boolean)
-          .join(" · ");
-        const binding = key(
-          live.active ? "tui.input.submit" : "app.tools.expand",
-        );
-        const hint = binding
-          ? `${binding} ${live.active ? "queues a message" : "details"}`
-          : "";
+        const { label, hint } = footerLabels(ctx, key, live.active);
         const inset = width >= 60 ? "  " : "";
         const line = footerLine(
           width - inset.length * 2,
@@ -154,8 +143,7 @@ export function setupPresentation(pi: ExtensionAPI) {
       group.break();
     }
   });
-  let start: number | undefined;
-  let outcome: "error" | "aborted" | "length" | undefined;
+  const run: RunState = {};
   pi.registerMarkdownTransformer(
     (text, { messageType, availableWidth }) =>
       state.active
@@ -163,15 +151,58 @@ export function setupPresentation(pi: ExtensionAPI) {
         : text,
     { messageTypes: ["user", "assistant"] },
   );
+  observeRun(pi, group, live, () => state.active, run);
+  return {
+    start(ctx: ExtensionContext) {
+      run.start = undefined;
+      run.outcome = undefined;
+      state = presentation(pi, ctx);
+      live.reset();
+      theme = state.active ? ctx.ui.theme : undefined;
+      if (state.active) {
+        mount(ctx, live);
+      }
+      group.break();
+      return state.active ? group : undefined;
+    },
+    get label() {
+      return state.label;
+    },
+  };
+}
+
+function footerLabels(
+  ctx: ExtensionContext,
+  key: ReturnType<typeof mountChrome>,
+  active: boolean,
+) {
+  const model = ctx.model;
+  const label = [model?.name ?? model?.id ?? "No model", ctx.thinkingLevel]
+    .filter(Boolean)
+    .join(" · ");
+  const binding = key(active ? "tui.input.submit" : "app.tools.expand");
+  const hint = binding
+    ? `${binding} ${active ? "queues a message" : "details"}`
+    : "";
+  return { label, hint };
+}
+type RunState = { start?: number; outcome?: "error" | "aborted" | "length" };
+function observeRun(
+  pi: ExtensionAPI,
+  group: ReturnType<typeof activity>,
+  live: ReturnType<typeof liveStatus>,
+  active: () => boolean,
+  run: RunState,
+) {
   pi.on("agent_start", (_event, ctx) => {
-    if (!state.active) {
+    if (!active()) {
       return;
     }
-    start ??= performance.now();
-    live.start(ctx, start);
+    run.start ??= performance.now();
+    live.start(ctx, run.start);
   });
   pi.on("message_end", ({ message }) => {
-    if (start === undefined) {
+    if (run.start === undefined) {
       return;
     }
     if (message.role === "user") {
@@ -190,56 +221,49 @@ export function setupPresentation(pi: ExtensionAPI) {
       group.break();
     }
     const reason = message.stopReason;
-    outcome =
+    run.outcome =
       reason === "error" || reason === "aborted" || reason === "length"
         ? reason
         : undefined;
   });
   pi.on("agent_settled", (event, ctx) => {
-    if (start === undefined) {
+    if (run.start === undefined) {
       return;
     }
     live.reset();
     ctx.ui.setWorkingMessage();
     group.break();
-    const seconds = ((performance.now() - start) / 1000).toFixed(1);
-    start = undefined;
-    const label =
-      event.aborted || outcome === "aborted"
-        ? "■ Interrupted after"
-        : outcome === "length"
-          ? "■ Reply cut short after"
-          : outcome === "error"
-            ? "✗ Failed after"
-            : "✓ Worked for";
-    outcome = undefined;
-    const paint = ctx.ui.theme;
-    const icon =
-      label[0] === "✓"
-        ? ink(paint, "success", "✓")
-        : paint.fg(label[0] === "✗" ? "error" : "warning", present(label[0]));
-    ctx.ui.notify(
-      ink(paint, "dim", "╰─ ") +
-        icon +
-        ink(paint, "muted", `${label.slice(1)} ${seconds}s`),
-      "info",
-    );
+    const seconds = ((performance.now() - run.start) / 1000).toFixed(1);
+    run.start = undefined;
+    const outcome = run.outcome;
+    run.outcome = undefined;
+    notify(ctx, event.aborted, outcome, seconds);
   });
-  return {
-    start(ctx: ExtensionContext) {
-      start = undefined;
-      outcome = undefined;
-      state = presentation(pi, ctx);
-      live.reset();
-      theme = state.active ? ctx.ui.theme : undefined;
-      if (state.active) {
-        mount(ctx, live);
-      }
-      group.break();
-      return state.active ? group : undefined;
-    },
-    get label() {
-      return state.label;
-    },
-  };
+}
+function notify(
+  ctx: ExtensionContext,
+  aborted: boolean,
+  outcome: RunState["outcome"],
+  seconds: string,
+) {
+  const label =
+    aborted || outcome === "aborted"
+      ? "■ Interrupted after"
+      : outcome === "length"
+        ? "■ Reply cut short after"
+        : outcome === "error"
+          ? "✗ Failed after"
+          : "✓ Worked for";
+
+  const paint = ctx.ui.theme;
+  const icon =
+    label[0] === "✓"
+      ? ink(paint, "success", "✓")
+      : paint.fg(label[0] === "✗" ? "error" : "warning", present(label[0]));
+  ctx.ui.notify(
+    ink(paint, "dim", "╰─ ") +
+      icon +
+      ink(paint, "muted", `${label.slice(1)} ${seconds}s`),
+    "info",
+  );
 }
