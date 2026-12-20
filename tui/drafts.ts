@@ -47,12 +47,46 @@ export class Drafts {
     this.submitting = undefined;
   }
 
-  changeSession() {
+  private readonly parked = new Map<string, Array<Draft>>();
+  private notice?: string;
+  reportSwitch() {
+    if (this.notice) {
+      this.client.chat.note(this.notice);
+      this.notice = undefined;
+    }
+  }
+  changeSession(next: string) {
+    const { editor, session } = this.client;
+    const previous = session.state?.sessionId;
+    if (previous === undefined) {
+      return;
+    }
+    const work = this.rejected.splice(0);
+    if (this.submitting) {
+      work.push(this.submitting);
+    }
+    const text = editor.getExpandedText();
+    if (text || this.pictures.count) {
+      work.push({ text, pictures: this.pictures.current });
+      editor.setText("");
+    }
+    if (work.length) {
+      this.parked.set(previous, work);
+    }
+    const returning = this.parked.get(next);
+    this.parked.delete(next);
+    this.notice = work.length
+      ? "Unsent work held in memory. Return to the previous session before exiting to recover it."
+      : undefined;
+    if (returning) {
+      this.rejected.push(...returning);
+      this.notice =
+        (this.notice ?? "") + " Use /recover for unsent work in this session.";
+    }
     this.cancelPaste();
     this.submitting = undefined;
     this.justStaged = false;
     this.pictures.show();
-    this.rejected.length = 0;
   }
 
   private stage(pic: Picture, name: string) {

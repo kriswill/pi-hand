@@ -108,7 +108,7 @@ export class SessionSync {
     if (changed) {
       devHandoff?.reset();
       checkpoint?.clear();
-      drafts.changeSession();
+      drafts.changeSession(e.data.sessionId);
       this.client.run.queued = 0;
       session.usage = null;
       session.observedSession = undefined;
@@ -142,6 +142,7 @@ export class SessionSync {
       chat.clear();
       header(this.client);
     });
+    this.controls.drafts.reportSwitch();
     this.changedSession = false;
   }
 
