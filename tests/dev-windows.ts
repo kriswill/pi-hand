@@ -65,7 +65,7 @@ try {
     ],
     {
       cwd,
-      env: isolatedEnv(home, agent),
+      env: { ...isolatedEnv(home, agent), PI_HAND_CMD_TEST: "EXPANDED" },
       terminal: {
         cols: 120,
         rows: 40,
@@ -117,10 +117,16 @@ try {
   };
   try {
     await wait("fixture · off");
+    submit('!!cmd: echo "A&B WIN_%PI_HAND_CMD_TEST%"');
+    await wait('"A&B WIN_EXPANDED"');
     fixture.reply = "ORIGINAL RESPONSE";
     submit("original user message");
     await wait("Worked for");
     const id = await header();
+    assert.doesNotMatch(
+      JSON.stringify(request(0)),
+      /WIN_%PI_HAND_CMD_TEST%|WIN_EXPANDED/,
+    );
     assert.match(JSON.stringify(request(0)[0]), /pi-hand:reload/);
     submit("/reload");
     await wait("session restored");

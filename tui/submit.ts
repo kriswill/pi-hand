@@ -27,7 +27,7 @@ export class Submission {
     }
     if (this.client.session.shell.running) {
       this.client.editor.setText(text);
-      chat.note("Wait for Bash or press Esc to cancel.");
+      chat.note("Wait for the shell or press Esc to cancel.");
       return;
     }
     if (action.kind === "login") {

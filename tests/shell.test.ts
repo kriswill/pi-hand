@@ -1,3 +1,4 @@
+import { selectShell } from "../tui/shell-selector.ts";
 import { expect, test } from "bun:test";
 import { fixture, state } from "./session-fixture.ts";
 import { interruption } from "../tui/interruption.ts";
@@ -34,7 +35,7 @@ test("only the matching Bash result releases input and session switches", () => 
   const { submit, sent, session, client, events, drafts, editor } = fixture();
   session.ready = true;
   submit("! pwd");
-  expect(interruption("resume", client, drafts)).toBe("wait for Bash");
+  expect(interruption("resume", client, drafts)).toBe("wait for shell");
   const failure = {
     type: "response",
     command: "bash",
@@ -82,3 +83,84 @@ test("manual compaction blocks shell execution without consuming the draft", () 
   expect(editor.getText()).toBe("!pwd");
   expect(sent).toEqual([]);
 });
+
+test("a selected shell receives one script, while the editor remembers the original text", () => {
+  const { submit, editor, session, sent } = fixture();
+  session.ready = true;
+  const history: Array<string> = [];
+  editor.addToHistory = (text) => {
+    history.push(text);
+  };
+  const text = `!sh: printf '%s' "$HOME"`;
+  submit(text);
+  expect(history).toEqual([text]);
+  expect(sent).toEqual([
+    {
+      type: "bash",
+      command: String.raw`exec sh -c 'printf '\''%s'\'' "$HOME"'`,
+      excludeFromContext: false,
+    },
+  ]);
+});
+
+test("empty and unknown selectors never send a command or enter history", () => {
+  const { submit, editor, session, sent } = fixture();
+  session.ready = true;
+  const history: Array<string> = [];
+  editor.addToHistory = (text) => {
+    history.push(text);
+  };
+  submit("!!zhs: echo private");
+  submit("!pwsh: ");
+  expect(sent).toEqual([]);
+  expect(history).toEqual([]);
+});
+
+test("shell selection preserves paths and uses only supported interpreters", () => {
+  for (const command of [
+    String.raw`C:\Tools\my.exe`,
+    "https://example.org",
+    "printf x:y",
+    "git status",
+  ]) {
+    expect(selectShell(command).command).toBe(command);
+  }
+  expect(selectShell("cmd: dir", false).error).toContain("Windows");
+  expect(selectShell("cmd: dir", true).command).toBe(
+    "MSYS2_ARG_CONV_EXCL='*' exec cmd.exe /d /s /c 'dir'",
+  );
+  expect(selectShell('cmd: echo "A&B %NAME%"', true).command).toContain(
+    "echo %PI_HAND_DQ%A&B %NAME%%PI_HAND_DQ%",
+  );
+  expect(selectShell("bash: pwd", true).command).toBe("exec bash -c 'pwd'");
+  for (const name of ["pwsh", "powershell"]) {
+    expect(selectShell(`${name}: Get-Location`, false).command).toBe(
+      `exec ${name} -NoProfile -NonInteractive -Command 'Get-Location'`,
+    );
+  }
+  for (const name of ["bash", "sh", "zsh", "fish", "nu"]) {
+    expect(selectShell(`${name}:echo ok`, false).command).toBe(
+      `exec ${name} -c 'echo ok'`,
+    );
+  }
+  expect(selectShell("Nushell: ls", false)).toEqual({
+    command: "exec nu -c 'ls'",
+    shell: "nushell",
+  });
+});
+
+test.skipIf(process.platform === "win32")(
+  "missing interpreter never runs the script in Bash",
+  () => {
+    const bash = Bun.which("bash");
+    const { command } = selectShell("fish: echo WRONG; echo ALSO_WRONG");
+    if (!bash || !command) {
+      throw Error("expected a Bash invocation");
+    }
+    const child = Bun.spawnSync([bash, "-c", command], {
+      env: { PATH: "/nonexistent" },
+    });
+    expect(child.exitCode).toBe(127);
+    expect(child.stdout.toString()).toBe("");
+  },
+);

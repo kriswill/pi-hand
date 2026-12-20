@@ -1,3 +1,4 @@
+import { selectorHelp } from "./shell-selector.ts";
 import { shellAction } from "./shell.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import {
@@ -157,6 +158,7 @@ const shortcuts = [
   ["/", "commands"],
   ["!cmd", "Bash → context"],
   ["!!cmd", "Bash (no context)"],
+  ["!shell:", "e.g. !!pwsh: pwd"],
   ["@", "mention a file"],
   ["enter", "send or steer"],
   ["alt+enter", "queue follow-up"],
@@ -208,9 +210,15 @@ export function helpPanel(items: Array<Item>) {
         ),
       );
     }
-    return [...out, paint("accent", "  Keys"), ...keys(width), ""].map((row) =>
-      truncateToWidth(row, width),
-    );
+    return [
+      ...out,
+      ...wrapTextWithAnsi(selectorHelp, width - 4).map((line) =>
+        paint("muted", `  ${line}`),
+      ),
+      paint("accent", "  Keys"),
+      ...keys(width),
+      "",
+    ].map((row) => truncateToWidth(row, width));
   });
 }
 

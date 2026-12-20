@@ -43,7 +43,7 @@ export function interruption(
     return "finish dialog";
   }
   if (session.shell.running) {
-    return "wait for Bash";
+    return "wait for shell";
   }
   if (drafts.pending || run.busy) {
     return "wait for run";

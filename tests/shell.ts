@@ -52,19 +52,35 @@ try {
   await waitFor("Cancelled");
   await waitFor("DRAFT_STAYS");
   tmux("send-keys", "C-c");
-  enter("!exit 7");
+  enter("!bash: exit 7");
   await waitFor("Exit 7");
+  enter("!sh: printf '%s_%s' PUBLIC SHELL");
+  await waitFor("PUBLIC_SHELL");
+  enter("!!sh: printf '%s_%s' PRIVATE SHELL");
+  await waitFor("PRIVATE_SHELL");
   enter("!cat public.txt");
   await waitFor("VISIBLE_MARKER");
   enter("!!cat local.txt");
   await waitFor("PRIVATE_MARKER");
+  if (Bun.which("zsh")) {
+    enter(`!!zsh: a=(ONE TWO); printf '%s_%s' ZSH $a[2]`);
+    await waitFor("ZSH_TWO");
+  }
+  if (Bun.which("nu")) {
+    enter('!!nushell: [nu working] | str join "_"');
+    await waitFor("nu_working");
+  }
   assert.equal(requests.length, 0);
   enter("report");
   await waitFor("LOOPBACK_ANSWER");
   const wire = JSON.stringify(requests);
   assert.match(wire, /cat public\.txt/);
   assert.match(wire, /VISIBLE_MARKER/);
-  assert.doesNotMatch(wire, /local\.txt|PRIVATE_MARKER/);
+  assert.match(wire, /PUBLIC_SHELL/);
+  assert.doesNotMatch(
+    wire,
+    /local\.txt|PRIVATE_MARKER|PRIVATE SHELL|PRIVATE_SHELL|ZSH_TWO|nu_working/,
+  );
   enter("/exit");
   await waitFor("CLIENT_STOPPED");
   const saved = await readFile(join(home, "session.jsonl"), "utf8");
@@ -80,7 +96,10 @@ try {
   enter("/exit");
   await waitFor("CLIENT_STOPPED");
   assert.ok(requests.length >= 2);
-  assert.doesNotMatch(JSON.stringify(requests), /local\.txt|PRIVATE_MARKER/);
+  assert.doesNotMatch(
+    JSON.stringify(requests),
+    /local\.txt|PRIVATE_MARKER|PRIVATE SHELL|PRIVATE_SHELL|ZSH_TWO|nu_working/,
+  );
   console.log(
     "Operator Bash: normal and excluded commands, request privacy and local replay passed.",
   );

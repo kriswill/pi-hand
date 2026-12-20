@@ -125,7 +125,7 @@ export function resumeCommand(
       : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
     return hint(launcher, quote(file));
   }
-  const quote = (s: string) => "'" + s.replaceAll("'", String.raw`'\''`) + "'";
+  const quote = quotePosix;
   const launcher = npm
     ? `${runtime} ${quote(posix.join(root, "bin", "pi-hand.mjs"))}`
     : quote(join(root, "pi-hand"));
@@ -155,3 +155,6 @@ export function fixtureShell(
     });
   }
 }
+
+export const quotePosix = (s: string) =>
+  "'" + s.replaceAll("'", String.raw`'\''`) + "'";

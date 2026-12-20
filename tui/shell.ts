@@ -1,3 +1,4 @@
+import { selectShell } from "./shell-selector.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import type { Client, Reply } from "./client.ts";
 import type { Conversation } from "./view.ts";
@@ -47,14 +48,15 @@ export function shellResult(
 // Operator commands are neither agent turns nor tool calls. Only the matching
 // bash reply releases the slot, including after an abort acknowledgement.
 export class Shell {
-  private pending?: Command & { id: string };
+  private pending?: Command & { id: string; shell: string };
   get running() {
     return !!this.pending;
   }
   get hint() {
-    return this.pending?.excludeFromContext
-      ? "Running Bash · Esc to cancel · excluded from model context"
-      : "Running Bash · Esc to cancel";
+    const privacy = this.pending?.excludeFromContext
+      ? " · excluded from model context"
+      : "";
+    return `Running ${this.pending?.shell ?? "Bash"} · Esc to cancel${privacy}`;
   }
   start(client: Client, action: Command, text: string) {
     const { api, run, editor, chat, scripted, ui } = client;
@@ -62,20 +64,30 @@ export class Shell {
       editor.setText(text);
       chat.note(
         scripted
-          ? "Bash is unavailable in the demo."
-          : "Wait for the current run before starting Bash.",
+          ? "Shell commands are unavailable in the demo."
+          : "Wait for the current run before starting a shell.",
         true,
       );
       return;
     }
     const { command, excludeFromContext } = action;
-    const id = api.send({ type: "bash", command, excludeFromContext });
-    if (!id) {
+    const selected = selectShell(command);
+    if (selected.error !== undefined) {
       editor.setText(text);
-      chat.note("Unable to send Bash command.", true);
+      chat.note(selected.error, true);
       return;
     }
-    this.pending = { id, command, excludeFromContext };
+    const id = api.send({
+      type: "bash",
+      command: selected.command,
+      excludeFromContext,
+    });
+    if (!id) {
+      editor.setText(text);
+      chat.note("Unable to send shell command.", true);
+      return;
+    }
+    this.pending = { id, command, excludeFromContext, shell: selected.shell };
     if (!excludeFromContext) {
       editor.addToHistory(text);
     }

@@ -457,7 +457,6 @@ tui/model-preference.ts: Unsafe assignment of an any value. [Error/typescript(no
 tui/paste.ts: The function `pasteChoice` has too many lines (110). Maximum allowed is 60. [Error/eslint(max-lines-per-function)]
 tui/paste.ts: function `pastedImage` has a complexity of 19. Maximum allowed is 12. [Error/eslint(complexity)]
 tui/platform.ts: Function `quote` does not capture any variables from its parent scope [Error/unicorn(consistent-function-scoping)]
-tui/platform.ts: Function `quote` does not capture any variables from its parent scope [Error/unicorn(consistent-function-scoping)]
 tui/platform.ts: Replace `Reflect.get` with typed property access. Parse dynamic input into a named domain type before reading it. [Error/quality(no-reflect-get)]
 tui/platform.ts: This dictionary's unknown value type gives callers no concrete value contract. Use an owner/schema-derived value type; parse external payloads before insertion. [Error/quality(no-unsafe-dictionary-type)]
 tui/platform.ts: Unsafe assignment of an any value. [Error/typescript(no-unsafe-assignment)]

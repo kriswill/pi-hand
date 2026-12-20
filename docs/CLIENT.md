@@ -138,6 +138,23 @@ Pi skill expansions appear as `/skill:NAME` followed by your request. Click the 
 
 Run one command at a time while idle, outside the demo. Press Esc or Ctrl+C to cancel. Output and exit status appear when Pi finishes; this is not an interactive shell. Staged images stay attached to your next prompt. Both forms run with your permissions, independently of which tools the model can use.
 
+### Choose a shell for one command
+
+Use `!shell: command` or `!!shell: command`. Without a selector, Pi uses its usual shell. The selector applies only to this command, not the model’s tools or your next input. A leading `word:` is reserved for selectors; use `!bash: foo:bar` to run a literal command named `foo:bar`. Drive paths and URLs pass through.
+
+| Example | Interpreter |
+| --- | --- |
+| `!bash: echo "$BASH_VERSION"` | Bash |
+| `!sh: pwd` | POSIX sh |
+| `!zsh: echo "$ZSH_VERSION"` | Zsh |
+| `!fish: echo $version` | Fish |
+| `!nu: ls` or `!nushell: ls` | Nushell (`nu`) |
+| `!!pwsh: Get-Location` | PowerShell 7 (`pwsh`) |
+| `!powershell: Get-Date` | Windows PowerShell (`powershell`) |
+| `!cmd: dir` | Windows Command Prompt (Windows only) |
+
+Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The client quotes the script as one argument for the selected executable on that shell’s PATH. PowerShell runs without profiles or interactive prompts. A missing executable fails rather than retrying the script in Bash. Pi extensions, saved history, and the model for `!` see the expanded invocation, such as `exec sh -c 'pwd'`. The editor recalls your original `!sh: pwd` spelling. `!!` keeps the same privacy limits described above.
+
 ## Controls
 
 | Action | Control |
