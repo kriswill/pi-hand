@@ -1,3 +1,4 @@
+import { liveContext } from "./capabilities.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -86,10 +87,7 @@ export function setupRecall(
   const allowed = (ctx: ExtensionContext) =>
     enabled(ctx) &&
     (!confirm() || (ctx.hasUI && !declined)) &&
-    ctx.isProjectTrusted() &&
-    pi.getActiveTools().includes("bash") &&
-    !ctx.signal?.aborted &&
-    !ctx.hasPendingMessages();
+    liveContext(pi, ctx);
   const offer: Helper = async (command, call, ctx, signal) => {
     expire();
     const reject = {

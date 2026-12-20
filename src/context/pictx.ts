@@ -1,3 +1,4 @@
+import { canPropose } from "./capabilities.ts";
 import { review } from "./review.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
@@ -109,12 +110,7 @@ export function discovery(
       if (advice) {
         const text = review(view, advice[1], {
           checkpoint: manager.getBranch().some((e) => e.type === "compaction"),
-          proposals:
-            !!offer &&
-            !blocked?.(ctx) &&
-            ctx.hasUI &&
-            !ctx.signal?.aborted &&
-            !ctx.hasPendingMessages(),
+          proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
           recall: recall?.remaining(ctx) ?? 0,
           onOverview: (hasLarge) => reviewed?.(ctx, hasLarge),
         });

@@ -132,6 +132,26 @@ try {
       /Context policy/,
     );
   }
+  for (const flags of [[], ["--hand-confirm-edits"], ["--hand-read-only"]]) {
+    const review = await run(fork(), `pictx review ${id}`, flags);
+    const guidance = JSON.stringify(review.first.messages[0]);
+    const readonly = flags.includes("--hand-read-only");
+    assert.equal(
+      review.output.includes("No edit proposals available."),
+      readonly,
+      review.output,
+    );
+    assert.equal(
+      guidance.includes("Edit automatically without asking"),
+      !flags.length,
+    );
+    assert.equal(
+      guidance.includes("approval UI"),
+      flags.includes("--hand-confirm-edits"),
+    );
+    assert.equal(guidance.includes("pictx read"), !readonly);
+    assert.equal(review.dialogs, 0);
+  }
   const deniedDefault = await run(fork(), "pictx review", ["--no-approve"]);
   assert.match(deniedDefault.output, /unavailable/);
   assert.doesNotMatch(

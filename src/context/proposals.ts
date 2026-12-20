@@ -1,3 +1,4 @@
+import { canPropose } from "./capabilities.ts";
 import { ordinaryBash } from "./inventory.ts";
 import { saveEdit } from "./edit-display.ts";
 import {
@@ -191,12 +192,7 @@ export function setupProposals(
   pi.on("session_compact", expire);
   pi.on("agent_settled", reset);
   const allowed = (ctx: ExtensionContext) =>
-    enabled(ctx) &&
-    ctx.hasUI &&
-    ctx.isProjectTrusted() &&
-    !ctx.signal?.aborted &&
-    !ctx.hasPendingMessages() &&
-    pi.getActiveTools().includes("bash");
+    enabled(ctx) && canPropose(pi, ctx);
   async function permission(args: string, ctx: ExtensionContext) {
     expire();
     if (args === "revoke")

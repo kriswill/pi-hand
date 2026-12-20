@@ -1,3 +1,4 @@
+import { contextCapabilities } from "./context/capabilities.ts";
 import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
 import { recallHint } from "./context/excerpt.ts";
@@ -102,19 +103,14 @@ export function registerProfile(
     description:
       "Ask before model context edits instead of applying them automatically",
   });
-  const proactive = () => enabled() && !pictx();
-  const automatic = () =>
-    proactive() && pi.getFlag("hand-confirm-edits") !== true;
-  const writable = () => enabled() && pi.getFlag("hand-read-only") !== true;
-  const writes = () =>
-    writable() && (proactive() || pi.getFlag("hand-proposals") === true);
-  const batches = () => proactive() || pi.getFlag("hand-batch") === true;
-  // Raw RPC reports hasUI even when nobody handles dialog requests.
-  const interactive = (ctx: ExtensionContext) =>
-    ctx.hasUI &&
-    (ctx.mode !== "rpc" || (standalone && pi.getFlag("hand-client") === true));
-  const permitted = (ctx: ExtensionContext) =>
-    pictx() || (interactive(ctx) && policy?.(ctx) === true);
+  const { proactive, automatic, writes, reads, batches, advertise, permitted } =
+    contextCapabilities(
+      pi,
+      standalone,
+      enabled,
+      pictx,
+      (ctx) => policy?.(ctx) === true,
+    );
   const proposals = setupProposals(
     pi,
     (ctx) => writes() && permitted(ctx),
@@ -128,8 +124,6 @@ export function registerProfile(
     description:
       "With --hand-pictx, allow recall without per-request confirmation (including on resume)",
   });
-  const reads = () =>
-    writable() && (proactive() || pi.getFlag("hand-recall") === true);
   const recall = setupRecall(pi, (ctx) => reads() && permitted(ctx), proactive);
   const monitor = setupMonitor(pi);
   const context = setupContext(pi, enabled, proposals, recall);
@@ -157,7 +151,7 @@ export function registerProfile(
             ctx,
             usage,
             calls,
-            writes() && interactive(ctx) && !proposals.declined(),
+            advertise(ctx).edit && !proposals.declined(),
           )
         : "",
   );
@@ -225,7 +219,7 @@ export function registerProfile(
           writes() ? proposals.offer : undefined,
           reads() ? recall : undefined,
           proactive() ? monitor.reviewed : undefined,
-          (current) => !permitted(current) || proposals.declined(),
+          (current) => !writes() || !permitted(current) || proposals.declined(),
         ),
         dev ? canReload : undefined,
       );
@@ -273,9 +267,10 @@ export function registerProfile(
       ) {
         options.customPrompt += `\n${hint}`;
         // Preserve the explicit pictx strategy experiments, including passive.
-        if (proactive() && writes() && interactive(ctx))
+        const available = advertise(ctx);
+        if (proactive() && available.edit)
           options.customPrompt += `\n${contextPolicy}`;
-        if (writes() && (interactive(ctx) || pictx())) {
+        if (available.edit) {
           if (automatic()) {
             options.customPrompt +=
               " Choose obsolete logs yourself. Edit automatically without asking: pictx exclude ID for superseded output, pictx summarize ID TEXT for useful facts, or pictx restore ID for individual model edits. Check the outcome. Respect explicit instructions.";
@@ -292,11 +287,7 @@ export function registerProfile(
         } else if (proactive())
           options.customPrompt +=
             " Read-only metadata. Keep logs intact; use targeted reads and short tool outputs.";
-        if (
-          reads() &&
-          (!proactive() || interactive(ctx)) &&
-          recallDestination(ctx)
-        ) {
+        if (available.recall && recallDestination(ctx)) {
           options.customPrompt += " " + recallHint;
           if (proactive())
             options.customPrompt += " Recall requires separate confirmation.";
