@@ -1,3 +1,5 @@
+import { branch as forkSession } from "./branches.ts";
+import { required } from "./required.ts";
 // Scripted capability checks, not a model benchmark. Only aggregate wire measurements leave the fixture.
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
@@ -188,7 +190,7 @@ async function seed(stale: string) {
   }
   return {
     id: target.id,
-    fork: () => open(path).createBranchedSession(base.getLeafId()!)!,
+    fork: () => forkSession(open(path), base.getLeafId()),
     retained,
   };
 }
@@ -220,7 +222,7 @@ async function continuation(
     assert.equal(body.messages.length, offset + 1 + 2 * i);
     retained(body, included);
     if (i > 0) {
-      const last = body.messages.at(-1)!;
+      const last = required(body.messages.at(-1));
       assert.equal(last.role, "tool");
       assert.match(last.content, /^CHECK\n\nExit code: 0/);
       assert.match(last.content, suffix);
@@ -238,8 +240,8 @@ async function continuation(
 
 function compare(log: string, passive: Continuation, approved: Continuation) {
   assert.deepEqual(approved.work, passive.work);
-  const delta = approved.series.map((n, i) => n - passive.series[i]!);
-  assert.ok(delta.slice(1).every((n, i) => n < delta[i]!));
+  const delta = approved.series.map((n, i) => n - required(passive.series[i]));
+  assert.ok(delta.slice(1).every((n, i) => n < required(delta[i])));
   const first = delta.findIndex((n) => n < 0);
   console.log(
     `horizon: log=${Buffer.byteLength(log)}, first smaller total after ${first < 0 ? ">20" : first} extra requests, ` +
@@ -296,7 +298,7 @@ async function handover(log = standardLog, horizon = false) {
         assert.equal(rows.length, 3);
         const ranked = rows.sort((a, b) => b.bytes - a.bytes);
         assert.equal(
-          ranked[0]!.description,
+          required(ranked[0]).description,
           evidence.length > log.length
             ? "Current build evidence"
             : "Obsolete build log",

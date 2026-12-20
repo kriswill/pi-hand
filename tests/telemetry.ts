@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
 import {
@@ -49,7 +50,7 @@ try {
   requests.length = 0; // Repeat the exact call IDs.
   const run = await rpcTurn(probe);
   const sizes = run.calls.map((body, i) => {
-    const tail = body.messages.at(-1)!;
+    const tail = required(body.messages.at(-1));
     assert.equal(tail.role, "system");
     assert.ok(tail.content.startsWith(`${marker}${i + 1} | context ~`));
     assert.ok(
@@ -135,15 +136,17 @@ try {
     ...probe,
     path: large,
     flags: [...flags, "--hand-strategy", "actionable"],
-    command: [command[0]!, command[0]!],
+    command: [required(command[0]), required(command[0])],
   });
   assert.match(
-    review.calls[1]!.messages.at(-2)!.content,
+    required(required(review.calls[1]).messages.at(-2)).content,
     /1 eligible Bash, .*pictx inspect/,
   );
   assert.ok(!JSON.stringify(review.last).includes("eligible Bash,"));
   assert.ok(
-    review.calls.every((b) => b.messages.at(-1)!.content.startsWith(marker)),
+    review.calls.every((b) =>
+      required(b.messages.at(-1)).content.startsWith(marker),
+    ),
   );
   const proactive = next("proactive");
   await writeFile(
@@ -158,9 +161,9 @@ try {
   const auto = { ...probe, flags: ["--hand-telemetry"], path: proactive };
   await rpcTurn({ ...auto, command: "cat log" });
   const prior = SessionManager.open(proactive, home, cwd).getBranch();
-  const id = prior.find(
-    (e) => e.type === "message" && e.message.role === "assistant",
-  )!.id;
+  const id = required(
+    prior.find((e) => e.type === "message" && e.message.role === "assistant"),
+  ).id;
   const actions = [
     "printf START",
     "printf STILL",
@@ -179,24 +182,30 @@ try {
       description: "Context test",
     })),
   });
-  const tails = runPolicy.calls.map((b) => b.messages.at(-1)!.content);
+  const tails = runPolicy.calls.map((b) => required(b.messages.at(-1)).content);
   const defaultBytes = runPolicy.calls.map(
     (body) => Buffer.byteLength(JSON.stringify(body.messages.at(-1))) + 1,
   );
   console.log(`Default tail JSON bytes: ${defaultBytes}`);
   assert.ok(defaultBytes.every((n) => n > 0 && n < 512));
-  assert.match(tails[0]!, /eligible 1\/\d+B max \d+B .*LARGE: pictx review/);
-  assert.match(tails[1]!, /until compact ~28\d{3} .*REVIEW: pictx review/);
-  assert.doesNotMatch(tails[2]!, /REVIEW|HIGH|LARGE/);
-  assert.match(tails[2]!, /review due/);
-  assert.doesNotMatch(tails[3]!, /review due/);
-  assert.match(tails[3]!, /last review turn \d+, growth ~\d+/);
   assert.match(
-    tails[4]!,
+    required(tails[0]),
+    /eligible 1\/\d+B max \d+B .*LARGE: pictx review/,
+  );
+  assert.match(
+    required(tails[1]),
+    /until compact ~28\d{3} .*REVIEW: pictx review/,
+  );
+  assert.doesNotMatch(required(tails[2]), /REVIEW|HIGH|LARGE/);
+  assert.match(required(tails[2]), /review due/);
+  assert.doesNotMatch(required(tails[3]), /review due/);
+  assert.match(required(tails[3]), /last review turn \d+, growth ~\d+/);
+  assert.match(
+    required(tails[4]),
     /eligible 0\/0B .*edits 1 active 1 projected removed ~[1-9]\d+ tokens .*HIGH: no candidates/,
   );
-  assert.doesNotMatch(tails[5]!, /HIGH/);
-  assert.match(tails[7]!, /HIGH: no candidates/);
+  assert.doesNotMatch(required(tails[5]), /HIGH/);
+  assert.match(required(tails[7]), /HIGH: no candidates/);
   assert.equal(runPolicy.dialogs, 0);
   assert.ok(!JSON.stringify(runPolicy.last).includes("x".repeat(1000)));
   assert.ok(!(await readFile(proactive, "utf8")).includes("until compact"));
@@ -211,9 +220,11 @@ try {
   assert.match(off.output, /until compact off/);
   const small = { ...auto, path: next("small") };
   await rpcTurn({ ...small, command: "printf SMALL" });
-  const smallId = SessionManager.open(small.path, home, cwd)
-    .getBranch()
-    .find((e) => e.type === "message" && e.message.role === "assistant")!.id;
+  const smallId = required(
+    SessionManager.open(small.path, home, cwd)
+      .getBranch()
+      .find((e) => e.type === "message" && e.message.role === "assistant"),
+  ).id;
   const restored = await rpcTurn({
     ...small,
     approve: true,
@@ -224,10 +235,12 @@ try {
       "printf DONE",
     ].map((command) => ({ command, description: "Small pair transition" })),
   });
-  const notices = restored.calls.map((b) => b.messages.at(-1)!.content);
-  assert.match(notices[1]!, /eligible 0\/.*HIGH: no candidates/);
-  assert.match(notices[2]!, /eligible 1\/.*review due/);
-  assert.doesNotMatch(notices[3]!, /review due|HIGH|LARGE/);
+  const notices = restored.calls.map(
+    (b) => required(b.messages.at(-1)).content,
+  );
+  assert.match(required(notices[1]), /eligible 0\/.*HIGH: no candidates/);
+  assert.match(required(notices[2]), /eligible 1\/.*review due/);
+  assert.doesNotMatch(required(notices[3]), /review due|HIGH|LARGE/);
   fixture.usage = false;
   const unknown = await rpcTurn({
     ...probe,

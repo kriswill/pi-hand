@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Exercise the installed Pi CLI and its actual serialized request, not a mock ExtensionAPI.
 import assert from "node:assert/strict";
 import {
@@ -20,7 +21,7 @@ const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-")));
 const agent = join(home, "agent");
 const cwd = join(home, "project");
 async function run(...args: Array<string>) {
-  const cmd = Bun.spawn([pi!, ...args], {
+  const cmd = Bun.spawn([required(pi), ...args], {
     cwd,
     env: {
       HOME: home,
@@ -60,7 +61,7 @@ async function probe(...args: Array<string>) {
   );
   assert.match(out, /OK/);
   assert.equal(requests.length, fixture.bashCall ? 2 : 1);
-  const body = requests[0]!;
+  const body = required(requests[0]);
   const prompt = body.messages
     .filter((m) => ["system", "developer"].includes(m.role))
     .map((m) => m.content)
@@ -70,9 +71,11 @@ async function probe(...args: Array<string>) {
   return { prompt, tools: body.tools?.map((t) => t.function.name) ?? [] };
 }
 function toolText() {
-  const results = requests[1]!.messages.filter((m) => m.role === "tool");
+  const results = required(requests[1]).messages.filter(
+    (m) => m.role === "tool",
+  );
   assert.equal(results.length, 1);
-  return results[0]!.content;
+  return required(results[0]).content;
 }
 
 async function handCall(root: string, args: BashCall) {
@@ -130,7 +133,7 @@ async function feedbackProbe(root: string, enabled: boolean) {
   const comparable = requests.map(({ messages, tools }, i) => {
     const original = JSON.stringify(messages);
     if (i) {
-      const previous = JSON.stringify(requests[i - 1]!.messages);
+      const previous = JSON.stringify(required(requests[i - 1]).messages);
       const suffix = previous.lastIndexOf(String.raw`\n\n[pi-hand: context`);
       const prefix = previous.slice(0, suffix < 0 ? -1 : suffix);
       assert.ok(
@@ -138,7 +141,7 @@ async function feedbackProbe(root: string, enabled: boolean) {
         `request ${i + 1} changed the earlier serialized prefix`,
       );
     }
-    const last = messages.at(-1)!;
+    const last = required(messages.at(-1));
     assert.equal(
       original.split("[pi-hand: context").length - 1,
       Number(enabled && i > 0),
@@ -146,7 +149,7 @@ async function feedbackProbe(root: string, enabled: boolean) {
     if (enabled && i > 0) {
       assert.equal(last.role, "tool");
       assert.match(last.content, note);
-      assert.ok(Number(last.content.match(note)![1]) >= 112);
+      assert.ok(Number(required(last.content.match(note))[1]) >= 112);
     }
     const stripped = messages.map((m) =>
       m.role === "tool" ? { ...m, content: m.content.replace(note, "") } : m,
@@ -156,8 +159,8 @@ async function feedbackProbe(root: string, enabled: boolean) {
     );
     if (i) {
       assert.deepEqual(
-        stripped.slice(0, requests[0]!.messages.length),
-        requests[0]!.messages,
+        stripped.slice(0, required(requests[0]).messages.length),
+        required(requests[0]).messages,
       );
     }
     return JSON.parse(
@@ -259,9 +262,9 @@ try {
   );
   await run("remove", "-l", root, "--approve");
   await probe("--no-extensions", "--tools", "bash");
-  const stock = requests[0]!.tools;
+  const stock = required(requests[0]).tools;
   await probe("--no-extensions", "--tools", "bash", "-e", root);
-  assert.deepEqual(requests[0]!.tools, stock);
+  assert.deepEqual(required(requests[0]).tools, stock);
   await probe(
     "--no-extensions",
     "--tools",
@@ -271,7 +274,7 @@ try {
     "--hand-ui",
     "on",
   );
-  assert.deepEqual(requests[0]!.tools, stock);
+  assert.deepEqual(required(requests[0]).tools, stock);
   const dev = await probe(
     "--no-extensions",
     "--tools",
@@ -283,11 +286,11 @@ try {
   assert.deepEqual(dev.tools, ["bash"]);
   assert.ok(dev.prompt.includes(PREAMBLE));
   assert.ok(
-    requests[0]!.tools![0]!.function.parameters.required.includes(
-      "description",
-    ),
+    required(
+      required(required(requests[0]).tools)[0],
+    ).function.parameters.required.includes("description"),
   );
-  const handTools = requests[0]!.tools;
+  const handTools = required(requests[0]).tools;
   assert.doesNotMatch(JSON.stringify(handTools), /sessionTitle/);
   const forced = await probe(
     "--no-extensions",
@@ -300,7 +303,7 @@ try {
     "on",
   );
   assert.ok(forced.prompt.includes(PREAMBLE));
-  assert.deepEqual(requests[0]!.tools, handTools);
+  assert.deepEqual(required(requests[0]).tools, handTools);
   const control = await feedbackProbe(root, false);
   assert.deepEqual(await feedbackProbe(root, true), control);
   fixture.bashCall = { command: "printf INERT_MARK" };

@@ -1,3 +1,6 @@
+import { writeProbe, user, realUsers, primarySince } from "./context-probe.ts";
+import { branch as forkSession } from "./branches.ts";
+import { required } from "./required.ts";
 // Real Pi RPC, disposable session and a loopback-only provider.
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
@@ -47,7 +50,7 @@ async function client(
   const events: Array<Event> = [];
   const rpc = connect(
     {
-      bin: pi!,
+      bin: required(pi),
       cwd,
       env,
       args: [
@@ -170,27 +173,14 @@ try {
   await mkdir(agent);
   await configure(agent);
   await writeFile(join(cwd, "AGENTS.md"), "PROJECT_MARK");
-  await writeFile(
-    probe,
-    `import { isDeepStrictEqual } from 'node:util';
-    export default function (pi) {
-      pi.on('session_before_compact', (event, ctx) => {
-        if (event.reason === 'overflow' && ctx.sessionManager.getBranch().some(e =>
-          e.type === 'message' && JSON.stringify(e.message).includes('CANCEL_ME'))) return { cancel: true };
-      });
-      pi.on('context', ({ messages }, ctx) => {
-        const visible = ctx.sessionManager.buildSessionProjection().messages.filter(m => m.role !== 'system');
-        ctx.ui.notify('mapping ' + messages.length + '/' + visible.length + ' ' + isDeepStrictEqual(messages,visible));
-      });
-    }`,
-  );
+  await writeProbe(probe);
   fixture.bashCall = {
     command: "echo run >> counter; printf '%s%s' RESULT_ MARK",
     description: "Show sample result",
   };
   const cmd = "/hand context";
   let id = "";
-  const wire = () => requests.at(-1)!.messages;
+  const wire = () => required(requests.at(-1)).messages;
   const raw = () => readFile(session, "utf8");
   await client(session, async (prompt) => {
     assert.match(
@@ -203,7 +193,7 @@ try {
       /mapping 5\/5 true/,
     );
     const list = await prompt(cmd);
-    id = list.match(/(\w+) {2}assistant {2}Bash pair/)![1]!;
+    id = required(required(list.match(/(\w+) {2}assistant {2}Bash pair/))[1]);
     assert.ok(!list.includes("RESULT_MARK"));
     assert.match(await prompt(`${cmd} inspect ${id}`), /output bytes/);
     assert.match(await prompt(`${cmd} exclude bad`, true), /Protected/);
@@ -231,11 +221,15 @@ try {
   });
   const open = () => SessionManager.open(session, home, cwd);
   const branch = open().getBranch();
-  const edit = branch.find(
-    (e) => e.type === "custom" && e.customType === "pi-hand:context",
-  )!;
-  const sibling = open().createBranchedSession(edit.parentId!)!;
-  const inherited = open().createBranchedSession(edit.id)!;
+  const edit = required(
+    branch.find(
+      (e) => e.type === "custom" && e.customType === "pi-hand:context",
+    ),
+  );
+  const sibling = required(
+    open().createBranchedSession(required(edit.parentId)),
+  );
+  const inherited = forkSession(open(), edit.id);
   await client(sibling, async (prompt) => {
     assert.match(await prompt("SIBLING"), /true/);
     assert.ok(
@@ -277,14 +271,14 @@ try {
     assert.match(await prompt(`${cmd} restore ${id}`, true), /saved: restore/);
     assert.match(await prompt("RESTORE_MARK"), /true/);
     assert.deepEqual(
-      wire().slice(0, requests[2]!.messages.length),
-      requests[2]!.messages,
+      wire().slice(0, required(requests[2]).messages.length),
+      required(requests[2]).messages,
     );
     assert.match(await prompt(`${cmd} exclude ${id}`, true), /saved: exclude/);
   });
-  const first = branch.find(
-    (e) => e.type === "message" && e.message.role === "user",
-  )!;
+  const first = required(
+    branch.find((e) => e.type === "message" && e.message.role === "user"),
+  );
   open().appendCompaction("CHECKPOINT_MARK", first.id, 100);
   await client(session, async (prompt) => {
     assert.match(await prompt(cmd), /0 edits/);
@@ -324,9 +318,11 @@ try {
     ["overflow", false, 100],
     ["overflow", true, 5],
   ] as const) {
-    const path = open().createBranchedSession(
-      modified ? edit.id : edit.parentId!,
-    )!;
+    const path = required(
+      open().createBranchedSession(
+        modified ? edit.id : required(edit.parentId),
+      ),
+    );
     await client(path, async (prompt) => {
       const start = requests.length;
       if (reason === "threshold") {
@@ -355,8 +351,8 @@ try {
         overflow ? 2 : 1,
         "only overflow retries the primary request",
       );
-      const firstRequest = JSON.stringify(primary[0]!.messages);
-      assert.equal(userTexts(primary[0]!.messages).at(-1), latest);
+      const firstRequest = JSON.stringify(required(primary[0]).messages);
+      assert.equal(userTexts(required(primary[0]).messages).at(-1), latest);
       assert.equal(firstRequest.includes("RESULT_MARK"), !modified);
       const summaries = batch
         .filter((r) => !primary.includes(r))
@@ -364,21 +360,21 @@ try {
       // Native compaction is not a redaction boundary: it reads the original result.
       assert.ok(summaries.some((s) => s.includes("RESULT_MARK")));
       if (overflow) {
-        const retry = userTexts(primary[1]!.messages);
+        const retry = userTexts(required(primary[1]).messages);
         assert.ok(retry.some((s) => s.includes("SUMMARY_FIXTURE")));
         if (words === 5) {
           assert.equal(retry.at(-1), latest);
         } else {
           assert.ok(summaries.some((s) => s.includes(latest)));
           assert.equal(retry.length, 1);
-          assert.ok(!retry[0]!.includes("LATEST_MARK"));
+          assert.ok(!required(retry[0]).includes("LATEST_MARK"));
         }
       }
       assert.match(await prompt(`${cmd} verify`), /0 active/);
       assert.match(await prompt("AFTER_AUTO"), /true/);
-      const receipt = (overflow ? primary[1]!.messages : wire()).at(
-        -1,
-      )!.content;
+      const receipt = required(
+        (overflow ? required(primary[1]).messages : wire()).at(-1),
+      ).content;
       assert.match(receipt, /compactions 1 .*last review none/);
       assert.ok(
         receipt.includes(`context compacted: automatic ${reason};`),
@@ -406,45 +402,30 @@ try {
       );
     });
   }
-  const manual = open().createBranchedSession(edit.id)!;
+  const manual = forkSession(open(), edit.id);
   await client(manual, async (prompt) => {
     await prompt("BEFORE_MANUAL");
     await prompt("/compact");
     await prompt("AFTER_MANUAL");
-    assert.match(wire().at(-1)!.content, /context compacted: manual; before ~/);
+    assert.match(
+      required(wire().at(-1)).content,
+      /context compacted: manual; before ~/,
+    );
     await prompt("MANUAL_RECEIPT_CONSUMED");
     assert.doesNotMatch(JSON.stringify(wire()), /context compacted:/);
   });
   await configure(agent, false, 4096);
-  const user = (text: string) => ({
-    role: "user",
-    content: [{ type: "text", text }],
-  });
-  const realUsers = (r: (typeof requests)[number]) =>
-    r.messages.filter(
-      (m) =>
-        m.role === "user" &&
-        !JSON.stringify(m.content).includes("SUMMARY_FIXTURE"),
-    );
-  const primarySince = (start: number) =>
-    requests
-      .slice(start)
-      .filter((r) =>
-        r.messages.some(
-          (m) =>
-            m.role === "system" &&
-            JSON.stringify(m.content).includes("PROJECT_MARK"),
-        ),
-      );
   for (const [reason, modified, words, image] of [
     ["threshold", true, 100, false],
     ["overflow", true, 100, false],
     ["overflow", false, 100, true],
     ["overflow", true, 5, false],
   ] as const) {
-    const path = open().createBranchedSession(
-      modified ? edit.id : edit.parentId!,
-    )!;
+    const path = required(
+      open().createBranchedSession(
+        modified ? edit.id : required(edit.parentId),
+      ),
+    );
     const start = requests.length;
     await client(
       path,
@@ -466,16 +447,16 @@ try {
           ),
         );
         assert.equal(primary.length, reason === "overflow" ? 2 : 1);
-        const original = realUsers(primary[0]!);
+        const original = realUsers(required(primary[0]));
         assert.equal(original.length, 3);
         if (image) {
           assert.ok(JSON.stringify(original).includes(png));
         }
         if (reason === "overflow") {
-          assert.deepEqual(realUsers(primary[1]!), original);
+          assert.deepEqual(realUsers(required(primary[1])), original);
         }
         await prompt("NEXT_GUARDED");
-        assert.deepEqual(realUsers(requests.at(-1)!), [
+        assert.deepEqual(realUsers(required(requests.at(-1))), [
           ...original,
           user("NEXT_GUARDED"),
         ]);
@@ -486,8 +467,8 @@ try {
       path,
       async (prompt) => {
         await prompt("RESUME_GUARDED");
-        assert.deepEqual(realUsers(requests.at(-1)!), [
-          ...realUsers(requests[start]!),
+        assert.deepEqual(realUsers(required(requests.at(-1))), [
+          ...realUsers(required(requests[start])),
           user("NEXT_GUARDED"),
           user("RESUME_GUARDED"),
         ]);
@@ -498,14 +479,17 @@ try {
           assert.match(notes, /compacted overflow retry=true ok=true/);
           const calls = primarySince(index);
           assert.equal(calls.length, 2);
-          assert.deepEqual(realUsers(calls[1]!), realUsers(calls[0]!));
+          assert.deepEqual(
+            realUsers(required(calls[1])),
+            realUsers(required(calls[0])),
+          );
         }
       },
       true,
     );
   }
   await client(
-    open().createBranchedSession(edit.id)!,
+    forkSession(open(), edit.id),
     async (prompt) => {
       const start = requests.length;
       const notes = await prompt("TOO_LARGE " + "word ".repeat(6000));
@@ -515,7 +499,7 @@ try {
     true,
   );
   for (const queue of ["steer", "followUp"] as const) {
-    const path = open().createBranchedSession(edit.id)!;
+    const path = forkSession(open(), edit.id);
     await client(
       path,
       async (prompt) => {
@@ -526,7 +510,7 @@ try {
         fixture.repeat = requests.length + 1;
         const index = requests.length;
         await prompt({ text: "WORK_MARK", queue });
-        const prior = realUsers(requests.at(-1)!);
+        const prior = realUsers(required(requests.at(-1)));
         assert.deepEqual(userTexts(prior).slice(-2), [
           "WORK_MARK",
           "QUEUED_" + queue,
@@ -536,10 +520,13 @@ try {
         assert.match(notes, /compacted overflow retry=true ok=true/);
         const primary = primarySince(index);
         assert.deepEqual(
-          realUsers(primary.at(-1)!),
-          realUsers(primary.at(-2)!),
+          realUsers(required(primary.at(-1))),
+          realUsers(required(primary.at(-2))),
         );
-        assert.deepEqual(realUsers(primary.at(-1)!).slice(0, -1), prior);
+        assert.deepEqual(
+          realUsers(required(primary.at(-1))).slice(0, -1),
+          prior,
+        );
       },
       true,
     );
@@ -547,7 +534,7 @@ try {
   fixture.summaryDelay = 450;
   for (const queue of ["steer", "followUp"] as const) {
     await client(
-      open().createBranchedSession(edit.id)!,
+      forkSession(open(), edit.id),
       async (prompt) => {
         const index = requests.length;
         fixture.failOnce = "overflow";
@@ -560,13 +547,16 @@ try {
         assert.match(notes, /compacted overflow retry=true ok=true/);
         assert.equal(primary.length, queue === "steer" ? 2 : 3);
         if (queue === "followUp") {
-          assert.deepEqual(realUsers(primary[1]!), realUsers(primary[0]!));
+          assert.deepEqual(
+            realUsers(required(primary[1])),
+            realUsers(required(primary[0])),
+          );
         }
-        const original = realUsers(primary[0]!);
+        const original = realUsers(required(primary[0]));
         const expected = [...original, user("QUEUED_" + queue)];
-        assert.deepEqual(realUsers(primary.at(-1)!), expected);
+        assert.deepEqual(realUsers(required(primary.at(-1))), expected);
         await prompt("after queue");
-        assert.deepEqual(realUsers(requests.at(-1)!), [
+        assert.deepEqual(realUsers(required(requests.at(-1))), [
           ...expected,
           user("after queue"),
         ]);
@@ -576,21 +566,24 @@ try {
   }
   fixture.summaryDelay = undefined;
   await client(
-    open().createBranchedSession(edit.id)!,
+    forkSession(open(), edit.id),
     async (prompt) => {
       const index = requests.length;
       fixture.overflows = 2;
       const notes = await prompt("TWICE_" + "x".repeat(450));
       const primary = primarySince(index);
       assert.equal(primary.length, 2);
-      assert.deepEqual(realUsers(primary[1]!), realUsers(primary[0]!));
+      assert.deepEqual(
+        realUsers(required(primary[1])),
+        realUsers(required(primary[0])),
+      );
       assert.equal(notes.match(/model error/g)?.length, 2);
     },
     true,
   );
   // A corrupt pre-checkpoint intent must block even when another extension
   // has appended an entry and the branch ends at the native checkpoint.
-  const broken = open().createBranchedSession(edit.id)!;
+  const broken = forkSession(open(), edit.id);
   const brokenManager = SessionManager.open(broken, home, cwd);
   brokenManager.appendCustomEntry("pi-hand:rollover", {
     v: 1,
@@ -599,7 +592,7 @@ try {
   });
   brokenManager.appendCustomEntry("other-extension", {});
   const checkpoint = brokenManager.appendCompaction("BROKEN", edit.id, 100);
-  const fork = brokenManager.createBranchedSession(checkpoint)!;
+  const fork = required(brokenManager.createBranchedSession(checkpoint));
   for (const path of [broken, fork, broken]) {
     await client(
       path,
@@ -611,7 +604,7 @@ try {
       true,
     );
   }
-  const cancelled = open().createBranchedSession(edit.id)!;
+  const cancelled = forkSession(open(), edit.id);
   await client(
     cancelled,
     async (prompt) => {
@@ -640,11 +633,13 @@ try {
     cancelled,
     async (prompt) => {
       await prompt("MANUAL_BASE");
-      assert.deepEqual(realUsers(requests.at(-1)!), [user("MANUAL_BASE")]);
+      assert.deepEqual(realUsers(required(requests.at(-1))), [
+        user("MANUAL_BASE"),
+      ]);
     },
     true,
   );
-  const growing = open().createBranchedSession(edit.id)!;
+  const growing = forkSession(open(), edit.id);
   await client(
     growing,
     async (prompt) => {
@@ -666,12 +661,15 @@ try {
     growing,
     async (prompt) => {
       await prompt("REVIEW");
-      assert.deepEqual(userTexts(realUsers(requests.at(-1)!)).slice(-4), [
-        "ONE" + "a".repeat(3300),
-        "TWO" + "a".repeat(3300),
-        "THREE" + "b".repeat(6500),
-        "REVIEW",
-      ]);
+      assert.deepEqual(
+        userTexts(realUsers(required(requests.at(-1)))).slice(-4),
+        [
+          "ONE" + "a".repeat(3300),
+          "TWO" + "a".repeat(3300),
+          "THREE" + "b".repeat(6500),
+          "REVIEW",
+        ],
+      );
     },
     true,
   );
@@ -690,7 +688,7 @@ try {
         fixture.repeat = requests.length + 1;
         fixture.nextInput = input;
         await prompt(message);
-        const tail = requests.at(-1)!.messages.at(-1)!;
+        const tail = required(required(requests.at(-1)).messages.at(-1));
         assert.equal(tail.role, "tool");
         assert.match(tail.content, /pi-hand: context/);
         assert.equal(tail.content.includes(reminder), expected);

@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Operator controls, including a real on-disk switch and a no-replay check.
 import assert from "node:assert/strict";
 import {
@@ -24,8 +25,8 @@ const env = {
   PI_OFFLINE: "1",
   PI_CODING_AGENT_DIR: agent,
   CLIENT: process.env.TEST_LAUNCHER ?? join(import.meta.dir, "../pi-hand"),
-  SHELL: Bun.which("bash")!,
-  PATH: `${dirname(pi!)}:${process.env.PATH}`,
+  SHELL: required(Bun.which("bash")),
+  PATH: `${dirname(required(pi))}:${process.env.PATH}`,
 };
 function tm(...args: Array<string>) {
   const p = Bun.spawnSync(["tmux", "-S", socket, "-f", "/dev/null", ...args], {
@@ -90,7 +91,7 @@ try {
   await writeFile(file, "after\n");
   const diff = await enter("/diff", "/undo ");
   assert.ok(diff.includes('+ "after"'));
-  const code = diff.match(/\/undo ([0-9a-f]{12})/)![1];
+  const code = required(diff.match(/\/undo ([0-9a-f]{12})/))[1];
   await enter(`/undo ${code}`, "Displaced version");
   assert.equal(await readFile(file, "utf8"), "before\n");
   assert.equal(requests.length, 0);
@@ -110,7 +111,10 @@ try {
     requests[0]?.tools?.map((t) => t.function.name),
     ["bash"],
   );
-  assert.doesNotMatch(requests[0].messages[0]!.content, /sessionTitle/);
+  assert.doesNotMatch(
+    required(requests[0].messages[0]).content,
+    /sessionTitle/,
+  );
   await Bun.sleep(200);
   tm("send-keys", "-l", "/new");
   key("Enter");
@@ -121,11 +125,13 @@ try {
   const projectDir = join(
     agent,
     "sessions",
-    (await readdir(join(agent, "sessions")))[0]!,
+    required((await readdir(join(agent, "sessions")))[0]),
   );
   const first = join(
     projectDir,
-    (await readdir(projectDir)).filter((n) => n.endsWith(".jsonl")).sort()[0]!,
+    required(
+      (await readdir(projectDir)).filter((n) => n.endsWith(".jsonl")).sort()[0],
+    ),
   );
   // Never edit a session. Simulate a removed and a replaced directory entry.
   for (const replace of [false, true]) {
@@ -152,8 +158,10 @@ try {
   await wait("SECOND ANSWER", true);
   assert.equal(requests.length, 3);
   await enter("/quit", "EXIT=0");
-  const hint = tm("capture-pane", "-pJ").trim().split("\n")[0]!;
-  const id = JSON.parse((await readFile(first, "utf8")).split("\n")[0]!).id;
+  const hint = required(tm("capture-pane", "-pJ").trim().split("\n")[0]);
+  const id = JSON.parse(
+    required((await readFile(first, "utf8")).split("\n")[0]),
+  ).id;
   assert.ok(hint.endsWith(` --resume ${id.slice(-8)}`), hint);
   await mkdir(join(agent, "extensions"), { recursive: true });
   await writeFile(
@@ -202,7 +210,7 @@ try {
   assert.doesNotMatch(JSON.stringify(declarations.at(-1)), /sessionTitle/);
   assert.deepEqual(
     declarations.at(-1).parameters,
-    requests[5]!.tools![0]!.function.parameters,
+    required(required(required(requests[5]).tools)[0]).function.parameters,
   );
   assert.equal(requests.length, 7);
   assert.match(JSON.stringify(requests[3]?.tools), /sessionTitle/);
@@ -211,8 +219,8 @@ try {
   }
   for (const i of [3, 5]) {
     assert.equal(
-      requests[i]!.messages[0]!.content,
-      requests[0].messages[0]!.content,
+      required(required(requests[i]).messages[0]).content,
+      required(requests[0].messages[0]).content,
     );
   }
   tm("send-keys", "/new", "Enter");
@@ -221,17 +229,23 @@ try {
   fixture.reply = "FORCED ANSWER";
   await enter("forced", "FORCED ANSWER");
   await Bun.sleep(300);
-  assert.equal(requests[7]!.messages[0]!.content, "FIXED");
-  assert.doesNotMatch(JSON.stringify(requests[7]!.tools), /sessionTitle/);
+  assert.equal(required(required(requests[7]).messages[0]).content, "FIXED");
+  assert.doesNotMatch(
+    JSON.stringify(required(requests[7]).tools),
+    /sessionTitle/,
+  );
   propose("Contested");
   fixture.reply = "CONTESTED ANSWER";
   await enter("name this", "CONTESTED ANSWER");
   await Bun.sleep(300);
-  assert.match(JSON.stringify(requests[8]!.tools), /sessionTitle/);
+  assert.match(JSON.stringify(required(requests[8]).tools), /sessionTitle/);
   await enter("/status", "Extension title");
   fixture.reply = "LOCKED ANSWER";
   await enter("next topic", "LOCKED ANSWER");
-  assert.doesNotMatch(JSON.stringify(requests[10]!.tools), /sessionTitle/);
+  assert.doesNotMatch(
+    JSON.stringify(required(requests[10]).tools),
+    /sessionTitle/,
+  );
   for (const request of requests) {
     assert.deepEqual(
       request.tools?.map((t) => t.function.name),

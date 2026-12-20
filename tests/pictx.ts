@@ -1,3 +1,5 @@
+import { branch as forkSession, firstAssistant } from "./branches.ts";
+import { required } from "./required.ts";
 // Isolated real RPC sessions; inspect the literal payload, not just the tool callback.
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
@@ -11,7 +13,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { rpcTurn } from "./pictx-rpc.ts";
+import { rpcTurn, turns } from "./pictx-rpc.ts";
 import { configure, fixture, requests, server } from "./fixture.ts";
 
 const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-pictx-")));
@@ -26,25 +28,7 @@ const env = {
 };
 const session = join(home, "test.jsonl");
 const flags = ["--hand-pictx"];
-function run(
-  path: string,
-  command?: string,
-  extras = flags,
-  message = "MORE",
-  approve = false,
-  grant?: { id: string; revoke?: boolean },
-) {
-  return rpcTurn({
-    cwd,
-    env,
-    path,
-    command,
-    flags: extras,
-    message,
-    approve,
-    grant,
-  });
-}
+const run = turns(cwd, env, flags);
 try {
   await mkdir(agent);
   await mkdir(cwd);
@@ -53,11 +37,9 @@ try {
   const open = (path = session) => SessionManager.open(path, home, cwd);
   await run(session, `printf '%s%s' PRIVATE _RESULT`, [], "FIRST");
   const base = open();
-  const pair = base
-    .getBranch()
-    .find((e) => e.type === "message" && e.message.role === "assistant")!;
+  const pair = firstAssistant(base);
   const id = pair.id;
-  const fork = () => open().createBranchedSession(base.getLeafId()!)!;
+  const fork = () => forkSession(open(), base.getLeafId());
   const baseline = (await run(fork(), undefined, [])).first;
   const feedback = (await run(fork(), undefined, ["--hand-feedback"])).first;
   assert.deepEqual(feedback, baseline);
@@ -193,7 +175,7 @@ try {
     (await run(fork(), "pictx find inspect data --min-size 8K")).output,
     "0 matches (descriptions only) · current turn excluded",
   );
-  assert.equal(JSON.parse(found.output.split("\n")[1]!).id, id);
+  assert.equal(JSON.parse(required(found.output.split("\n")[1])).id, id);
   assert.doesNotMatch(found.output, /PRIVATE|printf|AGENTS/);
   assert.equal(
     (await run(fork(), "pictx find PRIVATE")).output,
@@ -208,7 +190,9 @@ try {
     (await run(fork(), "pictx find data; echo BAD")).output,
     /standalone Bash/i,
   );
-  const sibling = open().createBranchedSession(pair.parentId!)!;
+  const sibling = required(
+    open().createBranchedSession(required(pair.parentId)),
+  );
   const overview = await run(fork(), "pictx review");
   assert.match(overview.output, /1 unlocked original Bash pair,/);
   assert.ok(overview.output.includes(id));
@@ -349,14 +333,14 @@ try {
   const blocked = await act(`read ${id} 1:1`);
   assert.equal(blocked.dialogs, 1);
   assert.match(blocked.output, /Recall not approved/);
-  assert.match(blocked.previews[0]!, /1:1/);
+  assert.match(required(blocked.previews[0]), /1:1/);
   assert.deepEqual(
     (await repeated(proactive, `pictx read ${id} 1:1`)).timeouts,
     [60_000],
   );
   assert.doesNotMatch(JSON.stringify(blocked.last), /PRIVATE_RESULT/);
   const excerpt = await act(`search ${id} _result`, true);
-  assert.match(excerpt.previews[0]!, /Allow pictx recall/);
+  assert.match(required(excerpt.previews[0]), /Allow pictx recall/);
   assert.match(excerpt.output, /PRIVATE_RESULT/);
   const back = await act(`restore ${id}`);
   assert.equal(back.dialogs, 0);
@@ -386,17 +370,19 @@ try {
 
   const helperPath = fork();
   await run(helperPath, "pictx status", []);
-  const helperId = open(helperPath)
-    .getBranch()
-    .findLast(
-      (e) =>
-        e.type === "message" &&
-        e.message.role === "assistant" &&
-        e.message.content.some(
-          (c) =>
-            c.type === "toolCall" && c.arguments.command === "pictx status",
-        ),
-    )!.id;
+  const helperId = required(
+    open(helperPath)
+      .getBranch()
+      .findLast(
+        (e) =>
+          e.type === "message" &&
+          e.message.role === "assistant" &&
+          e.message.content.some(
+            (c) =>
+              c.type === "toolCall" && c.arguments.command === "pictx status",
+          ),
+      ),
+  ).id;
   const helperEdit = await run(helperPath, `pictx exclude ${helperId}`, []);
   assert.equal(helperEdit.dialogs, 0);
   assert.match(
@@ -405,9 +391,11 @@ try {
   );
 
   const twinIds = later.slice(1).map((row) => JSON.parse(row).id);
-  const mixed = open(lifecycle).createBranchedSession(
-    open(lifecycle).getLeafId()!,
-  )!;
+  const mixed = required(
+    open(lifecycle).createBranchedSession(
+      required(open(lifecycle).getLeafId()),
+    ),
+  );
   const tidy = `pictx tidy ${JSON.stringify([id, [twinIds[0], "tiny fact"], twinIds[1]])}`;
   const transactions = () =>
     open(mixed)
@@ -422,7 +410,7 @@ try {
   assert.equal(transactions().length, 0);
   const deniedTidy = await run(mixed, tidy, ["--hand-confirm-edits"]);
   assert.equal(deniedTidy.dialogs, 1);
-  assert.match(deniedTidy.previews[0]!, /Summarize as "tiny fact"/);
+  assert.match(required(deniedTidy.previews[0]), /Summarize as "tiny fact"/);
   assert.equal(transactions().length, 0);
   const applied = await run(mixed, tidy, []);
   assert.equal(applied.dialogs, 0);
@@ -482,17 +470,17 @@ try {
   assert.equal(records().length, 1);
   const recall = [...flags, "--hand-recall"];
   const cmd = `pictx read ${id} 1:1`;
-  const inherited = open(target).createBranchedSession(
-    open(target).getLeafId()!,
-  )!;
+  const inherited = required(
+    open(target).createBranchedSession(required(open(target).getLeafId())),
+  );
   assert.doesNotMatch((await run(inherited, cmd)).output, /PRIVATE_RESULT/);
   assert.match(
     (await run(inherited, cmd, [...recall, "--no-approve"])).output,
     /unavailable/,
   );
-  const budgetPath = open(target).createBranchedSession(
-    open(target).getLeafId()!,
-  )!;
+  const budgetPath = required(
+    open(target).createBranchedSession(required(open(target).getLeafId())),
+  );
   const advice = `pictx review ${id}`;
   const locked = await run(budgetPath, advice);
   assert.match(locked.output, /Selective recall unavailable/);
@@ -511,13 +499,17 @@ try {
   });
   assert.equal(budget.dialogs + budget.errors, 0);
   for (let i = 0; i < 5; i++) {
-    const tip = budget.calls[2 * i + 1]!.messages.at(-1)!.content;
+    const tip = required(
+      required(budget.calls[2 * i + 1]).messages.at(-1),
+    ).content;
     assert.match(tip, /pictx restore/);
     assert.doesNotMatch(
       JSON.stringify(budget.calls[2 * i + 1]),
       /PRIVATE_RESULT/,
     );
-    const evidence = budget.calls[2 * i + 2]!.messages.at(-1)!.content;
+    const evidence = required(
+      required(budget.calls[2 * i + 2]).messages.at(-1),
+    ).content;
     if (i < 4) {
       assert.ok(tip.includes(`${4 - i} attempt${i === 3 ? "" : "s"} left`));
       assert.match(evidence, /PRIVATE_RESULT/);
@@ -574,7 +566,7 @@ try {
   const summary = await proposal(`summarize ${id} Replaced output`, true);
   assert.match(summary.output, /^Applied: summary/);
   assert.doesNotMatch(await readFile(target, "utf8"), /Applied: |Not approved/);
-  assert.match(summary.previews[0]!, /Replaced output/);
+  assert.match(required(summary.previews[0]), /Replaced output/);
   assert.ok(
     summary.last.messages.some(
       (m) => m.content === "[Model summary of Bash output] Replaced output",

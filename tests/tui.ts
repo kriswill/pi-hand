@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Real Pi in an isolated PTY. No existing tmux server, home or account is used.
 import assert from "node:assert/strict";
 import {
@@ -25,7 +26,7 @@ const env = {
   PI_OFFLINE: "1",
   COLORTERM: "truecolor",
   LANG: "C.UTF-8",
-  SHELL: Bun.which("bash")!,
+  SHELL: required(Bun.which("bash")),
 };
 function tmux(...args: Array<string>) {
   const result = Bun.spawnSync(
@@ -70,7 +71,7 @@ async function launch(name: string, ...args: Array<string>) {
     "100",
     "-y",
     "40",
-    pi!,
+    required(pi),
     "--no-extensions",
     "--no-mcp",
     "--provider",
@@ -229,7 +230,10 @@ try {
     /(\w+) +assistant +Bash pair/,
   )?.[1];
   assert.ok(automaticId);
-  assert.match(JSON.stringify(requests.at(-1)!.messages), /RETIRED_LOG/);
+  assert.match(
+    JSON.stringify(required(requests.at(-1)).messages),
+    /RETIRED_LOG/,
+  );
   fixture.bashCall = {
     command: `pictx exclude ${automaticId}`,
     description: "Retire log",
@@ -238,7 +242,7 @@ try {
   fixture.reply = "Cleanup complete";
   keys("clean up", "Enter");
   await waitFor("Cleanup complete"); // No operator input after submission.
-  const edited = JSON.stringify(requests.at(-1)!.messages);
+  const edited = JSON.stringify(required(requests.at(-1)).messages);
   assert.doesNotMatch(edited, /RETIRED_LOG/);
   assert.match(edited, /Applied: exclude .*automatic/);
   fixture.repeat = undefined;
@@ -287,7 +291,9 @@ try {
     }
     await waitFor(label);
     assert.equal(
-      JSON.stringify(requests.at(-1)!.messages).includes("PROPOSAL_RESULT"),
+      JSON.stringify(required(requests.at(-1)).messages).includes(
+        "PROPOSAL_RESULT",
+      ),
       answer !== "yes",
     );
   }
@@ -395,7 +401,14 @@ try {
   );
   for (const first of [true, false]) {
     const args = first ? [root, other] : [other, root];
-    await launch("auto" + first, "-e", args[0]!, "-e", args[1]!, "--hand");
+    await launch(
+      "auto" + first,
+      "-e",
+      required(args[0]),
+      "-e",
+      required(args[1]),
+      "--hand",
+    );
     keys("/hand", "Enter");
     const auto = await waitFor("UI auto → off (pi-open-tui)");
     once(auto, "OTHER_HEADER");
@@ -415,7 +428,14 @@ try {
       [root, openTui],
       [openTui, root],
     ].entries()) {
-      await launch("real" + i, "-e", args[0]!, "-e", args[1]!, "--hand");
+      await launch(
+        "real" + i,
+        "-e",
+        required(args[0]),
+        "-e",
+        required(args[1]),
+        "--hand",
+      );
       keys("/hand", "Enter");
       const real = await waitFor("UI auto → off (pi-open-tui)");
       assert.ok(!real.includes("pi-hand  v"));
@@ -436,8 +456,8 @@ try {
     keys(`Measure ${mode}`, "Enter");
     await waitFor(fixture.reply);
     assert.equal(requests.length, i + 1);
-    const messages = requests[i]!.messages;
-    const tail = messages.at(-1)!;
+    const messages = required(requests[i]).messages;
+    const tail = required(messages.at(-1));
     if (mode === "off") {
       assert.equal(tail.role, "user");
       assert.ok(!JSON.stringify(tail).includes(marker));

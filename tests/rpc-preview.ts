@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // A single synthetic turn, not a general RPC client. The host never starts its interactive UI.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
@@ -166,7 +167,7 @@ try {
     "Both checks passed.\n\n- **Editor**: passed\n- **Timeline**: passed\n\nThis is a scripted local turn. Pi ran the command; pi-hand drew the entire conversation.";
   const child = Bun.spawn(
     [
-      pi!,
+      required(pi),
       "--mode",
       "rpc",
       "--no-extensions",
@@ -207,7 +208,7 @@ try {
       const lines = (buffer + decoder.decode(chunk, { stream: true })).split(
         "\n",
       );
-      buffer = lines.pop()!;
+      buffer = required(lines.pop());
       for (const line of lines) {
         if (line.trim()) {
           consume(JSON.parse(line));
@@ -229,7 +230,8 @@ try {
   assert.ok(accepted && settled && deltas > 0 && user === prompt);
   assert.equal(requests.length, 2);
   assert.match(
-    requests[1]!.messages.find((m) => m.role === "tool")!.content,
+    required(required(requests[1]).messages.find((m) => m.role === "tool"))
+      .content,
     /PASS editor\nPASS timeline/,
   );
   assert.deepEqual(

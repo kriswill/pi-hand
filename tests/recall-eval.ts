@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // One synthetic investigation, one exclusion, matched branches. Score delivery, not model reasoning.
 import assert from "node:assert/strict";
 import {
@@ -65,7 +66,9 @@ try {
   const seed = join(home, "seed.jsonl");
   const shell = "echo run >> executions; cat report";
   const original = await turn(seed, initial, [shell]);
-  const instruction = original.first.messages.find((m) => m.role === "user")!;
+  const instruction = required(
+    original.first.messages.find((m) => m.role === "user"),
+  );
   assert.ok(JSON.stringify(instruction).includes(initial));
   const pair = original.last.messages.slice(-2);
   assert.ok(
@@ -73,9 +76,11 @@ try {
   );
   assert.ok(pair[1]?.role === "tool" && pair[1].content.startsWith(log));
   assert.equal(original.errors + original.dialogs, 0);
-  const id = open(seed)
-    .getBranch()
-    .find((e) => e.type === "message" && e.message.role === "assistant")!.id;
+  const id = required(
+    open(seed)
+      .getBranch()
+      .find((e) => e.type === "message" && e.message.role === "assistant"),
+  ).id;
   const exclusion = await turn(
     seed,
     "Set the old report aside.",
@@ -92,7 +97,7 @@ try {
   assert.ok(!JSON.stringify(work.calls).includes(answer));
   assert.match(work.output, /^STAGE_OK/);
   await rm(join(cwd, "report")); // Recovery cannot rely on the source file.
-  const leaf = open(seed).getLeafId()!;
+  const leaf = required(open(seed).getLeafId());
   const start = requests.length;
   const search = `pictx search ${id} checksum mismatch`,
     read = `pictx read ${id} 217:217`;
@@ -107,7 +112,7 @@ try {
     ["budget", [miss, read, read, search, read]],
   ] as const) {
     requests.length = start; // identical fixture call IDs, distinct from shared history
-    const path = open(seed).createBranchedSession(leaf)!;
+    const path = required(open(seed).createBranchedSession(leaf));
     const restore = name === "restore";
     const result = await turn(path, task, [...commands], restore);
     assert.equal(result.errors, 0);
@@ -119,7 +124,7 @@ try {
       if (!i) {
         continue;
       }
-      const last = body.messages.at(-1)!;
+      const last = required(body.messages.at(-1));
       assert.equal(last.role, "tool");
       if (restore) {
         assert.match(last.content, /^Applied: restore/);
@@ -166,11 +171,11 @@ try {
       const calls = Math.min(i, commands.length);
       const ids = new Set<string>();
       for (let j = 0; j < calls; j++) {
-        const assistant = tail[2 * j]!,
-          receipt = tail[2 * j + 1]!;
+        const assistant = required(tail[2 * j]),
+          receipt = required(tail[2 * j + 1]);
         assert.equal(assistant.role, "assistant");
         assert.equal(assistant.tool_calls?.length, 1);
-        const call = assistant.tool_calls[0]!;
+        const call = required(assistant.tool_calls[0]);
         assert.ok(call.id && !ids.has(call.id));
         ids.add(call.id);
         assert.equal(call.function.name, "bash");

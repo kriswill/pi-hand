@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { response, reviewPrefix } from "../src/context/batch.ts";
 // One isolated Pi process per turn. The loopback fixture is shared, so run turns serially.
 import assert from "node:assert/strict";
@@ -34,7 +35,7 @@ export async function rpcTurn({
   const events: Array<Event> = [];
   const rpc = (stock ? rpcTransport : connect)(
     {
-      bin: pi!,
+      bin: required(pi),
       cwd,
       env,
       args: [
@@ -162,8 +163,8 @@ export async function rpcTurn({
       errors,
       dialogs,
       calls,
-      first: calls[0]!,
-      last: calls.at(-1)!,
+      first: required(calls[0]),
+      last: required(calls.at(-1)),
       output: calls.at(-1)?.messages.at(-1)?.content ?? "",
     };
   } finally {
@@ -174,4 +175,30 @@ export async function rpcTurn({
     rpc.close();
     await running;
   }
+}
+
+export function turns(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  flags: Array<string>,
+) {
+  return function run(
+    path: string,
+    command?: string,
+    extras = flags,
+    message = "MORE",
+    approve = false,
+    grant?: { id: string; revoke?: boolean },
+  ) {
+    return rpcTurn({
+      cwd,
+      env,
+      path,
+      command,
+      flags: extras,
+      message,
+      approve,
+      grant,
+    });
+  };
 }

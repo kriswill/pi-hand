@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 // Installed native CLI acceptance probe. No account, real project or tmux needed.
 import assert from "node:assert/strict";
@@ -105,15 +106,17 @@ try {
   assert.equal(requests.length, 2);
   const [initial, last] = requests;
   assert.deepEqual(
-    initial!.tools?.map((t) => t.function.name),
+    required(initial).tools?.map((t) => t.function.name),
     ["bash"],
   );
   assert.ok(
-    initial!.tools[0]!.function.parameters.required.includes("description"),
+    required(
+      required(initial).tools?.[0],
+    ).function.parameters.required.includes("description"),
   );
-  assert.equal(last!.messages.at(-1)?.role, "tool");
+  assert.equal(required(last).messages.at(-1)?.role, "tool");
   assert.match(
-    last!.messages.at(-1)!.content,
+    required(required(last).messages.at(-1)).content,
     /Café Δ — file verified[\s\S]*Exit code: 0/,
   );
   await probe("resume");
@@ -121,7 +124,7 @@ try {
   fixture.bashCall = undefined;
   await probe("disabled");
   assert.equal(requests.length, 3);
-  assert.equal(requests[2]!.tools?.length ?? 0, 0);
+  assert.equal(required(requests[2]).tools?.length ?? 0, 0);
   console.log(
     `Native Pi RPC (${process.platform}): Bash, Unicode, session resume without replay, no-tools passed.`,
   );

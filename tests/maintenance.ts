@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 // Scripted Pi exercise, not a test of autonomous reasoning. No live provider.
 import assert from "node:assert/strict";
 import {
@@ -168,7 +169,7 @@ try {
     ]),
   ];
   if (!process.argv.includes("--compare")) {
-    await exercise(...variants.at(-1)!);
+    await exercise(...required(variants.at(-1)));
   } else {
     // Seeded permutation. New directory/session per arm, no shared agent history.
     let seed = 1907;
@@ -176,7 +177,10 @@ try {
       for (let i = variants.length - 1; i > 0; i--) {
         seed = (1_664_525 * seed + 1_013_904_223) >>> 0;
         const j = seed % (i + 1);
-        [variants[j], variants[i]] = [variants[i]!, variants[j]!];
+        [variants[j], variants[i]] = [
+          required(variants[i]),
+          required(variants[j]),
+        ];
       }
       for (const [name, flags, stock] of variants) {
         await exercise(`${name.padEnd(16, "_")}${repeat}`, flags, stock);

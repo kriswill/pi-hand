@@ -1,3 +1,5 @@
+import { branch as forkSession, firstAssistant } from "./branches.ts";
+import { required } from "./required.ts";
 // Compare scripted actions, not model decisions. All measurements use actual RPC request copies.
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
@@ -66,7 +68,9 @@ const run = async (
       /eligible Bash,|Consider pictx list/,
     );
   }
-  const results = turn.calls.slice(1).map((b) => b.messages.at(-1)!.content);
+  const results = turn.calls
+    .slice(1)
+    .map((b) => required(b.messages.at(-1)).content);
   const estimates = results.map((s) => Number(s.match(/context ~(\d+)/)?.[1]));
   const triggered = results.flatMap((s, i) =>
     s.includes(reminder) || s.includes("eligible Bash,") ? [i] : [],
@@ -90,10 +94,10 @@ try {
     message: "Review the obsolete build.",
   });
   const base = SessionManager.open(path, home, cwd);
-  const fork = () => base.createBranchedSession(base.getLeafId()!)!;
+  const fork = () => forkSession(base);
   const calibration = await run(fork(), [], [100]);
   // Use the measured tool-result overhead to hit the exact threshold on both builds.
-  const offset = calibration.estimates[0]! - 100;
+  const offset = required(calibration.estimates[0]) - 100;
   async function compare(
     label: string,
     session: SessionManager,
@@ -107,11 +111,7 @@ try {
       expected: Array<number>,
     ) => {
       requests.length = count; // identical fixture call IDs on sibling branches
-      const result = await run(
-        session.createBranchedSession(session.getLeafId()!)!,
-        strategy,
-        inputs,
-      );
+      const result = await run(forkSession(session), strategy, inputs);
       assert.deepEqual(result.estimates, ramp);
       assert.deepEqual(result.triggered, expected, `${label}: ${strategy[1]}`);
       const bodies = result.calls.map((body) =>
@@ -128,12 +128,12 @@ try {
       }
       return bodies;
     };
-    const pair = session
-      .getBranch()
-      .find((e) => e.type === "message" && e.message.role === "assistant")!;
+    const pair = firstAssistant(session);
     const passive = await capture([], []);
     const originalBytes = Buffer.byteLength(
-      requests[count]!.messages.find((m) => m.role === "tool")!.content,
+      required(
+        required(requests[count]).messages.find((m) => m.role === "tool"),
+      ).content,
     );
     for (const [strategy, expected] of variants) {
       const bodies = await capture(strategy, expected);
@@ -232,9 +232,7 @@ try {
   }
   // Strategy selection cannot grant proposal permission, even when a reminder was delivered.
   const discover = ["--hand-pictx", "--hand-feedback"];
-  const target = base
-    .getBranch()
-    .find((e) => e.type === "message" && e.message.role === "assistant")!;
+  const target = firstAssistant(base);
   for (const mode of [pressure, size, adaptive, actionable]) {
     const readOnly = fork();
     assert.deepEqual(
