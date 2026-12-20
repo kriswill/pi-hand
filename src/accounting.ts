@@ -4,7 +4,22 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 
 type Message = MessageEndEvent["message"];
-type Usage = Extract<Message, { role: "assistant" }>["usage"];
+type Recorded = Extract<Message, { role: "assistant" }>["usage"];
+type Usage = Pick<Recorded, "input" | "output" | "cacheRead" | "cacheWrite"> & {
+  cost: Pick<Recorded["cost"], "total" | "totalFromProvider">;
+};
+type LedgerEntry =
+  | {
+      type: "message";
+      message: { role: Message["role"]; durationMs?: number; usage?: Usage };
+    }
+  | { type: "usage" | "compaction" | "branch_summary"; usage?: Usage }
+  | {
+      type: Exclude<
+        SessionEntry["type"],
+        "usage" | "compaction" | "branch_summary" | "message"
+      >;
+    };
 const valid = (n?: number): n is number =>
   n !== undefined && Number.isFinite(n) && n >= 0;
 const seconds = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
@@ -53,7 +68,7 @@ export class Totals {
     }
   }
 
-  record(message: Message) {
+  record(message: Extract<LedgerEntry, { type: "message" }>["message"]) {
     if (message.role === "user") {
       this.prompts++;
     }
@@ -148,7 +163,7 @@ export class Totals {
 }
 
 // getBranch includes pre-compaction ancestors, unlike getMessages. Never walk siblings.
-export function branchStats(entries: ReadonlyArray<SessionEntry>) {
+export function branchStats(entries: ReadonlyArray<LedgerEntry>) {
   const session = new Totals();
   let last: Totals | undefined;
   for (const entry of entries) {

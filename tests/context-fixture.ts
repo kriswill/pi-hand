@@ -43,7 +43,7 @@ function state(
     buildSessionProjection: () => buildSessionProjection(entries),
     append,
     getSessionId: () => "session",
-    getLeafId: () => entries.at(-1)?.id,
+    getLeafId: () => entries.at(-1)?.id ?? null,
   };
 }
 

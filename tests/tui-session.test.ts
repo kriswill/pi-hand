@@ -1,4 +1,4 @@
-import { piDouble } from "./pi-double.ts";
+import { assistantMessage, tokens } from "./messages.ts";
 import { resolve } from "node:path";
 import { reloadPlan, resumeFlags, standaloneArgs } from "../tui/launch.ts";
 import { options } from "../tui/options.ts";
@@ -176,23 +176,28 @@ for (const [stopReason, outcome, status, warn] of [
     const receipts: Array<string> = [];
     client.chat.finish = (o) => receipts.push(o);
     type Event = Parameters<typeof events.receive>[0];
-    const emit = (e: Parameters<typeof piDouble<Event>>[0]) =>
-      events.receive(piDouble<Event>(e));
+    const emit = (e: Event) => events.receive(e);
     const finish = (reason: typeof stopReason) =>
       emit({
         type: "message_end",
-        message: {
-          role: "assistant",
-          stopReason: reason,
-          usage: { output: 1 },
-          content: [],
-        },
+        message: assistantMessage({ stopReason: reason, usage: tokens(1) }),
       });
     emit({ type: "agent_start" });
     if (stopReason === "stop") {
       finish("error");
-      emit({ type: "auto_retry_start", attempt: 1, maxAttempts: 2 });
-      emit({ type: "auto_retry_end", finalError: undefined });
+      emit({
+        type: "auto_retry_start",
+        attempt: 1,
+        maxAttempts: 2,
+        delayMs: 0,
+        errorMessage: "test",
+      });
+      emit({
+        type: "auto_retry_end",
+        attempt: 1,
+        success: true,
+        finalError: undefined,
+      });
     }
     finish(stopReason);
     emit({ type: "agent_settled", aborted: false });
@@ -270,9 +275,7 @@ test("reload hints and interruption gates distinguish filters, held work and que
         action,
         {
           ...client,
-          checkpoint: piDouble<NonNullable<typeof client.checkpoint>>({
-            active: true,
-          }),
+          checkpoint: { active: true },
         },
         drafts,
       ),

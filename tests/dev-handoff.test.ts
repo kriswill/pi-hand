@@ -1,4 +1,6 @@
-import { piDouble } from "./pi-double.ts";
+import { assistantMessage } from "./messages.ts";
+import { testModel } from "./pi-fixture.ts";
+import { state as session } from "./session-fixture.ts";
 import { expect, test } from "bun:test";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { ReloadDraft } from "../tui/reload.ts";
@@ -10,13 +12,32 @@ function mark(
   stopReason: "stop" | "length" | "aborted" | "error" | "toolUse" = "stop",
   role: "assistant" | "user" | "toolResult" | "custom" = "assistant",
 ) {
-  return handoffMark(
-    piDouble<NonNullable<Parameters<typeof handoffMark>[0]>>({
-      role,
-      stopReason,
-      content: [{ type: "text", text }],
-    }),
-  );
+  const content = [{ type: "text" as const, text }],
+    timestamp = 1;
+  switch (role) {
+    case "assistant":
+      return handoffMark(assistantMessage({ stopReason, content }));
+    case "user":
+      return handoffMark({ role, content, timestamp });
+    case "toolResult":
+      return handoffMark({
+        role,
+        content,
+        timestamp,
+        toolName: "bash",
+        toolCallId: "x",
+        isError: false,
+      });
+    case "custom":
+      return handoffMark({
+        role,
+        content,
+        timestamp,
+        customType: "test",
+        display: true,
+        details: undefined,
+      });
+  }
 }
 
 test("only a complete, explicitly marked assistant response can request a handoff", () => {
@@ -33,12 +54,13 @@ test("only a complete, explicitly marked assistant response can request a handof
 });
 
 test("handoff fingerprint binds the exact saved response, session and model", () => {
-  const state = piDouble<RpcSessionState>({
+  const state: RpcSessionState = {
+    ...session.data,
     sessionFile: "/example.jsonl",
     sessionId: "test",
     messageCount: 2,
-    model: { provider: "fixture", id: "example" },
-  });
+    model: testModel({ id: "example" }),
+  };
   const key = handoffKey(state, mark(note));
   expect(key).toMatch(/^[a-f0-9]{64}$/);
   expect(handoffKey(state, mark(note + "!"))).not.toBe(key);
@@ -49,29 +71,25 @@ test("handoff fingerprint binds the exact saved response, session and model", ()
     { sessionId: "other" },
     { messageCount: 3 },
     { model: undefined },
-    { model: { provider: "other", id: "example" } },
-    { model: { provider: "fixture", id: "other" } },
+    { model: testModel({ provider: "other", id: "example" }) },
+    { model: testModel({ id: "other" }) },
   ]) {
-    expect(
-      handoffKey(
-        piDouble<RpcSessionState>({ ...state, ...changes }),
-        mark(note),
-      ),
-    ).not.toBe(key);
+    expect(handoffKey({ ...state, ...changes }, mark(note))).not.toBe(key);
   }
 });
 
 test("only an armed, successful, unexpired operator turn can be consumed once", () => {
-  const state = piDouble<RpcSessionState>({
+  const state: RpcSessionState = {
+    ...session.data,
     sessionFile: "/example.jsonl",
     sessionId: "test",
     messageCount: 2,
-    model: { provider: "fixture", id: "example" },
-  });
+    model: testModel({ id: "example" }),
+  };
   const h = new DevHandoff();
   const reply = () =>
     h.observe(
-      piDouble<Parameters<DevHandoff["observe"]>[0]>({
+      assistantMessage({
         role: "assistant",
         stopReason: "stop",
         content: [{ type: "text", text: note }],

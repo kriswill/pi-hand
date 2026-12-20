@@ -1,9 +1,9 @@
-import { piDouble } from "./pi-double.ts";
+import { assistantMessage } from "./messages.ts";
+import { promptOptions, hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
+
 import { expect, test } from "bun:test";
-import type {
-  ContextEvent,
-  ExtensionAPI,
-} from "@earendil-works/pi-coding-agent";
+import type { ContextEvent } from "@earendil-works/pi-coding-agent";
 import { setupFeedback, withFeedback } from "../src/feedback.ts";
 
 const unexpected = (): never => {
@@ -83,22 +83,19 @@ test("skip unknown estimates and unrelated, multimodal or steered tails", () => 
 });
 
 test("both flags required; branch, session, compaction and settle clear eligibility", () => {
-  const handlers = new Map<
-    string,
-    (event: object, ctx?: object) => object | undefined
-  >();
+  const handlers = listeners();
   let enabled = false,
     requested = true;
   const feedback = setupFeedback(
-    piDouble<ExtensionAPI>({
+    api({
       registerFlag() {},
       getFlag: () => requested,
-      on: handlers.set.bind(handlers),
+      on: handlers.on,
     }),
     () => enabled,
   );
   const project = () =>
-    handlers.get("context")!({ messages }, { getContextUsage: usage });
+    handlers.project(messages, context({ getContextUsage: usage }));
   feedback.completed("owned");
   expect(project()).toBeUndefined();
   enabled = true;
@@ -108,27 +105,26 @@ test("both flags required; branch, session, compaction and settle clear eligibil
   requested = true;
   expect(project()).toBeUndefined();
   feedback.completed("owned");
-  handlers.get("message_end")!({
-    message: { role: "assistant", stopReason: "error", content: [] },
+  handlers.fire("message_end", {
+    message: assistantMessage({ stopReason: "error" }),
   });
   expect(project()).toBeDefined();
-  handlers.get("message_end")!({
-    message: {
-      role: "assistant",
+  handlers.fire("message_end", {
+    message: assistantMessage({
       content: [{ type: "toolCall", name: "bash", id: "owned", arguments: {} }],
-    },
+    }),
   });
   // A rejected call has the same ID, but did not enter the executor again.
   const rejected = {
-    ...messages[1],
+    role: "toolResult" as const,
+    toolName: "bash",
+    toolCallId: "owned",
+    timestamp: 2,
     isError: true,
-    content: [{ type: "text", text: "Rejected" }],
+    content: [{ type: "text" as const, text: "Rejected" }],
   };
   expect(
-    handlers.get("context")!(
-      { messages: [rejected] },
-      { getContextUsage: usage },
-    ),
+    handlers.project([rejected], context({ getContextUsage: usage })),
   ).toBeUndefined();
   for (const event of [
     "session_start",
@@ -138,7 +134,7 @@ test("both flags required; branch, session, compaction and settle clear eligibil
   ]) {
     feedback.completed("owned");
     expect(project()).toBeDefined();
-    handlers.get(event)!({});
+    handlers.fire(event, {});
     expect(project()).toBeUndefined();
   }
 });
@@ -171,13 +167,13 @@ test("per-call telemetry respects the launch setting, trust and adapter support;
   settings.compatible = false;
   expect(project()).toBeUndefined();
   settings.compatible = true;
-  const result = project()!.messages;
+  const result = project()!.messages!;
   expect(result.slice(0, -1)).toEqual(original);
   expect(result.at(-1)).toMatchObject({
     role: "system",
     content: expect.stringContaining("turn 1 | context ? |"),
   });
-  expect(project()!.messages).toHaveLength(4);
+  expect(project()!.messages!).toHaveLength(4);
   verifyCompaction(state);
   expect(result.at(-1)).toMatchObject({
     content: expect.stringContaining("elapsed ? |"),
@@ -186,10 +182,7 @@ test("per-call telemetry respects the launch setting, trust and adapter support;
 });
 async function telemetryFixture() {
   const { setupTelemetry } = await import("../src/telemetry.ts");
-  const handlers = new Map<
-    string,
-    (event: object, ctx: object) => { messages: Messages } | undefined
-  >();
+  const handlers = listeners();
   const settings = {
     enabled: false,
     requested: true,
@@ -197,10 +190,10 @@ async function telemetryFixture() {
     compatible: true,
   };
   const telemetry = setupTelemetry(
-    piDouble<ExtensionAPI>({
+    api({
       registerFlag() {},
       getFlag: () => settings.requested,
-      on: handlers.set.bind(handlers),
+      on: handlers.on,
     }),
     () => settings.enabled,
     false,
@@ -208,30 +201,36 @@ async function telemetryFixture() {
   const head = { role: "system" as const, content: "STATIC", timestamp: 1 };
   const original = [head, ...messages];
   const project = () =>
-    handlers.get("context_with_system")!(
-      { messages: original },
-      {
+    handlers.system(
+      original,
+      context({
         isProjectTrusted: () => settings.trusted,
         model: {
           compat: { supportsMidConvoSystemMessages: settings.compatible },
         },
-        getContextUsage: () => ({ tokens: null, contextWindow: 1000 }),
+        getContextUsage: emptyUsage,
         sessionManager: { getBranch: () => [], getHeader: () => null },
-      },
+      }),
     );
   const compact = () =>
-    handlers.get("session_compact")!(
-      { reason: "manual", compactionEntry: { tokensBefore: 900 } },
-      {
+    handlers.fire(
+      "session_compact",
+      { compactionEntry: { tokensBefore: 900 } },
+      context({
         isProjectTrusted: () => settings.trusted,
         model: {
           compat: { supportsMidConvoSystemMessages: settings.compatible },
         },
-        getContextUsage: () => ({ tokens: null, contextWindow: 1000 }),
+        getContextUsage: emptyUsage,
         sessionManager: {
-          buildSessionProjection: () => ({ messages: [head] }),
+          buildSessionProjection: () => ({
+            messages: [head],
+            entries: [],
+            thinkingLevel: "off",
+            model: null,
+          }),
         },
-      },
+      }),
     );
   return { handlers, project, original, settings, compact, telemetry };
 }
@@ -243,7 +242,7 @@ function verifyCompaction({
   compact,
   telemetry,
 }: TelemetryFixture) {
-  const tail = () => JSON.stringify(project()!.messages.at(-1));
+  const tail = () => JSON.stringify(project()!.messages!.at(-1));
   compact();
   expect(tail()).toContain(
     "manual; before ~900/1000 (90.0%); saved projection after ~2/1000 (0.2%)",
@@ -251,7 +250,7 @@ function verifyCompaction({
   expect(tail()).not.toContain("context compacted");
   for (const event of ["session_tree", "session_start"]) {
     compact();
-    handlers.get(event)!({}, {});
+    handlers.fire(event, {});
     expect(tail()).not.toContain("context compacted");
   }
   compact();
@@ -263,7 +262,7 @@ function verifyCompaction({
   expect(project()).toBeUndefined();
   settings.compatible = true;
   expect(tail()).not.toContain("context compacted");
-  handlers.get("session_start")!({}, {});
+  handlers.fire("session_start", {});
 }
 function verifyOverrides({
   handlers,
@@ -272,8 +271,10 @@ function verifyOverrides({
   telemetry,
 }: TelemetryFixture) {
   settings.requested = false;
-  const start = (systemPromptOptions: object) =>
-    handlers.get("before_agent_start")!({ systemPromptOptions }, {});
+  const start = (systemPromptOptions: { forceSystemPrompt?: string }) =>
+    handlers.fire("before_agent_start", {
+      systemPromptOptions: promptOptions(systemPromptOptions),
+    });
   start({ forceSystemPrompt: "FIXED" });
   telemetry.set(true);
   expect(project()).toBeUndefined();
@@ -282,13 +283,17 @@ function verifyOverrides({
   expect(project()).toBeUndefined();
   settings.trusted = true;
   expect(project()).toBeDefined();
-  handlers.get("session_tree")!({}, {});
+  handlers.fire("session_tree", {});
   expect(project()).toBeDefined();
-  handlers.get("session_start")!({}, {});
+  handlers.fire("session_start", {});
   expect(project()).toBeUndefined();
   settings.requested = true;
   telemetry.set(false);
   expect(project()).toBeUndefined();
-  handlers.get("session_start")!({}, {});
+  handlers.fire("session_start", {});
   expect(project()).toBeDefined();
+}
+
+function emptyUsage() {
+  return { tokens: null, percent: null, contextWindow: 1000 };
 }

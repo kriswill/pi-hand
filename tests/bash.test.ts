@@ -1,10 +1,8 @@
-import { piDouble } from "./pi-double.ts";
+import { context } from "./pi-fixture.ts";
+
 import { expect, test } from "bun:test";
-import type {
-  ExtensionAPI,
-  ExtensionToolContext,
-  ToolDefinition,
-} from "@earendil-works/pi-coding-agent";
+import { required } from "./required.ts";
+import type { Bash } from "../src/bash.ts";
 import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,17 +15,7 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
   try {
     process.env.TMPDIR = dir;
     await writeFile(join(dir, "log"), "x".repeat(250_000));
-    let tool!: ToolDefinition;
-    registerBash(
-      piDouble<ExtensionAPI>({
-        getSettings: () => ({}),
-        registerTool: (definition: ToolDefinition) => {
-          tool = definition;
-        },
-      }),
-      dir,
-    );
-    const ctx = piDouble<ExtensionToolContext>({
+    const ctx = context({
       model: undefined,
       thinkingLevel: "off",
       cwd: dir,
@@ -36,7 +24,7 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
         getSessionFile: () => undefined,
       },
     });
-    const pending = tool.execute(
+    const pending = registeredTool(dir).execute(
       "test",
       {
         description: "Wait for cancellation",
@@ -70,3 +58,19 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+function registeredTool(dir: string) {
+  const tools: Array<Bash> = [];
+  registerBash(
+    {
+      getActiveTools: () => [],
+      setActiveTools() {},
+      getSettings: () => ({}),
+      registerTool: (definition) => {
+        tools.push(definition);
+      },
+    },
+    dir,
+  );
+  return required(tools[0]);
+}

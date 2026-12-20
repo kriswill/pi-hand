@@ -1,13 +1,12 @@
+import { required } from "./required.ts";
+import { hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
 import { appender } from "./session-entry.ts";
-import { piDouble } from "./pi-double.ts";
+
 import { expirationEvents } from "./context-events.ts";
 import { expect, test } from "bun:test";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  SessionEntry,
-} from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { excerpt, selection } from "../src/context/excerpt.ts";
 import { setupContext } from "../src/context/commands.ts";
 import { recallDestination, setupRecall } from "../src/context/recall.ts";
@@ -65,7 +64,7 @@ function recallLog(command: unknown, mode: string) {
   message({ role: "user", content: "two" });
   const manager = {
     getSessionId: () => "session",
-    getLeafId: () => entries.at(-1)?.id,
+    getLeafId: () => entries.at(-1)?.id ?? null,
     getBranch: () => entries,
     buildSessionProjection: () => buildSessionProjection(entries),
   };
@@ -99,25 +98,15 @@ function recallSetup(
   manager: ReturnType<typeof recallLog>["manager"],
   mode: string,
 ) {
-  type Handler = (
-    event: object,
-    ctx: ExtensionContext,
-  ) => void | Promise<
-    { messages: Array<{ content: Array<{ text: string }> }> } | undefined
-  >;
-  const handlers = new Map<string, Array<Handler>>();
-  const pi = piDouble<ExtensionAPI>({
-    on: (name: string, f: Handler) =>
-      handlers.set(name, [...(handlers.get(name) ?? []), f]),
-    getActiveTools: () => ["bash"],
-  });
+  const handlers = listeners();
+  const pi = api({ on: handlers.on, getActiveTools: () => ["bash"] });
   const model = {
     provider: "fixture",
     id: "test",
     api: "openai-completions",
     baseUrl: "http://127.0.0.1",
   };
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     signal: undefined,
     sessionManager: manager,
     model,
@@ -140,12 +129,16 @@ function recallSetup(
     () => mode === "confirm",
   );
   setupContext(pi, () => true, undefined, recall);
-  const event = (name: string) =>
-    handlers.get(name)?.forEach((f) => {
-      void f({}, ctx);
-    });
+  const event = (name: string) => handlers.maybe(name, ctx);
   event("session_start");
-  return { event, model, ctx, recall, handlers, prompts: () => prompts };
+  return {
+    event,
+    model: required(ctx.model),
+    ctx,
+    recall,
+    handlers,
+    prompts: () => prompts,
+  };
 }
 function harness(command: unknown = "echo DATA", mode = "exclude") {
   const { manager, assistant, result, entries } = recallLog(command, mode);
@@ -165,8 +158,10 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
     const messages = manager
       .buildSessionProjection()
       .messages.slice(truncate ? 1 : 0);
-    const projected = await handlers.get("context")![0]!({ messages }, ctx);
-    return projected?.messages.at(-1)?.content[0]?.text;
+    const projected = await handlers.project(messages, ctx);
+    const tail = projected?.messages?.at(-1);
+    const part = tail?.role === "toolResult" ? tail.content[0] : undefined;
+    return part?.type === "text" ? part.text : undefined;
   }
   return { event, model, ctx, offer, send, entries, prompts };
 }

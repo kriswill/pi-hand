@@ -1,9 +1,9 @@
-import { piDouble } from "./pi-double.ts";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
+import { hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
+
 import { expect, test } from "bun:test";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+
 import { getCurrentTools, resolveTranscriptTools } from "@earendil-works/pi-ai";
 import type { SystemMessage } from "@earendil-works/pi-ai";
 import { setupTitles } from "../src/titles.ts";
@@ -26,15 +26,9 @@ function declaration(title: boolean): SystemMessage {
   };
 }
 function fixture(trusted = true, saved = true) {
-  const entries: Array<object> = [];
-  const handlers = new Map<
-    string,
-    (
-      event: object,
-      ctx: ExtensionContext,
-    ) => { messages: Array<SystemMessage> } | undefined
-  >();
-  const ctx = piDouble<ExtensionContext>({
+  const entries: Array<SessionEntry> = [];
+  const handlers = listeners();
+  const ctx = context({
     signal: undefined,
     model: undefined,
     mode: "rpc",
@@ -47,17 +41,29 @@ function fixture(trusted = true, saved = true) {
     },
   });
   const prepare = setupTitles(
-    piDouble<ExtensionAPI>({
-      on: handlers.set.bind(handlers),
+    api({
+      on: handlers.on,
       setSessionName: (name: string) =>
-        entries.push({ type: "session_info", id: "name", name }),
+        entries.push({
+          type: "session_info",
+          parentId: null,
+          timestamp: "",
+          id: "name",
+          name,
+        }),
       appendEntry: (customType: string) =>
-        entries.push({ type: "custom", parentId: "name", customType }),
+        entries.push({
+          type: "custom",
+          id: "entry",
+          timestamp: "",
+          parentId: "name",
+          customType,
+        }),
     }),
     () => true,
   );
-  function emit(name: string, event = {}) {
-    return handlers.get(name)!(event, ctx);
+  function emit(name: string, event: Parameters<typeof handlers.fire>[1] = {}) {
+    return handlers.fire(name, event, ctx);
   }
   return {
     entries,
@@ -67,9 +73,9 @@ function fixture(trusted = true, saved = true) {
       return prepare(ctx, () => true);
     },
     request: (messages: Array<SystemMessage>) =>
-      emit("context_with_system", { messages })?.messages ?? messages,
+      handlers.system(messages, ctx)?.messages ?? messages,
     suggest: (sessionTitle: string) =>
-      emit("tool_result", { toolName: "bash", input: { sessionTitle } }),
+      emit("tool_result", { input: { sessionTitle } }),
   };
 }
 
@@ -95,7 +101,13 @@ test("missing setup fails closed even after a managed turn, without rewriting hi
 
 test("a manual name inherited by a fork keeps the original prefix and disables the current field", () => {
   const f = fixture();
-  f.entries.push({ type: "session_info", id: "inherited", name: "Mine" });
+  f.entries.push({
+    type: "session_info",
+    parentId: null,
+    timestamp: "",
+    id: "inherited",
+    name: "Mine",
+  });
   expect(f.start()).toBe(false);
   const history = [declaration(true), declaration(false)];
   const projected = f.request(history);

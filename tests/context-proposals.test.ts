@@ -1,3 +1,9 @@
+import type {
+  ContextEvent,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import { hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
 import { required } from "./required.ts";
 const grantModes = [
   "match",
@@ -11,14 +17,11 @@ const grantModes = [
   "idle",
   "manual",
 ];
-import { piDouble } from "./pi-double.ts";
+
 import { expirationEvents } from "./context-events.ts";
 
 import { expect, test } from "bun:test";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+
 import { setupContext } from "../src/context/commands.ts";
 
 import { kind, project, readView } from "../src/context/projection.ts";
@@ -34,21 +37,21 @@ import {
 async function trialSetup(mode: string, during?: string) {
   const { setupProposals } = await import("../src/context/proposals.ts");
   const manager = state();
-  const handlers = new Map<string, () => void>();
+  const handlers = listeners();
   const controller = new AbortController();
   let writes = 0,
     confirmed = 0,
     queued = false;
-  const pi = piDouble<ExtensionAPI>({
-    on: handlers.set.bind(handlers),
+  const pi = api({
+    on: handlers.on,
     getFlag: () => false,
     getActiveTools: () => ["bash"],
-    appendEntry: (customType: string, data: object) => {
+    appendEntry: (customType: string, data: unknown) => {
       writes++;
       manager.append({ type: "custom", customType, data });
     },
   });
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     mode: "tui",
     model: undefined,
     sessionManager: manager,
@@ -70,7 +73,7 @@ async function trialSetup(mode: string, during?: string) {
           controller.abort();
         }
         if (during) {
-          handlers.get(during)?.();
+          handlers.maybe(during, ctx);
         }
         return mode === "denied" ? "" : "yes";
       },
@@ -137,7 +140,7 @@ async function trial(mode: string, during?: string) {
     p.report(project(readView(manager), messages)?.messages ?? messages, ctx);
   if (mode === "retry" || mode === "denied") {
     const first = resolved();
-    expect(JSON.stringify(first?.messages.at(-1))).toContain(
+    expect(JSON.stringify(first?.messages?.at(-1))).toContain(
       mode === "retry" ? "Applied: exclude" : "Not approved.",
     );
     expect(JSON.stringify(messages.at(-1))).toContain("not an approval");
@@ -161,9 +164,9 @@ async function trial(mode: string, during?: string) {
     }
   }
   if (mode === "denied") {
-    handlers.get("agent_start")!();
+    handlers.fire("agent_start");
     expect(p.declined()).toBe(true);
-    handlers.get("agent_settled")!();
+    handlers.fire("agent_settled");
     expect(p.declined()).toBe(false);
   }
   return counts();
@@ -173,26 +176,23 @@ test("same-leaf restore and denial cannot claim a settled result on a truncated 
   const { setupProposals } = await import("../src/context/proposals.ts");
   for (const restore of [true, false]) {
     const manager = state();
-    let send!: (
-      e: { messages: typeof messages },
+    const registered = listeners();
+    const send = (
+      { messages }: Pick<ContextEvent, "messages">,
       ctx: ExtensionContext,
-    ) => Promise<{ messages: typeof messages } | undefined>;
+    ) => registered.project(messages, ctx);
     let writes = 0,
       prompts = 0;
-    const pi = piDouble<ExtensionAPI>({
-      on(name: string, handler: typeof send) {
-        if (name === "context") {
-          send = handler;
-        }
-      },
+    const pi = api({
+      on: registered.on,
       getFlag: () => false,
       getActiveTools: () => ["bash"],
-      appendEntry(customType: string, data: object) {
+      appendEntry(customType: string, data: unknown) {
         writes++;
         manager.append({ type: "custom", customType, data });
       },
     });
-    const ctx = piDouble<ExtensionContext>({
+    const ctx = context({
       mode: "tui",
       signal: undefined,
       model: undefined,
@@ -212,7 +212,7 @@ test("same-leaf restore and denial cannot claim a settled result on a truncated 
     setupContext(pi, () => true, p);
     const messages = await restoreMessages(restore, manager, p, ctx);
     const first = await send({ messages }, ctx);
-    expect(JSON.stringify(first?.messages.at(-1))).toContain(
+    expect(JSON.stringify(first?.messages?.at(-1))).toContain(
       restore ? "Applied: restore" : "Not approved.",
     );
     const truncated = messages.filter((_, i) => i !== 1 && i !== 2);
@@ -274,7 +274,7 @@ test("a grant allows exactly one matching exclusion on the same live branch", as
       ...s,
       getEntry: (id: string) => s.getBranch().find((e) => e.id === id),
     };
-    const ctx = piDouble<ExtensionContext>({
+    const ctx = context({
       mode: "tui",
       model: undefined,
       sessionManager: manager,

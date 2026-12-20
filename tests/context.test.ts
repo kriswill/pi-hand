@@ -1,10 +1,8 @@
-import { piDouble } from "./pi-double.ts";
+import { hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
 
 import { expect, test } from "bun:test";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+
 import { setupContext } from "../src/context/commands.ts";
 import { inventory } from "../src/context/inventory.ts";
 import {
@@ -90,18 +88,15 @@ test("refuse queued edits and revalidate leaf and revision after confirmation", 
   let writes = 0,
     prompts = 0,
     queued = true;
-  const handlers = new Map<
-    string,
-    (e: object, ctx: ExtensionContext) => void
-  >();
+  const handlers = listeners();
   const command = setupContext(
-    piDouble<ExtensionAPI>({
-      on: handlers.set.bind(handlers),
+    api({
+      on: handlers.on,
       appendEntry: () => writes++,
     }),
     () => true,
   );
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     mode: "tui",
     signal: undefined,
     model: undefined,
@@ -115,7 +110,7 @@ test("refuse queued edits and revalidate leaf and revision after confirmation", 
         if (++prompts === 1) {
           s.append({ type: "message", message: user });
         } else {
-          handlers.get("session_tree")!({}, ctx);
+          handlers.fire("session_tree", {}, ctx);
         }
         return true;
       },
@@ -145,8 +140,8 @@ test("inspect and confirmation identify equal-sized pairs without leaking raw co
   const s = equalSizes();
   const notices: Array<string> = [],
     previews: Array<string> = [];
-  const command = setupContext(piDouble<ExtensionAPI>({ on() {} }), () => true);
-  const ctx = piDouble<ExtensionContext>({
+  const command = setupContext(api({ on: listeners().on }), () => true);
+  const ctx = context({
     mode: "tui",
     signal: undefined,
     model: undefined,
@@ -220,7 +215,7 @@ test("pictx bounds pages and descriptions and denies missing session identity", 
     { ...result, toolCallId: `k${i}` },
   ]).flat();
   const manager = state([user, ...batch, stop, user]);
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     mode: "tui",
     signal: undefined,
     model: undefined,
@@ -228,7 +223,7 @@ test("pictx bounds pages and descriptions and denies missing session identity", 
     isProjectTrusted: () => true,
   });
   const helper = discovery(
-    piDouble<ExtensionAPI>({
+    api({
       getActiveTools: () => ["bash"],
     }),
   );

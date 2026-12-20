@@ -1,12 +1,10 @@
+import { assistantMessage } from "./messages.ts";
+import { hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
 import { objectJSON } from "../src/values.ts";
-import { piDouble } from "./pi-double.ts";
 
 import { setupMonitor } from "../src/context/monitor.ts";
 import { expect, test } from "bun:test";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
 
 import { kind, project, readView } from "../src/context/projection.ts";
 
@@ -182,14 +180,14 @@ test("monitor only reuses inventory across safe current-turn appends", () => {
     reads++;
     return project();
   };
-  const hooks = new Map<string, () => void>();
+  const hooks = listeners();
   const monitor = setupMonitor(
-    piDouble<ExtensionAPI>({
-      on: hooks.set.bind(hooks),
+    api({
+      on: hooks.on,
       getSettings: () => ({}),
     }),
   );
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     mode: "tui",
     signal: undefined,
     model: undefined,
@@ -206,20 +204,20 @@ test("monitor only reuses inventory across safe current-turn appends", () => {
   manager.append({ type: "message", message: assistant });
   expect(sample()).toContain("eligible 0/");
   expect(reads).toBe(3);
-  hooks.get("session_tree")!();
+  hooks.fire("session_tree");
   expect(sample()).toContain("eligible 0/");
   expect(reads).toBe(4);
 });
 
 test("suppressed and failed requests do not consume HIGH", () => {
-  const hooks = new Map<string, (e: object) => void>();
+  const hooks = listeners();
   const monitor = setupMonitor(
-    piDouble<ExtensionAPI>({
-      on: hooks.set.bind(hooks),
+    api({
+      on: hooks.on,
       getSettings: () => ({}),
     }),
   );
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     mode: "tui",
     signal: undefined,
     model: undefined,
@@ -234,8 +232,8 @@ test("suppressed and failed requests do not consume HIGH", () => {
     );
   expect(sample(false)).not.toContain("HIGH");
   expect(sample(true)).toContain("HIGH");
-  const finish = (stopReason: string) =>
-    hooks.get("message_end")!({ message: { role: "assistant", stopReason } });
+  const finish = (stopReason: "error" | "toolUse" | "stop") =>
+    hooks.fire("message_end", { message: assistantMessage({ stopReason }) });
   finish("error");
   expect(sample(true)).toContain("HIGH");
   finish("toolUse");
@@ -245,14 +243,14 @@ test("suppressed and failed requests do not consume HIGH", () => {
 test("first small candidate under sustained HIGH gets one reminder after the user boundary", () => {
   for (const pressure of [84, 85, 91]) {
     const manager = state([user, assistant, result, stop]);
-    const hooks = new Map<string, (e: object) => void>();
+    const hooks = listeners();
     const monitor = setupMonitor(
-      piDouble<ExtensionAPI>({
-        on: hooks.set.bind(hooks),
+      api({
+        on: hooks.on,
         getSettings: () => ({}),
       }),
     );
-    const ctx = piDouble<ExtensionContext>({
+    const ctx = context({
       mode: "tui",
       signal: undefined,
       model: undefined,
@@ -267,8 +265,8 @@ test("first small candidate under sustained HIGH gets one reminder after the use
         1,
         available,
       );
-    const finish = (stopReason: string) =>
-      hooks.get("message_end")!({ message: { role: "assistant", stopReason } });
+    const finish = (stopReason: "error" | "toolUse" | "stop") =>
+      hooks.fire("message_end", { message: assistantMessage({ stopReason }) });
     expect(sample()).toContain(
       pressure >= 85 ? "HIGH: no candidates" : "REVIEW: no candidates",
     );
@@ -291,12 +289,12 @@ test("first small candidate under sustained HIGH gets one reminder after the use
 test("an overview during denial only acknowledges large results it actually saw", async () => {
   const { discovery } = await import("../src/context/pictx.ts");
   const manager = state();
-  const pi = piDouble<ExtensionAPI>({
-    on() {},
+  const pi = api({
+    on: listeners().on,
     getSettings: () => ({}),
     getActiveTools: () => ["bash"],
   });
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     mode: "tui",
     signal: undefined,
     model: undefined,
@@ -358,7 +356,7 @@ async function searchFixture() {
     },
   ]).flat();
   const manager = state([user, ...batch, stop, user]);
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     mode: "tui",
     signal: undefined,
     model: undefined,
@@ -366,7 +364,7 @@ async function searchFixture() {
     isProjectTrusted: () => true,
   });
   const helper = discovery(
-    piDouble<ExtensionAPI>({
+    api({
       getActiveTools: () => ["bash"],
     }),
   );

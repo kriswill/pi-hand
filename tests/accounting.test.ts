@@ -1,10 +1,8 @@
-import { piDouble } from "./pi-double.ts";
+import { assistantMessage, tokens } from "./messages.ts";
+import { hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
+
 import { expect, test } from "bun:test";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  SessionEntry,
-} from "@earendil-works/pi-coding-agent";
 import { branchStats } from "../src/accounting.ts";
 import { setupMetrics } from "../src/metrics.ts";
 
@@ -16,28 +14,37 @@ const usage = {
   output: 12,
   reasoning: 4,
   totalTokens: 112,
-  cost: { total: 0.01 },
+  cost: { ...tokens().cost, total: 0.01 },
 };
 const message = {
+  ...assistantMessage(),
   role: "assistant" as const,
   usage,
   stopReason: "stop" as const,
   durationMs: 500,
   content: [{ type: "text" as const, text: "PRIVATE_MARK" }],
 };
-const entry = { type: "message", message } as const;
+const entry = {
+  id: "entry",
+  parentId: null,
+  timestamp: "",
+  type: "message",
+  message,
+} as const;
 const tool = {
   type: "message" as const,
   message: {
     role: "toolResult" as const,
+    toolCallId: "tool",
+    toolName: "bash",
+    timestamp: 1,
+    isError: false,
     durationMs: 80,
     content: [{ type: "text" as const, text: "PRIVATE_MARK" }],
   },
 };
-const branch = (
-  ...entries: Array<Parameters<typeof piDouble<SessionEntry>>[0]>
-) => branchStats(entries.map((item) => piDouble<SessionEntry>(item)));
-
+const branch = (...entries: Parameters<typeof branchStats>[0]) =>
+  branchStats(entries);
 test("branch totals include pre-compaction ancestors, summary and auxiliary usage without counting subsets twice", () => {
   const { session, last } = branch(
     entry,
@@ -80,37 +87,37 @@ test("unknown, partial, zero-priced catalog and explicit billed zero remain dist
   expect(branch(entry, unreported).session.describe("s")).toContain(
     "partial in 20",
   );
-  const priced = (cost: object) =>
+  const priced = (cost: { total: number; totalFromProvider?: boolean }) =>
     branch({ type: "usage", usage: { ...usage, cost } }).session.describe("s");
   expect(priced({ total: 0 })).toContain("cost unknown");
   expect(priced({ total: 0, totalFromProvider: true })).toContain("cost $0");
 });
 
 test("one observed run across retry, compaction and queued work; settlement freezes time and branch switches clear it", () => {
-  const events = new Map<string, (event: object) => void>();
-  const pi = piDouble<ExtensionAPI>({ on: events.set.bind(events) });
+  const events = listeners();
+  const pi = api({ on: events.on });
   const report = setupMetrics(pi, () => true);
-  const ctx = piDouble<ExtensionContext>({
+  const ctx = context({
     signal: undefined,
     model: undefined,
     getContextUsage: () => undefined,
     sessionManager: { getBranch: () => [entry] },
   });
-  const fire = (name: string, event = {}) => events.get(name)?.(event);
+  const fire = events.fire;
   fire("agent_start");
   fire("session_compact", { compactionEntry: {} });
   expect(report(ctx)).not.toContain("aux");
-  fire("message_end", {
-    message: { role: "assistant" as const, stopReason: "error" as const },
-  });
-  fire("agent_end");
+  fire("message_end", { message: assistantMessage({ stopReason: "error" }) });
+  events.maybe("agent_end", ctx);
   fire("session_compact", { compactionEntry: { usage } });
   for (let i = 0; i < 2; i++) {
     fire("agent_start");
-    fire("message_end", { message: { role: "user" } });
+    fire("message_end", {
+      message: { role: "user", timestamp: 1, content: "" },
+    });
     fire("message_end", entry);
     fire("message_end", tool);
-    fire("agent_end");
+    events.maybe("agent_end", ctx);
   }
   expect(report(ctx)).toContain("Run active");
   fire("agent_settled", { aborted: true });

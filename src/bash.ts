@@ -43,13 +43,17 @@ export type BashParameters = typeof parameters;
 type NativeCall = NonNullable<
   ReturnType<typeof createBashToolDefinition>["renderCall"]
 >;
-type Bash = ToolDefinition<
+export type Bash = ToolDefinition<
   BashParameters,
   BashToolDetails | undefined,
   Row & Parameters<NativeCall>[2]["state"]
 >;
+type BashHost = Pick<
+  ExtensionAPI,
+  "getSettings" | "getActiveTools" | "setActiveTools"
+> & { registerTool(tool: Bash): void };
 export function registerBash(
-  pi: ExtensionAPI,
+  pi: BashHost,
   cwd: string,
   group?: ReturnType<typeof activity>,
   completed?: (id: string) => void,
@@ -110,7 +114,7 @@ export function registerBash(
 }
 
 function executor(
-  pi: ExtensionAPI,
+  pi: BashHost,
   cwd: string,
   completed?: (id: string) => void,
   helper?: Helper,
@@ -183,7 +187,7 @@ function reload(
     isError: !accepted,
   };
 }
-function shell(pi: ExtensionAPI, cwd: string) {
+function shell(pi: BashHost, cwd: string) {
   const { shellPath, shellCommandPrefix } = pi.getSettings();
   const local = createLocalBashOperations({ shellPath });
   const output = new ShellOutput();

@@ -12,10 +12,9 @@ export function interruption(
     checkpoint,
     dialog,
     menu,
-  }: Pick<
-    Client,
-    "session" | "run" | "editor" | "checkpoint" | "dialog" | "menu"
-  >,
+  }: Pick<Client, "session" | "run" | "editor" | "dialog" | "menu"> & {
+    checkpoint?: { active: boolean };
+  },
   drafts: Pick<
     Drafts,
     "pending" | "hasRejected" | "pictures" | "paste" | "readingClipboard"

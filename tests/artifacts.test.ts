@@ -1,9 +1,8 @@
-import { piDouble } from "./pi-double.ts";
 import { Attachments } from "../tui/attachments.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { inlineMarker, makeEditor, maxImageBytes } from "../tui/input.ts";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import type { TUI } from "@earendil-works/pi-tui";
+import { TuiAltScreen, ProcessTerminal } from "@earendil-works/pi-tui";
 import { expect, test } from "bun:test";
 import { localImageLinks } from "../tui/artifacts.ts";
 import { pasteChoice } from "../tui/paste.ts";
@@ -101,7 +100,7 @@ test("pending reload fits the top rule without displacing scroll counts or the d
   initTheme("dark");
   let pending = "";
   const editor = makeEditor(
-    piDouble<TUI>({ terminal: { rows: 15 } }),
+    new TuiAltScreen(new TestTerminal()),
     () => "",
     () => (pending ? { reason: pending } : undefined),
   );
@@ -129,3 +128,9 @@ test("pending reload fits the top rule without displacing scroll counts or the d
     }
   }
 });
+
+class TestTerminal extends ProcessTerminal {
+  override get rows() {
+    return 15;
+  }
+}

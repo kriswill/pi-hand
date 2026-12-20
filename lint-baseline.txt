@@ -1,5 +1,3 @@
-tests/batch.test.ts: The async function `trial` has too many lines (104). Maximum allowed is 60. [Error/eslint(max-lines-per-function)]
-tests/batch.test.ts: async function `input` has a complexity of 14. Maximum allowed is 12. [Error/eslint(complexity)]
 tests/client.ts: Blocks are nested too deeply (4). Maximum allowed is 3. [Error/eslint(max-depth)]
 tests/client.ts: File has too many lines (1206). [Error/eslint(max-lines)]
 tests/context.ts: File has too many lines (716). [Error/eslint(max-lines)]
