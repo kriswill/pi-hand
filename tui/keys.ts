@@ -1,0 +1,161 @@
+import type { Client, Controls } from "./client.ts";
+import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
+import { windowsPaste } from "./paste.ts";
+
+export class Keys {
+  constructor(
+    private readonly client: Client,
+    private readonly controls: Omit<Controls, "stats">,
+    private readonly submit: (text: string, followUp?: boolean) => void,
+  ) {}
+  private readonly pairedPaste = windowsPaste();
+  bind() {
+    const { actions, drafts, models } = this.controls;
+    const { ui, editor, menu } = this.client;
+    editor.onChange = (text) => {
+      actions.cancelBrowse();
+      drafts.justStaged = false;
+      models.cancelPicker();
+      menu.change(text);
+    };
+    editor.onSubmit = (text) => {
+      if (menu.choosing) return;
+      menu.dismiss();
+      this.submit(text);
+    };
+    ui.setFocus(editor);
+    ui.addInputListener((data) => this.handle(data));
+  }
+
+  private handle(data: string) {
+    const { drafts, restart } = this.controls;
+    const { redraw, editor, menu, dialog, session } = this.client;
+    const eligible =
+      session.ready &&
+      !session.closing &&
+      !dialog.active &&
+      !drafts.paste.active &&
+      !drafts.readingClipboard &&
+      !menu.choosing &&
+      !/^\s*[!/]/.test(editor.getText());
+    if (this.pairedPaste(data, eligible)) data = "\x16";
+    // Pi filters releases for focused components only, after global listeners.
+    if (isKeyRelease(data)) return { consume: true };
+    const holding = restart.heldDraft();
+    if (holding) {
+      // Let Pi process cell-size replies after global input listeners.
+      if (data.startsWith("\x1b[6;") && data.endsWith("t")) return;
+      const quit = matchesKey(data, "ctrl+c") || matchesKey(data, "ctrl+d");
+      if (!quit || holding.text) {
+        holding.capture(data);
+        redraw();
+        return { consume: true };
+      }
+      if (session.closing) restart.restarting = undefined;
+    }
+    if (session.closing) return { consume: true };
+    if (dialog.active) {
+      if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c"))
+        dialog.cancel();
+      else if (dialog.readable()) return;
+    } else if (!this.handlePaste(data, eligible)) {
+      if (drafts.readingClipboard || !this.shortcut(data)) return;
+    }
+    return { consume: true };
+  }
+
+  private handlePaste(data: string, eligible: boolean) {
+    const { drafts, models } = this.controls;
+    const { redraw, editor, menu, session } = this.client;
+    if (drafts.paste.active) {
+      drafts.paste.handle(data, drafts.stagePath, (raw) =>
+        editor.insertTextAtCursor(raw),
+      );
+      redraw();
+    } else if (drafts.readingClipboard) {
+      if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
+        drafts.cancelPaste();
+        redraw();
+      } else if (
+        !matchesKey(data, "enter") &&
+        !matchesKey(data, "alt+enter") &&
+        !matchesKey(data, "ctrl+v")
+      )
+        return false;
+    } else if (
+      eligible &&
+      (matchesKey(data, "ctrl+v") ||
+        (process.platform === "win32" && matchesKey(data, "alt+v")))
+    ) {
+      menu.dismiss();
+      models.cancelPicker();
+      void drafts.fromClipboard();
+      redraw();
+    } else if (
+      session.ready &&
+      !menu.choosing &&
+      !/^\s*[!/]/.test(editor.getText()) &&
+      drafts.paste.offer(data)
+    ) {
+      menu.dismiss();
+      models.cancelPicker();
+      redraw();
+    } else if (
+      drafts.pictures.count &&
+      !menu.choosing &&
+      ((matchesKey(data, "backspace") &&
+        !editor.getCursor().line &&
+        !editor.getCursor().col) ||
+        (drafts.justStaged && (matchesKey(data, "ctrl+-") || data === "\x1f")))
+    ) {
+      drafts.pictures.remove(drafts.pictures.current.at(-1)!.id);
+      drafts.justStaged = false;
+      redraw();
+    } else return false;
+    return true;
+  }
+
+  private shortcut(data: string) {
+    const { exit, models, playback } = this.controls;
+    const { api, redraw, chat, run, editor, menu } = this.client;
+    if (matchesKey(data, "escape") && models.cancelPicker()) {
+      return true;
+    } else if (
+      menu.handle(
+        data,
+        editor.getText(),
+        (text) => editor.setText(text),
+        this.submit,
+      )
+    ) {
+      redraw();
+    } else if (
+      menu.choosing &&
+      (matchesKey(data, "alt+enter") || matchesKey(data, "ctrl+d"))
+    ) {
+      menu.dismiss();
+      editor.setText("");
+      redraw();
+    } else if (matchesKey(data, "ctrl+o")) {
+      if (!isKeyRepeat(data)) chat.toggle();
+    } else if (matchesKey(data, "ctrl+d") && !editor.getText()) exit();
+    else if (matchesKey(data, "ctrl+c")) {
+      playback.cancel();
+      if (run.busy) api.send({ type: "abort" });
+      else if (editor.getText()) editor.setText("");
+      else exit();
+    } else if (
+      matchesKey(data, "escape") &&
+      run.busy &&
+      !editor.isShowingAutocomplete()
+    ) {
+      playback.cancel();
+      api.send({ type: "abort" });
+    } else if (matchesKey(data, "alt+enter")) {
+      const draft = editor.getExpandedText();
+      editor.setText("");
+      this.submit(draft, true);
+    } else return;
+    return true;
+  }
+}

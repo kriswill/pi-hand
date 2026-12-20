@@ -1,0 +1,201 @@
+import {
+  CombinedAutocompleteProvider,
+  ProcessTerminal,
+  TuiAltScreen,
+  type ProgramStatus,
+} from "@earendil-works/pi-tui";
+import {
+  initTheme,
+  type RpcSessionState,
+  type RpcResponse,
+} from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { root } from "./layout.ts";
+import { installed } from "./platform.ts";
+import pkg from "../package.json" with { type: "json" };
+import { updates } from "./update.ts";
+import { activityClock } from "./activity.ts";
+import { editStage } from "./edit-stage.ts";
+import { Conversation } from "./view.ts";
+import { Run } from "./run.ts";
+import { makeEditor } from "./input.ts";
+import { CommandMenu } from "./commands.ts";
+import { Checkpoint } from "./checkpoint.ts";
+import { dialogs } from "./dialog.ts";
+import type { Options, connect } from "./rpc.ts";
+import type { Target } from "./sessions.ts";
+import type { Profile } from "./status.ts";
+import { DevHandoff } from "./dev-handoff.ts";
+
+import { mountScreen } from "./screen.ts";
+import { Restart, type readBoot } from "./restart.ts";
+import { Drafts } from "./drafts.ts";
+import { Playback } from "./playback.ts";
+import { SessionStats } from "./session-stats.ts";
+import { ModelControls } from "./model-controls.ts";
+import { SessionSync } from "./session-sync.ts";
+import { SessionActions } from "./session-actions.ts";
+import { Events } from "./events.ts";
+import { Submission } from "./submit.ts";
+import { Keys } from "./keys.ts";
+import type { ReloadDraft } from "./reload.ts";
+
+export interface Controls {
+  drafts: Drafts;
+  models: ModelControls;
+  stats: SessionStats;
+  restart: Restart;
+  playback: Playback;
+  actions: SessionActions;
+  exit(): void;
+}
+
+export type Reply<C extends RpcResponse["command"]> = Extract<
+  RpcResponse,
+  { success: true; command: C }
+>;
+
+// One instance per connection. Never carry session identity or trust across a restart.
+class Session {
+  state?: RpcSessionState;
+  observedSession?: string;
+  trustedSession?: string;
+  switching?: Target;
+  syncing?: string;
+  syncFailed = false;
+  firstSync = true;
+  ready = false;
+  closing = false;
+  usage: number | null = null;
+  skills = 0;
+  readonly profile: Profile = {};
+  readonly widgets = new Map<string, { below: boolean; rows: string[] }>();
+  readonly statuses = new Map<string, string>();
+}
+
+export type Client = ReturnType<typeof createClient>;
+
+function createClient(
+  config: Options,
+  scripted: boolean,
+  api: ReturnType<typeof connect>,
+  pending: () => { reason: string; hint?: string } | undefined,
+) {
+  const session = new Session();
+  initTheme("dark");
+  const terminal = new ProcessTerminal();
+  const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
+  const redraw = () => ui.requestRender();
+  const update = updates(pkg.version, scripted, process.env);
+  const packaged = installed && existsSync(join(root, "bin/pi-hand.mjs"));
+  const clock = activityClock(redraw);
+  const edit = editStage(redraw);
+  const chat = new Conversation(redraw, scripted);
+  const run = new Run(chat, config.devReload);
+  const editor = makeEditor(
+    ui,
+    () =>
+      run.busy
+        ? "Write to the model; it reads this before its next step"
+        : "Ask anything · / commands · @ files",
+    pending,
+  );
+  const menu = new CommandMenu(() => terminal.rows);
+  editor.setAutocompleteProvider(
+    new CombinedAutocompleteProvider([], config.cwd),
+  );
+  const checkpoint = config.workspace ? new Checkpoint(config.cwd) : undefined;
+  const canRecover = () =>
+    checkpoint?.allows(session.trustedSession, session.state?.sessionId) ??
+    false;
+  const status = (s: ProgramStatus["state"]) =>
+    terminal.setProgramStatus({ app: "pi-hand", state: s });
+  const dialog = dialogs(ui, api.send, () => {
+    ui.setFocus(editor);
+    clock(run.busy && !session.closing);
+    status(run.busy ? "working" : "idle");
+    redraw();
+  });
+  const devHandoff = config.devReload ? new DevHandoff() : undefined;
+  return {
+    config,
+    scripted,
+    session,
+    api,
+    ui,
+    terminal,
+    redraw,
+    clock,
+    edit,
+    chat,
+    run,
+    editor,
+    menu,
+    dialog,
+    checkpoint,
+    canRecover,
+    status,
+    devHandoff,
+    update,
+    packaged,
+  };
+}
+
+// Each RPC connection gets its own controllers. Only boot metadata and an
+// explicitly held reload draft survive a frontend restart.
+export function wire(
+  config: Options,
+  api: Client["api"],
+  {
+    scripted,
+    boot,
+    signedIn,
+    startup,
+  }: {
+    scripted: boolean;
+    boot: ReturnType<typeof readBoot>;
+    signedIn?: boolean;
+    startup?: ReloadDraft;
+  },
+) {
+  const client = createClient(config, scripted, api, () => restart.pending());
+  const { session, edit, clock, dialog, run } = client;
+  const drafts = new Drafts(client);
+  const stats = new SessionStats(client);
+  const playback = new Playback(client);
+  const models = new ModelControls(client);
+  const restart = new Restart(client, drafts, models, boot, startup, exit);
+  const actions = new SessionActions(client, drafts, stats, exit);
+  const controls = { drafts, models, stats, restart, playback, actions, exit };
+  const sync = new SessionSync(client, controls, signedIn);
+  const events = new Events(client, controls, sync);
+  const submission = new Submission(client, controls, sync);
+  mountScreen(client, drafts, restart.heldDraft);
+  new Keys(client, controls, submission.submit).bind();
+
+  function exit() {
+    if (session.closing) {
+      restart.restarting = undefined;
+      return;
+    }
+    session.closing = true;
+    drafts.cancelPaste();
+    edit.finish();
+    clock(false);
+    if (dialog.active) dialog.cancel();
+    if (run.busy) api.send({ type: "abort" });
+    api.close();
+  }
+  return {
+    client,
+    drafts,
+    stats,
+    restart,
+    sync,
+    actions,
+    exit,
+    events,
+    submit: submission.submit,
+  };
+}
