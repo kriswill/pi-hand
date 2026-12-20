@@ -101,7 +101,18 @@ export function registerProfile(
   const writes = () =>
     writable() && (proactive() || pi.getFlag("hand-proposals") === true);
   const batches = () => proactive() || pi.getFlag("hand-batch") === true;
-  const proposals = setupProposals(pi, writes, batches, proactive);
+  // Raw RPC reports hasUI even when nobody handles dialog requests.
+  const interactive = (ctx: ExtensionContext) =>
+    ctx.hasUI &&
+    (ctx.mode !== "rpc" || (standalone && pi.getFlag("hand-client") === true));
+  const permitted = (ctx: ExtensionContext) =>
+    pictx() || (interactive(ctx) && policy?.(ctx) === true);
+  const proposals = setupProposals(
+    pi,
+    (ctx) => writes() && permitted(ctx),
+    batches,
+    proactive,
+  );
   pi.registerFlag("hand-recall", {
     type: "boolean",
     default: false,
@@ -110,7 +121,7 @@ export function registerProfile(
   });
   const reads = () =>
     writable() && (proactive() || pi.getFlag("hand-recall") === true);
-  const recall = setupRecall(pi, reads, proactive);
+  const recall = setupRecall(pi, (ctx) => reads() && permitted(ctx), proactive);
   const monitor = setupMonitor(pi);
   const context = setupContext(pi, enabled, proposals, recall);
   setupRollover(pi, pictx);
@@ -137,7 +148,7 @@ export function registerProfile(
             ctx,
             usage,
             calls,
-            writes() && ctx.hasUI && !proposals.declined(),
+            writes() && interactive(ctx) && !proposals.declined(),
           )
         : "",
   );
@@ -205,7 +216,7 @@ export function registerProfile(
           writes() ? proposals.offer : undefined,
           reads() ? recall : undefined,
           proactive() ? monitor.reviewed : undefined,
-          proposals.declined,
+          (current) => !permitted(current) || proposals.declined(),
         ),
         dev ? canReload : undefined,
       );
@@ -253,9 +264,9 @@ export function registerProfile(
       ) {
         options.customPrompt += `\n${hint}`;
         // Preserve the explicit pictx strategy experiments, including passive.
-        if (proactive() && writes() && ctx.hasUI)
+        if (proactive() && writes() && interactive(ctx))
           options.customPrompt += `\n${contextPolicy}`;
-        if (writes() && (ctx.hasUI || pictx())) {
+        if (writes() && (interactive(ctx) || pictx())) {
           if (proactive()) options.customPrompt += " " + actionPolicy;
           options.customPrompt += " " + proposalHint;
           if (batches() && canReview(pi, ctx))
@@ -263,7 +274,11 @@ export function registerProfile(
         } else if (proactive())
           options.customPrompt +=
             " Read-only metadata. Keep logs intact; use targeted reads and short tool outputs.";
-        if (reads() && (!proactive() || ctx.hasUI) && recallDestination(ctx)) {
+        if (
+          reads() &&
+          (!proactive() || interactive(ctx)) &&
+          recallDestination(ctx)
+        ) {
           options.customPrompt += " " + recallHint;
           if (proactive())
             options.customPrompt += " Recall requires separate confirmation.";

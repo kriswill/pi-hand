@@ -87,6 +87,15 @@ export function setupMonitor(pi: ExtensionAPI) {
   let turn = 0;
   let largeSeen = false;
   let due = false;
+  let pendingSignal = "";
+  pi.on("message_end", ({ message }) => {
+    if (
+      message.role === "assistant" &&
+      message.stopReason !== "error" &&
+      message.stopReason !== "aborted"
+    )
+      pendingSignal = "";
+  });
   let cached:
     | {
         length: number;
@@ -97,6 +106,7 @@ export function setupMonitor(pi: ExtensionAPI) {
       }
     | undefined;
   const reset = () => {
+    pendingSignal = "";
     gate = pressureGate();
     due = false;
     cached = undefined;
@@ -116,6 +126,7 @@ export function setupMonitor(pi: ExtensionAPI) {
       turn,
       model: modelKey(ctx),
     };
+    pendingSignal = "";
     largeSeen = true;
     due = false;
   }
@@ -184,7 +195,8 @@ export function setupMonitor(pi: ExtensionAPI) {
         Number.isSafeInteger(tokens) &&
         tokens >= 0 &&
         usage.contextWindow > 0;
-      const level = known ? gate((100 * tokens) / usage.contextWindow) : "";
+      const level =
+        known && actionable ? gate((100 * tokens) / usage.contextWindow) : "";
       const growth =
         known && last && last.tokens !== null && last.model === modelKey(ctx)
           ? tokens - last.tokens
@@ -194,8 +206,11 @@ export function setupMonitor(pi: ExtensionAPI) {
         : "none";
       const large = largest >= 16384;
       const early = large && !largeSeen;
-      largeSeen = large;
-      const transition = level || (early ? "LARGE" : "");
+      if (actionable) {
+        largeSeen = large;
+        pendingSignal = level || pendingSignal || (early ? "LARGE" : "");
+      }
+      const transition = actionable ? pendingSignal : "";
       if (!count) due = false;
       else if (transition) due = true;
       const action = !actionable

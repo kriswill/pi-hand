@@ -82,7 +82,7 @@ Pi session tree (authoritative) + branch-local edit decisions
 
 Use the pre-call `context` copy and persist versioned decisions with `pi.appendEntry()` outside model-visible messages. Reconstruct from the active branch on resume, switch and fork. First prove that entries can be mapped unambiguously to messages. Never use a transient array offset as durable identity. Do not store a second full transcript.
 
-### 3d. Model-directed working context (disabled by default)
+### 3d. Model-directed working context
 
 Let the model identify expensive older Bash results and propose a smaller view for the next request. The operator controls whether proposals can take effect. Neither `--hand`, `--hand-feedback`, project trust nor permission to run Bash grants editing authority. The existing manual controls remain available independently.
 

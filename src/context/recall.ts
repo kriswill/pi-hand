@@ -59,7 +59,7 @@ function source(view: View, id: string) {
 
 export function setupRecall(
   pi: ExtensionAPI,
-  enabled: () => boolean,
+  enabled: (ctx: ExtensionContext) => boolean,
   confirm = () => false,
 ) {
   let pending: Pending | undefined;
@@ -70,19 +70,21 @@ export function setupRecall(
     epoch++;
     pending = undefined;
   };
-  pi.on("agent_start", () => {
+  // Pi also starts an agent on internal retries and continuations.
+  pi.on("agent_start", expire);
+  const reset = () => {
     declined = false;
     expire();
-  });
-  pi.on("agent_settled", expire);
-  pi.on("session_start", expire);
+  };
+  pi.on("agent_settled", reset);
+  pi.on("session_start", reset);
   pi.on("session_tree", expire);
   pi.on("session_shutdown", expire);
   pi.on("session_before_compact", expire);
   pi.on("session_compact", expire);
   pi.on("model_select", expire);
   const allowed = (ctx: ExtensionContext) =>
-    enabled() &&
+    enabled(ctx) &&
     (!confirm() || (ctx.hasUI && !declined)) &&
     ctx.isProjectTrusted() &&
     pi.getActiveTools().includes("bash") &&

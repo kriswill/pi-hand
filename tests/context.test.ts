@@ -314,7 +314,12 @@ async function trial(mode: string, during?: string) {
       },
     },
   } as unknown as ExtensionContext;
-  const p = setupProposals(pi, () => true);
+  const p = setupProposals(
+    pi,
+    () => true,
+    undefined,
+    () => mode === "denied",
+  );
   if (mode === "manual")
     manager.append({
       type: "custom",
@@ -367,6 +372,12 @@ async function trial(mode: string, during?: string) {
   } else {
     await p.commit(messages, ctx);
     if (during || !writes) expect(p.report(messages, ctx)).toBeUndefined();
+  }
+  if (mode === "denied") {
+    handlers.get("agent_start")!();
+    expect(p.declined()).toBe(true);
+    handlers.get("agent_settled")!();
+    expect(p.declined()).toBe(false);
   }
   return { writes, confirmed };
 }
@@ -764,4 +775,28 @@ test("monitor only reuses inventory across safe current-turn appends", () => {
   hooks.get("session_tree")!();
   expect(sample()).toContain("eligible 0/");
   expect(reads).toBe(4);
+});
+
+test("suppressed and failed requests do not consume HIGH", () => {
+  const hooks = new Map<string, (e: object) => void>();
+  const monitor = setupMonitor({
+    on: hooks.set.bind(hooks),
+    getSettings: () => ({}),
+  } as unknown as ExtensionAPI);
+  const ctx = { sessionManager: state() } as unknown as ExtensionContext;
+  const sample = (available: boolean) =>
+    monitor.signal(
+      ctx,
+      { tokens: 90, contextWindow: 100, percent: 90 },
+      1,
+      available,
+    );
+  expect(sample(false)).not.toContain("HIGH");
+  expect(sample(true)).toContain("HIGH");
+  const finish = (stopReason: string) =>
+    hooks.get("message_end")!({ message: { role: "assistant", stopReason } });
+  finish("error");
+  expect(sample(true)).toContain("HIGH");
+  finish("toolUse");
+  expect(sample(true)).toContain("review due");
 });

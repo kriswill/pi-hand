@@ -108,6 +108,25 @@ try {
     assert.equal(trial.dialogs, 0);
     assert.match(trial.output, /pictx status/);
   }
+  for (const stock of [false, true]) {
+    const locked = await rpcTurn({
+      cwd,
+      env,
+      path: fork(),
+      stock,
+      message: "Read only",
+      command: `pictx exclude ${id}`,
+      flags: stock
+        ? ["-e", join(import.meta.dir, ".."), "--hand"]
+        : ["--system-prompt", "CUSTOM"],
+    });
+    assert.equal(locked.dialogs, 0);
+    assert.match(locked.output, /unavailable/);
+    assert.doesNotMatch(
+      JSON.stringify(locked.first.messages[0]),
+      /Context policy/,
+    );
+  }
   const deniedDefault = await run(fork(), "pictx review", ["--no-approve"]);
   assert.match(deniedDefault.output, /unavailable/);
   assert.doesNotMatch(

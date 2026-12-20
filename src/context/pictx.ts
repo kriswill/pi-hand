@@ -80,7 +80,7 @@ export function discovery(
   offer?: Helper,
   recall?: Pick<ReturnType<typeof setupRecall>, "offer" | "remaining">,
   reviewed?: (ctx: ExtensionContext) => void,
-  declined?: () => boolean,
+  blocked?: (ctx: ExtensionContext) => boolean,
 ): Helper {
   return async (command, _id, ctx, signal) => {
     try {
@@ -108,7 +108,7 @@ export function discovery(
           checkpoint: manager.getBranch().some((e) => e.type === "compaction"),
           proposals:
             !!offer &&
-            !declined?.() &&
+            !blocked?.(ctx) &&
             ctx.hasUI &&
             !ctx.signal?.aborted &&
             !ctx.hasPendingMessages(),

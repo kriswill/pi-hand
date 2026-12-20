@@ -98,7 +98,7 @@ export function uniqueCall(
 
 export function setupProposals(
   pi: ExtensionAPI,
-  enabled: () => boolean,
+  enabled: (ctx: ExtensionContext) => boolean,
   batchEnabled = () => pi.getFlag("hand-batch") === true,
   proactive = () => false,
 ) {
@@ -124,18 +124,20 @@ export function setupProposals(
     outcome = undefined;
     epoch++;
   };
-  pi.on("agent_start", () => {
+  // Pi also starts an agent on internal retries and continuations.
+  pi.on("agent_start", expire);
+  const reset = () => {
     declinedThisRun = false;
     expire();
-  });
-  pi.on("session_start", expire);
+  };
+  pi.on("session_start", reset);
   pi.on("session_tree", expire);
   pi.on("session_shutdown", expire);
   pi.on("session_before_compact", expire);
   pi.on("session_compact", expire);
-  pi.on("agent_settled", expire);
+  pi.on("agent_settled", reset);
   const allowed = (ctx: ExtensionContext) =>
-    enabled() &&
+    enabled(ctx) &&
     ctx.hasUI &&
     ctx.isProjectTrusted() &&
     !ctx.signal?.aborted &&

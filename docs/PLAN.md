@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is implemented with opt-in proposals and single-use exclusions. M3e local diagnostics and strategy delivery are implemented; behavioral trials remain planned. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is implemented with confirmed proposals and opt-in single-use exclusions. M3e local diagnostics and strategy delivery are implemented; behavioral trials remain planned. No milestone authorizes changes to other projects.
 
 ## Public product priorities
 
@@ -48,7 +48,7 @@ The [GitHub repository](https://github.com/kriswill/pi-hand) and [npm package](h
 
 ### M3d — Model-directed working context (confirmed by default; protected rollover opt-in)
 
-Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disabled-by-default). Review each step separately. A passing inventory test does not authorize writes.
+Follow the [M3d specification](SPEC.md#3d-model-directed-working-context). Review each step separately. A passing inventory test does not authorize writes.
 
 1. **Prove rollover safety.** Reproduce M3c on edited and control forks. Test Pi’s documented compaction and pre-call hooks with short requests, requests larger than the retention budget but still within the usable window, multiple unresolved messages, steering, queued follow-ups and attachments. Compare complete user-role content and ordering on the actual retry and next ordinary request, not just markers. Separately test protected content too large for the whole usable window: require a visible stop for operator intervention, not a summary-only retry. Check governing instructions, summary boundaries and exactly-once execution. If preservation cannot be guaranteed, document the gap and stop at read-only inspection.
 2. **Prototype read-only discovery.** Evaluate `pictx` using the existing Bash path. Verify bounded metadata, stable identity after resume, branch isolation and no changes to tool schemas or requests when disabled. Reject access when Bash is disabled or the session cannot be identified. Measure request overhead and common-prefix changes against M2b and manual M3.
@@ -79,7 +79,7 @@ Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disable
 
 1. **Discovery clarity.** Return filtered counts separately from page numbers, state the description-only boundary and reproduce two small same-description results across a real user-turn boundary. Recheck the cost of repeated headers.
 2. **Read-only impact estimates.** Reuse the active projector for gross and currently visible pair sizes and surrounding positions. Test identical content, summary, exclusion, restoration, manual/batch locks, reset, stale and sibling targets. Measure serialized overhead. See [M3 controls](M3.md#decision-support).
-3. **Bounded evidence recall.** With separate design and implementation review, permit only `--hand-recall` under trusted `--hand-pictx` per [M3f](SPEC.md#3f-context-decision-support). Test consent, limits, same-leaf retries, changed copies, eligibility, session/model changes, wire delivery and no duplicate persistence. No broader edits, automatic probes, external recall or cache recommendations. See [matched recall evaluation](M3.md#selective-recall-versus-full-restoration).
+3. **Bounded evidence recall.** With separate design and implementation review, require separate confirmation per excerpt by default; permit preauthorization only via `--hand-recall` under trusted `--hand-pictx` per [M3f](SPEC.md#3f-context-decision-support). Test consent, limits, same-leaf retries, changed copies, eligibility, session/model changes, wire delivery and no duplicate persistence. No broader edits, automatic probes, external recall or cache recommendations. See [matched recall evaluation](M3.md#selective-recall-versus-full-restoration).
 
 4. **On-demand recommendations.** Validate ranking and age by entry identity, existing impact estimates, locked and ineligible states, permission and recall-budget changes. Measure serialized overhead without modifying the automatic guidance policy. See [M3f.4](M3.md#on-demand-review).
 
