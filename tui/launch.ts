@@ -117,7 +117,7 @@ export function standaloneArgs(config: Options) {
   ].map((arg) => arg.replace(/^--hand(?=-|$)/, "--standalone-hand"));
 }
 // Never use --continue: another process can make a different session the newest.
-export function reloadArgs(config: Options, state: RpcSessionState) {
+export function reloadPlan(config: Options, state: RpcSessionState) {
   const args: Array<string> = [];
   if (config.workspace) {
     args.push("--workspace");
@@ -142,7 +142,7 @@ export function reloadArgs(config: Options, state: RpcSessionState) {
   if (session) {
     args.push("--session", session);
   }
-  return args;
+  return { args, id: session ? state.sessionId : "empty" };
 }
 function reloadSession(config: Options, state: RpcSessionState) {
   // Do not turn a fresh, unsaved launch into an explicit resume: /login

@@ -1,9 +1,15 @@
 import { wire } from "../tui/client.ts";
 import type { Reply } from "../tui/client.ts";
-export function fixture() {
+export function fixture(reloadId?: string) {
   const sent: Array<unknown> = [];
-  const { client, drafts, sync, submit, events, stats } = wire(
-    { args: ["--no-session"], cwd: process.cwd(), env: {}, bin: "unused" },
+  const { client, drafts, sync, submit, events, stats, restart } = wire(
+    {
+      args: ["--no-session"],
+      cwd: process.cwd(),
+      env: {},
+      bin: "unused",
+      devReload: !!reloadId,
+    },
     {
       send(command) {
         return String(sent.push(command));
@@ -13,13 +19,14 @@ export function fixture() {
     },
     {
       scripted: false,
-      boot: { reloadStarted: 0, reloadId: undefined, incoming: undefined },
+      boot: { reloadStarted: 0, reloadId, incoming: undefined },
     },
   );
   client.ui.requestRender = () => {};
   client.status = () => {};
   return {
     sent,
+    restart,
     sync,
     submit,
     drafts,

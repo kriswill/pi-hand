@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { reloadArgs, resumeFlags, standaloneArgs } from "../tui/launch.ts";
+import { reloadPlan, resumeFlags, standaloneArgs } from "../tui/launch.ts";
 import { options } from "../tui/options.ts";
 import { ModelControls } from "../tui/model-controls.ts";
 import { interruption } from "../tui/interruption.ts";
@@ -430,7 +430,7 @@ test("launch policy preserves restrictions, not session selectors or arbitrary v
   expect(standaloneArgs(config)).toContain("--standalone-hand-read-only");
   expect(standaloneArgs(config)).not.toContain("--standalone-hand-telemetry");
   expect(
-    reloadArgs(config, { ...state.data, sessionFile: "live.jsonl" }),
+    reloadPlan(config, { ...state.data, sessionFile: "live.jsonl" }).args,
   ).toEqual([
     "--no-hand-telemetry",
     "--hand-read-only",
@@ -455,7 +455,8 @@ test("launch policy preserves restrictions, not session selectors or arbitrary v
     "adaptive",
   ]);
   expect(
-    reloadArgs(experiment, { ...state.data, sessionFile: "unsaved.jsonl" }),
+    reloadPlan(experiment, { ...state.data, sessionFile: "unsaved.jsonl" })
+      .args,
   ).toEqual([
     "--hand-pictx",
     "--hand-strategy",
