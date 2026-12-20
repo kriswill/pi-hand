@@ -350,6 +350,40 @@ try {
     /Model summary of Bash output/,
   );
   assert.ok(!originalPresent(summaryDefault));
+  const replayed = await run(proactive, undefined, ["--hand-read-only"]);
+  assert.ok(!originalPresent(replayed));
+  assert.match(JSON.stringify(replayed.last), /Model summary of Bash output/);
+  await run(
+    proactive,
+    undefined,
+    ["--hand-read-only"],
+    "/hand context undo",
+    true,
+  );
+  const protectedPair = await act(`exclude ${id}`);
+  assert.ok(originalPresent(protectedPair));
+  assert.match(protectedPair.output, /protected/);
+
+  const helperPath = fork();
+  await run(helperPath, "pictx status", []);
+  const helperId = open(helperPath)
+    .getBranch()
+    .findLast(
+      (e) =>
+        e.type === "message" &&
+        e.message.role === "assistant" &&
+        e.message.content.some(
+          (c) =>
+            c.type === "toolCall" && c.arguments.command === "pictx status",
+        ),
+    )!.id;
+  const helperEdit = await run(helperPath, `pictx exclude ${helperId}`, []);
+  assert.equal(helperEdit.dialogs, 0);
+  assert.match(
+    helperEdit.output,
+    /No proposal: invalid, unavailable or protected/,
+  );
+
   const twinIds = later.slice(1).map((row) => JSON.parse(row).id);
   const confirmedGroup = await run(
     lifecycle,
