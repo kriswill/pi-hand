@@ -166,3 +166,26 @@ test("unsaved conversation work needs an explicit import before restart", () => 
   expect(drafts.hasParked).toBe(false);
   expect(sent).toEqual([]);
 });
+
+test("unacknowledged work warns on import and parked drafts may be discarded without loading them", () => {
+  const { session, editor, drafts, submit, client, sent } = fixture();
+  session.ready = true;
+  session.state = state.data;
+  drafts.sent("pending", { text: "check me" });
+  drafts.restore({ text: "held" });
+  drafts.changeSession("other", false);
+  session.state = { ...state.data, sessionId: "other" };
+  submit("/recover parked");
+  expect(editor.getText()).toBe("held");
+  editor.setText("");
+  submit("/recover parked");
+  expect(client.chat.render(110).join(" ")).toContain(
+    "may already have accepted",
+  );
+  drafts.changeSession("next", false);
+  expect(drafts.hasParked).toBe(true);
+  submit("/recover discard-all-parked");
+  expect(drafts.hasParked).toBe(false);
+  expect(editor.getText()).toBe("");
+  expect(sent).toEqual([]);
+});

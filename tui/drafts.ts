@@ -6,7 +6,11 @@ import { attachment } from "./input.ts";
 import type { Picture } from "./view.ts";
 import { localImageLinks } from "./artifacts.ts";
 import { resolve } from "node:path";
-type Draft = { text: string; pictures?: ReadonlyArray<Attachment> };
+type Draft = {
+  uncertain?: boolean;
+  text: string;
+  pictures?: ReadonlyArray<Attachment>;
+};
 
 export class Drafts {
   readonly pictures: Attachments;
@@ -66,7 +70,7 @@ export class Drafts {
     }
     const work = this.rejected.splice(0);
     if (this.submitting) {
-      work.push(this.submitting);
+      work.push({ ...this.submitting, uncertain: true });
     }
     const text = editor.getExpandedText();
     if (!approved && (text || this.pictures.count)) {
@@ -79,7 +83,7 @@ export class Drafts {
     const returning = this.parked.get(next);
     this.parked.delete(next);
     this.notice = work.length
-      ? "Unsent work held in memory. Return to that session or use /recover parked to bring a draft here before exiting."
+      ? "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting."
       : undefined;
     if (returning) {
       this.rejected.push(...returning);
@@ -182,7 +186,13 @@ export class Drafts {
       editor.setText(draft.text);
       this.pictures.show(draft.pictures);
       if (draft.pictures?.length) {
-        chat.note("Rejected draft: restored image attachments.");
+        chat.note("Draft: restored image attachments.");
+      }
+      if (draft.uncertain) {
+        chat.note(
+          "Pi may already have accepted this submission. Check the original session before resending.",
+          true,
+        );
       }
       return true;
     }
@@ -246,7 +256,7 @@ export class Drafts {
         this.parked.delete(entry[0]);
       }
       chat.note(
-        "Imported unsent work from another session. Review before submitting.",
+        "Imported a draft from another session. Review before submitting.",
       );
     }
   }
@@ -254,8 +264,17 @@ export class Drafts {
     if (arg === "parked") {
       return this.recoverParked();
     }
+    if (arg === "discard-all-parked") {
+      this.parked.clear();
+      return this.client.chat.note(
+        "Cleared parked drafts from other sessions.",
+      );
+    }
     if (arg) {
-      return this.client.chat.note("Use /recover or /recover parked.", true);
+      return this.client.chat.note(
+        "Use /recover, /recover parked or /recover discard-all-parked.",
+        true,
+      );
     }
     const { chat } = this.client;
     const draft = this.rejected.pop();
