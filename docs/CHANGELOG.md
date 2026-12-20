@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Recognize Bun global installs in `~/.cache/.bun` for startup and `--update` without setting `BUN_INSTALL`.
+- npm’s homepage now points to [pi-hand.dev](https://pi-hand.dev/). The repository and issue tracker remain on GitHub.
+- Linux PR checks include a basic package install. Releases reuse the exact main qualification and verify the public npm download separately from upload. See the [GitHub Release checklist](PUBLISHING.md#create-the-github-release).
 
 ## 0.2.1
 

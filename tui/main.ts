@@ -296,7 +296,8 @@ async function start(
     const rows = [];
     if (terminal.rows >= 10) rows.push(attached ? paint("dim", " ┆") : "");
     rows.push(
-      " " + activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1),
+      " " +
+        activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1),
     );
     if (terminal.rows >= 14) rows.push("");
     return rows;
@@ -321,7 +322,9 @@ async function start(
     if (terminal.rows < 14 || width < 26) edit.finish();
     return [
       ...rows.map((s) => truncateToWidth(" " + s, width)),
-      ...(run.busy && !viewport.isFollowingEnd ? activityRows(width, false) : []),
+      ...(run.busy && !viewport.isFollowingEnd
+        ? activityRows(width, false)
+        : []),
       ...edit.render(width),
     ];
   });
@@ -1598,7 +1601,8 @@ async function confirmIsolation(error: HandFlagConflict) {
   }
 }
 
-const lostDraft = "Reload failed. Unsent text held during reload was not saved or sent. Please re-enter it.";
+const lostDraft =
+  "Reload failed. Unsent text held during reload was not saved or sent. Please re-enter it.";
 const reloadStarted = Number(process.env.PI_HAND_RELOAD_STARTED);
 delete process.env.PI_HAND_RELOAD_STARTED;
 let incoming = process.env.PI_HAND_RELOAD_HANDOFF;

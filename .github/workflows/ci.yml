@@ -4,50 +4,90 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-  workflow_call:
 
 permissions:
   contents: read
 
+# Serialize the decision and the whole qualification, not just the Linux build.
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   linux:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      statuses: read
+    outputs:
+      built: ${{ steps.full.outputs.built }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - id: lookup
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          previous=$(bash scripts/qualified-run.sh)
+          if [[ -z $previous ]]; then
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "Already qualified by run $previous; no rebuild." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - if: github.event_name == 'pull_request' || steps.lookup.outputs.build == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           package-manager-cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+      - if: github.event_name == 'pull_request' || steps.lookup.outputs.build == 'true'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
-      - run: sudo apt-get update && sudo apt-get install -y tmux zip
-      - run: bun install --frozen-lockfile --ignore-scripts
+      - if: steps.lookup.outputs.build == 'true'
+        run: sudo apt-get update && sudo apt-get install -y tmux zip
+      - if: github.event_name == 'pull_request' || steps.lookup.outputs.build == 'true'
+        run: bun install --frozen-lockfile --ignore-scripts
+      - name: Linux checks and basic installed-package self-test
+        if: github.event_name == 'pull_request'
+        run: bun run ci:pr
       - name: Stock npm Pi, loopback provider, terminals and distribution tests
-        run: bun run ci
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.lookup.outputs.build == 'true'
+        id: full
+        run: |
+          bun run ci
+          echo 'built=true' >> "$GITHUB_OUTPUT"
+      - if: steps.lookup.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pi-hand-npm
           path: dist/npm/pi-hand.tgz
           if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          retention-days: 90
+          overwrite: true
+      - if: steps.lookup.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: consumer-policy
           path: scripts/check-lifecycle.mjs
           if-no-files-found: error
-          retention-days: 7
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          retention-days: 90
+          overwrite: true
+      - if: steps.lookup.outputs.build == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pi-hand-windows
           path: dist/pi-hand-windows.zip*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
+          overwrite: true
 
   consumer:
+    if: needs.linux.outputs.built == 'true'
     needs: linux
     strategy:
       fail-fast: false
@@ -83,3 +123,20 @@ jobs:
           & .\expanded\pi-hand\install.ps1 -Destination $dest
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & "$dest\pi-hand.ps1" --self-test
+
+  # Stable completion marker read by scripts/qualified-run.sh, including on retries.
+  qualified:
+    needs: [linux, consumer]
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && needs.linux.outputs.built == 'true'
+    permissions:
+      statuses: write
+    steps:
+      - name: Record a durable no-rebuild receipt (never authorizes publication)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f state=success -f context=pi-hand/main-qualified \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            -f description="Qualified in run $GITHUB_RUN_ID" --silent

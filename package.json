@@ -66,6 +66,8 @@
     "check:windows": "bash scripts/check-windows.sh",
     "release:local": "bash scripts/package.sh",
     "release:check": "bash scripts/check-release.sh",
+    "format:check": "bun fmt --check src tui tests scripts bin windows",
+    "ci:pr": "bash scripts/ci.sh pr",
     "ci": "bash scripts/ci.sh",
     "pack:npm": "node scripts/pack-npm.mjs",
     "setup-dev": "bun scripts/setup-dev.ts",

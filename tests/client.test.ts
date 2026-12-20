@@ -169,7 +169,8 @@ test("standalone telemetry defaults on and accepts an explicit launch opt-out", 
   for (const flags of [
     ["--hand-telemetry", "--no-hand-telemetry"],
     ["--no-hand-telemetry", "--hand-telemetry"],
-  ]) expect(() => options(flags)).toThrow(/only one/);
+  ])
+    expect(() => options(flags)).toThrow(/only one/);
 });
 
 function fakeTerminal() {
