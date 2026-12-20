@@ -150,21 +150,20 @@ export async function rpcTurn({
         break;
       }
     }
-    const calls = requests.slice(start);
-    if (message.startsWith("/")) {
-      assert.equal(calls.length, 0);
-    } else {
-      assert.equal(calls.length, command ? steps + 1 : 1);
-    }
+    const calls = turnRequests(start, message, command ? steps + 1 : 1);
     return {
       previews,
       timeouts,
       notes,
       errors,
       dialogs,
+      get first() {
+        return required(calls[0]);
+      },
+      get last() {
+        return required(calls.at(-1));
+      },
       calls,
-      first: required(calls[0]),
-      last: required(calls.at(-1)),
       output: calls.at(-1)?.messages.at(-1)?.content ?? "",
     };
   } finally {
@@ -201,4 +200,14 @@ export function turns(
       grant,
     });
   };
+}
+
+function turnRequests(start: number, message: string, expected: number) {
+  const calls = requests.slice(start);
+  if (message.startsWith("/")) {
+    assert.equal(calls.length, 0);
+  } else {
+    assert.equal(calls.length, expected);
+  }
+  return calls;
 }
