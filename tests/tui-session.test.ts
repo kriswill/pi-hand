@@ -327,3 +327,49 @@ function draftState({
 }: Parameters<typeof interruption>[2]) {
   return { pending, hasRejected, pictures, paste, readingClipboard };
 }
+
+const target = { id: "requested", path: "synthetic.jsonl", stamp: "synthetic" };
+
+test("failed switch drops its target and reconciles the actual session before allowing prompts", () => {
+  const { session, sync, sent, submit } = fixture();
+  session.ready = true;
+  sync.replace(target);
+  const failure = {
+    type: "response",
+    command: "switch_session",
+    success: false,
+    error: "rejected",
+  } as const;
+  sync.response({ ...failure, id: "old" });
+  expect(session.switching).toEqual(target);
+  sync.response({ ...failure, id: "1" });
+  expect(session.switching).toBeUndefined();
+  submit("held");
+  expect(sent).toEqual([
+    { type: "switch_session", sessionPath: target.path },
+    { type: "get_state" },
+  ]);
+  sync.response({ ...state, id: "2" });
+  sync.response(history("4"));
+  expect(session.ready).toBe(false);
+  sync.response(commands("5"));
+  expect(session.ready).toBe(true);
+});
+
+test("successful switch RPC does not authorize a different saved session", () => {
+  const { session, sync, sent } = fixture();
+  session.ready = true;
+  sync.replace(target);
+  sync.response({
+    type: "response",
+    command: "switch_session",
+    success: true,
+    id: "1",
+    data: { cancelled: false },
+  });
+  expect(() => sync.response({ ...state, id: "2" })).toThrow(
+    "Session changed during switch",
+  );
+  expect(session.ready).toBe(false);
+  expect(sent).toHaveLength(2);
+});
