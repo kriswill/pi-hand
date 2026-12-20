@@ -91,7 +91,12 @@ try {
     JSON.stringify(manifest, null, 2) + "\n",
   );
   files.push("package.json");
-  for (const entry of ["tui/main", "tui/doctor", "tests/native-rpc"]) {
+  for (const entry of [
+    "tui/main",
+    "tui/doctor",
+    "tui/bun-prefix",
+    "tests/native-rpc",
+  ]) {
     // Build from the checkout, leaving Pi imports external. Bun inlines the source manifest.
     const out = `${entry}.mjs`;
     execFileSync("bun", [

@@ -3,18 +3,18 @@
 // hand off before loading Pi, including for --demo, --self-test and --update.
 import { fileURLToPath } from "node:url";
 import { existsSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { bunPrefix } from "../tui/bun-prefix.mjs";
+import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 
-const prefix = process.env.BUN_INSTALL || join(homedir(), ".bun");
-const global = join(prefix, "install/global");
 const file = fileURLToPath(import.meta.url);
+const prefix = bunPrefix(file);
 if (
   !process.versions.bun &&
-  isAbsolute(prefix) &&
-  file === join(global, "node_modules/@kriswill/pi-hand/bin/pi-hand.mjs") &&
-  ["bun.lock", "bun.lockb"].some((lock) => existsSync(join(global, lock)))
+  prefix &&
+  ["bun.lock", "bun.lockb"].some((lock) =>
+    existsSync(join(prefix, "install/global", lock)),
+  )
 ) {
   const win = process.platform === "win32";
   const binary = [
