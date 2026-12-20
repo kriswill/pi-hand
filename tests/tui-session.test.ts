@@ -5,57 +5,8 @@ import { ModelControls } from "../tui/model-controls.ts";
 import { interruption } from "../tui/interruption.ts";
 import { catalog, resolveCommand } from "../tui/commands.ts";
 import { expect, test } from "bun:test";
-import { wire } from "../tui/client.ts";
+import { fixture, state } from "./session-fixture.ts";
 import type { Reply } from "../tui/client.ts";
-function fixture() {
-  const sent: Array<unknown> = [];
-  const { client, drafts, sync, submit, events, stats } = wire(
-    { args: ["--no-session"], cwd: process.cwd(), env: {}, bin: "unused" },
-    {
-      send(command) {
-        return String(sent.push(command));
-      },
-      close() {},
-      async run() {},
-    },
-    {
-      scripted: false,
-      boot: { reloadStarted: 0, reloadId: undefined, incoming: undefined },
-    },
-  );
-  client.ui.requestRender = () => {};
-  client.status = () => {};
-  return {
-    sent,
-    sync,
-    submit,
-    drafts,
-    client,
-    events,
-    stats,
-    editor: client.editor,
-    session: client.session,
-  };
-}
-
-const state: Reply<"get_state"> = {
-  type: "response",
-  command: "get_state",
-  success: true,
-  id: "1",
-  data: {
-    sessionId: "synthetic",
-    thinkingLevel: "off",
-    steeringMode: "all",
-    followUpMode: "all",
-    messageCount: 0,
-    pendingMessageCount: 0,
-    isStreaming: false,
-    isCompacting: false,
-    autoCompactionEnabled: false,
-  },
-};
-
 test("only the current state reply starts sync; both commands and messages gate input", () => {
   const { sent, sync, submit, editor, session } = fixture();
   sync.refresh(true);
@@ -513,3 +464,38 @@ test("launch policy preserves restrictions, not session selectors or arbitrary v
     "off",
   ]);
 });
+
+for (const [cmd, type] of [
+  ["/new", "new_session"],
+  ["/fork", "clone"],
+] as const) {
+  test(`${cmd} requires resolving rejected work and staged images before leaving`, () => {
+    for (const held of ["text", "image", "both"]) {
+      const { submit, session, editor, drafts, sent } = fixture();
+      session.state = { ...state.data };
+      session.ready = true;
+      if (held !== "image") {
+        editor.setText("occupied");
+        drafts.restore({ text: "first" });
+        editor.setText("");
+      }
+      if (held !== "text") {
+        drafts.stagePath("tests/assets/checks.png");
+      }
+      submit(cmd);
+      expect(sent).toEqual([]);
+      expect(session.ready).toBe(true);
+      if (held !== "text") {
+        expect(drafts.pictures.count).toBe(1);
+        submit("/detach");
+      }
+      if (held !== "image") {
+        submit("/recover");
+        expect(editor.getText()).toBe("first");
+        editor.setText("");
+      }
+      submit(cmd);
+      expect(sent).toEqual([{ type }]);
+    }
+  });
+}
