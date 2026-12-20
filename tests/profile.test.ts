@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import piHand from "../src/index.ts";
@@ -9,18 +10,20 @@ function session(on: boolean, initial: Array<string>) {
     (event: unknown, ctx: { hasUI: boolean }) => void
   >();
   let active = initial;
-  piHand({
-    registerCommand() {},
-    registerMarkdownTransformer() {},
-    registerFlag() {},
-    getFlag: () => on,
-    getActiveTools: () => active,
-    getAllTools: () => [],
-    setActiveTools: (names: Array<string>) => {
-      active = names;
-    },
-    on: handlers.set.bind(handlers),
-  } as unknown as ExtensionAPI);
+  piHand(
+    piDouble<ExtensionAPI>({
+      registerCommand() {},
+      registerMarkdownTransformer() {},
+      registerFlag() {},
+      getFlag: () => on,
+      getActiveTools: () => active,
+      getAllTools: () => [],
+      setActiveTools: (names: Array<string>) => {
+        active = names;
+      },
+      on: handlers.set.bind(handlers),
+    }),
+  );
   handlers.get("session_start")!({}, { hasUI: false });
   return {
     active,

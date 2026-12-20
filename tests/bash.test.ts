@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { expect, test } from "bun:test";
 import type {
   ExtensionAPI,
@@ -18,21 +19,23 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
     await writeFile(join(dir, "log"), "x".repeat(250_000));
     let tool!: ToolDefinition;
     registerBash(
-      {
+      piDouble<ExtensionAPI>({
         getSettings: () => ({}),
         registerTool: (definition: ToolDefinition) => {
           tool = definition;
         },
-      } as unknown as ExtensionAPI,
+      }),
       dir,
     );
-    const ctx = {
+    const ctx = piDouble<ExtensionToolContext>({
+      model: undefined,
+      thinkingLevel: "off",
       cwd: dir,
       sessionManager: {
         getSessionId: () => "fixture",
         getSessionFile: () => undefined,
       },
-    } as unknown as ExtensionToolContext;
+    });
     const pending = tool.execute(
       "test",
       {

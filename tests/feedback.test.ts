@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { expect, test } from "bun:test";
 import type {
   ContextEvent,
@@ -86,11 +87,11 @@ test("both flags required; branch, session, compaction and settle clear eligibil
   let enabled = false,
     requested = true;
   const feedback = setupFeedback(
-    {
+    piDouble<ExtensionAPI>({
       registerFlag() {},
       getFlag: () => requested,
       on: handlers.set.bind(handlers),
-    } as unknown as ExtensionAPI,
+    }),
     () => enabled,
   );
   const project = () =>
@@ -164,11 +165,11 @@ test("per-call telemetry respects the launch setting, trust and adapter support;
     trusted = true,
     compatible = true;
   const telemetry = setupTelemetry(
-    {
+    piDouble<ExtensionAPI>({
       registerFlag() {},
       getFlag: () => requested,
       on: handlers.set.bind(handlers),
-    } as unknown as ExtensionAPI,
+    }),
     () => enabled,
     false,
   );

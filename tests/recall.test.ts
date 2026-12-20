@@ -1,3 +1,5 @@
+import { appender } from "./session-entry.ts";
+import { piDouble } from "./pi-double.ts";
 import { expirationEvents } from "./context-events.ts";
 import { expect, test } from "bun:test";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
@@ -38,14 +40,9 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
   expect(long).toEndWith("[truncated]");
 });
 
-function harness(command: unknown = "echo DATA", mode = "exclude") {
+function recallLog(command: unknown, mode: string) {
   const entries: Array<SessionEntry> = [];
-  const append = (data: object) =>
-    entries.push({
-      id: `e${entries.length}`,
-      parentId: entries.at(-1)?.id ?? null,
-      ...data,
-    } as SessionEntry);
+  const append = appender(entries, "e");
   const message = (message: object) => append({ type: "message", message });
   const assistant = (id: string, command: unknown) =>
     message({
@@ -96,25 +93,37 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
   if (mode === "reset") {
     save({ v: 1, action: "reset" });
   }
-  type Handler = (event: object, ctx: ExtensionContext) => unknown;
+  return { manager, assistant, result, entries };
+}
+function recallSetup(
+  manager: ReturnType<typeof recallLog>["manager"],
+  mode: string,
+) {
+  type Handler = (
+    event: object,
+    ctx: ExtensionContext,
+  ) => void | Promise<
+    { messages: Array<{ content: Array<{ text: string }> }> } | undefined
+  >;
   const handlers = new Map<string, Array<Handler>>();
-  const pi = {
+  const pi = piDouble<ExtensionAPI>({
     on: (name: string, f: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), f]),
     getActiveTools: () => ["bash"],
-  } as unknown as ExtensionAPI;
+  });
   const model = {
     provider: "fixture",
     id: "test",
     api: "openai-completions",
     baseUrl: "http://127.0.0.1",
   };
-  const ctx = {
+  const ctx = piDouble<ExtensionContext>({
+    signal: undefined,
     sessionManager: manager,
     model,
     isProjectTrusted: () => true,
     hasPendingMessages: () => false,
-  } as unknown as ExtensionContext;
+  });
   let prompts = 0;
   Object.assign(ctx, {
     hasUI: mode === "confirm",
@@ -132,8 +141,18 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
   );
   setupContext(pi, () => true, undefined, recall);
   const event = (name: string) =>
-    handlers.get(name)?.forEach((f) => f({}, ctx));
+    handlers.get(name)?.forEach((f) => {
+      void f({}, ctx);
+    });
   event("session_start");
+  return { event, model, ctx, recall, handlers, prompts: () => prompts };
+}
+function harness(command: unknown = "echo DATA", mode = "exclude") {
+  const { manager, assistant, result, entries } = recallLog(command, mode);
+  const { event, model, ctx, recall, handlers, prompts } = recallSetup(
+    manager,
+    mode,
+  );
   async function offer(args = "read e1 1:1", forged = false) {
     const cmd = "pictx " + args,
       id = `c${entries.length}`;
@@ -147,11 +166,9 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
       .buildSessionProjection()
       .messages.slice(truncate ? 1 : 0);
     const projected = await handlers.get("context")![0]!({ messages }, ctx);
-    const result = projected as
-      { messages: Array<{ content: Array<{ text: string }> }> } | undefined;
-    return result?.messages.at(-1)?.content[0]?.text;
+    return projected?.messages.at(-1)?.content[0]?.text;
   }
-  return { event, model, ctx, offer, send, entries, prompts: () => prompts };
+  return { event, model, ctx, offer, send, entries, prompts };
 }
 
 test("only model-excluded non-helper Bash; reject ambiguous or retired sources", async () => {

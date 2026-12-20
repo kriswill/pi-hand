@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { expect, test } from "bun:test";
 import type {
   ExtensionAPI,
@@ -82,12 +83,14 @@ test("unknown, partial, zero-priced catalog and explicit billed zero remain dist
 
 test("one observed run across retry, compaction and queued work; settlement freezes time and branch switches clear it", () => {
   const events = new Map<string, (event: object) => void>();
-  const pi = { on: events.set.bind(events) } as unknown as ExtensionAPI;
+  const pi = piDouble<ExtensionAPI>({ on: events.set.bind(events) });
   const report = setupMetrics(pi, () => true);
-  const ctx = {
+  const ctx = piDouble<ExtensionContext>({
+    signal: undefined,
+    model: undefined,
     getContextUsage: () => undefined,
     sessionManager: { getBranch: () => [entry] },
-  } as unknown as ExtensionContext;
+  });
   const fire = (name: string, event = {}) => events.get(name)?.(event);
   fire("agent_start");
   fire("session_compact", { compactionEntry: {} });

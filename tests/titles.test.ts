@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { expect, test } from "bun:test";
 import type {
   ExtensionAPI,
@@ -33,7 +34,9 @@ function fixture(trusted = true, saved = true) {
       ctx: ExtensionContext,
     ) => { messages: Array<SystemMessage> } | undefined
   >();
-  const ctx = {
+  const ctx = piDouble<ExtensionContext>({
+    signal: undefined,
+    model: undefined,
     mode: "rpc",
     isProjectTrusted: () => trusted,
     sessionManager: {
@@ -42,15 +45,15 @@ function fixture(trusted = true, saved = true) {
       getSessionName: () => undefined,
       getEntries: () => entries.slice(),
     },
-  } as unknown as ExtensionContext;
+  });
   const prepare = setupTitles(
-    {
+    piDouble<ExtensionAPI>({
       on: handlers.set.bind(handlers),
       setSessionName: (name: string) =>
         entries.push({ type: "session_info", id: "name", name }),
       appendEntry: (customType: string) =>
         entries.push({ type: "custom", parentId: "name", customType }),
-    } as unknown as ExtensionAPI,
+    }),
     () => true,
   );
   function emit(name: string, event = {}) {

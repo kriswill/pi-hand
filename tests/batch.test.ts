@@ -1,3 +1,5 @@
+import { appender } from "./session-entry.ts";
+import { piDouble } from "./pi-double.ts";
 import { discovery } from "../src/context/pictx.ts";
 import { impact } from "../src/context/impact.ts";
 import { expect, test } from "bun:test";
@@ -15,12 +17,7 @@ import { setupProposals } from "../src/context/proposals.ts";
 
 function history(count = 5) {
   const entries: Array<SessionEntry> = [];
-  const append = (e: object) =>
-    entries.push({
-      id: `s${entries.length}`,
-      parentId: entries.at(-1)?.id ?? null,
-      ...e,
-    } as SessionEntry);
+  const append = appender(entries, "s");
   const message = (m: object) => append({ type: "message", message: m });
   const user = { role: "user", content: "keep" };
   const tool = (id: string, command: string) =>
@@ -80,13 +77,15 @@ test("two groups, unrelated manual edits and whole-unit inverses survive replay;
   h.record(h.group("s5", "s7"));
   h.record({ v: 1, ...h.target("s9"), action: "summary", text: "retain" });
   let prompts = 0;
-  const pi = {
+  const pi = piDouble<ExtensionAPI>({
     on() {},
     getFlag: () => true,
     appendEntry: (_: string, d: unknown) => h.record(d),
-  } as unknown as ExtensionAPI;
+  });
   const command = setupContext(pi, () => true);
-  const ctx = {
+  const ctx = piDouble<ExtensionContext>({
+    signal: undefined,
+    model: undefined,
     mode: "rpc",
     hasUI: true,
     isIdle: () => true,
@@ -100,7 +99,7 @@ test("two groups, unrelated manual edits and whole-unit inverses survive replay;
         return response(c, text);
       },
     },
-  } as unknown as ExtensionContext;
+  });
   await command("summarize s3 individual", ctx);
   await command("restore s3", { ...ctx, mode: "tui" });
   expect(prompts).toBe(0);
@@ -180,7 +179,7 @@ async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
     trust = true,
     writes = 0,
     asked = 0;
-  const pi = {
+  const pi = piDouble<ExtensionAPI>({
     on: handlers.set.bind(handlers),
     getFlag: (name: string) => mode !== name,
     getActiveTools: () => ["bash"],
@@ -188,9 +187,9 @@ async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
       writes++;
       h.record(d);
     },
-  } as unknown as ExtensionAPI;
+  });
   const p = setupProposals(pi, () => true);
-  const ctx = {
+  const ctx = piDouble<ExtensionContext>({
     mode: mode === "native" ? "tui" : "rpc",
     model: { contextWindow: 100_000 },
     hasUI: mode !== "headless",
@@ -247,7 +246,7 @@ async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
         return c === "yes" ? "yes" : response(c, title);
       },
     },
-  } as unknown as ExtensionContext;
+  });
   if (mode === "grant") {
     await p.permission("grant exclude s1", ctx);
     expect(notices.at(-1)).toContain("One exclusion granted: s1");
@@ -328,13 +327,17 @@ test("impact distinguishes batch locks from manual recovery and loses positions 
 test("status and verify count edited pairs, not approvals", async () => {
   const h = history();
   h.record(h.group("s1", "s3"));
-  const ctx = {
+  const ctx = piDouble<ExtensionContext>({
+    signal: undefined,
+    model: undefined,
     sessionManager: h.manager,
     isProjectTrusted: () => true,
-  } as unknown as ExtensionContext;
-  const helper = discovery({
-    getActiveTools: () => ["bash"],
-  } as unknown as ExtensionAPI);
+  });
+  const helper = discovery(
+    piDouble<ExtensionAPI>({
+      getActiveTools: () => ["bash"],
+    }),
+  );
   for (const command of ["status", "verify"]) {
     const reply = await helper(`pictx ${command}`, "tool", ctx);
     expect(reply.content[0]!.text).toContain(

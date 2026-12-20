@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { expect, test } from "bun:test";
 import type {
   ExtensionAPI,
@@ -18,14 +19,16 @@ function select(
   hand = true,
   editor = false,
 ) {
-  const pi = {
+  const pi = piDouble<ExtensionAPI>({
     getFlag: (name: string) => (name === "hand" ? hand : ui),
     getCommands: () => [{ source: "prompt", name: "open-tui" }],
-  } as unknown as ExtensionAPI;
-  const ctx = {
+  });
+  const ctx = piDouble<ExtensionContext>({
+    signal: undefined,
+    model: undefined,
     mode,
     ui: { getEditorComponent: () => editor || undefined },
-  } as unknown as ExtensionContext;
+  });
   return presentation(pi, ctx);
 }
 
@@ -60,14 +63,16 @@ function activeUI() {
     string,
     (event: object, ctx: ExtensionContext) => void
   >();
-  const pi = {
+  const pi = piDouble<ExtensionAPI>({
     registerFlag() {},
     registerMarkdownTransformer() {},
     getFlag: (name: string) => (name === "hand" ? true : "on"),
     on: handlers.set.bind(handlers),
-  } as unknown as ExtensionAPI;
+  });
   const summaries: Array<string> = [];
-  const ctx = {
+  const ctx = piDouble<ExtensionContext>({
+    signal: undefined,
+    model: undefined,
     mode: "tui",
     ui: {
       theme: { fg: (_tone: string, text: string) => text },
@@ -81,7 +86,7 @@ function activeUI() {
         summaries.push(text);
       },
     },
-  } as unknown as ExtensionContext;
+  });
   const group = setupPresentation(pi).start(ctx)!;
   return { handlers, ctx, group, summaries };
 }
@@ -163,12 +168,14 @@ test("plain prose wraps inside a rail; leave block Markdown and inline code inta
 
 test("live state counts only reported output and clears on shutdown", () => {
   const handlers = new Map<string, (event: object) => void>();
-  const pi = { on: handlers.set.bind(handlers) } as unknown as ExtensionAPI;
+  const pi = piDouble<ExtensionAPI>({ on: handlers.set.bind(handlers) });
   const live = liveStatus(pi);
   const messages: Array<string> = [];
-  const ctx = {
+  const ctx = piDouble<ExtensionContext>({
+    signal: undefined,
+    model: undefined,
     ui: { setWorkingMessage: (m: string) => messages.push(m) },
-  } as unknown as ExtensionContext;
+  });
   try {
     live.start(ctx, performance.now());
     expect(messages.at(-1)).toStartWith("Thinking…");
