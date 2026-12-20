@@ -43,7 +43,7 @@ export class SessionSync {
   }
 
   refresh(block = false) {
-    if (this.replacing) return;
+    if (this.replacing || (!block && this.client.session.syncFailed)) return;
     const { api, session } = this.client;
     this.controls.stats.cancel();
     this.outstanding.clear();

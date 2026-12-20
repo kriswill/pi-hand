@@ -169,6 +169,8 @@ test("a failed refresh stays blocked until a complete retry", () => {
   sync.response(commands("4"));
   expect(session.ready).toBe(false);
   expect(session.syncFailed).toBe(true);
+  sync.refresh();
+  expect(session.syncing).toBeUndefined();
   submit("/sync");
   sync.response({ ...state, id: "5" });
   sync.response(history("7"));
