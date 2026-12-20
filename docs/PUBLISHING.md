@@ -17,6 +17,12 @@ bun install --frozen-lockfile --ignore-scripts
 bun run ci:pr  # Linux pull-request path
 # Separate main qualification (does not include the PR checks):
 bun run ci
+# Or rerun individual suites. Only build writes the two distributions:
+bun run ci:build          # npm tarball, Windows ZIP and checksum
+bun run ci:terminal       # lint fixtures, native and standalone TUI, shell, product
+bun run ci:development    # Bun setup and live reload
+bun run ci:distribution   # requires the artifacts from ci:build
+bun run ci:consumer       # fresh npm install of that tarball on this host
 # For the tarball alone:
 bun run pack:npm
 bun run check:npm
@@ -31,14 +37,18 @@ A **PR check** tests the proposed change. A **qualification** tests a specific `
 | Event | What runs |
 | --- | --- |
 | Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test and version check. No release artifacts. |
-| Push to `main` | With pinned stock Pi, run terminal, project, reload, login, update, installed-package and Windows ZIP tests. Do not repeat PR formatting, typecheck, lint, unit tests or source loopback suites. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
+| Push to `main` | Build distributions in parallel with terminal and development tests. Check lint, login, update, installed-package and Windows ZIP behavior. Do not repeat PR formatting, typecheck, unit tests or source loopback suites. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
 | Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
 | Signed version tag | Validate the qualified artifact, request protected npm approval if enabled, upload, then independently verify registry availability. |
 
+On a cache miss, `build`, `terminal` and `development` start independently. `distribution` and the checkout-free `consumer` matrix download the build artifacts as soon as `build` succeeds. The `qualified` job requires all of them. An uploaded artifact alone is never a pass. The PR path remains the `linux` check and does not upload artifacts.
+
+Locally, `bun run ci` runs the same tasks sequentially with one temporary stock Pi. Rerun `ci:build` after source changes before testing distributions. Use the `ci:*` commands locally; the internal `scripts/ci.sh task` interface expects GitHub to have set up the job environment. The local consumer checks only the current host, not the native Windows installer. Hosted Linux jobs install only missing system tools (`zip` for building, `tmux` for tests).
+
 `ci.yml` serializes runs by ref and SHA. `scripts/qualified-run.sh` looks only at this repository’s `ci.yml` runs for that exact SHA on `main` (push or manual dispatch). It requires a successful `qualified` job, including prior attempts, not a green PR, a skipped job or an identical tree on another commit. A persistent `pi-hand/main-qualified` commit status prevents an automatic rebuild if run history is lost. The status alone cannot select an artifact. API errors fail closed.
 
-Use **Re-run failed jobs** for a failed qualification. Keep successful artifacts for 90 days, subject to repository retention limits. If a qualifying run or its artifacts are gone, stop: neither rebuild that SHA nor substitute a PR or another commit’s files. Prepare a new reviewed commit on `main` if a new qualification is needed. Never move an existing tag. Hosted checks do not qualify native desktop behavior. Local checks do not confer hosted qualification.
+Use **Re-run failed jobs** for a failed qualification. On retry, the build refuses to overwrite qualified artifacts, and the final job refuses to qualify a second run for the same commit. Keep successful artifacts for 90 days, subject to repository retention limits. If a qualifying run or its artifacts are gone, stop: neither rebuild that SHA nor substitute a PR or another commit’s files. Prepare a new reviewed commit on `main` if a new qualification is needed. Never move an existing tag. Hosted checks do not qualify native desktop behavior. Local checks do not confer hosted qualification.
 
 ## Dependency lifecycle policy
 
