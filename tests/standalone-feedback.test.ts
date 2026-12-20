@@ -192,3 +192,36 @@ test("only the dev continuation following a marked reply gets a self-prompt labe
     }
   }
 });
+
+test("history can redraw a live response without counting it or settling from an old error", () => {
+  const chat = new Conversation(() => {});
+  const run = new Run(chat);
+  const message = {
+    role: "assistant",
+    api: "openai-completions",
+    model: "synthetic",
+    provider: "fixture",
+    timestamp: 1,
+    content: [{ type: "text", text: "previous response" }],
+    stopReason: "stop",
+    usage: {
+      input: 0,
+      output: 13,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 13,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+    },
+  } satisfies Parameters<Run["message"]>[0];
+  run.event({ type: "agent_start" });
+  run.message(message);
+  run.reconcile([message], true, () => chat.clear());
+  expect(run.outputTokens).toBe(13);
+  run.reconcile([{ ...message, stopReason: "error" }], false, () =>
+    chat.clear(),
+  );
+  expect(display(chat)).toContain("previous response");
+  expect(run.event({ type: "agent_settled", aborted: false })).toBe(
+    "completed",
+  );
+});

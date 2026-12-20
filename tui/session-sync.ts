@@ -102,6 +102,7 @@ export class SessionSync {
       devHandoff?.reset();
       checkpoint?.clear();
       drafts.changeSession();
+      this.client.run.queued = 0;
       session.usage = null;
       session.observedSession = undefined;
       edit.finish();
@@ -130,7 +131,6 @@ export class SessionSync {
       restart.restoredMark = handoffMark(e.data.messages.at(-1));
     }
     run.reconcile(e.data.messages, this.changedSession, () => {
-      run.queued = 0;
       edit.finish();
       chat.clear();
       header(this.client);
