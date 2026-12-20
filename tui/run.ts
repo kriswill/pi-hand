@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
+import { continuation, continuationText, isHandoff } from "./dev-handoff.ts";
 import { Conversation } from "./view.ts";
 
 type Message = Extract<
@@ -16,7 +17,11 @@ export class Run {
   private partial = 0;
   private tools = 0;
   private displayed: string[] = [];
-  constructor(readonly chat: Conversation) {}
+  private afterHandoff = false;
+  constructor(
+    readonly chat: Conversation,
+    private readonly dev = false,
+  ) {}
 
   get busy() {
     return this.started !== undefined;
@@ -51,21 +56,25 @@ export class Run {
       return;
     reset();
     this.displayed = [];
+    this.afterHandoff = false;
     for (const message of visible) this.message(message);
   }
 
   message(m: Message) {
+    const afterHandoff = this.afterHandoff;
     if (["user", "assistant", "toolResult", "custom"].includes(m.role)) {
+      this.afterHandoff = this.dev && isHandoff(m);
       this.displayed.push(
         createHash("sha256").update(JSON.stringify(m)).digest("hex"),
       );
     }
     if (m.role === "user") {
-      this.chat.user(
+      const text =
         typeof m.content === "string"
           ? m.content
-          : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n"),
-      );
+          : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+      const self = afterHandoff && text === continuation;
+      this.chat.user(self ? `[Self-prompt] ${continuationText}` : text, self);
       if (typeof m.content !== "string")
         for (const p of m.content) if (p.type === "image") this.chat.picture(p);
     } else if (m.role === "assistant") {

@@ -21,9 +21,9 @@ The [standalone terminal](CLIENT.md) enables `--hand` for you. For the options b
 
 In `pi-hand`, **`/status`** opens a local overview of the current Pi model, provider, authentication mode, context, session usage and extras. It works during a run. In either interface with `--hand`, **`/hand stats`** breaks down the last model call, observed run and active branch. Neither requests a model response. Unknown prices and missing usage are not zero. See [accounting and limits](M2.md).
 
-**Per-call telemetry:** `pi-hand --hand-telemetry` gives compatible models a transient context, branch usage, price and timing update on every agent call, including after `pictx`. Combine with `--hand-feedback` for the Bash fallback and M3e strategies. See [M2c](M2.md#m2c--per-call-telemetry).
+**Per-call telemetry:** `pi --hand` and the standalone terminal give compatible models a transient context, branch usage, price and timing update on every agent call in trusted projects, including after `pictx`. Use `/hand telemetry off` and `/hand telemetry on` for comparisons within a session. A session change or reload resets the override. For an evaluation, start with `pi --hand --no-hand-telemetry` to omit counters from the first request. Plain `pi` does not enable them. Combine with `--hand-feedback` for the Bash fallback and M3e strategies. See [M2c](M2.md#m2c--per-call-telemetry).
 
-**Optional model feedback:** `pi-hand --hand-feedback` or `pi -e . --hand --hand-feedback` adds a short context estimate to the latest pi-hand Bash result in the next model request only. Off by default. No extra system or user message, saved note or change to `/status`. See [M2b scope](M2.md#m2b--optional-model-feedback).
+**Optional model feedback:** `pi-hand --hand-feedback` or `pi -e . --hand --hand-feedback` adds a short context estimate to the latest pi-hand Bash result in the next model request only when per-call telemetry is inactive. Off by default. No extra system or user message, saved note or change to `/status`. See [M2b scope](M2.md#m2b--optional-model-feedback).
 
 **Manual working context:** `/hand context` lists older Bash pairs. Confirm an exclusion, manual summary, restore or undo to change future requests without deleting original messages. See [M3 controls and recovery](M3.md). This is not a redaction mechanism.
 

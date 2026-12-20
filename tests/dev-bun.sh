@@ -33,7 +33,7 @@ wait_for 'No model selected'
 tm send-keys /status Enter
 wait_for 'TypeScript source ·'
 tm send-keys /reload Enter
-wait_for 'Reloaded TypeScript.'
+wait_for 'Reloaded TypeScript in '
 tm send-keys /quit Enter
 wait_for EXIT=0
 isolated bun run remove-dev

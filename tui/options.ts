@@ -20,7 +20,8 @@ export const usage = `pi-hand [--demo | Pi session options]
   --hand-batch      With --hand-pictx and --hand-proposals, review 2-3 exclusions together
   --hand-proposals  With --hand-pictx, allow individual context proposals
   --hand-pictx      Protect user messages across automatic compaction
-  --hand-telemetry  Per-call branch counters on compatible models (opt-in)
+  --hand-telemetry  Send per-call counters to compatible models in trusted projects (default)
+  --no-hand-telemetry  Disable those counters for this launch and dev reloads
   --hand-feedback   Show estimated context use to the model after Bash
   --hand-strategy ${strategies.join("|")}  With --hand-feedback and --hand-pictx
 First run: /login connects a provider (including Anthropic); /model selects a model.
@@ -29,12 +30,20 @@ Without --demo Pi uses your normal configuration. No prompt is sent at startup.`
 export function options(argv: string[]): Options {
   const args: string[] = [];
   let workspace = false;
+  let telemetry: boolean | undefined;
   let short: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--resume") {
       if (short !== undefined) throw Error("Use --resume only once.");
       short = argv[++i] ?? "";
+      continue;
+    }
+    if (arg === "--hand-telemetry" || arg === "--no-hand-telemetry") {
+      const requested = arg === "--hand-telemetry";
+      if (telemetry !== undefined && telemetry !== requested)
+        throw Error("Use only one of --hand-telemetry and --no-hand-telemetry.");
+      telemetry = requested;
       continue;
     }
     if (arg === "--workspace") {
@@ -67,7 +76,6 @@ export function options(argv: string[]): Options {
         "--no-mcp",
         "--no-extensions",
         "--hand-feedback",
-        "--hand-telemetry",
         "--hand-recall",
         "--hand-batch",
         "--hand-pictx",
@@ -92,6 +100,7 @@ export function options(argv: string[]): Options {
   return {
     resumeId: target?.id,
     workspace,
+    telemetry: telemetry ?? true,
     devReload: !!devPi && !args.includes("--no-session"),
     ...backend(),
     cwd: process.cwd(),

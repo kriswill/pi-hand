@@ -107,7 +107,8 @@ export function registerProfile(
     description: `With --hand-feedback and --hand-pictx: ${strategies.join(", ")}`,
   });
   let guidance: ((ctx: ExtensionContext) => Dynamic | undefined) | undefined;
-  const telemetry = setupTelemetry(pi, enabled);
+  // The standalone launcher resolves its own default and explicit opt-out.
+  const telemetry = setupTelemetry(pi, enabled, !standalone);
   const feedback = setupFeedback(
     pi,
     enabled,
@@ -209,7 +210,7 @@ export function registerProfile(
           "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/ or tui/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
         if (options.selectedTools.includes("bash") && canReload(ctx))
           options.customPrompt +=
-            " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes.";
+            " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes. If work must continue after a pending dev reload, start your final reply with exactly `Handoff after reload:` and summarize the objective, completed steps, outstanding work and verification. This requests one automatic follow-up. Omit it when done or awaiting user input.";
       }
       if (
         installed &&
@@ -258,7 +259,7 @@ export function registerProfile(
 
   pi.registerCommand("hand", {
     description:
-      "Show status, usage (/hand stats) or manage working context (/hand context)",
+      "Status, /hand stats, /hand telemetry [on|off] or /hand context",
     handler: async (args, ctx) => {
       if (
         writes() &&
@@ -270,6 +271,20 @@ export function registerProfile(
         return context(args.trim().slice(7).trim(), ctx);
       if (enabled() && args.trim() === "stats") {
         ctx.ui.notify(metrics(ctx), "info");
+        return;
+      }
+      if (enabled() && /^telemetry(?:\s|$)/.test(args.trim())) {
+        const mode = args.trim().slice(9).trim();
+        if (mode === "on" || mode === "off") {
+          telemetry.set(mode === "on");
+        } else if (mode) {
+          ctx.ui.notify("Usage: /hand telemetry [on|off]", "warning");
+          return;
+        }
+        ctx.ui.notify(
+          `pi-hand${telemetry.label(ctx) || " · telemetry off"}`,
+          "info",
+        );
         return;
       }
       const tools = pi.getActiveTools().join(", ") || "none";

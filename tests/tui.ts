@@ -377,6 +377,32 @@ try {
     }
     console.log("pi-open-tui: yielded in both load orders.");
   }
+  await configure(agent, true, 100000, true);
+  await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
+  const trial = await launch("telemetry", "-e", root, "--hand");
+  const marker = "[pi-hand: turn ";
+  for (const [i, mode] of ["default", "off", "on"].entries()) {
+    if (mode !== "default") {
+      keys(`/hand telemetry ${mode}`, "Enter");
+      await waitFor(mode === "off" ? "telemetry off" : "telemetry per call");
+    }
+    fixture.reply = `TRIAL RESULT ${i}`;
+    keys(`Measure ${mode}`, "Enter");
+    await waitFor(fixture.reply);
+    assert.equal(requests.length, i + 1);
+    const messages = requests[i]!.messages;
+    const tail = messages.at(-1)!;
+    if (mode === "off") {
+      assert.equal(tail.role, "user");
+      assert.ok(!JSON.stringify(tail).includes(marker));
+    } else {
+      assert.equal(tail.role, "system");
+      assert.ok(tail.content.startsWith(marker));
+    }
+    assert.ok(!JSON.stringify(messages.slice(0, -1)).includes(marker));
+  }
+  assert.ok(!(await readFile(trial, "utf8")).includes(marker));
+  tmux("kill-server");
   console.log(
     "Pi TUI: tool rows, resize, reload, interruption, request/session parity and coexistence passed.",
   );

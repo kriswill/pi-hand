@@ -62,6 +62,7 @@ tui/bitmap.ts
 tui/bun-update.ts
 tui/checkpoint.ts
 tui/commands.ts
+tui/dev-handoff.ts
 tui/dialog.ts
 tui/doctor.ts
 tui/edit-stage.ts

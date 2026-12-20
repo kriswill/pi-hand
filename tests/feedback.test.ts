@@ -149,7 +149,7 @@ test("unknown estimates cannot invoke guidance or spend a reminder", () => {
   ).toBeUndefined();
 });
 
-test("per-call telemetry requires explicit flags, trust and adapter support; unknown occupancy stays unknown", async () => {
+test("per-call telemetry respects the launch setting, trust and adapter support; unknown fields stay unknown", async () => {
   const { setupTelemetry } = await import("../src/telemetry.ts");
   const handlers = new Map<
     string,
@@ -159,13 +159,14 @@ test("per-call telemetry requires explicit flags, trust and adapter support; unk
     requested = true,
     trusted = true,
     compatible = true;
-  setupTelemetry(
+  const telemetry = setupTelemetry(
     {
       registerFlag() {},
       getFlag: () => requested,
       on: handlers.set.bind(handlers),
     } as unknown as ExtensionAPI,
     () => enabled,
+    false,
   );
   const head = { role: "system" as const, content: "STATIC", timestamp: 1 };
   const original = [head, ...messages];
@@ -176,7 +177,7 @@ test("per-call telemetry requires explicit flags, trust and adapter support; unk
         isProjectTrusted: () => trusted,
         model: { compat: { supportsMidConvoSystemMessages: compatible } },
         getContextUsage: () => ({ tokens: null, contextWindow: 1000 }),
-        sessionManager: { getBranch: () => [] },
+        sessionManager: { getBranch: () => [], getHeader: () => null },
       },
     );
   expect(project()).toBeUndefined();
@@ -197,4 +198,27 @@ test("per-call telemetry requires explicit flags, trust and adapter support; unk
     content: expect.stringContaining("turn 1 | context ? |"),
   });
   expect(project()!.messages).toHaveLength(4);
+  expect(result.at(-1)).toMatchObject({
+    content: expect.stringContaining("elapsed ? |"),
+  });
+  requested = false;
+  const start = (systemPromptOptions: object) =>
+    handlers.get("before_agent_start")!({ systemPromptOptions }, {});
+  start({ forceSystemPrompt: "FIXED" });
+  telemetry.set(true);
+  expect(project()).toBeUndefined();
+  start({});
+  trusted = false;
+  expect(project()).toBeUndefined();
+  trusted = true;
+  expect(project()).toBeDefined();
+  handlers.get("session_tree")!({}, {});
+  expect(project()).toBeDefined();
+  handlers.get("session_start")!({}, {});
+  expect(project()).toBeUndefined();
+  requested = true;
+  telemetry.set(false);
+  expect(project()).toBeUndefined();
+  handlers.get("session_start")!({}, {});
+  expect(project()).toBeDefined();
 });

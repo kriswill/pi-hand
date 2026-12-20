@@ -18,6 +18,7 @@ export type Options = {
   runtimeArgs?: string[];
   entry?: string;
   workspace?: boolean;
+  telemetry?: boolean;
   devReload?: boolean;
   resumeId?: string;
   args: string[];
@@ -31,6 +32,7 @@ export function connect(options: Options, receive: (event: Event) => void) {
     "--hand",
     "--hand-client",
     "--hand-review-v1",
+    ...(options.telemetry ? ["--hand-telemetry"] : []),
     ...options.args,
   ].map((arg) => arg.replace(/^--hand(?=-|$)/, "--standalone-hand"));
   const entry = join(

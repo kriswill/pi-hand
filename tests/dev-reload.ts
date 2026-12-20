@@ -12,6 +12,7 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { continuation } from "../tui/dev-handoff.ts";
 import { devLauncher } from "../scripts/dev-launcher.ts";
 import { configure, fixture, requests, server } from "./fixture.ts";
 
@@ -53,7 +54,12 @@ async function wait(text: string, absent = false) {
 const submit = (text: string) => tm("send-keys", text, "Enter");
 async function restored() {
   await wait("reload pending", true);
-  await wait("session restored");
+  const view = await wait("session restored");
+  assert.match(
+    view,
+    / ╰─ ♻ Reloaded TypeScript · session restored in \d+\.\ds/,
+  );
+  assert.match(tm("capture-pane", "-pe"), /38;2;48;220;125m♻/);
   await wait("Starting Pi", true);
 }
 try {
@@ -121,6 +127,7 @@ try {
   await wait("Source changed");
   await Bun.sleep(650);
   assert.ok(screen().includes("UNSENT DRAFT"));
+  assert.ok(screen().includes("reload pending · clear draft"));
   tm("send-keys", "C-c");
   await restored();
   assert.equal(requests.length, 1);
@@ -144,7 +151,7 @@ try {
   submit("/reload");
   await wait("Manual reload");
   await Bun.sleep(700);
-  assert.ok(screen().includes("reload pending"));
+  assert.ok(screen().includes("reload pending · resolve checkpoint"));
   submit("/discard");
   await restored();
   // An edit while a request is live must never abort or resend the request.
@@ -157,16 +164,95 @@ try {
   submit("wait for edit");
   for (let i = 0; i < 100 && requests.length < 4; i++) await Bun.sleep(30);
   assert.equal(requests.length, 4);
+  const thinking = / › wait for edit\n ┆\n ● Thinking…/;
+  assert.match(await wait("● Thinking…"), thinking);
+  tm("resize-window", "-x", "72", "-y", "14");
+  await wait("original user message", true);
+  assert.match(await wait("● Thinking…"), thinking);
+  tm("send-keys", "-l", "\x1b[<64;5;3M");
+  await wait("┆", true);
+  assert.equal((await wait("● Thinking…")).split("● Thinking…").length, 2);
+  tm("send-keys", "-l", "\x1b[<65;5;3M");
+  assert.match(await wait("┆"), thinking);
+  tm("resize-window", "-x", "115", "-y", "40");
   const status = join(copy, "tui/status.ts");
   await writeFile(status, (await readFile(status, "utf8")) + "\n");
   await wait("Source changed");
   await Bun.sleep(650);
-  assert.ok(screen().includes("reload pending"));
+  assert.deepEqual(
+    screen()
+      .split("\n")
+      .filter((line) => line.includes("Source changed")),
+    ["─".repeat(69) + " Source changed · reload pending until idle ──"],
+  );
   release();
   await restored();
   assert.ok(screen().includes("FINISHED AFTER EDIT"));
   assert.equal(requests.length, 4);
   assert.equal(await header(), id);
+  // A marked assistant reply can continue exactly once after a source edit.
+  // Make the follow-up request another reload with the same marker to test
+  // loop prevention, not just successful launch.
+  const note = "Handoff after reload: CHANGE APPLIED; verify the result.";
+  fixture.reply = note;
+  fixture.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  submit("finish after the edit");
+  for (let i = 0; i < 100 && requests.length < 5; i++) await Bun.sleep(30);
+  assert.equal(requests.length, 5);
+  await writeFile(status, (await readFile(status, "utf8")) + "\n");
+  await wait("Source changed");
+  release();
+  await wait("CHANGE APPLIED");
+  fixture.bashCall = {
+    description: "Restart again",
+    command: "pi-hand:reload",
+  };
+  fixture.repeat = 6;
+  await wait("↻ [Self-prompt]");
+  assert.match(
+    tm("capture-pane", "-pe"),
+    /38;2;98;205;227[^m]*m.*?↻ \[Self-prompt\]/,
+  );
+  await wait("Model requested reload");
+  await restored();
+  assert.equal(
+    (await wait("↻ [Self-prompt]")).split("[Self-prompt]").length - 1,
+    1,
+  );
+  assert.equal(requests.length, 7);
+  const resumed = requests[5]!.messages;
+  assert.equal(resumed.at(-1)?.role, "user");
+  assert.deepEqual(resumed.at(-1)?.content, [
+    { type: "text", text: continuation },
+  ]);
+  assert.equal(resumed.at(-2)?.role, "assistant");
+  assert.equal(resumed.at(-2)?.content, note);
+  assert.equal(
+    JSON.stringify(resumed).split("finish after the edit").length - 1,
+    1,
+  );
+  assert.equal(await header(), id);
+  fixture.bashCall = undefined;
+  fixture.hold = undefined;
+  // A human /reload during a marked reply must remain a plain restart.
+  fixture.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  submit("do not continue after manual restart");
+  for (let i = 0; i < 100 && requests.length < 8; i++) await Bun.sleep(30);
+  assert.equal(requests.length, 8);
+  submit("/reload");
+  await wait("Manual reload");
+  release();
+  await restored();
+  assert.equal(requests.length, 8);
+  assert.equal(
+    (await wait("↻ [Self-prompt]")).split("[Self-prompt]").length - 1,
+    1,
+  );
+  fixture.hold = undefined;
   const log = await readFile(session, "utf8");
   await writeFile(session, log.replace(id, "different-session"));
   submit("/reload");
@@ -218,6 +304,64 @@ try {
   await wait("pi-hand on · tools: none");
   submit("/quit");
   await wait("EXIT=0");
+  await configure(agent, true, 100000, true);
+  tm(
+    "respawn-pane",
+    "-k",
+    "-c",
+    cwd,
+    `${cmd.replace("my session", "telemetry")} --no-tools; echo EXIT=$?; exec bash --norc`,
+  );
+  await wait("fixture · off");
+  const marker = "[pi-hand: turn ";
+  assert.ok(!JSON.stringify(requests).includes(marker));
+  const count = requests.length;
+  submit("/hand telemetry off");
+  await wait("telemetry off");
+  fixture.reply = "INITIAL OFF";
+  submit("measure off");
+  await wait("INITIAL OFF");
+  await wait("Worked for");
+  assert.ok(!JSON.stringify(requests.at(-1)).includes(marker));
+  submit("/hand telemetry on");
+  await wait("telemetry per call");
+  fixture.reply = "BEFORE RELOAD";
+  submit("measure before");
+  await wait("BEFORE RELOAD");
+  assert.equal(requests.length, count + 2);
+  const tail = () => requests.at(-1)!.messages.at(-1)!;
+  assert.equal(tail().role, "system");
+  assert.match(tail().content, /elapsed \d+s \| run \d+s\]$/);
+  const turn = Number(tail().content.match(/turn (\d+)/)![1]);
+  await wait("Worked for");
+  // A temporary off must not erase the original launch setting.
+  submit("/hand telemetry off");
+  await wait("telemetry off (until session change or reload)");
+  submit("/reload");
+  await wait("Manual reload");
+  await restored();
+  submit("/hand");
+  await wait("pi-hand on · tools: none");
+  await wait("telemetry per call");
+  fixture.reply = "AFTER RELOAD";
+  submit("measure after");
+  await wait("AFTER RELOAD");
+  assert.ok(tail().content.startsWith(`${marker}${turn + 1} |`));
+  assert.ok(
+    !JSON.stringify(requests.at(-1)!.messages.slice(0, -1)).includes(marker),
+  );
+  submit("/hand telemetry off");
+  await wait("telemetry off");
+  fixture.reply = "NO TELEMETRY";
+  submit("measure off");
+  await wait("NO TELEMETRY");
+  assert.equal(requests.length, count + 4);
+  assert.ok(!JSON.stringify(requests.at(-1)).includes(marker));
+  assert.ok(
+    !(await readFile(join(home, "telemetry.jsonl"), "utf8")).includes(marker),
+  );
+  submit("/quit");
+  await wait("EXIT=0");
   tm(
     "respawn-pane",
     "-k",
@@ -229,6 +373,7 @@ try {
   fixture.reply = "SHORT RESUME ANSWER";
   submit("short resume test");
   await wait("Worked for");
+  assert.ok(tail().content.startsWith(marker));
   const before = requests.length;
   submit("/quit");
   await wait("EXIT=0");
@@ -244,8 +389,35 @@ try {
   await wait("SHORT RESUME ANSWER");
   await wait("Loading session", true);
   assert.equal(requests.length, before);
+  submit("/hand telemetry");
+  await wait("telemetry per call");
   submit("/quit");
   await wait("EXIT=0");
+  tm(
+    "respawn-pane",
+    "-k",
+    "-c",
+    cwd,
+    `${hint} --no-hand-telemetry; echo EXIT=$?; exec bash --norc`,
+  );
+  await wait("SHORT RESUME ANSWER");
+  await wait("Loading session", true);
+  submit("/reload");
+  await wait("Manual reload");
+  await restored();
+  submit("/hand telemetry");
+  await wait("telemetry off");
+  fixture.reply = "OPT OUT SURVIVED";
+  submit("measure after opt-out reload");
+  await wait("OPT OUT SURVIVED");
+  assert.equal(requests.length, before + 1);
+  assert.ok(!JSON.stringify(requests.at(-1)).includes(marker));
+  submit("/quit");
+  await wait("EXIT=0");
+  assert.equal(
+    tm("capture-pane", "-pJ").trim().split("\n")[0],
+    `${hint} --no-hand-telemetry`,
+  );
   await rm(join(agent, "models.json"));
   tm(
     "respawn-pane",
@@ -256,7 +428,7 @@ try {
   );
   await wait("No model selected");
   submit("/reload");
-  await wait("Reloaded TypeScript.");
+  await wait("♻ Reloaded TypeScript in ");
   submit("/login");
   await wait("Anthropic Claude Pro/Max");
   tm("send-keys", "Escape");

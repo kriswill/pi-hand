@@ -50,6 +50,8 @@ The 4 KiB guidance floor is not a recommendation to edit every eligible pair. A 
 pi -e . --hand --hand-feedback --hand-pictx --hand-strategy instructed
 ```
 
+Both examples use [per-call telemetry](M2.md#m2c--per-call-telemetry) by default on compatible models. When active, it carries the context estimate instead of duplicating it on the Bash result. Strategy guidance still appears on eligible Bash results. To compare `--hand-feedback` on and off without telemetry, pass `--no-hand-telemetry` in both runs.
+
 Without `--hand-strategy` the default stays `passive`. No strategy enables missing flags. All non-passive modes require a trusted project, pi-hand Bash, the default profile prompt, feedback and discovery. Explicit custom or forced system prompts take precedence. `pictx list` is read-only. Add `--hand-proposals` separately if you want to be asked about an edit. Nothing here automatically calls a tool or authorizes a decision.
 
 - `instructed` adds one stable sentence to the default system prompt: “At task boundaries, consider pictx list for large obsolete results.” Pi can record it with its system message. It never becomes user input.
