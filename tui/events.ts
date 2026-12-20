@@ -22,7 +22,7 @@ export class Events {
     if (e.type === "extension_error") {
       chat.note(`Extension error (${e.event}): ${e.error}`, true);
     } else if (e.type === "response") {
-      if (!this.sync.response(e)) {
+      if (!session.shell.receive(this.client, e) && !this.sync.response(e)) {
         return;
       }
     } else if (e.type === "extension_ui_request") {

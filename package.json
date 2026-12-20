@@ -52,7 +52,7 @@
     "smoke": "bun run tests/smoke.ts",
     "telemetry": "bun run tests/telemetry.ts",
     "tui": "bun run tests/tui.ts",
-    "client": "bun run tests/client.ts",
+    "client": "bun run tests/client.ts && bun run tests/shell.ts",
     "preview": "bun run tests/rpc-preview.ts",
     "context": "bun run tests/context.ts",
     "pictx": "bun run tests/pictx.ts",

@@ -131,6 +131,41 @@ Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 
 Pi skill expansions appear as `/skill:NAME` followed by your request. Click the row or use Ctrl+O to inspect the instructions, including on resume. This only changes presentation: Pi still sends and records the complete skill. Failed calls show validation reasons or exit status before the command. Click to see the full submitted arguments and output.
 
+## Running Bash yourself
+
+Type `!` at the start of the prompt. The `›` disappears, the borders and `!` turn pink, and the footer shows who sees the output **before you press Enter**. Type another `!` to change the same draft to private mode. On an otherwise empty `!` prompt, Backspace returns to the regular `›` prompt without running anything. From `!!`, Backspace removes one `!` at a time.
+
+```text
+! shell · shared with your next message · !! runs without sharing
+!! shell · not sent to the model · Pi can still save it locally
+```
+
+The hints shorten to `! shared` or `!! private` on narrow terminals and still work with `NO_COLOR`. These modes also apply to [one-command shell selectors](#choose-a-shell-for-one-command).
+
+- `!git status` runs Bash in the project and makes the command and output available to the model on your next turn. Enter runs the command immediately, but **does not start a model turn**. The result shows the exit status and a reminder that the model will see the output with your next message, even if the command failed.
+- `!!git status` runs the same command but excludes the command and output from model context. The client skips editor history for `!!`. **This is not a secret channel:** Pi can still save both in the session and display them on resume. Extensions can see commands, and any files changed are still changed.
+
+A shared `!` result enters the session immediately. If you explicitly compact the session before sending a message, Pi can include that result in the model request for the summary. Use `!!` from the start to exclude it from model context.
+
+Run one command at a time while idle, outside the demo. Press Esc or Ctrl+C to cancel. Output and exit status appear when Pi finishes; this is not an interactive shell. Staged images stay attached to your next prompt. Both forms run with your permissions, independently of which tools the model can use.
+
+### Choose a shell for one command
+
+Use `!shell: command` or `!!shell: command`. Without a selector, Pi uses its usual shell. The selector applies only to this command, not the model’s tools or your next input. A leading `word:` is reserved for selectors; use `!bash: foo:bar` to run a literal command named `foo:bar`. Drive paths and URLs pass through.
+
+| Example | Interpreter |
+| --- | --- |
+| `!bash: echo "$BASH_VERSION"` | Bash |
+| `!sh: pwd` | POSIX sh |
+| `!zsh: echo "$ZSH_VERSION"` | Zsh |
+| `!fish: echo $version` | Fish |
+| `!nu: ls` or `!nushell: ls` | Nushell (`nu`) |
+| `!!pwsh: Get-Location` | PowerShell 7 (`pwsh`) |
+| `!powershell: Get-Date` | Windows PowerShell (`powershell`) |
+| `!cmd: dir` | Windows Command Prompt (Windows only) |
+
+Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The client quotes the script as one argument for the selected executable on that shell’s PATH. PowerShell runs without profiles or interactive prompts. A missing executable fails rather than retrying the script in Bash. Pi extensions, saved history, and the model for `!` see the expanded invocation, such as `exec sh -c 'pwd'`. The editor recalls your original `!sh: pwd` spelling. `!!` keeps the same privacy limits described above.
+
 ## Controls
 
 | Action | Control |
@@ -162,7 +197,7 @@ Collapsed Bash failures show the final status first. When later output would hid
 
 After handled commands the client reconciles Pi’s active messages, even for branch changes within one session. If that refresh fails, submission stays blocked. Use `/sync` to retry.
 
-Pi extension commands returned by `get_commands` are available. Input hints are not prefilled text. The client keeps Pi’s above/below-editor widget rows separate from status entries and limits each area to six rows or a sixth of terminal height, whichever is smaller. Pi RPC exposes string widgets, not component factories or custom panels. Confirmation requires typing `yes`; Esc cancels a dialog. While a dialog is open, the normal editor, progress, staged previews and footer give it room. If the whole prompt and its input cannot fit, the client shows a resize notice and ignores typing, including Enter. Enlarge the terminal to review the full prompt or press Esc to cancel. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels, `!` commands and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
+Pi extension commands returned by `get_commands` are available. Input hints are not prefilled text. The client keeps Pi’s above/below-editor widget rows separate from status entries and limits each area to six rows or a sixth of terminal height, whichever is smaller. Pi RPC exposes string widgets, not component factories or custom panels. Confirmation requires typing `yes`; Esc cancels a dialog. While a dialog is open, the normal editor, progress, staged previews and footer give it room. If the whole prompt and its input cannot fit, the client shows a resize notice and ignores typing, including Enter. Enlarge the terminal to review the full prompt or press Esc to cancel. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant, Bash and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
 
 ## Client structure
 

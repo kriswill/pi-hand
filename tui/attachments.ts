@@ -16,7 +16,7 @@ export class Attachments {
   readonly panel = new Container();
   private next = 1;
   private items: ReadonlyArray<Attachment> = [];
-  constructor(private editor: { marker: string }) {}
+  constructor(private editor: { marker: string; shellMode?: string }) {}
   get current() {
     return this.items;
   }
@@ -65,7 +65,7 @@ export class Attachments {
       lines((width) => {
         const list = items.map(({ id }) => `#${id}`).join(" ");
         const caption = ` Attached: ${clean(last.name)} · /detach N to remove`;
-        if (inlineMarker(width, marker)) {
+        if (!this.editor.shellMode && inlineMarker(width, marker)) {
           return [truncateToWidth(caption, width)];
         }
         const ids = items.length > 1 || marker.length > width ? list : marker;

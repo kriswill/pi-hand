@@ -1,3 +1,4 @@
+import { shellFooter } from "./shell-prompt.ts";
 import type { Client } from "./client.ts";
 import { VStack, truncateToWidth } from "@earendil-works/pi-tui";
 import { ConversationViewport, lines, paint, clean } from "./view.ts";
@@ -123,28 +124,47 @@ function progress(
   });
 }
 
-function footer({ terminal, session, menu, run, edit, update }: Client) {
+function footerName(session: Client["session"]) {
+  return session.ready && noModel(session.state?.model)
+    ? "/login · Connect provider"
+    : [session.state?.model?.id ?? "No model", session.state?.thinkingLevel]
+        .filter(Boolean)
+        .join(" · ");
+}
+function standardFooter(
+  { session, run, edit }: Client,
+  width: number,
+  name: string,
+) {
+  const hint = run.busy ? "enter queues a message" : "? for shortcuts";
+  return edit.showing()
+    ? truncateToWidth(`${name}   ${hint}`, width)
+    : footerLine(
+        width,
+        name,
+        session.usage,
+        (s) => paint("accent", s),
+        hint,
+        (s) => paint("dim", s),
+      );
+}
+function footer(client: Client) {
+  const { terminal, session, menu, run, editor, update } = client;
   return lines((width) => {
     if (menu.active) {
       return menu.render(width);
     }
-    const name =
-      session.ready && noModel(session.state?.model)
-        ? "/login · Connect provider"
-        : [session.state?.model?.id ?? "No model", session.state?.thinkingLevel]
-            .filter(Boolean)
-            .join(" · ");
-    const hint = run.busy ? "enter queues a message" : "? for shortcuts";
-    const line = edit.showing()
-      ? truncateToWidth(`${name}   ${hint}`, width - 4)
-      : footerLine(
-          width - 4,
-          name,
-          session.usage,
-          (s) => paint("accent", s),
-          hint,
-          (s) => paint("dim", s),
-        );
+    if (session.shell.running) {
+      return [
+        paint("accent", truncateToWidth("  " + session.shell.hint, width)),
+      ];
+    }
+    const name = footerName(session);
+    const shell = editor.shellMode;
+    const room = Math.max(1, width - 4);
+    const line = shell
+      ? shellFooter(room, name, session.usage, shell)
+      : paint("muted", standardFooter(client, room, name));
     const notice =
       update.available &&
       !run.busy &&
@@ -154,7 +174,7 @@ function footer({ terminal, session, menu, run, edit, update }: Client) {
         ? [paint("accent", "  " + updateLabel(update.available, width - 4))]
         : [];
     return [
-      paint("muted", "  " + line),
+      "  " + line,
       ...notice,
       ...Array.from(session.statuses.values(), (text) =>
         truncateToWidth(clean(text).replaceAll(/\s+/g, " "), width),

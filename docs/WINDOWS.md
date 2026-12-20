@@ -13,6 +13,8 @@ npm.cmd --version
 
 Use [Node.js 24 LTS](https://nodejs.org/) with npm. If these commands already work with Node 24, skip reinstalling it. For Bash commands use [Git for Windows](https://gitforwindows.org/) with its default installation location, or the Portable Git already installed by Pi. Reopen the terminal after installing prerequisites.
 
+Inside pi-hand, use `!cmd: dir` for CMD, `!powershell: Get-Date` for Windows PowerShell, or `!!pwsh: Get-Location` for PowerShell 7 without including the result in model context. [Shell selectors](CLIENT.md#choose-a-shell-for-one-command) still require Git Bash and can appear in saved sessions.
+
 ## 2. Install and verify
 
 ```powershell

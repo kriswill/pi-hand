@@ -22,16 +22,20 @@ export class Submission {
       !!restart.reload,
     );
     devHandoff?.reset();
-    if (action.kind === "login") {
-      return actions.signIn(input);
-    }
     if (action.kind === "exit") {
       return exit();
     }
+    if (this.client.session.shell.running) {
+      this.client.editor.setText(text);
+      chat.note("Wait for the shell or press Esc to cancel.");
+      return;
+    }
+    if (action.kind === "login") {
+      return actions.signIn(input);
+    }
+
     if (action.kind === "reload") {
-      return action.arg
-        ? chat.note("Use /reload without arguments.", true)
-        : restart.reload?.request("Manual reload");
+      return this.reload(action.arg);
     }
     if (action.kind === "sync") {
       return this.retrySync(text);
@@ -42,6 +46,13 @@ export class Submission {
     this.dispatch(action, text, followUp);
   };
 
+  private reload(arg: string) {
+    if (arg) {
+      this.client.chat.note("Use /reload without arguments.", true);
+      return;
+    }
+    this.controls.restart.reload?.request("Manual reload");
+  }
   private ready(text: string) {
     const { session, editor, chat } = this.client;
     if (session.ready && !this.controls.drafts.pending) {
@@ -84,6 +95,11 @@ export class Submission {
     followUp: boolean,
   ) {
     const { editor, ui, chat, redraw } = this.client;
+    if (action.kind === "shell") {
+      this.client.session.shell.start(this.client, action, text);
+      redraw();
+      return;
+    }
     editor.addToHistory(text);
     ui.scrollToBottom();
     switch (action.kind) {

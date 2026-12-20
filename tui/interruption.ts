@@ -42,6 +42,9 @@ export function interruption(
   if (dialog.active) {
     return "finish dialog";
   }
+  if (session.shell.running) {
+    return "wait for shell";
+  }
   if (drafts.pending || run.busy) {
     return "wait for run";
   }
@@ -51,13 +54,21 @@ export function interruption(
   if (action === "resume") {
     return;
   }
+  return idleBlocker(action, session, run.queued, menu.active);
+}
+function idleBlocker(
+  action: "reload" | "login",
+  session: Client["session"],
+  queued: number,
+  active: boolean,
+) {
   if (session.syncing || session.switching || session.syncFailed) {
     return "wait for sync";
   }
-  if (run.queued) {
+  if (queued) {
     return "wait for queue";
   }
-  if (action === "reload" && menu.active) {
+  if (action === "reload" && active) {
     return "close menu";
   }
 }

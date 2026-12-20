@@ -39,6 +39,8 @@ Verify the installation with `pi-hand --self-test` (`pi-hand.cmd --self-test` in
 
 Run `pi-hand --demo` (`pi-hand.cmd --demo` in PowerShell) for an offline demo with real Bash commands and scripted replies in a temporary project. No account needed.
 
+Type `!` to see the shell prompt and its privacy hint before you run anything. Use `!git status` to run Bash now and share the result with your next message, or `!!git status` to keep it out of model context. Pick a shell for one command with `!zsh: pwd` or `!!pwsh: Get-Location`. [Both forms can be saved in the local session.](docs/CLIENT.md#running-bash-yourself)
+
 Run `pi-hand` in a trusted project. Bash can change files. See [running directly with Bun](docs/CLIENT.md#bun-global-installs) and [updating pi-hand](docs/CLIENT.md#updates). [Installed both?](docs/CLIENT.md#switching-between-npm-and-bun)
 
 `main` ships JavaScript for Node and Bun. Compiled frontends are an [opt-in experiment on `native-bun`](docs/CLIENT.md#javascript-and-experimental-releases).
