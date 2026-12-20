@@ -166,9 +166,10 @@ export function wire(
   const playback = new Playback(client);
   const models = new ModelControls(client);
   const restart = new Restart(client, drafts, models, boot, startup, exit);
-  const actions = new SessionActions(client, drafts, stats, exit);
-  const controls = { drafts, models, stats, restart, playback, actions, exit };
-  const sync = new SessionSync(client, controls, signedIn);
+  const shared = { drafts, models, stats, restart, playback };
+  const sync = new SessionSync(client, shared, signedIn);
+  const actions = new SessionActions(client, drafts, sync, exit);
+  const controls = { ...shared, actions, exit };
   const events = new Events(client, controls, sync);
   const submission = new Submission(client, controls, sync);
   mountScreen(client, drafts, restart.heldDraft);

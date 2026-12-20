@@ -1,6 +1,9 @@
 import type { Client, Reply } from "./client.ts";
 
-import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
+import type {
+  RpcSessionState,
+  RpcResponse,
+} from "@earendil-works/pi-coding-agent";
 import { pressureNotice, pressureWatch } from "./pressure.ts";
 import { statusPanel } from "./status.ts";
 
@@ -53,8 +56,13 @@ export class SessionStats {
     }, 40);
   }
 
-  capture(e: Reply<"get_state">) {
+  capture(e: Extract<RpcResponse, { success: false }> | Reply<"get_state">) {
     if (this.statusRequest && e.id === this.statusRequest.id) {
+      if (!e.success) {
+        this.cancelStatus();
+        this.client.chat.note(e.error, true);
+        return true;
+      }
       this.statusRequest = {
         ...this.statusRequest,
         state: e.data,

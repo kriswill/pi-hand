@@ -2,13 +2,13 @@ import type { Client } from "./client.ts";
 import { discoverProviders, type Provider } from "./login.ts";
 import { projectSessions, revalidate, unchanged } from "./sessions.ts";
 import type { Drafts } from "./drafts.ts";
-import type { SessionStats } from "./session-stats.ts";
+import type { SessionSync } from "./session-sync.ts";
 
 export class SessionActions {
   constructor(
     private readonly client: Client,
     private readonly drafts: Drafts,
-    private readonly stats: SessionStats,
+    private readonly sync: SessionSync,
     private readonly exit: () => void,
   ) {}
   login?: Provider;
@@ -96,7 +96,6 @@ export class SessionActions {
     const {
       config,
       scripted,
-      api,
       redraw,
       chat,
       run,
@@ -146,11 +145,7 @@ export class SessionActions {
             redraw();
             return;
           }
-          session.ready = false;
-          session.switching = target;
-          this.stats.cancelStatus();
-          session.syncing = undefined;
-          api.send({ type: "switch_session", sessionPath: target.path });
+          this.sync.replace(target);
         });
     } catch {
       chat.note("Could not list project sessions.", true);

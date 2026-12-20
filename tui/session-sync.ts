@@ -1,6 +1,6 @@
 import type { Client, Controls, Reply } from "./client.ts";
 
-import { unchanged } from "./sessions.ts";
+import { unchanged, type Target } from "./sessions.ts";
 import { handoffMark } from "./dev-handoff.ts";
 import { catalog } from "./commands.ts";
 import { header } from "./screen.ts";
@@ -13,20 +13,41 @@ export class SessionSync {
     private readonly controls: Omit<Controls, "actions" | "exit">,
     private readonly signedIn?: boolean,
   ) {}
-  private outstanding = new Set<string>();
+  private readonly outstanding = new Map<string, string>();
   private changedSession = false;
-  refresh(block = false) {
+  private replacing?: string;
+
+  private block() {
     const { drafts, models, stats } = this.controls;
-    const { api, menu, session } = this.client;
-    stats.cancel();
-    if (block) {
-      drafts.cancelPaste();
-      models.cancelPicker();
-      menu.dismiss();
-      stats.cancelStatus();
-      session.ready = false;
-      session.syncFailed = false;
-    }
+    const { menu, session } = this.client;
+    drafts.cancelPaste();
+    models.cancelPicker();
+    menu.dismiss();
+    stats.cancelStatus();
+    session.ready = false;
+    session.syncFailed = false;
+  }
+
+  replace(target: "new_session" | "clone" | Target) {
+    const { api, session } = this.client;
+    this.block();
+    this.controls.stats.cancel();
+    this.outstanding.clear();
+    session.syncing = undefined;
+    session.switching = typeof target === "string" ? undefined : target;
+    this.replacing = api.send(
+      typeof target === "string"
+        ? { type: target }
+        : { type: "switch_session", sessionPath: target.path },
+    );
+  }
+
+  refresh(block = false) {
+    if (this.replacing) return;
+    const { api, session } = this.client;
+    this.controls.stats.cancel();
+    this.outstanding.clear();
+    if (block) this.block();
     session.syncing = api.send({ type: "get_state" });
   }
 
@@ -63,9 +84,7 @@ export class SessionSync {
   private state(e: Reply<"get_state">) {
     const { drafts, models, stats } = this.controls;
     const { api, edit, checkpoint, devHandoff, session } = this.client;
-    if (stats.capture(e)) return;
-    if (e.id !== session.syncing) return;
-    session.syncing = undefined;
+
     this.verify(e);
     if (models.restore(e.data)) return;
     const changed = session.state?.sessionId !== e.data.sessionId;
@@ -83,9 +102,14 @@ export class SessionSync {
     this.changedSession ||= changed;
     if (this.changedSession || !session.ready) {
       session.ready = false;
-      this.outstanding = new Set(["get_commands", "get_messages"]);
-      api.send({ type: "get_messages" });
-      api.send({ type: "get_commands" });
+      for (const type of ["get_messages", "get_commands"] as const) {
+        const id = api.send({ type });
+        if (!id) {
+          this.failedRefresh();
+          return;
+        }
+        this.outstanding.set(type, id);
+      }
     }
   }
 
@@ -104,10 +128,9 @@ export class SessionSync {
     this.changedSession = false;
   }
 
-  private complete(command: string) {
+  private complete() {
     const { models, playback, restart } = this.controls;
     const { scripted, chat, run, status, session } = this.client;
-    if (!this.outstanding.delete(command) || this.outstanding.size) return;
     session.ready = true;
     status(run.busy ? "working" : "idle");
     if (session.firstSync && !scripted) {
@@ -137,30 +160,43 @@ export class SessionSync {
     if (e.command === "new_session") playback.playSample = false;
     if (["new_session", "clone", "switch_session"].includes(e.command))
       this.refresh(true);
-    if (
-      !session.ready &&
-      ["get_state", "get_messages", "get_commands"].includes(e.command)
-    ) {
-      session.syncFailed = true;
-      chat.note(
-        "Session refresh failed. Enter /sync to retry or /exit to quit.",
-        true,
-      );
-    }
   }
 
+  private failedRefresh() {
+    this.outstanding.clear();
+    this.client.session.syncFailed = true;
+    this.client.chat.note(
+      "Session refresh failed. Enter /sync to retry or /exit to quit.",
+      true,
+    );
+  }
+
+  // Check ownership before changing the transcript, command catalog or readiness.
   response(e: RpcResponse) {
-    const { drafts, restart } = this.controls;
-    if (
-      e.command === "get_state" &&
-      restart.reload?.response(e.id, e.success ? e.data : undefined)
-    )
-      return false;
+    const { drafts, restart, stats } = this.controls;
+    const { session } = this.client;
+    const part = e.command === "get_commands" || e.command === "get_messages";
+    if (e.command === "get_state") {
+      if (restart.reload?.response(e.id, e.success ? e.data : undefined))
+        return false;
+      if (stats.capture(e)) return true;
+      if (!e.id || e.id !== session.syncing) return false;
+      session.syncing = undefined;
+    } else if (part) {
+      if (!e.id || this.outstanding.get(e.command) !== e.id) return false;
+      this.outstanding.delete(e.command);
+    } else if (["new_session", "clone", "switch_session"].includes(e.command)) {
+      if (!e.id || e.id !== this.replacing) return false;
+      this.replacing = undefined;
+    }
     drafts.acknowledge(e.id, e.success);
-    if (!e.success) this.failure(e);
-    else {
+    if (!e.success) {
+      this.failure(e);
+      if (!session.ready && (part || e.command === "get_state"))
+        this.failedRefresh();
+    } else {
       this.success(e);
-      this.complete(e.command);
+      if (part && !this.outstanding.size) this.complete();
     }
     return true;
   }

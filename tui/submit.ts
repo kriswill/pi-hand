@@ -11,17 +11,8 @@ export class Submission {
   ) {}
   submit = (text: string, followUp = false) => {
     const { actions, drafts, exit, playback, restart } = this.controls;
-    const {
-      scripted,
-      api,
-      ui,
-      redraw,
-      chat,
-      run,
-      editor,
-      devHandoff,
-      session,
-    } = this.client;
+    const { scripted, ui, redraw, chat, run, editor, devHandoff, session } =
+      this.client;
     const input = text.trim();
     if (!input) return;
     const cmd = input.split(/\s/, 1)[0]!;
@@ -49,9 +40,8 @@ export class Submission {
     }
     if (scripted && input === "demo" && !run.busy && !drafts.pictures.count) {
       // A checkpoint retires pre-compaction measurements. Replay in a fresh sandbox session.
-      session.ready = false;
       playback.playSample = true;
-      api.send({ type: "new_session" });
+      this.sync.replace("new_session");
       return;
     }
     editor.addToHistory(text);
@@ -156,7 +146,7 @@ export class Submission {
     name: string,
   ) {
     const { models } = this.controls;
-    const { api, chat, run, editor, checkpoint, session } = this.client;
+    const { api, chat, run, editor, checkpoint } = this.client;
     if (checkpoint?.active && ["/fork", "/new"].includes(cmd))
       return chat.note(
         "Use /discard to forget the checkpoint before switching.",
@@ -173,8 +163,7 @@ export class Submission {
       if (name) api.send({ type: "set_session_name", name });
       else editor.setText("/rename ");
     } else if (cmd === "/fork" || cmd === "/new") {
-      session.ready = false;
-      api.send({ type: cmd === "/fork" ? "clone" : "new_session" });
+      this.sync.replace(cmd === "/fork" ? "clone" : "new_session");
     } else models.request(cmd);
   }
 

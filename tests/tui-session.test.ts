@@ -23,6 +23,7 @@ function fixture() {
     sync,
     submit,
     drafts,
+    client,
     editor: client.editor,
     session: client.session,
   };
@@ -55,6 +56,7 @@ test("only the current state reply starts sync; both commands and messages gate 
   sync.response({
     type: "response",
     command: "get_commands",
+    id: "4",
     success: true,
     data: { commands: [] },
   });
@@ -64,6 +66,7 @@ test("only the current state reply starts sync; both commands and messages gate 
   sync.response({
     type: "response",
     command: "get_messages",
+    id: "3",
     success: true,
     data: { messages: [] },
   });
@@ -99,4 +102,97 @@ test("a rejected prompt cannot overwrite a later draft or be recovered by an unr
   expect(sent).toEqual([
     { type: "prompt", message: "first", streamingBehavior: "followUp" },
   ]);
+});
+
+function history(id: string): Reply<"get_messages"> {
+  return {
+    type: "response",
+    command: "get_messages",
+    success: true,
+    id,
+    data: { messages: [] },
+  };
+}
+function commands(id: string): Reply<"get_commands"> {
+  return {
+    type: "response",
+    command: "get_commands",
+    success: true,
+    id,
+    data: { commands: [] },
+  };
+}
+
+test("superseded replies cannot alter the menu, fail a refresh or release a draft", () => {
+  const { client, sent, sync, submit, editor, session } = fixture();
+  sync.refresh(true);
+  sync.response(state);
+  sync.refresh(true);
+  sync.response({ ...state, id: "5" });
+  sync.response(history("3"));
+  sync.response(commands("4"));
+  expect(client.menu.items).toEqual([]);
+  sync.response({
+    type: "response",
+    id: "3",
+    command: "get_messages",
+    success: false,
+    error: "old",
+  });
+  expect(session.syncFailed).toBe(false);
+  submit("held");
+  expect(editor.getText()).toBe("held");
+  expect(sent).toHaveLength(8);
+  sync.response(commands("8"));
+  sync.response(commands("8"));
+  expect(session.ready).toBe(false);
+  sync.response(history("7"));
+  expect(session.ready).toBe(true);
+});
+
+test("a failed refresh stays blocked until a complete retry", () => {
+  const { sync, session, submit } = fixture();
+  sync.refresh(true);
+  sync.response(state);
+  sync.response({
+    type: "response",
+    id: "4",
+    command: "get_commands",
+    success: false,
+    error: "failed",
+  });
+  sync.response(history("3"));
+  sync.response(commands("4"));
+  expect(session.ready).toBe(false);
+  expect(session.syncFailed).toBe(true);
+  submit("/sync");
+  sync.response({ ...state, id: "5" });
+  sync.response(history("7"));
+  sync.response(commands("8"));
+  expect(session.ready).toBe(true);
+  expect(session.syncFailed).toBe(false);
+});
+
+test("session replacement invalidates an in-flight background refresh", () => {
+  const { sync, submit, sent, session } = fixture();
+  sync.refresh(true);
+  sync.response(state);
+  sync.response(history("3"));
+  sync.response(commands("4"));
+  sync.refresh();
+  submit("/new");
+  sync.response({ ...state, id: "5" });
+  expect(session.ready).toBe(false);
+  expect(sent.at(-1)).toEqual({ type: "new_session" });
+  sync.response({
+    type: "response",
+    command: "new_session",
+    success: true,
+    id: "6",
+    data: { cancelled: true },
+  });
+  sync.response({ ...state, id: "7" });
+  sync.response(history("9"));
+  sync.response(commands("10"));
+  expect(session.ready).toBe(true);
 });
