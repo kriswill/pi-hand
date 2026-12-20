@@ -91,6 +91,7 @@ export class Shell {
       this.pending = undefined;
       client.status(client.run.busy ? "working" : "idle");
       if (e.success) {
+        client.session.observedSession = client.session.state?.sessionId;
         shellResult(client.chat, { ...current, ...e.data });
       } else {
         client.chat.note(e.error, true);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { fixture } from "./session-fixture.ts";
+import { fixture, state } from "./session-fixture.ts";
 import { interruption } from "../tui/interruption.ts";
 
 test("operator Bash preserves quoting, skips private history and never submits staged pictures", () => {
@@ -57,4 +57,19 @@ test("only the matching Bash result releases input and session switches", () => 
   expect(session.shell.running).toBe(false);
   submit("!pwd");
   expect(sent).toHaveLength(2);
+});
+
+test("completed Bash counts as session activity even without a user prompt", () => {
+  const { submit, events, session } = fixture();
+  session.ready = true;
+  session.state = state.data;
+  submit("!!pwd");
+  events.receive({
+    type: "response",
+    command: "bash",
+    id: "1",
+    success: true,
+    data: { output: "/test", exitCode: 0, cancelled: false, truncated: false },
+  });
+  expect(session.observedSession).toBe(state.data.sessionId);
 });
