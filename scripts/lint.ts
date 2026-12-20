@@ -26,11 +26,11 @@ if (run.exitCode !== 0 && run.exitCode !== 1) {
 }
 const lines = run.stdout.toString().trim().split(/\r?\n/).filter(Boolean);
 const summary = lines.pop();
-if (
-  summary !== `${lines.length} problem${lines.length === 1 ? "" : "s"}` &&
-  (summary || run.exitCode !== 0)
-) {
-  throw Error(`Unexpected lint output: ${summary}`);
+const expected = lines.length
+  ? `${lines.length} problem${lines.length === 1 ? "" : "s"}`
+  : undefined;
+if (summary !== expected || run.exitCode !== Number(lines.length > 0)) {
+  throw Error(`Unexpected lint output (exit ${run.exitCode}): ${summary}`);
 }
 // A smaller measured violation may replace a larger one, but never the reverse.
 // Use the smallest sufficient allowance so two anonymous functions can shrink

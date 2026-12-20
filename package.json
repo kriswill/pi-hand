@@ -48,7 +48,7 @@
     "typecheck": "bun check --no-script",
     "lint": "bun scripts/lint.ts",
     "lint:prune": "bun scripts/lint.ts --prune",
-    "lint:strict": "bun lint --no-script --config=oxlint.config.ts --max-warnings=0 src tui tests scripts bin windows",
+    "lint:strict": "bun lint --no-script --config=oxlint.config.ts --max-warnings=0 --all src tui tests scripts bin windows",
     "smoke": "bun run tests/smoke.ts",
     "telemetry": "bun run tests/telemetry.ts",
     "tui": "bun run tests/tui.ts",
