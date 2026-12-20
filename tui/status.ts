@@ -48,6 +48,9 @@ export function statusPanel(
         : "none",
     ],
     ["Runtime", runtimeInfo()],
+    ...(state.sessionName
+      ? [["Title", state.sessionName.replace(/\p{Cf}/gu, " ")] as const]
+      : []),
     ["Frontend", `${frontend} · ${process.platform}-${process.arch}`],
     ["Account", profile.account || "not reported by Pi"],
     ["Credentials", profile.auth || "not reported by Pi"],

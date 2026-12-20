@@ -39,12 +39,23 @@ export function registerBash(
   completed?: (id: string) => void,
   helper?: Helper,
   canReload?: (ctx: ExtensionContext) => boolean,
+  titles = false,
 ) {
   const builtin = createBashToolDefinition(cwd);
   pi.registerTool({
     name: "bash",
     label: "Bash",
-    parameters,
+    parameters: titles
+      ? Type.Object({
+          ...parameters.properties,
+          sessionTitle: Type.Optional(
+            Type.String({
+              description:
+                "Optional session topic, 60 characters or fewer. No secrets or paths.",
+            }),
+          ),
+        })
+      : parameters,
     description:
       "Run Bash in the working directory. Returns combined output, status and elapsed time. Long output shows both ends and a local file path when saved.",
     promptSnippet: builtin.promptSnippet,

@@ -49,6 +49,7 @@ src/profile.ts
 src/standalone.ts
 src/telemetry.ts
 src/timeline.ts
+src/titles.ts
 src/tool-view.ts
 tests/assets/checks.png
 tests/assets/footer.png

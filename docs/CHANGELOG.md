@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Show the pi-hand version in the startup banner and distinguish unnamed sessions by ID in `/resume`. The standalone model can suggest and update session titles during Bash work. `/rename` keeps a title under your control.
+
 ## 0.2.0
 
 - Resume conversations with short, project-local IDs. Full session UUIDs and explicit paths still work.

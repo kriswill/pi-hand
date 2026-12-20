@@ -1,3 +1,4 @@
+import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
 import { recallHint } from "./context/excerpt.ts";
 import { setupTelemetry } from "./telemetry.ts";
@@ -58,6 +59,7 @@ export function registerProfile(
     default: false,
     description: "Report auth mode to the standalone client",
   });
+  const titles = standalone ? setupTitles(pi) : undefined;
   const ui = setupPresentation(pi);
   const enabled = () => pi.getFlag("hand") === true;
   const metrics = setupMetrics(pi, enabled);
@@ -168,6 +170,9 @@ export function registerProfile(
             )
           : undefined,
         dev ? canReload : undefined,
+        standalone &&
+          ctx.isProjectTrusted() &&
+          !!ctx.sessionManager.getSessionFile(),
       );
     pi.setActiveTools(tools);
     if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
@@ -193,11 +198,27 @@ export function registerProfile(
     guidance = undefined;
     const options = event.systemPromptOptions;
     options.selectedTools = shellOnly(options.selectedTools);
+    const naming = titles?.(
+      ctx,
+      installed &&
+        ctx.mode === "rpc" &&
+        ctx.isProjectTrusted() &&
+        !!ctx.sessionManager.getSessionFile() &&
+        options.selectedTools.includes("bash") &&
+        options.forceSystemPrompt === undefined &&
+        options.customPrompt === undefined,
+    );
     if (
       options.forceSystemPrompt === undefined &&
       options.customPrompt === undefined
     ) {
       options.customPrompt = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
+      if (naming)
+        options.customPrompt +=
+          (ctx.sessionManager.getSessionName()
+            ? "\nOnly if the session topic has changed substantially, update sessionTitle"
+            : "\nOn the first needed Bash call, set sessionTitle") +
+          " to a short, non-sensitive topic in the user’s language. Never call Bash just to name a session.";
       if (dev) {
         options.customPrompt +=
           "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/ or tui/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
