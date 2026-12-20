@@ -11,6 +11,10 @@ export function piDouble(members: object) {
   return new Proxy(members, {
     get(target, key) {
       if (!Object.hasOwn(target, key)) {
+        // JSON.stringify probes even plain message objects for a custom serializer.
+        if (key === "toJSON") {
+          return undefined;
+        }
         throw Error(`Missing Pi fixture member: ${String(key)}`);
       }
       const descriptor = Object.getOwnPropertyDescriptor(target, key);

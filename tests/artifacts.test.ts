@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { Attachments } from "../tui/attachments.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { inlineMarker, makeEditor, maxImageBytes } from "../tui/input.ts";
@@ -100,7 +101,7 @@ test("pending reload fits the top rule without displacing scroll counts or the d
   initTheme("dark");
   let pending = "";
   const editor = makeEditor(
-    { terminal: { rows: 15 } } as TUI,
+    piDouble<TUI>({ terminal: { rows: 15 } }),
     () => "",
     () => (pending ? { reason: pending } : undefined),
   );

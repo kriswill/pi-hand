@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { resolve } from "node:path";
 import { reloadPlan, resumeFlags, standaloneArgs } from "../tui/launch.ts";
 import { options } from "../tui/options.ts";
@@ -174,9 +175,10 @@ for (const [stopReason, outcome, status, warn] of [
     client.clock = () => {};
     const receipts: Array<string> = [];
     client.chat.finish = (o) => receipts.push(o);
-    const emit = (e: unknown) =>
-      events.receive(e as Parameters<typeof events.receive>[0]);
-    const finish = (reason: string) =>
+    type Event = Parameters<typeof events.receive>[0];
+    const emit = (e: Parameters<typeof piDouble<Event>>[0]) =>
+      events.receive(piDouble<Event>(e));
+    const finish = (reason: typeof stopReason) =>
       emit({
         type: "message_end",
         message: {
@@ -190,7 +192,7 @@ for (const [stopReason, outcome, status, warn] of [
     if (stopReason === "stop") {
       finish("error");
       emit({ type: "auto_retry_start", attempt: 1, maxAttempts: 2 });
-      emit({ type: "auto_retry_end" });
+      emit({ type: "auto_retry_end", finalError: undefined });
     }
     finish(stopReason);
     emit({ type: "agent_settled", aborted: false });
@@ -268,7 +270,9 @@ test("reload hints and interruption gates distinguish filters, held work and que
         action,
         {
           ...client,
-          checkpoint: { active: true } as NonNullable<typeof client.checkpoint>,
+          checkpoint: piDouble<NonNullable<typeof client.checkpoint>>({
+            active: true,
+          }),
         },
         drafts,
       ),

@@ -1,3 +1,4 @@
+import { piDouble } from "./pi-double.ts";
 import { test, expect } from "bun:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
@@ -163,14 +164,15 @@ test("reload receipt aligns with Worked for and retains timing at narrow widths"
 });
 
 test("only the dev continuation following a marked reply gets a self-prompt label", () => {
-  const reply = {
+  const reply = piDouble<Parameters<Run["message"]>[0]>({
     role: "assistant",
     stopReason: "stop",
+    errorMessage: undefined,
     usage: { output: 1 },
     content: [
       { type: "text", text: "Handoff after reload: check the result." },
     ],
-  } as Parameters<Run["message"]>[0];
+  });
   const prompt = { role: "user", content: continuation, timestamp: 1 } as const;
   for (const dev of [false, true]) {
     const chat = new Conversation(() => {});
