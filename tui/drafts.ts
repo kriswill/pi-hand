@@ -1,16 +1,17 @@
 import type { Client } from "./client.ts";
-import { Attachments, type Attachment } from "./attachments.ts";
+import { Attachments } from "./attachments.ts";
+import type { Attachment } from "./attachments.ts";
 import { clipboardImage, pasteChoice } from "./paste.ts";
 import { attachment } from "./input.ts";
 import type { Picture } from "./view.ts";
 import { localImageLinks } from "./artifacts.ts";
 import { resolve } from "node:path";
-type Draft = { text: string; pictures?: readonly Attachment[] };
+type Draft = { text: string; pictures?: ReadonlyArray<Attachment> };
 
 export class Drafts {
   readonly pictures: Attachments;
   readonly paste: ReturnType<typeof pasteChoice>;
-  private readonly rejected: Draft[] = [];
+  private readonly rejected: Array<Draft> = [];
   private reading?: AbortController;
   private submitting?: Draft & { id: string };
   justStaged = false;
@@ -36,7 +37,9 @@ export class Drafts {
   }
 
   acknowledge(id: string | undefined, success: boolean) {
-    if (!this.submitting || this.submitting.id !== id) return;
+    if (!this.submitting || this.submitting.id !== id) {
+      return;
+    }
     if (!success) {
       this.client.devHandoff?.reset();
       this.restore(this.submitting);
@@ -75,8 +78,9 @@ export class Drafts {
           chat.note(String(error), true);
         }
       })
-    )
+    ) {
       chat.note("Choose a shorter path without control characters.", true);
+    }
   };
 
   async fromClipboard() {
@@ -99,11 +103,12 @@ export class Drafts {
         }
       }
     } catch {
-      if (request === this.reading)
+      if (request === this.reading) {
         chat.note(
           "No supported clipboard image (up to 10 MiB). Try /image PATH.",
           true,
         );
+      }
     } finally {
       if (request === this.reading) {
         this.reading = undefined;
@@ -134,44 +139,53 @@ export class Drafts {
     } else {
       editor.setText(draft.text);
       this.pictures.show(draft.pictures);
-      if (draft.pictures?.length)
+      if (draft.pictures?.length) {
         chat.note("Rejected draft: restored image attachments.");
+      }
       return true;
     }
   }
 
   showPreview(path: string) {
     const { config, chat, menu } = this.client;
-    if (path) this.preview(resolve(config.cwd, path));
-    else {
+    if (path) {
+      this.preview(resolve(config.cwd, path));
+    } else {
       const links = localImageLinks(chat.lastImageReply, config.cwd);
-      if (!links.length) chat.note("No local image links. Use /preview PATH.");
-      else
+      if (!links.length) {
+        chat.note("No local image links. Use /preview PATH.");
+      } else {
         menu.choose(
           "Local preview only",
           links.map((name) => ({ name, description: "", group: "Image" })),
           this.preview,
         );
+      }
     }
   }
 
   detach(arg: string) {
     const { chat } = this.client;
-    if (!arg) this.pictures.show();
-    else if (
+    if (!arg) {
+      this.pictures.show();
+    } else if (
       !/^#?\d+$/.test(arg) ||
       !this.pictures.remove(Number(arg.replace("#", "")))
-    )
+    ) {
       chat.note(
         "Use /detach N with a staged image number or /detach for all.",
         true,
       );
+    }
   }
 
   recover() {
     const { chat } = this.client;
     const draft = this.rejected.pop();
-    if (draft) this.restore(draft);
-    else chat.note("No rejected draft to recover.");
+    if (draft) {
+      this.restore(draft);
+    } else {
+      chat.note("No rejected draft to recover.");
+    }
   }
 }

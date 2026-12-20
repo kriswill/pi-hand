@@ -8,8 +8,8 @@ import {
   matchesKey,
   visibleWidth,
   wrapTextWithAnsi,
-  type Component,
 } from "@earendil-works/pi-tui";
+import type { Component } from "@earendil-works/pi-tui";
 import { imageBytes, maxImageBytes } from "./input.ts";
 import { paint } from "./view.ts";
 
@@ -20,8 +20,9 @@ export function windowsPaste(
 ) {
   let until = -1;
   return (data: string, eligible: boolean, now = performance.now()) => {
-    const paired = eligible && now <= until && data === "\x1b[118;5:3u";
-    until = wt && eligible && data === "\x1b[200~\x1b[201~" ? now + 500 : -1;
+    const paired = eligible && now <= until && data === "\u001b[118;5:3u";
+    until =
+      wt && eligible && data === "\u001b[200~\u001b[201~" ? now + 500 : -1;
     return paired;
   };
 }
@@ -42,7 +43,9 @@ export async function clipboardImage(signal: AbortSignal) {
     return imageBytes(stdout);
   }
   const bytes = await getNativeClipboard()?.getImage();
-  if (!bytes) throw Error("No clipboard image");
+  if (!bytes) {
+    throw Error("No clipboard image");
+  }
   signal.throwIfAborted();
   return imageBytes(
     bytes[0] === 0x42 && bytes[1] === 0x4d
@@ -57,28 +60,44 @@ export function pastedImage(
   data: string,
   windows = process.platform === "win32",
 ) {
-  if (!data.startsWith("\x1b[200~") || !data.endsWith("\x1b[201~")) return;
-  const raw = data.slice(6, -6);
-  if (raw.length > 4096 || /[\p{Cs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw))
+  if (!data.startsWith("\u001b[200~") || !data.endsWith("\u001b[201~")) {
     return;
+  }
+  const raw = data.slice(6, -6);
+  if (raw.length > 4096 || /[\p{Cs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(raw)) {
+    return;
+  }
   let path = raw.trim();
-  if (/^(['"]).*\1$/.test(path)) path = path.slice(1, -1);
-  if (/^\/[^/\s]+\s/.test(path)) return; // e.g. /image pixel.png
+  if (/^(['"]).*\1$/.test(path)) {
+    path = path.slice(1, -1);
+  }
+  if (/^\/[^/\s]+\s/.test(path)) {
+    return;
+  } // e.g. /image pixel.png
   if (path.startsWith("file:///")) {
-    if (/[?#]/.test(path)) return;
+    if (/[?#]/.test(path)) {
+      return;
+    }
     try {
       path = fileURLToPath(path);
     } catch {
       return;
     }
-  } else if (!windows) path = path.replaceAll("\\ ", " ");
-  if (windows && !drivePath(path) && !/^\.\.?[\\/][^:]+$/.test(path)) return;
-  if (!windows && !/^(?:\/|\.\.?\/).+/.test(path)) return;
+  } else if (!windows) {
+    path = path.replaceAll(String.raw`\ `, " ");
+  }
+  if (windows && !drivePath(path) && !/^\.\.?[\\/][^:]+$/.test(path)) {
+    return;
+  }
+  if (!windows && !/^(?:\/|\.\.?\/).+/.test(path)) {
+    return;
+  }
   if (
     !/\.(?:png|jpe?g|webp|gif)$/i.test(path) ||
     /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|\s(?:\/|file:)/u.test(path)
-  )
+  ) {
     return;
+  }
   return { raw, path };
 }
 
@@ -96,7 +115,9 @@ export function pasteChoice(size: () => { columns: number; rows: number }) {
     },
     render(w) {
       shown = false;
-      if (!candidate || w < 4) return [];
+      if (!candidate || w < 4) {
+        return [];
+      }
       // Percent-escape spaces, percent signs, backslashes and non-ASCII bytes.
       // Hard-wrap ASCII by cell, never word-wrap away filename whitespace.
       const encoded = encodeURI(candidate.path);
@@ -106,8 +127,9 @@ export function pasteChoice(size: () => { columns: number; rows: number }) {
           : "Pasted image path (escaped):",
         w,
       );
-      for (let i = 0; i < encoded.length; i += w)
+      for (let i = 0; i < encoded.length; i += w) {
         lines.push(encoded.slice(i, i + w));
+      }
       lines.push(
         ...wrapTextWithAnsi(
           local
@@ -121,11 +143,12 @@ export function pasteChoice(size: () => { columns: number; rows: number }) {
       if (
         lines.length > size().rows ||
         lines.some((line) => visibleWidth(line) > w)
-      )
+      ) {
         return wrapTextWithAnsi("Resize to review path. Esc cancels.", w).slice(
           0,
           size().rows,
         );
+      }
       shown = true;
       return lines.map((line) => paint("accent", line));
     },
@@ -147,8 +170,9 @@ export function pasteChoice(size: () => { columns: number; rows: number }) {
         !path ||
         path.length > 4096 ||
         /[\p{Cs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(path)
-      )
+      ) {
         return false;
+      }
       candidate = { path, raw: "" };
       local = load;
       return true;
@@ -164,10 +188,15 @@ export function pasteChoice(size: () => { columns: number; rows: number }) {
       insert: (s: string) => void,
     ) {
       const current = candidate;
-      if (!current) return;
-      if (matchesKey(key, "escape") || matchesKey(key, "ctrl+c"))
+      if (!current) {
+        return;
+      }
+      if (matchesKey(key, "escape") || matchesKey(key, "ctrl+c")) {
         return cancel();
-      if (!shown || size().columns !== width || size().rows !== height) return;
+      }
+      if (!shown || size().columns !== width || size().rows !== height) {
+        return;
+      }
       if (local) {
         if (matchesKey(key, "ctrl+p")) {
           const load = local;

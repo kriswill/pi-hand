@@ -32,12 +32,14 @@ const env = {
   LANG: "C.UTF-8",
   SHELL: Bun.which("bash")!,
 };
-function tmux(...args: string[]) {
+function tmux(...args: Array<string>) {
   const p = Bun.spawnSync(["tmux", "-S", socket, "-f", "/dev/null", ...args], {
     cwd,
     env,
   });
-  if (p.exitCode) throw new Error(p.stderr.toString());
+  if (p.exitCode) {
+    throw new Error(p.stderr.toString());
+  }
   return p.stdout.toString();
 }
 function restart(command: string) {
@@ -53,9 +55,9 @@ function paste(text: string) {
   tmux("set-buffer", "--", text);
   tmux("paste-buffer", "-p", "-d");
 }
-const keys = (...args: string[]) => tmux("send-keys", ...args);
+const keys = (...args: Array<string>) => tmux("send-keys", ...args);
 // A long temporary path (macOS) wraps in the editor: `wrapped` ignores whitespace.
-const flat = (text: string) => text.replace(/\s+/g, "");
+const flat = (text: string) => text.replaceAll(/\s+/g, "");
 async function waitFor(text: string, absent = false, wrapped = false) {
   const deadline = Date.now() + 8000;
   let pane = "";
@@ -64,8 +66,9 @@ async function waitFor(text: string, absent = false, wrapped = false) {
     if (
       (wrapped ? flat(pane).includes(flat(text)) : pane.includes(text)) !==
       absent
-    )
+    ) {
       return pane;
+    }
     await Bun.sleep(50);
   }
   throw new Error(`Expected ${absent ? "no " : ""}${text}:\n${pane}`);
@@ -73,7 +76,7 @@ async function waitFor(text: string, absent = false, wrapped = false) {
 async function click(text: string) {
   const pane = await waitFor(text);
   const row = pane.split("\n").findIndex((line) => line.includes(text)) + 1;
-  tmux("send-keys", "-l", `\x1b[<0;10;${row}M\x1b[<0;10;${row}m`);
+  tmux("send-keys", "-l", `\u001b[<0;10;${row}M\u001b[<0;10;${row}m`);
 }
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -345,7 +348,7 @@ cat pixel.png`,
   await click("click to expand");
   assert.ok(!(await waitFor("END_SCRIPT")).includes("TOOL_OUTPUT"));
   // Windows Terminal enhanced keyboard: press, auto-repeat, release.
-  keys("-l", "\x1b[111;5u\x1b[111;5:2u\x1b[111;5:3u");
+  keys("-l", "\u001b[111;5u\u001b[111;5:2u\u001b[111;5:3u");
   await waitFor("TOOL_OUTPUT");
   keys("C-o");
   await waitFor("END_SCRIPT", true);
@@ -353,7 +356,7 @@ cat pixel.png`,
   await waitFor("Read a sample");
   tmux("resize-window", "-x", "106");
   keys("/hand stats", "Enter");
-  const stats = (await waitFor("Session branch")).replace(/\s+/g, " ");
+  const stats = (await waitFor("Session branch")).replaceAll(/\s+/g, " ");
   assert.ok(
     stats.includes(
       "in 30 · read 70 (70.0%) · write 0 · out 12 · cost ~$0.00019",
@@ -410,7 +413,7 @@ cat pixel.png`,
   await waitFor("Read a sample");
   assert.equal(requests.length, 2, "resume executed another request");
   keys("/hand stats", "Enter");
-  const resumed = (await waitFor("Run · not observed")).replace(/\s+/g, " ");
+  const resumed = (await waitFor("Run · not observed")).replaceAll(/\s+/g, " ");
   assert.ok(resumed.includes("Session branch · prompts 1 · calls 2"));
   assert.ok(resumed.includes("out 24 · cost ~$0.00038"));
   assert.equal(requests.length, 2);
@@ -434,7 +437,7 @@ cat pixel.png`,
     / ├─ Wait to be interrupted\n ┆\n ● Running…/,
   );
   // eslint-disable-next-line no-control-regex -- Match literal terminal SGR sequences, not plain text.
-  const sgr = /\x1b\[[0-9;]+m/g;
+  const sgr = /\u001b\[[0-9;]+m/g;
   const colors = () =>
     tmux("capture-pane", "-pe")
       .split("\n")
@@ -491,7 +494,7 @@ cat pixel.png`,
   keys("/exit", "Enter");
   await waitFor("EXIT=0");
   assert.equal(requests.length, 1, "interrupted session replayed");
-  await configure(agent, true, 100000, true);
+  await configure(agent, true, 100_000, true);
   for (const follow of [false, true]) {
     requests.length = 0;
     fixture.reply = "All done";
@@ -509,8 +512,9 @@ cat pixel.png`,
     await waitFor("1 queued");
     await waitFor("Worked for");
     assert.ok(JSON.stringify(requests.at(-1)?.messages).includes(queued));
-    for (const request of requests)
+    for (const request of requests) {
       assert.doesNotMatch(JSON.stringify(request.tools), /sessionTitle/);
+    }
     assert.ok(
       requests.every((body) =>
         body.messages.at(-1)?.content.startsWith("[pi-hand: turn "),
@@ -687,8 +691,9 @@ cat pixel.png`,
     "Replace output with model summary",
     "BEGIN_MARK",
     "END_MARK",
-  ])
+  ]) {
     assert.ok(review.includes(text), `Missing ${text} in ${review}`);
+  }
   resize(60, 14);
   await waitFor("Resize");
   keys("yes");
@@ -737,7 +742,7 @@ cat pixel.png`,
   SessionManager.open(compacted, home, cwd).appendCompaction(
     "CHECKPOINT_MARK",
     null,
-    80000,
+    80_000,
   );
   requests.length = 0;
   fixture.repeat = undefined;
@@ -839,8 +844,9 @@ cat pixel.png`,
         "Read BETA",
         "original output bytes",
         "Type yes to confirm",
-      ])
+      ]) {
         assert.ok(preview.includes(value));
+      }
       keys(choice, "Enter");
     }
     await waitFor(fixture.reply);
@@ -869,13 +875,13 @@ cat pixel.png`,
     join(agent, "settings.json"),
     JSON.stringify({ compaction: { enabled: false } }),
   );
-  await configure(agent, true, 100000, true);
+  await configure(agent, true, 100_000, true);
   restart(launch.replace("test.jsonl", "pressure.jsonl"));
   await waitFor("fixture · off");
   await waitFor("Starting Pi", true);
   // Keep each side of a tool result open. Neither /status nor settlement
   // should be necessary for the bar to reflect the same usage Pi sees.
-  fixture.nextInput = 87000;
+  fixture.nextInput = 87_000;
   fixture.bashCall = {
     command:
       "while [ ! -e release-tool ]; do sleep 0.05; done; printf '%024000d' 1",
@@ -896,7 +902,9 @@ cat pixel.png`,
     await writeFile(join(cwd, "release-tool"), "");
     const afterResult = await waitFor(" 93%");
     assert.doesNotMatch(afterResult, /Worked for|The context is/);
-    for (let i = 0; i < 100 && requests.length < 2; i++) await Bun.sleep(20);
+    for (let i = 0; i < 100 && requests.length < 2; i++) {
+      await Bun.sleep(20);
+    }
     assert.equal(requests.length, 2);
     const telemetry = requests[1]!.messages.at(-1)!.content;
     const tokens = /context ~(\d+)\/100000 /.exec(telemetry);
@@ -914,7 +922,7 @@ cat pixel.png`,
   fixture.bashCall = undefined;
   requests.length = 0;
   const alert = "The context is 86% full.";
-  for (const [i, level] of [86000, 89000, 72000, 86000].entries()) {
+  for (const [i, level] of [86_000, 89_000, 72_000, 86_000].entries()) {
     fixture.nextInput = level;
     fixture.reply = `pressure reply ${i}`;
     keys(`step ${i}`, "Enter");

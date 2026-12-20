@@ -1,6 +1,7 @@
 import { interruption } from "./interruption.ts";
 import type { Client } from "./client.ts";
-import { discoverProviders, type Provider } from "./login.ts";
+import { discoverProviders } from "./login.ts";
+import type { Provider } from "./login.ts";
 import { projectSessions, revalidate, unchanged } from "./sessions.ts";
 import type { Drafts } from "./drafts.ts";
 import type { SessionSync } from "./session-sync.ts";
@@ -22,20 +23,24 @@ export class SessionActions {
     const { scripted, ui, redraw, chat, editor, menu, session } = this.client;
     ui.scrollToBottom();
     // Never record login arguments in prompt history or forward them to Pi RPC.
-    if (scripted)
+    if (scripted) {
       return chat.note(
         "The demo needs no account. Launch pi-hand without --demo to sign in.",
       );
-    if (input !== "/login")
+    }
+    if (input !== "/login") {
       return chat.note(
         "Use /login without arguments. Never enter keys in chat.",
         true,
       );
+    }
     const blocked = () =>
       chat.note(
         "Sign-in needs an empty session. Open pi-hand in a new terminal, use /login, then reopen this session.",
       );
-    if (!this.fresh()) return blocked();
+    if (!this.fresh()) {
+      return blocked();
+    }
     chat.note(
       "Choose a provider. Pi will take over the terminal for sign-in, then pi-hand will reopen. Never enter keys in chat.",
     );
@@ -43,15 +48,22 @@ export class SessionActions {
     const current = menu.choose("Loading Pi providers…", [], () => {});
     void discoverProviders()
       .then((providers) => {
-        if (session.closing || !current()) return;
-        if (!providers.length) throw Error("Empty provider registry");
+        if (session.closing || !current()) {
+          return;
+        }
+        if (!providers.length) {
+          throw Error("Empty provider registry");
+        }
         menu.choose("Sign in with Pi · type to filter", providers, (name) => {
-          if (!this.fresh()) return blocked();
+          if (!this.fresh()) {
+            return blocked();
+          }
           const choice = providers.find((p) => p.name === name);
-          if (!choice?.args)
+          if (!choice?.args) {
             return chat.note(
               "Configure this provider outside Pi, then restart and use /model.",
             );
+          }
           this.login = choice;
           this.exit();
         });
@@ -59,7 +71,9 @@ export class SessionActions {
         redraw();
       })
       .catch(() => {
-        if (session.closing || !current()) return;
+        if (session.closing || !current()) {
+          return;
+        }
         menu.dismiss();
         editor.setText("");
         chat.note(
@@ -87,32 +101,40 @@ export class SessionActions {
   async browse() {
     const { config, scripted, redraw, chat, editor, menu, session } =
       this.client;
-    if (scripted || config.args.includes("--no-session"))
+    if (scripted || config.args.includes("--no-session")) {
       return chat.note("Session browsing requires saved sessions.", true);
+    }
     const id = session.state?.sessionId;
     const blocked = () =>
       interruption("resume", this.client, this.drafts) ||
       id !== session.state?.sessionId;
-    if (!id || blocked())
+    if (!id || blocked()) {
       return chat.note(
         "Finish work, clear drafts and discard any checkpoint before switching.",
         true,
       );
+    }
     const current = ++this.browsing;
     try {
       const sessions = await projectSessions(config.cwd, id);
-      if (current !== this.browsing || blocked() || editor.getText()) return;
-      if (!sessions.length)
+      if (current !== this.browsing || blocked() || editor.getText()) {
+        return;
+      }
+      if (!sessions.length) {
         chat.note("No other saved sessions in this project.");
-      else
+      } else {
         menu.choose("Resume project session", sessions, async (name) => {
           const target = sessions.find((s) => s.name === name);
-          if (!target || blocked()) return;
+          if (!target || blocked()) {
+            return;
+          }
           const ticket = ++this.browsing;
           const valid = await revalidate(config.cwd, id, target).catch(
             () => false,
           );
-          if (ticket !== this.browsing || blocked() || editor.getText()) return;
+          if (ticket !== this.browsing || blocked() || editor.getText()) {
+            return;
+          }
           if (!valid || !unchanged(target)) {
             chat.note(
               "Session changed or missing. Refresh with /resume.",
@@ -123,6 +145,7 @@ export class SessionActions {
           }
           this.sync.replace(target);
         });
+      }
     } catch {
       chat.note("Could not list project sessions.", true);
     }

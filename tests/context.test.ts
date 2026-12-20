@@ -1,10 +1,10 @@
 import { setupMonitor } from "../src/context/monitor.ts";
 import { expect, test } from "bun:test";
-import {
-  buildSessionProjection,
-  type ExtensionAPI,
-  type ExtensionContext,
-  type SessionEntry,
+import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { setupContext } from "../src/context/commands.ts";
 import { inventory } from "../src/context/inventory.ts";
@@ -36,9 +36,9 @@ const result = {
   content: [{ type: "text", text: "ONE" }],
 };
 function state(
-  messages = [user, assistant, result, stop, user, stop] as object[],
+  messages = [user, assistant, result, stop, user, stop] as Array<object>,
 ) {
-  const entries: SessionEntry[] = [];
+  const entries: Array<SessionEntry> = [];
   function append(e: object) {
     entries.push({
       id: `id-${entries.length}`,
@@ -46,7 +46,9 @@ function state(
       ...e,
     } as SessionEntry);
   }
-  for (const message of messages) append({ type: "message", message });
+  for (const message of messages) {
+    append({ type: "message", message });
+  }
   return {
     getBranch: () => entries,
     buildSessionProjection: () => buildSessionProjection(entries),
@@ -74,8 +76,9 @@ test("protect recent, incomplete, mixed, failed, multi-call and ambiguous exchan
     [user, assistant, { ...result, content: [{ type: "image" }] }, stop, user],
     [user, assistant, result, stop, user, assistant, result, stop],
   ];
-  for (const sequence of cases)
+  for (const sequence of cases) {
     expect(readView(state(sequence)).pairs.size).toBe(0);
+  }
   const s = state();
   s.append({
     type: "context_edit",
@@ -112,8 +115,9 @@ test("reject stale fingerprints and changed or newly extended request copies wit
     data: { ...decision, digest: "stale" },
   });
   expect(() => readView(s)).toThrow("stale");
-  for (const text of ["", "a\nb", "x".repeat(501), "\x1b[0m", null])
+  for (const text of ["", "a\nb", "x".repeat(501), "\u001b[0m", null]) {
     expect(validSummary(text)).toBe(false);
+  }
 });
 
 test("refuse queued edits and revalidate leaf and revision after confirmation", async () => {
@@ -140,8 +144,11 @@ test("refuse queued edits and revalidate leaf and revision after confirmation", 
     ui: {
       notify() {},
       confirm: async () => {
-        if (++prompts === 1) s.append({ type: "message", message: user });
-        else handlers.get("session_tree")!({}, ctx);
+        if (++prompts === 1) {
+          s.append({ type: "message", message: user });
+        } else {
+          handlers.get("session_tree")!({}, ctx);
+        }
         return true;
       },
     },
@@ -168,7 +175,7 @@ function equalSizes() {
   return state([
     user,
     ...pair("a", "Check alpha"),
-    ...pair("b", "\x1b[31mCheck\nbeta\x1b[0m\u202e" + "x".repeat(300)),
+    ...pair("b", "\u001b[31mCheck\nbeta\u001b[0m\u202e" + "x".repeat(300)),
     stop,
     user,
     stop,
@@ -177,8 +184,8 @@ function equalSizes() {
 
 test("inspect and confirmation identify equal-sized pairs without leaking raw commands or control sequences", async () => {
   const s = equalSizes();
-  const notices: string[] = [],
-    previews: string[] = [];
+  const notices: Array<string> = [],
+    previews: Array<string> = [];
   const command = setupContext(
     { on() {} } as unknown as ExtensionAPI,
     () => true,
@@ -205,7 +212,7 @@ test("inspect and confirmation identify equal-sized pairs without leaking raw co
   expect(previews[0]).toContain("Check alpha");
   expect(previews[1]).toContain("Check beta");
   const display = [...notices, ...previews].join("");
-  expect(display).not.toContain("\x1b");
+  expect(display).not.toContain("\u001b");
   expect(display).not.toMatch(/PRIVATE|ONE|\u202e|x{160}/);
 });
 
@@ -305,11 +312,18 @@ async function trial(mode: string, during?: string) {
       notify() {},
       input: async () => {
         confirmed++;
-        if (during === "arrival")
+        if (during === "arrival") {
           manager.append({ type: "message", message: user });
-        if (during === "queue") queued = true;
-        if (during === "abort") controller.abort();
-        if (during) handlers.get(during)?.();
+        }
+        if (during === "queue") {
+          queued = true;
+        }
+        if (during === "abort") {
+          controller.abort();
+        }
+        if (during) {
+          handlers.get(during)?.();
+        }
         return mode === "denied" ? "" : "yes";
       },
     },
@@ -320,7 +334,7 @@ async function trial(mode: string, during?: string) {
     undefined,
     () => mode === "denied",
   );
-  if (mode === "manual")
+  if (mode === "manual") {
     manager.append({
       type: "custom",
       customType: kind,
@@ -331,16 +345,22 @@ async function trial(mode: string, during?: string) {
         digest: readView(manager).pairs.get("id-1")!.digest,
       },
     });
+  }
   const command =
     mode === "bad" ? "pictx summarize id-1 FAKE\u202e" : "pictx exclude id-1";
   const id = mode === "reused" ? "call" : "proposal";
   const content = [{ ...call, id, arguments: { command } }];
-  if (mode === "batch") content.push(call);
+  if (mode === "batch") {
+    content.push(call);
+  }
   manager.append({ type: "message", message: { ...assistant, content } });
   const response = await p.offer(command, id, ctx);
-  if (mode === "duplicate") await p.offer(command, id, ctx);
-  if (mode === "other")
+  if (mode === "duplicate") {
+    await p.offer(command, id, ctx);
+  }
+  if (mode === "other") {
     manager.append({ type: "custom", customType: "another" });
+  }
   manager.append({
     type: "message",
     message: {
@@ -371,7 +391,9 @@ async function trial(mode: string, during?: string) {
     expect(resolved()).toBeUndefined();
   } else {
     await p.commit(messages, ctx);
-    if (during || !writes) expect(p.report(messages, ctx)).toBeUndefined();
+    if (during || !writes) {
+      expect(p.report(messages, ctx)).toBeUndefined();
+    }
   }
   if (mode === "denied") {
     handlers.get("agent_start")!();
@@ -394,7 +416,9 @@ test("same-leaf restore and denial cannot claim a settled result on a truncated 
       prompts = 0;
     const pi = {
       on(name: string, handler: typeof send) {
-        if (name === "context") send = handler;
+        if (name === "context") {
+          send = handler;
+        }
       },
       getFlag: () => false,
       getActiveTools: () => ["bash"],
@@ -418,7 +442,7 @@ test("same-leaf restore and denial cannot claim a settled result on a truncated 
     } as unknown as ExtensionContext;
     const p = setupProposals(pi, () => true);
     setupContext(pi, () => true, p);
-    if (restore)
+    if (restore) {
       manager.append({
         type: "custom",
         customType: kind,
@@ -431,6 +455,7 @@ test("same-leaf restore and denial cannot claim a settled result on a truncated 
           digest: readView(manager).pairs.get("id-1")!.digest,
         },
       });
+    }
     const command = `pictx ${restore ? "restore" : "exclude"} id-1`;
     manager.append({
       type: "message",
@@ -472,8 +497,9 @@ test("only the unique matching result may advance a proposal; retries cannot reu
     "bad",
     "duplicate",
     "forged",
-  ])
+  ]) {
     expect(await trial(mode)).toEqual({ writes: 0, confirmed: 0 });
+  }
 });
 
 test("intervening state changes during confirmation invalidate the pending edit", async () => {
@@ -486,8 +512,9 @@ test("intervening state changes during confirmation invalidate the pending edit"
     "session_tree",
     "session_shutdown",
     "session_before_compact",
-  ])
+  ]) {
     expect(await trial("ok", event)).toEqual({ writes: 0, confirmed: 1 });
+  }
 });
 
 test("a grant allows exactly one matching exclusion on the same live branch", async () => {
@@ -514,12 +541,13 @@ test("a grant allows exactly one matching exclusion on the same live branch", as
       id: pair.id,
       digest: pair.digest,
     } as const;
-    if (mode === "manual")
+    if (mode === "manual") {
       s.append({
         type: "custom",
         customType: kind,
         data: { ...decision, action: "restore" },
       });
+    }
     const manager = {
       ...s,
       getEntry: (id: string) => s.getBranch().find((e) => e.id === id),
@@ -531,9 +559,15 @@ test("a grant allows exactly one matching exclusion on the same live branch", as
       ui: { notify() {}, input: async () => (mode === "decline" ? "" : "yes") },
     } as unknown as ExtensionContext;
     await grant.authorize("grant exclude id-1", ctx, () => true);
-    if (mode === "abort") controller.abort();
-    if (mode === "fork") manager.getSessionId = () => "other";
-    if (mode === "arrival") s.append({ type: "message", message: user });
+    if (mode === "abort") {
+      controller.abort();
+    }
+    if (mode === "fork") {
+      manager.getSessionId = () => "other";
+    }
+    if (mode === "arrival") {
+      s.append({ type: "message", message: user });
+    }
     s.append({ type: "message", message: assistant });
     const instance = mode === "restart" ? exclusionGrant() : grant;
     const attempted = {
@@ -632,8 +666,9 @@ test("pictx orders original byte sizes and searches only bounded descriptions be
     "list oldest | cat",
     "list size",
     "find log --min-size 8K --page 2",
-  ])
+  ]) {
     expect((await run(query)).isError).toBe(true);
+  }
 });
 
 test("impact anchors on IDs despite identical text, accounting for every visible summary and exclusion", async () => {
@@ -688,7 +723,7 @@ test("impact anchors on IDs despite identical text, accounting for every visible
 
 test("review ranks unlocked original pairs only; sizes and age inform, never grant", async () => {
   const { review } = await import("../src/context/review.ts");
-  const rows = [4095, 4096, 16384, 16384, 20000].flatMap((n, i) => [
+  const rows = [4095, 4096, 16_384, 16_384, 20_000].flatMap((n, i) => [
     {
       ...assistant,
       content: [
@@ -864,12 +899,13 @@ test("an overview during denial only acknowledges large results it actually saw"
     {
       ...result,
       toolCallId: "big",
-      content: [{ type: "text", text: "x".repeat(16384) }],
+      content: [{ type: "text", text: "x".repeat(16_384) }],
     },
     stop,
     user,
-  ])
+  ]) {
     manager.append({ type: "message", message });
+  }
   expect(sample(false)).not.toContain("LARGE");
   expect(sample(true)).toContain("LARGE: pictx review");
   await run("pictx review id-1", "detail", ctx);

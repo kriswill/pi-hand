@@ -27,12 +27,14 @@ const env = {
   SHELL: Bun.which("bash")!,
   PATH: `${dirname(pi!)}:${process.env.PATH}`,
 };
-function tm(...args: string[]) {
+function tm(...args: Array<string>) {
   const p = Bun.spawnSync(["tmux", "-S", socket, "-f", "/dev/null", ...args], {
     cwd,
     env,
   });
-  if (p.exitCode) throw Error(p.stderr.toString());
+  if (p.exitCode) {
+    throw Error(p.stderr.toString());
+  }
   return p.stdout.toString();
 }
 const key = (k: string) => tm("send-keys", k);
@@ -40,7 +42,9 @@ async function wait(text: string, absent = false) {
   let screen = "";
   for (let n = 0; n < 150; n++) {
     screen = tm("capture-pane", "-p");
-    if (screen.includes(text) !== absent) return screen;
+    if (screen.includes(text) !== absent) {
+      return screen;
+    }
     await Bun.sleep(60);
   }
   throw Error(`Waiting for ${text}: ${screen.trim().slice(-950)}`);
@@ -106,7 +110,7 @@ try {
     requests[0]?.tools?.map((t) => t.function.name),
     ["bash"],
   );
-  assert.doesNotMatch(requests[0]!.messages[0]!.content, /sessionTitle/);
+  assert.doesNotMatch(requests[0].messages[0]!.content, /sessionTitle/);
   await Bun.sleep(200);
   tm("send-keys", "-l", "/new");
   key("Enter");
@@ -128,13 +132,17 @@ try {
     await enter("/resume", "Resume project session");
     await wait("First");
     await rename(first, first + ".away");
-    if (replace) await writeFile(first, "unrelated file");
+    if (replace) {
+      await writeFile(first, "unrelated file");
+    }
     key("Enter");
     await wait("Resume project session", true);
     await wait("Session changed or missing");
     await Bun.sleep(160);
     await wait("SECOND ANSWER");
-    if (replace) await rm(first);
+    if (replace) {
+      await rm(first);
+    }
     await rename(first + ".away", first);
   }
   await enter("/resume", "Resume project session");
@@ -198,13 +206,15 @@ try {
   );
   assert.equal(requests.length, 7);
   assert.match(JSON.stringify(requests[3]?.tools), /sessionTitle/);
-  for (const i of [5, 6])
+  for (const i of [5, 6]) {
     assert.doesNotMatch(JSON.stringify(requests[i]?.tools), /sessionTitle/);
-  for (const i of [3, 5])
+  }
+  for (const i of [3, 5]) {
     assert.equal(
       requests[i]!.messages[0]!.content,
-      requests[0]!.messages[0]!.content,
+      requests[0].messages[0]!.content,
     );
+  }
   tm("send-keys", "/new", "Enter");
   await wait("FINAL ANSWER", true);
   await wait("Loading session", true);
@@ -222,11 +232,12 @@ try {
   fixture.reply = "LOCKED ANSWER";
   await enter("next topic", "LOCKED ANSWER");
   assert.doesNotMatch(JSON.stringify(requests[10]!.tools), /sessionTitle/);
-  for (const request of requests)
+  for (const request of requests) {
     assert.deepEqual(
       request.tools?.map((t) => t.function.name),
       ["bash"],
     );
+  }
   await enter("/quit", "EXIT=0");
   console.log("Local checkpoint, project browsing and title ownership passed");
 } finally {

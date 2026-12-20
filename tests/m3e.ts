@@ -40,7 +40,7 @@ const total = (start: number) =>
 const fresh = (name: string) => join(home, `${name}.jsonl`);
 const open = (path: string) => SessionManager.open(path, home, cwd);
 type Request = (typeof requests)[number];
-function session(path: string, flags: string[]) {
+function session(path: string, flags: Array<string>) {
   return async (
     message: string,
     command?: string,
@@ -66,8 +66,9 @@ function session(path: string, flags: string[]) {
         flags.includes("--hand-proposals"),
       );
     }
-    if (!command?.startsWith("pictx exclude ") && !message.startsWith("/"))
+    if (!command?.startsWith("pictx exclude ") && !message.startsWith("/")) {
       assert.equal(result.dialogs, 0);
+    }
     if (command && !command.startsWith("pictx ")) {
       assert.match(result.output, /Exit code: 0/);
       assert.equal(
@@ -109,8 +110,9 @@ async function acquisition() {
     "grep '^accepted:' report",
   );
   assert.deepEqual(full.first, search.first);
-  for (const r of [full, search])
+  for (const r of [full, search]) {
     assert.deepEqual(r.output.match(/^accepted: .*$/gm), [row]);
+  }
   assert.match(full.output, /rejected:/);
   assert.doesNotMatch(search.output, /rejected:/);
   assert.ok(bytes(search.last) < bytes(full.last));
@@ -156,7 +158,7 @@ async function seed(stale: string) {
   );
   assert.ok(index > 0);
   type Wire = Request["messages"][number] & {
-    tool_calls?: { id: string }[];
+    tool_calls?: Array<{ id: string }>;
     tool_call_id?: string;
   };
   const call = original[index - 1] as Wire,
@@ -193,7 +195,7 @@ async function seed(stale: string) {
 
 // Compare cumulative bytes at matched task boundaries, not equal total call counts:
 // list and exclude cost two additional calls before the same continuation work.
-type Continuation = { series: number[]; work: string[] };
+type Continuation = { series: Array<number>; work: Array<string> };
 async function continuation(
   path: string,
   start: number,
@@ -228,8 +230,8 @@ async function continuation(
     // Fixture call IDs depend on the preceding request count. Normalize only for
     // the work comparison; byte totals above use the original captured bodies.
     return JSON.stringify(body.messages.slice(offset))
-      .replace(/call_fixture_\d+/g, "CALL")
-      .replace(/Exit code: 0 · [\d.]+s/g, "Exit code: 0");
+      .replaceAll(/call_fixture_\d+/g, "CALL")
+      .replaceAll(/Exit code: 0 · [\d.]+s/g, "Exit code: 0");
   });
   return { series, work };
 }
@@ -261,7 +263,9 @@ async function handover(log = standardLog, horizon = false) {
     let passive = 0,
       denied = 0;
     for (const mode of modes) {
-      if (horizon) requests.length = seedEnd; // start each fork at the same request count
+      if (horizon) {
+        requests.length = seedEnd;
+      } // start each fork at the same request count
       const path = fork(),
         turn = session(path, [
           ...(mode === "disabled" ? discovery : proposals),
@@ -328,10 +332,15 @@ async function handover(log = standardLog, horizon = false) {
         );
       assert.equal(decisions.length, Number(mode === "approve"));
       const resume = bytes(recall.first);
-      if (mode === "passive") passive = resume;
-      if (mode === "deny") denied = resume;
-      if (mode === "approve")
+      if (mode === "passive") {
+        passive = resume;
+      }
+      if (mode === "deny") {
+        denied = resume;
+      }
+      if (mode === "approve") {
         assert.ok(resume < passive && (horizon || resume < denied));
+      }
       const calls = requests.length - start;
       assert.equal(calls, review ? 6 : 4);
       console.log(
@@ -345,8 +354,9 @@ async function handover(log = standardLog, horizon = false) {
           retained,
           mode !== "approve",
         );
-        if (mode === "passive") baseline = arm;
-        else {
+        if (mode === "passive") {
+          baseline = arm;
+        } else {
           assert.ok(baseline);
           compare(log, baseline, arm);
         }
@@ -366,7 +376,7 @@ try {
   await configure(agent);
   fixture.usage = true;
   if (process.argv.includes("--horizon")) {
-    for (const n of [4096, standardLog.length, 36864]) {
+    for (const n of [4096, standardLog.length, 36_864]) {
       requests.length = 0;
       await writeFile(join(cwd, "counter"), "");
       await handover(standardLog.repeat(3).slice(0, n), true);

@@ -35,7 +35,7 @@ const env = {
   SHELL: Bun.which("bash")!,
   CLIENT: launcher,
 };
-function tm(...args: string[]) {
+function tm(...args: Array<string>) {
   const p = Bun.spawnSync(["tmux", "-S", socket, "-f", "/dev/null", ...args], {
     cwd,
     env,
@@ -47,7 +47,9 @@ const screen = () => tm("capture-pane", "-p");
 async function wait(text: string, absent = false) {
   for (let i = 0; i < 180; i++) {
     const view = screen();
-    if (view.includes(text) !== absent) return view;
+    if (view.includes(text) !== absent) {
+      return view;
+    }
     await Bun.sleep(60);
   }
   throw Error(`Expected ${absent ? "no " : ""}${text}: ${screen()}`);
@@ -97,10 +99,11 @@ try {
     "scripts",
     "tests/fixture.ts",
     "tests/node-loopback.ts",
-  ])
+  ]) {
     await cp(join(import.meta.dir, "..", name), join(copy, name), {
       recursive: true,
     });
+  }
   await symlink(
     join(import.meta.dir, "../node_modules"),
     join(copy, "node_modules"),
@@ -248,17 +251,19 @@ try {
     release = resolve;
   });
   submit("wait for edit");
-  for (let i = 0; i < 100 && requests.length < 4; i++) await Bun.sleep(30);
+  for (let i = 0; i < 100 && requests.length < 4; i++) {
+    await Bun.sleep(30);
+  }
   assert.equal(requests.length, 4);
   const thinking = / › wait for edit\n ┆\n ● Thinking…/;
   assert.match(await wait("● Thinking…"), thinking);
   tm("resize-window", "-x", "72", "-y", "14");
   await wait("original user message", true);
   assert.match(await wait("● Thinking…"), thinking);
-  tm("send-keys", "-l", "\x1b[<64;5;3M");
+  tm("send-keys", "-l", "\u001b[<64;5;3M");
   await wait("┆", true);
   assert.equal((await wait("● Thinking…")).split("● Thinking…").length, 2);
-  tm("send-keys", "-l", "\x1b[<65;5;3M");
+  tm("send-keys", "-l", "\u001b[<65;5;3M");
   assert.match(await wait("┆"), thinking);
   tm("resize-window", "-x", "115", "-y", "40");
   const status = join(copy, "tui/status.ts");
@@ -285,7 +290,9 @@ try {
     release = resolve;
   });
   submit("finish after the edit");
-  for (let i = 0; i < 100 && requests.length < 5; i++) await Bun.sleep(30);
+  for (let i = 0; i < 100 && requests.length < 5; i++) {
+    await Bun.sleep(30);
+  }
   assert.equal(requests.length, 5);
   await writeFile(status, (await readFile(status, "utf8")) + "\n");
   await wait("Source changed");
@@ -328,7 +335,9 @@ try {
     release = resolve;
   });
   submit("do not continue after manual restart");
-  for (let i = 0; i < 100 && requests.length < 8; i++) await Bun.sleep(30);
+  for (let i = 0; i < 100 && requests.length < 8; i++) {
+    await Bun.sleep(30);
+  }
   assert.equal(requests.length, 8);
   submit("/reload");
   await wait("Manual reload");
@@ -356,8 +365,9 @@ try {
       release = resolve;
     });
     submit(`hold ${key} probe`);
-    for (let i = 0; i < 100 && requests.length === start; i++)
+    for (let i = 0; i < 100 && requests.length === start; i++) {
       await Bun.sleep(30);
+    }
     assert.equal(requests.length, start + 1);
     await writeFile(status, (await readFile(status, "utf8")) + "\n");
     await wait("Source changed");
@@ -383,11 +393,12 @@ try {
   await writeFile(join(cwd, "delay-close"), "");
   submit("/reload");
   const closing = Bun.file(join(cwd, "closing-now"));
-  for (let i = 0; i < 100 && !(await closing.exists()); i++)
+  for (let i = 0; i < 100 && !(await closing.exists()); i++) {
     await Bun.sleep(30);
+  }
   assert.ok(await closing.exists());
   tm("send-keys", "discard this", "C-c");
-  tm("send-keys", "-l", `\x1b[200~${late}\x1b[201~`);
+  tm("send-keys", "-l", `\u001b[200~${late}\u001b[201~`);
   tm("send-keys", "Enter", "C-d");
   await wait("Holding unsent draft");
   await writeFile(join(cwd, "release-close"), "");
@@ -410,8 +421,9 @@ try {
   });
   fixture.reply = "Handoff after reload: startup race";
   submit("start handoff test");
-  for (let i = 0; i < 100 && requests.length === preStart; i++)
+  for (let i = 0; i < 100 && requests.length === preStart; i++) {
     await Bun.sleep(30);
+  }
   assert.equal(requests.length, preStart + 1);
   await writeFile(join(cwd, "delay-start"), "");
   await writeFile(status, (await readFile(status, "utf8")) + "\n");
@@ -419,8 +431,9 @@ try {
   fixture.hold = undefined;
   release();
   const starting = Bun.file(join(cwd, "starting-now"));
-  for (let i = 0; i < 150 && !(await starting.exists()); i++)
+  for (let i = 0; i < 150 && !(await starting.exists()); i++) {
     await Bun.sleep(30);
+  }
   assert.ok(await starting.exists());
   tm("send-keys", "clear this", "C-c", "/quit", "Enter", "C-d");
   await wait("Holding unsent draft");
@@ -484,7 +497,7 @@ try {
   await wait("pi-hand on · tools: none");
   submit("/quit");
   await wait("EXIT=0");
-  await configure(agent, true, 100000, true);
+  await configure(agent, true, 100_000, true);
   tm(
     "respawn-pane",
     "-k",

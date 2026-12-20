@@ -27,15 +27,17 @@ const env = {
   LANG: "C.UTF-8",
   SHELL: Bun.which("bash")!,
 };
-function tmux(...args: string[]) {
+function tmux(...args: Array<string>) {
   const result = Bun.spawnSync(
     ["tmux", "-S", socket, "-f", "/dev/null", ...args],
     { env, cwd },
   );
-  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  if (result.exitCode !== 0) {
+    throw new Error(result.stderr.toString());
+  }
   return result.stdout.toString();
 }
-const keys = (...args: string[]) => tmux("send-keys", ...args);
+const keys = (...args: Array<string>) => tmux("send-keys", ...args);
 const screen = () => tmux("capture-pane", "-p");
 function footerUsage(text: string) {
   const match = text
@@ -50,13 +52,14 @@ async function waitFor(mark: string | RegExp) {
   const until = Date.now() + 6000;
   while (Date.now() < until) {
     const text = screen();
-    if (typeof mark === "string" ? text.includes(mark) : mark.test(text))
+    if (typeof mark === "string" ? text.includes(mark) : mark.test(text)) {
       return text;
+    }
     await Bun.sleep(60);
   }
   throw new Error(`Missing ${mark}:\n${screen()}`);
 }
-async function launch(name: string, ...args: string[]) {
+async function launch(name: string, ...args: Array<string>) {
   socket = join(home, name + ".sock");
   requests.length = 0;
   const session = join(home, name + ".jsonl");
@@ -108,7 +111,7 @@ async function snapshot(path: string) {
     ["system", "user", "assistant", "toolResult", "assistant"],
   );
   const wire = requests.map(({ tools, messages }) => ({ tools, messages }));
-  const json = JSON.stringify({ messages, wire }).replace(
+  const json = JSON.stringify({ messages, wire }).replaceAll(
     /Exit code: 0 · [\d.]+s/g,
     "Exit code: 0",
   );
@@ -277,8 +280,11 @@ try {
     fixture.reply = label;
     keys("third", "Enter");
     await waitFor("Type yes to confirm");
-    if (answer === "yes") keys("yes", "Enter");
-    else keys(answer);
+    if (answer === "yes") {
+      keys("yes", "Enter");
+    } else {
+      keys(answer);
+    }
     await waitFor(label);
     assert.equal(
       JSON.stringify(requests.at(-1)!.messages).includes("PROPOSAL_RESULT"),
@@ -417,7 +423,7 @@ try {
     }
     console.log("pi-open-tui: yielded in both load orders.");
   }
-  await configure(agent, true, 100000, true);
+  await configure(agent, true, 100_000, true);
   await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
   const trial = await launch("telemetry", "-e", root, "--hand");
   const marker = "[pi-hand: turn ";

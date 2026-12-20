@@ -3,11 +3,8 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import {
-  getCurrentTools,
-  resolveTranscriptTools,
-  type SystemMessage,
-} from "@earendil-works/pi-ai";
+import { getCurrentTools, resolveTranscriptTools } from "@earendil-works/pi-ai";
+import type { SystemMessage } from "@earendil-works/pi-ai";
 import { setupTitles } from "../src/titles.ts";
 
 function declaration(title: boolean): SystemMessage {
@@ -28,13 +25,13 @@ function declaration(title: boolean): SystemMessage {
   };
 }
 function fixture(trusted = true, saved = true) {
-  const entries: object[] = [];
+  const entries: Array<object> = [];
   const handlers = new Map<
     string,
     (
       event: object,
       ctx: ExtensionContext,
-    ) => { messages: SystemMessage[] } | undefined
+    ) => { messages: Array<SystemMessage> } | undefined
   >();
   const ctx = {
     mode: "rpc",
@@ -66,7 +63,7 @@ function fixture(trusted = true, saved = true) {
       emit("before_agent_start");
       return prepare(ctx, () => true);
     },
-    request: (messages: SystemMessage[]) =>
+    request: (messages: Array<SystemMessage>) =>
       emit("context_with_system", { messages })?.messages ?? messages,
     suggest: (sessionTitle: string) =>
       emit("tool_result", { toolName: "bash", input: { sessionTitle } }),

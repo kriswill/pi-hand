@@ -1,6 +1,7 @@
 import type { Client, Controls, Reply } from "./client.ts";
 
-import { unchanged, type Target } from "./sessions.ts";
+import { unchanged } from "./sessions.ts";
+import type { Target } from "./sessions.ts";
 import { handoffMark } from "./dev-handoff.ts";
 import { catalog } from "./commands.ts";
 import { header } from "./screen.ts";
@@ -43,11 +44,15 @@ export class SessionSync {
   }
 
   refresh(block = false) {
-    if (this.replacing || (!block && this.client.session.syncFailed)) return;
+    if (this.replacing || (!block && this.client.session.syncFailed)) {
+      return;
+    }
     const { api, session } = this.client;
     this.controls.stats.cancel();
     this.outstanding.clear();
-    if (block) this.block();
+    if (block) {
+      this.block();
+    }
     session.syncing = api.send({ type: "get_state" });
   }
 
@@ -58,25 +63,28 @@ export class SessionSync {
       session.firstSync &&
       config.resumeId &&
       config.resumeId !== e.data.sessionId
-    )
+    ) {
       throw Error("Resume stopped: Pi opened a different session.");
+    }
     if (
       restart.reload &&
       session.firstSync &&
       restart.boot.reloadId &&
       restart.boot.reloadId !== "empty" &&
       e.data.sessionId !== restart.boot.reloadId
-    )
+    ) {
       throw Error("Reload stopped: Pi opened a different session.");
+    }
     if (session.switching) {
       if (
         session.switching.id !== e.data.sessionId ||
         session.switching.path !== e.data.sessionFile ||
         !unchanged(session.switching)
-      )
+      ) {
         throw Error(
           "Session changed during switch. Reopen a verified session.",
         );
+      }
       session.switching = undefined;
     }
   }
@@ -86,7 +94,9 @@ export class SessionSync {
     const { api, edit, checkpoint, devHandoff, session } = this.client;
 
     this.verify(e);
-    if (models.restore(e.data)) return;
+    if (models.restore(e.data)) {
+      return;
+    }
     const changed = session.state?.sessionId !== e.data.sessionId;
     if (changed) {
       devHandoff?.reset();
@@ -116,8 +126,9 @@ export class SessionSync {
   private messages(e: Reply<"get_messages">) {
     const { drafts, restart } = this.controls;
     const { edit, chat, run, session } = this.client;
-    if (session.firstSync && restart.boot.incoming)
+    if (session.firstSync && restart.boot.incoming) {
       restart.restoredMark = handoffMark(e.data.messages.at(-1));
+    }
     run.reconcile(e.data.messages, this.changedSession, () => {
       run.queued = 0;
       drafts.clear();
@@ -137,15 +148,18 @@ export class SessionSync {
       session.firstSync = false;
       restart.restoreInput();
       models.report();
-      if (this.signedIn === false)
+      if (this.signedIn === false) {
         chat.note(
           "Sign-in cancelled or incomplete. Retry /login or use /model to check existing models.",
         );
-      if (noModel(session.state?.model)) chat.note(setupHint);
-      else if (this.signedIn)
+      }
+      if (noModel(session.state?.model)) {
+        chat.note(setupHint);
+      } else if (this.signedIn) {
         chat.note(
           "Pi setup finished. Use /model to choose a model and /status to check your selection.",
         );
+      }
     }
     playback.ready();
   }
@@ -153,13 +167,20 @@ export class SessionSync {
   private failure(e: Extract<RpcResponse, { success: false }>) {
     const { models, playback, stats } = this.controls;
     const { chat, session } = this.client;
-    if (models.failure(e.id)) this.refresh(true);
+    if (models.failure(e.id)) {
+      this.refresh(true);
+    }
     stats.failure(e.id);
     chat.note(e.error, true);
-    if (e.command === "switch_session") session.switching = undefined;
-    if (e.command === "new_session") playback.playSample = false;
-    if (["new_session", "clone", "switch_session"].includes(e.command))
+    if (e.command === "switch_session") {
+      session.switching = undefined;
+    }
+    if (e.command === "new_session") {
+      playback.playSample = false;
+    }
+    if (["new_session", "clone", "switch_session"].includes(e.command)) {
       this.refresh(true);
+    }
   }
 
   private failedRefresh() {
@@ -177,26 +198,38 @@ export class SessionSync {
     const { session } = this.client;
     const part = e.command === "get_commands" || e.command === "get_messages";
     if (e.command === "get_state") {
-      if (restart.reload?.response(e.id, e.success ? e.data : undefined))
+      if (restart.reload?.response(e.id, e.success ? e.data : undefined)) {
         return false;
-      if (stats.capture(e)) return true;
-      if (!e.id || e.id !== session.syncing) return false;
+      }
+      if (stats.capture(e)) {
+        return true;
+      }
+      if (!e.id || e.id !== session.syncing) {
+        return false;
+      }
       session.syncing = undefined;
     } else if (part) {
-      if (!e.id || this.outstanding.get(e.command) !== e.id) return false;
+      if (!e.id || this.outstanding.get(e.command) !== e.id) {
+        return false;
+      }
       this.outstanding.delete(e.command);
     } else if (["new_session", "clone", "switch_session"].includes(e.command)) {
-      if (!e.id || e.id !== this.replacing) return false;
+      if (!e.id || e.id !== this.replacing) {
+        return false;
+      }
       this.replacing = undefined;
     }
     drafts.acknowledge(e.id, e.success);
     if (!e.success) {
       this.failure(e);
-      if (!session.ready && (part || e.command === "get_state"))
+      if (!session.ready && (part || e.command === "get_state")) {
         this.failedRefresh();
+      }
     } else {
       this.success(e);
-      if (part && !this.outstanding.size) this.complete();
+      if (part && !this.outstanding.size) {
+        this.complete();
+      }
     }
     return true;
   }
@@ -206,7 +239,9 @@ export class SessionSync {
     const { chat, menu, canRecover, session } = this.client;
     switch (e.command) {
       case "prompt":
-        if (e.data.disposition === "handled") this.refresh(true);
+        if (e.data.disposition === "handled") {
+          this.refresh(true);
+        }
         break;
       case "get_state":
         return this.state(e);
@@ -229,7 +264,9 @@ export class SessionSync {
       case "set_thinking_level": {
         const result =
           e.command === "set_model" ? models.selected(e) : models.effort(e);
-        if (result !== "pending") this.refresh(result === "restore");
+        if (result !== "pending") {
+          this.refresh(result === "restore");
+        }
         break;
       }
       case "set_session_name":
@@ -240,7 +277,9 @@ export class SessionSync {
         this.refresh(true);
         break;
       case "new_session":
-        if (e.data.cancelled) playback.playSample = false;
+        if (e.data.cancelled) {
+          playback.playSample = false;
+        }
         this.refresh(true);
         break;
       case "switch_session":

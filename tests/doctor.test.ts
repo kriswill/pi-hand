@@ -55,10 +55,11 @@ test.skipIf(process.platform === "win32")(
       }
       expect(inventory(npm.home, alias).other).toBe(false);
       expect(inventory(npm.home, alias).activeFirst).toBe(true);
-      for (const relative of [".", ""])
+      for (const relative of [".", ""]) {
         expect(
           inventory(npm.home, relative + delimiter + alias).activeFirst,
         ).toBe(false);
+      }
       expect(inventory(npm.home, bun.bin).other).toBe(true);
       const prefixes = [join(base, ".bun"), join(base, ".bun")];
       expect(inventory(npm.home, npm.bin, prefixes).extra).toEqual([
@@ -67,7 +68,7 @@ test.skipIf(process.platform === "win32")(
       expect(inventory(bun.home, bun.bin, prefixes).extra).toEqual([]);
       chmodSync(bun.file, 0o644);
       expect(inventory(npm.home, bun.bin).rows).toEqual([]);
-      const odd = join(base, "odd\x1b[2J\n\u202e");
+      const odd = join(base, "odd\u001b[2J\n\u202e");
       mkdirSync(odd);
       writeFileSync(
         join(odd, "pi-hand"),

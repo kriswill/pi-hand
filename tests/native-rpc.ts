@@ -5,7 +5,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { configure, fixture, requests, server } from "./fixture.ts";
-import { connect, type Event } from "../tui/rpc.ts";
+import { connect } from "../tui/rpc.ts";
+import type { Event } from "../tui/rpc.ts";
 import { fixtureShell, isolatedEnv, backend } from "../tui/platform.ts";
 
 const root = await mkdtemp(join(tmpdir(), "pi hand native "));
@@ -15,7 +16,7 @@ const cwd = join(root, "project's Δ"),
 const runtime = backend();
 const env = isolatedEnv(root, agent);
 async function probe(kind: "start" | "resume" | "disabled") {
-  const events: Event[] = [];
+  const events: Array<Event> = [];
   const api = connect(
     {
       ...runtime,
@@ -51,19 +52,24 @@ async function probe(kind: "start" | "resume" | "disabled") {
         ? { type: "get_messages" }
         : { type: "prompt", message: "Synthetic Windows integration check" },
     );
-    const deadline = Date.now() + 30000;
+    const deadline = Date.now() + 30_000;
     for (;;) {
-      if (Date.now() > deadline || done)
+      if (Date.now() > deadline || done) {
         throw Error(
           `Pi RPC stopped or timed out during ${kind}. Check Node and Git Bash.`,
         );
+      }
       const e = events.shift();
       if (!e) {
         await sleep(10);
         continue;
       }
-      if (e.type === "extension_error" || (e.type === "response" && !e.success))
+      if (
+        e.type === "extension_error" ||
+        (e.type === "response" && !e.success)
+      ) {
         throw Error(e.error);
+      }
       if (
         kind === "resume" &&
         e.type === "response" &&
@@ -76,7 +82,9 @@ async function probe(kind: "start" | "resume" | "disabled") {
         );
         break;
       }
-      if (e.type === "agent_end" && kind !== "resume") break;
+      if (e.type === "agent_end" && kind !== "resume") {
+        break;
+      }
     }
   } finally {
     api.close();
@@ -101,7 +109,7 @@ try {
     ["bash"],
   );
   assert.ok(
-    initial!.tools![0]!.function.parameters.required.includes("description"),
+    initial!.tools[0]!.function.parameters.required.includes("description"),
   );
   assert.equal(last!.messages.at(-1)?.role, "tool");
   assert.match(

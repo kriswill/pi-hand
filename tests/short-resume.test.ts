@@ -32,8 +32,9 @@ test("short IDs disambiguate shared UUID suffixes and check the selected header"
           : drive.toLowerCase(),
       );
     save(file, id, process.platform === "win32" ? flipDrive(cwd) : cwd);
-    if (process.platform === "win32")
+    if (process.platform === "win32") {
       expect(shortSession(cwd, flipDrive(file), id)).toBe("deadbeef");
+    }
     expect(shortSession(cwd, file, id)).toBe("deadbeef");
     expect(options(["--no-tools", "--resume", "DEADBEEF"]).args).toEqual([
       "--no-tools",
@@ -57,8 +58,11 @@ test("short IDs disambiguate shared UUID suffixes and check the selected header"
     rmSync(file);
     expect(() => resolveShortSession(cwd, "8deadbeef")).toThrow(/No matching/);
   } finally {
-    if (old === undefined) delete process.env.PI_CODING_AGENT_DIR;
-    else process.env.PI_CODING_AGENT_DIR = old;
+    if (old === undefined) {
+      delete process.env.PI_CODING_AGENT_DIR;
+    } else {
+      process.env.PI_CODING_AGENT_DIR = old;
+    }
     rmSync(home, { recursive: true, force: true });
   }
 });
@@ -69,10 +73,11 @@ test("short resume never accepts paths or conflicting session selectors", () => 
     ["--session", "file.jsonl"],
     ["--no-session"],
     ["--resume", "12345678"],
-  ])
+  ]) {
     expect(() => options(["--resume", "abcd1234", ...args])).toThrow(
       /--resume/,
     );
+  }
   for (const key of [
     "",
     "123",
@@ -81,8 +86,9 @@ test("short resume never accepts paths or conflicting session selectors", () => 
     "012345678-9ab-7def-8000-ab98deadbeef",
     "../bad",
     "a".repeat(33),
-  ])
+  ]) {
     expect(() => options(["--resume", key])).toThrow(/hex digits/);
+  }
   expect(
     resumeCommand(
       "C:/app",
@@ -109,8 +115,9 @@ test("resume launcher uses the exact dev shim and falls back when missing or sha
     mkdirSync(bin, { recursive: true });
     mkdirSync(other);
     writeFileSync(join(bin, name), "", { mode: 0o755 });
-    for (const ext of [".exe", ".ps1"])
+    for (const ext of [".exe", ".ps1"]) {
       writeFileSync(join(other, "pi-hand-dev" + ext), "");
+    }
     expect(live()).toBe(name);
     const root = join(
       home,
@@ -120,7 +127,7 @@ test("resume launcher uses the exact dev shim and falls back when missing or sha
     writeFileSync(join(other, name), "", { mode: 0o755 });
     expect(live()).toBe(
       win
-        ? '& "$HOME\\.local\\bin\\pi-hand-dev.cmd"'
+        ? String.raw`& "$HOME\.local\bin\pi-hand-dev.cmd"`
         : '"$HOME/.local/bin/pi-hand-dev"',
     );
     expect(resumeLauncher("source", home, true, home)).toBe(

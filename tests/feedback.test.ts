@@ -36,7 +36,7 @@ test("retry builds the same suffix from the unmodified call and leaves the prefi
 });
 
 test("skip unknown estimates and unrelated, multimodal or steered tails", () => {
-  for (const tokens of [null, -1, NaN, Infinity, 1.5]) {
+  for (const tokens of [null, -1, Number.NaN, Infinity, 1.5]) {
     expect(
       withFeedback(messages, "owned", () => ({ ...usage(), tokens })),
     ).toBeUndefined();
@@ -53,7 +53,9 @@ test("skip unknown estimates and unrelated, multimodal or steered tails", () => 
     withFeedback([...messages, messages[0]!], "owned", unused),
   ).toBeUndefined();
   const last = messages[1]!;
-  if (last.role !== "toolResult") throw new Error("bad fixture");
+  if (last.role !== "toolResult") {
+    throw new Error("bad fixture");
+  }
   expect(
     withFeedback([{ ...last, toolName: "other" }], "owned", unused),
   ).toBeUndefined();

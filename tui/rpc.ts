@@ -15,13 +15,13 @@ export type Event =
   | RpcResponse
   | { type: "extension_error"; event: string; error: string };
 export type Options = {
-  runtimeArgs?: string[];
+  runtimeArgs?: Array<string>;
   entry?: string;
   workspace?: boolean;
   telemetry?: boolean;
   devReload?: boolean;
   resumeId?: string;
-  args: string[];
+  args: Array<string>;
   cwd: string;
   env: NodeJS.ProcessEnv;
   bin: string;
@@ -117,14 +117,20 @@ export function rpcTransport(
     }
   })();
   function send(command: RpcCommand | RpcExtensionUIResponse) {
-    if (closing) return;
+    if (closing) {
+      return;
+    }
     const id = command.id ?? `hand-${++seq}`;
     child.stdin.write(JSON.stringify({ ...command, id }) + "\n");
-    if ("flush" in child.stdin) child.stdin.flush();
+    if ("flush" in child.stdin) {
+      child.stdin.flush();
+    }
     return id;
   }
   function close() {
-    if (closing) return;
+    if (closing) {
+      return;
+    }
     closing = true;
     child.stdin.end();
     const terminate = setTimeout(() => child.kill("SIGTERM"), 3000);
@@ -156,7 +162,9 @@ export function rpcTransport(
       }
       const code = await child.exited;
       await errors;
-      if (forced) throw new Error("Pi did not shut down in time; forced exit.");
+      if (forced) {
+        throw new Error("Pi did not shut down in time; forced exit.");
+      }
       // Never offer a restart after receiving any RPC event or during shutdown.
       if (!received && !closing && code === 1) {
         const conflict = diagnostics
@@ -166,10 +174,13 @@ export function rpcTransport(
               line,
             ),
           );
-        if (conflict) throw new HandFlagConflict(conflict);
+        if (conflict) {
+          throw new HandFlagConflict(conflict);
+        }
       }
-      if (code !== 0 || !closing)
+      if (code !== 0 || !closing) {
         throw new Error(`Pi exited (${code}): ${diagnostics.trim()}`);
+      }
     } finally {
       close();
       await child.exited;
@@ -179,7 +190,7 @@ export function rpcTransport(
 }
 
 // Windows distribution: Node drives Pi over raw pipes; no shell or cmd shim.
-function nativeChild(bin: string, args: string[], options: Options) {
+function nativeChild(bin: string, args: Array<string>, options: Options) {
   const child = spawn(bin, args, {
     cwd: options.cwd,
     env: options.env,

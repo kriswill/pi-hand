@@ -2,14 +2,16 @@ import { shortSession } from "./resume.ts";
 import { ReloadDraft } from "./reload.ts";
 import { root, usesBun } from "./layout.ts";
 import { doctor, resumeLauncher } from "./doctor.ts";
-import { signIn, type Provider } from "./login.ts";
+import { signIn } from "./login.ts";
+import type { Provider } from "./login.ts";
 import { selfUpdate } from "./self-update.ts";
 import { devLauncher, installed, resumeCommand } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import { resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { connect, HandFlagConflict, type Options } from "./rpc.ts";
+import { connect, HandFlagConflict } from "./rpc.ts";
+import type { Options } from "./rpc.ts";
 import { demo, options, usage } from "./options.ts";
 import { clean } from "./view.ts";
 import { wire } from "./client.ts";
@@ -37,27 +39,38 @@ function resume(file: string, config: Options, id: string) {
     key,
     command,
   );
-  if (!hint) return;
+  if (!hint) {
+    return;
+  }
   try {
     const saved = statSync(session);
-    if (!saved.isFile() || !saved.size) return;
+    if (!saved.isFile() || !saved.size) {
+      return;
+    }
   } catch {
     return;
   }
   const flags = [hint];
-  if (config.telemetry === false) flags.push("--no-hand-telemetry");
+  if (config.telemetry === false) {
+    flags.push("--no-hand-telemetry");
+  }
   const experiment = config.args.includes("--hand-pictx");
   for (const [i, arg] of config.args.entries()) {
     if (
       !experiment &&
       arg !== "--hand-read-only" &&
       arg !== "--hand-confirm-edits"
-    )
+    ) {
       continue;
-    if (!arg.startsWith("--hand-")) continue;
+    }
+    if (!arg.startsWith("--hand-")) {
+      continue;
+    }
     flags.push(arg);
     // options() limits strategy values to the built-in names.
-    if (arg === "--hand-strategy") flags.push(config.args[i + 1]!);
+    if (arg === "--hand-strategy") {
+      flags.push(config.args[i + 1]!);
+    }
   }
   console.log(flags.join(" "));
 }
@@ -84,21 +97,31 @@ async function start(
   try {
     ui.start();
     sync.refresh(true);
-    if (packaged && !update.disabled)
+    if (packaged && !update.disabled) {
       void update.refresh().then(() => {
-        if (!session.closing && update.available) redraw();
+        if (!session.closing && update.available) {
+          redraw();
+        }
       });
+    }
     await api.run();
   } catch (error) {
-    if (restart.late.text.trim())
+    if (restart.late.text.trim()) {
       throw new Error(`${error}\n${lostDraft}`, { cause: error });
+    }
     throw error;
   } finally {
     await stop(app);
   }
-  if (restart.restarting && devLauncher) return restart.finish();
-  if (restart.late.text.trim()) console.error(lostDraft);
-  if (app.actions.login) return app.actions.login;
+  if (restart.restarting && devLauncher) {
+    return restart.finish();
+  }
+  if (restart.late.text.trim()) {
+    console.error(lostDraft);
+  }
+  if (app.actions.login) {
+    return app.actions.login;
+  }
   const { ready, syncFailed, state, observedSession } = session;
   // Only after successful RPC shutdown, not during a switch or an unresolved command.
   if (
@@ -109,8 +132,9 @@ async function start(
     !config.args.includes("--no-session") &&
     state?.sessionFile &&
     (state.messageCount > 0 || observedSession === state.sessionId)
-  )
+  ) {
     resume(state.sessionFile, config, state.sessionId);
+  }
 }
 
 async function stop({ client, restart, exit, stats }: ReturnType<typeof wire>) {
@@ -128,8 +152,9 @@ async function stop({ client, restart, exit, stats }: ReturnType<typeof wire>) {
   try {
     // drainInput disables input dispatch. Keep dispatch live until stop on
     // restart; any printable residue is an unsent draft, never replayed.
-    if (process.platform === "win32" && !restart.restarting)
+    if (process.platform === "win32" && !restart.restarting) {
       await terminal.drainInput(250, 80);
+    }
   } finally {
     ui.stop({ preserveScreen: true });
   }
@@ -161,10 +186,11 @@ const lostDraft =
   "Reload failed. Unsent text held during reload was not saved or sent. Please re-enter it.";
 const boot = readBoot();
 const args = process.argv.slice(2);
-if (args.length === 1 && args[0] === "--version")
+if (args.length === 1 && args[0] === "--version") {
   console.log(`pi-hand ${pkg.version}`);
-else if (args.length === 1 && args[0] === "--doctor") console.log(doctor());
-else if (args.length === 1 && args[0] === "--update") {
+} else if (args.length === 1 && args[0] === "--doctor") {
+  console.log(doctor());
+} else if (args.length === 1 && args[0] === "--update") {
   try {
     await selfUpdate(pkg.version);
   } catch {
@@ -173,11 +199,11 @@ else if (args.length === 1 && args[0] === "--update") {
     );
     process.exitCode = 1;
   }
-} else if (args.includes("--help"))
+} else if (args.includes("--help")) {
   console.log(
     usage + "\nType / for commands, /help for controls or ? for shortcuts.",
   );
-else if (!process.stdin.isTTY || !process.stdout.isTTY) {
+} else if (!process.stdin.isTTY || !process.stdout.isTTY) {
   console.error("pi-hand requires an interactive terminal.");
   process.exitCode = 1;
 } else {
@@ -186,7 +212,9 @@ else if (!process.stdin.isTTY || !process.stdout.isTTY) {
   let recovery: ReloadDraft | undefined;
   try {
     let config: Options = sandbox?.config ?? options(args);
-    if (config.devReload && boot.reloadId) recovery = new ReloadDraft();
+    if (config.devReload && boot.reloadId) {
+      recovery = new ReloadDraft();
+    }
     let signedIn: boolean | undefined;
     for (;;) {
       let provider: Provider | undefined;
@@ -200,7 +228,9 @@ else if (!process.stdin.isTTY || !process.stdout.isTTY) {
           signedIn = undefined;
           continue;
         }
-        if (recovery?.text.trim()) break; // Warn in finally on pre-sync exit.
+        if (recovery?.text.trim()) {
+          break;
+        } // Warn in finally on pre-sync exit.
         recovery = undefined;
         provider = result;
       } catch (error) {
@@ -208,8 +238,9 @@ else if (!process.stdin.isTTY || !process.stdout.isTTY) {
           !(error instanceof HandFlagConflict) ||
           sandbox ||
           config.args.includes("--no-extensions")
-        )
+        ) {
           throw error;
+        }
         if (!(await confirmIsolation(error))) {
           process.exitCode = 1;
           break;
@@ -217,14 +248,18 @@ else if (!process.stdin.isTTY || !process.stdout.isTTY) {
         config.args.push("--no-extensions");
         continue;
       }
-      if (!provider) break;
+      if (!provider) {
+        break;
+      }
       signedIn = signIn(config, provider);
     }
   } catch (error) {
     console.error(clean(String(error)));
     process.exitCode = 1;
   } finally {
-    if (recovery?.text.trim()) console.error(lostDraft);
+    if (recovery?.text.trim()) {
+      console.error(lostDraft);
+    }
     await sandbox?.dispose();
   }
 }

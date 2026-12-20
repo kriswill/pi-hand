@@ -8,8 +8,8 @@ import {
   setCapabilities,
   TuiAltScreen,
   VStack,
-  type Terminal,
 } from "@earendil-works/pi-tui";
+import type { Terminal } from "@earendil-works/pi-tui";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import {
   Conversation,
@@ -53,16 +53,19 @@ test("Pi image component emits graphics for Kitty and iTerm2, dimensions elsewhe
       const framed = transcriptImage(pixel).render(84);
       expect(framed).toHaveLength(1);
       expect(rows).toHaveLength(1);
-      if (images === "kitty") expect(rows[0]).not.toMatch(/,[cr]=/);
-      else expect(rows[0]).toContain("width=1px");
+      if (images === "kitty") {
+        expect(rows[0]).not.toMatch(/,[cr]=/);
+      } else {
+        expect(rows[0]).toContain("width=1px");
+      }
       expect(
         framed.every((row) => row.startsWith(paint("dim", " │") + "  ")),
       ).toBe(true);
       expect(framed.join("")).toContain(
-        images === "kitty" ? "\x1b_G" : "\x1b]1337;File=",
+        images === "kitty" ? "\u001b_G" : "\u001b]1337;File=",
       );
       expect(rows.join("")).toContain(
-        images === "kitty" ? "\x1b_G" : "\x1b]1337;File=",
+        images === "kitty" ? "\u001b_G" : "\u001b]1337;File=",
       );
     }
     setCapabilities({ ...caps, images: null });
@@ -82,8 +85,9 @@ test("native placements reserve partial cells without magnifying the source, eve
     const preview = transcriptImage(picture, false, () => 50);
     for (const width of [120, 20, 120]) {
       const frame = preview.render(width);
-      if (width === 20) expect(frame[0]).toContain("c=14,");
-      else {
+      if (width === 20) {
+        expect(frame[0]).toContain("c=14,");
+      } else {
         expect(frame).toHaveLength(5);
         expect(frame[0]).not.toMatch(/,[cr]=/);
         expect(frame[0]).toContain("f=100");
@@ -115,7 +119,9 @@ test("transcript graphics follow the allocated chat area, including height-only 
       chat.picture(square);
       const large = viewport.render(102);
       expect(large.length).toBe(47);
-      if (images === "kitty") expect(large.join("")).toContain("c=94,r=47");
+      if (images === "kitty") {
+        expect(large.join("")).toContain("c=94,r=47");
+      }
       resize(12);
       expect(viewport.render(102)).toHaveLength(11);
       resize(12);
@@ -151,13 +157,15 @@ test("client honors Pi selection flags and does not accept mode changes or impli
   expect(options(args).args).toEqual(args);
   expect(options(["--hand-batch"]).args).toEqual(["--hand-batch"]);
   expect(() => options(["--hand-review-v1"])).toThrow();
-  for (const mode of ["adaptive", "size-aware"])
+  for (const mode of ["adaptive", "size-aware"]) {
     expect(options(["--hand-strategy", mode]).args).toEqual([
       "--hand-strategy",
       mode,
     ]);
-  for (const flag of ["--mode", "--approve", "--demo", "--model"])
+  }
+  for (const flag of ["--mode", "--approve", "--demo", "--model"]) {
     expect(() => options([flag])).toThrow();
+  }
 });
 
 test("standalone telemetry defaults on and accepts an explicit launch opt-out", () => {
@@ -169,8 +177,9 @@ test("standalone telemetry defaults on and accepts an explicit launch opt-out", 
   for (const flags of [
     ["--hand-telemetry", "--no-hand-telemetry"],
     ["--no-hand-telemetry", "--hand-telemetry"],
-  ])
+  ]) {
     expect(() => options(flags)).toThrow(/only one/);
+  }
 });
 
 function fakeTerminal() {
@@ -227,7 +236,7 @@ test("Kitty crops the actual padded display bitmap at native resolution when scr
     viewport.scrollTo(0);
     ui.renderNow();
     // eslint-disable-next-line no-control-regex -- Kitty APC packets start and end with ESC sequences.
-    const data = /\x1b_Ga=T,[^;]+;([^\x1b]+)/.exec(output())![1]!;
+    const data = /\u001b_Ga=T,[^;]+;([^\u001b]+)/.exec(output())![1]!;
     const preview = PhotonImage.new_from_byteslice(Buffer.from(data, "base64"));
     try {
       expect(preview.get_width()).toBe(203);
@@ -266,7 +275,7 @@ test("Pi alternate screen disables iTerm2 graphics and renders a label", () => {
     ui.renderNow();
     expect(getCapabilities().images).toBeNull();
     expect(ui.getScreenLines().join("")).toContain("image/png");
-    expect(output()).not.toContain("\x1b]1337;File=");
+    expect(output()).not.toContain("\u001b]1337;File=");
   } finally {
     ui.stop();
     setCapabilities(caps);
@@ -372,8 +381,9 @@ test("Pi corrects scroll bounds on the requested second frame and clears Kitty p
     ui.renderNow(); // Pi first measures the image using the previous allocation.
     expect(viewport.scrollTop).not.toBe(59);
     const deadline = Date.now() + 1000;
-    while (viewport.scrollTop !== 59 && Date.now() < deadline)
+    while (viewport.scrollTop !== 59 && Date.now() < deadline) {
       await Bun.sleep(5);
+    }
     expect(viewport.scrollTop).toBe(59); // one preceding row, then the whole image
     expect(viewport.viewportHeight).toBe(rows - editor);
     expect(viewport.isFollowingEnd).toBe(true);
@@ -382,7 +392,7 @@ test("Pi corrects scroll bounds on the requested second frame and clears Kitty p
     expect(ui.getScreenLines()[rows - editor]).toContain("editor");
     const height = rows - editor - 1;
     expect(output()).toContain(`c=${height * 2},r=${height},`);
-    expect(output()).toContain("\x1b_Ga=d,d=a,");
+    expect(output()).toContain("\u001b_Ga=d,d=a,");
   }
   try {
     ui.start();
@@ -395,7 +405,7 @@ test("Pi corrects scroll bounds on the requested second frame and clears Kitty p
     chat.clear();
     ui.renderNow();
     expect(viewport.scrollTop).toBe(0);
-    expect(output()).toContain("\x1b_Ga=d,d=a,");
+    expect(output()).toContain("\u001b_Ga=d,d=a,");
     chat.picture(square);
     ui.renderNow();
     expect(output()).toContain("c=84,r=42,");
@@ -403,7 +413,7 @@ test("Pi corrects scroll bounds on the requested second frame and clears Kitty p
     ui.stop();
     setCapabilities(caps);
   }
-  expect(output()).toContain("\x1b_Ga=d,d=A,");
+  expect(output()).toContain("\u001b_Ga=d,d=A,");
 });
 
 test.skipIf(monochrome)(

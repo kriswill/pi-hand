@@ -2,12 +2,12 @@ import {
   CombinedAutocompleteProvider,
   ProcessTerminal,
   TuiAltScreen,
-  type ProgramStatus,
 } from "@earendil-works/pi-tui";
-import {
-  initTheme,
-  type RpcSessionState,
-  type RpcResponse,
+import type { ProgramStatus } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import type {
+  RpcSessionState,
+  RpcResponse,
 } from "@earendil-works/pi-coding-agent";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -29,7 +29,8 @@ import type { Profile } from "./status.ts";
 import { DevHandoff } from "./dev-handoff.ts";
 
 import { mountScreen } from "./screen.ts";
-import { Restart, type readBoot } from "./restart.ts";
+import { Restart } from "./restart.ts";
+import type { readBoot } from "./restart.ts";
 import { Drafts } from "./drafts.ts";
 import { Playback } from "./playback.ts";
 import { SessionStats } from "./session-stats.ts";
@@ -70,7 +71,7 @@ class Session {
   usage: number | null = null;
   skills = 0;
   readonly profile: Profile = {};
-  readonly widgets = new Map<string, { below: boolean; rows: string[] }>();
+  readonly widgets = new Map<string, { below: boolean; rows: Array<string> }>();
   readonly statuses = new Map<string, string>();
 }
 
@@ -184,8 +185,12 @@ export function wire(
     drafts.cancelPaste();
     edit.finish();
     clock(false);
-    if (dialog.active) dialog.cancel();
-    if (run.busy) api.send({ type: "abort" });
+    if (dialog.active) {
+      dialog.cancel();
+    }
+    if (run.busy) {
+      api.send({ type: "abort" });
+    }
     api.close();
   }
   return {

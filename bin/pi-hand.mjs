@@ -7,7 +7,7 @@ import { bunPrefix, bunBinary } from "../tui/bun-prefix.mjs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 
-const file = fileURLToPath(import.meta.url);
+const file = import.meta.filename;
 const prefix = bunPrefix(file);
 const globalBun =
   !process.versions.bun &&
@@ -16,10 +16,11 @@ const globalBun =
     existsSync(join(prefix, "install/global", lock)),
   );
 const binary = globalBun && bunBinary(prefix);
-if (globalBun && !binary && process.env.BUN_INSTALL)
+if (globalBun && !binary && process.env.BUN_INSTALL) {
   throw Error(
     "Bun global install: run with Bun directly or check BUN_INSTALL.",
   );
+}
 // Keep implicit global installs usable under Node without a known Bun runtime.
 if (binary) {
   const win = process.platform === "win32";
@@ -30,9 +31,13 @@ if (binary) {
     file,
     ...process.argv.slice(2),
   ];
-  if (!win && process.execve) process.execve(bun, [bun, ...args], process.env);
+  if (!win && process.execve) {
+    process.execve(bun, [bun, ...args], process.env);
+  }
   const child = spawnSync(bun, args, { stdio: "inherit" });
-  if (child.error) throw child.error;
+  if (child.error) {
+    throw child.error;
+  }
   process.exit(child.status ?? 1);
 }
 
@@ -48,10 +53,13 @@ if (process.argv.length === 3 && process.argv[2] === "--doctor") {
       import.meta.resolve("@earendil-works/pi-coding-agent"),
     ),
   );
-  if (!existsSync(cli))
+  if (!existsSync(cli)) {
     throw Error("This pi-hand build requires the Pi 1.10.0 npm package.");
+  }
   process.env.PI_HAND_NATIVE_ENTRY = cli;
-  if (process.argv[2] === "--self-test")
+  if (process.argv[2] === "--self-test") {
     await import("../tests/native-rpc.mjs");
-  else await import("../tui/main.mjs");
+  } else {
+    await import("../tui/main.mjs");
+  }
 }

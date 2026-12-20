@@ -34,11 +34,11 @@ const command = [
 const marker = "[pi-hand: turn ";
 const next = (name: string) => join(home, name + ".jsonl");
 const clean = (value: unknown) =>
-  JSON.stringify(value).replace(/Exit code: 0 · [\d.]+s/g, "Exit code: 0");
+  JSON.stringify(value).replaceAll(/Exit code: 0 · [\d.]+s/g, "Exit code: 0");
 try {
   await mkdir(agent);
   await mkdir(cwd);
-  await configure(agent, true, 100000, true);
+  await configure(agent, true, 100_000, true);
   fixture.usage = true;
   const probe = { cwd, env, path, flags, message: "Probe", command };
   const control = await rpcTurn({
@@ -110,7 +110,9 @@ try {
       flags: ["-e", join(import.meta.dir, ".."), ...extra],
     });
     assert.equal(JSON.stringify(native.calls).includes(marker), expected, name);
-    if (expected) assert.ok(native.output.startsWith(marker));
+    if (expected) {
+      assert.ok(native.output.startsWith(marker));
+    }
   }
   const forced = join(home, "forced.ts");
   await writeFile(
@@ -127,7 +129,7 @@ try {
   assert.ok(!JSON.stringify(override.calls).includes(marker));
   assert.ok(override.output.includes("[pi-hand: context ~"));
   const large = next("large");
-  await writeFile(join(cwd, "log"), "x".repeat(20000));
+  await writeFile(join(cwd, "log"), "x".repeat(20_000));
   await rpcTurn({ ...probe, path: large, command: "cat log" });
   const review = await rpcTurn({
     ...probe,
@@ -171,7 +173,7 @@ try {
   const runPolicy = await rpcTurn({
     ...auto,
     approve: true,
-    inputs: [70000, 74000, 76000, 85000, 86000, 60000, 85000],
+    inputs: [70_000, 74_000, 76_000, 85_000, 86_000, 60_000, 85_000],
     command: actions.map((command) => ({
       command,
       description: "Context test",
@@ -215,7 +217,7 @@ try {
   const restored = await rpcTurn({
     ...small,
     approve: true,
-    inputs: [86000, 87000, 88000],
+    inputs: [86_000, 87_000, 88_000],
     command: [
       `pictx exclude ${smallId}`,
       `pictx restore ${smallId}`,

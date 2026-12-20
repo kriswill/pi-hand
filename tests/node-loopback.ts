@@ -9,8 +9,10 @@ export async function loopback(options: {
 }) {
   const server = createServer(async (req, res) => {
     try {
-      const chunks: Buffer[] = [];
-      for await (const chunk of req) chunks.push(chunk);
+      const chunks: Array<Buffer> = [];
+      for await (const chunk of req) {
+        chunks.push(chunk);
+      }
       const reply = await options.fetch(
         new Request(`http://127.0.0.1${req.url}`, {
           method: req.method,
@@ -25,7 +27,9 @@ export async function loopback(options: {
         });
         for (;;) {
           const { done, value } = await reader.read();
-          if (done) break;
+          if (done) {
+            break;
+          }
           res.write(value);
         }
       }
@@ -38,13 +42,16 @@ export async function loopback(options: {
   server.listen(options.port, options.hostname);
   await once(server, "listening");
   const address = server.address();
-  if (!address || typeof address === "string")
+  if (!address || typeof address === "string") {
     throw Error("Missing loopback port");
+  }
   return {
     port: address.port,
     stop(force = false) {
       server.close();
-      if (force) server.closeAllConnections();
+      if (force) {
+        server.closeAllConnections();
+      }
     },
   };
 }

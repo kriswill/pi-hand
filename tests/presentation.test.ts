@@ -30,8 +30,9 @@ function select(
 }
 
 test("presentation cannot activate the profile or mount outside an interactive terminal", () => {
-  for (const mode of ["rpc", "json", "print"] as const)
+  for (const mode of ["rpc", "json", "print"] as const) {
     expect(select(mode, "on").active).toBe(false);
+  }
   expect(select("tui", "on", false).active).toBe(false);
   expect(select("tui", "invalid").active).toBe(false);
 });
@@ -65,7 +66,7 @@ function activeUI() {
     getFlag: (name: string) => (name === "hand" ? true : "on"),
     on: handlers.set.bind(handlers),
   } as unknown as ExtensionAPI;
-  const summaries: string[] = [];
+  const summaries: Array<string> = [];
   const ctx = {
     mode: "tui",
     ui: {
@@ -164,7 +165,7 @@ test("live state counts only reported output and clears on shutdown", () => {
   const handlers = new Map<string, (event: object) => void>();
   const pi = { on: handlers.set.bind(handlers) } as unknown as ExtensionAPI;
   const live = liveStatus(pi);
-  const messages: string[] = [];
+  const messages: Array<string> = [];
   const ctx = {
     ui: { setWorkingMessage: (m: string) => messages.push(m) },
   } as unknown as ExtensionContext;

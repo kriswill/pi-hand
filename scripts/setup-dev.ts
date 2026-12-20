@@ -43,33 +43,38 @@ const displaced = join(prefix, ".previous");
 
 function inspect() {
   const launcher = stat(bin);
-  if (launcher)
+  if (launcher) {
     assert(
       launcher.isFile() && readFileSync(bin, "utf8") === script,
       `Refusing to replace ${bin}`,
     );
-  if (stat(prefix))
+  }
+  if (stat(prefix)) {
     assert(stat(prefix)?.isDirectory(), `Expected a directory: ${prefix}`);
+  }
   const previous = stat(modules);
-  if (previous)
+  if (previous) {
     assert(previous.isDirectory(), `Expected a directory: ${modules}`);
+  }
   const stamp = join(modules, marker);
   const managed = previous && stat(stamp);
-  if (managed)
+  if (managed) {
     assert(
       managed.isFile() && readFileSync(stamp, "utf8") === signature,
       `Unrecognized marker: ${stamp}`,
     );
+  }
   assert(
     !stat(displaced),
     `Interrupted operation: inspect ${displaced} and move it aside before retrying. It may be partially deleted.`,
   );
   const original = stat(saved);
-  if (original)
+  if (original) {
     assert(
       original.isDirectory() && managed,
       `Unexpected backup: ${saved}. If ${modules} is missing, restore the manual backup there before retrying.`,
     );
+  }
   return { launcher, previous, managed, original };
 }
 
@@ -77,7 +82,9 @@ function remove() {
   const { launcher, managed, original } = inspect();
   // inspect() accepts only our exact launcher. Remove it before changing the
   // tree so a read-only bin directory cannot strand a displaced install.
-  if (launcher) unlinkSync(bin);
+  if (launcher) {
+    unlinkSync(bin);
+  }
   if (!managed) {
     console.log(
       launcher
@@ -89,15 +96,21 @@ function remove() {
   // Move aside exactly the marked tree, never the entire development prefix.
   renameSync(modules, displaced);
   try {
-    if (original) renameSync(saved, modules);
+    if (original) {
+      renameSync(saved, modules);
+    }
   } catch (error) {
     renameSync(displaced, modules);
     throw error;
   }
   rmSync(displaced, { recursive: true });
-  if (!readdirSync(prefix).length) rmdirSync(prefix);
+  if (!readdirSync(prefix).length) {
+    rmdirSync(prefix);
+  }
   console.log("Removed pi-hand-dev.");
-  if (original) console.log(`Restored manual install at ${modules}`);
+  if (original) {
+    console.log(`Restored manual install at ${modules}`);
+  }
 }
 
 function install() {
@@ -137,31 +150,45 @@ function install() {
       execFileSync(process.execPath, [entry, flag], {
         cwd: stage,
         encoding: "utf8",
-        timeout: 90000,
+        timeout: 90_000,
       });
     assert.equal(probe("--version").trim(), `pi-hand ${pkg.version}`);
     const output = probe("--self-test");
     console.log(output.trim());
     assert.match(output, /session resume without replay, no-tools passed\./);
     writeFileSync(join(next, marker), signature, { flag: "wx" });
-    if (!launcher) writeFileSync(bin, script, { mode: 0o755, flag: "wx" });
-    if (previous) renameSync(modules, backup);
+    if (!launcher) {
+      writeFileSync(bin, script, { mode: 0o755, flag: "wx" });
+    }
+    if (previous) {
+      renameSync(modules, backup);
+    }
     try {
       renameSync(next, modules);
     } catch (error) {
-      if (previous) renameSync(backup, modules);
+      if (previous) {
+        renameSync(backup, modules);
+      }
       throw error;
     }
-    if (managed) rmSync(backup, { recursive: true });
+    if (managed) {
+      rmSync(backup, { recursive: true });
+    }
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
   console.log(`Live checkout: ${root}\nRun: pi-hand-dev\nLauncher: ${bin}`);
-  if (manual) console.log(`Previous manual install saved in ${backup}`);
+  if (manual) {
+    console.log(`Previous manual install saved in ${backup}`);
+  }
 }
 
 process.chdir(root);
 const args = process.argv.slice(2);
-if (!args.length) install();
-else if (args.length === 1 && args[0] === "--remove") remove();
-else throw Error("Use bun run setup-dev or bun run remove-dev");
+if (!args.length) {
+  install();
+} else if (args.length === 1 && args[0] === "--remove") {
+  remove();
+} else {
+  throw Error("Use bun run setup-dev or bun run remove-dev");
+}

@@ -29,7 +29,7 @@ const flags = ["--hand-pictx", "--hand-proposals", "--hand-recall"];
 const turn = (
   path: string,
   message: string,
-  commands: string[] = [],
+  commands: Array<string> = [],
   approve = false,
 ) =>
   rpcTurn({
@@ -116,11 +116,14 @@ try {
     assert.deepEqual(result.first, control);
     assert.ok(!JSON.stringify(result.first).includes(answer));
     for (const [i, body] of result.calls.entries()) {
-      if (!i) continue;
+      if (!i) {
+        continue;
+      }
       const last = body.messages.at(-1)!;
       assert.equal(last.role, "tool");
-      if (restore) assert.match(last.content, /^Applied: restore/);
-      else {
+      if (restore) {
+        assert.match(last.content, /^Applied: restore/);
+      } else {
         assert.ok(!JSON.stringify(body.messages.slice(0, -1)).includes(answer));
         assert.equal(
           last.content,
@@ -155,10 +158,10 @@ try {
       const tail = common.slice(control.messages.length) as Array<{
         role: string;
         tool_call_id?: string;
-        tool_calls?: {
+        tool_calls?: Array<{
           id: string;
           function: { name: string; arguments: string };
-        }[];
+        }>;
       }>;
       const calls = Math.min(i, commands.length);
       const ids = new Set<string>();
@@ -167,7 +170,7 @@ try {
           receipt = tail[2 * j + 1]!;
         assert.equal(assistant.role, "assistant");
         assert.equal(assistant.tool_calls?.length, 1);
-        const call = assistant.tool_calls![0]!;
+        const call = assistant.tool_calls[0]!;
         assert.ok(call.id && !ids.has(call.id));
         ids.add(call.id);
         assert.equal(call.function.name, "bash");

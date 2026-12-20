@@ -1,9 +1,11 @@
 import {
   DEFAULT_COMPACTION_SETTINGS,
   estimateTokens,
-  type ContextUsage,
-  type ExtensionAPI,
-  type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import type {
+  ContextUsage,
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { ordinaryBash } from "./inventory.ts";
 import { kind, projectedRows, readView } from "./projection.ts";
@@ -15,9 +17,15 @@ export function pressureGate() {
   let review = true,
     high = true;
   return (percent: number) => {
-    if (!Number.isFinite(percent) || percent < 0) return "";
-    if (percent < 60) review = true;
-    if (percent < 75) high = true;
+    if (!Number.isFinite(percent) || percent < 0) {
+      return "";
+    }
+    if (percent < 60) {
+      review = true;
+    }
+    if (percent < 75) {
+      high = true;
+    }
     if (percent >= highThreshold && high) {
       high = review = false;
       return "HIGH";
@@ -36,16 +44,21 @@ function headroom(
   usage?: ContextUsage,
 ) {
   const settings = pi.getSettings().compaction;
-  if (settings?.enabled === false) return "off";
+  if (settings?.enabled === false) {
+    return "off";
+  }
   const model = ctx.model;
-  if (!usage || usage.tokens == null || !model || model.api === "pi-virtual")
+  if (!usage || usage.tokens == null || !model || model.api === "pi-virtual") {
     return "?";
+  }
   const reserve =
     settings?.modelOverrides?.[`${model.provider}/${model.id}`]
       ?.reserveTokens ??
     settings?.reserveTokens ??
     DEFAULT_COMPACTION_SETTINGS.reserveTokens;
-  if (!Number.isSafeInteger(reserve) || reserve < 0) return "?";
+  if (!Number.isSafeInteger(reserve) || reserve < 0) {
+    return "?";
+  }
   return `~${Math.max(0, usage.contextWindow - reserve - usage.tokens)}`;
 }
 
@@ -60,8 +73,9 @@ export function inventoryStats(view: ReturnType<typeof readView>) {
       view.active.has(row.id) ||
       view.manual.has(row.id) ||
       !ordinaryBash(row.message)
-    )
+    ) {
       continue;
+    }
     count++;
     bytes += pair.bytes;
     largest = Math.max(largest, pair.bytes);
@@ -75,9 +89,10 @@ export function inventoryStats(view: ReturnType<typeof readView>) {
     );
     for (const { id, message } of view.rows) {
       const visible = projected.get(id);
-      if (visible !== message)
+      if (visible !== message) {
         removed +=
           estimateTokens(message) - (visible ? estimateTokens(visible) : 0);
+      }
     }
   }
   return { count, bytes, largest, removed, active: view.active.size };
@@ -156,7 +171,9 @@ export function setupMonitor(pi: ExtensionAPI) {
       ).length;
       const leaf = ctx.sessionManager.getLeafId();
       const session = ctx.sessionManager.getSessionId();
-      if (!leaf || !session) return " | context inventory unavailable";
+      if (!leaf || !session) {
+        return " | context inventory unavailable";
+      }
       // Current-turn assistant/tool rows cannot become candidates until the
       // next user boundary. A reused call ID can invalidate an older pair.
       // Never reuse this cache for authorization, projection or recall.
@@ -166,10 +183,13 @@ export function setupMonitor(pi: ExtensionAPI) {
         previous.session === session &&
         branch[previous.length - 1]?.id === previous.leaf &&
         branch.slice(previous.length).every((entry) => {
-          if (entry.type !== "message") return false;
+          if (entry.type !== "message") {
+            return false;
+          }
           const m = entry.message;
-          if (m.role === "toolResult")
+          if (m.role === "toolResult") {
             return !previous.protectedCalls.has(m.toolCallId);
+          }
           return (
             m.role === "assistant" &&
             m.content.every(
@@ -183,9 +203,13 @@ export function setupMonitor(pi: ExtensionAPI) {
         const view = readView(ctx.sessionManager);
         const protectedCalls = new Set<string>();
         for (const { id, message } of view.rows) {
-          if (!view.pairs.has(id) || message.role !== "assistant") continue;
+          if (!view.pairs.has(id) || message.role !== "assistant") {
+            continue;
+          }
           const call = message.content[0];
-          if (call?.type === "toolCall") protectedCalls.add(call.id);
+          if (call?.type === "toolCall") {
+            protectedCalls.add(call.id);
+          }
         }
         cached = {
           leaf,
@@ -194,7 +218,9 @@ export function setupMonitor(pi: ExtensionAPI) {
           protectedCalls,
           stats: inventoryStats(view),
         };
-      } else cached = { ...previous, leaf, length: branch.length };
+      } else {
+        cached = { ...previous, leaf, length: branch.length };
+      }
       const { count, bytes, largest, removed, active } = cached.stats;
       const tokens = usage?.tokens;
       const known =
@@ -203,7 +229,7 @@ export function setupMonitor(pi: ExtensionAPI) {
         Number.isSafeInteger(tokens) &&
         tokens >= 0 &&
         usage.contextWindow > 0;
-      const percent = known ? (100 * tokens) / usage.contextWindow : NaN;
+      const percent = known ? (100 * tokens) / usage.contextWindow : Number.NaN;
       const level = actionable ? gate(percent) : "";
       const growth =
         known && last && last.tokens !== null && last.model === modelKey(ctx)
@@ -212,7 +238,7 @@ export function setupMonitor(pi: ExtensionAPI) {
       const review = last
         ? `turn ${last.turn || "?"}, growth ${growth === undefined ? "?" : `~${growth}`}`
         : "none";
-      const large = largest >= 16384;
+      const large = largest >= 16_384;
       const early = large && !largeSeen;
       // A HIGH crossing may precede the user boundary that unlocks the
       // first pair. Send one reminder, without rearming either pressure gate.
@@ -223,7 +249,9 @@ export function setupMonitor(pi: ExtensionAPI) {
       if (actionable) {
         largeSeen = large;
         pendingSignal = level || pendingSignal || (early ? "LARGE" : "");
-        if (count && pendingSignal) due = true;
+        if (count && pendingSignal) {
+          due = true;
+        }
         if (count && awaitingCandidates && (known || pendingSignal)) {
           reminder = percent >= highThreshold && !pendingSignal;
           awaitingCandidates = false;

@@ -33,7 +33,9 @@ export class Playback {
 
   ready() {
     const { api, ui } = this.client;
-    if (!this.playSample) return;
+    if (!this.playSample) {
+      return;
+    }
     this.playSample = false;
     this.handoff = "repair";
     ui.scrollToBottom();
@@ -73,8 +75,9 @@ export class Playback {
       !e.message.isError &&
       e.message.content.length === 1 &&
       e.message.content[0]?.type === "text"
-    )
+    ) {
       this.review.observe(e.message.content[0].text);
+    }
   }
 
   advance(e: JsonAgentSessionEvent) {
@@ -87,8 +90,9 @@ export class Playback {
       e.message.content.some(
         (p) => p.type === "text" && p.text.endsWith(repaired),
       )
-    )
+    ) {
       this.handoff = "repaired";
+    }
     if (
       this.handoff === "cleanup" &&
       e.type === "compaction_end" &&

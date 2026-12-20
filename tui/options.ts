@@ -30,24 +30,27 @@ export const usage = `pi-hand [--demo | Pi session options]
 First run: /login connects a provider (including Anthropic); /model selects a model.
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
-export function options(argv: string[]): Options {
-  const args: string[] = [];
+export function options(argv: Array<string>): Options {
+  const args: Array<string> = [];
   let workspace = false;
   let telemetry: boolean | undefined;
   let short: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--resume") {
-      if (short !== undefined) throw Error("Use --resume only once.");
+      if (short !== undefined) {
+        throw Error("Use --resume only once.");
+      }
       short = argv[++i] ?? "";
       continue;
     }
     if (arg === "--hand-telemetry" || arg === "--no-hand-telemetry") {
       const requested = arg === "--hand-telemetry";
-      if (telemetry !== undefined && telemetry !== requested)
+      if (telemetry !== undefined && telemetry !== requested) {
         throw Error(
           "Use only one of --hand-telemetry and --no-hand-telemetry.",
         );
+      }
       telemetry = requested;
       continue;
     }
@@ -66,12 +69,14 @@ export function options(argv: string[]): Options {
       ].includes(arg)
     ) {
       const value = argv[++i];
-      if (!value || value.startsWith("-"))
+      if (!value || value.startsWith("-")) {
         throw new Error(`Missing value for ${arg}`);
-      if (arg === "--hand-strategy" && !strategies.includes(value))
+      }
+      if (arg === "--hand-strategy" && !strategies.includes(value)) {
         throw new Error(
           `Expected one of ${strategies.join(", ")} for --hand-strategy`,
         );
+      }
       args.push(arg, value);
     } else if (
       [
@@ -90,20 +95,26 @@ export function options(argv: string[]): Options {
       ].includes(arg)
     ) {
       args.push(arg);
-    } else throw new Error(`Unsupported option: ${arg}\n${usage}`);
+    } else {
+      throw new Error(`Unsupported option: ${arg}\n${usage}`);
+    }
   }
-  if (workspace && process.platform === "win32")
+  if (workspace && process.platform === "win32") {
     throw Error("--workspace is not supported on Windows.");
+  }
   if (
     short !== undefined &&
     args.some((arg) =>
       ["--session", "--continue", "--no-session"].includes(arg),
     )
-  )
+  ) {
     throw Error("Use --resume without other session options.");
+  }
   const target =
     short === undefined ? undefined : resolveShortSession(process.cwd(), short);
-  if (target) args.push("--session", target.path);
+  if (target) {
+    args.push("--session", target.path);
+  }
   return {
     resumeId: target?.id,
     workspace,

@@ -14,10 +14,12 @@ function mark(text: string, stopReason = "stop", role = "assistant") {
 
 test("only a complete, explicitly marked assistant response can request a handoff", () => {
   expect(mark(note)).toBeDefined();
-  for (const reason of ["length", "aborted", "error", "toolUse"])
+  for (const reason of ["length", "aborted", "error", "toolUse"]) {
     expect(mark(note, reason)).toBeUndefined();
-  for (const role of ["user", "toolResult", "custom"])
+  }
+  for (const role of ["user", "toolResult", "custom"]) {
     expect(mark(note, "stop", role)).toBeUndefined();
+  }
   expect(mark("Example:\n" + note)).toBeUndefined();
   expect(mark("Handoff after reload: \n")).toBeUndefined();
   expect(handoffMark()).toBeUndefined();
@@ -42,10 +44,11 @@ test("handoff fingerprint binds the exact saved response, session and model", ()
     { model: undefined },
     { model: { provider: "other", id: "example" } },
     { model: { provider: "fixture", id: "other" } },
-  ])
+  ]) {
     expect(
       handoffKey({ ...state, ...changes } as RpcSessionState, mark(note)),
     ).not.toBe(key);
+  }
 });
 
 test("only an armed, successful, unexpired operator turn can be consumed once", () => {
@@ -87,32 +90,33 @@ test("only an armed, successful, unexpired operator turn can be consumed once", 
 
 test("reload draft captures text, not terminal events or submit actions", () => {
   const draft = new ReloadDraft();
-  for (const key of ["\x1b[A", "\x1b[6;20;10t", "\r", "\x1b[<0;14;12M"])
+  for (const key of ["\u001b[A", "\u001b[6;20;10t", "\r", "\u001b[<0;14;12M"]) {
     draft.capture(key);
+  }
   expect(draft.text).toBe("");
-  draft.capture("\x1b[200~first\r\n\x1b[31mreport\x1b[0m\x1b[201~");
+  draft.capture("\u001b[200~first\r\n\u001b[31mreport\u001b[0m\u001b[201~");
   draft.capture("\r");
   draft.capture("/quit");
   draft.capture("🍏");
-  draft.capture("\x7f");
-  draft.capture("\x1b\r");
-  draft.capture("\x1b[97u");
+  draft.capture("\u007f");
+  draft.capture("\u001b\r");
+  draft.capture("\u001b[97u");
   expect(draft.text).toBe("first\nreport\n/quit\na");
 });
 
 test("held drafts handle cancellation, graphemes and submit boundaries", () => {
   const draft = new ReloadDraft();
-  draft.capture("lz\x7fine\r\nnext👨‍👩‍👧");
-  draft.capture("\x7f");
+  draft.capture("lz\u007fine\r\nnext👨‍👩‍👧");
+  draft.capture("\u007f");
   draft.capture("\r");
-  draft.capture("\x15");
-  draft.capture("\x7f");
+  draft.capture("\u0015");
+  draft.capture("\u007f");
   draft.capture("!");
-  draft.capture("\x04");
+  draft.capture("\u0004");
   expect(draft.text).toBe("line\nnext!");
-  draft.capture("\x1b[13;2u");
+  draft.capture("\u001b[13;2u");
   draft.capture("\t");
   expect(draft.text).toEndWith("!\n\t");
-  draft.capture("\x03");
+  draft.capture("\u0003");
   expect(draft.text).toBe("");
 });

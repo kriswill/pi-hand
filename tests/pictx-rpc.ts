@@ -1,8 +1,10 @@
 import { response, reviewPrefix } from "../src/context/batch.ts";
 // One isolated Pi process per turn. The loopback fixture is shared, so run turns serially.
 import assert from "node:assert/strict";
-import { connect, rpcTransport, type Event } from "../tui/rpc.ts";
-import { fixture, pi, requests, type BashCall } from "./fixture.ts";
+import { connect, rpcTransport } from "../tui/rpc.ts";
+import type { Event } from "../tui/rpc.ts";
+import { fixture, pi, requests } from "./fixture.ts";
+import type { BashCall } from "./fixture.ts";
 
 export async function rpcTurn({
   cwd,
@@ -20,16 +22,16 @@ export async function rpcTurn({
   cwd: string;
   env: NodeJS.ProcessEnv;
   path: string;
-  command?: string | BashCall[];
-  flags: string[];
+  command?: string | Array<BashCall>;
+  flags: Array<string>;
   message: string;
   stock?: boolean;
-  inputs?: number[];
+  inputs?: Array<number>;
   approve?: boolean;
   grant?: { id: string; revoke?: boolean };
   description?: string;
 }) {
-  const events: Event[] = [];
+  const events: Array<Event> = [];
   const rpc = (stock ? rpcTransport : connect)(
     {
       bin: pi!,
@@ -51,14 +53,15 @@ export async function rpcTurn({
   );
   const running = rpc.run();
   let release = () => {};
-  if (grant)
+  if (grant) {
     fixture.hold = new Promise<void>((resolve) => {
       release = resolve;
     });
+  }
   try {
-    const previews: string[] = [];
-    const timeouts: (number | undefined)[] = [];
-    const notes: string[] = [];
+    const previews: Array<string> = [];
+    const timeouts: Array<number | undefined> = [];
+    const notes: Array<string> = [];
     let errors = 0,
       dialogs = 0;
     const start = requests.length;
@@ -84,8 +87,12 @@ export async function rpcTurn({
         await Bun.sleep(10);
         continue;
       }
-      if (e.type === "extension_error" || (e.type === "response" && !e.success))
+      if (
+        e.type === "extension_error" ||
+        (e.type === "response" && !e.success)
+      ) {
         throw new Error(e.error);
+      }
       if (e.type === "response" && e.id === action && grant) {
         if (grant.revoke) {
           grant.revoke = false;
@@ -93,17 +100,22 @@ export async function rpcTurn({
             type: "prompt",
             message: "/hand context revoke",
           });
-        } else release();
+        } else {
+          release();
+        }
         continue;
       }
       if (
         e.type === "message_end" &&
         e.message.role === "assistant" &&
         e.message.stopReason === "error"
-      )
+      ) {
         errors++;
+      }
       if (e.type === "extension_ui_request") {
-        if (e.method === "input" || e.method === "confirm") dialogs++;
+        if (e.method === "input" || e.method === "confirm") {
+          dialogs++;
+        }
         if (e.method === "input") {
           previews.push(e.title);
           timeouts.push(e.timeout);
@@ -124,19 +136,25 @@ export async function rpcTurn({
             confirmed: approve,
           });
         }
-        if (e.method === "notify") notes.push(e.message);
+        if (e.method === "notify") {
+          notes.push(e.message);
+        }
       }
       if (
         e.type === "agent_settled" ||
         (e.type === "response" &&
           e.command === "prompt" &&
           e.data.disposition === "handled")
-      )
+      ) {
         break;
+      }
     }
     const calls = requests.slice(start);
-    if (message.startsWith("/")) assert.equal(calls.length, 0);
-    else assert.equal(calls.length, command ? steps + 1 : 1);
+    if (message.startsWith("/")) {
+      assert.equal(calls.length, 0);
+    } else {
+      assert.equal(calls.length, command ? steps + 1 : 1);
+    }
     return {
       previews,
       timeouts,

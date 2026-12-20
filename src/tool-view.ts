@@ -24,7 +24,9 @@ export function activity() {
       last = undefined;
     },
     complete(row: Row, redraw: () => void) {
-      if (row.count) return;
+      if (row.count) {
+        return;
+      }
       row.count = (last?.row.count ?? 0) + 1;
       if (last) {
         last.row.hidden = true;
@@ -43,12 +45,15 @@ export const compactBash = (
   renderCall(args, theme, ctx) {
     const label =
       typeof args?.description === "string" ? args.description : "Bash";
-    const title = stripTerminalSequences(label).replace(/\s+/g, " ");
+    const title = stripTerminalSequences(label).replaceAll(/\s+/g, " ");
     const rail = ink(theme, "dim", "├─ ");
-    if (ctx.executionStarted && !ctx.isPartial && !ctx.isError)
+    if (ctx.executionStarted && !ctx.isPartial && !ctx.isError) {
       group.complete(ctx.state, ctx.invalidate);
+    }
     if (!ctx.expanded && !ctx.isError) {
-      if (ctx.state.hidden) return new Text("", 0, 0);
+      if (ctx.state.hidden) {
+        return new Text("", 0, 0);
+      }
       const n = ctx.state.count ?? 1;
       const text = n > 1 ? `Ran ${n} shell commands` : title;
       return new Text(
@@ -66,7 +71,7 @@ export const compactBash = (
     const command = stripTerminalSequences(String(args?.command ?? ""));
     const preview = ctx.expanded
       ? command
-      : truncateToWidth(command.replace(/\s+/g, " "), 64);
+      : truncateToWidth(command.replaceAll(/\s+/g, " "), 64);
     const text =
       rail +
       theme.fg(ctx.isError ? "error" : "muted", title) +
@@ -75,8 +80,9 @@ export const compactBash = (
     return new Text(text, ctx.outputPad, 0);
   },
   renderResult(result, options, theme, ctx) {
-    if (options.isPartial || (!options.expanded && !ctx.isError))
+    if (options.isPartial || (!options.expanded && !ctx.isError)) {
       return new Text("", 0, 0);
+    }
     const output = result.content
       .map((part) => (part.type === "text" ? part.text : ""))
       .join("\n");

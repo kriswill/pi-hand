@@ -36,8 +36,9 @@ test("preserves raw bytes and both ends across UTF-8 splits and ring wraps", () 
     const log = Buffer.from(`BEGIN${"猫🐈012345".repeat(85_000)}END`);
     for (const size of [997, 160_000, 190_000, log.length]) {
       const output = new ShellOutput(dir);
-      for (let i = 0; i < log.length; i += size)
+      for (let i = 0; i < log.length; i += size) {
         output.append(log.subarray(i, i + size));
+      }
       const { text, path, error } = output.finish();
       expect(error).toBeUndefined();
       expect(text === headTail(log.toString())).toBe(true);

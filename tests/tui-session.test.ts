@@ -1,9 +1,10 @@
 import { interruption } from "../tui/interruption.ts";
 import { catalog, resolveCommand } from "../tui/commands.ts";
 import { expect, test } from "bun:test";
-import { wire, type Reply } from "../tui/client.ts";
+import { wire } from "../tui/client.ts";
+import type { Reply } from "../tui/client.ts";
 function fixture() {
-  const sent: unknown[] = [];
+  const sent: Array<unknown> = [];
   const { client, drafts, sync, submit, events, stats } = wire(
     { args: ["--no-session"], cwd: process.cwd(), env: {}, bin: "unused" },
     {
@@ -208,15 +209,15 @@ for (const [stopReason, outcome, status, warn] of [
   ["length", "truncated", "done", true],
   ["error", "failed", "error", false],
   ["aborted", "interrupted", "done", false],
-] as const)
+] as const) {
   test(`settlement: ${outcome}`, () => {
     const { client, events, stats, session } = fixture();
     session.state = state.data;
     session.ready = true;
-    const statuses: string[] = [];
+    const statuses: Array<string> = [];
     client.status = (s) => statuses.push(s);
     client.clock = () => {};
-    const receipts: string[] = [];
+    const receipts: Array<string> = [];
     client.chat.finish = (o) => receipts.push(o);
     const emit = (e: unknown) =>
       events.receive(e as Parameters<typeof events.receive>[0]);
@@ -243,11 +244,12 @@ for (const [stopReason, outcome, status, warn] of [
     stats.pressure.link("synthetic", session.syncing, "stats");
     expect(stats.pressure.sample("synthetic", "stats", 90)).toBe(warn);
   });
+}
 
 test("reserved commands never reach Pi and login arguments never enter history", () => {
   const { client, session, sent, submit } = fixture();
   session.ready = true;
-  const history: string[] = [];
+  const history: Array<string> = [];
   client.editor.addToHistory = (t) => history.push(t);
   client.menu.items = catalog(
     ["login", "context", "new", "reload"].map((name) => ({

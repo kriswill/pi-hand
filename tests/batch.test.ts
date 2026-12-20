@@ -1,19 +1,20 @@
 import { discovery } from "../src/context/pictx.ts";
 import { impact } from "../src/context/impact.ts";
 import { expect, test } from "bun:test";
-import {
-  buildSessionProjection,
-  type ExtensionAPI,
-  type ExtensionContext,
-  type SessionEntry,
+import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-import { response, type Batch } from "../src/context/batch.ts";
+import { response } from "../src/context/batch.ts";
+import type { Batch } from "../src/context/batch.ts";
 import { setupContext } from "../src/context/commands.ts";
 import { kind, readView, resetDecision } from "../src/context/projection.ts";
 import { setupProposals } from "../src/context/proposals.ts";
 
 function history(count = 5) {
-  const entries: SessionEntry[] = [];
+  const entries: Array<SessionEntry> = [];
   const append = (e: object) =>
     entries.push({
       id: `s${entries.length}`,
@@ -60,7 +61,7 @@ function history(count = 5) {
   };
   const { pairs } = readView(manager);
   const target = (id: string) => ({ id, digest: pairs.get(id)!.digest });
-  const group = (...ids: string[]): Batch => ({
+  const group = (...ids: Array<string>): Batch => ({
     v: 2,
     action: "exclude",
     origin: "model",
@@ -101,7 +102,7 @@ test("two groups, unrelated manual edits and whole-unit inverses survive replay;
     },
   } as unknown as ExtensionContext;
   await command("summarize s3 individual", ctx);
-  await command("restore s3", { ...ctx, mode: "tui" } as ExtensionContext);
+  await command("restore s3", { ...ctx, mode: "tui" });
   expect(prompts).toBe(0);
   await command("restore s3", ctx);
   expect([...h.view().active.keys()]).toEqual(["s5", "s7", "s9"]);
@@ -173,8 +174,8 @@ async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
   const h = history(count);
   const handlers = new Map<string, () => void>();
   const controller = new AbortController();
-  const notices: string[] = [];
-  const events: string[] = [];
+  const notices: Array<string> = [];
+  const events: Array<string> = [];
   let queued = false,
     trust = true,
     writes = 0,
@@ -191,7 +192,7 @@ async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
   const p = setupProposals(pi, () => true);
   const ctx = {
     mode: mode === "native" ? "tui" : "rpc",
-    model: { contextWindow: 100000 },
+    model: { contextWindow: 100_000 },
     hasUI: mode !== "headless",
     isProjectTrusted: () => trust,
     signal: controller.signal,
@@ -200,29 +201,48 @@ async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
     sessionManager: h.manager,
     ui: {
       setStatus: (key: string, data: string) => {
-        if (key === "pi-hand:edit-v1") events.push(data);
+        if (key === "pi-hand:edit-v1") {
+          events.push(data);
+        }
       },
       notify: (note: string) => notices.push(note),
       input: async (title: string, c: string) => {
-        if (title.startsWith("Delegate ONE")) return "yes";
+        if (title.startsWith("Delegate ONE")) {
+          return "yes";
+        }
         asked++;
         if (mode === "grant") {
           expect(title).toContain("Omit ALL 3");
           return "";
         }
-        if (mode === "cancel") return "yes";
-        if (mode === "wrong") return response(c, title + "wrong");
-        if (mode === "stale") return response("old", title);
-        if (mode === "queue") queued = true;
-        if (mode === "trust") trust = false;
+        if (mode === "cancel") {
+          return "yes";
+        }
+        if (mode === "wrong") {
+          return response(c, title + "wrong");
+        }
+        if (mode === "stale") {
+          return response("old", title);
+        }
+        if (mode === "queue") {
+          queued = true;
+        }
+        if (mode === "trust") {
+          trust = false;
+        }
         if (mode === "revoke") {
           await p.permission("revoke", ctx);
           expect(notices.at(-1)).toContain("pending proposal revoked");
         }
-        if (mode === "abort") controller.abort();
-        if (mode === "branch") h.manager.getSessionId = () => "other";
-        if (mode === "arrival")
+        if (mode === "abort") {
+          controller.abort();
+        }
+        if (mode === "branch") {
+          h.manager.getSessionId = () => "other";
+        }
+        if (mode === "arrival") {
           h.append({ type: "custom", customType: "extra" });
+        }
         handlers.get(mode)?.();
         return c === "yes" ? "yes" : response(c, title);
       },
@@ -232,8 +252,9 @@ async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
     await p.permission("grant exclude s1", ctx);
     expect(notices.at(-1)).toContain("One exclusion granted: s1");
   }
-  if (mode === "manual")
+  if (mode === "manual") {
     h.record({ v: 1, ...h.target("s3"), action: "restore" });
+  }
   const cmd = ids.startsWith("[")
     ? "pictx tidy " + ids
     : "pictx exclude " + ids;
@@ -245,10 +266,11 @@ async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
   await p.commit(messages, ctx);
   if (ids.startsWith("[")) {
     expect(events.length).toBe(writes);
-    if (writes)
+    if (writes) {
       expect(JSON.parse(events[0]!).before).toBeGreaterThan(
         JSON.parse(events[0]!).after,
       );
+    }
   }
   return { asked, writes, active: h.view().active.size };
 }
@@ -263,10 +285,12 @@ test("batches need a dedicated trusted client, fresh full approval and exactly o
     "headless",
     "manual",
     "forged",
-  ])
+  ]) {
     expect(await trial(mode)).toEqual({ asked: 0, writes: 0, active: 0 });
-  for (const ids of ["s1 s1", "s1 s3 s5 s7", "s1 unknown", "s1 s2"])
+  }
+  for (const ids of ["s1 s1", "s1 s3 s5 s7", "s1 unknown", "s1 s2"]) {
     expect(await trial("yes", ids)).toEqual({ asked: 0, writes: 0, active: 0 });
+  }
   for (const mode of [
     "grant",
     "queue",
@@ -280,8 +304,9 @@ test("batches need a dedicated trusted client, fresh full approval and exactly o
     "cancel",
     "session_compact",
     "session_tree",
-  ])
+  ]) {
     expect(await trial(mode)).toEqual({ asked: 1, writes: 0, active: 0 });
+  }
 });
 
 test("impact distinguishes batch locks from manual recovery and loses positions at checkpoints", () => {
@@ -351,7 +376,7 @@ test("tidy rejects the whole set on invalid input, stale receipt or denial", asy
     '["s1"]',
     '["s1",["s1","dup"]]',
     '["s1",["s3"," "]]',
-    '["s1",["s3","a\\nb"]]',
+    String.raw`["s1",["s3","a\nb"]]`,
     '["s1",["s3",null]]',
     '["s1","unknown"]',
     '["s1",{"id":"s3"}]',
@@ -392,7 +417,7 @@ test("tidy inverses preserve exact summaries, protect all members and reject tam
   expect(h.view).toThrow();
 });
 
-for (const version of [2, 3] as const)
+for (const version of [2, 3] as const) {
   test(`v${version} admission and replay enforce group boundaries`, async () => {
     const limit = version === 2 ? 3 : 12;
     for (const count of [1, 2, limit, limit + 1]) {
@@ -413,7 +438,11 @@ for (const version of [2, 3] as const)
         v: version,
         action: version === 2 ? "exclude" : "tidy",
       });
-      if (valid) expect(h.view().active.size).toBe(count);
-      else expect(h.view).toThrow();
+      if (valid) {
+        expect(h.view().active.size).toBe(count);
+      } else {
+        expect(h.view).toThrow();
+      }
     }
   });
+}

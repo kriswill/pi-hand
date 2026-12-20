@@ -14,10 +14,12 @@ export type Dynamic = (typeof dynamic)[number];
 export const strategies = ["passive", "instructed", ...dynamic];
 
 type Candidate = { id: string; digest: string; bytes: number };
-export function candidates(ctx: ExtensionContext): Candidate[] {
+export function candidates(ctx: ExtensionContext): Array<Candidate> {
   try {
     const manager = ctx.sessionManager;
-    if (!manager.getSessionId() || !manager.getLeafId()) return [];
+    if (!manager.getSessionId() || !manager.getLeafId()) {
+      return [];
+    }
     const { pairs, active, manual } = readView(manager);
     return [...pairs.values()].filter(
       ({ id }) => !active.has(id) && !manual.has(id),
@@ -28,17 +30,21 @@ export function candidates(ctx: ExtensionContext): Candidate[] {
 }
 
 // Size alone is not evidence of obsolescence. Never interpolate descriptions or output.
-export function inventoryNote(pairs: Candidate[]) {
+export function inventoryNote(pairs: Array<Candidate>) {
   let total = 0;
   let largest: Candidate | undefined;
   for (const p of pairs) {
     total += p.bytes;
-    if (!largest || p.bytes >= largest.bytes) largest = p; // newest on ties
+    if (!largest || p.bytes >= largest.bytes) {
+      largest = p;
+    } // newest on ties
   }
   const summary = `${pairs.length} eligible Bash, ${total} B`;
   if (largest && /^[\w-]{1,64}$/.test(largest.id)) {
     const text = `${summary}; largest ${largest.bytes} B: pictx inspect ${largest.id}`;
-    if (text.length <= 94) return text; // reserve two bytes for the feedback separator
+    if (text.length <= 94) {
+      return text;
+    } // reserve two bytes for the feedback separator
   }
   return `${summary}; pictx list largest`;
 }
@@ -53,11 +59,15 @@ export function reviewGate() {
     mode: Dynamic,
     tokens: number,
     window: number,
-    eligible: () => Candidate[],
+    eligible: () => Array<Candidate>,
   ) => {
-    if (!remaining) return "";
+    if (!remaining) {
+      return "";
+    }
     const occupancy = tokens / window;
-    if (occupancy < 0.6) armed = true;
+    if (occupancy < 0.6) {
+      armed = true;
+    }
     const pressure = mode !== "size-aware" && armed && occupancy >= 0.7;
     // Reserve at least one slot for pressure and never nudge just below 70%.
     const size =
@@ -65,15 +75,23 @@ export function reviewGate() {
       ((mode === "adaptive" || mode === "actionable") &&
         remaining === 2 &&
         occupancy < 0.6);
-    if (!pressure && !size) return "";
+    if (!pressure && !size) {
+      return "";
+    }
     const pairs = eligible();
     if (pressure) {
-      if (!pairs.some((p) => p.bytes >= 4096)) return "";
+      if (!pairs.some((p) => p.bytes >= 4096)) {
+        return "";
+      }
       armed = false;
     } else {
       const large = pairs.filter((p) => p.bytes >= 16 * 1024);
-      if (!large.some((p) => !seen.has(p.digest))) return "";
-      for (const p of large) seen.add(p.digest);
+      if (!large.some((p) => !seen.has(p.digest))) {
+        return "";
+      }
+      for (const p of large) {
+        seen.add(p.digest);
+      }
     }
     remaining--;
     return mode === "actionable" ? inventoryNote(pairs) : reminder;

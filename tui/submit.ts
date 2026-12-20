@@ -14,7 +14,9 @@ export class Submission {
     const { scripted, ui, redraw, chat, run, editor, devHandoff, session } =
       this.client;
     const input = text.trim();
-    if (!input) return;
+    if (!input) {
+      return;
+    }
     const action = resolveCommand(
       input,
       this.client.menu.items,
@@ -31,10 +33,12 @@ export class Submission {
           ? chat.note("Use /reload without arguments.", true)
           : restart.reload?.request("Manual reload");
       case "sync":
-        if (session.syncFailed && !session.ready && !drafts.pending)
+        if (session.syncFailed && !session.ready && !drafts.pending) {
           return this.sync.refresh(true);
-        if (session.ready)
+        }
+        if (session.ready) {
           return chat.note("No failed session refresh to retry.");
+        }
         break;
     }
     if (!session.ready || drafts.pending) {
@@ -109,10 +113,11 @@ export class Submission {
 
   private workspace(cmd: string, arg: string) {
     const { chat, run, checkpoint, canRecover } = this.client;
-    if (!checkpoint || !canRecover())
+    if (!checkpoint || !canRecover()) {
       chat.note("Requires --workspace and trusted pi-hand Bash.", true);
-    else if (run.busy) chat.note("Wait for the run to finish first.", true);
-    else {
+    } else if (run.busy) {
+      chat.note("Wait for the run to finish first.", true);
+    } else {
       try {
         chat.note(checkpoint.command(cmd, arg));
       } catch (error) {
@@ -124,20 +129,25 @@ export class Submission {
   private checkUpdate() {
     const { scripted, redraw, chat, update, packaged, session } = this.client;
     void update.refresh().then((message) => {
-      if (session.closing) return;
+      if (session.closing) {
+        return;
+      }
       chat.note(message);
       const warnings = scripted ? [] : updateWarnings();
-      for (const line of warnings) chat.note(line);
+      for (const line of warnings) {
+        chat.note(line);
+      }
       if (update.available && packaged && warnings.length) {
         chat.note(
           "Quit and use the same launcher by absolute path with --update. Verify the destination before confirming.",
         );
-      } else if (update.available)
+      } else if (update.available) {
         chat.note(
           packaged
             ? `For global npm or Bun installs, quit and run ${process.platform === "win32" ? "pi-hand.cmd" : "pi-hand"} --update. Otherwise use your original installer.`
             : "Update using your original installer.",
         );
+      }
       redraw();
     });
   }
@@ -158,24 +168,31 @@ export class Submission {
   ) {
     const { models } = this.controls;
     const { api, chat, run, editor, checkpoint } = this.client;
-    if (checkpoint?.active && ["/fork", "/new"].includes(cmd))
+    if (checkpoint?.active && ["/fork", "/new"].includes(cmd)) {
       return chat.note(
         "Use /discard to forget the checkpoint before switching.",
         true,
       );
-    if (run.busy)
+    }
+    if (run.busy) {
       return chat.note(
         cmd === "/new"
           ? "Wait for the run to finish before starting a new session."
           : "Wait for the run to finish first.",
         cmd !== "/new",
       );
+    }
     if (cmd === "/rename") {
-      if (name) api.send({ type: "set_session_name", name });
-      else editor.setText("/rename ");
+      if (name) {
+        api.send({ type: "set_session_name", name });
+      } else {
+        editor.setText("/rename ");
+      }
     } else if (cmd === "/fork" || cmd === "/new") {
       this.sync.replace(cmd === "/fork" ? "clone" : "new_session");
-    } else models.request(cmd);
+    } else {
+      models.request(cmd);
+    }
   }
 
   private prompt(
@@ -194,7 +211,9 @@ export class Submission {
         message: "/hand context",
         streamingBehavior: "steer",
       });
-      if (id) drafts.sent(id, { text });
+      if (id) {
+        drafts.sent(id, { text });
+      }
       return;
     }
     const slash = action.kind === "remote";
@@ -220,7 +239,9 @@ export class Submission {
     if (id) {
       devHandoff?.reset(!slash && !restart.reload?.pending);
       drafts.sent(id, { text, pictures: staged });
-      if (staged) drafts.pictures.show();
+      if (staged) {
+        drafts.pictures.show();
+      }
     }
   }
 }

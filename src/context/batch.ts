@@ -6,7 +6,10 @@ import type {
 import type { Pair } from "./inventory.ts";
 
 const limits = { 2: 3, 3: 12 } as const;
-export function validGroup(version: 2 | 3, ids: unknown[]): ids is string[] {
+export function validGroup(
+  version: 2 | 3,
+  ids: Array<unknown>,
+): ids is Array<string> {
   return (
     ids.length >= 2 &&
     ids.length <= limits[version] &&
@@ -16,7 +19,7 @@ export function validGroup(version: 2 | 3, ids: unknown[]): ids is string[] {
 }
 // Inverse records instead require the exact group stored at the original edit.
 export function unlocked(
-  ids: string[],
+  ids: Array<string>,
   active: ReadonlyMap<string, unknown>,
   manual: ReadonlySet<string>,
 ) {
@@ -26,7 +29,7 @@ export const tidyHint = ` For 2-${limits[3]} edits use one atomic pictx tidy ["I
 export type Target = Pick<Pair, "id" | "digest"> & { text?: string };
 export type Batch = (
   { v: 2; action: "exclude" | "restore" } | { v: 3; action: "tidy" | "restore" }
-) & { targets: Target[] } & (
+) & { targets: Array<Target> } & (
     | {
         action: "exclude" | "tidy";
         origin: "model";

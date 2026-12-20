@@ -3,7 +3,7 @@ import type { Options } from "./rpc.ts";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import type { Item } from "./commands.ts";
 
-export type Provider = Item & { args?: string[] };
+export type Provider = Item & { args?: Array<string> };
 type Registry = Pick<
   ModelRuntime,
   "getProviders" | "getModels" | "listCredentials"
@@ -14,7 +14,7 @@ const safe = (s: string) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s);
 // over RPC. No network catalog refresh, credential resolution or extension loading.
 export async function discoverProviders(
   runtime?: Registry,
-): Promise<Provider[]> {
+): Promise<Array<Provider>> {
   const pi =
     runtime ??
     (await ModelRuntime.create({
@@ -25,7 +25,7 @@ export async function discoverProviders(
     (await pi.listCredentials()).map((c) => [c.providerId, c.type]),
   );
   const registry = pi.getProviders();
-  const choices: Provider[] = [];
+  const choices: Array<Provider> = [];
   for (const p of registry) {
     const { id, auth } = p;
     // Pi resolves the first case-insensitive ID *or name* match. Never route a
@@ -38,8 +38,9 @@ export async function discoverProviders(
       registry.find((x) =>
         [x.id, x.name].some((s) => s.toLowerCase() === id.toLowerCase()),
       ) !== p
-    )
+    ) {
       continue;
+    }
     const label = safe(p.name) && p.name.trim() ? p.name.trim() : id;
     const models = pi
       .getModels(id)
@@ -105,18 +106,23 @@ export async function discoverProviders(
         "api_key",
       );
     }
-    if (!auth.oauth && !auth.apiKey?.login)
+    if (!auth.oauth && !auth.apiKey?.login) {
       add(
         `${label} (external)`,
         "External setup",
         auth.apiKey?.name ?? "Ambient credentials",
       );
+    }
   }
   // CommandMenu selects by label. Disambiguate duplicate display names.
   const names = new Set<string>();
   for (const row of choices) {
-    if (names.has(row.name)) row.name += ` (${row.args?.[0] ?? names.size})`;
-    if (names.has(row.name)) throw Error("Ambiguous provider names");
+    if (names.has(row.name)) {
+      row.name += ` (${row.args?.[0] ?? names.size})`;
+    }
+    if (names.has(row.name)) {
+      throw Error("Ambiguous provider names");
+    }
     names.add(row.name);
   }
   return choices.sort(
@@ -131,7 +137,9 @@ export function noModel(model?: { id: string; provider: string }) {
   return !model || (model.provider === "unknown" && model.id === "unknown");
 }
 export function signIn(config: Options, provider: Provider) {
-  if (!provider.args) return false;
+  if (!provider.args) {
+    return false;
+  }
   console.log(
     `Pi sign-in · ${provider.name} · Ctrl+C to cancel. Wait for Pi’s new prompt below before entering anything.`,
   );

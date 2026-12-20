@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import {
-  buildSessionProjection,
-  type ExtensionAPI,
-  type ExtensionContext,
-  type SessionEntry,
+import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { excerpt, selection } from "../src/context/excerpt.ts";
 import { setupContext } from "../src/context/commands.ts";
@@ -19,15 +19,16 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
     "search a ;echo",
     'search a ""',
     "search a " + "x".repeat(121),
-  ])
+  ]) {
     expect(selection("pictx " + args)).toBeUndefined();
+  }
   const query = selection("pictx search a [x]")!;
   const text = excerpt(
-    "other\n" + "\x1b[31m[X]\x1b[0m\u202e!\n".repeat(10),
+    "other\n" + "\u001b[31m[X]\u001b[0m\u202e!\n".repeat(10),
     query,
   );
   expect(text).toContain('2: "[X] !"');
-  expect(text).not.toContain("\x1b");
+  expect(text).not.toContain("\u001b");
   expect(text).not.toMatch(/\u202e|10:/);
   expect(text).toEndWith("[truncated]");
   const long = excerpt("🙂".repeat(2000), selection("pictx read a 1:8")!);
@@ -37,7 +38,7 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
 });
 
 function harness(command: unknown = "echo DATA", mode = "exclude") {
-  const entries: SessionEntry[] = [];
+  const entries: Array<SessionEntry> = [];
   const append = (data: object) =>
     entries.push({
       id: `e${entries.length}`,
@@ -81,14 +82,21 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
   };
   const save = (data: object) =>
     append({ type: "custom", customType: kind, data });
-  if (mode === "manual") save({ v: 1, id: "e1", digest, action: "exclude" });
-  else if (mode === "summary")
+  if (mode === "manual") {
+    save({ v: 1, id: "e1", digest, action: "exclude" });
+  } else if (mode === "summary") {
     save({ ...d, action: "summary", text: "summary" });
-  else save(d);
-  if (mode === "restore") save({ ...d, action: "restore" });
-  if (mode === "reset") save({ v: 1, action: "reset" });
+  } else {
+    save(d);
+  }
+  if (mode === "restore") {
+    save({ ...d, action: "restore" });
+  }
+  if (mode === "reset") {
+    save({ v: 1, action: "reset" });
+  }
   type Handler = (event: object, ctx: ExtensionContext) => unknown;
-  const handlers = new Map<string, Handler[]>();
+  const handlers = new Map<string, Array<Handler>>();
   const pi = {
     on: (name: string, f: Handler) =>
       handlers.set(name, [...(handlers.get(name) ?? []), f]),
@@ -139,7 +147,7 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
       .messages.slice(truncate ? 1 : 0);
     const projected = await handlers.get("context")![0]!({ messages }, ctx);
     const result = projected as
-      { messages: { content: { text: string }[] }[] } | undefined;
+      { messages: Array<{ content: Array<{ text: string }> }> } | undefined;
     return result?.messages.at(-1)?.content[0]?.text;
   }
   return { event, model, ctx, offer, send, entries, prompts: () => prompts };
@@ -154,10 +162,12 @@ test("only model-excluded non-helper Bash; reject ambiguous or retired sources",
     null,
     {},
     "  ",
-  ])
+  ]) {
     expect(await harness(command).offer()).toBe(false);
-  for (const mode of ["manual", "summary", "restore", "reset"])
+  }
+  for (const mode of ["manual", "summary", "restore", "reset"]) {
     expect(await harness("echo DATA", mode).offer()).toBe(false);
+  }
 });
 
 test("exact retry reuses a slot; repeated searches, misses and out-of-range reads count across navigation", async () => {
@@ -190,12 +200,17 @@ test("recall drops on change, forged receipt or unverified copy, without changin
   ]) {
     const h = harness();
     expect(await h.offer(undefined, change === "forged")).toBe(true);
-    if (change === "provider") h.model.provider = "other";
-    else if (change === "queue") h.ctx.hasPendingMessages = () => true;
-    else if (change === "trust") h.ctx.isProjectTrusted = () => false;
-    else if (change === "abort")
+    if (change === "provider") {
+      h.model.provider = "other";
+    } else if (change === "queue") {
+      h.ctx.hasPendingMessages = () => true;
+    } else if (change === "trust") {
+      h.ctx.isProjectTrusted = () => false;
+    } else if (change === "abort") {
       Object.assign(h.ctx, { signal: AbortSignal.abort() });
-    else h.event(change);
+    } else {
+      h.event(change);
+    }
     expect((await h.send(change === "truncate")) ?? "").not.toContain("DATA");
     expect((await h.send()) ?? "").not.toContain("DATA");
     expect(h.entries.filter((e) => e.type === "custom")).toHaveLength(1);

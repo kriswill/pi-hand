@@ -46,8 +46,9 @@ export class Restart {
             chat.note(text, true);
           },
           restart: (snapshot) => {
-            if (this.trustedDev(snapshot.sessionId))
+            if (this.trustedDev(snapshot.sessionId)) {
               this.outgoing = devHandoff?.take(snapshot);
+            }
             this.restartAt = Date.now();
             this.restarting = snapshot;
             status("working");
@@ -72,14 +73,19 @@ export class Restart {
   }
   heldDraft = () => {
     const { dialog, session } = this.client;
-    if (session.closing) return this.restarting ? this.late : undefined;
-    if (session.firstSync && !session.syncFailed && !dialog.active)
+    if (session.closing) {
+      return this.restarting ? this.late : undefined;
+    }
+    if (session.firstSync && !session.syncFailed && !dialog.active) {
       return this.startup;
+    }
   };
 
   pending() {
     const reason = this.reload?.pending;
-    if (!reason) return;
+    if (!reason) {
+      return;
+    }
     const hint = this.blocker();
     return { reason, hint: hint === "wait for run" ? undefined : hint };
   }
@@ -87,18 +93,21 @@ export class Restart {
   restoreInput() {
     const { chat } = this.client;
     if (this.startup?.text.trim()) {
-      if (this.boot.incoming || this.startup.cancelledHandoff)
+      if (this.boot.incoming || this.startup.cancelledHandoff) {
         chat.note("Dev handoff cancelled by incoming text.");
+      }
       const restored = this.drafts.restore({ text: this.startup.text });
       this.startup.text = "";
-      if (restored)
+      if (restored) {
         chat.note(
           "Input received during reload. Unsent draft: review and press Enter to send.",
         );
+      }
       this.boot.incoming = undefined;
     }
-    if (this.startup && !this.boot.reloadId)
+    if (this.startup && !this.boot.reloadId) {
       this.reload?.request("Deferred restart");
+    }
     if (this.reload && this.boot.reloadId) {
       chat.reloaded(
         this.boot.reloadId !== "empty",
@@ -107,7 +116,9 @@ export class Restart {
       const key = this.boot.incoming;
       this.boot.incoming = undefined;
       this.boot.reloadId = undefined;
-      if (key) this.continueTask(key);
+      if (key) {
+        this.continueTask(key);
+      }
       this.restoredMark = undefined;
     }
   }
@@ -133,13 +144,15 @@ export class Restart {
       !this.models.failed &&
       !noModel(session.state.model)
     ) {
-      if (!api.send({ type: "prompt", message: continuation }))
+      if (!api.send({ type: "prompt", message: continuation })) {
         chat.note("Could not submit dev handoff.", true);
-    } else
+      }
+    } else {
       chat.note(
         "Dev handoff skipped. Check the restored session before continuing.",
         true,
       );
+    }
   }
 
   finish() {
@@ -158,7 +171,9 @@ export class Restart {
         return { reconnect: args, draft: this.late, id };
       }
       if (process.platform === "win32") {
-        if (!process.send) throw Error("Missing dev launcher IPC channel.");
+        if (!process.send) {
+          throw Error("Missing dev launcher IPC channel.");
+        }
         process.send({
           args,
           id,

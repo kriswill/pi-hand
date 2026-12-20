@@ -37,10 +37,11 @@ try {
     "scripts",
     "tests/fixture.ts",
     "tests/node-loopback.ts",
-  ])
+  ]) {
     await cp(join(import.meta.dir, "..", name), join(copy, name), {
       recursive: true,
     });
+  }
   await symlink(
     join(import.meta.dir, "../node_modules"),
     join(copy, "node_modules"),
@@ -80,7 +81,9 @@ try {
         output = "";
         return;
       }
-      if (child.exitCode !== null) break;
+      if (child.exitCode !== null) {
+        break;
+      }
       await Bun.sleep(100);
     }
     throw Error(
@@ -139,14 +142,17 @@ try {
     assert.equal(requests.length, 5);
     assert.equal(await header(), id);
     submit("/quit");
-    for (let i = 0; i < 100 && child.exitCode === null; i++)
+    for (let i = 0; i < 100 && child.exitCode === null; i++) {
       await Bun.sleep(100);
+    }
     assert.equal(child.exitCode, 0);
     console.log(
       "Windows dev: manual, invalid edit, automatic, model reload and self-edit without replay passed.",
     );
   } finally {
-    if (child.exitCode === null) child.kill();
+    if (child.exitCode === null) {
+      child.kill();
+    }
     child.terminal!.close();
     await child.exited;
   }

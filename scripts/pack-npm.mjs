@@ -71,8 +71,9 @@ try {
   // Check the catalog contract against the files shipped, not just the checkout.
   assert(keywords.includes("pi-package"));
   assert.equal(new URL(pi.image).protocol, "https:");
-  for (const path of [...pi.extensions, pi.changelogPath])
+  for (const path of [...pi.extensions, pi.changelogPath]) {
     assert(files.includes(path.replace(/^\.\//, "")), path);
+  }
   assert(
     readFileSync(pi.changelogPath, "utf8")
       .split("\n")

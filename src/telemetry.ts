@@ -1,8 +1,8 @@
-import {
-  estimateTokens,
-  type ContextUsage,
-  type ExtensionAPI,
-  type ExtensionContext,
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
+import type {
+  ContextUsage,
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { branchStats } from "./accounting.ts";
 
@@ -15,8 +15,9 @@ function occupancy(usage?: Pick<ContextUsage, "tokens" | "contextWindow">) {
     !contextWindow ||
     !Number.isSafeInteger(contextWindow) ||
     contextWindow < 1
-  )
+  ) {
     return "?";
+  }
   return `~${tokens}/${contextWindow} (${((100 * tokens) / contextWindow).toFixed(1)}%)`;
 }
 
@@ -38,12 +39,13 @@ export function setupTelemetry(
     description:
       "With --hand, send per-call counters to compatible models (default)",
   });
-  if (defaultOn)
+  if (defaultOn) {
     pi.registerFlag("no-hand-telemetry", {
       type: "boolean",
       default: false,
       description: "Disable per-call model counters for --hand (on by default)",
     });
+  }
   const launchSetting = () =>
     pi.getFlag("hand-telemetry") === true &&
     (!defaultOn || pi.getFlag("no-hand-telemetry") !== true);
@@ -53,11 +55,14 @@ export function setupTelemetry(
   // discarding later system updates. Retain M2b on that path.
   let forced = () => false;
   pi.on("before_agent_start", ({ systemPromptOptions }) => {
-    if (enabled())
+    if (enabled()) {
       forced = () => systemPromptOptions.forceSystemPrompt !== undefined;
+    }
   });
   const active = (ctx: ExtensionContext) => {
-    if (!requested() || forced() || !ctx.isProjectTrusted()) return false;
+    if (!requested() || forced() || !ctx.isProjectTrusted()) {
+      return false;
+    }
     const compat = ctx.model?.compat;
     return (
       !!compat &&
@@ -69,7 +74,9 @@ export function setupTelemetry(
   let receipt = "";
   pi.on("session_compact", ({ reason, compactionEntry }, ctx) => {
     receipt = "";
-    if (!active(ctx)) return;
+    if (!active(ctx)) {
+      return;
+    }
     // Pi has no post-checkpoint usage until the next reply. Match its
     // estimatedTokensAfter instead, before any new prompt arrives.
     const contextWindow = ctx.getContextUsage()?.contextWindow ?? 0;
@@ -101,13 +108,17 @@ export function setupTelemetry(
     forced = () => wasForced;
   });
   pi.on("agent_start", () => {
-    if (enabled()) start ??= performance.now();
+    if (enabled()) {
+      start ??= performance.now();
+    }
   });
   pi.on("context_with_system", ({ messages }, ctx) => {
     // Do not carry an ineligible request’s receipt into a later task.
     const compacted = receipt;
     receipt = "";
-    if (!active(ctx) || messages[0]?.role !== "system") return;
+    if (!active(ctx) || messages[0]?.role !== "system") {
+      return;
+    }
     const { session } = branchStats(ctx.sessionManager.getBranch());
     const elapsed =
       start == null
@@ -129,11 +140,15 @@ export function setupTelemetry(
   return {
     active,
     set(value: boolean) {
-      if (!value) receipt = "";
+      if (!value) {
+        receipt = "";
+      }
       override = value;
     },
     label(ctx: ExtensionContext) {
-      if (!requested() && override === undefined) return "";
+      if (!requested() && override === undefined) {
+        return "";
+      }
       const status = !requested()
         ? "off"
         : active(ctx)

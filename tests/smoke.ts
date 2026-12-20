@@ -13,19 +13,13 @@ import { join } from "node:path";
 import { headTail } from "../src/head-tail.ts";
 import { PREAMBLE } from "../src/profile.ts";
 
-import {
-  configure,
-  fixture,
-  pi,
-  requests,
-  server,
-  type BashCall,
-} from "./fixture.ts";
+import { configure, fixture, pi, requests, server } from "./fixture.ts";
+import type { BashCall } from "./fixture.ts";
 
 const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-")));
 const agent = join(home, "agent");
 const cwd = join(home, "project");
-async function run(...args: string[]) {
+async function run(...args: Array<string>) {
   const cmd = Bun.spawn([pi!, ...args], {
     cwd,
     env: {
@@ -38,7 +32,7 @@ async function run(...args: string[]) {
     stdout: "pipe",
     stderr: "pipe",
     stdin: "ignore",
-    timeout: 15000,
+    timeout: 15_000,
   });
   const [code, out, err] = await Promise.all([
     cmd.exited,
@@ -48,7 +42,7 @@ async function run(...args: string[]) {
   assert.equal(code, 0, `${out}\n${err}`.slice(0, 500));
   return out;
 }
-async function probe(...args: string[]) {
+async function probe(...args: Array<string>) {
   requests.length = 0;
   const out = await run(
     "--approve",
@@ -132,12 +126,12 @@ async function feedbackProbe(root: string, enabled: boolean) {
   assert.ok(!history.includes("[pi-hand: context"));
   assert.equal(requests.length, 3);
   const note = /\n\n\[pi-hand: context ~(\d+)\/100000 tokens\]$/;
-  const overhead: number[] = [];
+  const overhead: Array<number> = [];
   const comparable = requests.map(({ messages, tools }, i) => {
     const original = JSON.stringify(messages);
     if (i) {
       const previous = JSON.stringify(requests[i - 1]!.messages);
-      const suffix = previous.lastIndexOf("\\n\\n[pi-hand: context");
+      const suffix = previous.lastIndexOf(String.raw`\n\n[pi-hand: context`);
       const prefix = previous.slice(0, suffix < 0 ? -1 : suffix);
       assert.ok(
         original.startsWith(prefix),
@@ -160,13 +154,14 @@ async function feedbackProbe(root: string, enabled: boolean) {
     overhead.push(
       Buffer.byteLength(original) - Buffer.byteLength(JSON.stringify(stripped)),
     );
-    if (i)
+    if (i) {
       assert.deepEqual(
         stripped.slice(0, requests[0]!.messages.length),
         requests[0]!.messages,
       );
+    }
     return JSON.parse(
-      JSON.stringify({ messages: stripped, tools }).replace(
+      JSON.stringify({ messages: stripped, tools }).replaceAll(
         /Exit code: 0 · [\d.]+s/g,
         "Exit code: 0",
       ),
@@ -206,7 +201,9 @@ async function probeBash(
       "incomplete overflow file",
     );
     assert.equal(notice.includes("Command exited with code"), exit !== 0);
-    if (exit) assert.ok(notice.endsWith(`Command exited with code ${exit}`));
+    if (exit) {
+      assert.ok(notice.endsWith(`Command exited with code ${exit}`));
+    }
     console.log(
       `stock: ${log.length} -> ${marker} + ${notice.length} chars, exit ${exit}`,
     );
@@ -226,7 +223,9 @@ async function probeBash(
   if (output !== log) {
     assert.ok(file && file.startsWith(`${home}/`));
     assert.ok((await readFile(file, "utf8")) === log);
-  } else assert.equal(file, undefined);
+  } else {
+    assert.equal(file, undefined);
+  }
   console.log(
     `hand: ${Buffer.byteLength(log)} bytes -> ${Array.from(output).length} points, exit ${exit}`,
   );
@@ -345,11 +344,11 @@ try {
   assert.ok(thirdParty.prompt.includes(PREAMBLE));
   assert.deepEqual(thirdParty.tools, ["bash"]);
   assert.equal(toolText(), "CUSTOM_RESULT");
-  const long = `BEGIN_MARK${"x".repeat(60000)}END_MARK`;
-  await probeBash(root, long, 7, long.slice(-51200));
+  const long = `BEGIN_MARK${"x".repeat(60_000)}END_MARK`;
+  await probeBash(root, long, 7, long.slice(-51_200));
   const lines = `BEGIN_MARK\n${"row\n".repeat(2200)}END_MARK`;
   await probeBash(root, lines, 0, lines.split("\n").slice(-2000).join("\n"));
-  await probeBash(root, `BEGIN_MARK${"🐈猫".repeat(45000)}END_MARK`, 0);
+  await probeBash(root, `BEGIN_MARK${"🐈猫".repeat(45_000)}END_MARK`, 0);
   await writeFile(
     join(agent, "settings.json"),
     JSON.stringify({

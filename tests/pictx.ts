@@ -329,7 +329,7 @@ try {
       command: [1, 2].map(() => ({ command, description: "Review" })),
     });
   const repeatedEdit = await repeated(fork(), `pictx exclude ${id}`);
-  assert.deepEqual(repeatedEdit.timeouts, [60000]);
+  assert.deepEqual(repeatedEdit.timeouts, [60_000]);
   assert.match(repeatedEdit.output, /declined this run/);
   const proactive = fork();
   const act = (command: string, yes = false) =>
@@ -352,7 +352,7 @@ try {
   assert.match(blocked.previews[0]!, /1:1/);
   assert.deepEqual(
     (await repeated(proactive, `pictx read ${id} 1:1`)).timeouts,
-    [60000],
+    [60_000],
   );
   assert.doesNotMatch(JSON.stringify(blocked.last), /PRIVATE_RESULT/);
   const excerpt = await act(`search ${id} _result`, true);
@@ -447,7 +447,7 @@ try {
     ["--hand-confirm-edits"],
     "GROUP",
   );
-  assert.deepEqual(confirmedGroup.timeouts, [60000]);
+  assert.deepEqual(confirmedGroup.timeouts, [60_000]);
   assert.match(confirmedGroup.output, /Not approved/);
   const group = await run(
     lifecycle,
@@ -605,9 +605,11 @@ try {
     );
     assert.equal(result.previews.length, mode === "match" ? 1 : 2);
     assert.equal(originalPresent(result), mode !== "match");
-    if (mode === "match")
+    if (mode === "match") {
       assert.match(result.output, /Applied: exclude .*delegated/);
-    else assert.match(result.output, /^Not approved/);
+    } else {
+      assert.match(result.output, /^Not approved/);
+    }
     const edits = open(path)
       .getBranch()
       .flatMap((e) =>
@@ -616,11 +618,12 @@ try {
           : [],
       );
     assert.equal(edits.length, mode === "match" ? 1 : 0);
-    if (mode === "match")
+    if (mode === "match") {
       assert.equal(
         (edits[0] as { authorization: string }).authorization,
         "delegated",
       );
+    }
   }
   const rejected = fork();
   fixture.rejectAt = requests.length + 2;

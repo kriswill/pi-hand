@@ -1,9 +1,7 @@
 import type { Client, Reply } from "./client.ts";
 
-import {
-  parseArgs,
-  type RpcSessionState,
-} from "@earendil-works/pi-coding-agent";
+import { parseArgs } from "@earendil-works/pi-coding-agent";
+import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { modelPreference } from "./model-preference.ts";
 import { clean } from "./view.ts";
 
@@ -79,17 +77,20 @@ export class ModelControls {
       this.restoringEffort = undefined;
       this.effortFailed = retry = true;
     }
-    if (this.selection && this.selection === id) this.selection = undefined;
+    if (this.selection && this.selection === id) {
+      this.selection = undefined;
+    }
     return retry;
   }
 
   report() {
     const { chat, session } = this.client;
-    if (this.restoreFailed)
+    if (this.restoreFailed) {
       chat.note(
         "Saved model unavailable. Check /status or choose another with /model before sending a prompt.",
         true,
       );
+    }
     if (
       this.requestedEffort &&
       (this.effortFailed ||
@@ -111,15 +112,18 @@ export class ModelControls {
       run.busy ||
       dialog.active ||
       !session.ready
-    )
+    ) {
       return false;
+    }
     this.pickerRequest = undefined;
     return true;
   }
 
   models(e: Reply<"get_available_models">) {
     const { scripted, api, chat, run, menu, session } = this.client;
-    if (!this.accept(e.id)) return;
+    if (!this.accept(e.id)) {
+      return;
+    }
     const models = e.data.models
       .map(({ provider, id, name }) => ({
         provider,
@@ -133,14 +137,14 @@ export class ModelControls {
             : clean(name),
       }))
       .filter((m) => !/[\p{Cc}\p{Cf}]/u.test(m.name));
-    if (!models.length)
+    if (!models.length) {
       chat.note(
         scripted
           ? "No demo model available."
           : "No models available. Retry /login, then /model. Check that you are using the same Pi profile.",
         true,
       );
-    else
+    } else {
       menu.choose(
         this.preference
           ? "Choose model · remember for future pi-hand launches"
@@ -148,32 +152,38 @@ export class ModelControls {
         models,
         (name) => {
           const model = models.find((m) => m.name === name);
-          if (model && !run.busy && session.ready)
+          if (model && !run.busy && session.ready) {
             this.selection = api.send({
               type: "set_model",
               provider: model.provider,
               modelId: model.id,
             });
+          }
         },
       );
+    }
   }
 
   levels(e: Reply<"get_available_thinking_levels">) {
     const { api, chat, run, menu, session } = this.client;
-    if (!this.accept(e.id)) return;
+    if (!this.accept(e.id)) {
+      return;
+    }
     const choices = e.data.levels.map((level) => ({
       name: level,
       group: "Model",
       description: level === session.state?.thinkingLevel ? "current" : "",
     }));
-    if (!choices.length)
+    if (!choices.length) {
       chat.note("No reasoning levels available for this model.");
-    else
+    } else {
       menu.choose("Reasoning effort", choices, (name) => {
         const level = e.data.levels.find((l) => l === name);
-        if (level && !run.busy && session.ready)
+        if (level && !run.busy && session.ready) {
           api.send({ type: "set_thinking_level", level });
+        }
       });
+    }
   }
 
   selected(e: Reply<"set_model">) {
@@ -182,22 +192,25 @@ export class ModelControls {
       this.restoring = undefined;
       // Pi reapplies profile defaults on model switch. Reapply only the
       // explicit CLI effort, using the session-only RPC before first sync.
-      if (this.requestedEffort)
+      if (this.requestedEffort) {
         this.restoringEffort = api.send({
           type: "set_thinking_level",
           level: this.requestedEffort,
         });
-      else return "restore";
+      } else {
+        return "restore";
+      }
       return "pending";
     }
     chat.note(`Model: ${e.data.provider}/${e.data.id}`);
     if (this.selection && this.selection === e.id) {
       this.selection = undefined;
-      if (this.preference && !this.preference.save(e.data))
+      if (this.preference && !this.preference.save(e.data)) {
         chat.note(
           "Model selected for this session only. Could not save the pi-hand preference.",
           true,
         );
+      }
     }
     return "selected";
   }

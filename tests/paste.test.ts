@@ -3,12 +3,12 @@ import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { pastedImage, pasteChoice, windowsPaste } from "../tui/paste.ts";
 import { imageBytes, maxImageBytes } from "../tui/input.ts";
 
-const bracket = (text: string) => `\x1b[200~${text}\x1b[201~`;
+const bracket = (text: string) => `\u001b[200~${text}\u001b[201~`;
 test("recognize standalone bracketed paths, not typed text, commands or snippets", () => {
   for (const [raw, path] of [
     ["/tmp/a.png", "/tmp/a.png"],
     ["'./a b.jpg' ", "./a b.jpg"],
-    ["../a\\ b.webp", "../a b.webp"],
+    [String.raw`../a\ b.webp`, "../a b.webp"],
     ["file:///tmp/shot%20one.PNG", "/tmp/shot one.PNG"],
   ] as const) {
     expect(pastedImage(bracket(raw))).toEqual({ raw, path });
@@ -20,20 +20,21 @@ test("recognize standalone bracketed paths, not typed text, commands or snippets
     "/image /tmp/a.png",
     "/tmp/a.png /tmp/b.png",
     "/tmp/a.png\n/tmp/b.png",
-    "/tmp/\x1b[31ma.png",
+    "/tmp/\u001b[31ma.png",
     "file:///tmp/%0aa.png",
     "https://example.test/a.jpg",
     "file:///tmp/a?fake.png",
     "/tmp/a.txt",
     "/tmp/a.png is an example",
-  ])
+  ]) {
     expect(pastedImage(bracket(text))).toBeUndefined();
+  }
 });
 
 test("only a reviewed, unclipped selection can read a path, and only once", () => {
   const size = { columns: 30, rows: 2 };
   const chooser = pasteChoice(() => size);
-  const selected: string[] = [];
+  const selected: Array<string> = [];
   const handle = (key: string) =>
     chooser.handle(
       key,
@@ -44,19 +45,19 @@ test("only a reviewed, unclipped selection can read a path, and only once", () =
     );
   const path = "/tmp/a long screenshot name.png";
   chooser.offer(bracket(path));
-  handle("\x01");
+  handle("\u0001");
   chooser.panel.render(30);
-  handle("\x01");
+  handle("\u0001");
   size.rows = 10;
   chooser.panel.render(30);
   handle("\r");
-  handle(bracket("\x01"));
+  handle(bracket("\u0001"));
   size.rows = 9;
-  handle("\x01");
+  handle("\u0001");
   expect(selected).toEqual([]);
   chooser.panel.render(30);
-  handle("\x01");
-  handle("\x01");
+  handle("\u0001");
+  handle("\u0001");
   expect(selected).toEqual([path]);
 });
 
@@ -68,10 +69,10 @@ test("clipboard bytes use the same type and size bounds as local images", () => 
 test("at 30×4 every approved filename is losslessly visible, including repeated spaces", () => {
   const size = { columns: 30, rows: 4 };
   const chooser = pasteChoice(() => size);
-  const selected: string[] = [];
+  const selected: Array<string> = [];
   const approve = () =>
     chooser.handle(
-      "\x01",
+      "\u0001",
       (path) => selected.push(path),
       () => {
         throw Error();
@@ -100,7 +101,7 @@ test("at 30×4 every approved filename is losslessly visible, including repeated
 });
 
 test("Windows Terminal empty paste must pair with a fresh, adjacent Ctrl+V release", () => {
-  const release = "\x1b[118;5:3u";
+  const release = "\u001b[118;5:3u";
   const pair = windowsPaste(true);
   expect(pair(release, true, 0)).toBe(false);
   expect(pair(bracket(""), true, 1)).toBe(false);

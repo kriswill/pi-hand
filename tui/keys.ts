@@ -19,7 +19,9 @@ export class Keys {
       menu.change(text);
     };
     editor.onSubmit = (text) => {
-      if (menu.choosing) return;
+      if (menu.choosing) {
+        return;
+      }
       menu.dismiss();
       this.submit(text);
     };
@@ -38,28 +40,42 @@ export class Keys {
       !drafts.readingClipboard &&
       !menu.choosing &&
       !/^\s*[!/]/.test(editor.getText());
-    if (this.pairedPaste(data, eligible)) data = "\x16";
+    if (this.pairedPaste(data, eligible)) {
+      data = "\u0016";
+    }
     // Pi filters releases for focused components only, after global listeners.
-    if (isKeyRelease(data)) return { consume: true };
+    if (isKeyRelease(data)) {
+      return { consume: true };
+    }
     const holding = restart.heldDraft();
     if (holding) {
       // Let Pi process cell-size replies after global input listeners.
-      if (data.startsWith("\x1b[6;") && data.endsWith("t")) return;
+      if (data.startsWith("\u001b[6;") && data.endsWith("t")) {
+        return;
+      }
       const quit = matchesKey(data, "ctrl+c") || matchesKey(data, "ctrl+d");
       if (!quit || holding.text) {
         holding.capture(data);
         redraw();
         return { consume: true };
       }
-      if (session.closing) restart.restarting = undefined;
+      if (session.closing) {
+        restart.restarting = undefined;
+      }
     }
-    if (session.closing) return { consume: true };
+    if (session.closing) {
+      return { consume: true };
+    }
     if (dialog.active) {
-      if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c"))
+      if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
         dialog.cancel();
-      else if (dialog.readable()) return;
+      } else if (dialog.readable()) {
+        return;
+      }
     } else if (!this.handlePaste(data, eligible)) {
-      if (drafts.readingClipboard || !this.shortcut(data)) return;
+      if (drafts.readingClipboard || !this.shortcut(data)) {
+        return;
+      }
     }
     return { consume: true };
   }
@@ -80,8 +96,9 @@ export class Keys {
         !matchesKey(data, "enter") &&
         !matchesKey(data, "alt+enter") &&
         !matchesKey(data, "ctrl+v")
-      )
+      ) {
         return false;
+      }
     } else if (
       eligible &&
       (matchesKey(data, "ctrl+v") ||
@@ -106,12 +123,15 @@ export class Keys {
       ((matchesKey(data, "backspace") &&
         !editor.getCursor().line &&
         !editor.getCursor().col) ||
-        (drafts.justStaged && (matchesKey(data, "ctrl+-") || data === "\x1f")))
+        (drafts.justStaged &&
+          (matchesKey(data, "ctrl+-") || data === "\u001f")))
     ) {
       drafts.pictures.remove(drafts.pictures.current.at(-1)!.id);
       drafts.justStaged = false;
       redraw();
-    } else return false;
+    } else {
+      return false;
+    }
     return true;
   }
 
@@ -137,13 +157,20 @@ export class Keys {
       editor.setText("");
       redraw();
     } else if (matchesKey(data, "ctrl+o")) {
-      if (!isKeyRepeat(data)) chat.toggle();
-    } else if (matchesKey(data, "ctrl+d") && !editor.getText()) exit();
-    else if (matchesKey(data, "ctrl+c")) {
+      if (!isKeyRepeat(data)) {
+        chat.toggle();
+      }
+    } else if (matchesKey(data, "ctrl+d") && !editor.getText()) {
+      exit();
+    } else if (matchesKey(data, "ctrl+c")) {
       playback.cancel();
-      if (run.busy) api.send({ type: "abort" });
-      else if (editor.getText()) editor.setText("");
-      else exit();
+      if (run.busy) {
+        api.send({ type: "abort" });
+      } else if (editor.getText()) {
+        editor.setText("");
+      } else {
+        exit();
+      }
     } else if (
       matchesKey(data, "escape") &&
       run.busy &&
@@ -155,7 +182,9 @@ export class Keys {
       const draft = editor.getExpandedText();
       editor.setText("");
       this.submit(draft, true);
-    } else return;
+    } else {
+      return;
+    }
     return true;
   }
 }

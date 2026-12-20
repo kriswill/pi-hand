@@ -13,17 +13,21 @@ export function timeline(
     width < 8 ||
     !/^[\p{L}\p{N}]/u.test(text) ||
     /^[^\n]*\||^\d+[.)]\s|^[^\n]+\n[=-]+(?:\n|$)/.test(text)
-  )
+  ) {
     return text;
-  if (/`|^ {0,3}(?:=+|-+)[ \t]*$/m.test(text)) return text;
+  }
+  if (/`|^ {0,3}(?:=+|-+)[ \t]*$/m.test(text)) {
+    return text;
+  }
   const mark = (glyph: string) =>
     theme ? ink(theme, user ? "accent" : "dim", glyph) : glyph;
   const prefix = mark(user ? "›" : "├─") + " ";
   if (
-    text.includes("\x1b") ||
+    text.includes("\u001b") ||
     /:\/\/|[\t\r|<>[\]*_~#$\\]|^\s*\d+[.)]\s|^[ +-]/m.test(text)
-  )
+  ) {
     return prefix + text;
+  }
   const continuation = user ? "  " : mark("│") + "  ";
   const rows = text
     .split("\n")

@@ -205,12 +205,12 @@ async function measure(old: boolean) {
   assert.ok("tool_call_id" in first && typeof first.tool_call_id === "string");
   const firstId = Number(first.tool_call_id.split("_").at(-1));
   function replay(
-    list: readonly string[],
-    commands: readonly string[],
+    list: ReadonlyArray<string>,
+    commands: ReadonlyArray<string>,
     batch = false,
   ) {
-    const bodies: unknown[] = [actual.first];
-    const tail: unknown[] = [];
+    const bodies: Array<unknown> = [actual.first];
+    const tail: Array<unknown> = [];
     const edits = batch
       ? [`pictx exclude ${targets.join(" ")}`]
       : plan.slice(pages);
@@ -267,9 +267,9 @@ async function measure(old: boolean) {
       filtered,
     ),
   ];
-  const total = (bodies: unknown[]) =>
+  const total = (bodies: Array<unknown>) =>
     bodies.reduce<number>((s, b) => s + bytes(b), 0);
-  const report = (name: string, bodies: unknown[]) => {
+  const report = (name: string, bodies: Array<unknown>) => {
     console.log(
       `${name}: requests=${bodies.length}, total=${total(bodies)}, final=${bytes(bodies.at(-1))}`,
     );
@@ -300,7 +300,9 @@ async function measure(old: boolean) {
       JSON.stringify(test.calls) === JSON.stringify(replay(expected, [cmd])),
       `${name} differs from replay`,
     );
-    if (old) assert.ok(total(test.calls) < total(actual.calls));
+    if (old) {
+      assert.ok(total(test.calls) < total(actual.calls));
+    }
     report(`actual ${name}`, test.calls);
   }
   const batch = `pictx exclude ${targets.join(" ")}`;
@@ -323,7 +325,9 @@ async function measure(old: boolean) {
     assert.equal(test.errors, 0);
     assert.equal(test.dialogs, 1);
     assert.equal(test.previews.length, 1);
-    for (const id of targets) assert.ok(test.previews[0]!.includes(id));
+    for (const id of targets) {
+      assert.ok(test.previews[0]!.includes(id));
+    }
     assert.match(test.previews[0]!, /24624 original output bytes/);
     assert.equal(
       open(branch)
@@ -487,11 +491,12 @@ try {
   await configure(agent);
   fixture.usage = true;
   for (const [name, size] of [
-    ["a", 16384],
+    ["a", 16_384],
     ["b", 8192],
-    ["decision", 24576],
-  ] as const)
+    ["decision", 24_576],
+  ] as const) {
     await writeFile(join(cwd, name), `${name}:`.padEnd(size, "x"));
+  }
   await measure(true);
   await measure(false);
   assert.equal(await readFile(join(cwd, "runs"), "utf8"), "a\nb\na\nb\n");

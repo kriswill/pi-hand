@@ -11,7 +11,8 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connect, type Event } from "../tui/rpc.ts";
+import { connect } from "../tui/rpc.ts";
+import type { Event } from "../tui/rpc.ts";
 import { reminder } from "../src/context/strategy.ts";
 import { configure, fixture, pi, requests, server } from "./fixture.ts";
 
@@ -41,9 +42,9 @@ async function client(
     prompt: (text: string | Input, confirm?: boolean) => Promise<string>,
   ) => Promise<void>,
   guarded = false,
-  extra: string[] = [],
+  extra: Array<string> = [],
 ) {
-  const events: Event[] = [];
+  const events: Array<Event> = [];
   const rpc = connect(
     {
       bin: pi!,
@@ -82,7 +83,7 @@ async function client(
               : undefined,
           });
     const limit = Date.now() + 8000;
-    const notes: string[] = [];
+    const notes: Array<string> = [];
     let acknowledged = false,
       done = false;
     while (Date.now() < limit) {
@@ -95,35 +96,48 @@ async function client(
         queue &&
         e.type === (during ? "compaction_start" : "tool_execution_start")
       ) {
-        if (during) await Bun.sleep(90);
+        if (during) {
+          await Bun.sleep(90);
+        }
         rpc.send({
           type: "prompt",
           message: "QUEUED_" + queue,
           streamingBehavior: queue,
         });
       }
-      if (e.type === "response" && !e.success) throw new Error(e.error);
+      if (e.type === "response" && !e.success) {
+        throw new Error(e.error);
+      }
       if (
         e.type === "message_end" &&
         e.message.role === "assistant" &&
         e.message.stopReason === "error"
-      )
+      ) {
         notes.push("model error");
-      if (e.type === "extension_error") throw new Error(e.error);
+      }
+      if (e.type === "extension_error") {
+        throw new Error(e.error);
+      }
       if (e.type === "extension_ui_request") {
-        if (e.method === "notify") notes.push(e.message);
-        if (e.method === "confirm")
+        if (e.method === "notify") {
+          notes.push(e.message);
+        }
+        if (e.method === "confirm") {
           rpc.send({
             type: "extension_ui_response",
             id: e.id,
             confirmed: confirm,
           });
+        }
       }
-      if (e.type === "compaction_end")
+      if (e.type === "compaction_end") {
         notes.push(
           `compacted ${e.reason} retry=${e.willRetry} ok=${!!e.result}`,
         );
-      if (e.type === "agent_settled") done = true;
+      }
+      if (e.type === "agent_settled") {
+        done = true;
+      }
       if (e.type === "response" && e.id === id) {
         // Failed RPC responses throw above, including manual compaction.
         if (e.command === "compact") {
@@ -137,7 +151,9 @@ async function client(
           done = true;
         }
       }
-      if (done && acknowledged) return notes.join("\n");
+      if (done && acknowledged) {
+        return notes.join("\n");
+      }
     }
     throw new Error(`Timed out: ${text.slice(0, 40)}`);
   }
@@ -207,8 +223,9 @@ try {
       "FIRST_MARK",
       "SECOND_MARK",
       "THIRD_MARK",
-    ])
+    ]) {
       assert.ok(body.includes(mark));
+    }
     assert.doesNotMatch(body, /RESULT_MARK|pi-hand:context|tool_calls/);
     assert.ok((await raw()).startsWith(before));
   });
@@ -312,8 +329,11 @@ try {
     )!;
     await client(path, async (prompt) => {
       const start = requests.length;
-      if (reason === "threshold") fixture.nextInput = 3900;
-      else fixture.failOnce = "overflow";
+      if (reason === "threshold") {
+        fixture.nextInput = 3900;
+      } else {
+        fixture.failOnce = "overflow";
+      }
       const latest = "LATEST_MARK " + "word ".repeat(words) + "END_MARK";
       const notes = await prompt(latest);
       const overflow = reason === "overflow";
@@ -346,8 +366,9 @@ try {
       if (overflow) {
         const retry = userTexts(primary[1]!.messages);
         assert.ok(retry.some((s) => s.includes("SUMMARY_FIXTURE")));
-        if (words === 5) assert.equal(retry.at(-1), latest);
-        else {
+        if (words === 5) {
+          assert.equal(retry.at(-1), latest);
+        } else {
           assert.ok(summaries.some((s) => s.includes(latest)));
           assert.equal(retry.length, 1);
           assert.ok(!retry[0]!.includes("LATEST_MARK"));
@@ -374,10 +395,12 @@ try {
       );
       assert.ok(!(await readFile(path, "utf8")).includes("context compacted:"));
       const next = JSON.stringify(wire());
-      for (const mark of ["PROJECT_MARK", "SUMMARY_FIXTURE", "AFTER_AUTO"])
+      for (const mark of ["PROJECT_MARK", "SUMMARY_FIXTURE", "AFTER_AUTO"]) {
         assert.ok(next.includes(mark));
-      if (!overflow || words === 5)
+      }
+      if (!overflow || words === 5) {
         assert.ok(userTexts(wire()).includes(latest));
+      }
       console.log(
         `Auto ${reason}: edited=${modified}, latest=${words} words, primary requests=${primary.length}`,
       );
@@ -426,8 +449,11 @@ try {
     await client(
       path,
       async (prompt) => {
-        if (reason === "threshold") fixture.nextInput = 3900;
-        else fixture.failOnce = "overflow";
+        if (reason === "threshold") {
+          fixture.nextInput = 3900;
+        } else {
+          fixture.failOnce = "overflow";
+        }
         const notes = await prompt({
           text: "GUARDED " + "word ".repeat(words) + "END",
           image,
@@ -442,9 +468,12 @@ try {
         assert.equal(primary.length, reason === "overflow" ? 2 : 1);
         const original = realUsers(primary[0]!);
         assert.equal(original.length, 3);
-        if (image) assert.ok(JSON.stringify(original).includes(png));
-        if (reason === "overflow")
+        if (image) {
+          assert.ok(JSON.stringify(original).includes(png));
+        }
+        if (reason === "overflow") {
           assert.deepEqual(realUsers(primary[1]!), original);
+        }
         await prompt("NEXT_GUARDED");
         assert.deepEqual(realUsers(requests.at(-1)!), [
           ...original,
@@ -530,8 +559,9 @@ try {
         const primary = primarySince(index);
         assert.match(notes, /compacted overflow retry=true ok=true/);
         assert.equal(primary.length, queue === "steer" ? 2 : 3);
-        if (queue === "followUp")
+        if (queue === "followUp") {
           assert.deepEqual(realUsers(primary[1]!), realUsers(primary[0]!));
+        }
         const original = realUsers(primary[0]!);
         const expected = [...original, user("QUEUED_" + queue)];
         assert.deepEqual(realUsers(primary.at(-1)!), expected);
@@ -570,7 +600,7 @@ try {
   brokenManager.appendCustomEntry("other-extension", {});
   const checkpoint = brokenManager.appendCompaction("BROKEN", edit.id, 100);
   const fork = brokenManager.createBranchedSession(checkpoint)!;
-  for (const path of [broken, fork, broken])
+  for (const path of [broken, fork, broken]) {
     await client(
       path,
       async (prompt) => {
@@ -580,6 +610,7 @@ try {
       },
       true,
     );
+  }
   const cancelled = open().createBranchedSession(edit.id)!;
   await client(
     cancelled,
@@ -602,7 +633,7 @@ try {
   ]);
   cancelledManager.appendCompaction(
     "SUMMARY_FIXTURE",
-    cancelledManager.getLeafId()!,
+    cancelledManager.getLeafId(),
     100,
   );
   await client(
@@ -630,7 +661,7 @@ try {
     },
     true,
   );
-  await configure(agent, false, 32768);
+  await configure(agent, false, 32_768);
   await client(
     growing,
     async (prompt) => {
@@ -665,7 +696,7 @@ try {
         assert.equal(tail.content.includes(reminder), expected);
       }
       await step("Old build", "printf '%06000d' 0", 100, false);
-      await step("High pressure", "printf next", 25000, true);
+      await step("High pressure", "printf next", 25_000, true);
       await step("Lower pressure", "printf next", 100, false);
       fixture.failOnce = "overflow";
       const index = requests.length;
@@ -678,12 +709,12 @@ try {
           .slice(index)
           .every((r) => !JSON.stringify(r).includes(reminder)),
       );
-      await step("After rollover", "printf next", 25000, false);
+      await step("After rollover", "printf next", 25_000, false);
       assert.ok(!JSON.stringify(requests.at(-1)).includes("0".repeat(6000)));
       await step("New build", "printf '%06000d' 1", 100, false);
-      await step("New pressure", "printf next", 25000, true);
+      await step("New pressure", "printf next", 25_000, true);
       await step("Low again", "printf next", 100, false);
-      await step("Budget spent", "printf next", 25000, false);
+      await step("Budget spent", "printf next", 25_000, false);
     },
     true,
     ["--hand-feedback", "--hand-strategy", "pressure-aware"],

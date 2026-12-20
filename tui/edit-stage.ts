@@ -16,15 +16,18 @@ export interface Edit {
 
 // Only numeric observations of a committed projection change can animate.
 export function decodeEdit(payload?: string): Edit | undefined {
-  if (!payload || payload.length > 256) return;
+  if (!payload || payload.length > 256) {
+    return;
+  }
   try {
     const { actor, before, after, window } = JSON.parse(payload);
     if (
       (actor === "model" || actor === "operator") &&
       window > 0 &&
       [before, after, window].every((x) => Number.isSafeInteger(x) && x >= 0)
-    )
+    ) {
       return { actor, before, after, window };
+    }
   } catch {
     /* unknown version or malformed data */
   }
@@ -40,7 +43,7 @@ function light(s: string, amount: number) {
   return styleText(s, { fg: rgbColor(rgb[0]!, rgb[1]!, rgb[2]!) }, "truecolor");
 }
 const format = (n: number) =>
-  n >= 10000 ? `${(n / 1000).toFixed(1)}K` : String(n);
+  n >= 10_000 ? `${(n / 1000).toFixed(1)}K` : String(n);
 export function editLine(edit: Edit, width: number) {
   const label =
     edit.actor === "model"
@@ -57,8 +60,9 @@ export function editLine(edit: Edit, width: number) {
 }
 
 export function editFrame(edit: Edit, time: number, width: number) {
-  if (!motion || monochrome || width < 26 || time >= duration)
+  if (!motion || monochrome || width < 26 || time >= duration) {
     return [editLine(edit, width)];
+  }
   const start = clamp(edit.before / edit.window),
     end = clamp(edit.after / edit.window);
   const since = time - hit;
@@ -117,15 +121,18 @@ export function editFrame(edit: Edit, time: number, width: number) {
     bar +
     light(` ${Math.round(level * 100)}%`, flash);
   function sparks(side: number) {
-    if (since < 0 || since > 0.95) return "";
+    if (since < 0 || since > 0.95) {
+      return "";
+    }
     const dots = Array<string>(width).fill(" ");
     for (let i = 0; i < 12; i++) {
       const t = since - (i % 4) * 0.022;
       const x = Math.round(
         offset + 8 + edge + Math.cos(i * 2.4 + side) * (1 + 32 * t),
       );
-      if (t >= 0 && t < 0.4 + (i % 5) * 0.11 && x >= 0 && x < width)
+      if (t >= 0 && t < 0.4 + (i % 5) * 0.11 && x >= 0 && x < width) {
         dots[x] = light(t > 0.55 ? "." : i % 2 ? "·" : "˙", 1 - t);
+      }
     }
     return dots.join("").trimEnd();
   }
@@ -144,14 +151,20 @@ export function editStage(redraw: () => void) {
     active = undefined;
   }
   function play(edit: Edit, width: number, height: number) {
-    if (!motion || width < 26 || height < 14) return finish();
+    if (!motion || width < 26 || height < 14) {
+      return finish();
+    }
     // A small follow-up gets its own inline receipt, not the active stage.
-    if (Math.abs(edit.before - edit.after) / edit.window <= 0.005) return;
+    if (Math.abs(edit.before - edit.after) / edit.window <= 0.005) {
+      return;
+    }
     finish();
     active = edit;
     start = performance.now();
     timer = setInterval(() => {
-      if (performance.now() - start >= duration * 1000) finish();
+      if (performance.now() - start >= duration * 1000) {
+        finish();
+      }
       redraw();
     }, 1000 / 30);
   }

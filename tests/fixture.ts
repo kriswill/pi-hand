@@ -17,17 +17,22 @@ export const pi =
       (process.platform !== "win32"
         ? Bun.which("pi", { PATH: join(import.meta.dir, "../scripts/bun-bin") })
         : undefined)));
-if (!pi)
+if (!pi) {
   throw new Error(
     "Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.",
   );
-if (!installed) console.log(`Testing ${pi}`);
+}
+if (!installed) {
+  console.log(`Testing ${pi}`);
+}
 
 export type RequestBody = {
-  messages: { role: string; content: string }[];
-  tools?: { function: { name: string; parameters: { required: string[] } } }[];
+  messages: Array<{ role: string; content: string }>;
+  tools?: Array<{
+    function: { name: string; parameters: { required: Array<string> } };
+  }>;
 };
-export const requests: RequestBody[] = [];
+export const requests: Array<RequestBody> = [];
 export type BashCall = {
   sessionTitle?: string;
   command: string;
@@ -38,13 +43,13 @@ export const fixture: {
   hold?: Promise<void>;
   rejectAt?: number;
   bashCall?: BashCall;
-  sequence?: BashCall[];
+  sequence?: Array<BashCall>;
   repeat?: number;
   summaryDelay?: number;
   overflows?: number;
   failOnce?: number | "overflow";
   nextInput?: number;
-  inputSequence?: number[];
+  inputSequence?: Array<number>;
   truncate?: boolean;
   reply?: string;
   summaryReply?: string;
@@ -67,20 +72,27 @@ export const server = await serve({
       return new Response(null, { status: 404 });
     }
     const body = (await req.json()) as RequestBody;
-    if (fixture.demo) return fixture.demo(body);
+    if (fixture.demo) {
+      return fixture.demo(body);
+    }
     requests.push(body);
-    if (fixture.hold) await fixture.hold;
-    if (fixture.summaryDelay && !body.tools?.length)
+    if (fixture.hold) {
+      await fixture.hold;
+    }
+    if (fixture.summaryDelay && !body.tools?.length) {
       await sleep(fixture.summaryDelay);
+    }
     if (fixture.overflows && body.tools?.length) {
       fixture.overflows--;
       fixture.failOnce = "overflow";
     }
-    if (requests.length === fixture.rejectAt) fixture.failOnce = 400;
+    if (requests.length === fixture.rejectAt) {
+      fixture.failOnce = 400;
+    }
     if (fixture.failOnce) {
       const status = fixture.failOnce;
       fixture.failOnce = undefined;
-      if (status === "overflow")
+      if (status === "overflow") {
         return Response.json(
           {
             error: {
@@ -91,6 +103,7 @@ export const server = await serve({
           },
           { status: 400 },
         );
+      }
       return Response.json(
         { error: { message: "Synthetic failure" } },
         { status },
@@ -139,7 +152,7 @@ export const server = await serve({
     );
     const input = fixture.inputSequence?.shift() ?? fixture.nextInput ?? 100;
     fixture.nextInput = undefined;
-    if (fixture.usage)
+    if (fixture.usage) {
       chunks.push(
         JSON.stringify({
           id: "test",
@@ -155,6 +168,7 @@ export const server = await serve({
           },
         }),
       );
+    }
     return new Response(
       [...chunks, "[DONE]"].map((c) => `data: ${c}\n\n`).join(""),
       {
@@ -167,7 +181,7 @@ export const server = await serve({
 export async function configure(
   agent: string,
   priced = false,
-  contextWindow = 100000,
+  contextWindow = 100_000,
   midSystem = false,
 ) {
   await writeFile(

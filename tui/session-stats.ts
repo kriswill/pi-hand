@@ -23,7 +23,9 @@ export class SessionStats {
   }
 
   failure(id?: string) {
-    if (id === this.statusRequest?.id) this.cancelStatus();
+    if (id === this.statusRequest?.id) {
+      this.cancelStatus();
+    }
   }
 
   show(command: "/status" | "/usage") {
@@ -49,10 +51,14 @@ export class SessionStats {
   // bursts (parallel tool results) without polling or rebuilding the chat.
   schedule() {
     const { session } = this.client;
-    if (this.usageTimer || session.closing || !session.ready) return;
+    if (this.usageTimer || session.closing || !session.ready) {
+      return;
+    }
     this.usageTimer = setTimeout(() => {
       this.usageTimer = undefined;
-      if (session.ready && !session.closing) this.requestUsage();
+      if (session.ready && !session.closing) {
+        this.requestUsage();
+      }
     }, 40);
   }
 
@@ -94,24 +100,29 @@ export class SessionStats {
           ),
         );
         ui.scrollToBottom();
-      } else chat.note("Session changed. Retry /status.", true);
+      } else {
+        chat.note("Session changed. Retry /status.", true);
+      }
     }
     if (session.state?.sessionId === e.data.sessionId) {
       const percent = e.data.contextUsage?.percent ?? null;
-      if (e.id && e.id === this.usageRequest) session.usage = percent;
+      if (e.id && e.id === this.usageRequest) {
+        session.usage = percent;
+      }
       if (
         session.ready &&
         !run.busy &&
         !session.closing &&
         this.pressure.sample(e.data.sessionId, e.id, percent) &&
         percent !== null
-      )
+      ) {
         chat.addChild(
           pressureNotice(
             percent,
             menu.items.some((item) => item.name === "context" && !item.source),
           ),
         );
+      }
     }
   }
 }

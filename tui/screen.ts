@@ -31,30 +31,35 @@ export function header(client: Client) {
       ].map((l) => truncateToWidth(l, width)),
     ),
   );
-  if (!scripted && config.args.includes("--no-extensions"))
+  if (!scripted && config.args.includes("--no-extensions")) {
     chat.note(
       "Other extensions disabled for this run (--no-extensions).",
       true,
     );
-  if (scripted)
+  }
+  if (scripted) {
     chat.note(
       "Auto demo · Scripted replies and usage · Real Bash, trace cleanup and compaction · Esc to stop",
     );
+  }
 }
 
 function widgetArea({ terminal, session }: Client, below: boolean) {
   return lines((width) => {
     const limit = Math.min(6, Math.floor(terminal.rows / 6));
-    const rows: string[] = [];
+    const rows: Array<string> = [];
     for (const widget of session.widgets.values()) {
-      if (widget.below !== below) continue;
+      if (widget.below !== below) {
+        continue;
+      }
       for (const row of widget.rows) {
         if (rows.length >= limit) {
-          if (limit)
+          if (limit) {
             rows[limit - 1] = paint(
               "muted",
               truncateToWidth("  … more widget lines", width),
             );
+          }
           return rows;
         }
         rows.push(truncateToWidth("  " + row, width));
@@ -71,11 +76,15 @@ function activityRows(
   attached: boolean,
 ) {
   const rows = [];
-  if (terminal.rows >= 10) rows.push(attached ? paint("dim", " ┆") : "");
+  if (terminal.rows >= 10) {
+    rows.push(attached ? paint("dim", " ┆") : "");
+  }
   rows.push(
     " " + activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1),
   );
-  if (terminal.rows >= 14) rows.push("");
+  if (terminal.rows >= 14) {
+    rows.push("");
+  }
   return rows;
 }
 
@@ -88,15 +97,22 @@ function progress(
   return lines((width) => {
     const { session, run, terminal, edit } = client;
     const rows = [];
-    if (!session.ready)
+    if (!session.ready) {
       rows.push(session.state ? "Loading session…" : "Starting Pi…");
+    }
     const collecting = heldDraft();
-    if (collecting?.text)
+    if (collecting?.text) {
       rows.push("Holding unsent draft during reload · Ctrl+C clears");
-    if (drafts.readingClipboard)
+    }
+    if (drafts.readingClipboard) {
       rows.push("Reading clipboard image… Esc cancels");
-    if (run.queued) rows.push(`${run.queued} queued`);
-    if (terminal.rows < 14 || width < 26) edit.finish();
+    }
+    if (run.queued) {
+      rows.push(`${run.queued} queued`);
+    }
+    if (terminal.rows < 14 || width < 26) {
+      edit.finish();
+    }
     return [
       ...rows.map((s) => truncateToWidth(" " + s, width)),
       ...(run.busy && !viewport.isFollowingEnd
@@ -109,7 +125,9 @@ function progress(
 
 function footer({ terminal, session, menu, run, edit, update }: Client) {
   return lines((width) => {
-    if (menu.active) return menu.render(width);
+    if (menu.active) {
+      return menu.render(width);
+    }
     const name =
       session.ready && noModel(session.state?.model)
         ? "/login · Connect provider"
@@ -139,7 +157,7 @@ function footer({ terminal, session, menu, run, edit, update }: Client) {
       paint("muted", "  " + line),
       ...notice,
       ...Array.from(session.statuses.values(), (text) =>
-        truncateToWidth(clean(text).replace(/\s+/g, " "), width),
+        truncateToWidth(clean(text).replaceAll(/\s+/g, " "), width),
       ),
     ];
   });

@@ -26,17 +26,23 @@ export function liveStatus(pi: ExtensionAPI) {
   }
   pi.on("session_shutdown", reset);
   pi.on("tool_execution_start", () => {
-    if (!refresh) return;
+    if (!refresh) {
+      return;
+    }
     tools++;
     refresh();
   });
   pi.on("tool_execution_end", () => {
-    if (!refresh) return;
+    if (!refresh) {
+      return;
+    }
     tools = Math.max(0, tools - 1);
     refresh();
   });
   pi.on("message_update", ({ assistantMessageEvent: event }) => {
-    if (!refresh || !("partial" in event)) return;
+    if (!refresh || !("partial" in event)) {
+      return;
+    }
     current = event.partial.usage.output;
     if (event.type === "text_delta" && !streaming) {
       streaming = true;
@@ -44,7 +50,9 @@ export function liveStatus(pi: ExtensionAPI) {
     }
   });
   pi.on("message_end", ({ message }) => {
-    if (!refresh || message.role !== "assistant") return;
+    if (!refresh || message.role !== "assistant") {
+      return;
+    }
     reported += message.usage.output;
     current = 0;
     streaming = false;
@@ -59,7 +67,9 @@ export function liveStatus(pi: ExtensionAPI) {
       keys = getKeys;
     },
     start(ctx: ExtensionContext, start: number) {
-      if (refresh) return;
+      if (refresh) {
+        return;
+      }
       refresh = () => {
         const phase = tools ? "Running" : streaming ? "Writing" : "Thinking";
         const elapsed = Math.floor((performance.now() - start) / 1000);

@@ -65,69 +65,88 @@ const unsupported = "Unsupported command. Use /help for available controls.";
 // Early actions bypass prompt history and the normal session readiness gate.
 export function resolveCommand(
   input: string,
-  items: Item[],
+  items: Array<Item>,
   devReload: boolean,
 ) {
   const cmd = input.split(/\s/, 1)[0]!;
   const arg = input.slice(cmd.length).trim();
-  if (cmd === "/login") return { kind: "login" } as const;
-  if (input === "/quit" || input === "/exit") return { kind: "exit" } as const;
-  if (input === "/sync") return { kind: "sync" } as const;
-  if (cmd === "/reload" && devReload) return { kind: "reload", arg } as const;
-  if (input.startsWith("!"))
+  if (cmd === "/login") {
+    return { kind: "login" } as const;
+  }
+  if (input === "/quit" || input === "/exit") {
+    return { kind: "exit" } as const;
+  }
+  if (input === "/sync") {
+    return { kind: "sync" } as const;
+  }
+  if (cmd === "/reload" && devReload) {
+    return { kind: "reload", arg } as const;
+  }
+  if (input.startsWith("!")) {
     return { kind: "error", message: unsupported } as const;
-  if (!cmd.startsWith("/")) return { kind: "text" } as const;
+  }
+  if (!cmd.startsWith("/")) {
+    return { kind: "text" } as const;
+  }
   const name = cmd.slice(1);
   const item = items.find((i) => i.name === name);
   if (reserved.has(name)) {
-    if (arg && !acceptsArgs.has(cmd))
+    if (arg && !acceptsArgs.has(cmd)) {
       return {
         kind: "error",
         message: `Use ${cmd} without arguments.`,
       } as const;
-    if (cmd !== "/context") return { kind: "local", cmd, arg } as const;
-    if (item && !item.source) return { kind: "context" } as const;
-  } else if (item?.source)
+    }
+    if (cmd !== "/context") {
+      return { kind: "local", cmd, arg } as const;
+    }
+    if (item && !item.source) {
+      return { kind: "context" } as const;
+    }
+  } else if (item?.source) {
     return {
       kind: "remote",
       message: input.replace(/^(\S+)\s+/, "$1 "),
     } as const;
+  }
   return { kind: "error", message: unsupported } as const;
 }
 
 export function catalog(
-  remote: Pick<Remote, "name" | "source" | "description">[],
+  remote: Array<Pick<Remote, "name" | "source" | "description">>,
   workspace = false,
   devReload = false,
 ) {
   const names = new Set(
     remote.filter((c) => c.source === "extension").map((c) => c.name),
   );
-  const items: Item[] = local
+  const items: Array<Item> = local
     .filter(
       ([group, name]) =>
         (group !== "Workspace" || workspace) &&
         (name !== "context" || names.has("hand")),
     )
     .map(([group, name, description]) => ({ group, name, description }));
-  if (devReload)
+  if (devReload) {
     items.push({
       group: "Setup",
       name: "reload",
       description: "reload live TypeScript when idle and resume this session",
     });
+  }
   for (const c of remote) {
     if (
       !/^[^\s\p{Cc}\p{Cf}]+$/u.test(c.name) ||
       reserved.has(c.name) ||
       items.some((i) => i.name === c.name)
-    )
+    ) {
       continue;
+    }
     items.push({
       group: "Pi",
       name: c.name,
       source: c.source,
-      description: `${c.source} · ${clean(c.description ?? "").replace(/\s+/g, " ")}`,
+      description: `${c.source} · ${clean(c.description ?? "").replaceAll(/\s+/g, " ")}`,
     });
   }
   return items;
@@ -154,7 +173,9 @@ function keys(width: number) {
   return Array.from({ length: n }, (_, i) =>
     Array.from({ length: cols }, (_, j) => {
       const entry = shortcuts[i + n * j];
-      if (!entry) return "";
+      if (!entry) {
+        return "";
+      }
       const row = truncateToWidth(
         "  " + paint("accent", entry[0].padEnd(11)) + paint("muted", entry[1]),
         size,
@@ -163,7 +184,7 @@ function keys(width: number) {
     }).join(""),
   );
 }
-export function helpPanel(items: Item[]) {
+export function helpPanel(items: Array<Item>) {
   return lines((width) => {
     const out = [""];
     let group = "";
@@ -175,7 +196,9 @@ export function helpPanel(items: Item[]) {
       }
       const label = "    /" + item.name;
       const stacked = visibleWidth(label) >= indent;
-      if (stacked) out.push(truncateToWidth(label, width));
+      if (stacked) {
+        out.push(truncateToWidth(label, width));
+      }
       wrapTextWithAnsi(item.description, width - indent).forEach((line, i) =>
         out.push(
           (!stacked && !i ? label : "").padEnd(indent) + paint("muted", line),
@@ -188,7 +211,7 @@ export function helpPanel(items: Item[]) {
   });
 }
 
-export function filter(items: Item[], text: string) {
+export function filter(items: Array<Item>, text: string) {
   const q = text.toLowerCase();
   const terms = q.split(/\s+/);
   const ranked = items.map((item) => {
@@ -198,9 +221,11 @@ export function filter(items: Item[], text: string) {
     if (item.search && !Number.isFinite(rank)) {
       const { aliases, models } = item.search;
       const direct = `${name} ${aliases}`;
-      if (terms.every((t) => direct.includes(t))) rank = 3;
-      else if (terms.every((t) => direct.includes(t) || models.includes(t)))
+      if (terms.every((t) => direct.includes(t))) {
+        rank = 3;
+      } else if (terms.every((t) => direct.includes(t) || models.includes(t))) {
         rank = 4;
+      }
     }
     return { item, rank };
   });
@@ -211,14 +236,14 @@ export function filter(items: Item[], text: string) {
 }
 
 export class CommandMenu {
-  items: Item[] = [];
-  private shown: Item[] = [];
+  items: Array<Item> = [];
+  private shown: Array<Item> = [];
   private index = 0;
   private moved = false;
   private shortcuts = false;
   private choices?: {
     title: string;
-    items: Item[];
+    items: Array<Item>;
     choose: (name: string) => void;
   };
   constructor(private height: () => number) {}
@@ -241,7 +266,7 @@ export class CommandMenu {
         ? filter(this.items, text.slice(1))
         : [];
   }
-  choose(title: string, items: Item[], choose: (name: string) => void) {
+  choose(title: string, items: Array<Item>, choose: (name: string) => void) {
     this.choices = {
       title,
       items: items.toSorted(
@@ -260,10 +285,16 @@ export class CommandMenu {
   }
   render(width: number) {
     const limit = Math.max(1, this.height() - 7);
-    if (this.shortcuts) return keys(width).slice(0, limit);
-    if (!this.active) return [];
-    const rows: string[] = [];
-    if (this.choices) rows.push(" " + this.choices.title);
+    if (this.shortcuts) {
+      return keys(width).slice(0, limit);
+    }
+    if (!this.active) {
+      return [];
+    }
+    const rows: Array<string> = [];
+    if (this.choices) {
+      rows.push(" " + this.choices.title);
+    }
     const count = Math.min(8, Math.max(1, limit - rows.length - 1));
     const start = Math.max(
       0,
@@ -287,16 +318,18 @@ export class CommandMenu {
           : `   ${label}${gap}${paint("muted", desc)}`,
       );
     });
-    if (!labels.length) rows.push(" No matches · Esc to cancel");
-    else if (this.shown.length > count)
+    if (!labels.length) {
+      rows.push(" No matches · Esc to cancel");
+    } else if (this.shown.length > count) {
       rows.push(
         paint(
           "muted",
           `   ${this.index + 1} of ${this.shown.length} · ↑↓ for more`,
         ),
       );
-    else if (this.choices)
+    } else if (this.choices) {
       rows.push(paint("muted", " ↑↓ move · enter select · esc cancel"));
+    }
     return rows.slice(0, limit).map((row) => truncateToWidth(row, width));
   }
   handle(
@@ -309,24 +342,35 @@ export class CommandMenu {
       this.shortcuts = !this.shortcuts;
       return true;
     }
-    if (!this.active) return false;
+    if (!this.active) {
+      return false;
+    }
     if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
       const clear = this.choosing || matchesKey(data, "ctrl+c");
       this.dismiss();
-      if (clear) set("");
+      if (clear) {
+        set("");
+      }
       return true;
     }
-    if (this.shortcuts) return false;
+    if (this.shortcuts) {
+      return false;
+    }
     if (matchesKey(data, "up") || matchesKey(data, "down")) {
       const n = this.shown.length;
-      if (n)
+      if (n) {
         this.index = (this.index + (matchesKey(data, "up") ? -1 : 1) + n) % n;
+      }
       this.moved = true;
       return true;
     }
-    if (!matchesKey(data, "enter") && !matchesKey(data, "tab")) return false;
+    if (!matchesKey(data, "enter") && !matchesKey(data, "tab")) {
+      return false;
+    }
     const choice = this.shown[this.index];
-    if (!choice) return true;
+    if (!choice) {
+      return true;
+    }
     const name = choice.name;
     if (this.choices) {
       if (matchesKey(data, "tab")) {

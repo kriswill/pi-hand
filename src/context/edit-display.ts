@@ -1,7 +1,7 @@
-import {
-  estimateTokens,
-  type ExtensionAPI,
-  type ExtensionContext,
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionAPI,
+  ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { kind, projectedRows, readView } from "./projection.ts";
 
@@ -29,20 +29,24 @@ export function saveEdit(
   try {
     // Pi already projects the latest checkpoint summary and retained tail.
     // Compare that same base on both sides, never the pre-compaction history.
-    if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true && window)
+    if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true && window) {
       before = measure(ctx);
+    }
   } catch {
     /* unmeasurable, e.g. recovering a stale branch */
   }
   pi.appendEntry(kind, decision);
-  if (before === undefined) return;
+  if (before === undefined) {
+    return;
+  }
   try {
     const after = measure(ctx);
-    if (before !== after)
+    if (before !== after) {
       ctx.ui.setStatus(
         "pi-hand:edit-v1",
         JSON.stringify({ actor, before, after, window }),
       );
+    }
   } catch {
     /* the existing confirmation notice still reports the decision */
   }

@@ -18,7 +18,9 @@ test("only the failure count is red in folded and expanded shell runs", () => {
   chat.tool("2", "bash", { command: "false" });
   chat.result("2", "missing file\n\nExit code: 1 · 0.001s", true);
   for (const open of [false, true]) {
-    if (open) chat.toggle();
+    if (open) {
+      chat.toggle();
+    }
     const rendered = chat.render(100).join("\n");
     expect(rendered).toContain(
       paint("muted", " · ") + paint("error", "1 failed"),
@@ -111,7 +113,9 @@ test("a failed check stays visible above a long run of passing checks", () => {
   }
   chat.toggle();
   const expanded = display(chat);
-  for (const row of output) expect(expanded).toContain(row);
+  for (const row of output) {
+    expect(expanded).toContain(row);
+  }
 });
 
 test("prefer the latest explicit diagnostic, without repeating one already in the tail", () => {
@@ -139,8 +143,9 @@ test("a wrapped passing row cannot stand in for the actual diagnostic", () => {
     `${prefix} unexpected hue\n${"ok pass\n".repeat(8)}ok   ${"x".repeat(24)} ${prefix} example\nok done\n\nExit code: 1 · 0.001s`,
     true,
   );
-  for (const width of [32, 33])
+  for (const width of [32, 33]) {
     expect(display(chat, width)).toContain("unexpected hue");
+  }
 });
 
 test("reload receipt aligns with Worked for and retains timing at narrow widths", () => {

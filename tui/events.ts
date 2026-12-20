@@ -20,11 +20,17 @@ export class Events {
     if (e.type === "extension_error") {
       chat.note(`Extension error (${e.event}): ${e.error}`, true);
     } else if (e.type === "response") {
-      if (!this.sync.response(e)) return;
+      if (!this.sync.response(e)) {
+        return;
+      }
     } else if (e.type === "extension_ui_request") {
-      if (playback.accept(e)) return;
+      if (playback.accept(e)) {
+        return;
+      }
       this.extension(e);
-    } else this.agent(e);
+    } else {
+      this.agent(e);
+    }
     clock(run.busy && !dialog.active && !session.closing);
     redraw();
   }
@@ -34,19 +40,23 @@ export class Events {
     const { edit, chat, editor, dialog, status, session } = this.client;
     switch (e.method) {
       case "notify":
-        if (playback.saved(e.message) && e.notifyType === "info")
+        if (playback.saved(e.message) && e.notifyType === "info") {
           chat.note("Demo · Trace kept in history.");
-        else chat.note(e.message, e.notifyType === "error");
+        } else {
+          chat.note(e.message, e.notifyType === "error");
+        }
         break;
       case "setStatus":
         return this.extensionStatus(e);
       case "setWidget":
-        if (e.widgetLines?.length)
+        if (e.widgetLines?.length) {
           session.widgets.set(e.widgetKey, {
             below: e.widgetPlacement === "belowEditor",
             rows: e.widgetLines.flatMap((line) => clean(line).split("\n")),
           });
-        else session.widgets.delete(e.widgetKey);
+        } else {
+          session.widgets.delete(e.widgetKey);
+        }
         break;
       case "setTitle":
         break;
@@ -55,8 +65,9 @@ export class Events {
           !drafts.readingClipboard &&
           !drafts.paste.active &&
           !editor.getText()
-        )
+        ) {
           editor.setText(e.text);
+        }
         break;
       default:
         drafts.cancelPaste();
@@ -78,26 +89,33 @@ export class Events {
         run.busy &&
         session.state &&
         e.statusText === session.state.sessionId
-      )
+      ) {
         restart.reload.request("Model requested reload");
-    } else if (e.statusKey === "pi-hand:workspace")
+      }
+    } else if (e.statusKey === "pi-hand:workspace") {
       session.trustedSession = e.statusText;
-    else if (e.statusKey === "pi-hand:edit-v1") {
+    } else if (e.statusKey === "pi-hand:edit-v1") {
       const event = decodeEdit(e.statusText);
       if (event && !session.closing) {
-        if (!dialog.active) edit.play(event, terminal.columns, terminal.rows);
+        if (!dialog.active) {
+          edit.play(event, terminal.columns, terminal.rows);
+        }
         chat.edit((width) =>
           edit.showing(event) ? [] : [editLine(event, width)],
         );
       }
-    } else if (e.statusKey === "pi-hand:auth")
+    } else if (e.statusKey === "pi-hand:auth") {
       session.profile.auth = e.statusText;
-    else if (e.statusKey === "pi-hand:account")
+    } else if (e.statusKey === "pi-hand:account") {
       session.profile.account = e.statusText;
-    else if (e.statusKey === "pi-hand:mcp") session.profile.mcp = e.statusText;
-    else if (e.statusKey !== "pi-hand") {
-      if (e.statusText) session.statuses.set(e.statusKey, e.statusText);
-      else session.statuses.delete(e.statusKey);
+    } else if (e.statusKey === "pi-hand:mcp") {
+      session.profile.mcp = e.statusText;
+    } else if (e.statusKey !== "pi-hand") {
+      if (e.statusText) {
+        session.statuses.set(e.statusKey, e.statusText);
+      } else {
+        session.statuses.delete(e.statusKey);
+      }
     }
   }
 
@@ -105,11 +123,19 @@ export class Events {
     const { playback, restart, stats } = this.controls;
     const { edit, run, status, devHandoff, session } = this.client;
     // First-turn interruption can close RPC before the settled state refresh.
-    if (session.ready && e.type === "message_end" && e.message.role === "user")
+    if (
+      session.ready &&
+      e.type === "message_end" &&
+      e.message.role === "user"
+    ) {
       session.observedSession = session.state?.sessionId;
-    if (e.type === "thinking_level_changed" && session.state)
+    }
+    if (e.type === "thinking_level_changed" && session.state) {
       session.state.thinkingLevel = e.level;
-    if (e.type === "agent_settled" && e.aborted) edit.finish();
+    }
+    if (e.type === "agent_settled" && e.aborted) {
+      edit.finish();
+    }
     playback.observe(e);
     if (e.type === "message_end") {
       devHandoff?.observe(e.message);
@@ -132,8 +158,9 @@ export class Events {
       playback.settle(outcome);
       status(outcome === "failed" ? "error" : "done");
       this.sync.refresh();
-      if (outcome === "completed" || outcome === "truncated")
+      if (outcome === "completed" || outcome === "truncated") {
         stats.pressure.settle(session.state?.sessionId, session.syncing);
+      }
     }
   }
 }

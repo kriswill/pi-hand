@@ -16,11 +16,18 @@ export function presentation(pi: ExtensionAPI, ctx: ExtensionContext) {
     active: false,
     label: `UI ${requested} → off (${reason})`,
   });
-  if (pi.getFlag("hand") !== true) return off("profile disabled");
-  if (ctx.mode !== "tui") return off("not interactive");
-  if (requested === "off") return off("requested");
-  if (requested !== "auto" && requested !== "on")
+  if (pi.getFlag("hand") !== true) {
+    return off("profile disabled");
+  }
+  if (ctx.mode !== "tui") {
+    return off("not interactive");
+  }
+  if (requested === "off") {
+    return off("requested");
+  }
+  if (requested !== "auto" && requested !== "on") {
     return off("expected auto, on or off");
+  }
   if (requested === "auto") {
     if (
       pi
@@ -29,7 +36,9 @@ export function presentation(pi: ExtensionAPI, ctx: ExtensionContext) {
     ) {
       return off("pi-open-tui");
     }
-    if (ctx.ui.getEditorComponent()) return off("custom editor");
+    if (ctx.ui.getEditorComponent()) {
+      return off("custom editor");
+    }
   }
   return { active: true, label: `UI ${requested} → pi-hand` };
 }
@@ -52,7 +61,9 @@ export function footerLine(
       : "";
   const usage = width >= 24 ? `context ${bar}${level}` : level;
   const room = width - visibleWidth(usage);
-  if (room < 3) return truncateToWidth(usage, width);
+  if (room < 3) {
+    return truncateToWidth(usage, width);
+  }
   const hint = shortcut ? `   ${shortcut}` : "";
   const left = truncateToWidth(
     visibleWidth(model + hint) + 4 <= room ? model + hint : model,
@@ -105,8 +116,9 @@ function mount(ctx: ExtensionContext, live: ReturnType<typeof liveStatus>) {
         );
         const lines = [inset + theme.fg("muted", line)];
         for (const [key, status] of data.getExtensionStatuses()) {
-          if (key !== "pi-hand" && status)
-            lines.push(truncateToWidth(status.replace(/\s+/g, " "), width));
+          if (key !== "pi-hand" && status) {
+            lines.push(truncateToWidth(status.replaceAll(/\s+/g, " "), width));
+          }
         }
         return lines;
       },
@@ -125,7 +137,9 @@ export function setupPresentation(pi: ExtensionAPI) {
   const group = activity();
   const live = liveStatus(pi);
   pi.on("tool_execution_end", (event) => {
-    if (event.isError || event.toolName !== "bash") group.break();
+    if (event.isError || event.toolName !== "bash") {
+      group.break();
+    }
   });
   let start: number | undefined;
   let outcome: "error" | "aborted" | "length" | undefined;
@@ -137,22 +151,31 @@ export function setupPresentation(pi: ExtensionAPI) {
     { messageTypes: ["user", "assistant"] },
   );
   pi.on("agent_start", (_event, ctx) => {
-    if (!state.active) return;
+    if (!state.active) {
+      return;
+    }
     start ??= performance.now();
     live.start(ctx, start);
   });
   pi.on("message_end", ({ message }) => {
-    if (start === undefined) return;
-    if (message.role === "user") group.break();
-    if (message.role !== "assistant") return;
+    if (start === undefined) {
+      return;
+    }
+    if (message.role === "user") {
+      group.break();
+    }
+    if (message.role !== "assistant") {
+      return;
+    }
     if (
       message.content.some(
         (part) =>
           (part.type === "text" && part.text.trim()) ||
           (part.type === "thinking" && part.thinking.trim()),
       )
-    )
+    ) {
       group.break();
+    }
     const reason = message.stopReason;
     outcome =
       reason === "error" || reason === "aborted" || reason === "length"
@@ -160,7 +183,9 @@ export function setupPresentation(pi: ExtensionAPI) {
         : undefined;
   });
   pi.on("agent_settled", (event, ctx) => {
-    if (start === undefined) return;
+    if (start === undefined) {
+      return;
+    }
     live.reset();
     ctx.ui.setWorkingMessage();
     group.break();
@@ -194,7 +219,9 @@ export function setupPresentation(pi: ExtensionAPI) {
       state = presentation(pi, ctx);
       live.reset();
       theme = state.active ? ctx.ui.theme : undefined;
-      if (state.active) mount(ctx, live);
+      if (state.active) {
+        mount(ctx, live);
+      }
       group.break();
       return state.active ? group : undefined;
     },

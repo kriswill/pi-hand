@@ -21,7 +21,7 @@ export type Helper = (
   ctx: ExtensionContext,
   signal?: AbortSignal,
 ) => Promise<{
-  content: { type: "text"; text: string }[];
+  content: Array<{ type: "text"; text: string }>;
   details: undefined;
   isError: boolean;
 }>;
@@ -37,13 +37,17 @@ const unavailable = () =>
   );
 
 // Only match sanitized descriptions. No shell expansion, user regex or raw-history search.
-function query(args: string, entries: Pair[]) {
+function query(args: string, entries: Array<Pair>) {
   const list = /^list(?: (largest|oldest))?(?: ([1-9]\d{0,5}))?$/.exec(args);
   if (list) {
     const order = list[1];
     // Input is newest first. Stable sorting preserves this order for equal sizes.
-    if (order === "largest") entries.sort((a, b) => b.bytes - a.bytes);
-    if (order === "oldest") entries.reverse();
+    if (order === "largest") {
+      entries.sort((a, b) => b.bytes - a.bytes);
+    }
+    if (order === "oldest") {
+      entries.reverse();
+    }
     const title =
       order === "largest"
         ? "largest"
@@ -56,16 +60,19 @@ function query(args: string, entries: Pair[]) {
     /^find (?:"([^"]+)"|'([^']+)'|([^"']+?))(?: --min-size ([1-9]\d{0,8})([Kk]?))?(?: --page ([1-9]\d{0,5}))?$/u.exec(
       args,
     );
-  if (!find) return;
-  const term = (find[1] ?? find[2] ?? find[3]!.replace(/ +/g, " "))
+  if (!find) {
+    return;
+  }
+  const term = (find[1] ?? find[2] ?? find[3]!.replaceAll(/ +/g, " "))
     .trim()
     .toLowerCase();
   if (
     !term ||
     /(?:^|\s)--|[;|&<>`$]/.test(find[3] ?? "") ||
     Array.from(term).length > 160
-  )
+  ) {
     return;
+  }
   const min = Number(find[4] ?? 0) * (find[5] ? 1024 : 1);
   return {
     title: "find",
@@ -92,19 +99,25 @@ export function discovery(
         !pi.getActiveTools().includes("bash") ||
         !manager.getSessionId() ||
         !manager.getLeafId()
-      )
+      ) {
         return unavailable();
+      }
       if (
         command.length > (command.startsWith("pictx tidy ") ? 4096 : 700) ||
         /[\p{Cc}\p{Cf}]/u.test(command)
-      )
+      ) {
         return result("Invalid pictx input", true);
-      if (!command.startsWith("pictx ")) return result(hint, true);
+      }
+      if (!command.startsWith("pictx ")) {
+        return result(hint, true);
+      }
       const args = command.slice(6);
-      if (recall && /^(read|search) /.test(args))
+      if (recall && /^(read|search) /.test(args)) {
         return await recall.offer(command, _id, ctx, signal);
-      if (offer && /^(exclude|summarize|restore|tidy) /.test(args))
+      }
+      if (offer && /^(exclude|summarize|restore|tidy) /.test(args)) {
         return await offer(command, _id, ctx, signal);
+      }
       const view = readView(manager);
       const advice = /^review(?: ([\w-]{1,64}))?$/.exec(args);
       if (advice) {
@@ -119,10 +132,11 @@ export function discovery(
           : result("Unknown or protected target", true);
       }
       const entries = [...view.pairs.values()].reverse();
-      if (args === "status" || args === "verify")
+      if (args === "status" || args === "verify") {
         return result(
           `${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`,
         );
+      }
       const describe = (p: (typeof entries)[number]) =>
         JSON.stringify({
           id: p.id,
@@ -140,11 +154,12 @@ export function discovery(
           title === "find"
             ? `${count} ${count === 1 ? "match" : "matches"} (descriptions only)`
             : `${count} Bash ${count === 1 ? "pair" : "pairs"} (${title})`;
-        if (page > pages)
+        if (page > pages) {
           return result(
             `No such page. ${label}; ${count ? pages : 0} pages.`,
             true,
           );
+        }
         const header = `${label}${count ? ` · page ${page}/${pages}` : ""} · current turn excluded`;
         return result(
           [header, ...rows.slice(6 * (page - 1), 6 * page).map(describe)].join(
@@ -155,7 +170,9 @@ export function discovery(
       const estimate = /^impact ([\w-]{1,64})$/.exec(args);
       if (estimate) {
         const pair = view.pairs.get(estimate[1]!);
-        if (!pair) return result("Unknown or protected target", true);
+        if (!pair) {
+          return result("Unknown or protected target", true);
+        }
         return result(
           impact(
             view,

@@ -1,14 +1,8 @@
 import { canPropose } from "./capabilities.ts";
 import { ordinaryBash } from "./inventory.ts";
 import { saveEdit } from "./edit-display.ts";
-import {
-  canReview,
-  reviewBatch,
-  validGroup,
-  unlocked,
-  type Target,
-  type Batch,
-} from "./batch.ts";
+import { canReview, reviewBatch, validGroup, unlocked } from "./batch.ts";
+import type { Target, Batch } from "./batch.ts";
 import { exclusionGrant } from "./grant.ts";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -16,12 +10,8 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import {
-  kind,
-  readView,
-  validModelSummary,
-  type Decision,
-} from "./projection.ts";
+import { kind, readView, validModelSummary } from "./projection.ts";
+import type { Decision } from "./projection.ts";
 import type { Helper } from "./pictx.ts";
 
 export const proposalHint =
@@ -54,19 +44,26 @@ function parse(
     } catch {
       return;
     }
-    if (!Array.isArray(input)) return;
+    if (!Array.isArray(input)) {
+      return;
+    }
     const ids = input.map((item) => (Array.isArray(item) ? item[0] : item));
-    if (!validGroup(3, ids) || !unlocked(ids, view.active, view.manual)) return;
-    const targets: Target[] = [];
+    if (!validGroup(3, ids) || !unlocked(ids, view.active, view.manual)) {
+      return;
+    }
+    const targets: Array<Target> = [];
     for (const item of input) {
       const summary = Array.isArray(item);
-      if (summary && (item.length !== 2 || !validModelSummary(item[1]))) return;
+      if (summary && (item.length !== 2 || !validModelSummary(item[1]))) {
+        return;
+      }
       const id = summary ? item[0] : item;
       if (
         !view.pairs.has(id) ||
         !view.rows.some((row) => row.id === id && ordinaryBash(row.message))
-      )
+      ) {
         return;
+      }
       const digest = view.pairs.get(id)!.digest;
       targets.push(summary ? { id, digest, text: item[1] } : { id, digest });
     }
@@ -88,8 +85,9 @@ function parse(
       !validGroup(2, ids) ||
       !unlocked(ids, view.active, view.manual) ||
       !ids.every(eligible)
-    )
+    ) {
       return;
+    }
     return {
       v: 2,
       action: "exclude",
@@ -100,7 +98,9 @@ function parse(
   }
   const match =
     /^pictx (exclude|summarize|restore) ([\w-]{1,64})(?: (.+))?$/.exec(command);
-  if (!match) return;
+  if (!match) {
+    return;
+  }
   const [, op, id, text] = match;
   const pair = view.pairs.get(id!);
   if (
@@ -108,16 +108,23 @@ function parse(
     !eligible(pair.id) ||
     view.manual.has(pair.id) ||
     view.groups.has(pair.id)
-  )
+  ) {
     return;
+  }
   const current = view.active.get(pair.id);
   const base = { v: 1 as const, id: pair.id, digest: pair.digest };
-  if (op === "restore" && !text && current?.origin === "model")
+  if (op === "restore" && !text && current?.origin === "model") {
     return { ...base, action: "restore" };
-  if (current) return;
-  if (op === "exclude" && !text) return { ...base, action: "exclude" };
-  if (op === "summarize" && validModelSummary(text))
+  }
+  if (current) {
+    return;
+  }
+  if (op === "exclude" && !text) {
+    return { ...base, action: "exclude" };
+  }
+  if (op === "summarize" && validModelSummary(text)) {
     return { ...base, action: "summary", text, author: "model" };
+  }
 }
 
 export function uniqueCall(
@@ -129,16 +136,18 @@ export function uniqueCall(
     !row?.original ||
     row.message.role !== "assistant" ||
     row.message.stopReason !== "toolUse"
-  )
+  ) {
     return false;
+  }
   const calls = row.message.content.filter((c) => c.type === "toolCall");
   if (
     calls.length !== 1 ||
     calls[0]!.id !== p.call ||
     calls[0]!.name !== "bash" ||
     calls[0]!.arguments.command !== p.command
-  )
+  ) {
     return false;
+  }
   return !view.rows.some(
     (r) =>
       r.id !== p.leaf &&
@@ -192,8 +201,9 @@ export function setupProposals(
     enabled(ctx) && canPropose(pi, ctx);
   async function permission(args: string, ctx: ExtensionContext) {
     expire();
-    if (args === "revoke")
+    if (args === "revoke") {
       return ctx.ui.notify("Grant and pending proposal revoked.", "info");
+    }
     try {
       await grant.authorize(args, ctx, () => allowed(ctx));
     } catch {
@@ -219,7 +229,7 @@ export function setupProposals(
       expire();
       return reject;
     }
-    if (declinedThisRun && !grant.pending())
+    if (declinedThisRun && !grant.pending()) {
       return {
         ...reject,
         content: [
@@ -229,15 +239,22 @@ export function setupProposals(
           },
         ],
       };
-    if (!allowed(ctx) || signal?.aborted || !call) return reject;
+    }
+    if (!allowed(ctx) || signal?.aborted || !call) {
+      return reject;
+    }
     const manager = ctx.sessionManager;
     const view = readView(manager);
     const decision = parse(view, command, batches(ctx), automatic());
     const session = manager.getSessionId(),
       leaf = manager.getLeafId();
-    if (!decision || !session || !leaf) return reject;
+    if (!decision || !session || !leaf) {
+      return reject;
+    }
     const p = { decision, session, leaf, call, command };
-    if (!uniqueCall(view, p)) return reject;
+    if (!uniqueCall(view, p)) {
+      return reject;
+    }
     pending = p;
     return {
       content: [{ type: "text", text: receipt }],
@@ -252,7 +269,9 @@ export function setupProposals(
   ) {
     const p = pending;
     pending = undefined; // A retry never consumes the same authorization twice.
-    if (!p) return false;
+    if (!p) {
+      return false;
+    }
     const version = epoch,
       manager = ctx.sessionManager;
     const resultId = manager.getLeafId();
@@ -264,15 +283,17 @@ export function setupProposals(
         manager.getSessionId() !== p.session ||
         !resultId ||
         manager.getLeafId() !== resultId
-      )
+      ) {
         return;
+      }
       const last = manager.getBranch().at(-1);
       if (
         last?.type !== "message" ||
         last.id !== resultId ||
         last.parentId !== p.leaf
-      )
+      ) {
         return;
+      }
       const r = last.message;
       if (
         r.role !== "toolResult" ||
@@ -280,8 +301,9 @@ export function setupProposals(
         r.toolName !== "bash" ||
         r.isError !== false ||
         !isDeepStrictEqual(r.content, [{ type: "text", text: receipt }])
-      )
+      ) {
         return;
+      }
       const view = readView(manager);
       if (
         !uniqueCall(view, p) ||
@@ -293,8 +315,9 @@ export function setupProposals(
           view.rows.map((row) => row.message),
           messages,
         )
-      )
+      ) {
         return;
+      }
       return view;
     };
     const stale = () => {
@@ -305,27 +328,37 @@ export function setupProposals(
       return false;
     };
     const view = verify();
-    if (!view) return stale();
+    if (!view) {
+      return stale();
+    }
     const resolved = { session: p.session, result: resultId!, call: p.call };
     const timeout = proactive() ? 60_000 : undefined;
     const declined = () => {
       if (verify()) {
         declinedThisRun = proactive();
         outcome = resolved;
-        if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true)
+        if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
           ctx.ui.notify("Context edit declined. No change.", "info");
-      } else return stale();
+        }
+      } else {
+        return stale();
+      }
       return false;
     };
     if (decision.v !== 1) {
       grant.clear();
-      if (declinedThisRun) return declined();
+      if (declinedThisRun) {
+        return declined();
+      }
       if (
         !automatic() &&
         !(await reviewBatch(ctx, decision, view.pairs, timeout))
-      )
+      ) {
         return declined();
-      if (!verify()) return stale();
+      }
+      if (!verify()) {
+        return stale();
+      }
       saveEdit(pi, ctx, decision, "model");
       outcome = { ...resolved, saved: decision };
       ctx.ui.notify(
@@ -346,15 +379,20 @@ export function setupProposals(
       `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}\n${effect}\n` +
       "History stays on this branch. /hand context undo reverses the change. Type yes to confirm.";
     const delegated = grant.consume(ctx, decision, p.leaf);
-    if (declinedThisRun && !delegated) return declined();
+    if (declinedThisRun && !delegated) {
+      return declined();
+    }
     if (
       !automatic() &&
       !delegated &&
       (await ctx.ui.input(prompt, "yes", { signal: ctx.signal, timeout })) !==
         "yes"
-    )
+    ) {
       return declined();
-    if (!verify()) return stale();
+    }
+    if (!verify()) {
+      return stale();
+    }
     const authorization = delegated
       ? "delegated"
       : automatic()
@@ -372,21 +410,28 @@ export function setupProposals(
   // Called only after successful replay/projection. Never replace matching
   // text alone: bind the result and (if accepted) its exact decision child.
   function report(messages: ContextEvent["messages"], ctx: ExtensionContext) {
-    if (!outcome || !allowed(ctx)) return;
+    if (!outcome || !allowed(ctx)) {
+      return;
+    }
     const { session, result, call, saved } = outcome;
     const manager = ctx.sessionManager;
-    if (manager.getSessionId() !== session) return;
+    if (manager.getSessionId() !== session) {
+      return;
+    }
     const branch = manager.getBranch();
     const leaf = branch.at(-1);
-    if (!leaf || manager.getLeafId() !== leaf.id) return;
+    if (!leaf || manager.getLeafId() !== leaf.id) {
+      return;
+    }
     if (
       saved &&
       (leaf.type !== "custom" ||
         leaf.customType !== kind ||
         leaf.parentId !== result ||
         !isDeepStrictEqual(leaf.data, saved))
-    )
+    ) {
       return;
+    }
     const entry = branch.at(saved ? -2 : -1);
     const last = messages.at(-1);
     if (
@@ -395,9 +440,12 @@ export function setupProposals(
       last?.role !== "toolResult" ||
       last.toolCallId !== call ||
       !isDeepStrictEqual(entry.message, last)
-    )
+    ) {
       return;
-    if (saved && (!("authorization" in saved) || !saved.authorization)) return;
+    }
+    if (saved && (!("authorization" in saved) || !saved.authorization)) {
+      return;
+    }
     const text = !saved
       ? "Not approved. No change. Do not retry automatically."
       : `Applied: ${saved.action} (${saved.v !== 1 ? saved.targets.length + " Bash pairs" : "1 Bash pair"}, ${saved.authorization}). History preserved.`;

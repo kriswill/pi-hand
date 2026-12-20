@@ -3,7 +3,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import piHand from "../src/index.ts";
 import { contextLabel, PREAMBLE, shellOnly } from "../src/profile.ts";
 
-function session(on: boolean, initial: string[]) {
+function session(on: boolean, initial: Array<string>) {
   const handlers = new Map<
     string,
     (event: unknown, ctx: { hasUI: boolean }) => void
@@ -16,7 +16,7 @@ function session(on: boolean, initial: string[]) {
     getFlag: () => on,
     getActiveTools: () => active,
     getAllTools: () => [],
-    setActiveTools: (names: string[]) => {
+    setActiveTools: (names: Array<string>) => {
       active = names;
     },
     on: handlers.set.bind(handlers),

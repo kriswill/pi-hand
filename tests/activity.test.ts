@@ -21,10 +21,11 @@ test("phase color changes without moving text, and motion can be disabled", () =
     expect(activity(phase, 0, 32, 80, false, true)).toBe(
       `● ${phase}…  0s · ↓ 32 tokens · esc to interrupt`,
     );
-    for (const width of [6, 16, 24, 36, 54])
+    for (const width of [6, 16, 24, 36, 54]) {
       expect(
         visibleWidth(activity(phase, 61, 9999, width)),
       ).toBeLessThanOrEqual(width);
+    }
   }
   expect(plain(activity("Running", 61, 0, 80))).toBe(
     "● Running…  1m 01s · esc to interrupt",

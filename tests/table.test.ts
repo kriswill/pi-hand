@@ -30,20 +30,27 @@ test("streaming and settled tables dim only the grid at real column boundaries",
     expect(body.map((line) => plain(line).slice(4))).toEqual(
       reference.map(plain),
     );
-    if (monochrome) expect(body).toEqual(body.map(plain));
+    if (monochrome) {
+      expect(body).toEqual(body.map(plain));
+    }
     for (const [i, row] of body.entries()) {
       const prefix = i ? grid(" │") + "  " : grid(" ├─ ");
       expect(row.startsWith(prefix)).toBe(true);
       expect(visibleWidth(row)).toBeLessThanOrEqual(width);
       const line = row.slice(prefix.length);
-      if (width === 10) continue; // Pi's narrow raw Markdown fallback
+      if (width === 10) {
+        continue;
+      } // Pi's narrow raw Markdown fallback
       if (plain(line).startsWith("│")) {
         expect(line.split(grid("│")).length - 1).toBe(
           monochrome ? plain(line).split("│").length - 1 : 3,
         );
-        if (!monochrome)
+        if (!monochrome) {
           expect(line.replaceAll(grid("│"), "│")).toBe(reference[i]!);
-      } else expect(line.trimEnd()).toBe(grid(plain(line).trimEnd()));
+        }
+      } else {
+        expect(line.trimEnd()).toBe(grid(plain(line).trimEnd()));
+      }
     }
   }
 });

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { continuation, continuationText, isHandoff } from "./dev-handoff.ts";
-import { Conversation } from "./view.ts";
+import type { Conversation } from "./view.ts";
 
 type Message = Extract<
   JsonAgentSessionEvent,
@@ -18,7 +18,7 @@ export class Run {
   private tokens = 0;
   private partial = 0;
   private tools = 0;
-  private displayed: string[] = [];
+  private displayed: Array<string> = [];
   private afterHandoff = false;
   constructor(
     readonly chat: Conversation,
@@ -42,7 +42,7 @@ export class Run {
 
   // A tree navigation can change the active messages without changing sessionId.
   // Keep fingerprints, not a second copy of the conversation or attachment data.
-  reconcile(messages: Message[], changed: boolean, reset: () => void) {
+  reconcile(messages: Array<Message>, changed: boolean, reset: () => void) {
     const visible = messages.filter((m) =>
       ["user", "assistant", "toolResult", "custom"].includes(m.role),
     );
@@ -54,12 +54,15 @@ export class Run {
           createHash("sha256").update(JSON.stringify(m)).digest("hex") ===
           this.displayed[i],
       )
-    )
+    ) {
       return;
+    }
     reset();
     this.displayed = [];
     this.afterHandoff = false;
-    for (const message of visible) this.message(message);
+    for (const message of visible) {
+      this.message(message);
+    }
   }
 
   message(m: Message) {
@@ -77,24 +80,39 @@ export class Run {
           : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n");
       const self = afterHandoff && text === continuation;
       this.chat.user(self ? `[Self-prompt] ${continuationText}` : text, self);
-      if (typeof m.content !== "string")
-        for (const p of m.content) if (p.type === "image") this.chat.picture(p);
+      if (typeof m.content !== "string") {
+        for (const p of m.content) {
+          if (p.type === "image") {
+            this.chat.picture(p);
+          }
+        }
+      }
     } else if (m.role === "assistant") {
       this.chat.endDelta();
       this.outcome = m.stopReason;
       this.partial = 0;
       this.tokens += m.usage.output;
       for (const p of m.content) {
-        if (p.type === "text") this.chat.prose(p.text);
-        if (p.type === "toolCall") this.chat.tool(p.id, p.name, p.arguments);
+        if (p.type === "text") {
+          this.chat.prose(p.text);
+        }
+        if (p.type === "toolCall") {
+          this.chat.tool(p.id, p.name, p.arguments);
+        }
       }
-      if (m.errorMessage) this.chat.note(m.errorMessage, true);
+      if (m.errorMessage) {
+        this.chat.note(m.errorMessage, true);
+      }
     } else if (m.role === "toolResult") {
       const text = m.content
         .map((p) => (p.type === "text" ? p.text : ""))
         .join("\n");
       this.chat.result(m.toolCallId, text, m.isError);
-      for (const p of m.content) if (p.type === "image") this.chat.picture(p);
+      for (const p of m.content) {
+        if (p.type === "image") {
+          this.chat.picture(p);
+        }
+      }
     } else if (m.role === "custom" && m.display) {
       this.chat.note(
         typeof m.content === "string"
@@ -145,15 +163,21 @@ export class Run {
         this.phase = "Compacting";
         break;
       case "compaction_end":
-        if (e.errorMessage) this.chat.note(e.errorMessage, true);
+        if (e.errorMessage) {
+          this.chat.note(e.errorMessage, true);
+        }
         this.phase = "Thinking";
         break;
       case "auto_retry_end":
-        if (e.finalError) this.chat.note(e.finalError, true);
+        if (e.finalError) {
+          this.chat.note(e.finalError, true);
+        }
         this.phase = "Thinking";
         break;
       case "agent_settled": {
-        if (!this.busy) break;
+        if (!this.busy) {
+          break;
+        }
         const outcome: Outcome =
           e.aborted || this.outcome === "aborted"
             ? "interrupted"

@@ -17,22 +17,26 @@ export const continuationText =
 export const continuation = `[pi-hand dev reload] ${continuationText}`;
 
 export function isHandoff(message?: Message) {
-  if (message?.role !== "assistant" || message.stopReason !== "stop")
+  if (message?.role !== "assistant" || message.stopReason !== "stop") {
     return false;
+  }
   const text = message.content.find((part) => part.type === "text")?.text;
   return !!text && /^Handoff after reload:\s*\S/.test(text);
 }
 
 export function handoffMark(message?: Message) {
-  if (!isHandoff(message)) return;
+  if (!isHandoff(message)) {
+    return;
+  }
   return createHash("sha256").update(JSON.stringify(message)).digest("hex");
 }
 
 // Only a fingerprint crosses exec/IPC. Recompute from Pi's restored branch,
 // never by searching an old session file for instructions.
 export function handoffKey(state: RpcSessionState, mark?: string) {
-  if (!mark || !state.sessionFile || !state.messageCount || !state.model)
+  if (!mark || !state.sessionFile || !state.messageCount || !state.model) {
     return;
+  }
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -61,11 +65,15 @@ export class DevHandoff {
   }
 
   observe(message: Message) {
-    if (this.armed) this.mark = handoffMark(message);
+    if (this.armed) {
+      this.mark = handoffMark(message);
+    }
   }
 
   settle(success: boolean, now = performance.now()) {
-    if (!this.armed || !success || !this.mark) return this.reset();
+    if (!this.armed || !success || !this.mark) {
+      return this.reset();
+    }
     this.armed = false;
     this.expires = now + 5 * 60_000;
   }

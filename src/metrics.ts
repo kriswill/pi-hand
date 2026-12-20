@@ -13,16 +13,24 @@ export function setupMetrics(pi: ExtensionAPI, enabled: () => boolean) {
   pi.on("session_start", reset);
   pi.on("session_tree", reset);
   pi.on("agent_start", () => {
-    if (enabled() && !run?.active) run = new Run();
+    if (enabled() && !run?.active) {
+      run = new Run();
+    }
   });
   pi.on("message_end", ({ message }) => {
-    if (run?.active) run.record(message);
+    if (run?.active) {
+      run.record(message);
+    }
   });
   pi.on("session_compact", ({ compactionEntry }) => {
-    if (run?.active) run.totals.auxiliary(compactionEntry.usage);
+    if (run?.active) {
+      run.totals.auxiliary(compactionEntry.usage);
+    }
   });
   pi.on("agent_settled", ({ aborted }) => {
-    if (run?.active) run.settle(aborted);
+    if (run?.active) {
+      run.settle(aborted);
+    }
   });
   return (ctx: ExtensionContext) => {
     const { session, last } = branchStats(ctx.sessionManager.getBranch());
