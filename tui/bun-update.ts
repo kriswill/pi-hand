@@ -8,7 +8,7 @@ import {
   rmSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { bunPrefix } from "./bun-prefix.ts";
+import { bunPrefix, bunBinary } from "./bun-prefix.ts";
 import { isAbsolute, join } from "node:path";
 
 // Bun links a Node entry point, so process.execPath does not identify the
@@ -68,12 +68,7 @@ export function bunInstallation(root: string, name: string, version: string) {
     !bunLayout(root, prefix, name, version)
   )
     return;
-  // Never search PATH (which may include the working project). NixOS
-  // provides a system Bun separately from its per-user global packages.
-  const binary = [
-    join(prefix, "bin/bun"),
-    "/run/current-system/sw/bin/bun",
-  ].find((path) => existsSync(path));
+  const binary = bunBinary(prefix);
   if (!binary) return;
   return { manager: "bun" as const, prefix, binary: realpathSync(binary) };
 }

@@ -1,3 +1,4 @@
+import { defaultBunPrefixes } from "./bun-prefix.ts";
 import { devPi } from "./platform.ts";
 import { root } from "./layout.ts";
 import { createHash } from "node:crypto";
@@ -230,8 +231,7 @@ export function profileWarnings(agent: string, project: string) {
 export function doctor() {
   const { dirs, rows, other, extra } = inventory(root, process.env.PATH, [
     process.env.BUN_INSTALL ?? "",
-    join(homedir(), ".bun"),
-    join(homedir(), ".cache/.bun"),
+    ...defaultBunPrefixes(),
   ]);
   const lines = [
     runtimeInfo(),

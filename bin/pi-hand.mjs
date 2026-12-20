@@ -3,28 +3,26 @@
 // hand off before loading Pi, including for --demo, --self-test and --update.
 import { fileURLToPath } from "node:url";
 import { existsSync, realpathSync } from "node:fs";
-import { bunPrefix } from "../tui/bun-prefix.mjs";
+import { bunPrefix, bunBinary } from "../tui/bun-prefix.mjs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const file = fileURLToPath(import.meta.url);
 const prefix = bunPrefix(file);
-if (
+const globalBun =
   !process.versions.bun &&
   prefix &&
   ["bun.lock", "bun.lockb"].some((lock) =>
     existsSync(join(prefix, "install/global", lock)),
-  )
-) {
+  );
+const binary = globalBun && bunBinary(prefix);
+if (globalBun && !binary && process.env.BUN_INSTALL)
+  throw Error(
+    "Bun global install: run with Bun directly or check BUN_INSTALL.",
+  );
+// Keep implicit global installs usable under Node without a known Bun runtime.
+if (binary) {
   const win = process.platform === "win32";
-  const binary = [
-    join(prefix, win ? "bin/bun.exe" : "bin/bun"),
-    ...(win ? [] : ["/run/current-system/sw/bin/bun"]),
-  ].find((p) => existsSync(p));
-  if (!binary)
-    throw Error(
-      "Bun global install: run with Bun directly or check BUN_INSTALL.",
-    );
   const bun = realpathSync(binary);
   const args = [
     "--no-env-file",
