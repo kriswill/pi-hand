@@ -7,7 +7,8 @@ import {
   realpathSync,
   rmSync,
 } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
+import { bunPrefix } from "./bun-prefix.ts";
 import { isAbsolute, join } from "node:path";
 
 // Bun links a Node entry point, so process.execPath does not identify the
@@ -60,8 +61,12 @@ export function bunLayout(
 }
 
 export function bunInstallation(root: string, name: string, version: string) {
-  const prefix = process.env.BUN_INSTALL || join(homedir(), ".bun");
-  if (process.platform === "win32" || !bunLayout(root, prefix, name, version))
+  const prefix = bunPrefix(join(root, "bin/pi-hand.mjs"));
+  if (
+    process.platform === "win32" ||
+    !prefix ||
+    !bunLayout(root, prefix, name, version)
+  )
     return;
   // Never search PATH (which may include the working project). NixOS
   // provides a system Bun separately from its per-user global packages.
