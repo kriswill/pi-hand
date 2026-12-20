@@ -57,6 +57,9 @@ function query(args: string, entries: Array<Pair>) {
           : "newest";
     return { title, page: Number(list[2] ?? 1), entries };
   }
+  return findPairs(args, entries);
+}
+function findPairs(args: string, entries: Array<Pair>) {
   const find =
     /^find (?:"([^"]+)"|'([^']+)'|([^"']+?))(?: --min-size ([1-9]\d{0,8})([Kk]?))?(?: --page ([1-9]\d{0,5}))?$/u.exec(
       args,
@@ -93,24 +96,9 @@ export function discovery(
 ): Helper {
   return async (command, _id, ctx, signal) => {
     try {
-      const manager = ctx.sessionManager;
-      if (
-        !ctx.isProjectTrusted() ||
-        signal?.aborted ||
-        !pi.getActiveTools().includes("bash") ||
-        !manager.getSessionId() ||
-        !manager.getLeafId()
-      ) {
-        return unavailable();
-      }
-      if (
-        command.length > (command.startsWith("pictx tidy ") ? 4096 : 700) ||
-        /[\p{Cc}\p{Cf}]/u.test(command)
-      ) {
-        return result("Invalid pictx input", true);
-      }
-      if (!command.startsWith("pictx ")) {
-        return result(hint, true);
+      const invalid = validate(pi, ctx, command, signal);
+      if (invalid) {
+        return invalid;
       }
       const args = command.slice(6);
       if (recall && /^(read|search) /.test(args)) {
@@ -119,79 +107,115 @@ export function discovery(
       if (offer && /^(exclude|summarize|restore|tidy) /.test(args)) {
         return await offer(command, _id, ctx, signal);
       }
-      const view = readView(manager);
-      const advice = /^review(?: ([\w-]{1,64}))?$/.exec(args);
-      if (advice) {
-        const text = review(view, advice[1], {
-          checkpoint: manager.getBranch().some((e) => e.type === "compaction"),
-          proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
-          recall: recall?.remaining(ctx) ?? 0,
-          onOverview: (hasLarge) => reviewed?.(ctx, hasLarge),
-        });
-        return text
-          ? result(text)
-          : result("Unknown or protected target", true);
-      }
-      const entries = [...view.pairs.values()].reverse();
-      if (args === "status" || args === "verify") {
-        return result(
-          `${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`,
-        );
-      }
-      const describe = (p: (typeof entries)[number]) =>
-        JSON.stringify({
-          id: p.id,
-          result: p.result,
-          bytes: p.bytes,
-          state: view.active.get(p.id)?.action ?? "original",
-          description: p.description,
-        });
-      const selection = query(args, entries);
-      if (selection) {
-        const { title, entries: rows, page } = selection;
-        const pages = Math.max(1, Math.ceil(rows.length / 6));
-        const count = rows.length;
-        const label =
-          title === "find"
-            ? `${count} ${count === 1 ? "match" : "matches"} (descriptions only)`
-            : `${count} Bash ${count === 1 ? "pair" : "pairs"} (${title})`;
-        if (page > pages) {
-          return result(
-            `No such page. ${label}; ${count ? pages : 0} pages.`,
-            true,
-          );
-        }
-        const header = `${label}${count ? ` · page ${page}/${pages}` : ""} · current turn excluded`;
-        return result(
-          [header, ...rows.slice(6 * (page - 1), 6 * page).map(describe)].join(
-            "\n",
-          ),
-        );
-      }
-      const estimate = /^impact ([\w-]{1,64})$/.exec(args);
-      if (estimate) {
-        const pair = view.pairs.get(present(estimate[1]));
-        if (!pair) {
-          return result("Unknown or protected target", true);
-        }
-        return result(
-          impact(
-            view,
-            pair,
-            manager.getBranch().some((e) => e.type === "compaction"),
-          ),
-        );
-      }
-      const inspect = /^inspect ([\w-]{1,64})$/.exec(args);
-      if (inspect) {
-        const pair = view.pairs.get(present(inspect[1]));
-        return pair
-          ? result(describe(pair))
-          : result("Unknown or protected target", true);
-      }
-      return result(hint, true);
+      return inspectView(args, ctx);
     } catch {
       return unavailable();
     }
   };
+  function inspectView(args: string, ctx: ExtensionContext) {
+    const manager = ctx.sessionManager;
+    const view = readView(manager);
+    const advice = /^review(?: ([\w-]{1,64}))?$/.exec(args);
+    if (advice) {
+      const text = review(view, advice[1], {
+        checkpoint: manager.getBranch().some((e) => e.type === "compaction"),
+        proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
+        recall: recall?.remaining(ctx) ?? 0,
+        onOverview: (hasLarge) => reviewed?.(ctx, hasLarge),
+      });
+      return text ? result(text) : result("Unknown or protected target", true);
+    }
+    return metadata(args, view, manager);
+  }
+}
+function validate(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  command: string,
+  signal: AbortSignal | undefined,
+) {
+  const manager = ctx.sessionManager;
+  if (
+    !ctx.isProjectTrusted() ||
+    signal?.aborted ||
+    !pi.getActiveTools().includes("bash") ||
+    !manager.getSessionId() ||
+    !manager.getLeafId()
+  ) {
+    return unavailable();
+  }
+  if (
+    command.length > (command.startsWith("pictx tidy ") ? 4096 : 700) ||
+    /[\p{Cc}\p{Cf}]/u.test(command)
+  ) {
+    return result("Invalid pictx input", true);
+  }
+  if (!command.startsWith("pictx ")) {
+    return result(hint, true);
+  }
+}
+function metadata(
+  args: string,
+  view: ReturnType<typeof readView>,
+  manager: ExtensionContext["sessionManager"],
+) {
+  const entries = [...view.pairs.values()].reverse();
+  if (args === "status" || args === "verify") {
+    return result(
+      `${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`,
+    );
+  }
+  const describe = (p: (typeof entries)[number]) =>
+    JSON.stringify({
+      id: p.id,
+      result: p.result,
+      bytes: p.bytes,
+      state: view.active.get(p.id)?.action ?? "original",
+      description: p.description,
+    });
+  const selection = query(args, entries);
+  if (selection) {
+    return pageResult(selection, describe);
+  }
+  const estimate = /^impact ([\w-]{1,64})$/.exec(args);
+  if (estimate) {
+    const pair = view.pairs.get(present(estimate[1]));
+    if (!pair) {
+      return result("Unknown or protected target", true);
+    }
+    return result(
+      impact(
+        view,
+        pair,
+        manager.getBranch().some((e) => e.type === "compaction"),
+      ),
+    );
+  }
+  const inspect = /^inspect ([\w-]{1,64})$/.exec(args);
+  if (inspect) {
+    const pair = view.pairs.get(present(inspect[1]));
+    return pair
+      ? result(describe(pair))
+      : result("Unknown or protected target", true);
+  }
+  return result(hint, true);
+}
+function pageResult(
+  selection: NonNullable<ReturnType<typeof query>>,
+  describe: (p: Pair) => string,
+) {
+  const { title, entries: rows, page } = selection;
+  const pages = Math.max(1, Math.ceil(rows.length / 6));
+  const count = rows.length;
+  const label =
+    title === "find"
+      ? `${count} ${count === 1 ? "match" : "matches"} (descriptions only)`
+      : `${count} Bash ${count === 1 ? "pair" : "pairs"} (${title})`;
+  if (page > pages) {
+    return result(`No such page. ${label}; ${count ? pages : 0} pages.`, true);
+  }
+  const header = `${label}${count ? ` · page ${page}/${pages}` : ""} · current turn excluded`;
+  return result(
+    [header, ...rows.slice(6 * (page - 1), 6 * page).map(describe)].join("\n"),
+  );
 }

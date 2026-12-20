@@ -37,6 +37,7 @@ src/context/monitor.ts
 src/context/pending.ts
 src/context/pictx.ts
 src/context/projection.ts
+src/context/proposal-parser.ts
 src/context/proposals.ts
 src/context/recall.ts
 src/context/receipt.ts

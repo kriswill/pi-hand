@@ -51,18 +51,11 @@ export function excerpt(text: string, query: Selection) {
       return body + clipped;
     }
     const row = `\n${n}: ${JSON.stringify(line)}`;
-    let remaining = limit - Buffer.byteLength(body + clipped);
+    const remaining = limit - Buffer.byteLength(body + clipped);
     if (Buffer.byteLength(row) <= remaining) {
       body += row;
     } else {
-      for (const char of row) {
-        remaining -= Buffer.byteLength(char);
-        if (remaining < 0) {
-          break;
-        }
-        body += char;
-      }
-      return body + clipped;
+      return body + clipRow(row, remaining) + clipped;
     }
   }
   return count
@@ -70,4 +63,16 @@ export function excerpt(text: string, query: Selection) {
     : query.needle
       ? "0 matching lines."
       : "No lines in range.";
+}
+
+function clipRow(row: string, remaining: number) {
+  let body = "";
+  for (const char of row) {
+    remaining -= Buffer.byteLength(char);
+    if (remaining < 0) {
+      break;
+    }
+    body += char;
+  }
+  return body;
 }
