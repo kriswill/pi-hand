@@ -4,11 +4,10 @@ import { required } from "./required.ts";
 import assert from "node:assert/strict";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { configure, fixture, pi, requests, server } from "./fixture.ts";
+import { configure, fixture, requests, server } from "./fixture.ts";
 
 import {
   home,
-  env,
   cwd,
   agent,
   terminal,
@@ -79,8 +78,14 @@ try {
     fixture.reply = `pressure reply ${i}`;
     keys(`step ${i}`, "Enter");
     await waitFor(fixture.reply);
-    await waitFor(" " + Math.round(level / 1000) + "%");
-    const panel = await waitFor(alert);
+    // An earlier warning can contain the same percentage as the next sample.
+    const percent = ` ${Math.round(level / 1000)}%`;
+    const panel = await terminal.until(
+      (text) =>
+        text.trimEnd().endsWith(percent) &&
+        text.split(alert).length > (i === 3 ? 2 : 1),
+      `footer ${percent} and current pressure notice`,
+    );
     assert.match(
       panel,
       /Worked for [^\n]+\n\s*\n +The context is 86% full\. Use \/context/,
@@ -230,8 +235,6 @@ Only for fixture: SKILL_BODY_7913`,
   await waitFor("EXIT=0");
   const saved = await readFile(join(home, "artifacts.jsonl"), "utf8");
   assert.doesNotMatch(saved, /Local preview only|\/preview local|\/detach 3/);
-  // Catch a dropped override even on developer machines with another Pi installed.
-  assert.equal(env.PI_HAND_TEST_BIN, pi);
   // Synthetic RPC-only paths: deliberately rejected preflight and a stalled shutdown.
   await writeFile(
     join(home, "pi"),

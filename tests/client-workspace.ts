@@ -43,7 +43,6 @@ export {
   cwd,
   agent,
   client,
-  env,
   terminal,
   waitFor,
   flat,

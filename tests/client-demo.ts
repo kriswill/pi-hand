@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { required } from "./required.ts";
-import { server } from "./fixture.ts";
+import { pi, server } from "./fixture.ts";
 import {
   home,
   cwd,
@@ -14,8 +14,12 @@ try {
   await mkdir(cwd);
   const { resize } = terminal;
   const moving = "The model is editing its own context";
-  restart('PI_HAND_FAST_DEMO=1 "$CLIENT" --demo');
+  // Check what the child actually inherited, not the parent configuration.
+  restart(
+    'printf %s "$PI_HAND_TEST_BIN" > ./demo-pi; PI_HAND_FAST_DEMO=1 "$CLIENT" --demo',
+  );
   const demo = await waitFor("FAIL 32 columns");
+  assert.equal(await readFile(`${cwd}/demo-pi`, "utf8"), pi);
   assert.ok(demo.includes("408x116") || demo.includes("▀"));
   const lift = await waitFor(moving);
   assert.match(lift, /context ━/);
