@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
+import { ReloadDraft } from "../tui/reload.ts";
 import { DevHandoff, handoffKey, handoffMark } from "../tui/dev-handoff.ts";
 
 const note = "Handoff after reload: verify remaining work";
@@ -82,4 +83,36 @@ test("only an armed, successful, unexpired operator turn can be consumed once", 
   h.settle(true, 100);
   h.reset();
   expect(h.take(state, 101)).toBeUndefined();
+});
+
+test("reload draft captures text, not terminal events or submit actions", () => {
+  const draft = new ReloadDraft();
+  for (const key of ["\x1b[A", "\x1b[6;20;10t", "\r", "\x1b[<0;14;12M"])
+    draft.capture(key);
+  expect(draft.text).toBe("");
+  draft.capture("\x1b[200~first\r\n\x1b[31mreport\x1b[0m\x1b[201~");
+  draft.capture("\r");
+  draft.capture("/quit");
+  draft.capture("🍏");
+  draft.capture("\x7f");
+  draft.capture("\x1b\r");
+  draft.capture("\x1b[97u");
+  expect(draft.text).toBe("first\nreport\n/quit\na");
+});
+
+test("held drafts handle cancellation, graphemes and submit boundaries", () => {
+  const draft = new ReloadDraft();
+  draft.capture("lz\x7fine\r\nnext👨‍👩‍👧");
+  draft.capture("\x7f");
+  draft.capture("\r");
+  draft.capture("\x15");
+  draft.capture("\x7f");
+  draft.capture("!");
+  draft.capture("\x04");
+  expect(draft.text).toBe("line\nnext!");
+  draft.capture("\x1b[13;2u");
+  draft.capture("\t");
+  expect(draft.text).toEndWith("!\n\t");
+  draft.capture("\x03");
+  expect(draft.text).toBe("");
 });

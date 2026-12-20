@@ -198,6 +198,39 @@ test("per-call telemetry respects the launch setting, trust and adapter support;
     content: expect.stringContaining("turn 1 | context ? |"),
   });
   expect(project()!.messages).toHaveLength(4);
+  const compact = () =>
+    handlers.get("session_compact")!(
+      { reason: "manual", compactionEntry: { tokensBefore: 900 } },
+      {
+        isProjectTrusted: () => trusted,
+        model: { compat: { supportsMidConvoSystemMessages: compatible } },
+        getContextUsage: () => ({ tokens: null, contextWindow: 1000 }),
+        sessionManager: {
+          buildSessionProjection: () => ({ messages: [head] }),
+        },
+      },
+    );
+  const tail = () => JSON.stringify(project()!.messages.at(-1));
+  compact();
+  expect(tail()).toContain(
+    "manual; before ~900/1000 (90.0%); saved projection after ~2/1000 (0.2%)",
+  );
+  expect(tail()).not.toContain("context compacted");
+  for (const event of ["session_tree", "session_start"]) {
+    compact();
+    handlers.get(event)!({}, {});
+    expect(tail()).not.toContain("context compacted");
+  }
+  compact();
+  telemetry.set(false);
+  telemetry.set(true);
+  expect(tail()).not.toContain("context compacted");
+  compact();
+  compatible = false;
+  expect(project()).toBeUndefined();
+  compatible = true;
+  expect(tail()).not.toContain("context compacted");
+  handlers.get("session_start")!({}, {});
   expect(result.at(-1)).toMatchObject({
     content: expect.stringContaining("elapsed ? |"),
   });

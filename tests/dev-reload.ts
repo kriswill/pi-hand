@@ -1,5 +1,6 @@
 // Exercise real source edits only inside a disposable copy of the checkout.
 import assert from "node:assert/strict";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import {
   cp,
   mkdir,
@@ -52,16 +53,36 @@ async function wait(text: string, absent = false) {
   throw Error(`Expected ${absent ? "no " : ""}${text}: ${screen()}`);
 }
 const submit = (text: string) => tm("send-keys", text, "Enter");
-async function restored() {
-  await wait("reload pending", true);
-  const view = await wait("session restored");
-  assert.match(
-    view,
-    / ╰─ ♻ Reloaded TypeScript · session restored in \d+\.\ds/,
-  );
-  assert.match(tm("capture-pane", "-pe"), /38;2;48;220;125m♻/);
-  await wait("Starting Pi", true);
+// The old screen can briefly show a prior receipt with no pending notice.
+// Count restored receipts, not reconnects, and inspect text and color in one frame.
+let generation = 0;
+async function restored(after?: string) {
+  const tag = `[restart ${++generation}]`;
+  let pane = "";
+  for (let i = 0; i < 180; i++) {
+    const frame = tm("capture-pane", "-pe");
+    pane = stripTerminalSequences(frame);
+    const receipt = pane.split("\n").find((line) => line.includes(tag));
+    if (receipt && !pane.includes("reload pending")) {
+      assert.match(
+        receipt,
+        / ╰─ ♻ Reloaded TypeScript · session restored in \d+\.\ds/,
+      );
+      assert.match(
+        frame.split("\n").find((line) => line.includes(tag))!,
+        /38;2;48;220;125m♻/,
+      );
+      if (after) {
+        const index = pane.lastIndexOf(after);
+        assert.ok(index >= 0 && index < pane.indexOf(tag), pane);
+      }
+      return;
+    }
+    await Bun.sleep(60);
+  }
+  throw Error(`Missing fresh reload receipt ${tag}: ${pane}`);
 }
+
 try {
   await mkdir(cwd);
   await mkdir(agent);
@@ -83,6 +104,71 @@ try {
   await symlink(
     join(import.meta.dir, "../node_modules"),
     join(copy, "node_modules"),
+  );
+  // Stretch only the selected shutdown so the test can inject terminal input
+  // after the final idle probe, not into Pi's normal message queue.
+  const transport = join(copy, "tui/rpc.ts");
+  const rpcSource = await readFile(transport, "utf8");
+  const closeAnchor = "    closing = true;\n    child.stdin.end();";
+  assert.ok(rpcSource.includes(closeAnchor), "missing RPC shutdown hook");
+  await writeFile(
+    transport,
+    rpcSource.replace(
+      closeAnchor,
+      `
+    if (require("node:fs").existsSync("delay-close")) {
+      require("node:fs").renameSync("delay-close", "closing-now");
+      const release = setInterval(() => {
+        if (!require("node:fs").existsSync("release-close")) return;
+        clearInterval(release);
+        close();
+      }, 20);
+      return;
+    }
+    ${closeAnchor}`,
+    ),
+  );
+  const devProfile = join(copy, "scripts/dev-profile.ts");
+  const profileSource = await readFile(devProfile, "utf8");
+  const startAnchor = "setupStandalone(pi, true);";
+  assert.ok(profileSource.includes(startAnchor), "missing dev profile hook");
+  await writeFile(
+    devProfile,
+    `import { existsSync, renameSync } from "node:fs";\n` +
+      profileSource.replace(
+        startAnchor,
+        `${startAnchor}
+      pi.on("session_start", async () => {
+        if (!existsSync("delay-start")) return;
+        renameSync("delay-start", "starting-now");
+        while (!existsSync("release-start")) await new Promise(resolve => setTimeout(resolve, 20));
+      });`,
+      ),
+  );
+  // Tag receipt creation, not render calls. The copied client still renders
+  // the actual timing and colors; reconnects without a restart have no receipt.
+  const view = join(copy, "tui/view.ts");
+  const source = await readFile(view, "utf8");
+  const hook = "reloaded(restored: boolean, elapsedMs: number) {";
+  const timing = "const full = ` ${label}${timing}`;";
+  assert.ok(
+    source.includes(hook) && source.includes(timing),
+    "missing receipt hooks",
+  );
+  await writeFile(
+    view,
+    source
+      .replace(
+        hook,
+        `${hook}
+    const fs = require("node:fs");
+    fs.appendFileSync("restart-count", "x");
+    const generation = fs.statSync("restart-count").size;`,
+      )
+      .replace(
+        timing,
+        "const full = ` ${label}${timing} [restart ${generation}]`;",
+      ),
   );
   devLauncher(modules, copy);
   await mkdir(join(home, ".local/bin"), { recursive: true });
@@ -211,6 +297,7 @@ try {
   };
   fixture.repeat = 6;
   await wait("↻ [Self-prompt]");
+  generation++; // The continuation already completed the first restart.
   assert.match(
     tm("capture-pane", "-pe"),
     /38;2;98;205;227[^m]*m.*?↻ \[Self-prompt\]/,
@@ -253,6 +340,99 @@ try {
     1,
   );
   fixture.hold = undefined;
+  // An acknowledged queue entry must reach the model before the old RPC
+  // process exits, then survive as history (not as a replayed submission).
+  for (const key of ["Enter", "M-Enter"]) {
+    const marker = `REVIEW COMPLETE synthetic ${key} report`;
+    const assertOnce = (text: string) =>
+      assert.equal(
+        text.split(marker).length - 1,
+        1,
+        `Expected one ${key} report`,
+      );
+    const start: number = requests.length;
+    fixture.reply = `Finished ${key} probe`;
+    fixture.hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    submit(`hold ${key} probe`);
+    for (let i = 0; i < 100 && requests.length === start; i++)
+      await Bun.sleep(30);
+    assert.equal(requests.length, start + 1);
+    await writeFile(status, (await readFile(status, "utf8")) + "\n");
+    await wait("Source changed");
+    tm("send-keys", marker, key);
+    await wait("1 queued");
+    await Bun.sleep(650);
+    assert.ok(screen().includes("reload pending"));
+    fixture.hold = undefined;
+    release();
+    await restored(marker);
+    assert.equal(await header(), id);
+    assert.equal(requests.length, start + 2);
+    assertOnce(JSON.stringify(requests.at(-1)!.messages));
+    assertOnce(await readFile(session, "utf8"));
+    fixture.reply = `Restored ${key} probe`;
+    submit(`check ${key} history`);
+    await wait(fixture.reply);
+    assert.equal(requests.length, start + 3);
+    assertOnce(JSON.stringify(requests.at(-1)!.messages));
+  }
+  const late = "REVIEW COMPLETE during shutdown";
+  const beforeLate: number = requests.length;
+  await writeFile(join(cwd, "delay-close"), "");
+  submit("/reload");
+  const closing = Bun.file(join(cwd, "closing-now"));
+  for (let i = 0; i < 100 && !(await closing.exists()); i++)
+    await Bun.sleep(30);
+  assert.ok(await closing.exists());
+  tm("send-keys", "discard this", "C-c");
+  tm("send-keys", "-l", `\x1b[200~${late}\x1b[201~`);
+  tm("send-keys", "Enter", "C-d");
+  await wait("Holding unsent draft");
+  await writeFile(join(cwd, "release-close"), "");
+  await wait("Unsent draft");
+  await wait("clear draft");
+  assert.ok(screen().includes(late));
+  assert.ok(!screen().includes("discard this"));
+  assert.equal(requests.length, beforeLate);
+  assert.ok(!(await readFile(session, "utf8")).includes(late));
+  fixture.reply = "Late draft delivered";
+  tm("send-keys", "Enter");
+  await restored(late);
+  assert.equal(requests.length, beforeLate + 1);
+  assert.equal(JSON.stringify(requests.at(-1)!.messages).split(late).length, 2);
+  // A paste before startup sync supersedes an armed handoff. Even a complete
+  // command and Enter must stay in the editor rather than run unattended.
+  const preStart: number = requests.length;
+  fixture.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  fixture.reply = "Handoff after reload: startup race";
+  submit("start handoff test");
+  for (let i = 0; i < 100 && requests.length === preStart; i++)
+    await Bun.sleep(30);
+  assert.equal(requests.length, preStart + 1);
+  await writeFile(join(cwd, "delay-start"), "");
+  await writeFile(status, (await readFile(status, "utf8")) + "\n");
+  await wait("Source changed");
+  fixture.hold = undefined;
+  release();
+  const starting = Bun.file(join(cwd, "starting-now"));
+  for (let i = 0; i < 150 && !(await starting.exists()); i++)
+    await Bun.sleep(30);
+  assert.ok(await starting.exists());
+  tm("send-keys", "clear this", "C-c", "/quit", "Enter", "C-d");
+  await wait("Holding unsent draft");
+  await writeFile(join(cwd, "release-start"), "");
+  await restored("startup race");
+  await wait("Dev handoff cancelled by incoming text");
+  assert.ok((await wait("Unsent draft")).includes("/quit"));
+  assert.equal(requests.length, preStart + 1);
+  tm("send-keys", "C-c");
+  await wait("/quit", true);
+  await Bun.sleep(350);
+  assert.equal(requests.length, preStart + 1);
   const log = await readFile(session, "utf8");
   await writeFile(session, log.replace(id, "different-session"));
   submit("/reload");
@@ -436,7 +616,7 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   console.log(
-    "Dev reload: manual, source edit, deferred draft and model restart without replay passed.",
+    "Dev reload: manual, source edit, deferred draft, queued steering and follow-up, and model restart without replay passed.",
   );
 } finally {
   try {

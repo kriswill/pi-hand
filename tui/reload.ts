@@ -1,3 +1,9 @@
+import {
+  decodePrintableKey,
+  isKeyRelease,
+  matchesKey,
+  stripTerminalSequences,
+} from "@earendil-works/pi-tui";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { watch, type FSWatcher } from "node:fs";
 import { sessionHeader } from "./resume.ts";
@@ -98,7 +104,7 @@ export function liveReload(
     else {
       pending = "";
       client.warn(
-        "Reload failed: source did not build. Fix the edit and save again.",
+        "Reload failed: source did not build. The old frontend is still running. Fix the edit and save again.",
       );
       client.redraw();
     }
@@ -159,4 +165,72 @@ export function liveReload(
       for (const watcher of watchers) watcher.close();
     },
   };
+}
+
+// Only collect text, never replay terminal events, commands or submit keys.
+// A second paste after Enter remains distinguishable in the recovered draft.
+const graphemes = new Intl.Segmenter();
+
+export class ReloadDraft {
+  text = "";
+  cancelledHandoff = false;
+  private submitted = false;
+
+  capture(data: string) {
+    if (isKeyRelease(data)) return;
+    if (matchesKey(data, "enter") || matchesKey(data, "alt+enter")) {
+      this.submitted = !!this.text;
+      return;
+    }
+    if (matchesKey(data, "ctrl+c")) {
+      this.text = "";
+      this.submitted = false;
+      return;
+    }
+    if (matchesKey(data, "ctrl+u")) {
+      if (!this.submitted)
+        this.text = this.text.slice(0, this.text.lastIndexOf("\n") + 1);
+      return;
+    }
+    if (matchesKey(data, "backspace")) {
+      if (this.submitted) this.submitted = false;
+      else {
+        const last = graphemes
+          .segment(this.text)
+          .containing(this.text.length - 1);
+        if (last) this.text = this.text.slice(0, last.index);
+      }
+      return;
+    }
+    const paste = data.startsWith("\x1b[200~") && data.endsWith("\x1b[201~");
+    if (
+      !paste &&
+      !data.includes("\x1b") &&
+      data.length > 1 &&
+      /\p{Cc}/u.test(data)
+    ) {
+      for (const key of data.replace(/\r\n?/g, "\n")) {
+        if (key === "\n") this.append(key);
+        else this.capture(key);
+      }
+      return;
+    }
+    const value = matchesKey(data, "tab")
+      ? "\t"
+      : matchesKey(data, "shift+enter")
+        ? "\n"
+        : paste
+          ? stripTerminalSequences(
+              data.slice(6, -6).replace(/\r\n?/g, "\n"),
+            ).replace(/(?!\n|\t)\p{Cc}/gu, "")
+          : (decodePrintableKey(data) ?? (/\p{Cc}/u.test(data) ? "" : data));
+    this.append(value);
+  }
+
+  private append(value: string) {
+    if (!value) return;
+    if (this.submitted && this.text) this.text += "\n";
+    this.submitted = false;
+    this.text += value;
+  }
 }

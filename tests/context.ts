@@ -61,6 +61,7 @@ async function client(
         "-e",
         probe,
         ...(guarded ? ["--hand-pictx"] : []),
+        "--hand-telemetry",
         ...extra,
       ],
     },
@@ -70,13 +71,16 @@ async function client(
   async function prompt(input: string | Input, confirm = false) {
     const { text, image, queue, during } =
       typeof input === "string" ? { text: input } : input;
-    const id = rpc.send({
-      type: "prompt",
-      message: text,
-      images: image
-        ? [{ type: "image", mimeType: "image/png", data: png }]
-        : undefined,
-    });
+    const id =
+      text === "/compact"
+        ? rpc.send({ type: "compact" })
+        : rpc.send({
+            type: "prompt",
+            message: text,
+            images: image
+              ? [{ type: "image", mimeType: "image/png", data: png }]
+              : undefined,
+          });
     const limit = Date.now() + 8000;
     const notes: string[] = [];
     let acknowledged = false,
@@ -121,6 +125,11 @@ async function client(
         );
       if (e.type === "agent_settled") done = true;
       if (e.type === "response" && e.id === id) {
+        // Failed RPC responses throw above, including manual compaction.
+        if (e.command === "compact") {
+          assert.ok(e.data.summary.includes("SUMMARY_FIXTURE"));
+          return notes.join("\n");
+        }
         assert.equal(e.command, "prompt");
         acknowledged = true;
         if (text.startsWith("/")) {
@@ -273,7 +282,7 @@ try {
     assert.match(await prompt(`${cmd} reset`, true), /reset to Pi projection/);
     assert.match(await prompt(`${cmd} verify`), /0 active/);
   });
-  await configure(agent, false, 4096);
+  await configure(agent, false, 4096, true);
   await writeFile(
     join(agent, "settings.json"),
     JSON.stringify({
@@ -346,6 +355,23 @@ try {
       }
       assert.match(await prompt(`${cmd} verify`), /0 active/);
       assert.match(await prompt("AFTER_AUTO"), /true/);
+      const receipt = (overflow ? primary[1]!.messages : wire()).at(
+        -1,
+      )!.content;
+      assert.ok(
+        receipt.includes(`context compacted: automatic ${reason};`),
+        receipt,
+      );
+      assert.match(
+        receipt,
+        /before ~\d+\/4096 .*saved projection after ~\d+\/4096 .*summary retained/,
+      );
+      assert.equal(
+        JSON.stringify(requests.slice(start)).split("context compacted:")
+          .length,
+        2,
+      );
+      assert.ok(!(await readFile(path, "utf8")).includes("context compacted:"));
       const next = JSON.stringify(wire());
       for (const mark of ["PROJECT_MARK", "SUMMARY_FIXTURE", "AFTER_AUTO"])
         assert.ok(next.includes(mark));
@@ -356,6 +382,16 @@ try {
       );
     });
   }
+  const manual = open().createBranchedSession(edit.id)!;
+  await client(manual, async (prompt) => {
+    await prompt("BEFORE_MANUAL");
+    await prompt("/compact");
+    await prompt("AFTER_MANUAL");
+    assert.match(wire().at(-1)!.content, /context compacted: manual; before ~/);
+    await prompt("MANUAL_RECEIPT_CONSUMED");
+    assert.doesNotMatch(JSON.stringify(wire()), /context compacted:/);
+  });
+  await configure(agent, false, 4096);
   const user = (text: string) => ({
     role: "user",
     content: [{ type: "text", text }],
