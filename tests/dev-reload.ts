@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 // Exercise real source edits only inside a disposable copy of the checkout.
 import assert from "node:assert/strict";
@@ -315,8 +316,8 @@ try {
   assert.equal(requests.length, count + 2);
 
   assert.equal(tail().role, "system");
-  assert.match(tail().content, /elapsed \d+s \| run \d+s\]$/);
-  const turn = Number(required(tail().content.match(/turn (\d+)/))[1]);
+  assert.match(messageText(tail()), /elapsed \d+s \| run \d+s\]$/);
+  const turn = Number(required(messageText(tail()).match(/turn (\d+)/))[1]);
   await wait("Worked for");
   // A temporary off must not erase the original launch setting.
   submit("/hand telemetry off");
@@ -330,7 +331,7 @@ try {
   fixture.reply = "AFTER RELOAD";
   submit("measure after");
   await wait("AFTER RELOAD");
-  assert.ok(tail().content.startsWith(`${marker}${turn + 1} |`));
+  assert.ok(messageText(tail()).startsWith(`${marker}${turn + 1} |`));
   assert.ok(
     !JSON.stringify(required(requests.at(-1)).messages.slice(0, -1)).includes(
       marker,
@@ -359,7 +360,7 @@ try {
   fixture.reply = "SHORT RESUME ANSWER";
   submit("short resume test");
   await wait("Worked for");
-  assert.ok(tail().content.startsWith(marker));
+  assert.ok(messageText(tail()).startsWith(marker));
   const before = requests.length;
   submit("/quit");
   await wait("EXIT=0");

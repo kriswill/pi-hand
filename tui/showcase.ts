@@ -47,7 +47,7 @@ done`;
 const prefix =
   "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
 const split = "\n\n---\n\n**Turn Context (split turn):**\n\n";
-function isHandoff({ role, content }: { role: string; content: unknown }) {
+function isHandoff({ role, content }: { role: string; content?: unknown }) {
   if (
     role !== "user" ||
     !Array.isArray(content) ||
@@ -139,8 +139,8 @@ interface Scene {
 }
 // Select the next scene from the wire, not a timer or a mutable script cursor.
 // Shell commands are fixed. Only a validated entry ID goes into the reserved pictx helper.
-type Messages = Array<{ role: string; content: unknown }>;
-function userPrompt(content: unknown) {
+type Messages = ReadonlyArray<{ role: string; content?: unknown }>;
+function userPrompt(content?: unknown) {
   if (typeof content === "string") {
     return content;
   }

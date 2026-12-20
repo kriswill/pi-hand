@@ -70,7 +70,7 @@ test("impact anchors on IDs despite identical text, accounting for every visible
     {
       ...result,
       toolCallId: id,
-      content: [{ type: "text", text: "PRIVATE".repeat(100) }],
+      content: [{ type: "text" as const, text: "PRIVATE".repeat(100) }],
     },
   ]);
   const manager = state([user, ...batch, stop, user]);
@@ -114,26 +114,7 @@ test("impact anchors on IDs despite identical text, accounting for every visible
 
 test("review ranks unlocked original pairs only; sizes and age inform, never grant", async () => {
   const { review } = await import("../src/context/review.ts");
-  const rows = [4095, 4096, 16_384, 16_384, 20_000].flatMap((n, i) => [
-    {
-      ...assistant,
-      content: [
-        {
-          ...call,
-          id: String(i),
-          arguments: {
-            command: i === 4 ? "  pictx status" : "echo PRIVATE",
-            description: "UNTRUSTED",
-          },
-        },
-      ],
-    },
-    {
-      ...result,
-      toolCallId: String(i),
-      content: [{ type: "text", text: "é".repeat(n >> 1) + "x".repeat(n % 2) }],
-    },
-  ]);
+  const rows = rankedRows();
   const manager = state([user, ...rows, stop, user, stop, user]);
   const opts = { proposals: true, recall: 4, checkpoint: false };
   const ask = (id?: string) => review(readView(manager), id, opts);
@@ -314,7 +295,7 @@ test("an overview during denial only acknowledges large results it actually saw"
     {
       ...result,
       toolCallId: "big",
-      content: [{ type: "text", text: "x".repeat(16_384) }],
+      content: [{ type: "text" as const, text: "x".repeat(16_384) }],
     },
     stop,
     user,
@@ -352,7 +333,10 @@ async function searchFixture() {
       ...result,
       toolCallId: `k${i}`,
       content: [
-        { type: "text", text: i < 2 ? "é".repeat(4096) : "HIDDEN_DATA" },
+        {
+          type: "text" as const,
+          text: i < 2 ? "é".repeat(4096) : "HIDDEN_DATA",
+        },
       ],
     },
   ]).flat();
@@ -381,4 +365,29 @@ async function searchFixture() {
       .map((row) => objectJSON(row).id);
   }
   return { run, ids };
+}
+
+function rankedRows() {
+  return [4095, 4096, 16_384, 16_384, 20_000].flatMap((n, i) => [
+    {
+      ...assistant,
+      content: [
+        {
+          ...call,
+          id: String(i),
+          arguments: {
+            command: i === 4 ? "  pictx status" : "echo PRIVATE",
+            description: "UNTRUSTED",
+          },
+        },
+      ],
+    },
+    {
+      ...result,
+      toolCallId: String(i),
+      content: [
+        { type: "text" as const, text: "é".repeat(n >> 1) + "x".repeat(n % 2) },
+      ],
+    },
+  ]);
 }

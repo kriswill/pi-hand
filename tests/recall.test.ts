@@ -1,7 +1,7 @@
 import { required } from "./required.ts";
 import { hooks as listeners } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
-import { appender } from "./session-entry.ts";
+import { appender, conversation } from "./session-entry.ts";
 
 import { expirationEvents } from "./context-events.ts";
 import { expect, test } from "bun:test";
@@ -42,11 +42,12 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
   expect(long).toEndWith("[truncated]");
 });
 
-function recallLog(command: unknown, mode: string) {
+type SampleCommand = string | null | Record<string, never>;
+function recallLog(command: SampleCommand, mode: string) {
   const entries: Array<SessionEntry> = [];
   const append = appender(entries, "e");
-  const message = (message: object) => append({ type: "message", message });
-  const assistant = (id: string, command: unknown) =>
+  const message = conversation(append);
+  const assistant = (id: string, command: SampleCommand) =>
     message({
       role: "assistant",
       stopReason: "toolUse",
@@ -143,7 +144,7 @@ function recallSetup(
     prompts: () => prompts,
   };
 }
-function harness(command: unknown = "echo DATA", mode = "exclude") {
+function harness(command: SampleCommand = "echo DATA", mode = "exclude") {
   const { manager, assistant, result, entries } = recallLog(command, mode);
   const { event, model, ctx, recall, handlers, prompts } = recallSetup(
     manager,

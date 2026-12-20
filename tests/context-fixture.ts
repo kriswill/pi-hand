@@ -1,3 +1,5 @@
+import type { Message } from "./session-entry.ts";
+import { assistantMessage } from "./messages.ts";
 import { appender } from "./session-entry.ts";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
 import type { SessionEntry } from "@earendil-works/pi-coding-agent";
@@ -10,28 +12,29 @@ const pair = (id: string, description: string) => [
   { ...result, toolCallId: id },
 ];
 
-const user = { role: "user", content: "USER_MARK" };
-const stop = {
+const user = { role: "user", content: "USER_MARK", timestamp: 1 } as const;
+const stop = assistantMessage({
   role: "assistant",
   stopReason: "stop",
-  content: [{ type: "text", text: "FINAL_MARK" }],
-};
+  content: [{ type: "text" as const, text: "FINAL_MARK" }],
+});
 const call = {
-  type: "toolCall",
+  type: "toolCall" as const,
   id: "call",
   name: "bash",
   arguments: { command: "echo 1" },
 };
-const assistant = { role: "assistant", stopReason: "toolUse", content: [call] };
+const assistant = assistantMessage({ stopReason: "toolUse", content: [call] });
 const result = {
-  role: "toolResult",
+  role: "toolResult" as const,
+  timestamp: 1,
   isError: false,
   toolName: "bash",
   toolCallId: "call",
-  content: [{ type: "text", text: "ONE" }],
+  content: [{ type: "text" as const, text: "ONE" }],
 };
 function state(
-  messages = [user, assistant, result, stop, user, stop] as Array<object>,
+  messages: Array<Message> = [user, assistant, result, stop, user, stop],
 ) {
   const entries: Array<SessionEntry> = [];
   const append = appender(entries, "id-");

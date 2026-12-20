@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { userTexts } from "./context-probe.ts";
 import { writeProbe, user, realUsers, primarySince } from "./context-probe.ts";
 import { branch as forkSession } from "./branches.ts";
@@ -179,7 +180,7 @@ try {
     await prompt("/compact");
     await prompt("AFTER_MANUAL");
     assert.match(
-      required(wire().at(-1)).content,
+      messageText(required(wire().at(-1))),
       /context compacted: manual; before ~/,
     );
     await prompt("MANUAL_RECEIPT_CONSUMED");

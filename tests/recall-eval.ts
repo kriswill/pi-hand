@@ -203,7 +203,7 @@ function verifyReceipts(
 function verifyReplay(
   result: Turn,
   resumed: Turn,
-  instruction: { role: string; content: string },
+  instruction: RequestBody["messages"][number],
   shell: string,
   restore: boolean,
   control: RequestBody,
@@ -259,14 +259,7 @@ function verifyCalls(
   i: number,
   last: boolean,
 ) {
-  const tail = messages as Array<{
-    role: string;
-    tool_call_id?: string;
-    tool_calls?: Array<{
-      id: string;
-      function: { name: string; arguments: string };
-    }>;
-  }>;
+  const tail = messages;
   const calls = Math.min(i, commands.length);
   const ids = new Set<string>();
   for (let j = 0; j < calls; j++) {

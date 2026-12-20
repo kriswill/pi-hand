@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { objectJSON, field } from "../src/values.ts";
 import { sessionId } from "./required.ts";
 import { required } from "./required.ts";
@@ -116,7 +117,7 @@ try {
     ["bash"],
   );
   assert.doesNotMatch(
-    required(requests[0].messages[0]).content,
+    messageText(required(requests[0].messages[0])),
     /sessionTitle/,
   );
   await Bun.sleep(200);

@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { field } from "../src/values.ts";
 import { required } from "./required.ts";
 // A single synthetic turn, not a general RPC client. The host never starts its interactive UI.
@@ -223,8 +224,9 @@ try {
   assert.ok(accepted && settled && deltas > 0 && user === prompt);
   assert.equal(requests.length, 2);
   assert.match(
-    required(required(requests[1]).messages.find((m) => m.role === "tool"))
-      .content,
+    messageText(
+      required(required(requests[1]).messages.find((m) => m.role === "tool")),
+    ),
     /PASS editor\nPASS timeline/,
   );
   assert.deepEqual(

@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 // Drive the actual standalone executable and Pi through an isolated tmux server.
 import assert from "node:assert/strict";
@@ -109,7 +110,7 @@ for (const follow of [false, true]) {
   }
   assert.ok(
     requests.every((body) =>
-      body.messages.at(-1)?.content.startsWith("[pi-hand: turn "),
+      messageText(required(body.messages.at(-1))).startsWith("[pi-hand: turn "),
     ),
   );
   assert.ok(
@@ -156,7 +157,7 @@ keys("/hand", "Enter");
 await waitFor("telemetry per call");
 assert.equal(requests.length, 2);
 assert.ok(
-  required(required(requests.at(-1)).messages.at(-1)).content.startsWith(
+  messageText(required(required(requests.at(-1)).messages.at(-1))).startsWith(
     "[pi-hand: turn ",
   ),
 );

@@ -2,7 +2,7 @@ import { required } from "./required.ts";
 import { objectJSON } from "../src/values.ts";
 import { hooks as listeners } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
-import { appender } from "./session-entry.ts";
+import { appender, conversation } from "./session-entry.ts";
 
 import { discovery } from "../src/context/pictx.ts";
 import { impact } from "../src/context/impact.ts";
@@ -18,8 +18,8 @@ import { setupProposals } from "../src/context/proposals.ts";
 function history(count = 5) {
   const entries: Array<SessionEntry> = [];
   const append = appender(entries, "s");
-  const message = (m: object) => append({ type: "message", message: m });
-  const user = { role: "user", content: "keep" };
+  const message = conversation(append);
+  const user = { role: "user", content: "keep" } as const;
   const tool = (id: string, command: string) =>
     message({
       role: "assistant",

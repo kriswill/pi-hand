@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { field } from "../src/values.ts";
 import { branch as forkSession, firstAssistant } from "./branches.ts";
 import { required } from "./required.ts";
@@ -71,7 +72,7 @@ const run = async (
   }
   const results = turn.calls
     .slice(1)
-    .map((b) => required(b.messages.at(-1)).content);
+    .map((b) => messageText(required(b.messages.at(-1))));
   const estimates = results.map((s) => Number(s.match(/context ~(\d+)/)?.[1]));
   const triggered = results.flatMap((s, i) =>
     s.includes(reminder) || s.includes("eligible Bash,") ? [i] : [],
@@ -127,9 +128,11 @@ try {
     const pair = firstAssistant(session);
     const passive = await capture([], []);
     const originalBytes = Buffer.byteLength(
-      required(
-        required(requests[count]).messages.find((m) => m.role === "tool"),
-      ).content,
+      messageText(
+        required(
+          required(requests[count]).messages.find((m) => m.role === "tool"),
+        ),
+      ),
     );
     for (const [strategy, expected] of variants) {
       const bodies = await capture(strategy, expected);

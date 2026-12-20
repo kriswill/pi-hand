@@ -1,16 +1,97 @@
-import { field } from "../src/values.ts";
-function isRequest(value: unknown): value is RequestBody {
-  const messages = field(value, "messages");
-  const tools = field(value, "tools");
+import { isRecord } from "../src/values.ts";
+type Call = { id: string; function: { name: string; arguments: string } };
+type WireMessage = (
+  | { role: "user"; content: string | Array<object> }
+  | { role: "assistant"; content?: string | null }
+  | { role: "system" | "tool" | "developer"; content: string }
+) & { tool_call_id?: string; tool_calls?: Array<Call> };
+function validCall(value: unknown): value is Call {
+  if (
+    !isRecord(value) ||
+    !("id" in value) ||
+    typeof value.id !== "string" ||
+    !("function" in value)
+  ) {
+    return false;
+  }
+  const fn = value.function;
   return (
-    Array.isArray(messages) &&
-    messages.every((m) => typeof field(m, "role") === "string") &&
-    (tools === undefined ||
-      (Array.isArray(tools) &&
-        tools.every(
-          (t) => typeof field(field(t, "function"), "name") === "string",
-        )))
+    isRecord(fn) &&
+    "arguments" in fn &&
+    typeof fn.arguments === "string" &&
+    "name" in fn &&
+    typeof fn.name === "string"
   );
+}
+function validContent(role: unknown, content: unknown) {
+  if (role === "assistant") {
+    return (
+      content === undefined || content === null || typeof content === "string"
+    );
+  }
+  if (role === "user" && Array.isArray(content)) {
+    return content.every(isRecord);
+  }
+  return (
+    (role === "user" ||
+      role === "system" ||
+      role === "developer" ||
+      role === "tool") &&
+    typeof content === "string"
+  );
+}
+function validMessage(m: unknown): m is WireMessage {
+  if (!isRecord(m) || !("role" in m)) {
+    return false;
+  }
+  if (
+    "tool_calls" in m &&
+    (!Array.isArray(m.tool_calls) || !m.tool_calls.every(validCall))
+  ) {
+    return false;
+  }
+  if ("tool_call_id" in m && typeof m.tool_call_id !== "string") {
+    return false;
+  }
+  return validContent(m.role, "content" in m ? m.content : undefined);
+}
+function validTool(tool: unknown) {
+  if (!isRecord(tool) || !("function" in tool)) {
+    return false;
+  }
+  const fn = tool.function;
+  if (
+    !isRecord(fn) ||
+    !("name" in fn) ||
+    typeof fn.name !== "string" ||
+    !("parameters" in fn)
+  ) {
+    return false;
+  }
+  const args = fn.parameters;
+  return (
+    isRecord(args) &&
+    "required" in args &&
+    Array.isArray(args.required) &&
+    args.required.every((key: unknown) => typeof key === "string")
+  );
+}
+function isRequest(value: unknown): value is RequestBody {
+  if (!isRecord(value) || !("messages" in value)) {
+    return false;
+  }
+  return (
+    Array.isArray(value.messages) &&
+    value.messages.every(validMessage) &&
+    (!("tools" in value) ||
+      (Array.isArray(value.tools) && value.tools.every(validTool)))
+  );
+}
+export function messageText(message: WireMessage) {
+  if (typeof message.content !== "string") {
+    throw Error(`Expected text for ${message.role}`);
+  }
+  return message.content;
 }
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeFile } from "node:fs/promises";
@@ -41,7 +122,7 @@ if (!installed) {
 }
 
 export type RequestBody = {
-  messages: Array<{ role: string; content: string }>;
+  messages: Array<WireMessage>;
   tools?: Array<{
     function: { name: string; parameters: { required: Array<string> } };
   }>;

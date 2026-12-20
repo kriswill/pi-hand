@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { objectJSON } from "../src/values.ts";
 import { required } from "./required.ts";
 // Exercise the installed Pi CLI and its actual serialized request, not a mock ExtensionAPI.
@@ -76,7 +77,7 @@ function toolText() {
     (m) => m.role === "tool",
   );
   assert.equal(results.length, 1);
-  return required(results[0]).content;
+  return messageText(required(results[0]));
 }
 
 async function handCall(root: string, args: BashCall) {

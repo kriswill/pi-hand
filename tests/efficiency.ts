@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { catalogRow } from "./required.ts";
 import { helper, projectionFor, replayFor } from "./efficiency-replay.ts";
 import type { Projection } from "./efficiency-replay.ts";
@@ -135,7 +136,7 @@ async function catalogFor(
 ) {
   const metadata = actual.calls
     .slice(1, pages + 1)
-    .map((body) => required(body.messages.at(-1)).content);
+    .map((body) => messageText(required(body.messages.at(-1))));
   // Fill in unseen rows on a separate unscored fork for offline comparisons.
   const catalog = old
     ? metadata
@@ -150,7 +151,7 @@ async function catalogFor(
         })
       ).calls
         .slice(1)
-        .map((b) => required(b.messages.at(-1)).content);
+        .map((b) => messageText(required(b.messages.at(-1))));
   const rows = catalog.flatMap((page) =>
     page.split("\n").slice(1).map(catalogRow),
   );
@@ -218,7 +219,7 @@ async function compareDiscovery(
     assert.equal(test.dialogs, 2);
     assert.deepEqual(test.previews, actual.previews);
     assert.equal(
-      required(required(test.calls[1]).messages.at(-1)).content,
+      messageText(required(required(test.calls[1]).messages.at(-1))),
       expected[0],
     );
     assert.ok(
@@ -449,13 +450,7 @@ async function checkBatch({
       1,
     );
     const expected = replay(listings, discovery, true);
-    const clean = test.calls.map((body) => {
-      const copy = structuredClone(body);
-      const system = required(copy.messages[0]);
-      assert.ok(system.content.includes(batchHint));
-      system.content = system.content.replace(" " + batchHint, "");
-      return copy;
-    });
+    const clean = test.calls.map(withoutHint);
     assert.ok(
       JSON.stringify(clean) === JSON.stringify(expected),
       "batch changed more than the hint",
@@ -505,4 +500,13 @@ async function prepare(old: boolean) {
     top,
     matches,
   };
+}
+
+function withoutHint(body: RequestBody) {
+  const copy = structuredClone(body);
+  const system = required(copy.messages[0]);
+  assert.equal(system.role, "system");
+  assert.ok(system.content.includes(batchHint));
+  system.content = system.content.replace(" " + batchHint, "");
+  return copy;
 }

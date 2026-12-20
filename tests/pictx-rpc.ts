@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 import { response, reviewPrefix } from "../src/context/batch.ts";
 // One isolated Pi process per turn. The loopback fixture is shared, so run turns serially.
@@ -179,7 +180,10 @@ export async function rpcTurn(options: Options) {
         return required(calls.at(-1));
       },
       calls,
-      output: calls.at(-1)?.messages.at(-1)?.content ?? "",
+      get output() {
+        const last = calls.at(-1)?.messages.at(-1);
+        return last ? messageText(last) : "";
+      },
     };
   } finally {
     fixture.sequence = undefined;

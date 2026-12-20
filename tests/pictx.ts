@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { field } from "../src/values.ts";
 import { catalogRow } from "./required.ts";
 import { required } from "./required.ts";
@@ -245,17 +246,17 @@ try {
   });
   assert.equal(budget.dialogs + budget.errors, 0);
   for (let i = 0; i < 5; i++) {
-    const tip = required(
-      required(budget.calls[2 * i + 1]).messages.at(-1),
-    ).content;
+    const tip = messageText(
+      required(required(budget.calls[2 * i + 1]).messages.at(-1)),
+    );
     assert.match(tip, /pictx restore/);
     assert.doesNotMatch(
       JSON.stringify(budget.calls[2 * i + 1]),
       /PRIVATE_RESULT/,
     );
-    const evidence = required(
-      required(budget.calls[2 * i + 2]).messages.at(-1),
-    ).content;
+    const evidence = messageText(
+      required(required(budget.calls[2 * i + 2]).messages.at(-1)),
+    );
     if (i < 4) {
       assert.ok(tip.includes(`${4 - i} attempt${i === 3 ? "" : "s"} left`));
       assert.match(evidence, /PRIVATE_RESULT/);

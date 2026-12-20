@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 // Drive the actual standalone executable and Pi through an isolated tmux server.
 import assert from "node:assert/strict";
@@ -57,7 +58,9 @@ try {
       await Bun.sleep(20);
     }
     assert.equal(requests.length, 2);
-    const telemetry = required(required(requests[1]).messages.at(-1)).content;
+    const telemetry = messageText(
+      required(required(requests[1]).messages.at(-1)),
+    );
     const tokens = /context ~(\d+)\/100000 /.exec(telemetry);
     assert.ok(tokens, telemetry);
     assert.ok(

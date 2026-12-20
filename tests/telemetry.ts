@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
@@ -139,13 +140,13 @@ try {
     command: [required(command[0]), required(command[0])],
   });
   assert.match(
-    required(required(review.calls[1]).messages.at(-2)).content,
+    messageText(required(required(review.calls[1]).messages.at(-2))),
     /1 eligible Bash, .*pictx inspect/,
   );
   assert.ok(!JSON.stringify(review.last).includes("eligible Bash,"));
   assert.ok(
     review.calls.every((b) =>
-      required(b.messages.at(-1)).content.startsWith(marker),
+      messageText(required(b.messages.at(-1))).startsWith(marker),
     ),
   );
   const proactive = next("proactive");
@@ -182,7 +183,9 @@ try {
       description: "Context test",
     })),
   });
-  const tails = runPolicy.calls.map((b) => required(b.messages.at(-1)).content);
+  const tails = runPolicy.calls.map((b) =>
+    messageText(required(b.messages.at(-1))),
+  );
   const defaultBytes = runPolicy.calls.map(
     (body) => Buffer.byteLength(JSON.stringify(body.messages.at(-1))) + 1,
   );
@@ -235,8 +238,8 @@ try {
       "printf DONE",
     ].map((command) => ({ command, description: "Small pair transition" })),
   });
-  const notices = restored.calls.map(
-    (b) => required(b.messages.at(-1)).content,
+  const notices = restored.calls.map((b) =>
+    messageText(required(b.messages.at(-1))),
   );
   assert.match(required(notices[1]), /eligible 0\/.*HIGH: no candidates/);
   assert.match(required(notices[2]), /eligible 1\/.*review due/);

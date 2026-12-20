@@ -37,7 +37,18 @@ test("protect recent, incomplete, mixed, failed, multi-call and ambiguous exchan
     [user, { ...assistant, content: [call, call] }, result, result, stop, user],
     [user, assistant, { ...result, isError: true }, stop, user],
     [user, assistant, { ...result, toolCallId: "other" }, stop, user],
-    [user, assistant, { ...result, content: [{ type: "image" }] }, stop, user],
+    [
+      user,
+      assistant,
+      {
+        ...result,
+        content: [
+          { type: "image" as const, data: "AA==", mimeType: "image/png" },
+        ],
+      },
+      stop,
+      user,
+    ],
     [user, assistant, result, stop, user, assistant, result, stop],
   ];
   for (const sequence of cases) {

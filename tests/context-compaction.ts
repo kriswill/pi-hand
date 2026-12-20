@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { userTexts } from "./context-probe.ts";
 import { required } from "./required.ts";
 // Real Pi RPC, disposable session and a loopback-only provider.
@@ -44,9 +45,9 @@ export async function autoCompaction(
       const primary = checkRetry(start, overflow, latest, modified, words);
       assert.match(await prompt(`${cmd} verify`), /0 active/);
       assert.match(await prompt("AFTER_AUTO"), /true/);
-      const receipt = required(
-        (overflow ? required(primary[1]).messages : wire()).at(-1),
-      ).content;
+      const receipt = messageText(
+        required((overflow ? required(primary[1]).messages : wire()).at(-1)),
+      );
       await checkReceipt(receipt, reason, start, path);
       const next = JSON.stringify(wire());
       for (const mark of ["PROJECT_MARK", "SUMMARY_FIXTURE", "AFTER_AUTO"]) {

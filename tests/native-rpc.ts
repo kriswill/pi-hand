@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 // Installed native CLI acceptance probe. No account, real project or tmux needed.
@@ -98,7 +99,7 @@ try {
   );
   assert.equal(required(last).messages.at(-1)?.role, "tool");
   assert.match(
-    required(required(last).messages.at(-1)).content,
+    messageText(required(required(last).messages.at(-1))),
     /Café Δ — file verified[\s\S]*Exit code: 0/,
   );
   await probe("resume");

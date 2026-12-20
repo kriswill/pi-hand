@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { replayCall } from "./replay-call.ts";
 import { required } from "./required.ts";
 import type { RequestBody } from "./fixture.ts";
@@ -61,7 +62,7 @@ export function replayFor(
   // Rebuild calls with the fixture’s wire IDs. Use identical IDs across forks.
   // Only the immediate result reports application. The prior tool result
   // reverts to its original, pre-approval text on the next request.
-  const receipt = required(actual.last.messages.at(-3)).content;
+  const receipt = messageText(required(actual.last.messages.at(-3)));
   assert.match(receipt, /not an approval/);
   assert.equal(
     actual.output,

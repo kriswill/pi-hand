@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 // Drive the actual standalone executable and Pi through an isolated tmux server.
 import assert from "node:assert/strict";
@@ -260,8 +261,9 @@ const original = JSON.stringify(required(requests[0]).messages);
 assert.ok(original.includes(png) && original.includes("show the sample"));
 assert.ok(!original.includes("pixel.png") && !original.includes("[Image #"));
 assert.match(
-  required(required(requests[1]).messages.find((m) => m.role === "tool"))
-    .content,
+  messageText(
+    required(required(requests[1]).messages.find((m) => m.role === "tool")),
+  ),
   /TOOL_OUTPUT/,
 );
 keys("/usage", "Enter");
@@ -272,7 +274,7 @@ assert.doesNotMatch(JSON.stringify(requests), /› \/status/);
 assert.match(priced, /model calls 2 · tool calls 1/);
 assert.equal(requests.length, 2);
 assert.match(
-  required(required(requests[1]).messages.at(-1)).content,
+  messageText(required(required(requests[1]).messages.at(-1))),
   /\[pi-hand: context ~\d+\/100000 tokens\]$/,
 );
 await click("Read a sample");
