@@ -1,5 +1,6 @@
 // Exercise real source edits only inside a disposable copy of the checkout.
 import assert from "node:assert/strict";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import {
   cp,
   mkdir,
@@ -52,26 +53,36 @@ async function wait(text: string, absent = false) {
   throw Error(`Expected ${absent ? "no " : ""}${text}: ${screen()}`);
 }
 const submit = (text: string) => tm("send-keys", text, "Enter");
+// The old screen can briefly show a prior receipt with no pending notice.
+// Count restored receipts, not reconnects, and inspect text and color in one frame.
+let generation = 0;
 async function restored(after?: string) {
-  await wait("reload pending", true);
-  // A previous receipt may still be visible as the old process closes.
-  if (after) {
-    for (let i = 0; i < 180; i++) {
-      const pane = screen();
-      const index = pane.lastIndexOf(after);
-      if (index >= 0 && pane.lastIndexOf("session restored") > index) break;
-      if (i === 179) throw Error(`Missing fresh reload receipt: ${pane}`);
-      await Bun.sleep(60);
+  const tag = `[restart ${++generation}]`;
+  let pane = "";
+  for (let i = 0; i < 180; i++) {
+    const frame = tm("capture-pane", "-pe");
+    pane = stripTerminalSequences(frame);
+    const receipt = pane.split("\n").find((line) => line.includes(tag));
+    if (receipt && !pane.includes("reload pending")) {
+      assert.match(
+        receipt,
+        / ╰─ ♻ Reloaded TypeScript · session restored in \d+\.\ds/,
+      );
+      assert.match(
+        frame.split("\n").find((line) => line.includes(tag))!,
+        /38;2;48;220;125m♻/,
+      );
+      if (after) {
+        const index = pane.lastIndexOf(after);
+        assert.ok(index >= 0 && index < pane.indexOf(tag), pane);
+      }
+      return;
     }
+    await Bun.sleep(60);
   }
-  const view = await wait("session restored");
-  assert.match(
-    view,
-    / ╰─ ♻ Reloaded TypeScript · session restored in \d+\.\ds/,
-  );
-  assert.match(tm("capture-pane", "-pe"), /38;2;48;220;125m♻/);
-  await wait("Starting Pi", true);
+  throw Error(`Missing fresh reload receipt ${tag}: ${pane}`);
 }
+
 try {
   await mkdir(cwd);
   await mkdir(agent);
@@ -132,6 +143,31 @@ try {
         renameSync("delay-start", "starting-now");
         while (!existsSync("release-start")) await new Promise(resolve => setTimeout(resolve, 20));
       });`,
+      ),
+  );
+  // Tag receipt creation, not render calls. The copied client still renders
+  // the actual timing and colors; reconnects without a restart have no receipt.
+  const view = join(copy, "tui/view.ts");
+  const source = await readFile(view, "utf8");
+  const hook = "reloaded(restored: boolean, elapsedMs: number) {";
+  const timing = "const full = ` ${label}${timing}`;";
+  assert.ok(
+    source.includes(hook) && source.includes(timing),
+    "missing receipt hooks",
+  );
+  await writeFile(
+    view,
+    source
+      .replace(
+        hook,
+        `${hook}
+    const fs = require("node:fs");
+    fs.appendFileSync("restart-count", "x");
+    const generation = fs.statSync("restart-count").size;`,
+      )
+      .replace(
+        timing,
+        "const full = ` ${label}${timing} [restart ${generation}]`;",
       ),
   );
   devLauncher(modules, copy);
@@ -261,6 +297,7 @@ try {
   };
   fixture.repeat = 6;
   await wait("↻ [Self-prompt]");
+  generation++; // The continuation already completed the first restart.
   assert.match(
     tm("capture-pane", "-pe"),
     /38;2;98;205;227[^m]*m.*?↻ \[Self-prompt\]/,
