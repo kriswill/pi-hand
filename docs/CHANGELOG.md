@@ -1,6 +1,6 @@
 # pi-hand changelog
 
-## Unreleased
+## 0.2.1
 
 - Trusted interactive sessions now offer model-selected edits, grouped standalone exclusions and separately confirmed recall. `--hand-read-only` disables proposals and recall. Explicit `--hand-pictx` retains its experiment controls.
 - Default context telemetry includes inventory, pressure crossings, review history, projected token change, edit and compaction counts and estimated headroom.
