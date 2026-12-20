@@ -79,7 +79,7 @@ export function discovery(
   pi: ExtensionAPI,
   offer?: Helper,
   recall?: Pick<ReturnType<typeof setupRecall>, "offer" | "remaining">,
-  reviewed?: (ctx: ExtensionContext) => void,
+  reviewed?: (ctx: ExtensionContext, hasLarge: boolean) => void,
   blocked?: (ctx: ExtensionContext) => boolean,
 ): Helper {
   return async (command, _id, ctx, signal) => {
@@ -113,8 +113,8 @@ export function discovery(
             !ctx.signal?.aborted &&
             !ctx.hasPendingMessages(),
           recall: recall?.remaining(ctx) ?? 0,
+          onOverview: (hasLarge) => reviewed?.(ctx, hasLarge),
         });
-        if (text && !advice[1]) reviewed?.(ctx);
         return text
           ? result(text)
           : result("Unknown or protected target", true);

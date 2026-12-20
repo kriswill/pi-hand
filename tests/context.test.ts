@@ -839,3 +839,42 @@ test("first small candidate under sustained HIGH gets one reminder after the use
     expect(sample()).not.toMatch(/review due|HIGH/);
   }
 });
+
+test("an overview during denial only acknowledges large results it actually saw", async () => {
+  const { discovery } = await import("../src/context/pictx.ts");
+  const manager = state();
+  const pi = {
+    on() {},
+    getSettings: () => ({}),
+    getActiveTools: () => ["bash"],
+  } as unknown as ExtensionAPI;
+  const ctx = {
+    sessionManager: manager,
+    isProjectTrusted: () => true,
+    getContextUsage: () => undefined,
+  } as unknown as ExtensionContext;
+  const monitor = setupMonitor(pi);
+  const run = discovery(pi, undefined, undefined, monitor.reviewed);
+  const sample = (active: boolean) => monitor.signal(ctx, undefined, 1, active);
+  const overview = await run("pictx review", "first", ctx);
+  expect(overview.content[0]!.text).toContain("0 >=16 KiB");
+  for (const message of [
+    user,
+    { ...assistant, content: [{ ...call, id: "big" }] },
+    {
+      ...result,
+      toolCallId: "big",
+      content: [{ type: "text", text: "x".repeat(16384) }],
+    },
+    stop,
+    user,
+  ])
+    manager.append({ type: "message", message });
+  expect(sample(false)).not.toContain("LARGE");
+  expect(sample(true)).toContain("LARGE: pictx review");
+  await run("pictx review id-1", "detail", ctx);
+  expect(sample(true)).toContain("LARGE");
+  const updated = await run("pictx review", "second", ctx);
+  expect(updated.content[0]!.text).toContain("1 >=16 KiB");
+  expect(sample(true)).not.toMatch(/LARGE|review due/);
+});

@@ -127,7 +127,7 @@ export function setupMonitor(pi: ExtensionAPI) {
   pi.on("model_select", reset);
   const modelKey = (ctx: ExtensionContext) =>
     `${ctx.model?.provider}/${ctx.model?.id}`;
-  function reviewed(ctx: ExtensionContext) {
+  function reviewed(ctx: ExtensionContext, hasLarge: boolean) {
     last = {
       tokens: ctx.getContextUsage()?.tokens ?? null,
       turn,
@@ -135,7 +135,7 @@ export function setupMonitor(pi: ExtensionAPI) {
     };
     awaitingCandidates = reminder = false;
     pendingSignal = "";
-    largeSeen = true;
+    largeSeen = hasLarge;
     due = false;
   }
   function signal(

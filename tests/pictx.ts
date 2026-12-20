@@ -95,18 +95,21 @@ try {
     assert.match(trial.output, /Bash|description/);
     assert.doesNotMatch(trial.output, /PRIVATE|printf|AGENTS/);
   }
-  for (const cmd of [`pictx exclude ${id}`, `pictx read ${id} 1:1`]) {
-    const trial = await run(fork(), cmd, [
-      "--hand-read-only",
-      "--hand-proposals",
-      "--hand-recall",
-    ]);
-    assert.doesNotMatch(
-      JSON.stringify(trial.first.messages[0]),
-      /pictx exclude|pictx read|Context policy/,
-    );
-    assert.equal(trial.dialogs, 0);
-    assert.match(trial.output, /pictx status/);
+  for (const mode of [[], ["--hand-pictx"]]) {
+    for (const cmd of [`pictx exclude ${id}`, `pictx read ${id} 1:1`]) {
+      const trial = await run(fork(), cmd, [
+        ...mode,
+        "--hand-read-only",
+        "--hand-proposals",
+        "--hand-recall",
+      ]);
+      assert.doesNotMatch(
+        JSON.stringify(trial.first.messages[0]),
+        /pictx exclude|pictx read|Context policy/,
+      );
+      assert.equal(trial.dialogs, 0);
+      assert.match(trial.output, /pictx status/);
+    }
   }
   for (const stock of [false, true]) {
     const locked = await rpcTurn({
