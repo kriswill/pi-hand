@@ -2,6 +2,9 @@ import { selectShell } from "./shell-selector.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import type { Client, Reply } from "./client.ts";
 import type { Conversation } from "./view.ts";
+import { clean, paint } from "./view.ts";
+import { shellInk } from "./shell-prompt.ts";
+import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 type Command = { command: string; excludeFromContext?: boolean };
 export function shellAction(input: string) {
@@ -15,16 +18,12 @@ export function shellAction(input: string) {
           "Use !command for Bash or !!command to exclude it from model context.",
       } as const);
 }
-function label({ command, excludeFromContext }: Command) {
-  return excludeFromContext
-    ? `!! ${command} · excluded from model context`
-    : `! ${command}`;
-}
-export function shellResult(
-  chat: Conversation,
-  result: Reply<"bash">["data"] & Command,
-) {
+type Result = Reply<"bash">["data"] & Command;
+
+function receipt(result: Result, width: number) {
   const {
+    command,
+    excludeFromContext,
     output,
     exitCode,
     cancelled,
@@ -32,17 +31,49 @@ export function shellResult(
     fullOutputPath,
     fullOutputError,
   } = result;
-  chat.note(label(result));
+  const indent = width >= 16 ? "     " : "";
+  const detail = (text: string, tone: "muted" | "error" | "success") =>
+    wrapTextWithAnsi(clean(text), Math.max(1, width - indent.length)).map(
+      (line) => indent + paint(tone, line),
+    );
+  const prefix = excludeFromContext ? "!!" : "!";
+  const rows = wrapTextWithAnsi(
+    `${prefix} ${clean(command)}`,
+    Math.max(1, width),
+  ).map(shellInk);
   if (output) {
-    chat.note(output.replace(/\n$/, ""));
+    rows.push(...detail(output.replace(/\n$/, ""), "muted"));
   }
   if (truncated) {
-    chat.note(
-      `Output truncated · ${fullOutputPath ?? fullOutputError ?? "full output unavailable"}`,
+    rows.push(
+      ...detail(
+        `Output truncated · ${fullOutputPath ?? fullOutputError ?? "full output unavailable"}`,
+        "muted",
+      ),
     );
   }
-  const status = cancelled ? "Cancelled" : `Exit ${exitCode ?? "unknown"}`;
-  chat.note(status, cancelled || exitCode !== 0);
+  const status = cancelled ? "Cancelled" : `exit ${exitCode ?? "unknown"}`;
+  rows.push(
+    ...detail(status, cancelled || exitCode !== 0 ? "error" : "success"),
+  );
+  return rows;
+}
+
+export function shellResult(
+  chat: Conversation,
+  result: Result,
+  source: "live" | "history",
+) {
+  chat.edit((width) => receipt(result, width));
+  if (result.excludeFromContext) {
+    chat.note(
+      "Not sent to the model. Pi can still save this command and output locally.",
+    );
+  } else if (source === "live") {
+    chat.note(
+      "The model will see this output with your next message (!! runs without sharing).",
+    );
+  }
 }
 
 // Operator commands are neither agent turns nor tool calls. Only the matching
@@ -104,7 +135,7 @@ export class Shell {
       client.status(client.run.busy ? "working" : "idle");
       if (e.success) {
         client.session.observedSession = client.session.state?.sessionId;
-        shellResult(client.chat, { ...current, ...e.data });
+        shellResult(client.chat, { ...current, ...e.data }, "live");
       } else {
         client.chat.note(e.error, true);
       }

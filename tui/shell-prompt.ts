@@ -38,12 +38,15 @@ export function shellFooter(
     paint(
       "muted",
       shared
-        ? " · the model sees the output · !! keeps it private"
+        ? " · shared with your next message · !! runs without sharing"
         : " · not sent to the model · Pi can still save it locally",
     );
   const short =
     label +
-    paint("muted", shared ? " · model sees output" : " · not sent to model");
+    paint(
+      "muted",
+      shared ? " · shared with next message" : " · not sent to model",
+    );
   const minimal = shellInk(shared ? "! shared" : "!! private");
   const hint = [full, short, minimal].find(
     (text) => visibleWidth(text) <= width,

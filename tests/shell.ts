@@ -42,15 +42,17 @@ try {
   await waitFor("Starting Pi", true);
   tmux("send-keys", "-l", "!");
   const shared = await waitFor(
-    "! shell · the model sees the output · !! keeps it private",
+    "! shell · shared with your next message · !! runs without sharing",
   );
   assert.match(shared, /fixture · off.*! shell.*context/);
   tmux("send-keys", "-l", "!");
   await waitFor("!! shell · not sent to the model");
   tmux("send-keys", "BSpace");
-  await waitFor("! shell · the model sees the output");
+  await waitFor("! shell · shared with your next message");
   tmux("send-keys", "BSpace");
-  await waitFor("? for shortcuts");
+  const normal = await waitFor("? for shortcuts");
+  assert.match(normal, /› +Ask anything/);
+  assert.doesNotMatch(normal, /! shell/);
   assert.equal(requests.length, 0);
   enter("!!sleep 20");
   await waitFor("Running Bash");
@@ -65,7 +67,10 @@ try {
   await waitFor("DRAFT_STAYS");
   tmux("send-keys", "C-c");
   enter("!bash: exit 7");
-  await waitFor("Exit 7");
+  const notice = "The model will see this output with your next message";
+  const failed = await waitFor(notice);
+  assert.match(failed, /! bash: exit 7\s+exit 7/);
+  assert.equal(requests.length, 0);
   enter("!sh: printf '%s_%s' PUBLIC SHELL");
   await waitFor("PUBLIC_SHELL");
   enter("!!sh: printf '%s_%s' PRIVATE SHELL");
@@ -83,9 +88,12 @@ try {
     await waitFor("nu_working");
   }
   assert.equal(requests.length, 0);
-  enter("report");
+  enter("NEXT_USER_MESSAGE");
   await waitFor("LOOPBACK_ANSWER");
-  const wire = JSON.stringify(requests);
+  const wire = JSON.stringify(required(requests[0]).messages);
+  assert.match(wire, /Command exited with code 7/);
+  assert.match(wire, /NEXT_USER_MESSAGE/);
+  assert.ok(!wire.includes(notice));
   assert.match(wire, /cat public\.txt/);
   assert.match(wire, /VISIBLE_MARKER/);
   assert.match(wire, /PUBLIC_SHELL/);
@@ -99,7 +107,8 @@ try {
   assert.match(saved, /PRIVATE_MARKER/);
   assert.match(saved, /"excludeFromContext":true/);
   tmux("respawn-pane", "-k", launch);
-  await waitFor("PRIVATE_MARKER");
+  const replay = await waitFor("PRIVATE_MARKER");
+  assert.ok(!replay.includes(notice));
   await waitFor("VISIBLE_MARKER");
   fixture.reply = "SECOND_ANSWER";
   enter("after resume");

@@ -94,7 +94,7 @@ export class Run {
       createHash("sha256").update(JSON.stringify(m)).digest("hex"),
     );
     if (m.role === "bashExecution") {
-      return shellResult(this.chat, m);
+      return shellResult(this.chat, m, "history");
     }
     if (m.role === "assistant") {
       return this.assistant(m);
