@@ -15,7 +15,7 @@ Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bas
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run ci:pr  # Linux pull-request path
-# OR, for local full qualification instead:
+# Separate main qualification (does not include the PR checks):
 bun run ci
 # For the tarball alone:
 bun run pack:npm
@@ -30,8 +30,8 @@ A **PR check** tests the proposed change. A **qualification** tests a specific `
 
 | Event | What runs |
 | --- | --- |
-| Pull request | Linux format check, `bun run check` (typecheck, lint, unit and loopback tests), pack, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test and version check. No release artifacts. |
-| Push to `main` | Full Linux checks with pinned stock Pi, terminal and reload suites, installed-package tests and Windows ZIP checks. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
+| Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test and version check. No release artifacts. |
+| Push to `main` | With pinned stock Pi, run terminal, project, reload, login, update, installed-package and Windows ZIP tests. Do not repeat PR formatting, typecheck, lint, unit tests or source loopback suites. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
 | Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
 | Signed version tag | Validate the qualified artifact, request protected npm approval if enabled, upload, then independently verify registry availability. |

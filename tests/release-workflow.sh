@@ -13,6 +13,14 @@ bun -e '
     await Bun.write(process.env.FIXTURE + "/" + name, step.run);
   }'
 cd "$work"
+# Never let an extracted workflow step reach the real npm client.
+cat > npm <<'MOCK'
+#!/usr/bin/env bash
+touch "$FIXTURE/npm-called"
+exit 99
+MOCK
+chmod +x npm
+export PATH="$work:$PATH"
 mkdir package
 export GITHUB_EVENT_NAME=push LATEST_TAG='' GITHUB_RUN_ATTEMPT=1 CHANNEL=latest
 manifest() {
@@ -41,7 +49,7 @@ set -eu
 cat "$FIXTURE/prior"
 MOCK
 chmod +x curl gh
-export PATH="$work:$PATH" HTTP_STATUS=404 GITHUB_REPOSITORY=owner/project GITHUB_RUN_ID=123
+export HTTP_STATUS=404 GITHUB_REPOSITORY=owner/project GITHUB_RUN_ID=123
 # Never invoke npm. Check the actual preflight output that gates the upload step.
 preflight() {
   : > "$GITHUB_OUTPUT"
@@ -58,11 +66,13 @@ for prior in skipped success failure cancelled; do
     grep -qx upload=true "$GITHUB_OUTPUT"
   elif preflight; then exit 1; fi
 done
-echo '{"jobs":[{"run_attempt":1,"steps":[]}]}' > prior
+# The live job also appears in filter=all with a pending upload step.
+echo '{"jobs":[{"run_attempt":1,"steps":[]},{"run_attempt":2,"steps":[{"name":"Upload package to npm","conclusion":null}]}]}' > prior
 preflight
 grep -qx upload=true "$GITHUB_OUTPUT"
 HTTP_STATUS=200 preflight
 [[ ! -s $GITHUB_OUTPUT ]]
 if DIGEST=bad preflight 2>/dev/null; then exit 1; fi
 if HTTP_STATUS=503 preflight; then exit 1; fi
+[[ ! -e npm-called ]]
 echo 'Release workflow: channel, tag, digest, upload and retry guards passed.'
