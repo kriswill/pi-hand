@@ -6,7 +6,11 @@ import { attachment } from "./input.ts";
 import type { Picture } from "./view.ts";
 import { localImageLinks } from "./artifacts.ts";
 import { resolve } from "node:path";
-type Draft = { text: string; pictures?: ReadonlyArray<Attachment> };
+type Draft = {
+  uncertain?: boolean;
+  text: string;
+  pictures?: ReadonlyArray<Attachment>;
+};
 
 export class Drafts {
   readonly pictures: Attachments;
@@ -47,12 +51,51 @@ export class Drafts {
     this.submitting = undefined;
   }
 
-  changeSession() {
+  private readonly parked = new Map<string, Array<Draft>>();
+  private notice?: string;
+  reportSwitch() {
+    if (this.notice) {
+      this.client.chat.note(this.notice);
+      this.notice = undefined;
+    }
+  }
+  get hasParked() {
+    return this.parked.size > 0;
+  }
+  changeSession(next: string, approved: boolean) {
+    const { editor, session } = this.client;
+    const previous = session.state?.sessionId;
+    if (previous === undefined) {
+      return;
+    }
+    const work = this.rejected.splice(0);
+    if (this.submitting) {
+      work.push({ ...this.submitting, uncertain: true });
+    }
+    const text = editor.getExpandedText();
+    if (!approved && (text || this.pictures.count)) {
+      work.push({ text, pictures: this.pictures.current });
+      editor.setText("");
+    }
+    if (work.length) {
+      this.parked.set(previous, work);
+    }
+    const returning = this.parked.get(next);
+    this.parked.delete(next);
+    this.notice = work.length
+      ? "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting."
+      : undefined;
+    if (returning) {
+      this.rejected.push(...returning);
+      this.notice =
+        (this.notice ?? "") + " Use /recover for unsent work in this session.";
+    }
     this.cancelPaste();
     this.submitting = undefined;
-    this.justStaged = false;
-    this.pictures.show();
-    this.rejected.length = 0;
+    if (!approved) {
+      this.justStaged = false;
+      this.pictures.show();
+    }
   }
 
   private stage(pic: Picture, name: string) {
@@ -143,7 +186,13 @@ export class Drafts {
       editor.setText(draft.text);
       this.pictures.show(draft.pictures);
       if (draft.pictures?.length) {
-        chat.note("Rejected draft: restored image attachments.");
+        chat.note("Draft: restored image attachments.");
+      }
+      if (draft.uncertain) {
+        chat.note(
+          "Pi may already have accepted this submission. Check the original session before resending.",
+          true,
+        );
       }
       return true;
     }
@@ -182,7 +231,51 @@ export class Drafts {
     }
   }
 
-  recover() {
+  private recoverParked() {
+    const { chat, editor } = this.client;
+    if (
+      editor.getText() ||
+      this.pictures.count ||
+      this.reading ||
+      this.paste.active
+    ) {
+      chat.note(
+        "Clear the editor and staged images before importing a parked draft.",
+      );
+      return;
+    }
+    const entry = Array.from(this.parked.entries()).at(-1);
+    const draft = entry?.[1].at(-1);
+    if (!entry || !draft) {
+      chat.note("No parked draft to recover.");
+      return;
+    }
+    if (this.restore(draft)) {
+      entry[1].pop();
+      if (!entry[1].length) {
+        this.parked.delete(entry[0]);
+      }
+      chat.note(
+        "Imported a draft from another session. Review before submitting.",
+      );
+    }
+  }
+  recover(arg = "") {
+    if (arg === "parked") {
+      return this.recoverParked();
+    }
+    if (arg === "discard-all-parked") {
+      this.parked.clear();
+      return this.client.chat.note(
+        "Cleared parked drafts from other sessions.",
+      );
+    }
+    if (arg) {
+      return this.client.chat.note(
+        "Use /recover, /recover parked or /recover discard-all-parked.",
+        true,
+      );
+    }
     const { chat } = this.client;
     const draft = this.rejected.pop();
     if (draft) {

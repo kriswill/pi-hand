@@ -18,6 +18,7 @@ export class SessionSync {
   private readonly outstanding = new Map<string, string>();
   private changedSession = false;
   private replacing?: string;
+  private approved = false;
 
   private block() {
     const { drafts, models, stats } = this.controls;
@@ -42,6 +43,7 @@ export class SessionSync {
     this.outstanding.clear();
     session.syncing = undefined;
     session.switching = typeof target === "string" ? undefined : target;
+    this.approved = true;
     this.replacing = api.send(
       typeof target === "string"
         ? { type: target }
@@ -108,13 +110,14 @@ export class SessionSync {
     if (changed) {
       devHandoff?.reset();
       checkpoint?.clear();
-      drafts.changeSession();
+      drafts.changeSession(e.data.sessionId, this.approved);
       this.client.run.queued = 0;
       session.usage = null;
       session.observedSession = undefined;
       edit.finish();
       stats.pressure.reset();
     }
+    this.approved = false;
     session.state = e.data;
     stats.pressure.link(e.data.sessionId, e.id, stats.requestUsage());
     this.changedSession ||= changed;
@@ -142,6 +145,7 @@ export class SessionSync {
       chat.clear();
       header(this.client);
     });
+    this.controls.drafts.reportSwitch();
     this.changedSession = false;
   }
 
@@ -237,9 +241,16 @@ export class SessionSync {
         this.complete();
       }
     }
+    this.finishSetting(e);
     return true;
   }
 
+  private finishSetting(e: RpcResponse) {
+    const { session } = this.client;
+    if (session.setting && session.setting === e.id) {
+      session.setting = undefined;
+    }
+  }
   private success(e: Extract<RpcResponse, { success: true }>) {
     const { models, playback, restart, stats } = this.controls;
     const { chat, menu, canRecover, session } = this.client;

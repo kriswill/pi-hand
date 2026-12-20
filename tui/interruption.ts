@@ -19,11 +19,8 @@ export function interruption(
   drafts: Pick<
     Drafts,
     "pending" | "hasRejected" | "pictures" | "paste" | "readingClipboard"
-  >,
+  > & { hasParked?: boolean },
 ) {
-  if (action === "reload" && editor.getText()) {
-    return "clear draft";
-  }
   if (drafts.hasRejected) {
     return "recover draft";
   }
@@ -42,26 +39,39 @@ export function interruption(
   if (dialog.active) {
     return "finish dialog";
   }
-  if (session.shell.running) {
-    return "wait for shell";
-  }
-  if (drafts.pending || run.busy) {
+  if (drafts.pending) {
     return "wait for run";
   }
-  if (!session.ready || session.closing) {
-    return "wait for session";
+  const reason = exclusive({ session, run });
+  if (reason) {
+    return reason;
   }
   if (action === "resume") {
     return;
   }
-  return idleBlocker(action, session, run.queued, menu.active);
+  return idleBlocker(
+    action,
+    session,
+    run.queued,
+    menu.active,
+    editor.getText(),
+    drafts.hasParked,
+  );
 }
 function idleBlocker(
   action: "reload" | "login",
   session: Client["session"],
   queued: number,
   active: boolean,
+  text: string,
+  parked?: boolean,
 ) {
+  if (parked) {
+    return "recover parked work";
+  }
+  if (action === "reload" && text) {
+    return "clear draft";
+  }
   if (session.syncing || session.switching || session.syncFailed) {
     return "wait for sync";
   }
@@ -70,5 +80,25 @@ function idleBlocker(
   }
   if (action === "reload" && active) {
     return "close menu";
+  }
+}
+
+// Session writes and replacement are exclusive. Read-only pickers may be
+// cancelled; steering and follow-ups intentionally bypass this policy.
+export function exclusive({ session, run }: Pick<Client, "session" | "run">) {
+  if (session.shell.running) {
+    return "wait for shell";
+  }
+  if (run.compacting) {
+    return "wait for compaction";
+  }
+  if (session.setting) {
+    return "wait for settings";
+  }
+  if (run.busy) {
+    return "wait for run";
+  }
+  if (!session.ready || session.closing) {
+    return "wait for session";
   }
 }

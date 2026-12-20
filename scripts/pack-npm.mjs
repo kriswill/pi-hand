@@ -1,7 +1,6 @@
 // Only this generated package is publishable. No checkout lifecycle scripts or release credentials.
 import { execFileSync } from "node:child_process";
 import {
-  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -9,8 +8,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { runtimeFiles } from "./runtime.mjs";
+import { join, resolve } from "node:path";
+import { runtimeFiles, layout, stageRuntime } from "./runtime.mjs";
 import pkg from "../package.json" with { type: "json" };
 import assert from "node:assert/strict";
 
@@ -58,20 +57,13 @@ try {
       ]),
     ),
   };
-  const files = runtime.filter(
-    (p) =>
-      p.startsWith("src/") ||
-      p.startsWith("docs/") ||
-      p === "README.md" ||
-      p === "tests/assets/checks.png" ||
-      p === "tests/assets/footer.png",
-  );
+  const plan = layout("npm", runtime);
   assert.equal(license, "MIT");
   // Check the catalog contract against the files shipped, not just the checkout.
   assert(keywords.includes("pi-package"));
   assert.equal(new URL(pi.image).protocol, "https:");
   for (const path of [...pi.extensions, pi.changelogPath]) {
-    assert(files.includes(path.replace(/^\.\//, "")), path);
+    assert(plan.files.includes(path.replace(/^\.\//, "")), path);
   }
   assert(
     readFileSync(pi.changelogPath, "utf8")
@@ -79,36 +71,12 @@ try {
       .includes(`## ${version}`),
     "Missing release notes",
   );
-  files.push("bin/pi-hand.mjs", "LICENSE.md", "THIRD_PARTY_NOTICES.md");
-  for (const file of files) {
-    assert.match(file, /^[a-zA-Z0-9_-][a-zA-Z0-9_./-]+$/);
-    assert(!file.includes(".."));
-    mkdirSync(dirname(join(stage, file)), { recursive: true });
-    copyFileSync(file, join(stage, file));
-  }
+  const files = stageRuntime(plan, stage);
   writeFileSync(
     join(stage, "package.json"),
     JSON.stringify(manifest, null, 2) + "\n",
   );
   files.push("package.json");
-  for (const entry of [
-    "tui/main",
-    "tui/doctor",
-    "tui/bun-prefix",
-    "tests/native-rpc",
-  ]) {
-    // Build from the checkout, leaving Pi imports external. Bun inlines the source manifest.
-    const out = `${entry}.mjs`;
-    execFileSync("bun", [
-      "build",
-      `${entry}.ts`,
-      "--target=node",
-      "--format=esm",
-      "--packages=external",
-      `--outfile=${join(stage, out)}`,
-    ]);
-    files.push(out);
-  }
   const [packed] = JSON.parse(
     execFileSync("npm", ["pack", "--json", "--ignore-scripts"], {
       cwd: stage,

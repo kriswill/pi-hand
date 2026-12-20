@@ -1,3 +1,4 @@
+import { forcedPrompt } from "./prompt.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type {
   ContextUsage,
@@ -57,7 +58,7 @@ export function setupTelemetry(
   let forced = () => false;
   pi.on("before_agent_start", ({ systemPromptOptions }) => {
     if (enabled()) {
-      forced = () => systemPromptOptions.forceSystemPrompt !== undefined;
+      forced = () => forcedPrompt(systemPromptOptions);
     }
   });
   const active = (ctx: ExtensionContext) => {

@@ -164,3 +164,71 @@ test.skipIf(process.platform === "win32")(
     expect(child.stdout.toString()).toBe("");
   },
 );
+
+for (const prefix of ["!", "!!"]) {
+  test(`${prefix} selector receipts reconcile against Pi's recorded script without erasing local notes`, () => {
+    const { submit, client, session, events } = fixture();
+    session.ready = true;
+    submit(prefix + "sh: pwd");
+    const data = {
+      output: "/test",
+      exitCode: 0,
+      cancelled: false,
+      truncated: false,
+    };
+    events.receive({
+      type: "response",
+      command: "bash",
+      id: "1",
+      success: true,
+      data,
+    });
+    const stored = {
+      role: "bashExecution",
+      command: "exec sh -c 'pwd'",
+      ...data,
+      timestamp: 123,
+      excludeFromContext: prefix === "!!",
+    } as const;
+    let resets = 0;
+    const reset = () => {
+      resets++;
+    };
+    client.run.reconcile([stored], false, reset);
+    expect(resets).toBe(0);
+    client.run.reconcile([{ ...stored, output: "changed" }], false, reset);
+    expect(resets).toBe(1);
+  });
+}
+
+test("only shared successful Bash receipts schedule coalesced context accounting", async () => {
+  const { session, submit, events, sent } = fixture();
+  session.ready = true;
+  function finish(id: string) {
+    events.receive({
+      type: "response",
+      command: "bash",
+      id,
+      success: true,
+      data: {
+        output: "result",
+        exitCode: 7,
+        cancelled: false,
+        truncated: false,
+      },
+    });
+  }
+  submit("!!pwd");
+  finish("1");
+  await Bun.sleep(70);
+  expect(sent).toHaveLength(1);
+  submit("!pwd");
+  finish("stale");
+  await Bun.sleep(70);
+  expect(sent).toHaveLength(2);
+  finish("2");
+  submit("!pwd");
+  finish("3");
+  await Bun.sleep(70);
+  expect(sent.slice(3)).toEqual([{ type: "get_session_stats" }]);
+});

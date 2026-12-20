@@ -1,3 +1,4 @@
+import type { Result } from "./shell.ts";
 import { shellResult } from "./shell.ts";
 import { createHash } from "node:crypto";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
@@ -9,6 +10,27 @@ type Message = Extract<
   { type: "message_end" }
 >["message"];
 
+// The RPC receipt has no persistence timestamp. Compare the fields Pi records,
+// including the translated script rather than the editor's selector spelling.
+function shellKey(m: Result) {
+  return digest([
+    "bashExecution",
+    m.command,
+    m.output,
+    m.exitCode,
+    m.cancelled,
+    m.truncated,
+    m.fullOutputPath,
+    m.fullOutputError,
+    !!m.excludeFromContext,
+  ]);
+}
+function digest(value: unknown) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+function fingerprint(m: Message) {
+  return m.role === "bashExecution" ? shellKey(m) : digest(m);
+}
 function isVisible(m: Message) {
   return (
     m.role === "bashExecution" ||
@@ -58,11 +80,7 @@ export class Run {
     if (
       !changed &&
       visible.length === this.displayed.length &&
-      visible.every(
-        (m, i) =>
-          createHash("sha256").update(JSON.stringify(m)).digest("hex") ===
-          this.displayed[i],
-      )
+      visible.every((m, i) => fingerprint(m) === this.displayed[i])
     ) {
       return;
     }
@@ -84,15 +102,18 @@ export class Run {
     this.render(m);
   }
 
+  shell(result: Result, script: string) {
+    this.afterHandoff = false;
+    this.displayed.push(shellKey({ ...result, command: script }));
+    shellResult(this.chat, result, "live");
+  }
   private render(m: Message) {
     if (!isVisible(m)) {
       return;
     }
     const afterHandoff = this.afterHandoff;
     this.afterHandoff = this.dev && isHandoff(m);
-    this.displayed.push(
-      createHash("sha256").update(JSON.stringify(m)).digest("hex"),
-    );
+    this.displayed.push(fingerprint(m));
     if (m.role === "bashExecution") {
       return shellResult(this.chat, m, "history");
     }

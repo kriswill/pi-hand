@@ -16,12 +16,7 @@ case $leaf in ''|.|..|/) echo 'Choose a new application directory.' >&2; exit 2;
 dest=$parent/$leaf
 mkdir -m 700 -- "$dest" || { echo 'Choose a new directory under an existing parent.' >&2; exit 1; }
 cd -P -- "$root"
-mkdir -p "$dest"/{src/context,tui,docs,tests/assets}
-while IFS= read -r f; do
-  case $f in /*|*../*) echo 'Invalid runtime manifest.' >&2; exit 1;; esac
-  if [ ! -f "$f" ] || [ -L "$f" ]; then echo "Not a regular file: $f" >&2; exit 1; fi
-  cp -- "$f" "$dest/$f"
-done < scripts/runtime.files
+bun scripts/runtime.mjs source "$dest"
 cd -P -- "$dest"
 chmod 700 pi-hand
 NODE_ENV=development bun install --frozen-lockfile --ignore-scripts

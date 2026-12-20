@@ -1,8 +1,14 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  readFileSync,
+  mkdtempSync,
+  rmSync,
+  mkdirSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { runtimeFiles } from "../scripts/runtime.mjs";
+import { runtimeFiles, layout, stageRuntime } from "../scripts/runtime.mjs";
 
 test("runtime inventory rejects missing nested modules before packing, even without Git", () => {
   const root = mkdtempSync(join(tmpdir(), "pi-hand-inventory-"));
@@ -24,6 +30,35 @@ test("runtime inventory rejects missing nested modules before packing, even with
     expect(() => runtimeFiles(root)).toThrow(
       "Unexpected: src/context/stale.ts",
     );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("all runtime layouts stage nested extension modules and only source ships raw client modules", () => {
+  const root = mkdtempSync(join(tmpdir(), "hand-layout-"));
+  try {
+    const nested = "src/archfixture/deep/probe.ts";
+    const client = "tui/sub/client.ts";
+    for (const file of [nested, client]) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), "nested");
+    }
+    for (const target of ["windows", "source", "npm"]) {
+      const plan = layout(target, [nested, client]);
+      expect(plan.files.includes(client)).toBe(target === "source");
+      const dest = join(root, target);
+      stageRuntime(
+        {
+          files: plan.files.filter((file) => file === nested),
+          aliases: [],
+          bundles: [],
+        },
+        dest,
+        root,
+      );
+      expect(readFileSync(join(dest, nested), "utf8")).toBe("nested");
+    }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

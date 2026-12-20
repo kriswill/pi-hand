@@ -1,3 +1,4 @@
+import { exclusive } from "./interruption.ts";
 import { selectShell } from "./shell-selector.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import type { Client, Reply } from "./client.ts";
@@ -18,7 +19,7 @@ export function shellAction(input: string) {
           "Use !command for Bash or !!command to exclude it from model context.",
       } as const);
 }
-type Result = Reply<"bash">["data"] & Command;
+export type Result = Reply<"bash">["data"] & Command;
 
 function receipt(result: Result, width: number) {
   const {
@@ -79,7 +80,7 @@ export function shellResult(
 // Operator commands are neither agent turns nor tool calls. Only the matching
 // bash reply releases the slot, including after an abort acknowledgement.
 export class Shell {
-  private pending?: Command & { id: string; shell: string };
+  private pending?: Command & { id: string; shell: string; script: string };
   get running() {
     return !!this.pending;
   }
@@ -91,12 +92,12 @@ export class Shell {
   }
   start(client: Client, action: Command, text: string) {
     const { api, run, editor, chat, scripted, ui } = client;
-    if (scripted || run.busy || run.compacting || run.queued || this.running) {
+    if (scripted || exclusive(client) || run.queued) {
       editor.setText(text);
       chat.note(
         scripted
           ? "Shell commands are unavailable in the demo."
-          : "Wait for the current run before starting a shell.",
+          : "Wait for the current operation before starting a shell.",
         true,
       );
       return;
@@ -118,14 +119,20 @@ export class Shell {
       chat.note("Unable to send shell command.", true);
       return;
     }
-    this.pending = { id, command, excludeFromContext, shell: selected.shell };
+    this.pending = {
+      id,
+      command,
+      excludeFromContext,
+      script: selected.command,
+      shell: selected.shell,
+    };
     if (!excludeFromContext) {
       editor.addToHistory(text);
     }
     ui.scrollToBottom();
     client.status("working");
   }
-  receive(client: Client, e: RpcResponse) {
+  receive(client: Client, e: RpcResponse, refreshUsage: () => void) {
     if (e.command !== "bash") {
       return false;
     }
@@ -135,7 +142,10 @@ export class Shell {
       client.status(client.run.busy ? "working" : "idle");
       if (e.success) {
         client.session.observedSession = client.session.state?.sessionId;
-        shellResult(client.chat, { ...current, ...e.data }, "live");
+        client.run.shell({ ...current, ...e.data }, current.script);
+        if (!current.excludeFromContext) {
+          refreshUsage();
+        }
       } else {
         client.chat.note(e.error, true);
       }
