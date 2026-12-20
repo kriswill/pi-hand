@@ -1,3 +1,4 @@
+import { catalogRow } from "./required.ts";
 import { replayCall } from "./replay-call.ts";
 import { branch as forkSession } from "./branches.ts";
 import { required } from "./required.ts";
@@ -175,17 +176,7 @@ async function measure(old: boolean) {
         .slice(1)
         .map((b) => required(b.messages.at(-1)).content);
   const rows = catalog.flatMap((page) =>
-    page
-      .split("\n")
-      .slice(1)
-      .map(
-        (line) =>
-          JSON.parse(line) as {
-            id: string;
-            description: string;
-            bytes: number;
-          },
-      ),
+    page.split("\n").slice(1).map(catalogRow),
   );
   assert.deepEqual(catalog.slice(0, pages), metadata);
   assert.deepEqual(

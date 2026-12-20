@@ -228,7 +228,7 @@ test("Kitty crops the actual padded display bitmap at native resolution when scr
   const viewport = new ConversationViewport(chat);
   const picture = png(203, 81);
   chat.picture(picture);
-  chat.addChild(lines(() => Array(20).fill("tail")));
+  chat.addChild(lines(() => Array<string>(20).fill("tail")));
   ui.setLayoutRoot(viewport);
   try {
     ui.start();
@@ -294,12 +294,7 @@ test("image reflow keeps the reader anchored when the editor or terminal resizes
   chat.picture(square);
   chat.picture(square);
   chat.addChild(lines(() => Array.from({ length: 60 }, (_, i) => `text ${i}`)));
-  ui.setLayoutRoot(
-    new VStack([
-      { component: viewport, grow: 1, basis: 0 },
-      { component: lines(() => Array(editorRows).fill("editor")) },
-    ]),
-  );
+  imageLayout(ui, viewport, () => editorRows);
   const check = () => {
     ui.renderNow();
     ui.renderNow();
@@ -336,7 +331,7 @@ test("image reflow keeps the reader anchored when the editor or terminal resizes
     chat.clear();
     chat.picture(square);
     chat.picture(square);
-    chat.addChild(lines(() => Array(10).fill("tail")));
+    chat.addChild(lines(() => Array<string>(10).fill("tail")));
     ui.renderNow();
     ui.renderNow();
     viewport.scrollTo(17);
@@ -366,14 +361,9 @@ test("Pi corrects scroll bounds on the requested second frame and clears Kitty p
     ui.requestRender();
   });
   const viewport = new ConversationViewport(chat);
-  chat.addChild(lines(() => Array(60).fill("earlier messages")));
+  chat.addChild(lines(() => Array<string>(60).fill("earlier messages")));
   chat.picture(square);
-  ui.setLayoutRoot(
-    new VStack([
-      { component: viewport, grow: 1, basis: 0 },
-      { component: lines(() => Array(editorRows).fill("editor")) },
-    ]),
-  );
+  imageLayout(ui, viewport, () => editorRows);
   async function resize(rows: number, editor: number) {
     reset();
     terminal.rows = rows;
@@ -438,3 +428,16 @@ test.skipIf(monochrome)(
     }
   },
 );
+
+function imageLayout(
+  ui: TuiAltScreen,
+  viewport: ConversationViewport,
+  rows: () => number,
+) {
+  ui.setLayoutRoot(
+    new VStack([
+      { component: viewport, grow: 1, basis: 0 },
+      { component: lines(() => Array<string>(rows()).fill("editor")) },
+    ]),
+  );
+}

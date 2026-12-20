@@ -1,3 +1,4 @@
+import { field } from "../src/values.ts";
 import { branch as forkSession, firstAssistant } from "./branches.ts";
 import { required } from "./required.ts";
 // Compare scripted actions, not model decisions. All measurements use actual RPC request copies.
@@ -56,7 +57,7 @@ const run = async (
       assert.ok(entry.type === "message" && entry.message.role === "system");
     }
     if (entry.type === "custom" && entry.customType === "pi-hand:context") {
-      assert.notEqual((entry.data as { origin?: string }).origin, "model");
+      assert.notEqual(field(entry.data, "origin"), "model");
     }
   }
   const first = turn.first.messages[0];

@@ -1,3 +1,4 @@
+import { objectJSON } from "../src/values.ts";
 import { required } from "./required.ts";
 // One synthetic investigation, one exclusion, matched branches. Score delivery, not model reasoning.
 import assert from "node:assert/strict";
@@ -179,7 +180,7 @@ try {
         assert.ok(call.id && !ids.has(call.id));
         ids.add(call.id);
         assert.equal(call.function.name, "bash");
-        assert.equal(JSON.parse(call.function.arguments).command, commands[j]);
+        assert.equal(objectJSON(call.function.arguments).command, commands[j]);
         assert.equal(receipt.role, "tool");
         assert.equal(receipt.tool_call_id, call.id);
       }

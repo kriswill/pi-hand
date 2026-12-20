@@ -1,3 +1,4 @@
+import { objectJSON } from "../src/values.ts";
 import assert from "node:assert/strict";
 
 // A missing fixture request, message or session is a failed expectation, not
@@ -8,4 +9,19 @@ export function required<T>(value: T | null | undefined): T {
     "Expected fixture value to be present",
   );
   return value;
+}
+
+export function sessionId(line: string) {
+  const { id } = objectJSON(line);
+  assert.ok(typeof id === "string" && id.length > 0);
+  return id;
+}
+export function catalogRow(line: string) {
+  const { id, description, bytes } = objectJSON(line);
+  assert.ok(
+    typeof id === "string" &&
+      typeof description === "string" &&
+      typeof bytes === "number",
+  );
+  return { id, description, bytes };
 }

@@ -1,3 +1,5 @@
+import { objectJSON, field } from "../src/values.ts";
+import { catalogRow } from "./required.ts";
 import { branch as forkSession, firstAssistant } from "./branches.ts";
 import { required } from "./required.ts";
 // Isolated real RPC sessions; inspect the literal payload, not just the tool callback.
@@ -178,7 +180,7 @@ try {
     (await run(fork(), "pictx find inspect data --min-size 8K")).output,
     "0 matches (descriptions only) · current turn excluded",
   );
-  assert.equal(JSON.parse(required(found.output.split("\n")[1])).id, id);
+  assert.equal(objectJSON(required(found.output.split("\n")[1])).id, id);
   assert.doesNotMatch(found.output, /PRIVATE|printf|AGENTS/);
   assert.equal(
     (await run(fork(), "pictx find PRIVATE")).output,
@@ -243,7 +245,7 @@ try {
     /unavailable/,
   );
   const detail = await run(branch, `pictx inspect ${id}`);
-  assert.equal(JSON.parse(detail.output).id, id);
+  assert.equal(objectJSON(detail.output).id, id);
   assert.match(
     (await run(sibling, `pictx inspect ${id}`)).output,
     /Unknown or protected/,
@@ -294,7 +296,7 @@ try {
     "2 matches (descriptions only) · page 1/1 · current turn excluded",
   );
   assert.equal(later.length, 3);
-  assert.ok(later.slice(1).every((line) => JSON.parse(line).bytes < 100));
+  assert.ok(later.slice(1).every((line) => catalogRow(line).bytes < 100));
   const target = fork();
   const records = () =>
     open(target)
@@ -393,7 +395,7 @@ try {
     /No proposal: invalid, unavailable or protected/,
   );
 
-  const twinIds = later.slice(1).map((row) => JSON.parse(row).id);
+  const twinIds = later.slice(1).map((row) => catalogRow(row).id);
   const mixed = required(
     open(lifecycle).createBranchedSession(
       required(open(lifecycle).getLeafId()),
@@ -614,10 +616,7 @@ try {
       );
     assert.equal(edits.length, mode === "match" ? 1 : 0);
     if (mode === "match") {
-      assert.equal(
-        (edits[0] as { authorization: string }).authorization,
-        "delegated",
-      );
+      assert.equal(field(edits[0], "authorization"), "delegated");
     }
   }
   const rejected = fork();

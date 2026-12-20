@@ -1,3 +1,4 @@
+import { userTexts } from "./context-probe.ts";
 import { writeProbe, user, realUsers, primarySince } from "./context-probe.ts";
 import { branch as forkSession } from "./branches.ts";
 import { required } from "./required.ts";
@@ -19,14 +20,6 @@ import type { Event } from "../tui/rpc.ts";
 import { reminder } from "../src/context/strategy.ts";
 import { configure, fixture, pi, requests, server } from "./fixture.ts";
 
-const userTexts = (messages: (typeof requests)[number]["messages"]) =>
-  messages
-    .filter((m) => m.role === "user")
-    .map(({ content }) =>
-      Array.isArray(content)
-        ? content.map((part) => part.text).join("")
-        : content,
-    );
 const wire = () => required(requests.at(-1)).messages;
 
 const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-context-")));

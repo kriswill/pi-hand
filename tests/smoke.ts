@@ -1,3 +1,4 @@
+import { objectJSON } from "../src/values.ts";
 import { required } from "./required.ts";
 // Exercise the installed Pi CLI and its actual serialized request, not a mock ExtensionAPI.
 import assert from "node:assert/strict";
@@ -163,7 +164,7 @@ async function feedbackProbe(root: string, enabled: boolean) {
         required(requests[0]).messages,
       );
     }
-    return JSON.parse(
+    return objectJSON(
       JSON.stringify({ messages: stripped, tools }).replaceAll(
         /Exit code: 0 · [\d.]+s/g,
         "Exit code: 0",

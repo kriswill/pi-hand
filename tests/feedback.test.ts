@@ -83,7 +83,10 @@ test("skip unknown estimates and unrelated, multimodal or steered tails", () => 
 });
 
 test("both flags required; branch, session, compaction and settle clear eligibility", () => {
-  const handlers = new Map<string, (event: object, ctx?: object) => unknown>();
+  const handlers = new Map<
+    string,
+    (event: object, ctx?: object) => object | undefined
+  >();
   let enabled = false,
     requested = true;
   const feedback = setupFeedback(

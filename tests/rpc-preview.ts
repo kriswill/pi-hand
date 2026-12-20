@@ -1,3 +1,4 @@
+import { field } from "../src/values.ts";
 import { required } from "./required.ts";
 // A single synthetic turn, not a general RPC client. The host never starts its interactive UI.
 import assert from "node:assert/strict";
@@ -88,16 +89,23 @@ function display() {
 }
 
 type Record = JsonAgentSessionEvent | RpcResponse | RpcExtensionUIRequest;
+function isEvent(value: unknown): value is Record {
+  return typeof field(value, "type") === "string";
+}
 function consume(event: Record) {
+  if (event.type === "response") {
+    accept(event);
+  } else if (event.type === "message_end") {
+    finishMessage(event.message);
+  } else if (!update(event)) {
+    return;
+  }
+  if (user) {
+    display();
+  }
+}
+function update(event: Record) {
   switch (event.type) {
-    case "response":
-      if (!event.success) {
-        throw new Error(event.error);
-      }
-      if (event.command === "prompt" && event.id === "demo") {
-        accepted = true;
-      }
-      break;
     case "extension_ui_request":
       if (event.method !== "setStatus") {
         throw new Error(`Unexpected UI request: ${event.method}`);
@@ -114,29 +122,6 @@ function consume(event: Record) {
       }
       break;
     }
-    case "message_end": {
-      const m = event.message;
-      if (m.role !== "user" && m.role !== "assistant") {
-        break;
-      }
-      const text =
-        typeof m.content === "string"
-          ? m.content
-          : m.content.map((p) => (p.type === "text" ? p.text : "")).join("");
-      if (m.role === "user") {
-        user = text;
-      } else {
-        assert.ok(
-          m.stopReason === "stop" || m.stopReason === "toolUse",
-          `Unexpected stop: ${m.stopReason}`,
-        );
-        pending = "";
-        if (text) {
-          messages.push({ kind: "prose", text });
-        }
-      }
-      break;
-    }
     case "tool_execution_end":
       assert.ok(event.toolName === "bash" && !event.isError);
       messages.push({ kind: "tool", text: "Ran 1 shell command" });
@@ -148,11 +133,37 @@ function consume(event: Record) {
     default:
       return;
   }
-  if (user) {
-    display();
+  return true;
+}
+function accept(event: RpcResponse) {
+  if (!event.success) {
+    throw new Error(event.error);
+  }
+  if (event.command === "prompt" && event.id === "demo") {
+    accepted = true;
   }
 }
-
+function finishMessage(m: Extract<Record, { type: "message_end" }>["message"]) {
+  if (m.role !== "user" && m.role !== "assistant") {
+    return;
+  }
+  const text =
+    typeof m.content === "string"
+      ? m.content
+      : m.content.map((p) => (p.type === "text" ? p.text : "")).join("");
+  if (m.role === "user") {
+    user = text;
+  } else {
+    assert.ok(
+      m.stopReason === "stop" || m.stopReason === "toolUse",
+      `Unexpected stop: ${m.stopReason}`,
+    );
+    pending = "";
+    if (text) {
+      messages.push({ kind: "prose", text });
+    }
+  }
+}
 try {
   await mkdir(agent);
   await mkdir(cwd);
@@ -209,11 +220,7 @@ try {
         "\n",
       );
       buffer = required(lines.pop());
-      for (const line of lines) {
-        if (line.trim()) {
-          consume(JSON.parse(line));
-        }
-      }
+      consumeLines(lines);
       // Close input once the turn settles, but drain stdout through Pi's final writes.
       if (!closed && settled && accepted) {
         await child.stdin.end();
@@ -256,4 +263,14 @@ try {
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
+}
+
+function consumeLines(lines: Array<string>) {
+  for (const line of lines) {
+    if (line.trim()) {
+      const event: unknown = JSON.parse(line);
+      assert.ok(isEvent(event));
+      consume(event);
+    }
+  }
 }

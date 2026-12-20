@@ -1,3 +1,5 @@
+import { objectJSON, field } from "../src/values.ts";
+import { sessionId } from "./required.ts";
 import { required } from "./required.ts";
 // Operator controls, including a real on-disk switch and a no-replay check.
 import assert from "node:assert/strict";
@@ -161,9 +163,9 @@ try {
   assert.equal(requests.length, 3);
   await enter("/quit", "EXIT=0");
   const hint = required(tm("capture-pane", "-pJ").trim().split("\n")[0]);
-  const id = JSON.parse(
+  const id = sessionId(
     required((await readFile(first, "utf8")).split("\n")[0]),
-  ).id;
+  );
   assert.ok(hint.endsWith(` --resume ${id.slice(-8)}`), hint);
   await mkdir(join(agent, "extensions"), { recursive: true });
   await writeFile(
@@ -200,18 +202,23 @@ try {
   const records = (await readFile(first, "utf8"))
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line));
+    .map(objectJSON);
   assert.deepEqual(
     records.filter((e) => e.type === "session_info").map((e) => e.name),
     ["First", "New focus", "New focus"],
   );
-  const declarations = records
-    .flatMap((e) => e.message?.toolsAdded ?? [])
-    .filter((tool) => tool.name === "bash");
+  const declarations = records.flatMap((e) => {
+    const tools = field(e.message, "toolsAdded");
+    return Array.isArray(tools)
+      ? tools.flatMap((tool: unknown) =>
+          field(tool, "name") === "bash" ? [tool] : [],
+        )
+      : [];
+  });
   assert.match(JSON.stringify(declarations[0]), /sessionTitle/);
   assert.doesNotMatch(JSON.stringify(declarations.at(-1)), /sessionTitle/);
   assert.deepEqual(
-    declarations.at(-1).parameters,
+    field(declarations.at(-1), "parameters"),
     required(required(required(requests[5]).tools)[0]).function.parameters,
   );
   assert.equal(requests.length, 7);

@@ -6,6 +6,8 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { discoverProviders } from "../tui/login.ts";
 import { CommandMenu, filter } from "../tui/commands.ts";
 
+const compareArgs = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+  String(a).localeCompare(String(b));
 test("login mirrors every interactive method in the isolated Pi CLI registry", async () => {
   const dir = await realpath(
     await mkdtemp(join(tmpdir(), "pi-hand-providers-")),
@@ -24,9 +26,9 @@ test("login mirrors every interactive method in the isolated Pi CLI registry", a
         ...(auth.oauth ? [[id]] : []),
         ...(auth.apiKey?.login ? [[id, "--api-key"]] : []),
       ]);
-    expect(rows.flatMap((r) => (r.args ? [r.args] : [])).sort()).toEqual(
-      expected.sort(),
-    );
+    expect(
+      rows.flatMap((r) => (r.args ? [r.args] : [])).sort(compareArgs),
+    ).toEqual(expected.sort(compareArgs));
     expect(new Set(rows.map((r) => r.name)).size).toBe(rows.length);
     const first = (q: string) => filter(rows, q)[0]?.name;
     expect(first("CLAUDE subscription")).toBe("Anthropic Claude Pro/Max");

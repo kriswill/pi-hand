@@ -1,5 +1,5 @@
 import { terminalDriver } from "./terminal-driver.ts";
-import { required } from "./required.ts";
+import { required, sessionId } from "./required.ts";
 // Exercise real source edits only inside a disposable copy of the checkout.
 import assert from "node:assert/strict";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
@@ -188,7 +188,7 @@ try {
     /pi-hand:reload/,
   );
   const header = async () =>
-    JSON.parse(required((await readFile(session, "utf8")).split("\n")[0])).id;
+    sessionId(required((await readFile(session, "utf8")).split("\n")[0]));
   const id = await header();
   submit("/reload");
   await wait("Manual reload");

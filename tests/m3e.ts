@@ -1,3 +1,4 @@
+import { catalogRow } from "./required.ts";
 import { branch as forkSession } from "./branches.ts";
 import { required } from "./required.ts";
 // Scripted capability checks, not a model benchmark. Only aggregate wire measurements leave the fixture.
@@ -163,8 +164,8 @@ async function seed(stale: string) {
     tool_calls?: Array<{ id: string }>;
     tool_call_id?: string;
   };
-  const call = original[index - 1] as Wire,
-    result = original[index] as Wire;
+  const call: Wire = required(original[index - 1]),
+    result: Wire = required(original[index]);
   assert.equal(call.role, "assistant");
   assert.ok(result.tool_call_id);
   assert.equal(call.tool_calls?.[0]?.id, result.tool_call_id);
@@ -284,17 +285,7 @@ async function handover(log = standardLog, horizon = false) {
       let command: string | undefined;
       if (review) {
         // Rank by reported size only within the stale class. The largest result need not be obsolete.
-        const rows = inspect.output
-          .split("\n")
-          .slice(1)
-          .map(
-            (line) =>
-              JSON.parse(line) as {
-                id: string;
-                description: string;
-                bytes: number;
-              },
-          );
+        const rows = inspect.output.split("\n").slice(1).map(catalogRow);
         assert.equal(rows.length, 3);
         const ranked = rows.sort((a, b) => b.bytes - a.bytes);
         assert.equal(
