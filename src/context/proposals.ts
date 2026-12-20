@@ -4,7 +4,8 @@ import { saveEdit } from "./edit-display.ts";
 import {
   canReview,
   reviewBatch,
-  maxTidy,
+  validGroup,
+  unlocked,
   type Target,
   type Batch,
 } from "./batch.ts";
@@ -53,19 +54,15 @@ function parse(
     } catch {
       return;
     }
-    if (!Array.isArray(input) || input.length < 2 || input.length > maxTidy)
-      return;
+    if (!Array.isArray(input)) return;
+    const ids = input.map((item) => (Array.isArray(item) ? item[0] : item));
+    if (!validGroup(3, ids) || !unlocked(ids, view.active, view.manual)) return;
     const targets: Target[] = [];
     for (const item of input) {
       const summary = Array.isArray(item);
       if (summary && (item.length !== 2 || !validModelSummary(item[1]))) return;
       const id = summary ? item[0] : item;
       if (
-        typeof id !== "string" ||
-        !/^[\w-]{1,64}$/.test(id) ||
-        targets.some((t) => t.id === id) ||
-        view.manual.has(id) ||
-        view.active.has(id) ||
         !view.pairs.has(id) ||
         !view.rows.some((row) => row.id === id && ordinaryBash(row.message))
       )
@@ -83,14 +80,14 @@ function parse(
   }
   if (
     batches &&
-    /^pictx exclude [\w-]{1,64}(?: [\w-]{1,64}){1,2}$/.test(command)
+    command.startsWith("pictx exclude ") &&
+    command.slice("pictx exclude ".length).includes(" ")
   ) {
     const ids = command.split(" ").slice(2);
     if (
-      new Set(ids).size !== ids.length ||
-      ids.some(
-        (id) => !eligible(id) || view.manual.has(id) || view.active.has(id),
-      )
+      !validGroup(2, ids) ||
+      !unlocked(ids, view.active, view.manual) ||
+      !ids.every(eligible)
     )
       return;
     return {

@@ -1,4 +1,4 @@
-import { maxTidy, type Batch } from "./batch.ts";
+import { validGroup, unlocked, type Batch } from "./batch.ts";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ContextEvent,
@@ -86,15 +86,13 @@ export function readView(
       const bad = () => {
         throw new Error("invalid or overlapping batch decision");
       };
+      if (!Array.isArray(targets)) throw Error("invalid batch targets");
+      const ids = targets.map((t) => t?.id);
       if (
-        !Array.isArray(targets) ||
-        targets.length < 2 ||
-        targets.length > (version === 3 ? maxTidy : 3) ||
+        !validGroup(version, ids) ||
         targets.some(
           (t) =>
             !t ||
-            typeof t.id !== "string" ||
-            !/^[\w-]{1,64}$/.test(t.id) ||
             typeof t.digest !== "string" ||
             !/^[a-f0-9]{64}$/.test(t.digest) ||
             !isDeepStrictEqual(
@@ -103,8 +101,7 @@ export function readView(
                 ? { id: t.id, digest: t.digest, text: t.text }
                 : { id: t.id, digest: t.digest },
             ),
-        ) ||
-        new Set(targets.map((t) => t.id)).size !== targets.length
+        )
       )
         bad();
       const inverse: Batch = {
@@ -131,7 +128,7 @@ export function readView(
           authorization:
             batch.authorization === "automatic" ? "automatic" : "confirmed",
         }) ||
-        targets.some((t) => active.has(t.id) || manual.has(t.id))
+        !unlocked(ids, active, manual)
       )
         bad();
       for (const t of targets) {

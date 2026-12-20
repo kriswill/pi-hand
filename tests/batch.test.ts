@@ -12,7 +12,7 @@ import { setupContext } from "../src/context/commands.ts";
 import { kind, readView, resetDecision } from "../src/context/projection.ts";
 import { setupProposals } from "../src/context/proposals.ts";
 
-function history() {
+function history(count = 5) {
   const entries: SessionEntry[] = [];
   const append = (e: object) =>
     entries.push({
@@ -44,7 +44,8 @@ function history() {
       isError: false,
     });
   message(user);
-  for (const id of ["a", "b", "c", "d", "e"]) {
+  for (let i = 0; i < count; i++) {
+    const id = String.fromCharCode(97 + i);
     tool(id, "printf sample");
     result(id, "output");
   }
@@ -168,8 +169,8 @@ test("invalid, overlapping, split or stale active groups fail closed; retired me
   expect(h.view().active.size).toBe(0);
 });
 
-async function trial(mode: string, ids = "s1 s3 s5") {
-  const h = history();
+async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
+  const h = history(count);
   const handlers = new Map<string, () => void>();
   const controller = new AbortController();
   const notices: string[] = [];
@@ -223,7 +224,7 @@ async function trial(mode: string, ids = "s1 s3 s5") {
         if (mode === "arrival")
           h.append({ type: "custom", customType: "extra" });
         handlers.get(mode)?.();
-        return response(c, title);
+        return c === "yes" ? "yes" : response(c, title);
       },
     },
   } as unknown as ExtensionContext;
@@ -390,3 +391,29 @@ test("tidy inverses preserve exact summaries, protect all members and reject tam
   });
   expect(h.view).toThrow();
 });
+
+for (const version of [2, 3] as const)
+  test(`v${version} admission and replay enforce group boundaries`, async () => {
+    const limit = version === 2 ? 3 : 12;
+    for (const count of [1, 2, limit, limit + 1]) {
+      const ids = Array.from({ length: count }, (_, i) => `s${2 * i + 1}`);
+      const valid = count >= 2 && count <= limit;
+      const admitted = await trial(
+        "yes",
+        version === 2 ? ids.join(" ") : JSON.stringify(ids),
+        count,
+      );
+      // One exclusion is a valid individual decision, never a group.
+      expect(admitted.active).toBe(
+        valid || (version === 2 && count === 1) ? count : 0,
+      );
+      const h = history(count);
+      h.record({
+        ...h.group(...ids),
+        v: version,
+        action: version === 2 ? "exclude" : "tidy",
+      });
+      if (valid) expect(h.view().active.size).toBe(count);
+      else expect(h.view).toThrow();
+    }
+  });
