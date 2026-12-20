@@ -105,7 +105,10 @@ function resume(file: string, config: Options, id: string) {
   } catch {
     return;
   }
-  console.log(config.telemetry === false ? `${hint} --no-hand-telemetry` : hint);
+  const flags = [hint];
+  if (config.telemetry === false) flags.push("--no-hand-telemetry");
+  if (config.args.includes("--hand-read-only")) flags.push("--hand-read-only");
+  console.log(flags.join(" "));
 }
 
 async function start(

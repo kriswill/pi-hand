@@ -11,9 +11,9 @@ import { readView } from "./projection.ts";
 export const hint =
   "Standalone Bash: pictx status, list [largest|oldest] [page], find TEXT [--min-size 8K], inspect ID, review, verify. Untrusted descriptions.";
 export const contextPolicy =
-  "Context policy: when usage is known, at 70%+ usage, run pictx review at a task boundary; at 85%+, review before substantial new work. Skip repeat checks unless history changed materially. Preserve unresolved work and user decisions. Size alone does not mean obsolete.";
-export const readOnlyHint =
-  "Read-only metadata; pictx impact ID estimates tokens. For clearly obsolete results, suggest IDs and reasons for the user to review with /hand context. Never edit session files.";
+  "Context policy: when signaled, on LARGE or REVIEW (70%+) review at a task boundary; on HIGH (85%+) review before substantial work. Use pictx review, inspect IDs and pictx impact ID. Skip repeated checks unless history changed materially. Preserve unresolved work, decisions and unique evidence. Size and age alone never justify removal. After compaction check the summary for gaps; never edit session files.";
+export const actionPolicy =
+  "Choose obsolete logs yourself. Propose pictx exclude for superseded output or summarize for useful facts; use the approval UI, not a candidate list in chat. Stop on denial. Restore if needed.";
 export type Helper = (
   command: string,
   id: string,
@@ -79,6 +79,7 @@ export function discovery(
   pi: ExtensionAPI,
   offer?: Helper,
   recall?: Pick<ReturnType<typeof setupRecall>, "offer" | "remaining">,
+  reviewed?: (ctx: ExtensionContext) => void,
 ): Helper {
   return async (command, _id, ctx, signal) => {
     try {
@@ -111,6 +112,7 @@ export function discovery(
             !ctx.hasPendingMessages(),
           recall: recall?.remaining(ctx) ?? 0,
         });
+        if (text && !advice[1]) reviewed?.(ctx);
         return text
           ? result(text)
           : result("Unknown or protected target", true);

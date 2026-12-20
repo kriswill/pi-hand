@@ -1,3 +1,4 @@
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
 import {
   mkdir,
@@ -142,6 +143,65 @@ try {
   assert.ok(
     review.calls.every((b) => b.messages.at(-1)!.content.startsWith(marker)),
   );
+  const proactive = next("proactive");
+  await writeFile(
+    join(agent, "settings.json"),
+    JSON.stringify({
+      compaction: {
+        reserveTokens: 5555,
+        modelOverrides: { "localtest/fixture": { reserveTokens: 1000 } },
+      },
+    }),
+  );
+  const auto = { ...probe, flags: ["--hand-telemetry"], path: proactive };
+  await rpcTurn({ ...auto, command: "cat log" });
+  const prior = SessionManager.open(proactive, home, cwd).getBranch();
+  const id = prior.find(
+    (e) => e.type === "message" && e.message.role === "assistant",
+  )!.id;
+  const actions = [
+    "printf START",
+    "printf STILL",
+    "pictx review",
+    `pictx exclude ${id}`,
+    "printf HIGH",
+    "printf COOL",
+    "printf HIGH",
+  ];
+  const runPolicy = await rpcTurn({
+    ...auto,
+    approve: true,
+    inputs: [70000, 74000, 76000, 85000, 86000, 60000, 85000],
+    command: actions.map((command) => ({
+      command,
+      description: "Context test",
+    })),
+  });
+  const tails = runPolicy.calls.map((b) => b.messages.at(-1)!.content);
+  assert.match(tails[0]!, /eligible 1\/\d+B max \d+B .*LARGE: pictx review/);
+  assert.match(tails[1]!, /until compact ~28\d{3} .*REVIEW: pictx review/);
+  assert.doesNotMatch(tails[2]!, /REVIEW|HIGH|LARGE/);
+  assert.match(tails[2]!, /review due/);
+  assert.doesNotMatch(tails[3]!, /review due/);
+  assert.match(tails[3]!, /last review turn \d+, growth ~\d+/);
+  assert.match(
+    tails[4]!,
+    /eligible 0\/0B .*edits 1 active 1 projected removed ~[1-9]\d+ tokens .*HIGH: no candidates/,
+  );
+  assert.doesNotMatch(tails[5]!, /HIGH/);
+  assert.match(tails[7]!, /HIGH: no candidates/);
+  assert.equal(runPolicy.dialogs, 1);
+  assert.ok(!JSON.stringify(runPolicy.last).includes("x".repeat(1000)));
+  assert.ok(!(await readFile(proactive, "utf8")).includes("until compact"));
+  const resumedPolicy = await rpcTurn({ ...auto, command: undefined });
+  assert.match(resumedPolicy.output, /edits 1 active 1 .*last review none/);
+  console.log("Model-facing inventory:", tails[0], tails[4]);
+  await writeFile(
+    join(agent, "settings.json"),
+    JSON.stringify({ compaction: { enabled: false } }),
+  );
+  const off = await rpcTurn({ ...auto, command: undefined });
+  assert.match(off.output, /until compact off/);
   fixture.usage = false;
   const unknown = await rpcTurn({
     ...probe,

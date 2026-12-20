@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Trusted interactive sessions now offer model-selected edits, grouped standalone exclusions and separately confirmed recall. `--hand-read-only` disables proposals and recall. Explicit `--hand-pictx` retains its experiment controls.
+- Default context telemetry includes inventory, pressure crossings, review history, projected token change, edit and compaction counts and estimated headroom.
 - Model telemetry reports successful compaction once, including Pi’s trigger, the before count and the estimated size of the saved projection afterward.
 - During a development reload, late terminal text is recovered as an unsent draft instead of silently discarded. Review it before submitting.
 - The standalone context bar now follows Pi’s accounting during a run, including after tool results. The amber notice still waits for completion.

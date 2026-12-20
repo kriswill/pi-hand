@@ -58,6 +58,8 @@ pi install npm:@kriswill/pi-hand
 pi --hand
 ```
 
+Trusted pi-hand sessions let the model choose obsolete Bash logs and propose reversible changes through the approval UI. `yes` approves the preview. Selective recall needs separate consent. Use `--hand-read-only` to disable both, especially in unattended RPC runs. [Context policy and recovery](docs/M3.md#discovery) · [pressure and accounting](docs/M2.md#context-signals).
+
 Without `--hand`, Pi keeps its normal tools and prompt. In either interface, use `/hand context` to review, exclude or restore older Bash results.
 
 [Terminal guide](docs/CLIENT.md) · [Pi extension](docs/EXTENSION.md) · [Context controls](docs/M3.md) · [Development](docs/DEVELOPMENT.md)

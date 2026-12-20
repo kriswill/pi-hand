@@ -1,3 +1,4 @@
+import { setupMonitor } from "../src/context/monitor.ts";
 import { expect, test } from "bun:test";
 import {
   buildSessionProjection,
@@ -733,4 +734,34 @@ test("review ranks unlocked original pairs only; sizes and age inform, never gra
     expect(ask(id)).toContain("lock: manual");
     expect(ask(id)).not.toMatch(/pictx|attempts left/);
   }
+});
+
+test("monitor only reuses inventory across safe current-turn appends", () => {
+  const manager = state();
+  let reads = 0;
+  const project = manager.buildSessionProjection;
+  manager.buildSessionProjection = () => {
+    reads++;
+    return project();
+  };
+  const hooks = new Map<string, () => void>();
+  const monitor = setupMonitor({
+    on: hooks.set.bind(hooks),
+    getSettings: () => ({}),
+  } as unknown as ExtensionAPI);
+  const ctx = { sessionManager: manager } as unknown as ExtensionContext;
+  const sample = () => monitor.signal(ctx, undefined, 1);
+  expect(sample()).toContain("eligible 1/");
+  manager.append({ type: "message", message: stop });
+  expect(sample()).toContain("eligible 1/");
+  expect(reads).toBe(1);
+  manager.append({ type: "message", message: user });
+  expect(sample()).toContain("eligible 1/");
+  expect(reads).toBe(2);
+  manager.append({ type: "message", message: assistant });
+  expect(sample()).toContain("eligible 0/");
+  expect(reads).toBe(3);
+  hooks.get("session_tree")!();
+  expect(sample()).toContain("eligible 0/");
+  expect(reads).toBe(4);
 });

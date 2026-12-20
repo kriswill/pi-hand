@@ -16,10 +16,12 @@ export const usage = `pi-hand [--demo | Pi session options]
   --resume ID       Resume a short ID or full UUID in this project
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
-  --hand-recall     With --hand-pictx, allow excerpts of model-excluded Bash results to current provider, including on resume
+  Trusted UI: confirmed proposals and confirmed recall by default.
+  --hand-read-only  Disable model edit proposals and selective recall
+  --hand-recall     With --hand-pictx, preauthorize recall including on resume
   --hand-batch      With --hand-pictx and --hand-proposals, review 2-3 exclusions together
   --hand-proposals  With --hand-pictx, allow individual context proposals
-  --hand-pictx      Protect user messages across automatic compaction
+  --hand-pictx      Protected rollover experiment; proposals, batch and recall require explicit flags
   --hand-telemetry  Send per-call counters to compatible models in trusted projects (default)
   --no-hand-telemetry  Disable those counters for this launch and dev reloads
   --hand-feedback   Show estimated context use to the model after Bash
@@ -42,7 +44,9 @@ export function options(argv: string[]): Options {
     if (arg === "--hand-telemetry" || arg === "--no-hand-telemetry") {
       const requested = arg === "--hand-telemetry";
       if (telemetry !== undefined && telemetry !== requested)
-        throw Error("Use only one of --hand-telemetry and --no-hand-telemetry.");
+        throw Error(
+          "Use only one of --hand-telemetry and --no-hand-telemetry.",
+        );
       telemetry = requested;
       continue;
     }
@@ -76,6 +80,7 @@ export function options(argv: string[]): Options {
         "--no-mcp",
         "--no-extensions",
         "--hand-feedback",
+        "--hand-read-only",
         "--hand-recall",
         "--hand-batch",
         "--hand-pictx",

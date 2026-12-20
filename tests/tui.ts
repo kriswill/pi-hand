@@ -141,7 +141,7 @@ try {
   once(expanded, "Exit code: 0");
   once(collapsed, "Worked for");
   tmux("resize-window", "-x", "36");
-  await waitFor("context 0%");
+  await waitFor(`context ${expanded.match(/context .*?(\d+%)/)![1]}`);
   tmux("resize-window", "-x", "100");
   await waitFor("context ─");
   keys("C-o");
@@ -330,7 +330,7 @@ try {
   const wide = await waitFor("Worked for");
   once(wide, "│  Another paragraph.");
   tmux("resize-window", "-x", "36");
-  const narrow = await waitFor("context 0%");
+  const narrow = await waitFor(`context ${wide.match(/context .*?(\d+%)/)![1]}`);
   once(narrow, "│  demonstrate the look of a");
   once(narrow, "│  Another paragraph.");
   fixture.reply = undefined;

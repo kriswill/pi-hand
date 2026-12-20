@@ -26,6 +26,11 @@ export function setupTelemetry(
   pi: ExtensionAPI,
   enabled: () => boolean,
   defaultOn: boolean,
+  details?: (
+    ctx: ExtensionContext,
+    usage: ContextUsage | undefined,
+    calls: number,
+  ) => string,
 ) {
   pi.registerFlag("hand-telemetry", {
     type: "boolean",
@@ -111,7 +116,9 @@ export function setupTelemetry(
     const created = Date.parse(ctx.sessionManager.getHeader()?.timestamp ?? "");
     const age = Date.now() - created;
     const elapsedSession = age >= 0 ? `${Math.floor(age / 1000)}s` : "?";
-    const content = `[pi-hand: turn ${session.calls + 1} | context ${occupancy(ctx.getContextUsage())} | ${session.snapshot()} | elapsed ${elapsedSession} | run ${elapsed}${compacted}]`;
+    const usage = ctx.getContextUsage();
+    const inventory = details?.(ctx, usage, session.calls) ?? "";
+    const content = `[pi-hand: turn ${session.calls + 1} | context ${occupancy(usage)} | ${session.snapshot()}${inventory} | elapsed ${elapsedSession} | run ${elapsed}${compacted}]`;
     return {
       messages: [
         ...messages,

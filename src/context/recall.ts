@@ -57,13 +57,23 @@ function source(view: View, id: string) {
   return { digest: pair.digest, text: output.text };
 }
 
-export function setupRecall(pi: ExtensionAPI, enabled: () => boolean) {
+export function setupRecall(
+  pi: ExtensionAPI,
+  enabled: () => boolean,
+  confirm = () => false,
+) {
   let pending: Pending | undefined;
   let remaining = 4; // per loaded extension; navigating the tree never replenishes it
+  let epoch = 0;
+  let declined = false;
   const expire = () => {
+    epoch++;
     pending = undefined;
   };
-  pi.on("agent_start", expire);
+  pi.on("agent_start", () => {
+    declined = false;
+    expire();
+  });
   pi.on("agent_settled", expire);
   pi.on("session_start", expire);
   pi.on("session_tree", expire);
@@ -73,6 +83,7 @@ export function setupRecall(pi: ExtensionAPI, enabled: () => boolean) {
   pi.on("model_select", expire);
   const allowed = (ctx: ExtensionContext) =>
     enabled() &&
+    (!confirm() || (ctx.hasUI && !declined)) &&
     ctx.isProjectTrusted() &&
     pi.getActiveTools().includes("bash") &&
     !ctx.signal?.aborted &&
@@ -114,6 +125,41 @@ export function setupRecall(pi: ExtensionAPI, enabled: () => boolean) {
     const target = source(view, query.id);
     if (!target) return reject;
     remaining--;
+    if (confirm()) {
+      const version = epoch;
+      const pair = view.pairs.get(query.id)!;
+      const title = [
+        `Allow pictx recall from ${query.id}?`,
+        `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}`,
+        `Request (untrusted): ${JSON.stringify(command)}`,
+        `Send up to 8 lines / 2 KiB to ${JSON.stringify([ctx.model?.provider, ctx.model?.id])} for this request. Type yes to confirm.`,
+      ].join("\n");
+      const answer = await ctx.ui.input(title, "yes", {
+        signal: ctx.signal,
+        timeout: 60_000,
+      });
+      if (
+        version !== epoch ||
+        !allowed(ctx) ||
+        signal?.aborted ||
+        manager.getSessionId() !== session ||
+        manager.getLeafId() !== leaf ||
+        recallDestination(ctx) !== model
+      )
+        return reject;
+      if (answer !== "yes") {
+        declined = true;
+        return {
+          ...reject,
+          content: [
+            {
+              type: "text",
+              text: "Recall not approved. No excerpt sent. Do not retry automatically.",
+            },
+          ],
+        };
+      }
+    }
     pending = {
       query,
       digest: target.digest,
