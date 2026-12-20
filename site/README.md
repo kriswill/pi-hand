@@ -14,4 +14,6 @@ python3 -m http.server 8736 --bind 127.0.0.1 --directory "$preview"
 
 Open <http://127.0.0.1:8736/pi-hand/>. Check keyboard navigation, narrow and wide layouts, the silent video and the social PNG. The poster, VP9 WebM and H.264 MP4 come from `media/demo.gif`; refresh all three when the recording changes. Keep asset paths relative; only the canonical and social URLs target the production site.
 
-Proposed Pages source, following OKFlight: the **contents** of the staged `pi-hand/` directory at the root of `gh-pages`. Include `.nojekyll` (a shell `*` skips dotfiles). No project CNAME. Verify the live URL before merging the README link so it never points to a missing page. Publishing and configuring Pages require separate approval. GitHub’s repository social preview is a separate manual upload of `media/pi-hand-social.png` in Settings → General.
+The stable release line checks GitHub’s public `releases/latest` endpoint in the browser. When staging the page, refresh the fallback version and release notes URL together in `site/index.html` so they also work without JavaScript or when GitHub is rate-limited.
+
+Pages serves the staged files at the root of `gh-pages`. Keep `.nojekyll` and preserve the existing `CNAME` on that branch. Publishing and configuring Pages require separate approval. GitHub’s repository social preview is a separate manual upload of `media/pi-hand-social.png` in Settings → General.
