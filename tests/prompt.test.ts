@@ -59,3 +59,32 @@ test("explicit prompts and disabled tools skip context discovery", () => {
     );
   }
 });
+
+for (const automatic of [true, false]) {
+  test(`context hints distinguish automatic=${automatic}, review and recall`, () => {
+    for (const review of [false, true]) {
+      const opt = options();
+      composePrompt(opt, {
+        ...profile,
+        context: () => ({
+          ...profile.context(),
+          edit: true,
+          automatic,
+          review,
+          batches: true,
+          recall: review,
+        }),
+      });
+      const text = opt.customPrompt ?? "";
+      expect(text.includes("Edit automatically without asking")).toBe(
+        automatic,
+      );
+      expect(text.includes("Never assume approval")).toBe(!automatic);
+      expect(text.includes("One exclusion may name")).toBe(review);
+      expect(text.includes("pictx read ID")).toBe(review);
+      expect(text.includes("Recall requires separate confirmation")).toBe(
+        review,
+      );
+    }
+  });
+}
