@@ -2,20 +2,15 @@ import { clientAttached, publish } from "./client-channel.ts";
 import { contextCapabilities } from "./context/capabilities.ts";
 import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
-import { recallHint } from "./context/excerpt.ts";
+import { composePrompt } from "./prompt.ts";
 import { setupMonitor } from "./context/monitor.ts";
 import { setupTelemetry } from "./telemetry.ts";
-import { batchHint, canReview, tidyHint } from "./context/batch.ts";
-import { setupProposals, proposalHint } from "./context/proposals.ts";
-import {
-  contextPolicy,
-  discovery,
-  hint,
-  actionPolicy,
-} from "./context/pictx.ts";
+import { canReview } from "./context/batch.ts";
+import { setupProposals } from "./context/proposals.ts";
+import { discovery } from "./context/pictx.ts";
 import { setupRollover } from "./context/rollover.ts";
 import { setupContext } from "./context/commands.ts";
-import { dynamic, instruction, strategies } from "./context/strategy.ts";
+import { strategies } from "./context/strategy.ts";
 import type { Dynamic } from "./context/strategy.ts";
 import { setupFeedback } from "./feedback.ts";
 import { setupMetrics } from "./metrics.ts";
@@ -25,12 +20,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import {
-  contextLabel,
-  PREAMBLE,
-  STANDALONE_PREAMBLE,
-  shellOnly,
-} from "./profile.ts";
+import { contextLabel, shellOnly } from "./profile.ts";
 
 export default function piHand(pi: ExtensionAPI): void {
   // The standalone launcher explicitly supplies its own profile. Match its
@@ -243,102 +233,39 @@ export function registerProfile(
     }
     guidance = undefined;
     policy = undefined;
-    const options = event.systemPromptOptions;
-    options.selectedTools = shellOnly(options.selectedTools);
-    const useDefault =
-      options.forceSystemPrompt === undefined &&
-      options.customPrompt === undefined;
-    if (useDefault) {
-      options.customPrompt = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
-      if (dev) {
-        options.customPrompt +=
-          "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/ or tui/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
-        if (options.selectedTools.includes("bash") && canReload(ctx)) {
-          options.customPrompt +=
-            " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes. If work must continue after a pending dev reload, start your final reply with exactly `Handoff after reload:` and summarize the objective, completed steps, outstanding work and verification. This requests one automatic follow-up. Omit it when done or awaiting user input.";
+    const prompt = composePrompt(event.systemPromptOptions, {
+      standalone,
+      dev,
+      canReload: () => canReload(ctx),
+      context: () => {
+        if (!installed || !ctx.isProjectTrusted()) {
+          return;
         }
-      }
-      if (
-        installed &&
-        ctx.isProjectTrusted() &&
-        options.selectedTools.includes("bash")
-      ) {
-        options.customPrompt += `\n${hint}`;
-        // Preserve the explicit pictx strategy experiments, including passive.
         const available = advertise(ctx);
-        if (proactive() && available.edit) {
-          options.customPrompt += `\n${contextPolicy}`;
-        }
-        if (available.edit) {
-          if (automatic()) {
-            options.customPrompt +=
-              " Choose obsolete logs yourself. Edit automatically without asking: pictx exclude ID for superseded output, pictx summarize ID TEXT for useful facts, or pictx restore ID for individual model edits. Check the outcome. Respect explicit instructions.";
-            if (canReview(pi, ctx)) {
-              options.customPrompt +=
-                " One exclusion may name 2-3 IDs." + tidyHint;
-            }
-          } else {
-            if (proactive()) {
-              options.customPrompt += " " + actionPolicy;
-            }
-            options.customPrompt += " " + proposalHint;
-            if (batches() && canReview(pi, ctx)) {
-              options.customPrompt +=
-                " " + batchHint + (proactive() ? tidyHint : "");
-            }
-          }
-        } else if (proactive()) {
-          options.customPrompt +=
-            " Read-only metadata. Keep logs intact; use targeted reads and short tool outputs.";
-        }
-        if (available.recall && recallDestination(ctx)) {
-          options.customPrompt += " " + recallHint;
-          if (proactive()) {
-            options.customPrompt += " Recall requires separate confirmation.";
-          }
-        }
-        if (proactive()) {
-          const preamble = options.customPrompt;
-          policy = (current) =>
-            options.forceSystemPrompt === undefined &&
-            options.customPrompt === preamble &&
-            current.getSystemPrompt().startsWith(preamble) &&
-            pi.getActiveTools().includes("bash");
-        }
-        const strategy =
-          pictx() && feedback.active()
-            ? pi.getFlag("hand-strategy")
-            : "passive";
-        const mode = dynamic.find((name) => name === strategy);
-        if (mode) {
-          // Later extensions can still change these shared options. Check the resolved
-          // prompt as well, since Pi can refresh it between model calls.
-          const preamble = options.customPrompt;
-          guidance = (current) =>
-            options.forceSystemPrompt === undefined &&
-            options.customPrompt === preamble &&
-            current.getSystemPrompt().startsWith(preamble) &&
-            pi.getActiveTools().includes("bash")
-              ? mode
-              : undefined;
-        }
-        if (strategy === "instructed") {
-          options.customPrompt += `\n${instruction}`;
-        }
-      }
+        return {
+          edit: available.edit,
+          recall: available.recall && !!recallDestination(ctx),
+          proactive: proactive(),
+          automatic: automatic(),
+          review: canReview(pi, ctx),
+          batches: batches(),
+          strategy:
+            pictx() && feedback.active()
+              ? pi.getFlag("hand-strategy")
+              : "passive",
+        };
+      },
+    });
+    const resolved = (current: ExtensionContext) =>
+      prompt.resolved(current.getSystemPrompt(), pi.getActiveTools());
+    if (prompt.proactive) {
+      policy = resolved;
     }
-    const expected = options.customPrompt;
+    if (prompt.mode) {
+      guidance = (current) => (resolved(current) ? prompt.mode : undefined);
+    }
     if (configureTitles && titles) {
-      configureTitles(
-        titles(
-          ctx,
-          () =>
-            useDefault &&
-            options.forceSystemPrompt === undefined &&
-            options.customPrompt === expected &&
-            options.selectedTools.includes("bash"),
-        ),
-      );
+      configureTitles(titles(ctx, prompt.title));
     }
   });
 

@@ -1,0 +1,116 @@
+import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
+import { PREAMBLE, STANDALONE_PREAMBLE, shellOnly } from "./profile.ts";
+import { contextPolicy, hint, actionPolicy } from "./context/pictx.ts";
+import { batchHint, tidyHint } from "./context/batch.ts";
+import { proposalHint } from "./context/proposals.ts";
+import { recallHint } from "./context/excerpt.ts";
+import { dynamic, instruction } from "./context/strategy.ts";
+
+type Options = Pick<
+  BeforeAgentStartEvent["systemPromptOptions"],
+  "forceSystemPrompt" | "customPrompt" | "selectedTools"
+>;
+type ContextHints = {
+  edit: boolean;
+  recall: boolean;
+  proactive: boolean;
+  automatic: boolean;
+  review: boolean;
+  batches: boolean;
+  strategy: unknown;
+};
+export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
+  return options.forceSystemPrompt !== undefined;
+}
+function base(standalone: boolean, dev: boolean, reload: boolean) {
+  let text = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
+  if (dev) {
+    text +=
+      "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/ or tui/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
+    if (reload) {
+      text +=
+        " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes. If work must continue after a pending dev reload, start your final reply with exactly `Handoff after reload:` and summarize the objective, completed steps, outstanding work and verification. This requests one automatic follow-up. Omit it when done or awaiting user input.";
+    }
+  }
+
+  return text;
+}
+function editHints({
+  edit,
+  proactive,
+  automatic,
+  review,
+  batches,
+}: ContextHints) {
+  if (!edit) {
+    return proactive
+      ? " Read-only metadata. Keep logs intact; use targeted reads and short tool outputs."
+      : "";
+  }
+  const policy = proactive ? `\n${contextPolicy}` : "";
+  if (automatic) {
+    const actions =
+      " Choose obsolete logs yourself. Edit automatically without asking: pictx exclude ID for superseded output, pictx summarize ID TEXT for useful facts, or pictx restore ID for individual model edits. Check the outcome. Respect explicit instructions.";
+    return (
+      policy +
+      actions +
+      (review ? " One exclusion may name 2-3 IDs." + tidyHint : "")
+    );
+  }
+  const actions = (proactive ? " " + actionPolicy : "") + " " + proposalHint;
+  const group =
+    batches && review ? " " + batchHint + (proactive ? tidyHint : "") : "";
+  return policy + actions + group;
+}
+function contextHints(features: ContextHints) {
+  let text = `\n${hint}` + editHints(features);
+  if (features.recall) {
+    text += " " + recallHint;
+    if (features.proactive) {
+      text += " Recall requires separate confirmation.";
+    }
+  }
+  if (features.strategy === "instructed") {
+    text += `\n${instruction}`;
+  }
+  return text;
+}
+// Later extensions may mutate shared options; Pi may also rebuild its prompt
+// between calls. Titles inspect the declaration, guidance the resolved prefix.
+export function composePrompt(
+  options: Options,
+  profile: {
+    standalone: boolean;
+    dev: boolean;
+    canReload: () => boolean;
+    context: () => ContextHints | undefined;
+  },
+) {
+  options.selectedTools = shellOnly(options.selectedTools);
+  const selected = () => options.selectedTools.includes("bash");
+  const useDefault =
+    !forcedPrompt(options) && options.customPrompt === undefined;
+  const features = useDefault && selected() ? profile.context() : undefined;
+  if (useDefault) {
+    options.customPrompt =
+      base(
+        profile.standalone,
+        profile.dev,
+        profile.dev && selected() && profile.canReload(),
+      ) + (features ? contextHints(features) : "");
+  }
+  const expected = options.customPrompt;
+  const unchanged = () =>
+    useDefault && !forcedPrompt(options) && options.customPrompt === expected;
+  return {
+    title: () => unchanged() && selected(),
+    proactive: features?.proactive === true,
+    mode: dynamic.find((name) => name === features?.strategy),
+    resolved: (prompt: string, tools: ReadonlyArray<string>) =>
+      !!features &&
+      unchanged() &&
+      expected !== undefined &&
+      prompt.startsWith(expected) &&
+      tools.includes("bash"),
+  };
+}
