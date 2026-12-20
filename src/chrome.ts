@@ -1,3 +1,4 @@
+import { present } from "./values.ts";
 import { ink } from "./colors.ts";
 import type { Keys } from "./live.ts";
 import { homedir } from "node:os";
@@ -10,7 +11,10 @@ import {
 } from "@earendil-works/pi-tui";
 import pkg from "../package.json" with { type: "json" };
 
+const emptyKeys: Keys = () => "";
+
 export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
+  let binding: Keys = emptyKeys;
   ctx.ui.setHeader((_tui, theme) => ({
     invalidate() {},
     render(width) {
@@ -34,7 +38,7 @@ export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
         const logo =
           width < 46
             ? ""
-            : theme.fg(i < 2 ? "accent" : "muted", mark[i]!) + "  ";
+            : theme.fg(i < 2 ? "accent" : "muted", present(mark[i])) + "  ";
         return truncateToWidth(
           ` ${logo}${i ? theme.fg("muted", line) : line}`,
           width,
@@ -44,7 +48,7 @@ export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
   }));
   // Use the native editor's padding for the prompt. No changes to cursor coordinates,
   // completion rows, pasted text or key handling.
-  let binding: Keys = () => "";
+
   if (!ctx.ui.getEditorComponent()) {
     ctx.ui.setEditorComponent((tui, theme, keys) => {
       binding = (id) => keys.getKeys(id).join("/");

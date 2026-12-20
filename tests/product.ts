@@ -14,6 +14,15 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { configure, fixture, pi, requests, server } from "./fixture.ts";
+
+function propose(sessionTitle: string) {
+  fixture.repeat = requests.length + 1;
+  fixture.bashCall = {
+    command: "true",
+    description: "Check fixture",
+    sessionTitle,
+  };
+}
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-product-"))),
   cwd = join(home, "project"),
   agent = join(home, "agent");
@@ -96,14 +105,7 @@ try {
   assert.equal(await readFile(file, "utf8"), "before\n");
   assert.equal(requests.length, 0);
   fixture.reply = "ORIGINAL ANSWER";
-  function propose(sessionTitle: string) {
-    fixture.repeat = requests.length + 1;
-    fixture.bashCall = {
-      command: "true",
-      description: "Check fixture",
-      sessionTitle,
-    };
-  }
+
   propose("First");
   await enter("original task", "Worked for");
   assert.match(JSON.stringify(requests[0]?.tools), /sessionTitle/);

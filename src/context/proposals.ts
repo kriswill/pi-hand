@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { pendingWork } from "./pending.ts";
 import { clientAttached } from "../client-channel.ts";
 import type { Pair } from "./inventory.ts";
@@ -37,42 +38,7 @@ function parse(
     (!automatic ||
       view.rows.some((row) => row.id === id && ordinaryBash(row.message)));
   if (batches && command.startsWith("pictx tidy ")) {
-    let input: unknown;
-    try {
-      input = JSON.parse(command.slice("pictx tidy ".length));
-    } catch {
-      return;
-    }
-    if (!Array.isArray(input)) {
-      return;
-    }
-    const ids = input.map((item) => (Array.isArray(item) ? item[0] : item));
-    if (!validGroup(3, ids) || !unlocked(ids, view.active, view.manual)) {
-      return;
-    }
-    const targets: Array<Target> = [];
-    for (const item of input) {
-      const summary = Array.isArray(item);
-      if (summary && (item.length !== 2 || !validModelSummary(item[1]))) {
-        return;
-      }
-      const id = summary ? item[0] : item;
-      if (
-        !view.pairs.has(id) ||
-        !view.rows.some((row) => row.id === id && ordinaryBash(row.message))
-      ) {
-        return;
-      }
-      const digest = view.pairs.get(id)!.digest;
-      targets.push(summary ? { id, digest, text: item[1] } : { id, digest });
-    }
-    return {
-      v: 3,
-      action: "tidy",
-      origin: "model",
-      authorization: automatic ? "automatic" : "confirmed",
-      targets,
-    };
+    return tidy(view, command, automatic);
   }
   if (
     batches &&
@@ -92,16 +58,26 @@ function parse(
       action: "exclude",
       origin: "model",
       authorization: automatic ? "automatic" : "confirmed",
-      targets: ids.map((id) => ({ id, digest: view.pairs.get(id)!.digest })),
+      targets: ids.map((id) => ({
+        id,
+        digest: present(view.pairs.get(id)).digest,
+      })),
     };
   }
+  return single(view, command, eligible);
+}
+function single(
+  view: View,
+  command: string,
+  eligible: (id: string) => boolean,
+): Decision | undefined {
   const match =
     /^pictx (exclude|summarize|restore) ([\w-]{1,64})(?: (.+))?$/.exec(command);
   if (!match) {
     return;
   }
   const [, op, id, text] = match;
-  const pair = view.pairs.get(id!);
+  const pair = view.pairs.get(present(id));
   if (
     !pair ||
     !eligible(pair.id) ||
@@ -110,7 +86,14 @@ function parse(
   ) {
     return;
   }
-  const current = view.active.get(pair.id);
+  return singleDecision(pair, op, text, view.active.get(pair.id));
+}
+function singleDecision(
+  pair: Pair,
+  op: string | undefined,
+  text: string | undefined,
+  current: Decision | undefined,
+): Decision | undefined {
   const base = { v: 1 as const, id: pair.id, digest: pair.digest };
   if (op === "restore" && !text && current?.origin === "model") {
     return { ...base, action: "restore" };
@@ -413,4 +396,60 @@ export function setupProposals(
     declined: work.declined,
     hasOutcome: () => !!outcome,
   };
+}
+
+function tidy(
+  view: View,
+  command: string,
+  automatic: boolean,
+): Batch | undefined {
+  let input: unknown;
+  try {
+    input = JSON.parse(command.slice("pictx tidy ".length));
+  } catch {
+    return;
+  }
+  if (!Array.isArray(input)) {
+    return;
+  }
+  const targets: Array<Target> = [];
+  for (const item of input) {
+    const target = tidyTarget(view, item);
+    if (!target) {
+      return;
+    }
+    targets.push(target);
+  }
+  const ids = targets.map((t) => t.id);
+  if (!validGroup(3, ids) || !unlocked(ids, view.active, view.manual)) {
+    return;
+  }
+  return {
+    v: 3,
+    action: "tidy",
+    origin: "model",
+    authorization: automatic ? "automatic" : "confirmed",
+    targets,
+  };
+}
+function tidyTarget(view: View, item: unknown): Target | undefined {
+  const id: unknown = Array.isArray(item) ? item[0] : item;
+  if (typeof id !== "string") {
+    return;
+  }
+  const pair = view.pairs.get(id);
+  if (
+    !pair ||
+    !view.rows.some((row) => row.id === id && ordinaryBash(row.message))
+  ) {
+    return;
+  }
+  const { digest } = pair;
+  if (!Array.isArray(item)) {
+    return { id, digest };
+  }
+  const text: unknown = item[1];
+  if (item.length === 2 && validModelSummary(text)) {
+    return { id, digest, text };
+  }
 }

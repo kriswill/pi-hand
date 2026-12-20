@@ -55,7 +55,7 @@ export function setupTelemetry(
   const requested = () => enabled() && (override ?? launchSetting());
   // Pi folds a forced prompt into the head *after* context_with_system,
   // discarding later system updates. Retain M2b on that path.
-  let forced = () => false;
+  let forced = notForced;
   pi.on("before_agent_start", ({ systemPromptOptions }) => {
     if (enabled()) {
       forced = () => forcedPrompt(systemPromptOptions);
@@ -96,7 +96,7 @@ export function setupTelemetry(
   const reset = () => {
     receipt = "";
     start = undefined;
-    forced = () => false;
+    forced = notForced;
   };
   pi.on("session_start", () => {
     override = undefined;
@@ -162,3 +162,5 @@ export function setupTelemetry(
     },
   };
 }
+
+const notForced: () => boolean = () => false;

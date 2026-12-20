@@ -1,3 +1,4 @@
+import { present } from "../src/values.ts";
 import type { Edit } from "../src/client-channel.ts";
 import {
   rgbColor,
@@ -15,7 +16,11 @@ const hit = 3.8;
 const clamp = (n: number) => Math.max(0, Math.min(n, 1));
 function light(s: string, amount: number) {
   const rgb = accent.map((v) => Math.round(v + (255 - v) * clamp(amount)));
-  return styleText(s, { fg: rgbColor(rgb[0]!, rgb[1]!, rgb[2]!) }, "truecolor");
+  return styleText(
+    s,
+    { fg: rgbColor(present(rgb[0]), present(rgb[1]), present(rgb[2])) },
+    "truecolor",
+  );
 }
 const format = (n: number) =>
   n >= 10_000 ? `${(n / 1000).toFixed(1)}K` : String(n);

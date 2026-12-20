@@ -8,6 +8,11 @@ import { options } from "../tui/options.ts";
 import { resumeLauncher } from "../tui/doctor.ts";
 import { resumeCommand } from "../tui/platform.ts";
 
+const flipDrive = (s: string) =>
+  s.replace(/^[A-Za-z]:/, (drive) =>
+    drive === drive.toLowerCase() ? drive.toUpperCase() : drive.toLowerCase(),
+  );
+
 test("short IDs disambiguate shared UUID suffixes and check the selected header", () => {
   const home = mkdtempSync(join(tmpdir(), "hand-resume-"));
   const old = process.env.PI_CODING_AGENT_DIR;
@@ -25,12 +30,7 @@ test("short IDs disambiguate shared UUID suffixes and check the selected header"
         path,
         JSON.stringify({ type: "session", id, cwd: project }) + "\n",
       );
-    const flipDrive = (s: string) =>
-      s.replace(/^[A-Za-z]:/, (drive) =>
-        drive === drive.toLowerCase()
-          ? drive.toUpperCase()
-          : drive.toLowerCase(),
-      );
+
     save(file, id, process.platform === "win32" ? flipDrive(cwd) : cwd);
     if (process.platform === "win32") {
       expect(shortSession(cwd, flipDrive(file), id)).toBe("deadbeef");

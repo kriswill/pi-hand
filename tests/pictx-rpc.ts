@@ -53,7 +53,7 @@ export async function rpcTurn({
     (e) => events.push(e),
   );
   const running = rpc.run();
-  let release = () => {};
+  let release: () => void = ignoreRelease;
   if (grant) {
     fixture.hold = new Promise<void>((resolve) => {
       release = resolve;
@@ -211,3 +211,5 @@ function turnRequests(start: number, message: string, expected: number) {
   }
   return calls;
 }
+
+function ignoreRelease() {}

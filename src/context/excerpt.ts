@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 
 export const recallHint =
@@ -12,7 +13,7 @@ export function selection(command: string) {
     const start = Number(range[2]),
       end = Number(range[3]);
     if (start <= end && end - start < lines) {
-      return { id: range[1]!, start, end };
+      return { id: present(range[1]), start, end };
     }
   }
   const search =
@@ -22,9 +23,9 @@ export function selection(command: string) {
   if (!search || /(?:^|\s)--/.test(search[4] ?? "")) {
     return;
   }
-  const needle = (search[2] ?? search[3] ?? search[4]!).trim();
+  const needle = (search[2] ?? search[3] ?? present(search[4])).trim();
   if (needle && Array.from(needle).length <= 120) {
-    return { id: search[1]!, needle: needle.toLowerCase() };
+    return { id: present(search[1]), needle: needle.toLowerCase() };
   }
 }
 export type Selection = NonNullable<ReturnType<typeof selection>>;

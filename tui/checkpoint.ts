@@ -1,3 +1,4 @@
+import { present } from "../src/values.ts";
 import type { Workspace } from "../src/client-channel.ts";
 // Operator-only, process-local checkpoints. Never traverse workspace links or
 // write through an existing file. Keep the displaced version on successful undo.
@@ -36,7 +37,7 @@ function read(path: string) {
       !info.isFile() ||
       info.nlink !== 1n ||
       info.size > BigInt(limit) ||
-      info.uid !== BigInt(process.getuid!()) ||
+      info.uid !== BigInt(present(process.getuid)()) ||
       Number(info.mode) & 0o7000
     ) {
       throw Error(

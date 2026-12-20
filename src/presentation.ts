@@ -1,3 +1,4 @@
+import { present } from "./values.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -216,7 +217,7 @@ export function setupPresentation(pi: ExtensionAPI) {
     const icon =
       label[0] === "✓"
         ? ink(paint, "success", "✓")
-        : paint.fg(label[0] === "✗" ? "error" : "warning", label[0]!);
+        : paint.fg(label[0] === "✗" ? "error" : "warning", present(label[0]));
     ctx.ui.notify(
       ink(paint, "dim", "╰─ ") +
         icon +

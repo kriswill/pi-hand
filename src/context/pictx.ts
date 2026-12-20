@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { review } from "./review.ts";
 import type { setupRecall } from "./recall.ts";
@@ -63,7 +64,7 @@ function query(args: string, entries: Array<Pair>) {
   if (!find) {
     return;
   }
-  const term = (find[1] ?? find[2] ?? find[3]!.replaceAll(/ +/g, " "))
+  const term = (find[1] ?? find[2] ?? present(find[3]).replaceAll(/ +/g, " "))
     .trim()
     .toLowerCase();
   if (
@@ -169,7 +170,7 @@ export function discovery(
       }
       const estimate = /^impact ([\w-]{1,64})$/.exec(args);
       if (estimate) {
-        const pair = view.pairs.get(estimate[1]!);
+        const pair = view.pairs.get(present(estimate[1]));
         if (!pair) {
           return result("Unknown or protected target", true);
         }
@@ -183,7 +184,7 @@ export function discovery(
       }
       const inspect = /^inspect ([\w-]{1,64})$/.exec(args);
       if (inspect) {
-        const pair = view.pairs.get(inspect[1]!);
+        const pair = view.pairs.get(present(inspect[1]));
         return pair
           ? result(describe(pair))
           : result("Unknown or protected target", true);

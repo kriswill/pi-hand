@@ -16,6 +16,11 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { configure, fixture, pi, requests, server } from "./fixture.ts";
 
+const present = () =>
+  required(requests.at(-1)).messages.filter(
+    (m) => m.role === "tool" && /^(ALPHA|BETA)/.test(m.content),
+  ).length;
+
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-client-")));
 const cwd = join(home, "project");
 const agent = join(home, "agent");
@@ -793,10 +798,7 @@ cat pixel.png`,
     command: "pictx exclude " + ids.join(" "),
     description: "Review as a group",
   };
-  const present = () =>
-    required(requests.at(-1)).messages.filter(
-      (m) => m.role === "tool" && /^(ALPHA|BETA)/.test(m.content),
-    ).length;
+
   for (const choice of ["Escape", "yes:forged", "yes"]) {
     fixture.reply = `Batch handled ${choice}!`;
     fixture.repeat = requests.length + 1;

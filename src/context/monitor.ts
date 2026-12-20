@@ -10,6 +10,9 @@ import type {
 import { ordinaryBash } from "./inventory.ts";
 import { kind, projectedRows, readView } from "./projection.ts";
 
+const modelKey = (ctx: ExtensionContext) =>
+  `${ctx.model?.provider}/${ctx.model?.id}`;
+
 const highThreshold = 85;
 
 // Hysteresis is independent for each crossing. Unknown usage never rearms.
@@ -146,8 +149,7 @@ export function setupMonitor(pi: ExtensionAPI) {
   pi.on("session_tree", reset);
   pi.on("session_compact", reset);
   pi.on("model_select", reset);
-  const modelKey = (ctx: ExtensionContext) =>
-    `${ctx.model?.provider}/${ctx.model?.id}`;
+
   function reviewed(ctx: ExtensionContext, hasLarge: boolean) {
     last = {
       tokens: ctx.getContextUsage()?.tokens ?? null,

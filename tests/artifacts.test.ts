@@ -7,6 +7,10 @@ import { expect, test } from "bun:test";
 import { localImageLinks } from "../tui/artifacts.ts";
 import { pasteChoice } from "../tui/paste.ts";
 
+const reject = () => {
+  throw Error("unexpected attachment or text");
+};
+
 test("local preview finds image links, not remote URLs, HTML, code or unrelated links", () => {
   const text = [
     "![chart](one%20chart.png)",
@@ -32,9 +36,7 @@ test("local preview never accepts attach keys, requires full review and is singl
   const screen = { columns: 36, rows: 1 };
   const ui = pasteChoice(() => screen);
   const opened: Array<string> = [];
-  const reject = () => {
-    throw Error("unexpected attachment or text");
-  };
+
   const key = (key: string) => ui.handle(key, reject, reject);
   expect(ui.preview("/tmp/chart.png", (f) => opened.push(f))).toBe(true);
   ui.panel.render(36);

@@ -1,3 +1,4 @@
+import { present } from "../src/values.ts";
 import type { Client, Controls } from "./client.ts";
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
 import { windowsPaste } from "./paste.ts";
@@ -126,7 +127,7 @@ export class Keys {
         (drafts.justStaged &&
           (matchesKey(data, "ctrl+-") || data === "\u001f")))
     ) {
-      drafts.pictures.remove(drafts.pictures.current.at(-1)!.id);
+      drafts.pictures.remove(present(drafts.pictures.current.at(-1)).id);
       drafts.justStaged = false;
       redraw();
     } else {

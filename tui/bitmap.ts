@@ -1,3 +1,4 @@
+import { present } from "../src/values.ts";
 import type {
   PhotonImage,
   Rgba,
@@ -151,23 +152,13 @@ function thumbnail(data: string, width: number, rows: number) {
   );
   const x = Math.max(1, Math.round((w * scale) / cell.widthPx));
   const y = 2 * Math.max(1, Math.round((h * scale) / cell.heightPx));
-  const lib = photon();
-  const source = lib.PhotonImage.new_from_byteslice(bytes);
-  let pixels: Uint8Array;
-  try {
-    const small = lib.resize(source, x, y, lib.SamplingFilter.Triangle);
-    try {
-      pixels = small.get_raw_pixels();
-    } finally {
-      small.free();
-    }
-  } finally {
-    source.free();
-  }
+  const pixels = samplePixels(bytes, x, y);
   function color(offset: number) {
-    const alpha = pixels[offset + 3]! / 255;
+    const alpha = present(pixels[offset + 3]) / 255;
     return [0, 1, 2]
-      .map((k) => Math.round(pixels[offset + k]! * alpha + 24 * (1 - alpha)))
+      .map((k) =>
+        Math.round(present(pixels[offset + k]) * alpha + 24 * (1 - alpha)),
+      )
       .join(";");
   }
   return Array.from({ length: y / 2 }, (_, row) => {
@@ -213,4 +204,21 @@ export function pngPreview(
       return cache ?? fallback.render(width);
     },
   };
+}
+
+function samplePixels(bytes: Buffer, x: number, y: number) {
+  const lib = photon();
+  const source = lib.PhotonImage.new_from_byteslice(bytes);
+  let pixels: Uint8Array;
+  try {
+    const small = lib.resize(source, x, y, lib.SamplingFilter.Triangle);
+    try {
+      pixels = small.get_raw_pixels();
+    } finally {
+      small.free();
+    }
+  } finally {
+    source.free();
+  }
+  return pixels;
 }

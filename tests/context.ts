@@ -19,6 +19,16 @@ import type { Event } from "../tui/rpc.ts";
 import { reminder } from "../src/context/strategy.ts";
 import { configure, fixture, pi, requests, server } from "./fixture.ts";
 
+const userTexts = (messages: (typeof requests)[number]["messages"]) =>
+  messages
+    .filter((m) => m.role === "user")
+    .map(({ content }) =>
+      Array.isArray(content)
+        ? content.map((part) => part.text).join("")
+        : content,
+    );
+const wire = () => required(requests.at(-1)).messages;
+
 const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-context-")));
 const agent = join(home, "agent");
 const cwd = join(home, "project");
@@ -180,7 +190,7 @@ try {
   };
   const cmd = "/hand context";
   let id = "";
-  const wire = () => required(requests.at(-1)).messages;
+
   const raw = () => readFile(session, "utf8");
   await client(session, async (prompt) => {
     assert.match(
@@ -303,14 +313,7 @@ try {
   fixture.usage = true;
   fixture.reply = "NORMAL_REPLY";
   fixture.summaryReply = "SUMMARY_FIXTURE";
-  const userTexts = (messages: (typeof requests)[number]["messages"]) =>
-    messages
-      .filter((m) => m.role === "user")
-      .map(({ content }) =>
-        Array.isArray(content)
-          ? content.map((part) => part.text).join("")
-          : content,
-      );
+
   assert.ok(!fixture.bashCall.command.includes("RESULT_MARK"));
   for (const [reason, modified, words] of [
     ["threshold", true, 100],

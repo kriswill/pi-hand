@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { measures } from "./impact.ts";
 import { ordinaryBash } from "./inventory.ts";
 import type { readView } from "./projection.ts";
@@ -18,7 +19,7 @@ export function review(view: View, id: string | undefined, opts: Options) {
   const age = new Map<string, number>();
   let turns = 0;
   for (let i = view.rows.length - 1; i >= 0; i--) {
-    const row = view.rows[i]!;
+    const row = present(view.rows[i]);
     if (row.message.role === "user") {
       turns++;
     }
@@ -35,7 +36,7 @@ export function review(view: View, id: string | undefined, opts: Options) {
   if (!id) {
     const candidates = [...age.keys()]
       .filter((key) => !view.manual.has(key) && !view.active.has(key))
-      .map((key) => view.pairs.get(key)!)
+      .map((key) => present(view.pairs.get(key)))
       .sort((a, b) => b.bytes - a.bytes);
     const big = candidates.filter((p) => p.bytes >= large);
     const sum = (pairs: typeof candidates) =>
@@ -57,7 +58,7 @@ export function review(view: View, id: string | undefined, opts: Options) {
   if (!age.has(id)) {
     return;
   }
-  const p = view.pairs.get(id)!;
+  const p = present(view.pairs.get(id));
   const { state, lock, prefix, visible, suffix, gross } = measures(
     view,
     p,

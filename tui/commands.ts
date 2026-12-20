@@ -1,3 +1,4 @@
+import { present } from "../src/values.ts";
 import { selectorHelp } from "./shell-selector.ts";
 import { shellAction } from "./shell.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
@@ -75,7 +76,7 @@ export function resolveCommand(
   items: Array<Item>,
   devReload: boolean,
 ) {
-  const cmd = input.split(/\s/, 1)[0]!;
+  const cmd = present(input.split(/\s/, 1)[0]);
   const arg = input.slice(cmd.length).trim();
   if (cmd === "/login") {
     return { kind: "login" } as const;
@@ -327,7 +328,7 @@ export class CommandMenu {
     labels.forEach((label, i) => {
       const selected = start + i === this.index;
       const gap = " ".repeat(Math.max(2, pad - visibleWidth(label)));
-      const desc = this.shown[start + i]!.description;
+      const desc = present(this.shown[start + i]).description;
       rows.push(
         selected
           ? paint("accent", ` ❯ ${label}${gap}${desc}`)

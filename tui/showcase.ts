@@ -1,5 +1,18 @@
+import { present } from "../src/values.ts";
 import { motion } from "./activity.ts";
 import type { RequestBody, BashCall } from "../tests/fixture.ts";
+
+const encode = (choices: Array<unknown>, usage?: unknown) =>
+  new TextEncoder().encode(
+    `data: ${JSON.stringify({
+      id: "demo",
+      object: "chat.completion.chunk",
+      model: "fixture",
+      created: 1,
+      choices,
+      usage,
+    })}\n\n`,
+  );
 
 export const opening =
   "The third check is red. Can you fix the footer without breaking wide screens?";
@@ -57,7 +70,7 @@ function tracePair(result: string) {
     return;
   }
   try {
-    const pair = JSON.parse(rows[1]!);
+    const pair = JSON.parse(present(rows[1]));
     if (
       pair.description === trace &&
       pair.state === "original" &&
@@ -286,17 +299,7 @@ for ((w=21; w<=320; w++)); do printf 'width=%d label=%d spare=%d\\n' "$w" "$n" "
 
 export function showcase(body: RequestBody) {
   const { text, tool, input = 420, pause } = scene(body);
-  const encode = (choices: Array<unknown>, usage?: unknown) =>
-    new TextEncoder().encode(
-      `data: ${JSON.stringify({
-        id: "demo",
-        object: "chat.completion.chunk",
-        model: "fixture",
-        created: 1,
-        choices,
-        usage,
-      })}\n\n`,
-    );
+
   const delta = (value: object, finish_reason: string | null = null) =>
     encode([{ index: 0, delta: value, finish_reason }]);
   const frames = [
@@ -333,7 +336,7 @@ export function showcase(body: RequestBody) {
     new ReadableStream({
       start(controller) {
         function send() {
-          controller.enqueue(frames.shift()!);
+          controller.enqueue(present(frames.shift()));
           if (!frames.length) {
             controller.close();
           } else {

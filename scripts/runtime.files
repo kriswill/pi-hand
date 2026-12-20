@@ -109,4 +109,8 @@ tui/showcase.ts
 tui/status.ts
 tui/submit.ts
 tui/update.ts
+tui/view-images.ts
+tui/view-reply.ts
+tui/view-style.ts
+tui/view-tools.ts
 tui/view.ts

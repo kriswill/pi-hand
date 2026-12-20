@@ -3,19 +3,21 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
+const emptyKeys: Keys = () => "";
+
 export type Keys = (
   id: "app.interrupt" | "app.tools.expand" | "tui.input.submit",
 ) => string;
 
 // Reuse the native working indicator: Pi still owns retry and compaction states.
 export function liveStatus(pi: ExtensionAPI) {
+  let keys: Keys = emptyKeys;
   let timer: ReturnType<typeof setInterval> | undefined;
   let refresh: (() => void) | undefined;
   let tools = 0;
   let streaming = false;
   let reported = 0;
   let current = 0;
-  let keys: Keys = () => "";
 
   function reset() {
     clearInterval(timer);

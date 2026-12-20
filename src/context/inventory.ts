@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -83,8 +84,8 @@ export function inventory(projection: SessionProjection) {
     const end = rows[i - 1]?.message;
     if (start >= 0 && end?.role === "assistant" && end.stopReason === "stop") {
       for (let j = start + 1; j + 1 < i - 1; j++) {
-        const a = rows[j]!,
-          b = rows[j + 1]!;
+        const a = present(rows[j]),
+          b = present(rows[j + 1]);
         const m = a.message,
           r = b.message;
         if (

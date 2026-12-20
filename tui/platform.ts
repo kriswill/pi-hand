@@ -4,6 +4,8 @@ import { join, win32, posix } from "node:path";
 
 import { usesBun, root } from "./layout.ts";
 
+const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+
 export const installed = import.meta.url.endsWith(".mjs");
 // Keep pi-hand-dev on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
 const launcher: unknown = Object.getOwnPropertyDescriptor(
@@ -122,17 +124,17 @@ export function resumeCommand(
     ) {
       return;
     }
-    const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+
     const launcher = npm
       ? `${runtime} ${quote(win32.join(root, "bin", "pi-hand.mjs"))}`
       : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
     return hint(launcher, quote(file));
   }
-  const quote = quotePosix;
+
   const launcher = npm
-    ? `${runtime} ${quote(posix.join(root, "bin", "pi-hand.mjs"))}`
-    : quote(join(root, "pi-hand"));
-  return hint(launcher, quote(file));
+    ? `${runtime} ${quotePosix(posix.join(root, "bin", "pi-hand.mjs"))}`
+    : quotePosix(join(root, "pi-hand"));
+  return hint(launcher, quotePosix(file));
 }
 
 // Pi's official installer optionally provisions Portable Git outside PATH.

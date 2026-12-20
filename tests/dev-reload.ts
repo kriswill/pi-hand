@@ -19,6 +19,8 @@ import { continuation } from "../tui/dev-handoff.ts";
 import { devLauncher } from "../scripts/dev-launcher.ts";
 import { configure, fixture, requests, server } from "./fixture.ts";
 
+const tail = () => required(required(requests.at(-1)).messages.at(-1));
+
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-reload-")));
 const cwd = join(home, "project"),
   agent = join(home, "agent"),
@@ -519,7 +521,7 @@ try {
   submit("measure before");
   await wait("BEFORE RELOAD");
   assert.equal(requests.length, count + 2);
-  const tail = () => required(required(requests.at(-1)).messages.at(-1));
+
   assert.equal(tail().role, "system");
   assert.match(tail().content, /elapsed \d+s \| run \d+s\]$/);
   const turn = Number(required(tail().content.match(/turn (\d+)/))[1]);

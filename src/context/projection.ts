@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { validGroup, unlocked } from "./batch.ts";
 import type { Batch } from "./batch.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -7,6 +8,10 @@ import type {
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { inventory } from "./inventory.ts";
+
+const bad = () => {
+  throw new Error("invalid or overlapping batch decision");
+};
 
 export const kind = "pi-hand:context";
 export const resetDecision = { v: 1, action: "reset" } as const;
@@ -90,9 +95,7 @@ export function readView(
     if (version === 2 || version === 3) {
       const batch = entry.data as Batch;
       const { targets, action } = batch;
-      const bad = () => {
-        throw new Error("invalid or overlapping batch decision");
-      };
+
       if (!Array.isArray(targets)) {
         throw Error("invalid batch targets");
       }
@@ -238,7 +241,7 @@ export function projectedRows(
   const skip = new Set<string>();
   const replace = new Map<string, string>();
   for (const d of view.active.values()) {
-    const pair = view.pairs.get(d.id)!;
+    const pair = present(view.pairs.get(d.id));
     if (d.action === "exclude") {
       skip.add(pair.id);
       skip.add(pair.result);
@@ -259,7 +262,7 @@ export function projectedRows(
       continue;
     }
     const text = replace.get(id);
-    const m = messages[i]!;
+    const m = present(messages[i]);
     output.push({
       id,
       message:

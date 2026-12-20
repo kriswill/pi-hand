@@ -21,6 +21,8 @@ import {
 } from "../tui/view.ts";
 import { options } from "../tui/options.ts";
 
+const noop = () => {};
+
 const pixel = {
   type: "image" as const,
   mimeType: "image/png",
@@ -183,7 +185,6 @@ test("standalone telemetry defaults on and accepts an explicit launch opt-out", 
 });
 
 function fakeTerminal() {
-  const noop = () => {};
   let output = "";
   const terminal = {
     columns: 102,

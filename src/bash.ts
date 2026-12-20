@@ -1,3 +1,4 @@
+import { present } from "./values.ts";
 import { publish } from "./client-channel.ts";
 import {
   createBashToolDefinition,
@@ -62,7 +63,7 @@ export function registerBash(
       const command = ctx.expanded
         ? `${description}\n${args.command ?? ""}`
         : description;
-      return builtin.renderCall!(
+      return present(builtin.renderCall)(
         { command, timeout: args.timeout },
         theme,
         ctx,

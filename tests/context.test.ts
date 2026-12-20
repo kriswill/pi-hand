@@ -16,6 +16,14 @@ import {
   validSummary,
 } from "../src/context/projection.ts";
 
+const pair = (id: string, description: string) => [
+  {
+    ...assistant,
+    content: [{ ...call, id, arguments: { command: "PRIVATE", description } }],
+  },
+  { ...result, toolCallId: id },
+];
+
 const user = { role: "user", content: "USER_MARK" };
 const stop = {
   role: "assistant",
@@ -164,15 +172,6 @@ test("refuse queued edits and revalidate leaf and revision after confirmation", 
 });
 
 function equalSizes() {
-  const pair = (id: string, description: string) => [
-    {
-      ...assistant,
-      content: [
-        { ...call, id, arguments: { command: "PRIVATE", description } },
-      ],
-    },
-    { ...result, toolCallId: id },
-  ];
   return state([
     user,
     ...pair("a", "Check alpha"),
@@ -524,9 +523,10 @@ test("a grant allows exactly one matching exclusion on the same live branch", as
     "manual",
   ]) {
     const s = state();
+    const pair = readView(s).pairs.get("id-1")!;
     const grant = exclusionGrant();
     const controller = new AbortController();
-    const pair = readView(s).pairs.get("id-1")!;
+
     const decision = {
       v: 1,
       action: "exclude",

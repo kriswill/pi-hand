@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
@@ -6,6 +7,14 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+
+function stop(ctx: ExtensionContext, reason: string) {
+  ctx.abort();
+  ctx.ui.notify(
+    `Context stopped: ${reason}. Review the session; resume on a larger model or start a new session with unresolved instructions.`,
+    "error",
+  );
+}
 
 type Message = ContextEvent["messages"][number];
 type User = Extract<Message, { role: "user" }>;
@@ -104,13 +113,6 @@ function fits(ctx: ExtensionContext, messages: Array<Message>) {
 }
 
 export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
-  function stop(ctx: ExtensionContext, reason: string) {
-    ctx.abort();
-    ctx.ui.notify(
-      `Context stopped: ${reason}. Review the session; resume on a larger model or start a new session with unresolved instructions.`,
-      "error",
-    );
-  }
   function retire(ctx: ExtensionContext) {
     const last = ctx.sessionManager
       .getBranch()
@@ -189,7 +191,7 @@ export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
         fail();
       }
       const next = [
-        messages[0]!,
+        present(messages[0]),
         ...structuredClone(carry),
         ...messages.slice(1),
       ];

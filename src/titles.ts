@@ -1,3 +1,4 @@
+import { present } from "./values.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -17,7 +18,7 @@ function managed(manager: ExtensionContext["sessionManager"]) {
   return (
     next?.type === "custom" &&
     next.customType === marker &&
-    next.parentId === entries[index]!.id
+    next.parentId === present(entries[index]).id
   );
 }
 
@@ -46,7 +47,7 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
       return;
     }
     for (let i = messages.length - 1; i >= 0; i--) {
-      const message = messages[i]!;
+      const message = present(messages[i]);
       if (message.role !== "system") {
         continue;
       }

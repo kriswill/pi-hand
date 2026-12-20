@@ -16,6 +16,9 @@ import { join } from "node:path";
 import { rpcTurn, turns } from "./pictx-rpc.ts";
 import { configure, fixture, requests, server } from "./fixture.ts";
 
+const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
+const size = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
+
 const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-pictx-")));
 const agent = join(home, "agent"),
   cwd = join(home, "project");
@@ -203,7 +206,7 @@ try {
     assert.equal(r.dialogs + r.errors, 0);
     assert.doesNotMatch(r.output, /PRIVATE|printf|Inspect data|AGENTS/);
     assert.ok(Buffer.byteLength(r.output) <= 768);
-    const size = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
+
     console.log(
       `Review: ${size(r.last) - size(r.first)} B call and result; ${Buffer.byteLength(r.output)} B response`,
     );
@@ -645,7 +648,7 @@ try {
     ...original.slice(0, idx - 1),
     ...original.slice(idx + 1),
   ]);
-  const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
+
   console.log(
     `Delegated exclusion removed ${bytes(original) - bytes(projected)} serialized bytes; provider rejection and undo passed`,
   );

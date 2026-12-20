@@ -5,6 +5,13 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { setupFeedback, withFeedback } from "../src/feedback.ts";
 
+const unexpected = (): never => {
+  throw new Error("unexpected guidance");
+};
+const unused = (): never => {
+  throw new Error("should not request a projection");
+};
+
 type Messages = ContextEvent["messages"];
 const messages: Messages = [
   { role: "user", content: "USER_MARK", timestamp: 1 },
@@ -45,9 +52,7 @@ test("skip unknown estimates and unrelated, multimodal or steered tails", () => 
   expect(
     withFeedback(messages, "owned", () => ({ ...usage(), contextWindow: 0 })),
   ).toBeUndefined();
-  const unused = (): never => {
-    throw new Error("should not request a projection");
-  };
+
   expect(withFeedback(messages, "other", unused)).toBeUndefined();
   expect(
     withFeedback([...messages, messages[0]!], "owned", unused),
@@ -135,9 +140,6 @@ test("both flags required; branch, session, compaction and settle clear eligibil
 });
 
 test("unknown estimates cannot invoke guidance or spend a reminder", () => {
-  const unexpected = (): never => {
-    throw new Error("unexpected guidance");
-  };
   expect(
     withFeedback(
       messages,

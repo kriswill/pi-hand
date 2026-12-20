@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { clientAttached } from "../client-channel.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type {
@@ -61,7 +62,7 @@ export async function reviewBatch(
   pairs: Map<string, Pair>,
   timeout?: number,
 ) {
-  const members = batch.targets.map((t) => pairs.get(t.id)!);
+  const members = batch.targets.map((t) => present(pairs.get(t.id)));
   const total = members.reduce((n, p) => n + p.bytes, 0);
   const action =
     batch.action === "exclude"
@@ -73,7 +74,7 @@ export async function reviewBatch(
     `${"previous" in batch ? "Operator reversal" : "Model proposal"}: ${action} ALL ${members.length} Bash pairs in requests?`,
     "Untrusted descriptions:",
     ...members.map((p, i) => {
-      const text = batch.targets[i]!.text;
+      const text = present(batch.targets[i]).text;
       const effect =
         batch.action !== "tidy"
           ? ""

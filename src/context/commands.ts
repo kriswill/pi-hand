@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { saveEdit } from "./edit-display.ts";
 import type { setupRecall } from "./recall.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -54,7 +55,7 @@ function proposal(view: View, args: string): Decision | Batch | string {
     return help;
   }
   const [, op, target, text] = match;
-  const pair = view.pairs.get(target!);
+  const pair = view.pairs.get(present(target));
   if (!pair) {
     return "Protected or unknown ID. Choose an eligible Bash pair.";
   }
@@ -238,7 +239,7 @@ export function setupContext(
           reviewing = false;
         }
       }
-      const pair = view.pairs.get(decision.id)!;
+      const pair = present(view.pairs.get(decision.id));
       const detail =
         decision.action === "summary"
           ? `Replace output with: ${decision.text}`

@@ -18,6 +18,14 @@ import { join } from "node:path";
 import { configure, fixture, requests, server } from "./fixture.ts";
 import { rpcTurn } from "./pictx-rpc.ts";
 
+const report = (name: string, bodies: Array<unknown>) => {
+  console.log(
+    `${name}: requests=${bodies.length}, total=${total(bodies)}, final=${bytes(bodies.at(-1))}`,
+  );
+};
+const total = (bodies: Array<unknown>) =>
+  bodies.reduce<number>((s, b) => s + bytes(b), 0);
+
 const home = await realpath(
   await mkdtemp(join(tmpdir(), "pi-hand-efficiency-")),
 );
@@ -260,13 +268,7 @@ async function measure(old: boolean) {
       filtered,
     ),
   ];
-  const total = (bodies: Array<unknown>) =>
-    bodies.reduce<number>((s, b) => s + bytes(b), 0);
-  const report = (name: string, bodies: Array<unknown>) => {
-    console.log(
-      `${name}: requests=${bodies.length}, total=${total(bodies)}, final=${bytes(bodies.at(-1))}`,
-    );
-  };
+
   console.log(old ? "Buried targets" : "Recent targets");
   report("actual passive", passive.calls);
   report("actual paged", actual.calls);
