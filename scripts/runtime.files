@@ -34,6 +34,7 @@ src/context/grant.ts
 src/context/impact.ts
 src/context/inventory.ts
 src/context/monitor.ts
+src/context/pending.ts
 src/context/pictx.ts
 src/context/projection.ts
 src/context/proposals.ts
