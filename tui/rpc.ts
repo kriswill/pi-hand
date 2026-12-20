@@ -202,7 +202,10 @@ async function readEvents(
         continue;
       }
       received = true;
-      receive(parsePiEvent(line));
+      const event = parsePiEvent(line);
+      if (event) {
+        receive(event);
+      }
     }
   }
   return received;

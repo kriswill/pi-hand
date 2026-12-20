@@ -272,6 +272,9 @@ function consumeLines(lines: Array<string>) {
   for (const line of lines) {
     if (line.trim()) {
       const event = parsePiEvent(line);
+      if (!event) {
+        continue;
+      }
       if (event.type === "extension_error") {
         throw Error(event.error);
       }

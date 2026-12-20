@@ -148,10 +148,34 @@ const events: Record<Event["type"], Check> = {
 function isPiEvent(frame: unknown): frame is Event {
   return matches(events, field(frame, "type"), frame);
 }
-export function parsePiEvent(line: string): Event {
+// Host Pi may be newer than the SDK used to build this client. Never
+// dispatch a future variant as one of the known, typed events.
+function futureVariant(frame: object, type: string) {
+  if (type === "extension_ui_request") {
+    const method = field(frame, "method");
+    return typeof method === "string" && !Object.hasOwn(ui, method);
+  }
+  if (type === "response" && field(frame, "success") === true) {
+    const command = field(frame, "command");
+    return typeof command === "string" && !Object.hasOwn(replies, command);
+  }
+  return !Object.hasOwn(events, type);
+}
+export function parsePiEvent(line: string): Event | undefined {
   const frame: unknown = JSON.parse(line);
+  if (
+    !isRecord(frame) ||
+    !("type" in frame) ||
+    typeof frame.type !== "string"
+  ) {
+    throw Error("Malformed Pi RPC event: missing type");
+  }
+  const type = frame.type;
+  if (futureVariant(frame, type)) {
+    return undefined;
+  }
   if (!isPiEvent(frame)) {
-    throw Error("Malformed Pi RPC event");
+    throw Error(`Malformed Pi RPC event: ${type}`);
   }
   return frame;
 }

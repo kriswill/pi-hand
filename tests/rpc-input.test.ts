@@ -1,3 +1,4 @@
+import { parsePiEvent } from "../tui/rpc-frame.ts";
 import { expect, test } from "bun:test";
 import { channelForInput } from "../tui/rpc.ts";
 
@@ -26,7 +27,6 @@ test("rejected RPC writes close once and retain the Pi error for the operator", 
   );
 });
 
-import { parsePiEvent } from "../tui/rpc-frame.ts";
 test("reject malformed frames before dispatching to UI and session handlers", () => {
   const reply = {
     type: "response",
@@ -34,7 +34,7 @@ test("reject malformed frames before dispatching to UI and session handlers", ()
     success: true,
   } as const;
   for (const event of [
-    { type: "constructor" },
+    { type: 1 },
     { type: "response" },
     { ...reply, data: { messages: [null] } },
     { ...reply, success: false, error: 12 },
@@ -53,4 +53,18 @@ test("reject malformed frames before dispatching to UI and session handlers", ()
   }
   const valid = { ...reply, data: { messages: [] } };
   expect(parsePiEvent(JSON.stringify(valid))).toEqual(valid);
+});
+
+test("future host events and UI methods are ignored, not dispatched as typed events", () => {
+  for (const event of [
+    { type: "constructor" },
+    { type: "future_event" },
+    { type: "extension_ui_request", id: "test", method: "future_method" },
+    { type: "response", success: true, command: "future_operation" },
+  ]) {
+    expect(parsePiEvent(JSON.stringify(event))).toBeUndefined();
+  }
+  expect(() => parsePiEvent('{"type":"response"}')).toThrow(
+    "Malformed Pi RPC event: response",
+  );
 });

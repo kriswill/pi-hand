@@ -1,4 +1,4 @@
-import { present } from "../src/values.ts";
+import { present, field, isRecord } from "../src/values.ts";
 import type {
   PhotonImage,
   Rgba,
@@ -29,13 +29,25 @@ function photon(): Photon {
   return lib;
 }
 function isPhoton(lib: unknown): lib is Photon {
+  if (
+    !isRecord(lib) ||
+    !("PhotonImage" in lib) ||
+    typeof lib.PhotonImage !== "function" ||
+    !("new_from_byteslice" in lib.PhotonImage) ||
+    typeof lib.PhotonImage.new_from_byteslice !== "function"
+  ) {
+    return false;
+  }
   return (
-    typeof lib === "object" &&
-    lib !== null &&
-    ["PhotonImage", "Rgba", "SamplingFilter", "resize", "padding_bottom"].every(
-      (k) => k in lib,
-    )
+    typeof field(field(lib, "SamplingFilter"), "Triangle") === "number" &&
+    hasFactory(lib, "Rgba") &&
+    hasFactory(lib, "resize") &&
+    hasFactory(lib, "padding_bottom")
   );
+}
+function hasFactory(lib: object, key: string) {
+  const member: unknown = Object.getOwnPropertyDescriptor(lib, key)?.value;
+  return typeof member === "function";
 }
 
 // Pi's Windows clipboard helper returns a BMP with a BITMAPV5HEADER.
