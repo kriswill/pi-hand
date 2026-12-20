@@ -375,3 +375,47 @@ test("successful switch RPC does not authorize a different saved session", () =>
   expect(session.ready).toBe(false);
   expect(sent).toHaveLength(2);
 });
+
+test("transcript rebuild preserves rejected work until session identity changes", () => {
+  const { sync, client, session, editor, submit, drafts } = fixture();
+  session.state = state.data;
+  session.ready = true;
+  submit("first", true);
+  editor.setText("second");
+  sync.response({
+    type: "response",
+    command: "prompt",
+    success: false,
+    error: "rejected",
+    id: "1",
+  });
+  drafts.stagePath("tests/assets/checks.png");
+  expect(drafts.pictures.count).toBe(1);
+  sync.refresh(true);
+  sync.response({ ...state, id: "2" });
+  const changed = history("4");
+  changed.data.messages.push({
+    role: "user",
+    content: "older history",
+    timestamp: 1,
+  });
+  sync.response(changed);
+  sync.response(commands("5"));
+  expect(editor.getText()).toBe("second");
+  expect(drafts.hasRejected).toBe(true);
+  expect(drafts.pictures.count).toBe(1);
+  drafts.detach("");
+  editor.setText("");
+  submit("/recover");
+  expect(editor.getText()).toBe("first");
+  drafts.restore({ text: "private" });
+  drafts.stagePath("tests/assets/checks.png");
+  sync.refresh(true);
+  sync.response({
+    ...state,
+    id: client.session.syncing,
+    data: { ...state.data, sessionId: "different" },
+  });
+  expect(drafts.hasRejected).toBe(false);
+  expect(drafts.pictures.count).toBe(0);
+});

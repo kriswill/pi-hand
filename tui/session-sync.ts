@@ -101,7 +101,7 @@ export class SessionSync {
     if (changed) {
       devHandoff?.reset();
       checkpoint?.clear();
-      drafts.cancelPaste();
+      drafts.changeSession();
       session.usage = null;
       session.observedSession = undefined;
       edit.finish();
@@ -124,14 +124,13 @@ export class SessionSync {
   }
 
   private messages(e: Reply<"get_messages">) {
-    const { drafts, restart } = this.controls;
+    const { restart } = this.controls;
     const { edit, chat, run, session } = this.client;
     if (session.firstSync && restart.boot.incoming) {
       restart.restoredMark = handoffMark(e.data.messages.at(-1));
     }
     run.reconcile(e.data.messages, this.changedSession, () => {
       run.queued = 0;
-      drafts.clear();
       edit.finish();
       chat.clear();
       header(this.client);

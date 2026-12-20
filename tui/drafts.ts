@@ -47,7 +47,10 @@ export class Drafts {
     this.submitting = undefined;
   }
 
-  clear() {
+  changeSession() {
+    this.cancelPaste();
+    this.submitting = undefined;
+    this.justStaged = false;
     this.pictures.show();
     this.rejected.length = 0;
   }
