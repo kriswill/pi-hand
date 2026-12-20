@@ -1,6 +1,11 @@
 // Independently enumerate the inputs, even in a source archive without Git.
-import { lstatSync, readFileSync, readdirSync } from "node:fs";
-import { copyFileSync, mkdirSync } from "node:fs";
+import {
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  copyFileSync,
+  mkdirSync,
+} from "node:fs";
 import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 
@@ -128,10 +133,53 @@ export function stageRuntime(plan, dest, root = process.cwd()) {
   }
   return written;
 }
+// Additional tracked developer inputs, never included in an installed runtime.
+const archiveExtras = [
+  "AGENTS.md",
+  "bin/pi-hand.mjs",
+  "scripts/pack-npm.mjs",
+  "scripts/runtime.mjs",
+  "scripts/setup-dev.ts",
+  "scripts/dev-launcher.ts",
+  "scripts/dev-profile.ts",
+  "scripts/dev-windows.ts",
+  "scripts/bun-bin/pi",
+  "scripts/check-npm.sh",
+  "scripts/check-lifecycle.mjs",
+  "scripts/check-upstream.sh",
+  "scripts/ci.sh",
+  "scripts/qualified-run.sh",
+  "scripts/verify-npm.sh",
+  "install.sh",
+  "tsconfig.json",
+  "oxlint.config.ts",
+  "lint-baseline.txt",
+  "scripts/lint.ts",
+  "tests/*.ts",
+  "tests/release-ci.sh",
+  "tests/lint.sh",
+  "tests/installed-update.sh",
+  "tests/installed-login.sh",
+  "tests/dev-bun.sh",
+  "scripts/package.sh",
+  "scripts/check-release.sh",
+  "scripts/runtime.files",
+  "install.ps1",
+  "install.mjs",
+  "pi-hand.ps1",
+  "scripts/windows.sh",
+  "scripts/check-windows.sh",
+  "windows/locate.mjs",
+  "windows/start.mjs",
+];
 if (import.meta.main) {
   const files = runtimeFiles();
   const [, , target, dest] = process.argv;
-  if (target) {
+  if (target === "archive") {
+    process.stdout.write(
+      [...layout("source", files).files, ...archiveExtras].join("\n") + "\n",
+    );
+  } else if (target) {
     stageRuntime(layout(target, files), dest);
   }
 }
