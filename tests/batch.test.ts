@@ -173,6 +173,7 @@ async function trial(mode: string, ids = "s1 s3 s5") {
   const handlers = new Map<string, () => void>();
   const controller = new AbortController();
   const notices: string[] = [];
+  const events: string[] = [];
   let queued = false,
     trust = true,
     writes = 0,
@@ -189,6 +190,7 @@ async function trial(mode: string, ids = "s1 s3 s5") {
   const p = setupProposals(pi, () => true);
   const ctx = {
     mode: mode === "native" ? "tui" : "rpc",
+    model: { contextWindow: 100000 },
     hasUI: mode !== "headless",
     isProjectTrusted: () => trust,
     signal: controller.signal,
@@ -196,6 +198,9 @@ async function trial(mode: string, ids = "s1 s3 s5") {
     isIdle: () => false,
     sessionManager: h.manager,
     ui: {
+      setStatus: (key: string, data: string) => {
+        if (key === "pi-hand:edit-v1") events.push(data);
+      },
       notify: (note: string) => notices.push(note),
       input: async (title: string, c: string) => {
         if (title.startsWith("Delegate ONE")) return "yes";
@@ -228,13 +233,22 @@ async function trial(mode: string, ids = "s1 s3 s5") {
   }
   if (mode === "manual")
     h.record({ v: 1, ...h.target("s3"), action: "restore" });
-  const cmd = "pictx exclude " + ids;
+  const cmd = ids.startsWith("[")
+    ? "pictx tidy " + ids
+    : "pictx exclude " + ids;
   h.tool("propose", cmd);
   const r = await p.offer(cmd, "propose", ctx);
   h.result("propose", mode === "forged" ? "yes" : r.content[0]!.text);
   const messages = h.manager.buildSessionProjection().messages;
   await p.commit(messages, ctx);
   await p.commit(messages, ctx);
+  if (ids.startsWith("[")) {
+    expect(events.length).toBe(writes);
+    if (writes)
+      expect(JSON.parse(events[0]!).before).toBeGreaterThan(
+        JSON.parse(events[0]!).after,
+      );
+  }
   return { asked, writes, active: h.view().active.size };
 }
 
@@ -314,4 +328,65 @@ test("review does not suggest splitting a batch or recalling individual members"
   const member = review(h.view(), "s1", options);
   expect(member).toContain("lock: batch");
   expect(member).not.toMatch(/pictx|attempts left/);
+});
+
+test("tidy rejects the whole set on invalid input, stale receipt or denial", async () => {
+  const good = '["s1",["s3","one"],["s5","two"],"s7"]';
+  expect(await trial("yes", good)).toEqual({ asked: 1, writes: 1, active: 4 });
+  for (const mode of [
+    "manual",
+    "native",
+    "hand-batch",
+    "forged",
+    "cancel",
+    "arrival",
+    "queue",
+    "branch",
+    "abort",
+  ]) {
+    expect((await trial(mode, good)).writes).toBe(0);
+  }
+  for (const text of [
+    '["s1"]',
+    '["s1",["s1","dup"]]',
+    '["s1",["s3"," "]]',
+    '["s1",["s3","a\\nb"]]',
+    '["s1",["s3",null]]',
+    '["s1","unknown"]',
+    '["s1",{"id":"s3"}]',
+    '["s1","s3"] trailing',
+  ]) {
+    expect(await trial("yes", text)).toEqual({
+      asked: 0,
+      writes: 0,
+      active: 0,
+    });
+  }
+});
+
+test("tidy inverses preserve exact summaries, protect all members and reject tampering", () => {
+  const h = history();
+  const targets = [h.target("s1"), { ...h.target("s3"), text: "fact" }];
+  h.record({
+    v: 3,
+    action: "tidy",
+    origin: "model",
+    authorization: "automatic",
+    targets,
+  });
+  const undo = h.view().undo!;
+  h.record(undo);
+  expect(h.view().active.size).toBe(0);
+  expect(h.view().manual.size).toBe(2);
+  h.record(h.view().undo);
+  expect(h.view().active.get("s3")).toMatchObject({
+    action: "summary",
+    text: "fact",
+    author: "model",
+  });
+  h.record({
+    ...h.view().undo,
+    targets: [targets[0], { ...targets[1], text: "tamper" }],
+  });
+  expect(h.view).toThrow();
 });

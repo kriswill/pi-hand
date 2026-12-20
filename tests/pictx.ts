@@ -75,7 +75,7 @@ try {
   assert.ok(shared > 0);
   assert.equal(
     defaults.length - explicit.length,
-    867,
+    1006,
     "update docs/M3.md if the policy changes",
   );
   console.log(
@@ -385,6 +385,42 @@ try {
   );
 
   const twinIds = later.slice(1).map((row) => JSON.parse(row).id);
+  const mixed = open(lifecycle).createBranchedSession(
+    open(lifecycle).getLeafId()!,
+  )!;
+  const tidy = `pictx tidy ${JSON.stringify([id, [twinIds[0], "tiny fact"], twinIds[1]])}`;
+  const transactions = () =>
+    open(mixed)
+      .getBranch()
+      .filter((e) => e.type === "custom" && e.customType === "pi-hand:context");
+  const invalid = await run(
+    mixed,
+    `pictx tidy ["${id}",["${helperId}","bad"]]`,
+    [],
+  );
+  assert.equal(invalid.dialogs, 0);
+  assert.equal(transactions().length, 0);
+  const deniedTidy = await run(mixed, tidy, ["--hand-confirm-edits"]);
+  assert.equal(deniedTidy.dialogs, 1);
+  assert.match(deniedTidy.previews[0]!, /Summarize as "tiny fact"/);
+  assert.equal(transactions().length, 0);
+  const applied = await run(mixed, tidy, []);
+  assert.equal(applied.dialogs, 0);
+  assert.equal(transactions().length, 1);
+  assert.match(applied.output, /Applied: tidy .*3 Bash pairs, automatic/);
+  assert.ok(!originalPresent(applied));
+  const hasFact = (r: typeof applied) =>
+    r.last.messages.some(
+      (m) => m.content === "[Model summary of Bash output] tiny fact",
+    );
+  assert.ok(hasFact(applied));
+  const split = await run(mixed, `pictx restore ${id}`, []);
+  assert.ok(hasFact(split) && !originalPresent(split));
+  assert.equal(transactions().length, 1);
+  await run(mixed, undefined, ["--hand-read-only"], "/hand context undo", true);
+  const recovered = await run(mixed, undefined, []);
+  assert.equal(transactions().length, 2);
+  assert.ok(originalPresent(recovered) && !hasFact(recovered));
   const confirmedGroup = await run(
     lifecycle,
     `pictx exclude ${twinIds.join(" ")}`,

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Combine up to 12 exclusions and summaries in one reversible `pictx tidy` transaction in the standalone client.
 - Show the context cleanup animation after compaction. Small follow-up edits no longer interrupt it.
 
 - Trusted interactive sessions with the default prompt now apply reversible model context edits without asking. Use `--hand-confirm-edits` for the previous approval workflow or `--hand-read-only` to disable edits and recall. Selective recall still needs separate confirmation by default.

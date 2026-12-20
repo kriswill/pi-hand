@@ -3,7 +3,7 @@ import { recallDestination, setupRecall } from "./context/recall.ts";
 import { recallHint } from "./context/excerpt.ts";
 import { setupMonitor } from "./context/monitor.ts";
 import { setupTelemetry } from "./telemetry.ts";
-import { batchHint, canReview } from "./context/batch.ts";
+import { batchHint, canReview, tidyHint } from "./context/batch.ts";
 import { setupProposals, proposalHint } from "./context/proposals.ts";
 import {
   contextPolicy,
@@ -280,12 +280,14 @@ export function registerProfile(
             options.customPrompt +=
               " Choose obsolete logs yourself. Edit automatically without asking: pictx exclude ID for superseded output, pictx summarize ID TEXT for useful facts, or pictx restore ID for individual model edits. Check the outcome. Respect explicit instructions.";
             if (canReview(pi, ctx))
-              options.customPrompt += " One exclusion may name 2-3 IDs.";
+              options.customPrompt +=
+                " One exclusion may name 2-3 IDs." + tidyHint;
           } else {
             if (proactive()) options.customPrompt += " " + actionPolicy;
             options.customPrompt += " " + proposalHint;
             if (batches() && canReview(pi, ctx))
-              options.customPrompt += " " + batchHint;
+              options.customPrompt +=
+                " " + batchHint + (proactive() ? tidyHint : "");
           }
         } else if (proactive())
           options.customPrompt +=

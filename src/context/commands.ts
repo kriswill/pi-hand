@@ -170,7 +170,7 @@ export function setupContext(
         );
       const decision = proposal(view, args);
       if (typeof decision === "string") return notify(decision);
-      if (decision.v === 2) {
+      if (decision.v !== 1) {
         if (!canReview(pi, ctx))
           return notify(
             "Reopen in the standalone pi-hand client to reverse this batch.",

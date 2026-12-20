@@ -1,4 +1,4 @@
-import type { Batch } from "./batch.ts";
+import { maxTidy, type Batch } from "./batch.ts";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ContextEvent,
@@ -24,6 +24,9 @@ export const validSummary = (s: unknown): s is string =>
   s.trim().length > 0 &&
   s.length <= 500 &&
   !/\p{Cc}/u.test(s);
+
+export const validModelSummary = (text: unknown): text is string =>
+  validSummary(text) && !/[\p{Cf}\p{Zl}\p{Zp}\p{Cs}]/u.test(text);
 
 // A checkpoint is a new base, not an instruction to reapply decisions to
 // retained fragments. Real Pi compaction always sees the authoritative history.
@@ -76,7 +79,8 @@ export function readView(
   const groups = new Map<string, Batch>(); // exact inverse for each active member
   let undo: Decision | Batch | undefined;
   for (const entry of decisions(manager.getBranch())) {
-    if ((entry.data as { v?: number })?.v === 2) {
+    const version = (entry.data as { v?: number })?.v;
+    if (version === 2 || version === 3) {
       const batch = entry.data as Batch;
       const { targets, action } = batch;
       const bad = () => {
@@ -85,7 +89,7 @@ export function readView(
       if (
         !Array.isArray(targets) ||
         targets.length < 2 ||
-        targets.length > 3 ||
+        targets.length > (version === 3 ? maxTidy : 3) ||
         targets.some(
           (t) =>
             !t ||
@@ -93,16 +97,22 @@ export function readView(
             !/^[\w-]{1,64}$/.test(t.id) ||
             typeof t.digest !== "string" ||
             !/^[a-f0-9]{64}$/.test(t.digest) ||
-            !isDeepStrictEqual(t, { id: t.id, digest: t.digest }),
+            !isDeepStrictEqual(
+              t,
+              version === 3 && validModelSummary(t.text)
+                ? { id: t.id, digest: t.digest, text: t.text }
+                : { id: t.id, digest: t.digest },
+            ),
         ) ||
         new Set(targets.map((t) => t.id)).size !== targets.length
       )
         bad();
       const inverse: Batch = {
-        v: 2,
         previous: entry.id,
         targets,
-        action: action === "exclude" ? "restore" : "exclude",
+        ...(version === 3
+          ? { v: 3, action: action === "restore" ? "tidy" : "restore" }
+          : { v: 2, action: action === "restore" ? "exclude" : "restore" }),
       };
       if ("previous" in batch) {
         // Restore by any active member; re-exclusion only as an immediate undo.
@@ -114,9 +124,9 @@ export function readView(
           bad();
       } else if (
         !isDeepStrictEqual(batch, {
-          v: 2,
+          v: version,
           targets,
-          action: "exclude",
+          action: version === 3 ? "tidy" : "exclude",
           origin: "model",
           authorization:
             batch.authorization === "automatic" ? "automatic" : "confirmed",
@@ -130,7 +140,18 @@ export function readView(
           active.delete(t.id);
           groups.delete(t.id);
         } else {
-          active.set(t.id, { v: 1, ...t, action: "exclude" });
+          active.set(
+            t.id,
+            t.text === undefined
+              ? { v: 1, ...t, action: "exclude" }
+              : {
+                  v: 1,
+                  ...t,
+                  text: t.text,
+                  action: "summary",
+                  author: "model",
+                },
+          );
           groups.set(t.id, inverse);
         }
       }
@@ -161,7 +182,7 @@ export function readView(
   }
   if (
     undo &&
-    (undo.v === 2 ? undo.targets : [undo]).some(
+    (undo.v !== 1 ? undo.targets : [undo]).some(
       (t) => pairs.get(t.id)?.digest !== t.digest,
     )
   )
