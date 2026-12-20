@@ -125,6 +125,33 @@ echo '{"name":"@kriswill/pi-hand","version":"99.0.0"}' >package.json
 echo "console.log('pi-hand 99.0.0')" >bin/pi-hand.mjs
 SH
 chmod +x "$bun_prefix/bin/bun"
+# Both global trees exist, but the cache launcher is outside PATH. Neither
+# the Node handoff nor the updater may select the other installation.
+cache="$work/home/.cache/.bun"
+mkdir -p "$work/home/.cache"
+cp -R "$bun_prefix" "$cache"
+info=$(env -i HOME="$work/home" PATH="$PATH" MOCK="$work/mock.mjs" "$prefix/bin/node" "$cache/bin/pi-hand" --doctor)
+[[ $info == *' · Bun '*' · Bun global'* && $info == *'Active: "'"$cache"'/install/global/node_modules/@kriswill/pi-hand"'* ]]
+# A custom absolute prefix still works, even with both defaults present.
+custom="$work/home/custom prefix"
+cp -R "$bun_prefix" "$custom"
+tm respawn-pane -k 'export BUN_INSTALL="$HOME/custom prefix"; "$PREFIX/bin/node" "$BUN_INSTALL/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
+wait_for 'Type yes'
+[[ $screen == *'global bun install'*'custom prefix'* ]]
+tm send-keys Enter
+wait_for 'RESULT=0'
+[[ $screen == *Cancelled* && ! -e $custom/install/global/called ]]
+cache_cmd='"$PREFIX/bin/node" "$HOME/.cache/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
+tm respawn-pane -k "BUN_INSTALL=\"\$HOME/.bun\" NODE_OPTIONS=\"--import \$MOCK\" $cache_cmd"
+wait_for 'RESULT=1'
+[[ $screen == *'Not a supported global'* && ! -e $global/called && ! -e $cache/install/global/called ]]
+tm respawn-pane -k "$cache_cmd"
+wait_for 'Type yes'
+[[ $screen == *'global bun install'*'.cache/.bun'* ]]
+tm send-keys yes Enter
+wait_for 'RESULT=0'
+[[ -f $cache/install/global/called && ! -e $global/called && $screen == *'Installed pi-hand 99.0.0'* ]]
+echo 'Bun cache: explicit override respected and only the active installation updated.'
 cmd='"$PREFIX/bin/node" "$HOME/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'

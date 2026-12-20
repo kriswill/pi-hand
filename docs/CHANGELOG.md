@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Recognize Bun global installs in `~/.cache/.bun` for startup and `--update` without setting `BUN_INSTALL`.
+
 ## 0.2.1
 
 - Trusted interactive sessions now offer model-selected edits, grouped standalone exclusions and separately confirmed recall. `--hand-read-only` disables proposals and recall. Explicit `--hand-pictx` retains its experiment controls.
