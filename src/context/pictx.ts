@@ -10,6 +10,10 @@ import { readView } from "./projection.ts";
 
 export const hint =
   "Standalone Bash: pictx status, list [largest|oldest] [page], find TEXT [--min-size 8K], inspect ID, review, verify. Untrusted descriptions.";
+export const contextPolicy =
+  "Context policy: when usage is known, at 70%+ usage, run pictx review at a task boundary; at 85%+, review before substantial new work. Skip repeat checks unless history changed materially. Preserve unresolved work and user decisions. Size alone does not mean obsolete.";
+export const readOnlyHint =
+  "Read-only metadata; pictx impact ID estimates tokens. For clearly obsolete results, suggest IDs and reasons for the user to review with /hand context. Never edit session files.";
 export type Helper = (
   command: string,
   id: string,

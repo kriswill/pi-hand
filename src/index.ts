@@ -4,7 +4,12 @@ import { recallHint } from "./context/excerpt.ts";
 import { setupTelemetry } from "./telemetry.ts";
 import { batchHint, canReview } from "./context/batch.ts";
 import { setupProposals, proposalHint } from "./context/proposals.ts";
-import { discovery, hint } from "./context/pictx.ts";
+import {
+  contextPolicy,
+  discovery,
+  hint,
+  readOnlyHint,
+} from "./context/pictx.ts";
 import { setupRollover } from "./context/rollover.ts";
 import { setupContext } from "./context/commands.ts";
 import {
@@ -65,7 +70,8 @@ export function registerProfile(
   pi.registerFlag("hand-pictx", {
     type: "boolean",
     default: false,
-    description: "Enable protected automatic rollover and pictx",
+    description:
+      "Enable protected automatic rollover and optional pictx capabilities",
   });
   const pictx = () => enabled() && pi.getFlag("hand-pictx") === true;
   pi.registerFlag("hand-proposals", {
@@ -167,13 +173,11 @@ export function registerProfile(
         ctx.cwd,
         compact,
         feedback.completed,
-        pictx()
-          ? discovery(
-              pi,
-              writes() ? proposals.offer : undefined,
-              reads() ? recall : undefined,
-            )
-          : undefined,
+        discovery(
+          pi,
+          writes() ? proposals.offer : undefined,
+          reads() ? recall : undefined,
+        ),
         dev ? canReload : undefined,
       );
     pi.setActiveTools(tools);
@@ -214,18 +218,22 @@ export function registerProfile(
       }
       if (
         installed &&
-        pictx() &&
         ctx.isProjectTrusted() &&
         options.selectedTools.includes("bash")
       ) {
-        options.customPrompt += `\n${hint}${writes() ? " " + proposalHint : ""}`;
+        options.customPrompt += `\n${hint}`;
+        // Preserve the explicit pictx strategy experiments, including passive.
+        if (!pictx())
+          options.customPrompt += ` ${readOnlyHint}\n${contextPolicy}`;
+        if (writes()) options.customPrompt += " " + proposalHint;
         if (writes() && pi.getFlag("hand-batch") === true && canReview(pi, ctx))
           options.customPrompt += " " + batchHint;
         if (reads() && recallDestination(ctx))
           options.customPrompt += " " + recallHint;
-        const strategy = feedback.active()
-          ? pi.getFlag("hand-strategy")
-          : "passive";
+        const strategy =
+          pictx() && feedback.active()
+            ? pi.getFlag("hand-strategy")
+            : "passive";
         const mode = dynamic.find((name) => name === strategy);
         if (mode) {
           // Later extensions can still change these shared options. Check the resolved

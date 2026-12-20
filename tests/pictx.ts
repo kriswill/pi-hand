@@ -64,11 +64,46 @@ try {
   const enabled = (await run(fork())).first;
   assert.deepEqual(enabled.tools, baseline.tools);
   assert.deepEqual(enabled.messages.slice(1), baseline.messages.slice(1));
-  assert.match(JSON.stringify(enabled.messages[0]), /pictx status/);
-  const old = Buffer.from(JSON.stringify(baseline)),
-    next = Buffer.from(JSON.stringify(enabled));
+  assert.doesNotMatch(
+    JSON.stringify(enabled.messages[0]),
+    /Read-only metadata|Context policy/,
+  );
+  const prompt = JSON.stringify(baseline.messages[0]);
+  const explicit = Buffer.from(JSON.stringify(enabled));
+  const defaults = Buffer.from(JSON.stringify(baseline));
+  const shared = defaults.findIndex((byte, i) => explicit[i] !== byte);
+  assert.ok(shared > 0);
+  assert.equal(
+    defaults.length - explicit.length,
+    446,
+    "update docs/M3.md if the policy changes",
+  );
   console.log(
-    `pictx hint +${next.length - old.length} bytes; shared prefix ${old.findIndex((v, i) => v !== next[i])} bytes`,
+    `Default vs --hand-pictx: +${defaults.length - explicit.length} JSON bytes; ${shared} shared prefix bytes`,
+  );
+  assert.match(prompt, /pictx status.*review.*impact ID/);
+  assert.match(prompt, /Read-only metadata/);
+  assert.match(prompt, /Context policy:.*70%.*pictx review.*85%/);
+  assert.doesNotMatch(prompt, /pictx (exclude|read|search|restore)/);
+  for (const cmd of [
+    "pictx review",
+    "pictx list largest",
+    `pictx inspect ${id}`,
+  ]) {
+    const trial = await run(fork(), cmd, []);
+    assert.match(trial.output, /Bash|description/);
+    assert.doesNotMatch(trial.output, /PRIVATE|printf|AGENTS/);
+  }
+  for (const cmd of [`pictx exclude ${id}`, `pictx read ${id}`]) {
+    const trial = await run(fork(), cmd, ["--hand-proposals", "--hand-recall"]);
+    assert.equal(trial.dialogs, 0);
+    assert.match(trial.output, /pictx status/);
+  }
+  const deniedDefault = await run(fork(), "pictx review", ["--no-approve"]);
+  assert.match(deniedDefault.output, /unavailable/);
+  assert.doesNotMatch(
+    JSON.stringify(deniedDefault.first.messages[0]),
+    /Context policy|pictx status/,
   );
   const disabled = (await run(fork(), undefined, [...flags, "--no-tools"]))
     .first;

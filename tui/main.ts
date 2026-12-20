@@ -5,7 +5,7 @@ import {
   handoffKey,
   handoffMark,
 } from "./dev-handoff.ts";
-import { liveReload, reloadArgs } from "./reload.ts";
+import { liveReload, ReloadDraft, reloadArgs } from "./reload.ts";
 import { root, usesBun } from "./layout.ts";
 import { doctor, resumeLauncher, updateWarnings } from "./doctor.ts";
 import { modelPreference } from "./model-preference.ts";
@@ -108,7 +108,13 @@ function resume(file: string, config: Options, id: string) {
   console.log(config.telemetry === false ? `${hint} --no-hand-telemetry` : hint);
 }
 
-async function start(config: Options, scripted: boolean, signedIn?: boolean) {
+async function start(
+  config: Options,
+  scripted: boolean,
+  signedIn?: boolean,
+  startup?: ReloadDraft,
+) {
+  const late = new ReloadDraft();
   let login: Provider | undefined;
   let firstSync = true;
   const preference = scripted ? undefined : modelPreference(config.args);
@@ -268,6 +274,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
             outgoing = devHandoff?.take(snapshot);
           restartAt = Date.now();
           restarting = snapshot;
+          status("working");
           exit();
         },
       })
@@ -289,9 +296,16 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       ? activityRows(width, true)
       : [],
   );
+  function heldDraft() {
+    if (closing) return restarting ? late : undefined;
+    if (firstSync && !syncFailed && !dialog.active) return startup;
+  }
   const progress = lines((width) => {
     const rows = [];
     if (!ready) rows.push(state ? "Loading session…" : "Starting Pi…");
+    const collecting = heldDraft();
+    if (collecting?.text)
+      rows.push("Holding unsent draft during reload · Ctrl+C clears");
     if (reading) rows.push("Reading clipboard image… Esc cancels");
     if (run.queued) rows.push(`${run.queued} queued`);
     if (terminal.rows < 14 || width < 26) edit.finish();
@@ -455,14 +469,34 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       chat.note(
         "Rejected draft saved. Use /recover with an empty editor and no staged image.",
       );
+      return false;
     } else {
       editor.setText(draft.text);
       pictures.show(draft.pictures);
       if (draft.pictures?.length)
         chat.note("Rejected draft: restored image attachments.");
+      return true;
     }
   }
+  // Pi accounts for persisted messages, not streamed text deltas. Coalesce
+  // bursts (parallel tool results) without polling or rebuilding the chat.
+  let usageTimer: ReturnType<typeof setTimeout> | undefined;
+  let usageRequest: string | undefined;
+  function requestUsage() {
+    usageRequest = api.send({ type: "get_session_stats" });
+    return usageRequest;
+  }
+  function scheduleUsage() {
+    if (usageTimer || closing || !ready) return;
+    usageTimer = setTimeout(() => {
+      usageTimer = undefined;
+      if (ready && !closing) requestUsage();
+    }, 40);
+  }
   function refresh(block = false) {
+    clearTimeout(usageTimer);
+    usageTimer = undefined;
+    usageRequest = undefined;
     pressure.cancel();
     if (block) {
       cancelPaste();
@@ -528,7 +562,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
               statusRequest = {
                 ...statusRequest,
                 state: e.data,
-                id: api.send({ type: "get_session_stats" }),
+                id: requestUsage(),
               };
               break;
             }
@@ -583,16 +617,13 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
               devHandoff?.reset();
               checkpoint?.clear();
               cancelPaste();
+              usage = null;
               observedSession = undefined;
               edit.finish();
               pressure.reset();
             }
             state = e.data;
-            pressure.link(
-              e.data.sessionId,
-              e.id,
-              api.send({ type: "get_session_stats" }),
-            );
+            pressure.link(e.data.sessionId, e.id, requestUsage());
             changedSession ||= changed;
             if (changedSession || !ready) {
               ready = false;
@@ -619,17 +650,18 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
               } else chat.note("Session changed. Retry /status.", true);
             }
             if (state?.sessionId === e.data.sessionId) {
-              usage = e.data.contextUsage?.percent ?? null;
+              const percent = e.data.contextUsage?.percent ?? null;
+              if (e.id && e.id === usageRequest) usage = percent;
               if (
                 ready &&
                 !run.busy &&
                 !closing &&
-                pressure.sample(e.data.sessionId, e.id, usage) &&
-                usage !== null
+                pressure.sample(e.data.sessionId, e.id, percent) &&
+                percent !== null
               )
                 chat.addChild(
                   pressureNotice(
-                    usage,
+                    percent,
                     menu.items.some(
                       (item) => item.name === "context" && !item.source,
                     ),
@@ -791,6 +823,18 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         status(run.busy ? "working" : "idle");
         if (firstSync && !scripted) {
           firstSync = false;
+          if (startup?.text.trim()) {
+            if (incoming || startup.cancelledHandoff)
+              chat.note("Dev handoff cancelled by incoming text.");
+            const restored = restore({ text: startup.text });
+            startup.text = "";
+            if (restored)
+              chat.note(
+                "Input received during reload. Unsent draft: review and press Enter to send.",
+              );
+            incoming = undefined;
+          }
+          if (startup && !reloadId) reload?.request("Deferred restart");
           if (reload && reloadId) {
             chat.reloaded(reloadId !== "empty", Date.now() - reloadStarted);
             const key = incoming;
@@ -941,14 +985,19 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         e.message.content[0]?.type === "text"
       )
         review.observe(e.message.content[0].text);
-      if (e.type === "message_end") devHandoff?.observe(e.message);
+      if (e.type === "message_end") {
+        devHandoff?.observe(e.message);
+        scheduleUsage();
+      }
       const label = run.event(e);
       if (e.type === "agent_start") {
         pressure.cancel();
         status("working");
       }
-      if (e.type === "compaction_end" && !e.errorMessage && !e.aborted)
+      if (e.type === "compaction_end" && !e.errorMessage && !e.aborted) {
         pressure.reset();
+        scheduleUsage();
+      }
       if (
         handoff === "repair" &&
         e.type === "message_end" &&
@@ -1340,14 +1389,20 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       !/^\s*[!/]/.test(editor.getText());
     if (pairedPaste(data, eligible)) data = "\x16";
     // Pi filters releases for focused components only, after global listeners.
-    if (
-      closing &&
-      restarting &&
-      !isKeyRelease(data) &&
-      (matchesKey(data, "ctrl+c") || matchesKey(data, "ctrl+d"))
-    )
-      restarting = undefined;
-    if (closing || isKeyRelease(data)) return { consume: true };
+    if (isKeyRelease(data)) return { consume: true };
+    const holding = heldDraft();
+    if (holding) {
+      // Let Pi process cell-size replies after global input listeners.
+      if (data.startsWith("\x1b[6;") && data.endsWith("t")) return;
+      const quit = matchesKey(data, "ctrl+c") || matchesKey(data, "ctrl+d");
+      if (!quit || holding.text) {
+        holding.capture(data);
+        redraw();
+        return { consume: true };
+      }
+      if (closing) restarting = undefined;
+    }
+    if (closing) return { consume: true };
     if (dialog.active) {
       if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c"))
         dialog.cancel();
@@ -1444,6 +1499,10 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         if (!closing && update.available) redraw();
       });
     await api.run();
+  } catch (error) {
+    if (late.text.trim())
+      throw new Error(`${error}\n${lostDraft}`, { cause: error });
+    throw error;
   } finally {
     reload?.close();
     process.off("SIGINT", exit);
@@ -1455,7 +1514,10 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     api.close();
     status("clear");
     try {
-      if (process.platform === "win32") await terminal.drainInput(250, 80);
+      // drainInput disables input dispatch. Keep dispatch live until stop on
+      // restart; any printable residue is an unsent draft, never replayed.
+      if (process.platform === "win32" && !restarting)
+        await terminal.drainInput(250, 80);
     } finally {
       ui.stop({ preserveScreen: true });
     }
@@ -1464,6 +1526,13 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   if (restarting && devLauncher) {
     const args = reloadArgs(config, restarting);
     const id = restarting.messageCount ? restarting.sessionId : "empty";
+    // Input raced the final idle check. Reconnect to the verified session
+    // with this frontend, keeping the draft out of argv, env and disk. Retry
+    // the actual frontend replacement only after the draft is resolved.
+    if (late.text.trim()) {
+      late.cancelledHandoff = !!outgoing;
+      return { reconnect: args, draft: late, id };
+    }
     if (process.platform === "win32") {
       if (!process.send) throw Error("Missing dev launcher IPC channel.");
       process.send({ args, id, handoff: outgoing, restartAt });
@@ -1482,6 +1551,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     );
     throw Error("Could not restart the dev launcher.");
   }
+  if (late.text.trim()) console.error(lostDraft);
   if (login) return login;
   // Only after successful RPC shutdown, not during a switch or an unresolved command.
   if (
@@ -1518,6 +1588,7 @@ async function confirmIsolation(error: HandFlagConflict) {
   }
 }
 
+const lostDraft = "Reload failed. Unsent text held during reload was not saved or sent. Please re-enter it.";
 const reloadStarted = Number(process.env.PI_HAND_RELOAD_STARTED);
 delete process.env.PI_HAND_RELOAD_STARTED;
 let incoming = process.env.PI_HAND_RELOAD_HANDOFF;
@@ -1547,13 +1618,26 @@ else if (!process.stdin.isTTY || !process.stdout.isTTY) {
 } else {
   const sandbox =
     args.length === 1 && args[0] === "--demo" ? await demo() : undefined;
+  let recovery: ReloadDraft | undefined;
   try {
-    const config = sandbox?.config ?? options(args);
+    let config: Options = sandbox?.config ?? options(args);
+    if (config.devReload && reloadId) recovery = new ReloadDraft();
     let signedIn: boolean | undefined;
     for (;;) {
       let provider: Provider | undefined;
       try {
-        provider = await start(config, !!sandbox, signedIn);
+        const result = await start(config, !!sandbox, signedIn, recovery);
+        if (result && "reconnect" in result) {
+          recovery = result.draft;
+          config = options(result.reconnect);
+          config.resumeId = result.id === "empty" ? undefined : result.id;
+          incoming = undefined;
+          signedIn = undefined;
+          continue;
+        }
+        if (recovery?.text.trim()) break; // Warn in finally on pre-sync exit.
+        recovery = undefined;
+        provider = result;
       } catch (error) {
         if (
           !(error instanceof HandFlagConflict) ||
@@ -1575,6 +1659,7 @@ else if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.error(clean(String(error)));
     process.exitCode = 1;
   } finally {
+    if (recovery?.text.trim()) console.error(lostDraft);
     await sandbox?.dispose();
   }
 }

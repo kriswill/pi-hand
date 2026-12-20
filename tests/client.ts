@@ -809,9 +809,50 @@ cat pixel.png`,
     join(agent, "settings.json"),
     JSON.stringify({ compaction: { enabled: false } }),
   );
+  await configure(agent, true, 100000, true);
   restart(launch.replace("test.jsonl", "pressure.jsonl"));
   await waitFor("fixture · off");
   await waitFor("Starting Pi", true);
+  // Keep each side of a tool result open. Neither /status nor settlement
+  // should be necessary for the bar to reflect the same usage Pi sees.
+  fixture.nextInput = 87000;
+  fixture.bashCall = {
+    command:
+      "while [ ! -e release-tool ]; do sleep 0.05; done; printf '%024000d' 1",
+    timeout: 15,
+    description: "Wait for context sample",
+  };
+  fixture.reply = "Live sample complete";
+  keys("sample during work", "Enter");
+  const beforeResult = await waitFor(" 87%");
+  assert.match(beforeResult, /Running…/);
+  assert.doesNotMatch(beforeResult, /The context is/);
+  assert.equal(requests.length, 1);
+  let release!: () => void;
+  fixture.hold = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    await writeFile(join(cwd, "release-tool"), "");
+    const afterResult = await waitFor(" 93%");
+    assert.doesNotMatch(afterResult, /Worked for|The context is/);
+    for (let i = 0; i < 100 && requests.length < 2; i++) await Bun.sleep(20);
+    assert.equal(requests.length, 2);
+    const telemetry = requests[1]!.messages.at(-1)!.content;
+    const tokens = /context ~(\d+)\/100000 /.exec(telemetry);
+    assert.ok(tokens, telemetry);
+    assert.ok(
+      afterResult.includes(` ${Math.round(Number(tokens[1]) / 1000)}%`),
+    );
+  } finally {
+    fixture.hold = undefined;
+    release();
+  }
+  await waitFor("Live sample complete");
+  await waitFor("Worked for");
+  await waitFor(" 0%");
+  fixture.bashCall = undefined;
+  requests.length = 0;
   const alert = "The context is 86% full.";
   for (const [i, level] of [86000, 89000, 72000, 86000].entries()) {
     fixture.nextInput = level;
@@ -839,6 +880,7 @@ cat pixel.png`,
     !(await readFile(join(home, "pressure.jsonl"), "utf8")).includes(alert),
   );
   requests.length = 0;
+  await configure(agent, true);
   fixture.reply = "Clipboard received";
   restart(
     'WAYLAND_DISPLAY=fixture PATH="$HOME:$PATH" ' +

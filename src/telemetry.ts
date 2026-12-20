@@ -1,11 +1,12 @@
-import type {
-  ContextUsage,
-  ExtensionAPI,
-  ExtensionContext,
+import {
+  estimateTokens,
+  type ContextUsage,
+  type ExtensionAPI,
+  type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { branchStats } from "./accounting.ts";
 
-function occupancy(usage?: ContextUsage) {
+function occupancy(usage?: Pick<ContextUsage, "tokens" | "contextWindow">) {
   const { tokens, contextWindow } = usage ?? {};
   if (
     tokens == null ||
@@ -60,7 +61,26 @@ export function setupTelemetry(
     );
   };
   let start: number | undefined;
+  let receipt = "";
+  pi.on("session_compact", ({ reason, compactionEntry }, ctx) => {
+    receipt = "";
+    if (!active(ctx)) return;
+    // Pi has no post-checkpoint usage until the next reply. Match its
+    // estimatedTokensAfter instead, before any new prompt arrives.
+    const contextWindow = ctx.getContextUsage()?.contextWindow ?? 0;
+    const before = occupancy({
+      tokens: compactionEntry.tokensBefore,
+      contextWindow,
+    });
+    const tokens = ctx.sessionManager
+      .buildSessionProjection()
+      .messages.reduce((sum, message) => sum + estimateTokens(message), 0);
+    const after = occupancy({ tokens, contextWindow });
+    const trigger = reason === "manual" ? reason : `automatic ${reason}`;
+    receipt = ` | context compacted: ${trigger}; before ${before}; saved projection after ${after}; summary retained`;
+  });
   const reset = () => {
+    receipt = "";
     start = undefined;
     forced = () => false;
   };
@@ -79,6 +99,9 @@ export function setupTelemetry(
     if (enabled()) start ??= performance.now();
   });
   pi.on("context_with_system", ({ messages }, ctx) => {
+    // Do not carry an ineligible request’s receipt into a later task.
+    const compacted = receipt;
+    receipt = "";
     if (!active(ctx) || messages[0]?.role !== "system") return;
     const { session } = branchStats(ctx.sessionManager.getBranch());
     const elapsed =
@@ -88,7 +111,7 @@ export function setupTelemetry(
     const created = Date.parse(ctx.sessionManager.getHeader()?.timestamp ?? "");
     const age = Date.now() - created;
     const elapsedSession = age >= 0 ? `${Math.floor(age / 1000)}s` : "?";
-    const content = `[pi-hand: turn ${session.calls + 1} | context ${occupancy(ctx.getContextUsage())} | ${session.snapshot()} | elapsed ${elapsedSession} | run ${elapsed}]`;
+    const content = `[pi-hand: turn ${session.calls + 1} | context ${occupancy(ctx.getContextUsage())} | ${session.snapshot()} | elapsed ${elapsedSession} | run ${elapsed}${compacted}]`;
     return {
       messages: [
         ...messages,
@@ -99,6 +122,7 @@ export function setupTelemetry(
   return {
     active,
     set(value: boolean) {
+      if (!value) receipt = "";
       override = value;
     },
     label(ctx: ExtensionContext) {
