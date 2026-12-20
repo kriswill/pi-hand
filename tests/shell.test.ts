@@ -73,3 +73,12 @@ test("completed Bash counts as session activity even without a user prompt", () 
   });
   expect(session.observedSession).toBe(state.data.sessionId);
 });
+
+test("manual compaction blocks shell execution without consuming the draft", () => {
+  const { submit, events, session, editor, sent } = fixture();
+  session.ready = true;
+  events.receive({ type: "compaction_start", reason: "manual" });
+  submit("!pwd");
+  expect(editor.getText()).toBe("!pwd");
+  expect(sent).toEqual([]);
+});

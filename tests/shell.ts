@@ -26,7 +26,7 @@ const { tmux, waitFor } = terminalDriver(join(home, "socket"), home, {
   CLIENT: process.env.TEST_LAUNCHER ?? join(import.meta.dir, "..", "pi-hand"),
 });
 const launch =
-  '"$CLIENT" --no-mcp --no-extensions --provider localtest --model fixture --session "$HOME/session.jsonl"; echo CLIENT_STOPPED; exec bash --norc';
+  '"$CLIENT" --no-mcp --provider localtest --model fixture --session "$HOME/session.jsonl"; echo CLIENT_STOPPED; exec bash --norc';
 function enter(text: string) {
   tmux("send-keys", "-l", text);
   tmux("send-keys", "Enter");
@@ -42,6 +42,11 @@ try {
   await waitFor("Starting Pi", true);
   enter("!!sleep 20");
   await waitFor("Running Bash");
+  tmux("send-keys", "/");
+  await waitFor("1 of ");
+  tmux("send-keys", "Escape");
+  await waitFor("Running Bash");
+  tmux("send-keys", "Backspace");
   tmux("send-keys", "-l", "DRAFT_STAYS");
   tmux("send-keys", "Escape");
   await waitFor("Cancelled");

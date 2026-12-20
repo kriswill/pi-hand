@@ -24,6 +24,7 @@ export class Run {
   started?: number;
   phase = "Thinking";
   queued = 0;
+  compacting = false;
   private outcome = "";
   private tokens = 0;
   private partial = 0;
@@ -205,9 +206,11 @@ export class Run {
         this.phase = `Retrying ${e.attempt}/${e.maxAttempts}`;
         break;
       case "compaction_start":
+        this.compacting = true;
         this.phase = "Compacting";
         break;
       case "compaction_end":
+        this.compacting = false;
         if (e.errorMessage) {
           this.chat.note(e.errorMessage, true);
         }

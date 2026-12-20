@@ -141,6 +141,8 @@ export class Keys {
   private cancelShell(data: string) {
     if (
       !this.client.session.shell.running ||
+      this.client.menu.active ||
+      this.client.editor.isShowingAutocomplete() ||
       !(matchesKey(data, "escape") || matchesKey(data, "ctrl+c"))
     ) {
       return false;

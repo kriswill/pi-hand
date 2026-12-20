@@ -58,7 +58,7 @@ export class Shell {
   }
   start(client: Client, action: Command, text: string) {
     const { api, run, editor, chat, scripted, ui } = client;
-    if (scripted || run.busy || run.queued || this.running) {
+    if (scripted || run.busy || run.compacting || run.queued || this.running) {
       editor.setText(text);
       chat.note(
         scripted
