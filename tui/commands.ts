@@ -52,12 +52,51 @@ const reserved = new Set<string>([
   "exit",
   "sync",
 ]);
-export function localOnly(cmd: string) {
-  return cmd.startsWith("/") && reserved.has(cmd.slice(1));
+const acceptsArgs = new Set([
+  "/image",
+  "/preview",
+  "/detach",
+  "/rename",
+  "/checkpoint",
+  "/undo",
+]);
+const unsupported = "Unsupported command. Use /help for available controls.";
+
+// Early actions bypass prompt history and the normal session readiness gate.
+export function resolveCommand(
+  input: string,
+  items: Item[],
+  devReload: boolean,
+) {
+  const cmd = input.split(/\s/, 1)[0]!;
+  const arg = input.slice(cmd.length).trim();
+  if (cmd === "/login") return { kind: "login" } as const;
+  if (input === "/quit" || input === "/exit") return { kind: "exit" } as const;
+  if (input === "/sync") return { kind: "sync" } as const;
+  if (cmd === "/reload" && devReload) return { kind: "reload", arg } as const;
+  if (input.startsWith("!"))
+    return { kind: "error", message: unsupported } as const;
+  if (!cmd.startsWith("/")) return { kind: "text" } as const;
+  const name = cmd.slice(1);
+  const item = items.find((i) => i.name === name);
+  if (reserved.has(name)) {
+    if (arg && !acceptsArgs.has(cmd))
+      return {
+        kind: "error",
+        message: `Use ${cmd} without arguments.`,
+      } as const;
+    if (cmd !== "/context") return { kind: "local", cmd, arg } as const;
+    if (item && !item.source) return { kind: "context" } as const;
+  } else if (item?.source)
+    return {
+      kind: "remote",
+      message: input.replace(/^(\S+)\s+/, "$1 "),
+    } as const;
+  return { kind: "error", message: unsupported } as const;
 }
 
 export function catalog(
-  remote: Remote[],
+  remote: Pick<Remote, "name" | "source" | "description">[],
   workspace = false,
   devReload = false,
 ) {

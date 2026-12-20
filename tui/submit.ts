@@ -1,6 +1,6 @@
 import type { Client, Controls } from "./client.ts";
 import type { SessionSync } from "./session-sync.ts";
-import { helpPanel, localOnly } from "./commands.ts";
+import { helpPanel, resolveCommand } from "./commands.ts";
 import { updateWarnings } from "./doctor.ts";
 
 export class Submission {
@@ -15,22 +15,28 @@ export class Submission {
       this.client;
     const input = text.trim();
     if (!input) return;
-    const cmd = input.split(/\s/, 1)[0]!;
+    const action = resolveCommand(
+      input,
+      this.client.menu.items,
+      !!restart.reload,
+    );
     devHandoff?.reset();
-    if (cmd === "/login") return actions.signIn(input);
-    if (input === "/exit" || input === "/quit") return exit();
-    if (restart.reload && cmd === "/reload") {
-      if (input === cmd) restart.reload.request("Manual reload");
-      else chat.note("Use /reload without arguments.", true);
-      return;
+    switch (action.kind) {
+      case "login":
+        return actions.signIn(input);
+      case "exit":
+        return exit();
+      case "reload":
+        return action.arg
+          ? chat.note("Use /reload without arguments.", true)
+          : restart.reload?.request("Manual reload");
+      case "sync":
+        if (session.syncFailed && !session.ready && !drafts.pending)
+          return this.sync.refresh(true);
+        if (session.ready)
+          return chat.note("No failed session refresh to retry.");
+        break;
     }
-    if (
-      input === "/sync" &&
-      session.syncFailed &&
-      !session.ready &&
-      !drafts.pending
-    )
-      return this.sync.refresh(true);
     if (!session.ready || drafts.pending) {
       editor.setText(text);
       chat.note(
@@ -46,23 +52,31 @@ export class Submission {
     }
     editor.addToHistory(text);
     ui.scrollToBottom();
-    this.route(cmd, input, text, followUp);
+    switch (action.kind) {
+      case "error":
+        chat.note(action.message, true);
+        break;
+      case "local":
+        this.local(action.cmd, action.arg);
+        break;
+      case "context":
+      case "remote":
+      case "text":
+        this.prompt(action, text, followUp);
+        break;
+    }
     redraw();
   };
 
-  private route(cmd: string, input: string, text: string, followUp: boolean) {
+  private local(cmd: string, arg: string) {
     const { actions, drafts, stats } = this.controls;
     const { chat, menu } = this.client;
-    const arg = input.slice(cmd.length).trim();
-    if (["/checkpoint", "/diff", "/undo", "/discard"].includes(cmd))
-      return this.workspace(cmd, input);
-    if (
-      arg &&
-      localOnly(cmd) &&
-      !["/image", "/preview", "/detach", "/rename"].includes(cmd)
-    )
-      return chat.note(`Use ${cmd} without arguments.`, true);
     switch (cmd) {
+      case "/checkpoint":
+      case "/diff":
+      case "/undo":
+      case "/discard":
+        return this.workspace(cmd, arg);
       case "/status":
       case "/usage":
         return stats.show(cmd);
@@ -91,19 +105,16 @@ export class Submission {
           ? drafts.stagePath(arg)
           : chat.note("Usage: /image PATH", true);
     }
-    this.prompt(cmd, input, text, followUp);
   }
 
-  private workspace(cmd: string, input: string) {
+  private workspace(cmd: string, arg: string) {
     const { chat, run, checkpoint, canRecover } = this.client;
     if (!checkpoint || !canRecover())
       chat.note("Requires --workspace and trusted pi-hand Bash.", true);
     else if (run.busy) chat.note("Wait for the run to finish first.", true);
-    else if ((cmd === "/diff" || cmd === "/discard") && input !== cmd)
-      chat.note(`Use ${cmd} without arguments.`, true);
     else {
       try {
-        chat.note(checkpoint.command(cmd, input.slice(cmd.length).trim()));
+        chat.note(checkpoint.command(cmd, arg));
       } catch (error) {
         chat.note(String(error), true);
       }
@@ -167,51 +178,49 @@ export class Submission {
     } else models.request(cmd);
   }
 
-  private prompt(cmd: string, input: string, text: string, followUp: boolean) {
+  private prompt(
+    action: Extract<
+      ReturnType<typeof resolveCommand>,
+      { kind: "text" | "remote" | "context" }
+    >,
+    text: string,
+    followUp: boolean,
+  ) {
     const { drafts, playback, restart } = this.controls;
-    const { api, chat, editor, menu, devHandoff, session } = this.client;
-    if (
-      input === "/context" &&
-      menu.items.some((c) => c.name === "context" && !c.source)
-    ) {
+    const { api, chat, editor, devHandoff, session } = this.client;
+    if (action.kind === "context") {
       const id = api.send({
         type: "prompt",
         message: "/hand context",
         streamingBehavior: "steer",
       });
       if (id) drafts.sent(id, { text });
-    } else if (
-      input.startsWith("!") ||
-      (cmd.startsWith("/") &&
-        !menu.items.some((c) => c.source && c.name === cmd.slice(1)))
+      return;
+    }
+    const slash = action.kind === "remote";
+    if (
+      drafts.pictures.count &&
+      !slash &&
+      !session.state?.model?.input.includes("image")
     ) {
-      chat.note("Unsupported command. Use /help for available controls.", true);
-    } else {
-      if (
-        drafts.pictures.count &&
-        !cmd.startsWith("/") &&
-        !session.state?.model?.input.includes("image")
-      ) {
-        chat.note("This model does not accept images. Use /detach.", true);
-        editor.setText(text);
-        return;
-      }
-      playback.cancel();
-      const slash = cmd.startsWith("/");
-      const message = slash ? input.replace(/^(\S+)\s+/, "$1 ") : text;
-      const staged =
-        !slash && drafts.pictures.count ? drafts.pictures.current : undefined;
-      const id = api.send({
-        type: "prompt",
-        message,
-        images: staged?.map((item) => item.picture),
-        streamingBehavior: followUp ? "followUp" : "steer",
-      });
-      if (id) {
-        devHandoff?.reset(!slash && !restart.reload?.pending);
-        drafts.sent(id, { text, pictures: staged });
-        if (staged) drafts.pictures.show();
-      }
+      chat.note("This model does not accept images. Use /detach.", true);
+      editor.setText(text);
+      return;
+    }
+    playback.cancel();
+    const message = slash ? action.message : text;
+    const staged =
+      !slash && drafts.pictures.count ? drafts.pictures.current : undefined;
+    const id = api.send({
+      type: "prompt",
+      message,
+      images: staged?.map((item) => item.picture),
+      streamingBehavior: followUp ? "followUp" : "steer",
+    });
+    if (id) {
+      devHandoff?.reset(!slash && !restart.reload?.pending);
+      drafts.sent(id, { text, pictures: staged });
+      if (staged) drafts.pictures.show();
     }
   }
 }

@@ -1,3 +1,4 @@
+import { catalog, resolveCommand } from "../tui/commands.ts";
 import { expect, test } from "bun:test";
 import { wire, type Reply } from "../tui/client.ts";
 function fixture() {
@@ -239,3 +240,37 @@ for (const [stopReason, outcome, status, warn] of [
     stats.pressure.link("synthetic", session.syncing, "stats");
     expect(stats.pressure.sample("synthetic", "stats", 90)).toBe(warn);
   });
+
+test("reserved commands never reach Pi and login arguments never enter history", () => {
+  const { client, session, sent, submit } = fixture();
+  session.ready = true;
+  const history: string[] = [];
+  client.editor.addToHistory = (t) => history.push(t);
+  client.menu.items = catalog(
+    ["login", "context", "new", "reload"].map((name) => ({
+      name,
+      source: "extension",
+    })),
+  );
+  submit("/login dummy");
+  expect(history).toEqual([]);
+  submit("/new invalid");
+  submit("/context");
+  expect(sent).toEqual([]);
+  expect(resolveCommand("/reload", catalog([], false, true), true).kind).toBe(
+    "reload",
+  );
+  submit("/reload   now");
+  expect(sent).toEqual([
+    { type: "prompt", message: "/reload now", streamingBehavior: "steer" },
+  ]);
+});
+test("context alias requires the hand extension and steers even on follow-up", () => {
+  const { client, session, sent, submit } = fixture();
+  session.ready = true;
+  client.menu.items = catalog([{ name: "hand", source: "extension" }]);
+  submit("/context", true);
+  expect(sent).toEqual([
+    { type: "prompt", message: "/hand context", streamingBehavior: "steer" },
+  ]);
+});
