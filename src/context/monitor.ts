@@ -8,6 +8,8 @@ import {
 import { ordinaryBash } from "./inventory.ts";
 import { kind, projectedRows, readView } from "./projection.ts";
 
+const highThreshold = 85;
+
 // Hysteresis is independent for each crossing. Unknown usage never rearms.
 export function pressureGate() {
   let review = true,
@@ -16,7 +18,7 @@ export function pressureGate() {
     if (!Number.isFinite(percent) || percent < 0) return "";
     if (percent < 60) review = true;
     if (percent < 75) high = true;
-    if (percent >= 85 && high) {
+    if (percent >= highThreshold && high) {
       high = review = false;
       return "HIGH";
     }
@@ -87,14 +89,18 @@ export function setupMonitor(pi: ExtensionAPI) {
   let turn = 0;
   let largeSeen = false;
   let due = false;
+  let awaitingCandidates = false;
+  let reminder = false;
   let pendingSignal = "";
   pi.on("message_end", ({ message }) => {
     if (
       message.role === "assistant" &&
       message.stopReason !== "error" &&
       message.stopReason !== "aborted"
-    )
+    ) {
       pendingSignal = "";
+      reminder = false;
+    }
   });
   let cached:
     | {
@@ -106,6 +112,7 @@ export function setupMonitor(pi: ExtensionAPI) {
       }
     | undefined;
   const reset = () => {
+    awaitingCandidates = reminder = false;
     pendingSignal = "";
     gate = pressureGate();
     due = false;
@@ -126,6 +133,7 @@ export function setupMonitor(pi: ExtensionAPI) {
       turn,
       model: modelKey(ctx),
     };
+    awaitingCandidates = reminder = false;
     pendingSignal = "";
     largeSeen = true;
     due = false;
@@ -195,8 +203,8 @@ export function setupMonitor(pi: ExtensionAPI) {
         Number.isSafeInteger(tokens) &&
         tokens >= 0 &&
         usage.contextWindow > 0;
-      const level =
-        known && actionable ? gate((100 * tokens) / usage.contextWindow) : "";
+      const percent = known ? (100 * tokens) / usage.contextWindow : NaN;
+      const level = actionable ? gate(percent) : "";
       const growth =
         known && last && last.tokens !== null && last.model === modelKey(ctx)
           ? tokens - last.tokens
@@ -206,18 +214,26 @@ export function setupMonitor(pi: ExtensionAPI) {
         : "none";
       const large = largest >= 16384;
       const early = large && !largeSeen;
+      // A HIGH crossing may precede the user boundary that unlocks the
+      // first pair. Send one reminder, without rearming either pressure gate.
+      if (!count) {
+        awaitingCandidates = true;
+        reminder = due = false;
+      }
       if (actionable) {
         largeSeen = large;
         pendingSignal = level || pendingSignal || (early ? "LARGE" : "");
+        if (count && pendingSignal) due = true;
+        if (count && awaitingCandidates && (known || pendingSignal)) {
+          reminder = percent >= highThreshold && !pendingSignal;
+          awaitingCandidates = false;
+        }
       }
-      const transition = actionable ? pendingSignal : "";
-      if (!count) due = false;
-      else if (transition) due = true;
       const action = !actionable
         ? ""
-        : transition
-          ? ` | ${transition}${count ? ": pictx review" : ": no candidates"}`
-          : due
+        : pendingSignal
+          ? ` | ${pendingSignal}${count ? ": pictx review" : ": no candidates"}`
+          : due || reminder
             ? " | review due"
             : "";
       return ` | until compact ${headroom(pi, ctx, usage)} | eligible ${count}/${bytes}B max ${largest}B | edits ${edits} active ${active} projected removed ~${removed} tokens | compactions ${compacts} | last review ${review}${action}`;

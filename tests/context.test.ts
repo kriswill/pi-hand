@@ -800,3 +800,42 @@ test("suppressed and failed requests do not consume HIGH", () => {
   finish("toolUse");
   expect(sample(true)).toContain("review due");
 });
+
+test("first small candidate under sustained HIGH gets one reminder after the user boundary", () => {
+  for (const pressure of [84, 85, 91]) {
+    const manager = state([user, assistant, result, stop]);
+    const hooks = new Map<string, (e: object) => void>();
+    const monitor = setupMonitor({
+      on: hooks.set.bind(hooks),
+      getSettings: () => ({}),
+    } as unknown as ExtensionAPI);
+    const ctx = { sessionManager: manager } as unknown as ExtensionContext;
+    const sample = (available = true, known = true) =>
+      monitor.signal(
+        ctx,
+        known
+          ? { tokens: pressure, contextWindow: 100, percent: pressure }
+          : undefined,
+        1,
+        available,
+      );
+    const finish = (stopReason: string) =>
+      hooks.get("message_end")!({ message: { role: "assistant", stopReason } });
+    expect(sample()).toContain(
+      pressure >= 85 ? "HIGH: no candidates" : "REVIEW: no candidates",
+    );
+    finish("stop");
+    expect(sample()).toContain("eligible 0/");
+    manager.append({ type: "message", message: user });
+    expect(sample(false)).not.toContain("review due");
+    expect(sample(true, false)).not.toContain("review due");
+    const first = sample();
+    expect(first).toContain("eligible 1/");
+    expect(first).not.toMatch(/LARGE|HIGH|REVIEW/);
+    expect(first.includes("review due")).toBe(pressure >= 85);
+    finish("error");
+    expect(sample().includes("review due")).toBe(pressure >= 85);
+    finish("toolUse");
+    expect(sample()).not.toMatch(/review due|HIGH/);
+  }
+});

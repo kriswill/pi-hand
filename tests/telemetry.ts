@@ -207,6 +207,25 @@ try {
   );
   const off = await rpcTurn({ ...auto, command: undefined });
   assert.match(off.output, /until compact off/);
+  const small = { ...auto, path: next("small") };
+  await rpcTurn({ ...small, command: "printf SMALL" });
+  const smallId = SessionManager.open(small.path, home, cwd)
+    .getBranch()
+    .find((e) => e.type === "message" && e.message.role === "assistant")!.id;
+  const restored = await rpcTurn({
+    ...small,
+    approve: true,
+    inputs: [86000, 87000, 88000],
+    command: [
+      `pictx exclude ${smallId}`,
+      `pictx restore ${smallId}`,
+      "printf DONE",
+    ].map((command) => ({ command, description: "Small pair transition" })),
+  });
+  const notices = restored.calls.map((b) => b.messages.at(-1)!.content);
+  assert.match(notices[1]!, /eligible 0\/.*HIGH: no candidates/);
+  assert.match(notices[2]!, /eligible 1\/.*review due/);
+  assert.doesNotMatch(notices[3]!, /review due|HIGH|LARGE/);
   fixture.usage = false;
   const unknown = await rpcTurn({
     ...probe,
