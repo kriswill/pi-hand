@@ -150,7 +150,7 @@ export class Submission {
       case "/detach":
         return drafts.detach(arg);
       case "/recover":
-        return drafts.recover();
+        return drafts.recover(arg);
       case "/image":
         return arg
           ? drafts.stagePath(arg)

@@ -55,7 +55,10 @@ export class Drafts {
       this.notice = undefined;
     }
   }
-  changeSession(next: string) {
+  get hasParked() {
+    return this.parked.size > 0;
+  }
+  changeSession(next: string, approved: boolean) {
     const { editor, session } = this.client;
     const previous = session.state?.sessionId;
     if (previous === undefined) {
@@ -66,7 +69,7 @@ export class Drafts {
       work.push(this.submitting);
     }
     const text = editor.getExpandedText();
-    if (text || this.pictures.count) {
+    if (!approved && (text || this.pictures.count)) {
       work.push({ text, pictures: this.pictures.current });
       editor.setText("");
     }
@@ -76,7 +79,7 @@ export class Drafts {
     const returning = this.parked.get(next);
     this.parked.delete(next);
     this.notice = work.length
-      ? "Unsent work held in memory. Return to the previous session before exiting to recover it."
+      ? "Unsent work held in memory. Return to that session or use /recover parked to bring a draft here before exiting."
       : undefined;
     if (returning) {
       this.rejected.push(...returning);
@@ -85,8 +88,10 @@ export class Drafts {
     }
     this.cancelPaste();
     this.submitting = undefined;
-    this.justStaged = false;
-    this.pictures.show();
+    if (!approved) {
+      this.justStaged = false;
+      this.pictures.show();
+    }
   }
 
   private stage(pic: Picture, name: string) {
@@ -216,7 +221,42 @@ export class Drafts {
     }
   }
 
-  recover() {
+  private recoverParked() {
+    const { chat, editor } = this.client;
+    if (
+      editor.getText() ||
+      this.pictures.count ||
+      this.reading ||
+      this.paste.active
+    ) {
+      chat.note(
+        "Clear the editor and staged images before importing a parked draft.",
+      );
+      return;
+    }
+    const entry = Array.from(this.parked.entries()).at(-1);
+    const draft = entry?.[1].at(-1);
+    if (!entry || !draft) {
+      chat.note("No parked draft to recover.");
+      return;
+    }
+    if (this.restore(draft)) {
+      entry[1].pop();
+      if (!entry[1].length) {
+        this.parked.delete(entry[0]);
+      }
+      chat.note(
+        "Imported unsent work from another session. Review before submitting.",
+      );
+    }
+  }
+  recover(arg = "") {
+    if (arg === "parked") {
+      return this.recoverParked();
+    }
+    if (arg) {
+      return this.client.chat.note("Use /recover or /recover parked.", true);
+    }
     const { chat } = this.client;
     const draft = this.rejected.pop();
     if (draft) {

@@ -429,7 +429,6 @@ tui/edit-stage.ts: function `editFrame` has a complexity of 21. Maximum allowed 
 tui/events.ts: private method `agent` has a complexity of 24. Maximum allowed is 12. [Error/eslint(complexity)]
 tui/events.ts: private method `extensionStatus` has a complexity of 14. Maximum allowed is 12. [Error/eslint(complexity)]
 tui/events.ts: private method `extension` has a complexity of 13. Maximum allowed is 12. [Error/eslint(complexity)]
-tui/interruption.ts: function `interruption` has a complexity of 13. Maximum allowed is 12. [Error/eslint(complexity)]
 tui/keys.ts: Forbidden non-null assertion. [Error/typescript(no-non-null-assertion)]
 tui/keys.ts: private method `handlePaste` has a complexity of 24. Maximum allowed is 12. [Error/eslint(complexity)]
 tui/keys.ts: private method `handle` has a complexity of 24. Maximum allowed is 12. [Error/eslint(complexity)]

@@ -19,11 +19,8 @@ export function interruption(
   drafts: Pick<
     Drafts,
     "pending" | "hasRejected" | "pictures" | "paste" | "readingClipboard"
-  >,
+  > & { hasParked?: boolean },
 ) {
-  if (action === "reload" && editor.getText()) {
-    return "clear draft";
-  }
   if (drafts.hasRejected) {
     return "recover draft";
   }
@@ -52,14 +49,29 @@ export function interruption(
   if (action === "resume") {
     return;
   }
-  return idleBlocker(action, session, run.queued, menu.active);
+  return idleBlocker(
+    action,
+    session,
+    run.queued,
+    menu.active,
+    editor.getText(),
+    drafts.hasParked,
+  );
 }
 function idleBlocker(
   action: "reload" | "login",
   session: Client["session"],
   queued: number,
   active: boolean,
+  text: string,
+  parked?: boolean,
 ) {
+  if (parked) {
+    return "recover parked work";
+  }
+  if (action === "reload" && text) {
+    return "clear draft";
+  }
   if (session.syncing || session.switching || session.syncFailed) {
     return "wait for sync";
   }

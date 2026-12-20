@@ -1,3 +1,4 @@
+import { interruption } from "../tui/interruption.ts";
 import { expect, test } from "bun:test";
 import { fixture, state } from "./session-fixture.ts";
 test("unexpected switches isolate work until recovery in the original conversation", () => {
@@ -125,4 +126,43 @@ test("read-only settings lookup is cancellable, an issued model change is exclus
   });
   submit("/model");
   expect(sync.replace("new_session")).toBe(true);
+});
+
+test("text entered after an approved new-session request belongs to the destination", () => {
+  const { session, submit, sync, editor } = fixture();
+  session.ready = true;
+  session.state = state.data;
+  submit("/new");
+  submit("not submitted");
+  sync.response({
+    type: "response",
+    command: "new_session",
+    success: true,
+    id: "1",
+    data: { cancelled: false },
+  });
+  sync.response({
+    ...state,
+    id: "2",
+    data: { ...state.data, sessionId: "destination" },
+  });
+  expect(editor.getText()).toBe("not submitted");
+});
+
+test("unsaved conversation work needs an explicit import before restart", () => {
+  const { client, session, editor, drafts, submit, sent } = fixture();
+  session.ready = true;
+  session.state = state.data;
+  editor.setText("unsaved");
+  drafts.changeSession("other", false);
+  session.state = { ...state.data, sessionId: "other" };
+  submit("/recover");
+  expect(editor.getText()).toBe("");
+  expect(drafts.hasParked).toBe(true);
+  expect(interruption("reload", client, drafts)).toBe("recover parked work");
+  expect(interruption("resume", client, drafts)).toBeUndefined();
+  submit("/recover parked");
+  expect(editor.getText()).toBe("unsaved");
+  expect(drafts.hasParked).toBe(false);
+  expect(sent).toEqual([]);
 });

@@ -30,7 +30,11 @@ const local = [
   ["Conversation", "image", "add a local image: /image PATH"],
   ["Conversation", "preview", "view local images only: /preview [PATH]"],
   ["Conversation", "detach", "remove all or one: /detach [N]"],
-  ["Conversation", "recover", "recover a rejected draft"],
+  [
+    "Conversation",
+    "recover",
+    "recover a draft · parked imports from another session",
+  ],
   ["Session", "new", "start a new session in this directory"],
   ["Session", "resume", "browse other saved sessions for this project"],
   ["Session", "rename", "give this session a title: /rename TITLE"],
@@ -55,6 +59,7 @@ const reserved = new Set<string>([
   "sync",
 ]);
 const acceptsArgs = new Set([
+  "/recover",
   "/image",
   "/preview",
   "/detach",
