@@ -183,6 +183,15 @@ try {
     records.filter((e) => e.type === "session_info").map((e) => e.name),
     ["First", "New focus", "New focus"],
   );
+  const declarations = records
+    .flatMap((e) => e.message?.toolsAdded ?? [])
+    .filter((tool) => tool.name === "bash");
+  assert.match(JSON.stringify(declarations[0]), /sessionTitle/);
+  assert.doesNotMatch(JSON.stringify(declarations.at(-1)), /sessionTitle/);
+  assert.deepEqual(
+    declarations.at(-1).parameters,
+    requests[5]!.tools![0]!.function.parameters,
+  );
   assert.equal(requests.length, 7);
   assert.match(JSON.stringify(requests[3]?.tools), /sessionTitle/);
   for (const i of [5, 6])

@@ -1,6 +1,8 @@
 import {
   createBashToolDefinition,
   createLocalBashOperations,
+  type BashToolDetails,
+  type ToolDefinition,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
@@ -39,23 +41,12 @@ export function registerBash(
   completed?: (id: string) => void,
   helper?: Helper,
   canReload?: (ctx: ExtensionContext) => boolean,
-  titles = false,
 ) {
   const builtin = createBashToolDefinition(cwd);
-  pi.registerTool({
+  const tool: ToolDefinition<BashParameters, BashToolDetails | undefined> = {
     name: "bash",
     label: "Bash",
-    parameters: titles
-      ? Type.Object({
-          ...parameters.properties,
-          sessionTitle: Type.Optional(
-            Type.String({
-              description:
-                "On the first needed Bash call, give this session a short topic in the user’s language (≤60 characters, no secrets or paths). Revise only when the topic changes substantially. Never call Bash just to name a session.",
-            }),
-          ),
-        })
-      : parameters,
+    parameters,
     description:
       "Run Bash in the working directory. Returns combined output, status and elapsed time. Long output shows both ends and a local file path when saved.",
     promptSnippet: builtin.promptSnippet,
@@ -162,5 +153,25 @@ export function registerBash(
         isError,
       };
     },
-  });
+  };
+  pi.registerTool(tool);
+  let active = false;
+  return (titles: boolean) => {
+    if (active === titles) return;
+    pi.registerTool({
+      ...tool,
+      parameters: titles
+        ? Type.Object({
+            ...parameters.properties,
+            sessionTitle: Type.Optional(
+              Type.String({
+                description:
+                  "On the first needed Bash call, give this session a short topic in the user’s language (≤60 characters, no secrets or paths). Revise only when the topic changes substantially. Never call Bash just to name a session.",
+              }),
+            ),
+          })
+        : parameters,
+    });
+    active = titles;
+  };
 }

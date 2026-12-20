@@ -19,48 +19,50 @@ function managed(manager: ExtensionContext["sessionManager"]) {
   );
 }
 
-export function setupTitles(pi: ExtensionAPI) {
+export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
   let session: string | undefined;
   let suggestion: string | undefined;
   let eligible: (() => boolean) | undefined;
-  pi.on("session_start", () => {
+  const reset = () => {
     eligible = undefined;
     session = suggestion = undefined;
-  });
+  };
+  pi.on("session_start", reset);
+  pi.on("before_agent_start", reset);
   // Pi resolves prompt overrides after before_agent_start. Filter only the
-  // request copy, including historical declarations replayed on resume.
+  // active declaration if a late override or missing setup requires it.
+  // Leave superseded declarations intact for providers with in-place updates.
   pi.on("context_with_system", ({ messages }, ctx) => {
-    if (!eligible) return;
+    if (!installed()) return;
     if (
       session === ctx.sessionManager.getSessionId() &&
-      eligible() &&
+      eligible?.() &&
       managed(ctx.sessionManager)
     )
       return;
-    return {
-      messages: messages.map((message) => {
-        if (message.role !== "system" || !message.toolsAdded) return message;
-        return {
-          ...message,
-          toolsAdded: message.toolsAdded.map((tool) => {
-            const schema = tool.parameters;
-            if (
-              tool.name !== "bash" ||
-              !("properties" in schema) ||
-              !schema.properties ||
-              typeof schema.properties !== "object" ||
-              !("sessionTitle" in schema.properties)
-            )
-              return tool;
-            const properties: Record<string, unknown> = {
-              ...schema.properties,
-            };
-            delete properties.sessionTitle;
-            return { ...tool, parameters: { ...tool.parameters, properties } };
-          }),
-        };
-      }),
-    };
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const message = messages[i]!;
+      if (message.role !== "system") continue;
+      const tool = message.toolsAdded?.find((t) => t.name === "bash");
+      if (!tool) {
+        if (message.toolsRemoved?.some((t) => t.name === "bash")) return;
+        continue;
+      }
+      const schema = tool.parameters;
+      if (
+        !("properties" in schema) ||
+        !schema.properties ||
+        typeof schema.properties !== "object" ||
+        !("sessionTitle" in schema.properties)
+      )
+        return;
+      const properties: Record<string, unknown> = { ...schema.properties };
+      delete properties.sessionTitle;
+      const toolsAdded = message.toolsAdded?.map((t) =>
+        t === tool ? { ...tool, parameters: { ...schema, properties } } : t,
+      );
+      return { messages: messages.with(i, { ...message, toolsAdded }) };
+    }
   });
   pi.on("tool_result", (event) => {
     if (
@@ -114,9 +116,10 @@ export function setupTitles(pi: ExtensionAPI) {
       ctx.mode === "rpc" &&
       ctx.isProjectTrusted() &&
       ctx.sessionManager.getSessionFile() &&
-      eligible() &&
+      allowed() &&
       managed(ctx.sessionManager)
         ? ctx.sessionManager.getSessionId()
         : undefined;
+    return !!session;
   };
 }

@@ -59,7 +59,6 @@ export function registerProfile(
     default: false,
     description: "Report auth mode to the standalone client",
   });
-  const titles = standalone ? setupTitles(pi) : undefined;
   const ui = setupPresentation(pi);
   const enabled = () => pi.getFlag("hand") === true;
   const metrics = setupMetrics(pi, enabled);
@@ -98,6 +97,10 @@ export function registerProfile(
   const context = setupContext(pi, enabled, proposals, recall);
   setupRollover(pi, pictx);
   let installed = false;
+  let configureTitles: ReturnType<typeof registerBash> | undefined;
+  const titles = standalone
+    ? setupTitles(pi, () => installed && enabled())
+    : undefined;
   pi.registerFlag("hand-strategy", {
     type: "string",
     default: "passive",
@@ -156,8 +159,9 @@ export function registerProfile(
     const bash =
       tools.length && pi.getAllTools().find((tool) => tool.name === "bash");
     installed = !!bash && bash.sourceInfo.source === "builtin";
+    configureTitles = undefined;
     if (installed)
-      registerBash(
+      configureTitles = registerBash(
         pi,
         ctx.cwd,
         compact,
@@ -170,9 +174,6 @@ export function registerProfile(
             )
           : undefined,
         dev ? canReload : undefined,
-        standalone &&
-          ctx.isProjectTrusted() &&
-          !!ctx.sessionManager.getSessionFile(),
       );
     pi.setActiveTools(tools);
     if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
@@ -242,14 +243,16 @@ export function registerProfile(
       }
     }
     const expected = options.customPrompt;
-    if (installed)
-      titles?.(
-        ctx,
-        () =>
-          useDefault &&
-          options.forceSystemPrompt === undefined &&
-          options.customPrompt === expected &&
-          options.selectedTools.includes("bash"),
+    if (configureTitles && titles)
+      configureTitles(
+        titles(
+          ctx,
+          () =>
+            useDefault &&
+            options.forceSystemPrompt === undefined &&
+            options.customPrompt === expected &&
+            options.selectedTools.includes("bash"),
+        ),
       );
   });
 
