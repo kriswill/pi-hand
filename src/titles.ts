@@ -22,9 +22,50 @@ function managed(manager: ExtensionContext["sessionManager"]) {
 export function setupTitles(pi: ExtensionAPI) {
   let session: string | undefined;
   let suggestion: string | undefined;
+  let eligible: (() => boolean) | undefined;
+  pi.on("session_start", () => {
+    eligible = undefined;
+    session = suggestion = undefined;
+  });
+  // Pi resolves prompt overrides after before_agent_start. Filter only the
+  // request copy, including historical declarations replayed on resume.
+  pi.on("context_with_system", ({ messages }, ctx) => {
+    if (!eligible) return;
+    if (
+      session === ctx.sessionManager.getSessionId() &&
+      eligible() &&
+      managed(ctx.sessionManager)
+    )
+      return;
+    return {
+      messages: messages.map((message) => {
+        if (message.role !== "system" || !message.toolsAdded) return message;
+        return {
+          ...message,
+          toolsAdded: message.toolsAdded.map((tool) => {
+            const schema = tool.parameters;
+            if (
+              tool.name !== "bash" ||
+              !("properties" in schema) ||
+              !schema.properties ||
+              typeof schema.properties !== "object" ||
+              !("sessionTitle" in schema.properties)
+            )
+              return tool;
+            const properties: Record<string, unknown> = {
+              ...schema.properties,
+            };
+            delete properties.sessionTitle;
+            return { ...tool, parameters: { ...tool.parameters, properties } };
+          }),
+        };
+      }),
+    };
+  });
   pi.on("tool_result", (event) => {
     if (
       !session ||
+      !eligible?.() ||
       event.toolName !== "bash" ||
       event.isError ||
       event.parentToolCallId
@@ -52,15 +93,30 @@ export function setupTitles(pi: ExtensionAPI) {
       !managed(manager)
     )
       return;
+    // A synchronous session_info_changed listener may append its own name,
+    // even with identical text. Claim only a single, uncontested append.
+    const count = manager.getEntries().length;
     pi.setSessionName(title);
-    pi.appendEntry(marker, {});
+    const entries = manager.getEntries();
+    const entry = entries[count];
+    if (
+      entries.length === count + 1 &&
+      entry?.type === "session_info" &&
+      entry.name === title &&
+      session === manager.getSessionId()
+    )
+      pi.appendEntry(marker, {});
   });
-  return (ctx: ExtensionContext, eligible: boolean) => {
+  return (ctx: ExtensionContext, allowed: () => boolean) => {
+    eligible = allowed;
     suggestion = undefined;
     session =
-      eligible && managed(ctx.sessionManager)
+      ctx.mode === "rpc" &&
+      ctx.isProjectTrusted() &&
+      ctx.sessionManager.getSessionFile() &&
+      eligible() &&
+      managed(ctx.sessionManager)
         ? ctx.sessionManager.getSessionId()
         : undefined;
-    return !!session;
   };
 }

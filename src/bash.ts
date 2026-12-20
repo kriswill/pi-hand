@@ -51,7 +51,7 @@ export function registerBash(
           sessionTitle: Type.Optional(
             Type.String({
               description:
-                "Optional session topic, 60 characters or fewer. No secrets or paths.",
+                "On the first needed Bash call, give this session a short topic in the user’s language (≤60 characters, no secrets or paths). Revise only when the topic changes substantially. Never call Bash just to name a session.",
             }),
           ),
         })

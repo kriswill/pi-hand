@@ -102,7 +102,7 @@ try {
   propose("First");
   await enter("original task", "Worked for");
   assert.match(JSON.stringify(requests[0]?.tools), /sessionTitle/);
-  assert.match(requests[0]!.messages[0]!.content, /sessionTitle/);
+  assert.doesNotMatch(requests[0]!.messages[0]!.content, /sessionTitle/);
   await Bun.sleep(200);
   tm("send-keys", "-l", "/new");
   key("Enter");
@@ -143,6 +143,18 @@ try {
   const hint = tm("capture-pane", "-pJ").trim().split("\n")[0]!;
   const id = JSON.parse((await readFile(first, "utf8")).split("\n")[0]!).id;
   assert.ok(hint.endsWith(` --resume ${id.slice(-8)}`), hint);
+  await mkdir(join(agent, "extensions"), { recursive: true });
+  await writeFile(
+    join(agent, "extensions", "ownership.ts"),
+    `export default function(pi) {
+    pi.on("before_agent_start", event => {
+      if (event.prompt === "forced") event.systemPromptOptions.forceSystemPrompt = "FIXED";
+    });
+    pi.on("session_info_changed", ({ name }) => {
+      if (name === "Contested") pi.setSessionName("Extension title");
+    });
+  }`,
+  );
   tm(
     "respawn-pane",
     "-k",
@@ -172,6 +184,31 @@ try {
     ["First", "New focus", "New focus"],
   );
   assert.equal(requests.length, 7);
+  assert.match(JSON.stringify(requests[3]?.tools), /sessionTitle/);
+  for (const i of [5, 6])
+    assert.doesNotMatch(JSON.stringify(requests[i]?.tools), /sessionTitle/);
+  for (const i of [3, 5])
+    assert.equal(
+      requests[i]!.messages[0]!.content,
+      requests[0]!.messages[0]!.content,
+    );
+  tm("send-keys", "/new", "Enter");
+  await wait("FINAL ANSWER", true);
+  await wait("Loading session", true);
+  fixture.reply = "FORCED ANSWER";
+  await enter("forced", "FORCED ANSWER");
+  await Bun.sleep(300);
+  assert.equal(requests[7]!.messages[0]!.content, "FIXED");
+  assert.doesNotMatch(JSON.stringify(requests[7]!.tools), /sessionTitle/);
+  propose("Contested");
+  fixture.reply = "CONTESTED ANSWER";
+  await enter("name this", "CONTESTED ANSWER");
+  await Bun.sleep(300);
+  assert.match(JSON.stringify(requests[8]!.tools), /sessionTitle/);
+  await enter("/status", "Extension title");
+  fixture.reply = "LOCKED ANSWER";
+  await enter("next topic", "LOCKED ANSWER");
+  assert.doesNotMatch(JSON.stringify(requests[10]!.tools), /sessionTitle/);
   await enter("/quit", "EXIT=0");
   console.log("Local checkpoint, project browsing and title ownership passed");
 } finally {
