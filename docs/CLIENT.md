@@ -145,6 +145,8 @@ The hints shorten to `! shared` or `!! private` on narrow terminals and still wo
 - `!git status` runs Bash in the project and makes the command and output available to the model on your next turn. Enter runs the command immediately, but **does not start a model turn**. The result shows the exit status and a reminder that the model will see the output with your next message, even if the command failed.
 - `!!git status` runs the same command but excludes the command and output from model context. The client skips editor history for `!!`. **This is not a secret channel:** Pi can still save both in the session and display them on resume. Extensions can see commands, and any files changed are still changed.
 
+A shared `!` result enters the session immediately. If you explicitly compact the session before sending a message, Pi can include that result in the model request for the summary. Use `!!` from the start to exclude it from model context.
+
 Run one command at a time while idle, outside the demo. Press Esc or Ctrl+C to cancel. Output and exit status appear when Pi finishes; this is not an interactive shell. Staged images stay attached to your next prompt. Both forms run with your permissions, independently of which tools the model can use.
 
 ### Choose a shell for one command
