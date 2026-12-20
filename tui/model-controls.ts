@@ -68,6 +68,7 @@ export class ModelControls {
   }
 
   failure(id?: string) {
+    this.finishPicker(id);
     let retry = false;
     if (this.restoring && id === this.restoring) {
       this.restoring = undefined;
@@ -103,20 +104,22 @@ export class ModelControls {
     }
   }
 
-  private accept(id?: string) {
-    const { run, editor, dialog, session } = this.client;
-    if (
-      !this.pickerRequest ||
-      id !== this.pickerRequest ||
-      editor.getText() ||
-      run.busy ||
-      dialog.active ||
-      !session.ready
-    ) {
+  private finishPicker(id?: string) {
+    if (!id || id !== this.pickerRequest) {
       return false;
     }
-    this.pickerRequest = undefined;
-    return true;
+    return this.cancelPicker();
+  }
+
+  private accept(id?: string) {
+    const { run, editor, dialog, session } = this.client;
+    return (
+      this.finishPicker(id) &&
+      !editor.getText() &&
+      !run.busy &&
+      !dialog.active &&
+      session.ready
+    );
   }
 
   models(e: Reply<"get_available_models">) {

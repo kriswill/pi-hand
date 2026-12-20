@@ -1,3 +1,4 @@
+import { ModelControls } from "../tui/model-controls.ts";
 import { interruption } from "../tui/interruption.ts";
 import { catalog, resolveCommand } from "../tui/commands.ts";
 import { expect, test } from "bun:test";
@@ -418,4 +419,38 @@ test("transcript rebuild preserves rejected work until session identity changes"
   });
   expect(drafts.hasRejected).toBe(false);
   expect(drafts.pictures.count).toBe(0);
+});
+
+test("only matching picker completions release reload, even when the menu cannot open", () => {
+  const { client, session, editor } = fixture();
+  session.ready = true;
+  const models = new ModelControls(client);
+  models.request("/model");
+  models.request("/effort");
+  models.failure("1");
+  expect(models.pending).toBe(true);
+  models.failure("2");
+  expect(models.pending).toBe(false);
+  models.request("/model");
+  editor.setText("newer input");
+  models.models({
+    type: "response",
+    id: "3",
+    command: "get_available_models",
+    success: true,
+    data: { models: [] },
+  });
+  expect(models.pending).toBe(false);
+  expect(client.menu.active).toBe(false);
+  models.request("/effort");
+  expect(models.cancelPicker()).toBe(true);
+  editor.setText("");
+  models.levels({
+    type: "response",
+    id: "4",
+    command: "get_available_thinking_levels",
+    success: true,
+    data: { levels: ["high"] },
+  });
+  expect(client.menu.active).toBe(false);
 });
