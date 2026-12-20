@@ -289,6 +289,9 @@ export class SessionSync {
         }
         this.refresh(true);
         break;
+      default:
+        // Other Pi events and replies have no effect on this controller.
+        return;
     }
   }
 }

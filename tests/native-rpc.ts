@@ -126,6 +126,6 @@ try {
     `Native Pi RPC (${process.platform}): Bash, Unicode, session resume without replay, no-tools passed.`,
   );
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(root, { recursive: true, force: true, maxRetries: 4 });
 }

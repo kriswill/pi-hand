@@ -664,6 +664,6 @@ try {
     "pictx: discovery, unchanged tools, disabled Bash, resume and sibling isolation passed",
   );
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

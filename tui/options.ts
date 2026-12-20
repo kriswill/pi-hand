@@ -134,7 +134,7 @@ export async function demo() {
   const cwd = join(home, "sample");
   const agent = join(home, "agent");
   async function dispose() {
-    server.stop(true);
+    await server.stop(true);
     await rm(home, { recursive: true, force: true });
   }
   try {

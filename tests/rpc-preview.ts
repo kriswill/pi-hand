@@ -196,7 +196,7 @@ try {
     },
   );
   try {
-    child.stdin.write(
+    await child.stdin.write(
       JSON.stringify({ id: "demo", type: "prompt", message: prompt }) + "\n",
     );
     await child.stdin.flush();
@@ -215,13 +215,13 @@ try {
       }
       // Close input once the turn settles, but drain stdout through Pi's final writes.
       if (!closed && settled && accepted) {
-        child.stdin.end();
+        await child.stdin.end();
         closed = true;
       }
     }
   } finally {
     if (child.exitCode === null) {
-      child.stdin.end();
+      await child.stdin.end();
     }
     await child.exited;
   }
@@ -252,6 +252,6 @@ try {
     console.log(frame(80));
   }
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

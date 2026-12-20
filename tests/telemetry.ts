@@ -244,6 +244,6 @@ try {
   assert.ok(!JSON.stringify(fallback.calls).includes(marker));
   assert.match(fallback.output, /\[pi-hand: context ~/);
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

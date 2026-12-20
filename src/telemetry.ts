@@ -9,7 +9,8 @@ import { branchStats } from "./accounting.ts";
 function occupancy(usage?: Pick<ContextUsage, "tokens" | "contextWindow">) {
   const { tokens, contextWindow } = usage ?? {};
   if (
-    tokens == null ||
+    tokens === null ||
+    tokens === undefined ||
     !Number.isSafeInteger(tokens) ||
     tokens < 0 ||
     !contextWindow ||
@@ -121,7 +122,7 @@ export function setupTelemetry(
     }
     const { session } = branchStats(ctx.sessionManager.getBranch());
     const elapsed =
-      start == null
+      start === null || start === undefined
         ? "?"
         : `${Math.floor((performance.now() - start) / 1000)}s`;
     const created = Date.parse(ctx.sessionManager.getHeader()?.timestamp ?? "");

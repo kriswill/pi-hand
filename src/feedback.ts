@@ -33,7 +33,8 @@ export function withFeedback(
   const current = usage();
   if (
     !current ||
-    current.tokens == null ||
+    current.tokens === null ||
+    current.tokens === undefined ||
     !Number.isSafeInteger(current.tokens) ||
     current.tokens < 0 ||
     !Number.isSafeInteger(current.contextWindow) ||

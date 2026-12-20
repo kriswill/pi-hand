@@ -229,6 +229,6 @@ try {
   assert.equal(await readFile(join(cwd, "executions"), "utf8"), "run\n");
   assert.equal(readView(open(seed)).active.get(id)?.action, "exclude");
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

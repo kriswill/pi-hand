@@ -1,3 +1,4 @@
+import { isPromise } from "node:util/types";
 import { root } from "./layout.ts";
 import { spawn } from "node:child_process";
 import type {
@@ -81,10 +82,7 @@ export function connect(options: Options, receive: (event: Event) => void) {
 
 export class HandFlagConflict extends Error {}
 
-export function rpcTransport(
-  options: Options,
-  receive: (event: Event) => void,
-) {
+function launch(options: Options) {
   const [bin, ...args] = [
     options.bin,
     ...(options.runtimeArgs ?? []),
@@ -93,37 +91,42 @@ export function rpcTransport(
     "rpc",
     ...options.args,
   ] as const;
-  const child =
-    typeof Bun === "undefined"
-      ? nativeChild(bin, args, options)
-      : Bun.spawn([bin, ...args], {
-          cwd: options.cwd,
-          env: options.env,
-          stdin: "pipe",
-          stdout: "pipe",
-          stderr: "pipe",
-        });
+  return typeof Bun === "undefined"
+    ? nativeChild(bin, args, options)
+    : Bun.spawn([bin, ...args], {
+        cwd: options.cwd,
+        env: options.env,
+        stdin: "pipe",
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+}
+
+type Child = ReturnType<typeof launch>;
+
+function channelForInput(child: Child) {
   let seq = 0;
   let closing = false;
   let forced = false;
-  let received = false;
-  let diagnostics = "";
-  const errors = (async () => {
-    const decoder = new TextDecoder();
-    for await (const chunk of child.stderr) {
-      diagnostics = (
-        diagnostics + decoder.decode(chunk, { stream: true })
-      ).slice(-2000);
+  // RPC sends return an ID synchronously. A rejected Bun pipe write is terminal:
+  // close the child and surface the failure from run(), not an unhandled rejection.
+  let writeFailed = false;
+  function trackWrite(result: unknown) {
+    if (isPromise(result)) {
+      void result.catch(() => {
+        writeFailed = true;
+        close();
+      });
     }
-  })();
+  }
   function send(command: RpcCommand | RpcExtensionUIResponse) {
     if (closing) {
       return;
     }
     const id = command.id ?? `hand-${++seq}`;
-    child.stdin.write(JSON.stringify({ ...command, id }) + "\n");
+    trackWrite(child.stdin.write(JSON.stringify({ ...command, id }) + "\n"));
     if ("flush" in child.stdin) {
-      child.stdin.flush();
+      trackWrite(child.stdin.flush());
     }
     return id;
   }
@@ -132,7 +135,7 @@ export function rpcTransport(
       return;
     }
     closing = true;
-    child.stdin.end();
+    trackWrite(child.stdin.end());
     const terminate = setTimeout(() => child.kill("SIGTERM"), 3000);
     // Pi allows the first termination signal during disposal to finish cleanup.
     const force = setTimeout(() => {
@@ -144,29 +147,72 @@ export function rpcTransport(
       clearTimeout(force);
     });
   }
+  function check() {
+    if (writeFailed) {
+      throw Error("Could not write to Pi.");
+    }
+    if (forced) {
+      throw new Error("Pi did not shut down in time; forced exit.");
+    }
+  }
+  return {
+    send,
+    close,
+    check,
+    get closing() {
+      return closing;
+    },
+  };
+}
+
+async function diagnosticsFrom(stream: AsyncIterable<Uint8Array>) {
+  let tail = "";
+  const decoder = new TextDecoder();
+  for await (const chunk of stream) {
+    tail = (tail + decoder.decode(chunk, { stream: true })).slice(-2000);
+  }
+  return tail;
+}
+
+async function readEvents(
+  stream: AsyncIterable<Uint8Array>,
+  channel: ReturnType<typeof channelForInput>,
+  receive: (event: Event) => void,
+) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let received = false;
+  for await (const chunk of stream) {
+    const lines = (buffer + decoder.decode(chunk, { stream: true })).split(
+      "\n",
+    );
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      if (!line.trim() || channel.closing) {
+        continue;
+      }
+      received = true;
+      receive(JSON.parse(line));
+    }
+  }
+  return received;
+}
+
+export function rpcTransport(
+  options: Options,
+  receive: (event: Event) => void,
+) {
+  const child = launch(options);
+  const input = channelForInput(child);
+  const errors = diagnosticsFrom(child.stderr);
   async function run() {
-    const decoder = new TextDecoder();
-    let buffer = "";
     try {
-      for await (const chunk of child.stdout) {
-        const lines = (buffer + decoder.decode(chunk, { stream: true })).split(
-          "\n",
-        );
-        buffer = lines.pop()!;
-        for (const line of lines) {
-          if (line.trim() && !closing) {
-            received = true;
-            receive(JSON.parse(line));
-          }
-        }
-      }
+      const received = await readEvents(child.stdout, input, receive);
       const code = await child.exited;
-      await errors;
-      if (forced) {
-        throw new Error("Pi did not shut down in time; forced exit.");
-      }
+      const diagnostics = await errors;
+      input.check();
       // Never offer a restart after receiving any RPC event or during shutdown.
-      if (!received && !closing && code === 1) {
+      if (!received && !input.closing && code === 1) {
         const conflict = diagnostics
           .split("\n")
           .find((line) =>
@@ -178,15 +224,15 @@ export function rpcTransport(
           throw new HandFlagConflict(conflict);
         }
       }
-      if (code !== 0 || !closing) {
+      if (code !== 0 || !input.closing) {
         throw new Error(`Pi exited (${code}): ${diagnostics.trim()}`);
       }
     } finally {
-      close();
+      input.close();
       await child.exited;
     }
   }
-  return { send, close, run };
+  return { send: input.send, close: input.close, run };
 }
 
 // Windows distribution: Node drives Pi over raw pipes; no shell or cmd shim.
@@ -204,9 +250,9 @@ function nativeChild(bin: string, args: Array<string>, options: Options) {
   child.stdin.on("error", (error) => {
     failure = error;
   });
-  const exited = new Promise<number>((resolve) =>
-    child.once("close", (code) => resolve(failure ? 1 : (code ?? 1))),
-  );
+  const exited = new Promise<number>((resolve) => {
+    child.once("close", (code) => resolve(failure ? 1 : (code ?? 1)));
+  });
   return {
     stdin: child.stdin,
     stdout: child.stdout,

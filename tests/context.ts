@@ -728,6 +728,6 @@ try {
     "Context: mapping, cancellation, exclude, resume, forks, summary, undo, restore, checkpoint and fallback passed.",
   );
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

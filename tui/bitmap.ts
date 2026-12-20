@@ -1,10 +1,23 @@
+import type {
+  PhotonImage,
+  Rgba,
+  SamplingFilter,
+  resize,
+  padding_bottom,
+} from "@silvia-odwyer/photon-node";
 import { createRequire } from "node:module";
 import { getCellDimensions } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 
 // Pi ships Photon. Resolve from Pi (including the ZIP launcher's managed
 // installation), not from the user's project. Load WASM only on first use.
-function photon(): typeof import("@silvia-odwyer/photon-node") {
+function photon(): {
+  PhotonImage: typeof PhotonImage;
+  Rgba: typeof Rgba;
+  SamplingFilter: typeof SamplingFilter;
+  resize: typeof resize;
+  padding_bottom: typeof padding_bottom;
+} {
   return createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"))(
     "@silvia-odwyer/photon-node",
   );

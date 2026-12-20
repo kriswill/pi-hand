@@ -501,6 +501,6 @@ try {
   await measure(false);
   assert.equal(await readFile(join(cwd, "runs"), "utf8"), "a\nb\na\nb\n");
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

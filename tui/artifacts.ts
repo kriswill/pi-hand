@@ -8,7 +8,8 @@ export function localImageLinks(text: string, cwd: string) {
     return [];
   }
   const parser = new Marked();
-  parser.walkTokens(parser.lexer(text), (token) => {
+  // The visitor is synchronous; Marked returns an array of visitor results.
+  void parser.walkTokens(parser.lexer(text), (token) => {
     if (
       token.type !== "image" ||
       paths.size >= 12 ||

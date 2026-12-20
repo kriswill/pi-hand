@@ -123,7 +123,7 @@ export class SessionActions {
       if (!sessions.length) {
         chat.note("No other saved sessions in this project.");
       } else {
-        menu.choose("Resume project session", sessions, async (name) => {
+        const select = async (name: string) => {
           const target = sessions.find((s) => s.name === name);
           if (!target || blocked()) {
             return;
@@ -144,6 +144,12 @@ export class SessionActions {
             return;
           }
           this.sync.replace(target);
+        };
+        menu.choose("Resume project session", sessions, (name) => {
+          void select(name).catch(() => {
+            chat.note("Could not switch project sessions.", true);
+            redraw();
+          });
         });
       }
     } catch {

@@ -49,7 +49,7 @@ export interface Controls {
   restart: Restart;
   playback: Playback;
   actions: SessionActions;
-  exit(): void;
+  exit: () => void;
 }
 
 export type Reply<C extends RpcResponse["command"]> = Extract<
@@ -112,12 +112,16 @@ function createClient(
     false;
   const status = (s: ProgramStatus["state"]) =>
     terminal.setProgramStatus({ app: "pi-hand", state: s });
-  const dialog = dialogs(ui, api.send, () => {
-    ui.setFocus(editor);
-    clock(run.busy && !session.closing);
-    status(run.busy ? "working" : "idle");
-    redraw();
-  });
+  const dialog = dialogs(
+    ui,
+    (reply) => api.send(reply),
+    () => {
+      ui.setFocus(editor);
+      clock(run.busy && !session.closing);
+      status(run.busy ? "working" : "idle");
+      redraw();
+    },
+  );
   const devHandoff = config.devReload ? new DevHandoff() : undefined;
   return {
     config,

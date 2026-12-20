@@ -88,7 +88,7 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
     if (
       typeof title === "string" &&
       !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(title) &&
-      [...title].length <= 60 &&
+      Array.from(title).length <= 60 &&
       /[\p{L}\p{N}]/u.test(title)
     ) {
       suggestion = title.trim().replaceAll(/\s+/gu, " ");

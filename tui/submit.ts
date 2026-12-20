@@ -10,9 +10,8 @@ export class Submission {
     private readonly sync: SessionSync,
   ) {}
   submit = (text: string, followUp = false) => {
-    const { actions, drafts, exit, playback, restart } = this.controls;
-    const { scripted, ui, redraw, chat, run, editor, devHandoff, session } =
-      this.client;
+    const { actions, exit, restart } = this.controls;
+    const { devHandoff, chat } = this.client;
     const input = text.trim();
     if (!input) {
       return;
@@ -23,37 +22,69 @@ export class Submission {
       !!restart.reload,
     );
     devHandoff?.reset();
-    switch (action.kind) {
-      case "login":
-        return actions.signIn(input);
-      case "exit":
-        return exit();
-      case "reload":
-        return action.arg
-          ? chat.note("Use /reload without arguments.", true)
-          : restart.reload?.request("Manual reload");
-      case "sync":
-        if (session.syncFailed && !session.ready && !drafts.pending) {
-          return this.sync.refresh(true);
-        }
-        if (session.ready) {
-          return chat.note("No failed session refresh to retry.");
-        }
-        break;
+    if (action.kind === "login") {
+      return actions.signIn(input);
     }
-    if (!session.ready || drafts.pending) {
-      editor.setText(text);
-      chat.note(
-        "Pi is busy preparing the session. Press Enter again when ready.",
-      );
+    if (action.kind === "exit") {
+      return exit();
+    }
+    if (action.kind === "reload") {
+      return action.arg
+        ? chat.note("Use /reload without arguments.", true)
+        : restart.reload?.request("Manual reload");
+    }
+    if (action.kind === "sync") {
+      return this.retrySync(text);
+    }
+    if (!this.ready(text) || this.replayDemo(input)) {
       return;
     }
+    this.dispatch(action, text, followUp);
+  };
+
+  private ready(text: string) {
+    const { session, editor, chat } = this.client;
+    if (session.ready && !this.controls.drafts.pending) {
+      return true;
+    }
+    editor.setText(text);
+    chat.note(
+      "Pi is busy preparing the session. Press Enter again when ready.",
+    );
+    return false;
+  }
+
+  private retrySync(text: string) {
+    const { session, chat } = this.client;
+    if (session.syncFailed && !session.ready && !this.controls.drafts.pending) {
+      return this.sync.refresh(true);
+    }
+    if (this.ready(text)) {
+      chat.note("No failed session refresh to retry.");
+    }
+  }
+
+  private replayDemo(input: string) {
+    const { scripted, run } = this.client;
+    const { drafts, playback } = this.controls;
     if (scripted && input === "demo" && !run.busy && !drafts.pictures.count) {
       // A checkpoint retires pre-compaction measurements. Replay in a fresh sandbox session.
       playback.playSample = true;
       this.sync.replace("new_session");
-      return;
+      return true;
     }
+    return false;
+  }
+
+  private dispatch(
+    action: Exclude<
+      ReturnType<typeof resolveCommand>,
+      { kind: "login" | "exit" | "reload" | "sync" }
+    >,
+    text: string,
+    followUp: boolean,
+  ) {
+    const { editor, ui, chat, redraw } = this.client;
     editor.addToHistory(text);
     ui.scrollToBottom();
     switch (action.kind) {
@@ -70,7 +101,7 @@ export class Submission {
         break;
     }
     redraw();
-  };
+  }
 
   private local(cmd: string, arg: string) {
     const { actions, drafts, stats } = this.controls;

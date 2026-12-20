@@ -1240,6 +1240,6 @@ for await (const line of console) {
   } catch {
     /* not started */
   }
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

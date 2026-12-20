@@ -112,7 +112,7 @@ try {
   // after the final idle probe, not into Pi's normal message queue.
   const transport = join(copy, "tui/rpc.ts");
   const rpcSource = await readFile(transport, "utf8");
-  const closeAnchor = "    closing = true;\n    child.stdin.end();";
+  const closeAnchor = "    closing = true;";
   assert.ok(rpcSource.includes(closeAnchor), "missing RPC shutdown hook");
   await writeFile(
     transport,
@@ -643,6 +643,6 @@ try {
   } catch {
     /* not started */
   }
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

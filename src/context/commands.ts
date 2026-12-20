@@ -255,7 +255,11 @@ export function setupContext(
       if (readView(manager).pairs.get(pair.id)?.digest !== pair.digest) {
         return notify("Session changed; preview again.");
       }
-      const { origin, authorization, ...manual } = decision;
+      const {
+        origin: _origin,
+        authorization: _authorization,
+        ...manual
+      } = decision;
       saveEdit(pi, ctx, manual, "operator");
       revision++;
       pending = true;

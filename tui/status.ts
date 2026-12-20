@@ -26,7 +26,7 @@ export function statusPanel(
   const ctx = stats.contextUsage;
   const window = ctx?.contextWindow || model?.contextWindow;
   const context =
-    ctx?.tokens != null && window && window > 0
+    ctx?.tokens !== null && ctx?.tokens !== undefined && window && window > 0
       ? `${count(ctx.tokens)} tokens of ${count(window)} (${((100 * ctx.tokens) / window).toFixed(1)}%)`
       : `unknown${window ? ` of ${count(window)}` : ""}`;
   const { input, cacheRead, cacheWrite, output } = stats.tokens;

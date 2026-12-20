@@ -48,7 +48,13 @@ function headroom(
     return "off";
   }
   const model = ctx.model;
-  if (!usage || usage.tokens == null || !model || model.api === "pi-virtual") {
+  if (
+    !usage ||
+    usage.tokens === null ||
+    usage.tokens === undefined ||
+    !model ||
+    model.api === "pi-virtual"
+  ) {
     return "?";
   }
   const reserve =
@@ -225,7 +231,8 @@ export function setupMonitor(pi: ExtensionAPI) {
       const tokens = usage?.tokens;
       const known =
         !!usage &&
-        tokens != null &&
+        tokens !== null &&
+        tokens !== undefined &&
         Number.isSafeInteger(tokens) &&
         tokens >= 0 &&
         usage.contextWindow > 0;

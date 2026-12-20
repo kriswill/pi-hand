@@ -184,6 +184,6 @@ try {
     }
   }
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(root, { recursive: true, force: true });
 }

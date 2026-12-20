@@ -246,6 +246,6 @@ try {
   } catch {
     /* tmux may have exited with the last pane. */
   }
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

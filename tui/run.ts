@@ -191,6 +191,9 @@ export class Run {
         this.tools = 0;
         return outcome;
       }
+      default:
+        // Other Pi events and replies have no effect on this controller.
+        return;
     }
   }
 }

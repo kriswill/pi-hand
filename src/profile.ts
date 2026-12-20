@@ -18,7 +18,13 @@ export function contextLabel(usage?: {
   tokens: number | null;
   contextWindow: number;
 }): string {
-  if (usage == null || usage.tokens == null || usage.contextWindow <= 0) {
+  if (
+    usage === null ||
+    usage === undefined ||
+    usage.tokens === null ||
+    usage.tokens === undefined ||
+    usage.contextWindow <= 0
+  ) {
     return "context unknown";
   }
   return `context ${usage.tokens}/${usage.contextWindow} tokens`;

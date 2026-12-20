@@ -377,6 +377,6 @@ try {
     "Pi CLI: local install, defaults, --hand, constraints, removal and one-shot loading passed.",
   );
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

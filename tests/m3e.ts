@@ -387,6 +387,6 @@ try {
     await handover();
   }
 } finally {
-  server.stop(true);
+  await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }
