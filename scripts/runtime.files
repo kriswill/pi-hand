@@ -25,6 +25,7 @@ src/bash.ts
 src/chrome.ts
 src/colors.ts
 src/context/batch.ts
+src/context/capabilities.ts
 src/context/commands.ts
 src/context/edit-display.ts
 src/context/excerpt.ts
@@ -72,6 +73,7 @@ tui/drafts.ts
 tui/edit-stage.ts
 tui/events.ts
 tui/input.ts
+tui/interruption.ts
 tui/keys.ts
 tui/layout.ts
 tui/login.ts
