@@ -90,7 +90,7 @@
     "type": "git",
     "url": "git+https://github.com/kriswill/pi-hand.git"
   },
-  "homepage": "https://github.com/kriswill/pi-hand#readme",
+  "homepage": "https://pi-hand.dev/",
   "bugs": {
     "url": "https://github.com/kriswill/pi-hand/issues"
   },
