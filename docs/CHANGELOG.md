@@ -1,5 +1,14 @@
 # pi-hand changelog
 
+## 0.3.0
+
+- Run local commands in the standalone terminal with `!git status`. Pi runs the command immediately without starting a model turn. The model can see the result with your next message or during compaction. `!!git status` excludes the command and output from model context, **not** from local Pi history.
+- See the sharing mode before pressing Enter. Use `!shell: command` to choose an installed interpreter for one command, including `!zsh:`, `!nu:`, `!pwsh:` and `!cmd:` on Windows. Pi still needs a Bash-compatible shell. See the [shell guide](CLIENT.md#choose-a-shell-for-one-command).
+- Protect unsent drafts and staged images when switching sessions. If an extension switches unexpectedly, return to the original session and use `/recover`, or explicitly import work with `/recover parked`. Parked drafts live only in memory and are lost on exit.
+- Keep local command replies visible after shell use and refresh the context meter after shared commands. Replaying history no longer double-counts live output. Stale replies no longer overwrite newer session settings, and failed model lookups no longer block reload.
+- Validate saved-session identity on reload, retain Pi diagnostics on failed RPC writes, and handle new event kinds from newer Pi hosts without ending the session.
+- Split the terminal and extension into smaller modules, centralize distribution assembly, and bring production and test code to zero strict lint findings.
+
 ## 0.2.2
 
 - Combine up to 12 exclusions and summaries in one reversible `pictx tidy` transaction in the standalone client.
