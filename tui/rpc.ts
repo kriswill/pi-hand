@@ -1,3 +1,4 @@
+import type { Writable } from "node:stream";
 import { standaloneArgs } from "./launch.ts";
 import { isPromise } from "node:util/types";
 import { root } from "./layout.ts";
@@ -97,9 +98,16 @@ function launch(options: Options) {
       });
 }
 
-type Child = ReturnType<typeof launch>;
-
-function channelForInput(child: Child) {
+type InputProcess = {
+  stdin: {
+    write(data: string): boolean | number | Promise<number>;
+    flush?(): number | Promise<number>;
+    end(): void | number | Promise<number> | Writable;
+  };
+  exited: Promise<number>;
+  kill(signal: NodeJS.Signals): void;
+};
+export function channelForInput(child: InputProcess) {
   let seq = 0;
   let closing = false;
   let forced = false;
@@ -120,9 +128,7 @@ function channelForInput(child: Child) {
     }
     const id = command.id ?? `hand-${++seq}`;
     trackWrite(child.stdin.write(JSON.stringify({ ...command, id }) + "\n"));
-    if ("flush" in child.stdin) {
-      trackWrite(child.stdin.flush());
-    }
+    trackWrite(child.stdin.flush?.());
     return id;
   }
   function close() {
@@ -142,9 +148,9 @@ function channelForInput(child: Child) {
       clearTimeout(force);
     });
   }
-  function check() {
+  function check(diagnostics: string) {
     if (writeFailed) {
-      throw Error("Could not write to Pi.");
+      throw Error(`Could not write to Pi. ${diagnostics.trim()}`.trimEnd());
     }
     if (forced) {
       throw new Error("Pi did not shut down in time; forced exit.");
@@ -205,7 +211,7 @@ export function rpcTransport(
       const received = await readEvents(child.stdout, input, receive);
       const code = await child.exited;
       const diagnostics = await errors;
-      input.check();
+      input.check(diagnostics);
       // Never offer a restart after receiving any RPC event or during shutdown.
       if (!received && !input.closing && code === 1) {
         const conflict = diagnostics
