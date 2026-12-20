@@ -73,6 +73,8 @@
     "ci:build": "bash scripts/ci.sh build",
     "ci:terminal": "bash scripts/ci.sh terminal",
     "ci:development": "bash scripts/ci.sh development",
+    "ci:installed": "bash scripts/ci.sh installed",
+    "ci:packages": "bash scripts/ci.sh packages",
     "ci:distribution": "bash scripts/ci.sh distribution",
     "ci:consumer": "bash scripts/ci.sh consumer",
     "ci": "bash scripts/ci.sh",

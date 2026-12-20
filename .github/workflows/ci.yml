@@ -157,7 +157,27 @@ jobs:
       - name: Live reload and session restoration
         run: bash scripts/ci.sh task reload
 
-  distribution:
+  installed:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-setup
+        with:
+          tool: tmux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pi-hand-npm
+          path: dist/npm
+      - name: Installed login and project trust
+        run: bash scripts/ci.sh task login
+      - name: npm and Bun updates
+        run: bash scripts/ci.sh task update
+
+  packages:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -178,10 +198,6 @@ jobs:
           path: dist
       - name: Install pinned stock Pi
         run: bash scripts/ci.sh stock
-      - name: Installed login and project trust
-        run: bash scripts/ci.sh task login
-      - name: npm and Bun updates
-        run: bash scripts/ci.sh task update
       - name: Lifecycle policy and installed npm tests
         run: bash scripts/ci.sh task package
       - name: Windows ZIP and installer on Linux
@@ -226,7 +242,7 @@ jobs:
 
   # Stable completion marker read by scripts/qualified-run.sh, including on retries.
   qualified:
-    needs: [qualification, build, terminal, development, distribution, consumer]
+    needs: [qualification, build, terminal, development, installed, packages, consumer]
     runs-on: ubuntu-latest
     if: github.ref == 'refs/heads/main' && needs.qualification.outputs.build == 'true'
     permissions:
