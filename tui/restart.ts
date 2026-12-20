@@ -60,10 +60,8 @@ export class Restart {
   }
 
   private trustedDev(sessionId: string) {
-    return (
-      this.client.session.trustedSession ===
-      JSON.stringify({ id: sessionId, cwd: this.client.config.cwd })
-    );
+    const grant = this.client.session.trustedSession;
+    return grant?.id === sessionId && grant.cwd === this.client.config.cwd;
   }
 
   private blocker() {

@@ -1,3 +1,4 @@
+import type { Edit } from "../src/client-channel.ts";
 import {
   rgbColor,
   styleText,
@@ -6,32 +7,6 @@ import {
 } from "@earendil-works/pi-tui";
 import { accent, monochrome, motion } from "./activity.ts";
 import { paint } from "./view.ts";
-
-export interface Edit {
-  actor: "model" | "operator";
-  before: number;
-  after: number;
-  window: number;
-}
-
-// Only numeric observations of a committed projection change can animate.
-export function decodeEdit(payload?: string): Edit | undefined {
-  if (!payload || payload.length > 256) {
-    return;
-  }
-  try {
-    const { actor, before, after, window } = JSON.parse(payload);
-    if (
-      (actor === "model" || actor === "operator") &&
-      window > 0 &&
-      [before, after, window].every((x) => Number.isSafeInteger(x) && x >= 0)
-    ) {
-      return { actor, before, after, window };
-    }
-  } catch {
-    /* unknown version or malformed data */
-  }
-}
 
 // Reference timings in seconds: lift, 2s anticipation, snap, rebound,
 // hold, return. Advance by wall time, not by the number of terminal redraws.

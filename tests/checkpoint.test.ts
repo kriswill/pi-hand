@@ -70,12 +70,8 @@ test("diff distinguishes repeated spaces at a terminal wrap", async () => {
 
 test("a trusted foreign Pi runtime cannot enable recovery in the launch directory", () => {
   const w = new Checkpoint(process.cwd());
-  expect(w.allows(JSON.stringify({ id: "a", cwd: tmpdir() }), "a")).toBe(false);
-  expect(w.allows(JSON.stringify({ id: "a", cwd: process.cwd() }), "b")).toBe(
-    false,
-  );
-  expect(w.allows("a", "a")).toBe(false);
-  expect(w.allows(JSON.stringify({ id: "a", cwd: process.cwd() }), "a")).toBe(
-    true,
-  );
+  expect(w.allows({ id: "a", cwd: tmpdir() }, "a")).toBe(false);
+  expect(w.allows({ id: "a", cwd: process.cwd() }, "b")).toBe(false);
+  expect(w.allows(undefined, "a")).toBe(false);
+  expect(w.allows({ id: "a", cwd: process.cwd() }, "a")).toBe(true);
 });

@@ -1,3 +1,4 @@
+import type { Workspace } from "../src/client-channel.ts";
 // Operator-only, process-local checkpoints. Never traverse workspace links or
 // write through an existing file. Keep the displaced version on successful undo.
 import {
@@ -104,12 +105,11 @@ export class Checkpoint {
   constructor(private root: string) {
     this.root = realpathSync(root);
   }
-  allows(status: string | undefined, session: string | undefined) {
-    if (!status || !session) {
+  allows(grant: Workspace | undefined, session: string | undefined) {
+    if (!grant || !session) {
       return false;
     }
     try {
-      const grant = JSON.parse(status);
       return (
         grant.id === session &&
         grant.cwd === this.root &&

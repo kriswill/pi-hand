@@ -1,3 +1,4 @@
+import { clientAttached } from "../client-channel.ts";
 import type { Pair } from "./inventory.ts";
 import { bashReceipt, uniqueCall } from "./receipt.ts";
 import type { BashCall } from "./receipt.ts";
@@ -300,7 +301,7 @@ export function setupProposals(
       if (verify()) {
         declinedThisRun = proactive();
         outcome = resolved;
-        if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
+        if (clientAttached(pi, ctx)) {
           ctx.ui.notify("Context edit declined. No change.", "info");
         }
       } else {

@@ -23,6 +23,7 @@ pi-hand
 src/accounting.ts
 src/bash.ts
 src/chrome.ts
+src/client-channel.ts
 src/colors.ts
 src/context/batch.ts
 src/context/capabilities.ts

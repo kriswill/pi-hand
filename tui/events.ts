@@ -1,10 +1,12 @@
+import type { Edit } from "../src/client-channel.ts";
 import type { Client, Controls } from "./client.ts";
 import type {
   RpcExtensionUIRequest,
   JsonAgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
 import { clean } from "./view.ts";
-import { decodeEdit, editLine } from "./edit-stage.ts";
+import { readStatus } from "../src/client-channel.ts";
+import { editLine } from "./edit-stage.ts";
 import type { Event } from "./rpc.ts";
 import type { SessionSync } from "./session-sync.ts";
 
@@ -82,34 +84,23 @@ export class Events {
     e: Extract<RpcExtensionUIRequest, { method: "setStatus" }>,
   ) {
     const { restart } = this.controls;
-    const { terminal, edit, chat, run, dialog, session } = this.client;
-    if (e.statusKey === "pi-hand:dev-reload") {
+    const { run, session } = this.client;
+    const signal = readStatus(e.statusKey, e.statusText);
+    if (signal?.kind === "reload") {
       if (
         restart.reload &&
         run.busy &&
         session.state &&
-        e.statusText === session.state.sessionId
+        signal.value === session.state.sessionId
       ) {
         restart.reload.request("Model requested reload");
       }
-    } else if (e.statusKey === "pi-hand:workspace") {
-      session.trustedSession = e.statusText;
-    } else if (e.statusKey === "pi-hand:edit-v1") {
-      const event = decodeEdit(e.statusText);
-      if (event && !session.closing) {
-        if (!dialog.active) {
-          edit.play(event, terminal.columns, terminal.rows);
-        }
-        chat.edit((width) =>
-          edit.showing(event) ? [] : [editLine(event, width)],
-        );
-      }
-    } else if (e.statusKey === "pi-hand:auth") {
-      session.profile.auth = e.statusText;
-    } else if (e.statusKey === "pi-hand:account") {
-      session.profile.account = e.statusText;
-    } else if (e.statusKey === "pi-hand:mcp") {
-      session.profile.mcp = e.statusText;
+    } else if (signal?.kind === "workspace") {
+      session.trustedSession = signal.value;
+    } else if (signal?.kind === "edit") {
+      this.displayEdit(signal.value);
+    } else if (signal) {
+      session.profile[signal.kind] = signal.value;
     } else if (e.statusKey !== "pi-hand") {
       if (e.statusText) {
         session.statuses.set(e.statusKey, e.statusText);
@@ -119,6 +110,16 @@ export class Events {
     }
   }
 
+  private displayEdit(event?: Edit) {
+    const { terminal, edit, chat, dialog, session } = this.client;
+    if (!event || session.closing) {
+      return;
+    }
+    if (!dialog.active) {
+      edit.play(event, terminal.columns, terminal.rows);
+    }
+    chat.edit((width) => (edit.showing(event) ? [] : [editLine(event, width)]));
+  }
   private agent(e: JsonAgentSessionEvent) {
     const { playback, restart, stats } = this.controls;
     const { edit, run, status, devHandoff, session } = this.client;

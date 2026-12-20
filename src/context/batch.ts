@@ -1,3 +1,4 @@
+import { clientAttached } from "../client-channel.ts";
 import { createHash, randomUUID } from "node:crypto";
 import type {
   ExtensionAPI,
@@ -48,9 +49,8 @@ export const response = (challenge: string, title: string) =>
 // This is an operator-trusted RPC client capability, not client authentication.
 export function canReview(pi: ExtensionAPI, ctx: ExtensionContext) {
   return (
-    ctx.mode === "rpc" &&
+    clientAttached(pi, ctx) &&
     ctx.hasUI &&
-    pi.getFlag("hand-client") === true &&
     pi.getFlag("hand-review-v1") === true
   );
 }

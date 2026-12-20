@@ -1,3 +1,4 @@
+import { clientAttached, publish } from "./client-channel.ts";
 import { contextCapabilities } from "./context/capabilities.ts";
 import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
@@ -164,36 +165,22 @@ export function registerProfile(
     standalone &&
     installed &&
     enabled() &&
-    ctx.mode === "rpc" &&
-    pi.getFlag("hand-client") === true &&
+    clientAttached(pi, ctx) &&
     ctx.isProjectTrusted() &&
     !!ctx.sessionManager.getSessionFile() &&
     pi.getActiveTools().includes("bash");
   const authStatus = (ctx: ExtensionContext, model = ctx.model) => {
-    if (
-      ctx.mode !== "rpc" ||
-      !enabled() ||
-      pi.getFlag("hand-client") !== true
-    ) {
+    if (!enabled() || !clientAttached(pi, ctx)) {
       return;
     }
-    const registry = ctx.modelRegistry;
-    const label = !model
-      ? "no model"
-      : registry.isUsingOAuth(model)
-        ? "OAuth configured"
-        : registry.hasConfiguredAuth(model)
-          ? "configured"
-          : "not configured";
-    ctx.ui.setStatus("pi-hand:auth", label);
-    ctx.ui.setStatus(
-      "pi-hand:account",
-      model ? registry.getProviderDisplayName(model.provider) : "unknown",
-    );
+    publishAuth(ctx, model);
   };
   const mcpStatus = (ctx: ExtensionContext) => {
-    if (ctx.mode === "rpc" && enabled() && pi.getFlag("hand-client") === true) {
-      ctx.ui.setStatus("pi-hand:mcp", String(pi.getMcpServers().length));
+    if (enabled() && clientAttached(pi, ctx)) {
+      publish(ctx.ui, {
+        kind: "mcp",
+        value: String(pi.getMcpServers().length),
+      });
     }
   };
   pi.on("model_select", ({ model }, ctx) => {
@@ -230,16 +217,17 @@ export function registerProfile(
       );
     }
     pi.setActiveTools(tools);
-    if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
+    if (clientAttached(pi, ctx)) {
       const manager = ctx.sessionManager;
       const sameRoot =
         manager.getCwd() === ctx.cwd && manager.getHeader()?.cwd === ctx.cwd;
-      ctx.ui.setStatus(
-        "pi-hand:workspace",
-        installed && ctx.isProjectTrusted() && sameRoot
-          ? JSON.stringify({ id: manager.getSessionId(), cwd: ctx.cwd })
-          : undefined,
-      );
+      publish(ctx.ui, {
+        kind: "workspace",
+        value:
+          installed && ctx.isProjectTrusted() && sameRoot
+            ? { id: manager.getSessionId(), cwd: ctx.cwd }
+            : undefined,
+      });
     }
     if (ctx.hasUI) {
       ctx.ui.setStatus(
@@ -392,5 +380,21 @@ export function registerProfile(
         "info",
       );
     },
+  });
+}
+
+function publishAuth(ctx: ExtensionContext, model = ctx.model) {
+  const registry = ctx.modelRegistry;
+  const label = !model
+    ? "no model"
+    : registry.isUsingOAuth(model)
+      ? "OAuth configured"
+      : registry.hasConfiguredAuth(model)
+        ? "configured"
+        : "not configured";
+  publish(ctx.ui, { kind: "auth", value: label });
+  publish(ctx.ui, {
+    kind: "account",
+    value: model ? registry.getProviderDisplayName(model.provider) : "unknown",
   });
 }
