@@ -93,13 +93,16 @@ export function discovery(
         !manager.getLeafId()
       )
         return unavailable();
-      if (command.length > 700 || /[\p{Cc}\p{Cf}]/u.test(command))
+      if (
+        command.length > (command.startsWith("pictx tidy ") ? 4096 : 700) ||
+        /[\p{Cc}\p{Cf}]/u.test(command)
+      )
         return result("Invalid pictx input", true);
       if (!command.startsWith("pictx ")) return result(hint, true);
       const args = command.slice(6);
       if (recall && /^(read|search) /.test(args))
         return await recall.offer(command, _id, ctx, signal);
-      if (offer && /^(exclude|summarize|restore) /.test(args))
+      if (offer && /^(exclude|summarize|restore|tidy) /.test(args))
         return await offer(command, _id, ctx, signal);
       const view = readView(manager);
       const advice = /^review(?: ([\w-]{1,64}))?$/.exec(args);

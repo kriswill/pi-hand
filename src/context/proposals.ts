@@ -1,6 +1,12 @@
 import { ordinaryBash } from "./inventory.ts";
 import { saveEdit } from "./edit-display.ts";
-import { canReview, reviewBatch, type Batch } from "./batch.ts";
+import {
+  canReview,
+  reviewBatch,
+  maxTidy,
+  type Target,
+  type Batch,
+} from "./batch.ts";
 import { exclusionGrant } from "./grant.ts";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -8,7 +14,12 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { kind, readView, validSummary, type Decision } from "./projection.ts";
+import {
+  kind,
+  readView,
+  validModelSummary,
+  type Decision,
+} from "./projection.ts";
 import type { Helper } from "./pictx.ts";
 
 export const proposalHint =
@@ -34,6 +45,41 @@ function parse(
     view.pairs.has(id) &&
     (!automatic ||
       view.rows.some((row) => row.id === id && ordinaryBash(row.message)));
+  if (batches && command.startsWith("pictx tidy ")) {
+    let input: unknown;
+    try {
+      input = JSON.parse(command.slice("pictx tidy ".length));
+    } catch {
+      return;
+    }
+    if (!Array.isArray(input) || input.length < 2 || input.length > maxTidy)
+      return;
+    const targets: Target[] = [];
+    for (const item of input) {
+      const summary = Array.isArray(item);
+      if (summary && (item.length !== 2 || !validModelSummary(item[1]))) return;
+      const id = summary ? item[0] : item;
+      if (
+        typeof id !== "string" ||
+        !/^[\w-]{1,64}$/.test(id) ||
+        targets.some((t) => t.id === id) ||
+        view.manual.has(id) ||
+        view.active.has(id) ||
+        !view.pairs.has(id) ||
+        !view.rows.some((row) => row.id === id && ordinaryBash(row.message))
+      )
+        return;
+      const digest = view.pairs.get(id)!.digest;
+      targets.push(summary ? { id, digest, text: item[1] } : { id, digest });
+    }
+    return {
+      v: 3,
+      action: "tidy",
+      origin: "model",
+      authorization: automatic ? "automatic" : "confirmed",
+      targets,
+    };
+  }
   if (
     batches &&
     /^pictx exclude [\w-]{1,64}(?: [\w-]{1,64}){1,2}$/.test(command)
@@ -72,11 +118,7 @@ function parse(
     return { ...base, action: "restore" };
   if (current) return;
   if (op === "exclude" && !text) return { ...base, action: "exclude" };
-  if (
-    op === "summarize" &&
-    validSummary(text) &&
-    !/[\p{Cf}\p{Zl}\p{Zp}]/u.test(text)
-  )
+  if (op === "summarize" && validModelSummary(text))
     return { ...base, action: "summary", text, author: "model" };
 }
 
@@ -282,7 +324,7 @@ export function setupProposals(
       } else return stale();
       return false;
     };
-    if (decision.v === 2) {
+    if (decision.v !== 1) {
       grant.clear();
       if (declinedThisRun) return declined();
       if (
@@ -294,7 +336,7 @@ export function setupProposals(
       saveEdit(pi, ctx, decision, "model");
       outcome = { ...resolved, saved: decision };
       ctx.ui.notify(
-        `Model context saved: batch exclude (${decision.targets.length}) · /hand context undo`,
+        `Model context saved: batch ${decision.action} (${decision.targets.length}) · /hand context undo`,
         "info",
       );
       return true;
@@ -365,7 +407,7 @@ export function setupProposals(
     if (saved && (!("authorization" in saved) || !saved.authorization)) return;
     const text = !saved
       ? "Not approved. No change. Do not retry automatically."
-      : `Applied: ${saved.action} (${saved.v === 2 ? saved.targets.length + " Bash pairs" : "1 Bash pair"}, ${saved.authorization}). History preserved.`;
+      : `Applied: ${saved.action} (${saved.v !== 1 ? saved.targets.length + " Bash pairs" : "1 Bash pair"}, ${saved.authorization}). History preserved.`;
     const content = [{ type: "text" as const, text }];
     return { messages: [...messages.slice(0, -1), { ...last, content }] };
   }
