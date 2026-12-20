@@ -35,6 +35,7 @@ export function recallDestination(ctx: ExtensionContext) {
   if (key.every((value) => typeof value === "string" && value.trim())) {
     return JSON.stringify(key);
   }
+  return undefined;
 }
 const fingerprint = (rows: View["rows"]) =>
   createHash("sha256").update(JSON.stringify(rows)).digest("hex");
@@ -229,6 +230,7 @@ async function consent(
       ],
     };
   }
+  return undefined;
 }
 function reporter({ work, allowed }: Services) {
   return report; // Only after project() verified every request message. Bind even exact retries

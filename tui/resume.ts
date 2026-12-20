@@ -46,6 +46,7 @@ export function sessionHeader(file: string) {
       closeSync(fd);
     }
   }
+  return undefined;
 }
 
 // Pi names its files <timestamp>_<uuid>.jsonl. UUIDv7 prefixes are time-based;
@@ -97,6 +98,7 @@ export function shortSession(cwd: string, file: string, id: string) {
   } catch {
     // Custom storage or an unreadable directory: keep the exact path hint.
   }
+  return undefined;
 }
 
 export function resolveShortSession(cwd: string, key: string) {

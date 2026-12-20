@@ -211,6 +211,7 @@ function failure(body: RequestBody) {
       { status },
     );
   }
+  return undefined;
 }
 function chunksFor(body: RequestBody) {
   const command = fixture.sequence

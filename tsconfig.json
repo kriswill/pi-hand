@@ -7,6 +7,13 @@
     "allowJs": true,
     "types": ["bun"],
     "strict": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
     "noEmit": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true

@@ -15,6 +15,7 @@ export function field(value: unknown, key: string) {
       return item;
     }
   }
+  return undefined;
 }
 export type Json = string | number | boolean | null | JsonObject | Array<Json>;
 export interface JsonObject {

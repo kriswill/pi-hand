@@ -86,6 +86,7 @@ function singleDecision(
   if (op === "summarize" && validModelSummary(text)) {
     return { ...base, action: "summary", text, author: "model" };
   }
+  return undefined;
 }
 
 function tidy(
@@ -142,4 +143,5 @@ function tidyTarget(view: View, item: unknown): Target | undefined {
   if (item.length === 2 && validModelSummary(text)) {
     return { id, digest, text };
   }
+  return undefined;
 }

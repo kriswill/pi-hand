@@ -153,6 +153,7 @@ function validate(
   if (!command.startsWith("pictx ")) {
     return result(hint, true);
   }
+  return undefined;
 }
 function metadata(
   args: string,

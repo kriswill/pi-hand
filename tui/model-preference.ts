@@ -45,6 +45,7 @@ export function modelPreference(args: Array<string>, dir = getAgentDir()) {
       } catch {
         /* absent or unreadable: keep Pi's selection */
       }
+      return undefined;
     },
     save({ provider, id }: Choice) {
       const data = JSON.stringify({ provider, id }) + "\n";

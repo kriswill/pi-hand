@@ -77,6 +77,7 @@ function metadata(dir: string) {
   if (typeof version === "string" && /^[0-9a-z.+-]{1,48}$/i.test(version)) {
     return { name, version };
   }
+  return undefined;
 }
 
 // Never import candidates or use them to choose an updater. Only --doctor probes off-PATH Bun prefixes.
@@ -163,6 +164,7 @@ function shortCommand(mode: string, active: string, cwd: string, path: string) {
   if (mode === "source" && active === cwd && !windows) {
     return "./pi-hand";
   }
+  return undefined;
 }
 
 export function updateWarnings() {

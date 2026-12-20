@@ -27,6 +27,7 @@ export function selection(command: string) {
   if (needle && Array.from(needle).length <= 120) {
     return { id: present(search[1]), needle: needle.toLowerCase() };
   }
+  return undefined;
 }
 export type Selection = NonNullable<ReturnType<typeof selection>>;
 

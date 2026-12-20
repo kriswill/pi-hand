@@ -242,6 +242,7 @@ export class SessionSync {
       return false;
     }
     session.syncing = undefined;
+    return undefined;
   }
   private applyReply(e: RpcResponse, part: boolean) {
     const { session } = this.client;

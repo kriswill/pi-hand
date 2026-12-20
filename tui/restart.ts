@@ -78,6 +78,7 @@ export class Restart {
     if (session.firstSync && !session.syncFailed && !dialog.active) {
       return this.startup;
     }
+    return undefined;
   };
 
   pending() {
@@ -200,5 +201,6 @@ export class Restart {
       );
       throw Error("Could not restart the dev launcher.");
     }
+    return undefined;
   }
 }

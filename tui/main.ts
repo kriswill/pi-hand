@@ -102,6 +102,7 @@ async function start(
     return app.actions.login;
   }
   offerResume(app, config, scripted);
+  return undefined;
 }
 function offerResume(
   app: ReturnType<typeof wire>,

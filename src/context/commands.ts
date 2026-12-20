@@ -139,6 +139,7 @@ export function setupContext(
       }
       state.warning = reason;
     }
+    return undefined;
   });
 
   function hasWork() {

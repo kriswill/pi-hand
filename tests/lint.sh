@@ -46,3 +46,16 @@ echo 'export {};' >src/sample.ts
 bun run ./lint.ts --prune
 [[ ! -s lint-baseline.txt ]]
 bun run ./lint.ts
+# The shared preset exempts test files. Our test doubles must stay type-safe.
+cat >tests/unsafe.test.ts <<'TS'
+export function fixture(input: any, optional?: string) {
+  const parsed = JSON.parse(input);
+  return optional!.includes(parsed.name);
+}
+TS
+reject
+grep -q 'no-explicit-any' result
+grep -q 'no-non-null-assertion' result
+grep -q 'no-unsafe-assignment' result
+grep -q 'no-unsafe-member-access' result
+grep -q 'no-unsafe-argument' result

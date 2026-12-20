@@ -183,6 +183,7 @@ export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
       stop(ctx, "cannot identify protected input");
       return { cancel: true };
     }
+    return undefined;
   });
   restoreProtected(pi, active);
 }

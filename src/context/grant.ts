@@ -98,6 +98,7 @@ function targetPair(ctx: ExtensionContext, id: string, current: () => boolean) {
   if (!view.active.has(id) && !view.manual.has(id)) {
     return view.pairs.get(id);
   }
+  return undefined;
 }
 function refuse(ctx: ExtensionContext) {
   ctx.ui.notify(

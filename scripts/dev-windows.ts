@@ -45,4 +45,5 @@ function decodeRestart(value: unknown) {
   ) {
     return { args, id, handoff, restartAt };
   }
+  return undefined;
 }

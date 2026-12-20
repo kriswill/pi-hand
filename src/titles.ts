@@ -92,6 +92,7 @@ function withoutTitle(messages: ContextWithSystemEvent["messages"]) {
     );
     return { messages: messages.with(i, { ...message, toolsAdded }) };
   }
+  return undefined;
 }
 type TitleState = {
   session?: string;

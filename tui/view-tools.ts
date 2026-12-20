@@ -53,6 +53,7 @@ function failurePreview(output: string, width: number, bash: boolean) {
       width,
     ).slice(0, 6);
   }
+  return undefined;
 }
 
 function appendCall(

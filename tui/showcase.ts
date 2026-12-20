@@ -86,6 +86,7 @@ function tracePair(result: string) {
   } catch {
     /* discovery failed */
   }
+  return undefined;
 }
 
 // Only the disposable demo creates this one-shot reviewer. Bind its answer to
@@ -150,6 +151,7 @@ function userPrompt(content?: unknown) {
       "text",
     );
   }
+  return undefined;
 }
 const failed = {
   text: "I couldn’t verify the sample. Expand the shell output with **Ctrl+O**, then type `demo` to retry.",
