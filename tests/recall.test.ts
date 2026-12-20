@@ -106,7 +106,21 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
     isProjectTrusted: () => true,
     hasPendingMessages: () => false,
   } as unknown as ExtensionContext;
-  const recall = setupRecall(pi, () => true);
+  let prompts = 0;
+  Object.assign(ctx, {
+    hasUI: mode === "confirm",
+    ui: {
+      input: async () => {
+        prompts++;
+        return undefined;
+      },
+    },
+  });
+  const recall = setupRecall(
+    pi,
+    () => true,
+    () => mode === "confirm",
+  );
   setupContext(pi, () => true, undefined, recall);
   const event = (name: string) =>
     handlers.get(name)?.forEach((f) => f({}, ctx));
@@ -128,7 +142,7 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
       { messages: { content: { text: string }[] }[] } | undefined;
     return result?.messages.at(-1)?.content[0]?.text;
   }
-  return { event, model, ctx, offer, send, entries };
+  return { event, model, ctx, offer, send, entries, prompts: () => prompts };
 }
 
 test("only model-excluded non-helper Bash; reject ambiguous or retired sources", async () => {
@@ -203,4 +217,15 @@ test("no hint destination, acceptance or delivery for virtual or unresolved rout
     expect(await h.send()).not.toContain("DATA");
     expect(await h.offer()).toBe(false);
   }
+});
+
+test("recall timeout survives agent continuation until settlement", async () => {
+  const h = harness("echo DATA", "confirm");
+  expect(await h.offer()).toBe(false);
+  h.event("agent_start");
+  expect(await h.offer()).toBe(false);
+  expect(h.prompts()).toBe(1);
+  h.event("agent_settled");
+  expect(await h.offer()).toBe(false);
+  expect(h.prompts()).toBe(2);
 });

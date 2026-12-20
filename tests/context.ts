@@ -358,6 +358,7 @@ try {
       const receipt = (overflow ? primary[1]!.messages : wire()).at(
         -1,
       )!.content;
+      assert.match(receipt, /compactions 1 .*last review none/);
       assert.ok(
         receipt.includes(`context compacted: automatic ${reason};`),
         receipt,

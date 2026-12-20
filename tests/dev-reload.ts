@@ -578,7 +578,7 @@ try {
     "-k",
     "-c",
     cwd,
-    `${hint} --no-hand-telemetry; echo EXIT=$?; exec bash --norc`,
+    `${hint} --no-hand-telemetry --hand-read-only; echo EXIT=$?; exec bash --norc`,
   );
   await wait("SHORT RESUME ANSWER");
   await wait("Loading session", true);
@@ -590,13 +590,19 @@ try {
   fixture.reply = "OPT OUT SURVIVED";
   submit("measure after opt-out reload");
   await wait("OPT OUT SURVIVED");
+  // Pi keeps earlier system messages in history. Check the latest instruction.
+  const currentPrompt = requests
+    .at(-1)!
+    .messages.findLast((m) => m.role === "system");
+  assert.match(JSON.stringify(currentPrompt), /Read-only metadata/);
+  assert.doesNotMatch(JSON.stringify(currentPrompt), /Choose obsolete/);
   assert.equal(requests.length, before + 1);
   assert.ok(!JSON.stringify(requests.at(-1)).includes(marker));
   submit("/quit");
   await wait("EXIT=0");
   assert.equal(
     tm("capture-pane", "-pJ").trim().split("\n")[0],
-    `${hint} --no-hand-telemetry`,
+    `${hint} --no-hand-telemetry --hand-read-only`,
   );
   await rm(join(agent, "models.json"));
   tm(

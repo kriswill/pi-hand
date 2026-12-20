@@ -33,6 +33,7 @@ export async function reviewBatch(
   ctx: ExtensionContext,
   batch: Batch,
   pairs: Map<string, Pair>,
+  timeout?: number,
 ) {
   const members = batch.targets.map((t) => pairs.get(t.id)!);
   const total = members.reduce((n, p) => n + p.bytes, 0);
@@ -49,7 +50,7 @@ export async function reviewBatch(
   ].join("\n");
   const challenge = reviewPrefix + randomUUID();
   return (
-    (await ctx.ui.input(title, challenge, { signal: ctx.signal })) ===
+    (await ctx.ui.input(title, challenge, { signal: ctx.signal, timeout })) ===
     response(challenge, title)
   );
 }

@@ -57,6 +57,7 @@ export async function rpcTurn({
     });
   try {
     const previews: string[] = [];
+    const timeouts: (number | undefined)[] = [];
     const notes: string[] = [];
     let errors = 0,
       dialogs = 0;
@@ -105,6 +106,7 @@ export async function rpcTurn({
         if (e.method === "input" || e.method === "confirm") dialogs++;
         if (e.method === "input") {
           previews.push(e.title);
+          timeouts.push(e.timeout);
           const yes = approve || (grant && e.title.startsWith("Delegate ONE"));
           const reply = e.placeholder?.startsWith(reviewPrefix)
             ? response(e.placeholder, e.title)
@@ -137,6 +139,7 @@ export async function rpcTurn({
     else assert.equal(calls.length, command ? steps + 1 : 1);
     return {
       previews,
+      timeouts,
       notes,
       errors,
       dialogs,

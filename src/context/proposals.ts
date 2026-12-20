@@ -96,10 +96,16 @@ export function uniqueCall(
   );
 }
 
-export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
+export function setupProposals(
+  pi: ExtensionAPI,
+  enabled: (ctx: ExtensionContext) => boolean,
+  batchEnabled = () => pi.getFlag("hand-batch") === true,
+  proactive = () => false,
+) {
   const grant = exclusionGrant();
+  let declinedThisRun = false;
   const batches = (ctx: ExtensionContext) =>
-    pi.getFlag("hand-batch") === true && canReview(pi, ctx);
+    batchEnabled() && canReview(pi, ctx);
   let pending: Pending | undefined;
   // A pending tool result is durable. Only its immediately following request
   // (or a retry at that same leaf) can carry an authoritative outcome.
@@ -118,15 +124,20 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     outcome = undefined;
     epoch++;
   };
+  // Pi also starts an agent on internal retries and continuations.
   pi.on("agent_start", expire);
-  pi.on("session_start", expire);
+  const reset = () => {
+    declinedThisRun = false;
+    expire();
+  };
+  pi.on("session_start", reset);
   pi.on("session_tree", expire);
   pi.on("session_shutdown", expire);
   pi.on("session_before_compact", expire);
   pi.on("session_compact", expire);
-  pi.on("agent_settled", expire);
+  pi.on("agent_settled", reset);
   const allowed = (ctx: ExtensionContext) =>
-    enabled() &&
+    enabled(ctx) &&
     ctx.hasUI &&
     ctx.isProjectTrusted() &&
     !ctx.signal?.aborted &&
@@ -161,6 +172,16 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
       expire();
       return reject;
     }
+    if (declinedThisRun && !grant.pending())
+      return {
+        ...reject,
+        content: [
+          {
+            type: "text",
+            text: "Context edit declined this run. Do not retry automatically.",
+          },
+        ],
+      };
     if (!allowed(ctx) || signal?.aborted || !call) return reject;
     const manager = ctx.sessionManager;
     const view = readView(manager);
@@ -236,8 +257,10 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     const view = verify();
     if (!view) return stale();
     const resolved = { session: p.session, result: resultId!, call: p.call };
+    const timeout = proactive() ? 60_000 : undefined;
     const declined = () => {
       if (verify()) {
+        declinedThisRun = proactive();
         outcome = resolved;
         if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true)
           ctx.ui.notify("Context edit declined. No change.", "info");
@@ -246,7 +269,9 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     };
     if (decision.v === 2) {
       grant.clear();
-      if (!(await reviewBatch(ctx, decision, view.pairs))) return declined();
+      if (declinedThisRun) return declined();
+      if (!(await reviewBatch(ctx, decision, view.pairs, timeout)))
+        return declined();
       if (!verify()) return stale();
       saveEdit(pi, ctx, decision, "model");
       outcome = { ...resolved, saved: decision };
@@ -268,9 +293,11 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
       `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}\n${effect}\n` +
       "History stays on this branch. /hand context undo reverses the change. Type yes to confirm.";
     const delegated = grant.consume(ctx, decision, p.leaf);
+    if (declinedThisRun && !delegated) return declined();
     if (
       !delegated &&
-      (await ctx.ui.input(prompt, "yes", { signal: ctx.signal })) !== "yes"
+      (await ctx.ui.input(prompt, "yes", { signal: ctx.signal, timeout })) !==
+        "yes"
     )
       return declined();
     if (!verify()) return stale();
@@ -319,5 +346,12 @@ export function setupProposals(pi: ExtensionAPI, enabled: () => boolean) {
     const content = [{ type: "text" as const, text }];
     return { messages: [...messages.slice(0, -1), { ...last, content }] };
   }
-  return { offer, commit, permission, report, hasOutcome: () => !!outcome };
+  return {
+    offer,
+    commit,
+    permission,
+    report,
+    declined: () => declinedThisRun,
+    hasOutcome: () => !!outcome,
+  };
 }

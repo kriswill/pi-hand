@@ -3,7 +3,12 @@ import { ordinaryBash } from "./inventory.ts";
 import type { readView } from "./projection.ts";
 
 type View = ReturnType<typeof readView>;
-type Options = { checkpoint: boolean; proposals: boolean; recall: number };
+type Options = {
+  checkpoint: boolean;
+  proposals: boolean;
+  recall: number;
+  onOverview?: (hasLarge: boolean) => void;
+};
 const large = 16 * 1024;
 const medium = 4096;
 
@@ -41,6 +46,7 @@ export function review(view: View, id: string | undefined, opts: Options) {
       rows.push(
         "pictx review ID for estimates. Size and age do not establish relevance.",
       );
+    opts.onOverview?.(big.length > 0);
     return rows.join("\n");
   }
   if (!age.has(id)) return;

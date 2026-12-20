@@ -1,3 +1,4 @@
+import { setupMonitor } from "../src/context/monitor.ts";
 import { expect, test } from "bun:test";
 import {
   buildSessionProjection,
@@ -313,7 +314,12 @@ async function trial(mode: string, during?: string) {
       },
     },
   } as unknown as ExtensionContext;
-  const p = setupProposals(pi, () => true);
+  const p = setupProposals(
+    pi,
+    () => true,
+    undefined,
+    () => mode === "denied",
+  );
   if (mode === "manual")
     manager.append({
       type: "custom",
@@ -366,6 +372,12 @@ async function trial(mode: string, during?: string) {
   } else {
     await p.commit(messages, ctx);
     if (during || !writes) expect(p.report(messages, ctx)).toBeUndefined();
+  }
+  if (mode === "denied") {
+    handlers.get("agent_start")!();
+    expect(p.declined()).toBe(true);
+    handlers.get("agent_settled")!();
+    expect(p.declined()).toBe(false);
   }
   return { writes, confirmed };
 }
@@ -733,4 +745,136 @@ test("review ranks unlocked original pairs only; sizes and age inform, never gra
     expect(ask(id)).toContain("lock: manual");
     expect(ask(id)).not.toMatch(/pictx|attempts left/);
   }
+});
+
+test("monitor only reuses inventory across safe current-turn appends", () => {
+  const manager = state();
+  let reads = 0;
+  const project = manager.buildSessionProjection;
+  manager.buildSessionProjection = () => {
+    reads++;
+    return project();
+  };
+  const hooks = new Map<string, () => void>();
+  const monitor = setupMonitor({
+    on: hooks.set.bind(hooks),
+    getSettings: () => ({}),
+  } as unknown as ExtensionAPI);
+  const ctx = { sessionManager: manager } as unknown as ExtensionContext;
+  const sample = () => monitor.signal(ctx, undefined, 1);
+  expect(sample()).toContain("eligible 1/");
+  manager.append({ type: "message", message: stop });
+  expect(sample()).toContain("eligible 1/");
+  expect(reads).toBe(1);
+  manager.append({ type: "message", message: user });
+  expect(sample()).toContain("eligible 1/");
+  expect(reads).toBe(2);
+  manager.append({ type: "message", message: assistant });
+  expect(sample()).toContain("eligible 0/");
+  expect(reads).toBe(3);
+  hooks.get("session_tree")!();
+  expect(sample()).toContain("eligible 0/");
+  expect(reads).toBe(4);
+});
+
+test("suppressed and failed requests do not consume HIGH", () => {
+  const hooks = new Map<string, (e: object) => void>();
+  const monitor = setupMonitor({
+    on: hooks.set.bind(hooks),
+    getSettings: () => ({}),
+  } as unknown as ExtensionAPI);
+  const ctx = { sessionManager: state() } as unknown as ExtensionContext;
+  const sample = (available: boolean) =>
+    monitor.signal(
+      ctx,
+      { tokens: 90, contextWindow: 100, percent: 90 },
+      1,
+      available,
+    );
+  expect(sample(false)).not.toContain("HIGH");
+  expect(sample(true)).toContain("HIGH");
+  const finish = (stopReason: string) =>
+    hooks.get("message_end")!({ message: { role: "assistant", stopReason } });
+  finish("error");
+  expect(sample(true)).toContain("HIGH");
+  finish("toolUse");
+  expect(sample(true)).toContain("review due");
+});
+
+test("first small candidate under sustained HIGH gets one reminder after the user boundary", () => {
+  for (const pressure of [84, 85, 91]) {
+    const manager = state([user, assistant, result, stop]);
+    const hooks = new Map<string, (e: object) => void>();
+    const monitor = setupMonitor({
+      on: hooks.set.bind(hooks),
+      getSettings: () => ({}),
+    } as unknown as ExtensionAPI);
+    const ctx = { sessionManager: manager } as unknown as ExtensionContext;
+    const sample = (available = true, known = true) =>
+      monitor.signal(
+        ctx,
+        known
+          ? { tokens: pressure, contextWindow: 100, percent: pressure }
+          : undefined,
+        1,
+        available,
+      );
+    const finish = (stopReason: string) =>
+      hooks.get("message_end")!({ message: { role: "assistant", stopReason } });
+    expect(sample()).toContain(
+      pressure >= 85 ? "HIGH: no candidates" : "REVIEW: no candidates",
+    );
+    finish("stop");
+    expect(sample()).toContain("eligible 0/");
+    manager.append({ type: "message", message: user });
+    expect(sample(false)).not.toContain("review due");
+    expect(sample(true, false)).not.toContain("review due");
+    const first = sample();
+    expect(first).toContain("eligible 1/");
+    expect(first).not.toMatch(/LARGE|HIGH|REVIEW/);
+    expect(first.includes("review due")).toBe(pressure >= 85);
+    finish("error");
+    expect(sample().includes("review due")).toBe(pressure >= 85);
+    finish("toolUse");
+    expect(sample()).not.toMatch(/review due|HIGH/);
+  }
+});
+
+test("an overview during denial only acknowledges large results it actually saw", async () => {
+  const { discovery } = await import("../src/context/pictx.ts");
+  const manager = state();
+  const pi = {
+    on() {},
+    getSettings: () => ({}),
+    getActiveTools: () => ["bash"],
+  } as unknown as ExtensionAPI;
+  const ctx = {
+    sessionManager: manager,
+    isProjectTrusted: () => true,
+    getContextUsage: () => undefined,
+  } as unknown as ExtensionContext;
+  const monitor = setupMonitor(pi);
+  const run = discovery(pi, undefined, undefined, monitor.reviewed);
+  const sample = (active: boolean) => monitor.signal(ctx, undefined, 1, active);
+  const overview = await run("pictx review", "first", ctx);
+  expect(overview.content[0]!.text).toContain("0 >=16 KiB");
+  for (const message of [
+    user,
+    { ...assistant, content: [{ ...call, id: "big" }] },
+    {
+      ...result,
+      toolCallId: "big",
+      content: [{ type: "text", text: "x".repeat(16384) }],
+    },
+    stop,
+    user,
+  ])
+    manager.append({ type: "message", message });
+  expect(sample(false)).not.toContain("LARGE");
+  expect(sample(true)).toContain("LARGE: pictx review");
+  await run("pictx review id-1", "detail", ctx);
+  expect(sample(true)).toContain("LARGE");
+  const updated = await run("pictx review", "second", ctx);
+  expect(updated.content[0]!.text).toContain("1 >=16 KiB");
+  expect(sample(true)).not.toMatch(/LARGE|review due/);
 });

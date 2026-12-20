@@ -1,6 +1,7 @@
 import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
 import { recallHint } from "./context/excerpt.ts";
+import { setupMonitor } from "./context/monitor.ts";
 import { setupTelemetry } from "./telemetry.ts";
 import { batchHint, canReview } from "./context/batch.ts";
 import { setupProposals, proposalHint } from "./context/proposals.ts";
@@ -8,7 +9,7 @@ import {
   contextPolicy,
   discovery,
   hint,
-  readOnlyHint,
+  actionPolicy,
 } from "./context/pictx.ts";
 import { setupRollover } from "./context/rollover.ts";
 import { setupContext } from "./context/commands.ts";
@@ -71,35 +72,57 @@ export function registerProfile(
     type: "boolean",
     default: false,
     description:
-      "Enable protected automatic rollover and optional pictx capabilities",
+      "Use protected rollover instead of proactive defaults; proposals and recall require separate flags",
   });
   const pictx = () => enabled() && pi.getFlag("hand-pictx") === true;
   pi.registerFlag("hand-proposals", {
     type: "boolean",
     default: false,
-    description:
-      "Allow pictx to ask for confirmation of a proposed context change",
+    description: "With --hand-pictx: allow confirmed context proposals",
   });
   pi.registerFlag("hand-batch", {
     type: "boolean",
     default: false,
-    description: "Allow confirmed 2-3 pair exclusions in the standalone client",
+    description:
+      "With --hand-pictx and --hand-proposals: allow confirmed standalone batch exclusions",
   });
   pi.registerFlag("hand-review-v1", {
     type: "boolean",
     default: false,
     description: "Trusted client supports batch previews",
   });
-  const writes = () => pictx() && pi.getFlag("hand-proposals") === true;
-  const proposals = setupProposals(pi, writes);
+  pi.registerFlag("hand-read-only", {
+    type: "boolean",
+    default: false,
+    description: "Disable model edit proposals and recall",
+  });
+  const proactive = () => enabled() && !pictx();
+  const writable = () => enabled() && pi.getFlag("hand-read-only") !== true;
+  const writes = () =>
+    writable() && (proactive() || pi.getFlag("hand-proposals") === true);
+  const batches = () => proactive() || pi.getFlag("hand-batch") === true;
+  // Raw RPC reports hasUI even when nobody handles dialog requests.
+  const interactive = (ctx: ExtensionContext) =>
+    ctx.hasUI &&
+    (ctx.mode !== "rpc" || (standalone && pi.getFlag("hand-client") === true));
+  const permitted = (ctx: ExtensionContext) =>
+    pictx() || (interactive(ctx) && policy?.(ctx) === true);
+  const proposals = setupProposals(
+    pi,
+    (ctx) => writes() && permitted(ctx),
+    batches,
+    proactive,
+  );
   pi.registerFlag("hand-recall", {
     type: "boolean",
     default: false,
     description:
-      "Let the current provider receive excerpts of model-excluded Bash results, including on resume (requires --hand-pictx)",
+      "With --hand-pictx, allow recall without per-request confirmation (including on resume)",
   });
-  const reads = () => pictx() && pi.getFlag("hand-recall") === true;
-  const recall = setupRecall(pi, reads);
+  const reads = () =>
+    writable() && (proactive() || pi.getFlag("hand-recall") === true);
+  const recall = setupRecall(pi, (ctx) => reads() && permitted(ctx), proactive);
+  const monitor = setupMonitor(pi);
   const context = setupContext(pi, enabled, proposals, recall);
   setupRollover(pi, pictx);
   let installed = false;
@@ -114,7 +137,21 @@ export function registerProfile(
   });
   let guidance: ((ctx: ExtensionContext) => Dynamic | undefined) | undefined;
   // The standalone launcher resolves its own default and explicit opt-out.
-  const telemetry = setupTelemetry(pi, enabled, !standalone);
+  let policy: ((ctx: ExtensionContext) => boolean) | undefined;
+  const telemetry = setupTelemetry(
+    pi,
+    enabled,
+    !standalone,
+    (ctx, usage, calls) =>
+      policy?.(ctx)
+        ? monitor.signal(
+            ctx,
+            usage,
+            calls,
+            writes() && interactive(ctx) && !proposals.declined(),
+          )
+        : "",
+  );
   const feedback = setupFeedback(
     pi,
     enabled,
@@ -158,6 +195,7 @@ export function registerProfile(
   });
   pi.on("session_start", (_event, ctx) => {
     guidance = undefined;
+    policy = undefined;
     const compact = ui.start(ctx);
     if (!enabled()) return;
     authStatus(ctx);
@@ -177,6 +215,8 @@ export function registerProfile(
           pi,
           writes() ? proposals.offer : undefined,
           reads() ? recall : undefined,
+          proactive() ? monitor.reviewed : undefined,
+          (current) => !permitted(current) || proposals.declined(),
         ),
         dev ? canReload : undefined,
       );
@@ -202,6 +242,7 @@ export function registerProfile(
   pi.on("before_agent_start", (event, ctx) => {
     if (!enabled()) return;
     guidance = undefined;
+    policy = undefined;
     const options = event.systemPromptOptions;
     options.selectedTools = shellOnly(options.selectedTools);
     const useDefault =
@@ -223,13 +264,33 @@ export function registerProfile(
       ) {
         options.customPrompt += `\n${hint}`;
         // Preserve the explicit pictx strategy experiments, including passive.
-        if (!pictx())
-          options.customPrompt += ` ${readOnlyHint}\n${contextPolicy}`;
-        if (writes()) options.customPrompt += " " + proposalHint;
-        if (writes() && pi.getFlag("hand-batch") === true && canReview(pi, ctx))
-          options.customPrompt += " " + batchHint;
-        if (reads() && recallDestination(ctx))
+        if (proactive() && writes() && interactive(ctx))
+          options.customPrompt += `\n${contextPolicy}`;
+        if (writes() && (interactive(ctx) || pictx())) {
+          if (proactive()) options.customPrompt += " " + actionPolicy;
+          options.customPrompt += " " + proposalHint;
+          if (batches() && canReview(pi, ctx))
+            options.customPrompt += " " + batchHint;
+        } else if (proactive())
+          options.customPrompt +=
+            " Read-only metadata. Keep logs intact; use targeted reads and short tool outputs.";
+        if (
+          reads() &&
+          (!proactive() || interactive(ctx)) &&
+          recallDestination(ctx)
+        ) {
           options.customPrompt += " " + recallHint;
+          if (proactive())
+            options.customPrompt += " Recall requires separate confirmation.";
+        }
+        if (proactive()) {
+          const preamble = options.customPrompt;
+          policy = (current) =>
+            options.forceSystemPrompt === undefined &&
+            options.customPrompt === preamble &&
+            current.getSystemPrompt().startsWith(preamble) &&
+            pi.getActiveTools().includes("bash");
+        }
         const strategy =
           pictx() && feedback.active()
             ? pi.getFlag("hand-strategy")

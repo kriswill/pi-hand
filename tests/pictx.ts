@@ -75,16 +75,17 @@ try {
   assert.ok(shared > 0);
   assert.equal(
     defaults.length - explicit.length,
-    446,
+    963,
     "update docs/M3.md if the policy changes",
   );
   console.log(
     `Default vs --hand-pictx: +${defaults.length - explicit.length} JSON bytes; ${shared} shared prefix bytes`,
   );
   assert.match(prompt, /pictx status.*review.*impact ID/);
-  assert.match(prompt, /Read-only metadata/);
-  assert.match(prompt, /Context policy:.*70%.*pictx review.*85%/);
-  assert.doesNotMatch(prompt, /pictx (exclude|read|search|restore)/);
+  assert.match(prompt, /Choose obsolete logs yourself/);
+  assert.match(prompt, /Context policy:.*70%.*85%.*pictx review/);
+  assert.match(prompt, /pictx exclude.*pictx read.*pictx search.*confirmation/);
+  assert.match(prompt, /2-3 IDs/);
   for (const cmd of [
     "pictx review",
     "pictx list largest",
@@ -94,10 +95,40 @@ try {
     assert.match(trial.output, /Bash|description/);
     assert.doesNotMatch(trial.output, /PRIVATE|printf|AGENTS/);
   }
-  for (const cmd of [`pictx exclude ${id}`, `pictx read ${id}`]) {
-    const trial = await run(fork(), cmd, ["--hand-proposals", "--hand-recall"]);
-    assert.equal(trial.dialogs, 0);
-    assert.match(trial.output, /pictx status/);
+  for (const mode of [[], ["--hand-pictx"]]) {
+    for (const cmd of [`pictx exclude ${id}`, `pictx read ${id} 1:1`]) {
+      const trial = await run(fork(), cmd, [
+        ...mode,
+        "--hand-read-only",
+        "--hand-proposals",
+        "--hand-recall",
+      ]);
+      assert.doesNotMatch(
+        JSON.stringify(trial.first.messages[0]),
+        /pictx exclude|pictx read|Context policy/,
+      );
+      assert.equal(trial.dialogs, 0);
+      assert.match(trial.output, /pictx status/);
+    }
+  }
+  for (const stock of [false, true]) {
+    const locked = await rpcTurn({
+      cwd,
+      env,
+      path: fork(),
+      stock,
+      message: "Read only",
+      command: `pictx exclude ${id}`,
+      flags: stock
+        ? ["-e", join(import.meta.dir, ".."), "--hand"]
+        : ["--system-prompt", "CUSTOM"],
+    });
+    assert.equal(locked.dialogs, 0);
+    assert.match(locked.output, /unavailable/);
+    assert.doesNotMatch(
+      JSON.stringify(locked.first.messages[0]),
+      /Context policy/,
+    );
   }
   const deniedDefault = await run(fork(), "pictx review", ["--no-approve"]);
   assert.match(deniedDefault.output, /unavailable/);
@@ -266,6 +297,59 @@ try {
     r.last.messages.some(
       (m) => m.role === "tool" && m.content.includes("PRIVATE_RESULT"),
     );
+  const repeated = (path: string, command: string) =>
+    rpcTurn({
+      cwd,
+      env,
+      path,
+      flags: [],
+      message: "Respect denial",
+      command: [1, 2].map(() => ({ command, description: "Review" })),
+    });
+  const repeatedEdit = await repeated(fork(), `pictx exclude ${id}`);
+  assert.deepEqual(repeatedEdit.timeouts, [60000]);
+  assert.match(repeatedEdit.output, /declined this run/);
+  const proactive = fork();
+  const act = (command: string, yes = false) =>
+    run(proactive, `pictx ${command}`, [], "CONTEXT", yes);
+  const refused = await act(`exclude ${id}`);
+  assert.equal(refused.dialogs, 1);
+  assert.ok(originalPresent(refused));
+  assert.match(refused.output, /Not approved/);
+  const saved = await act(`exclude ${id}`, true);
+  assert.equal(saved.dialogs, 1);
+  assert.ok(!originalPresent(saved));
+  assert.match(saved.output, /Applied: exclude/);
+  const blocked = await act(`read ${id} 1:1`);
+  assert.equal(blocked.dialogs, 1);
+  assert.match(blocked.output, /Recall not approved/);
+  assert.match(blocked.previews[0]!, /1:1/);
+  assert.deepEqual(
+    (await repeated(proactive, `pictx read ${id} 1:1`)).timeouts,
+    [60000],
+  );
+  assert.doesNotMatch(JSON.stringify(blocked.last), /PRIVATE_RESULT/);
+  const excerpt = await act(`search ${id} _result`, true);
+  assert.match(excerpt.previews[0]!, /Allow pictx recall/);
+  assert.match(excerpt.output, /PRIVATE_RESULT/);
+  assert.ok(originalPresent(await act(`restore ${id}`, true)));
+  const summaryDefault = await act(`summarize ${id} useful fact`, true);
+  assert.match(
+    JSON.stringify(summaryDefault.last),
+    /Model summary of Bash output/,
+  );
+  assert.ok(!originalPresent(summaryDefault));
+  const twinIds = later.slice(1).map((row) => JSON.parse(row).id);
+  const group = await run(
+    lifecycle,
+    `pictx exclude ${twinIds.join(" ")}`,
+    [],
+    "GROUP",
+    true,
+  );
+  assert.equal(group.dialogs, 1);
+  assert.deepEqual(group.timeouts, [60000]);
+  assert.match(group.output, /Applied: exclude .*2 Bash pairs/);
   const readonly = await run(
     target,
     `pictx exclude ${id}`,

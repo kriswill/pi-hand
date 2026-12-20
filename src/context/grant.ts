@@ -79,5 +79,5 @@ export function exclusionGrant() {
       decision.digest === g.digest
     );
   }
-  return { clear, authorize, consume };
+  return { clear, authorize, consume, pending: () => !!grant };
 }
