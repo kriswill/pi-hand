@@ -212,21 +212,7 @@ try {
       JSON.stringify({ id: "demo", type: "prompt", message: prompt }) + "\n",
     );
     await child.stdin.flush();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let closed = false;
-    for await (const chunk of child.stdout) {
-      const lines = (buffer + decoder.decode(chunk, { stream: true })).split(
-        "\n",
-      );
-      buffer = required(lines.pop());
-      consumeLines(lines);
-      // Close input once the turn settles, but drain stdout through Pi's final writes.
-      if (!closed && settled && accepted) {
-        await child.stdin.end();
-        closed = true;
-      }
-    }
+    await drain(child);
   } finally {
     if (child.exitCode === null) {
       await child.stdin.end();
@@ -263,6 +249,24 @@ try {
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
+}
+
+async function drain(child: Bun.Subprocess<"pipe", "pipe", "inherit">) {
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let closed = false;
+  for await (const chunk of child.stdout) {
+    const lines = (buffer + decoder.decode(chunk, { stream: true })).split(
+      "\n",
+    );
+    buffer = required(lines.pop());
+    consumeLines(lines);
+    // Close input once the turn settles, but drain stdout through Pi's final writes.
+    if (!closed && settled && accepted) {
+      await child.stdin.end();
+      closed = true;
+    }
+  }
 }
 
 function consumeLines(lines: Array<string>) {

@@ -19,20 +19,7 @@ test.skipIf(process.platform === "win32")(
     const base = realpathSync(mkdtempSync(join(tmpdir(), "pi hand ")));
     try {
       const copy = (prefix: string, dir: string, version: string) => {
-        const home = join(base, prefix, dir, "node_modules/@kriswill/pi-hand");
-        const bin = join(base, prefix, "bin");
-        mkdirSync(join(home, "bin"), { recursive: true });
-        mkdirSync(bin, { recursive: true });
-        writeFileSync(
-          join(home, "package.json"),
-          JSON.stringify({ name: "@kriswill/pi-hand", version }),
-        );
-        const file = join(home, "bin/pi-hand.mjs");
-        writeFileSync(file, `#!/bin/sh\ntouch '${base}/executed'`, {
-          mode: 0o755,
-        });
-        symlinkSync(file, join(bin, "pi-hand"));
-        return { home, bin, file };
+        return copyProvider(base, prefix, dir, version);
       };
       const npm = copy("npm", "lib", "1.0.0");
       const bun = copy(".bun", "install/global", "1.0.1");
@@ -120,3 +107,25 @@ test("doctor flags checkout plus catalog, not disabled or repeated package refer
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+function copyProvider(
+  base: string,
+  prefix: string,
+  dir: string,
+  version: string,
+) {
+  const home = join(base, prefix, dir, "node_modules/@kriswill/pi-hand");
+  const bin = join(base, prefix, "bin");
+  mkdirSync(join(home, "bin"), { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    join(home, "package.json"),
+    JSON.stringify({ name: "@kriswill/pi-hand", version }),
+  );
+  const file = join(home, "bin/pi-hand.mjs");
+  writeFileSync(file, `#!/bin/sh\ntouch '${base}/executed'`, {
+    mode: 0o755,
+  });
+  symlinkSync(file, join(bin, "pi-hand"));
+  return { home, bin, file };
+}

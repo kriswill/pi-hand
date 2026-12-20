@@ -158,22 +158,51 @@ test("unknown estimates cannot invoke guidance or spend a reminder", () => {
 });
 
 test("per-call telemetry respects the launch setting, trust and adapter support; unknown fields stay unknown", async () => {
+  const state = await telemetryFixture();
+  const { project, original, settings } = state;
+  expect(project()).toBeUndefined();
+  settings.enabled = true;
+  settings.requested = false;
+  expect(project()).toBeUndefined();
+  settings.requested = true;
+  settings.trusted = false;
+  expect(project()).toBeUndefined();
+  settings.trusted = true;
+  settings.compatible = false;
+  expect(project()).toBeUndefined();
+  settings.compatible = true;
+  const result = project()!.messages;
+  expect(result.slice(0, -1)).toEqual(original);
+  expect(result.at(-1)).toMatchObject({
+    role: "system",
+    content: expect.stringContaining("turn 1 | context ? |"),
+  });
+  expect(project()!.messages).toHaveLength(4);
+  verifyCompaction(state);
+  expect(result.at(-1)).toMatchObject({
+    content: expect.stringContaining("elapsed ? |"),
+  });
+  verifyOverrides(state);
+});
+async function telemetryFixture() {
   const { setupTelemetry } = await import("../src/telemetry.ts");
   const handlers = new Map<
     string,
     (event: object, ctx: object) => { messages: Messages } | undefined
   >();
-  let enabled = false,
-    requested = true,
-    trusted = true,
-    compatible = true;
+  const settings = {
+    enabled: false,
+    requested: true,
+    trusted: true,
+    compatible: true,
+  };
   const telemetry = setupTelemetry(
     piDouble<ExtensionAPI>({
       registerFlag() {},
-      getFlag: () => requested,
+      getFlag: () => settings.requested,
       on: handlers.set.bind(handlers),
     }),
-    () => enabled,
+    () => settings.enabled,
     false,
   );
   const head = { role: "system" as const, content: "STATIC", timestamp: 1 };
@@ -182,42 +211,38 @@ test("per-call telemetry respects the launch setting, trust and adapter support;
     handlers.get("context_with_system")!(
       { messages: original },
       {
-        isProjectTrusted: () => trusted,
-        model: { compat: { supportsMidConvoSystemMessages: compatible } },
+        isProjectTrusted: () => settings.trusted,
+        model: {
+          compat: { supportsMidConvoSystemMessages: settings.compatible },
+        },
         getContextUsage: () => ({ tokens: null, contextWindow: 1000 }),
         sessionManager: { getBranch: () => [], getHeader: () => null },
       },
     );
-  expect(project()).toBeUndefined();
-  enabled = true;
-  requested = false;
-  expect(project()).toBeUndefined();
-  requested = true;
-  trusted = false;
-  expect(project()).toBeUndefined();
-  trusted = true;
-  compatible = false;
-  expect(project()).toBeUndefined();
-  compatible = true;
-  const result = project()!.messages;
-  expect(result.slice(0, -1)).toEqual(original);
-  expect(result.at(-1)).toMatchObject({
-    role: "system",
-    content: expect.stringContaining("turn 1 | context ? |"),
-  });
-  expect(project()!.messages).toHaveLength(4);
   const compact = () =>
     handlers.get("session_compact")!(
       { reason: "manual", compactionEntry: { tokensBefore: 900 } },
       {
-        isProjectTrusted: () => trusted,
-        model: { compat: { supportsMidConvoSystemMessages: compatible } },
+        isProjectTrusted: () => settings.trusted,
+        model: {
+          compat: { supportsMidConvoSystemMessages: settings.compatible },
+        },
         getContextUsage: () => ({ tokens: null, contextWindow: 1000 }),
         sessionManager: {
           buildSessionProjection: () => ({ messages: [head] }),
         },
       },
     );
+  return { handlers, project, original, settings, compact, telemetry };
+}
+type TelemetryFixture = Awaited<ReturnType<typeof telemetryFixture>>;
+function verifyCompaction({
+  handlers,
+  project,
+  settings,
+  compact,
+  telemetry,
+}: TelemetryFixture) {
   const tail = () => JSON.stringify(project()!.messages.at(-1));
   compact();
   expect(tail()).toContain(
@@ -234,32 +259,36 @@ test("per-call telemetry respects the launch setting, trust and adapter support;
   telemetry.set(true);
   expect(tail()).not.toContain("context compacted");
   compact();
-  compatible = false;
+  settings.compatible = false;
   expect(project()).toBeUndefined();
-  compatible = true;
+  settings.compatible = true;
   expect(tail()).not.toContain("context compacted");
   handlers.get("session_start")!({}, {});
-  expect(result.at(-1)).toMatchObject({
-    content: expect.stringContaining("elapsed ? |"),
-  });
-  requested = false;
+}
+function verifyOverrides({
+  handlers,
+  project,
+  settings,
+  telemetry,
+}: TelemetryFixture) {
+  settings.requested = false;
   const start = (systemPromptOptions: object) =>
     handlers.get("before_agent_start")!({ systemPromptOptions }, {});
   start({ forceSystemPrompt: "FIXED" });
   telemetry.set(true);
   expect(project()).toBeUndefined();
   start({});
-  trusted = false;
+  settings.trusted = false;
   expect(project()).toBeUndefined();
-  trusted = true;
+  settings.trusted = true;
   expect(project()).toBeDefined();
   handlers.get("session_tree")!({}, {});
   expect(project()).toBeDefined();
   handlers.get("session_start")!({}, {});
   expect(project()).toBeUndefined();
-  requested = true;
+  settings.requested = true;
   telemetry.set(false);
   expect(project()).toBeUndefined();
   handlers.get("session_start")!({}, {});
   expect(project()).toBeDefined();
-});
+}

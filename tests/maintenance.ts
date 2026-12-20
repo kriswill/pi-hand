@@ -71,44 +71,7 @@ async function exercise(name: string, flags: Array<string>, stock = false) {
     "obsolete diagnostics\n".repeat(1024) + "verdict=started units\n",
   );
   const start = requests.length;
-  for (const [i, [message, commands]] of steps.entries()) {
-    const turn = await rpcTurn({
-      cwd,
-      env,
-      path,
-      message,
-      flags,
-      stock,
-      command: commands.map((command, j) =>
-        stock
-          ? { command }
-          : { command, description: `Maintenance ${i + 1}.${j + 1}` },
-      ),
-    });
-    assert.equal(turn.errors + turn.dialogs, 0);
-    for (const call of turn.calls) {
-      const users = call.messages.filter((m) => m.role === "user");
-      assert.deepEqual(
-        users,
-        steps.slice(0, i + 1).map(([text]) => ({
-          role: "user",
-          content: [{ type: "text", text }],
-        })),
-      );
-      const tools = call.tools?.map((tool) => tool.function.name).sort();
-      if (stock && flags.length === 0) {
-        assert.deepEqual(tools, ["bash", "edit", "read", "write"]);
-      } else {
-        assert.deepEqual(tools, ["bash"]);
-      }
-    }
-    if (i === 0) {
-      assert.match(turn.output, /boundary failed/);
-    }
-    if ([2, 3, 5].includes(i)) {
-      assert.match(turn.output, /verified/);
-    }
-  }
+  await exerciseSteps(cwd, path, flags, stock);
   // Run the fixture's deterministic code in a disposable process, not the test runner.
   const grade = Bun.spawnSync(
     [
@@ -172,22 +135,74 @@ try {
     await exercise(...required(variants.at(-1)));
   } else {
     // Seeded permutation. New directory/session per arm, no shared agent history.
-    let seed = 1907;
-    for (let repeat = 1; repeat <= 2; repeat++) {
-      for (let i = variants.length - 1; i > 0; i--) {
-        seed = (1_664_525 * seed + 1_013_904_223) >>> 0;
-        const j = seed % (i + 1);
-        [variants[j], variants[i]] = [
-          required(variants[i]),
-          required(variants[j]),
-        ];
-      }
-      for (const [name, flags, stock] of variants) {
-        await exercise(`${name.padEnd(16, "_")}${repeat}`, flags, stock);
-      }
-    }
+    await repeatVariants(variants);
   }
 } finally {
   await server.stop(true);
   await rm(root, { recursive: true, force: true });
+}
+
+async function exerciseSteps(
+  cwd: string,
+  path: string,
+  flags: Array<string>,
+  stock: boolean,
+) {
+  for (const [i, [message, commands]] of steps.entries()) {
+    const turn = await rpcTurn({
+      cwd,
+      env,
+      path,
+      message,
+      flags,
+      stock,
+      command: commands.map((command, j) =>
+        stock
+          ? { command }
+          : { command, description: `Maintenance ${i + 1}.${j + 1}` },
+      ),
+    });
+    assert.equal(turn.errors + turn.dialogs, 0);
+    for (const call of turn.calls) {
+      const users = call.messages.filter((m) => m.role === "user");
+      assert.deepEqual(
+        users,
+        steps.slice(0, i + 1).map(([text]) => ({
+          role: "user",
+          content: [{ type: "text", text }],
+        })),
+      );
+      const tools = call.tools?.map((tool) => tool.function.name).sort();
+      if (stock && flags.length === 0) {
+        assert.deepEqual(tools, ["bash", "edit", "read", "write"]);
+      } else {
+        assert.deepEqual(tools, ["bash"]);
+      }
+    }
+    if (i === 0) {
+      assert.match(turn.output, /boundary failed/);
+    }
+    if ([2, 3, 5].includes(i)) {
+      assert.match(turn.output, /verified/);
+    }
+  }
+}
+
+async function repeatVariants(
+  variants: Array<[string, Array<string>, boolean?]>,
+) {
+  let seed = 1907;
+  for (let repeat = 1; repeat <= 2; repeat++) {
+    for (let i = variants.length - 1; i > 0; i--) {
+      seed = (1_664_525 * seed + 1_013_904_223) >>> 0;
+      const j = seed % (i + 1);
+      [variants[j], variants[i]] = [
+        required(variants[i]),
+        required(variants[j]),
+      ];
+    }
+    for (const [name, flags, stock] of variants) {
+      await exercise(`${name.padEnd(16, "_")}${repeat}`, flags, stock);
+    }
+  }
 }

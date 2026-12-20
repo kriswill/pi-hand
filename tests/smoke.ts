@@ -129,6 +129,10 @@ async function feedbackProbe(root: string, enabled: boolean) {
   assert.ok(history.includes("RESULT_MARK"));
   assert.ok(!history.includes("[pi-hand: context"));
   assert.equal(requests.length, 3);
+  return compareFeedback(enabled);
+}
+
+function compareFeedback(enabled: boolean) {
   const note = /\n\n\[pi-hand: context ~(\d+)\/100000 tokens\]$/;
   const overhead: Array<number> = [];
   const comparable = requests.map(({ messages, tools }, i) => {

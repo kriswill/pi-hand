@@ -17,11 +17,13 @@ export function sessionId(line: string) {
   return id;
 }
 export function catalogRow(line: string) {
-  const { id, description, bytes } = objectJSON(line);
+  const row = objectJSON(line);
+  const { id, description, bytes } = row;
   assert.ok(
     typeof id === "string" &&
       typeof description === "string" &&
       typeof bytes === "number",
   );
-  return { id, description, bytes };
+  // Replay compares serialized rows including uninspected keys and their order.
+  return { ...row, id, description, bytes };
 }

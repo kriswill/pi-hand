@@ -295,12 +295,7 @@ test("image reflow keeps the reader anchored when the editor or terminal resizes
   chat.picture(square);
   chat.addChild(lines(() => Array.from({ length: 60 }, (_, i) => `text ${i}`)));
   imageLayout(ui, viewport, () => editorRows);
-  const check = () => {
-    ui.renderNow();
-    ui.renderNow();
-    expect(ui.getScreenLines()[0]).toContain("text 9");
-    expect(viewport.isFollowingEnd).toBe(false);
-  };
+  const check = anchorCheck(ui, viewport);
   try {
     ui.start();
     ui.renderNow();
@@ -440,4 +435,13 @@ function imageLayout(
       { component: lines(() => Array<string>(rows()).fill("editor")) },
     ]),
   );
+}
+
+function anchorCheck(ui: TuiAltScreen, viewport: ConversationViewport) {
+  return () => {
+    ui.renderNow();
+    ui.renderNow();
+    expect(ui.getScreenLines()[0]).toContain("text 9");
+    expect(viewport.isFollowingEnd).toBe(false);
+  };
 }

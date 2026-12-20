@@ -115,12 +115,7 @@ try {
       const result = await run(forkSession(session), strategy, inputs);
       assert.deepEqual(result.estimates, ramp);
       assert.deepEqual(result.triggered, expected, `${label}: ${strategy[1]}`);
-      const bodies = result.calls.map((body) =>
-        JSON.stringify(body).replaceAll(
-          /Exit code: 0 · [\d.]+s/g,
-          "Exit code: 0",
-        ),
-      );
+      const bodies = result.calls.map(normalizeDuration);
       for (const body of bodies) {
         assert.equal(
           body.split(instruction).length - 1,
@@ -284,4 +279,11 @@ try {
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
+}
+
+function normalizeDuration(body: object) {
+  return JSON.stringify(body).replaceAll(
+    /Exit code: 0 · [\d.]+s/g,
+    "Exit code: 0",
+  );
 }
