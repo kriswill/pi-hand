@@ -144,14 +144,10 @@ export function editStage(redraw: () => void) {
     active = undefined;
   }
   function play(edit: Edit, width: number, height: number) {
+    if (!motion || width < 26 || height < 14) return finish();
+    // A small follow-up gets its own inline receipt, not the active stage.
+    if (Math.abs(edit.before - edit.after) / edit.window <= 0.005) return;
     finish();
-    if (
-      !motion ||
-      width < 26 ||
-      height < 14 ||
-      Math.abs(edit.before - edit.after) / edit.window <= 0.005
-    )
-      return;
     active = edit;
     start = performance.now();
     timer = setInterval(() => {

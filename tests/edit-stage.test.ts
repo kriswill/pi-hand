@@ -56,6 +56,10 @@ test("no clock for small, static or finished edits", async () => {
     expect(stage.showing()).toBe(false);
     stage.play(edit, 80, 24);
     expect(stage.showing()).toBe(motion);
+    const small = { ...edit, after: 71999 };
+    stage.play(small, 80, 24);
+    expect(stage.showing(edit)).toBe(motion);
+    expect(stage.showing(small)).toBe(false);
   } finally {
     stage.finish();
   }

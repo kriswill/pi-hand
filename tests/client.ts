@@ -1,5 +1,6 @@
 // Drive the actual standalone executable and Pi through an isolated tmux server.
 import assert from "node:assert/strict";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   copyFile,
   mkdir,
@@ -720,6 +721,65 @@ cat pixel.png`,
       ),
   );
   resize(106, 46);
+  keys("C-d");
+  await waitFor("EXIT=0");
+  // A previous checkpoint must not disable the live automatic-edit meter.
+  const compacted = join(home, "compacted.jsonl");
+  const checkpointLaunch = launch.replace("test.jsonl", "compacted.jsonl");
+  restart(checkpointLaunch);
+  await waitFor("fixture · off");
+  await waitFor("Starting Pi", true);
+  fixture.reply = "Checkpoint seed complete";
+  keys("before checkpoint", "Enter");
+  await waitFor("Checkpoint seed complete");
+  keys("C-d");
+  await waitFor("EXIT=0");
+  SessionManager.open(compacted, home, cwd).appendCompaction(
+    "CHECKPOINT_MARK",
+    null,
+    80000,
+  );
+  requests.length = 0;
+  fixture.repeat = undefined;
+  restart(checkpointLaunch);
+  await waitFor("fixture · off");
+  await waitFor("Starting Pi", true);
+  fixture.bashCall = {
+    command: "printf OLD_LOG; printf %012000d 0",
+    description: "Read stale log",
+  };
+  fixture.reply = "Post-checkpoint log seeded";
+  keys("seed", "Enter");
+  await waitFor("Post-checkpoint log seeded");
+  fixture.reply = "Next task started";
+  keys("continue", "Enter");
+  await waitFor("Next task started");
+  keys("/hand context", "Enter");
+  const id = (await waitFor("1 eligible")).match(
+    /(\w+) +assistant +Bash pair/,
+  )?.[1];
+  assert.ok(id);
+  assert.match(JSON.stringify(requests.at(-1)!.messages), /OLD_LOG/);
+  fixture.bashCall = {
+    command: `pictx exclude ${id}`,
+    description: "Retire stale log",
+  };
+  fixture.repeat = requests.length + 1;
+  fixture.reply = "Automatic cleanup done";
+  keys("clean up", "Enter");
+  const automatic = await waitFor(moving);
+  assert.match(automatic, /context ━/);
+  await waitFor("Automatic cleanup done");
+  const wire = JSON.stringify(requests.at(-1)!.messages);
+  assert.match(wire, /CHECKPOINT_MARK/);
+  assert.match(wire, /Applied: exclude .*automatic/);
+  assert.doesNotMatch(wire, /OLD_LOG|pi-hand:edit-v1|editing its own context/);
+  assert.match(
+    await waitFor("The model edited its own context"),
+    /message tokens/,
+  );
+  fixture.repeat = undefined;
+  fixture.bashCall = undefined;
   keys("C-d");
   await waitFor("EXIT=0");
   // A batch is one fully visible input, never an approval via ordinary yes/digest text.

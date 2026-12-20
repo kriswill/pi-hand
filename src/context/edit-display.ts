@@ -27,12 +27,9 @@ export function saveEdit(
   let before: number | undefined;
   const window = ctx.model?.contextWindow;
   try {
-    if (
-      ctx.mode === "rpc" &&
-      pi.getFlag("hand-client") === true &&
-      window &&
-      !ctx.sessionManager.getBranch().some((e) => e.type === "compaction")
-    )
+    // Pi already projects the latest checkpoint summary and retained tail.
+    // Compare that same base on both sides, never the pre-compaction history.
+    if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true && window)
       before = measure(ctx);
   } catch {
     /* unmeasurable, e.g. recovering a stale branch */

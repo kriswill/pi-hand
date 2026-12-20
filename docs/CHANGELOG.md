@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show the context cleanup animation after compaction. Small follow-up edits no longer interrupt it.
+
 - Trusted interactive sessions with the default prompt now apply reversible model context edits without asking. Use `--hand-confirm-edits` for the previous approval workflow or `--hand-read-only` to disable edits and recall. Selective recall still needs separate confirmation by default.
 
 - Recognize Bun global installs in `~/.cache/.bun` or `$XDG_CACHE_HOME/.bun` for startup and `--update` without setting `BUN_INSTALL`. With that variable unset and no known Bun executable, the launcher still runs under Node.
