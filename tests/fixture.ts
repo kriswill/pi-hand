@@ -1,3 +1,17 @@
+import { field } from "../src/values.ts";
+function isRequest(value: unknown): value is RequestBody {
+  const messages = field(value, "messages");
+  const tools = field(value, "tools");
+  return (
+    Array.isArray(messages) &&
+    messages.every((m) => typeof field(m, "role") === "string") &&
+    (tools === undefined ||
+      (Array.isArray(tools) &&
+        tools.every(
+          (t) => typeof field(field(t, "function"), "name") === "string",
+        )))
+  );
+}
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
@@ -71,7 +85,10 @@ export const server = await serve({
     ) {
       return new Response(null, { status: 404 });
     }
-    const body = (await req.json()) as RequestBody;
+    const body: unknown = await req.json();
+    if (!isRequest(body)) {
+      throw Error("Invalid fixture request");
+    }
     if (fixture.demo) {
       return fixture.demo(body);
     }
@@ -82,101 +99,105 @@ export const server = await serve({
     if (fixture.summaryDelay && !body.tools?.length) {
       await sleep(fixture.summaryDelay);
     }
-    if (fixture.overflows && body.tools?.length) {
-      fixture.overflows--;
-      fixture.failOnce = "overflow";
-    }
-    if (requests.length === fixture.rejectAt) {
-      fixture.failOnce = 400;
-    }
-    if (fixture.failOnce) {
-      const status = fixture.failOnce;
-      fixture.failOnce = undefined;
-      if (status === "overflow") {
-        return Response.json(
-          {
-            error: {
-              message:
-                "This model's maximum context length is 4096 tokens. You requested 4200 tokens.",
-              code: "context_length_exceeded",
-            },
-          },
-          { status: 400 },
-        );
-      }
+    return failure(body) ?? stream(chunksFor(body));
+  },
+});
+function failure(body: RequestBody) {
+  if (fixture.overflows && body.tools?.length) {
+    fixture.overflows--;
+    fixture.failOnce = "overflow";
+  }
+  if (requests.length === fixture.rejectAt) {
+    fixture.failOnce = 400;
+  }
+  if (fixture.failOnce) {
+    const status = fixture.failOnce;
+    fixture.failOnce = undefined;
+    if (status === "overflow") {
       return Response.json(
-        { error: { message: "Synthetic failure" } },
-        { status },
+        {
+          error: {
+            message:
+              "This model's maximum context length is 4096 tokens. You requested 4200 tokens.",
+            code: "context_length_exceeded",
+          },
+        },
+        { status: 400 },
       );
     }
-    const command = fixture.sequence
-      ? fixture.sequence.shift()
-      : fixture.bashCall;
-    const call = command && requests.length <= (fixture.repeat ?? 1);
-    const tool = {
-      index: 0,
-      id: `call_fixture_${requests.length}`,
-      type: "function",
-      function: { name: "bash", arguments: JSON.stringify(command) },
-    };
-    const reply =
-      !body.tools?.length && fixture.summaryReply
-        ? fixture.summaryReply
-        : fixture.reply;
-    const chunks = [
-      {
-        delta: {
-          role: "assistant",
-          ...(call
-            ? { content: fixture.intro, tool_calls: [tool] }
-            : { content: reply ?? "OK" }),
-        },
-        finish_reason: null,
+    return Response.json(
+      { error: { message: "Synthetic failure" } },
+      { status },
+    );
+  }
+}
+function chunksFor(body: RequestBody) {
+  const command = fixture.sequence
+    ? fixture.sequence.shift()
+    : fixture.bashCall;
+  const call = command && requests.length <= (fixture.repeat ?? 1);
+  const tool = {
+    index: 0,
+    id: `call_fixture_${requests.length}`,
+    type: "function",
+    function: { name: "bash", arguments: JSON.stringify(command) },
+  };
+  const reply =
+    !body.tools?.length && fixture.summaryReply
+      ? fixture.summaryReply
+      : fixture.reply;
+  const chunks = [
+    {
+      delta: {
+        role: "assistant",
+        ...(call
+          ? { content: fixture.intro, tool_calls: [tool] }
+          : { content: reply ?? "OK" }),
       },
-      {
-        delta: {},
-        finish_reason: call
-          ? "tool_calls"
-          : fixture.truncate
-            ? "length"
-            : "stop",
-      },
-    ].map((choice) =>
+      finish_reason: null,
+    },
+    {
+      delta: {},
+      finish_reason: call ? "tool_calls" : fixture.truncate ? "length" : "stop",
+    },
+  ].map((choice) =>
+    JSON.stringify({
+      id: "test",
+      object: "chat.completion.chunk",
+      model: "fixture",
+      created: 1,
+      choices: [{ index: 0, ...choice }],
+    }),
+  );
+  return chunks;
+}
+function stream(chunks: Array<string>) {
+  const input = fixture.inputSequence?.shift() ?? fixture.nextInput ?? 100;
+  fixture.nextInput = undefined;
+  if (fixture.usage) {
+    chunks.push(
       JSON.stringify({
         id: "test",
         object: "chat.completion.chunk",
         model: "fixture",
-        created: 1,
-        choices: [{ index: 0, ...choice }],
+        choices: [],
+        usage: {
+          prompt_tokens: input,
+          completion_tokens: 12,
+          total_tokens: input + 12,
+          prompt_tokens_details: { cached_tokens: 70 },
+          completion_tokens_details: { reasoning_tokens: 4 },
+        },
       }),
     );
-    const input = fixture.inputSequence?.shift() ?? fixture.nextInput ?? 100;
-    fixture.nextInput = undefined;
-    if (fixture.usage) {
-      chunks.push(
-        JSON.stringify({
-          id: "test",
-          object: "chat.completion.chunk",
-          model: "fixture",
-          choices: [],
-          usage: {
-            prompt_tokens: input,
-            completion_tokens: 12,
-            total_tokens: input + 12,
-            prompt_tokens_details: { cached_tokens: 70 },
-            completion_tokens_details: { reasoning_tokens: 4 },
-          },
-        }),
-      );
-    }
-    return new Response(
-      [...chunks, "[DONE]"].map((c) => `data: ${c}\n\n`).join(""),
-      {
-        headers: { "Content-Type": "text/event-stream" },
-      },
-    );
-  },
-});
+  }
+  return new Response(
+    [...chunks, "[DONE]"].map((c) => `data: ${c}\n\n`).join(""),
+    {
+      headers: { "Content-Type": "text/event-stream" },
+    },
+  );
+}
 
 export async function configure(
   agent: string,
@@ -197,13 +218,13 @@ export async function configure(
               id: "fixture",
               ...(midSystem
                 ? { compat: { supportsMidConvoSystemMessages: true } }
-                : {}),
+                : null),
               input: ["text", "image"],
               contextWindow,
               maxTokens: 1000,
               ...(priced
                 ? { cost: { input: 2, output: 5, cacheRead: 1, cacheWrite: 3 } }
-                : {}),
+                : null),
             },
           ],
         },

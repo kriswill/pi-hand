@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { cleanup, demoReview, followup, scene } from "../tui/showcase.ts";
-import type { RequestBody } from "./fixture.ts";
 
 const run = (visible: boolean, ...results: Array<string>) =>
   scene({
@@ -25,7 +24,7 @@ function probe(role: string, content: unknown) {
       { role, content },
       { role: "user", content: followup },
     ],
-  } as RequestBody);
+  });
 }
 test("only Pi compaction text blocks carry the demo handoff", () => {
   for (const body of [
