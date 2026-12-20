@@ -1,4 +1,4 @@
-import { present } from "../values.ts";
+import { present, field } from "../values.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
@@ -54,12 +54,45 @@ function protectedUsers(ctx: ExtensionContext) {
   if (marker?.type !== "custom" || marker.customType === abandoned) {
     return { missing, visible };
   }
-  const data = marker.data as { v: number; ids: Array<string>; digest: string };
-  if (data?.v !== 1 || !Array.isArray(data.ids)) {
+  const originals = verifyOriginals(
+    branch,
+    cut,
+    branch.indexOf(marker),
+    marker.data,
+  );
+  const retained = new Set(visible.map((u) => u.id));
+  const omitted = originals.filter((u) => !retained.has(u.id));
+  if (
+    !isDeepStrictEqual(
+      [...omitted, ...visible].slice(0, originals.length),
+      originals,
+    )
+  ) {
+    fail();
+  }
+  return { missing: omitted, visible };
+}
+
+function verifyOriginals(
+  branch: ReturnType<ExtensionContext["sessionManager"]["getBranch"]>,
+  cut: number,
+  index: number,
+  marker: unknown,
+) {
+  const data = {
+    v: field(marker, "v"),
+    ids: field(marker, "ids"),
+    digest: field(marker, "digest"),
+  };
+  if (
+    data.v !== 1 ||
+    !Array.isArray(data.ids) ||
+    !data.ids.every((id): id is string => typeof id === "string")
+  ) {
     return fail();
   }
   const ids = new Set(data.ids);
-  const source = branch.slice(0, branch.indexOf(marker));
+  const source = branch.slice(0, index);
   const originals = source.flatMap((e) => {
     if (!ids.has(e.id)) {
       return [];
@@ -83,19 +116,8 @@ function protectedUsers(ctx: ExtensionContext) {
   ) {
     fail();
   }
-  const retained = new Set(visible.map((u) => u.id));
-  const omitted = originals.filter((u) => !retained.has(u.id));
-  if (
-    !isDeepStrictEqual(
-      [...omitted, ...visible].slice(0, originals.length),
-      originals,
-    )
-  ) {
-    fail();
-  }
-  return { missing: omitted, visible };
+  return originals;
 }
-
 function fits(ctx: ExtensionContext, messages: Array<Message>) {
   const model = ctx.model;
   if (!model?.contextWindow) {
@@ -162,6 +184,9 @@ export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
       return { cancel: true };
     }
   });
+  restoreProtected(pi, active);
+}
+function restoreProtected(pi: ExtensionAPI, active: () => boolean) {
   pi.on("context", ({ messages }, ctx) => {
     if (!active()) {
       return;
