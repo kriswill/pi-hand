@@ -1,5 +1,5 @@
 import { messageText } from "./fixture.ts";
-import { field } from "../src/values.ts";
+import { parsePiEvent } from "../tui/rpc-frame.ts";
 import { required } from "./required.ts";
 // A single synthetic turn, not a general RPC client. The host never starts its interactive UI.
 import assert from "node:assert/strict";
@@ -90,9 +90,6 @@ function display() {
 }
 
 type Record = JsonAgentSessionEvent | RpcResponse | RpcExtensionUIRequest;
-function isEvent(value: unknown): value is Record {
-  return typeof field(value, "type") === "string";
-}
 function consume(event: Record) {
   if (event.type === "response") {
     accept(event);
@@ -274,8 +271,10 @@ async function drain(child: Bun.Subprocess<"pipe", "pipe", "inherit">) {
 function consumeLines(lines: Array<string>) {
   for (const line of lines) {
     if (line.trim()) {
-      const event: unknown = JSON.parse(line);
-      assert.ok(isEvent(event));
+      const event = parsePiEvent(line);
+      if (event.type === "extension_error") {
+        throw Error(event.error);
+      }
       consume(event);
     }
   }

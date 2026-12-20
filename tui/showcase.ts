@@ -141,7 +141,7 @@ interface Scene {
 // Select the next scene from the wire, not a timer or a mutable script cursor.
 // Shell commands are fixed. Only a validated entry ID goes into the reserved pictx helper.
 type Messages = ReadonlyArray<{ role: string; content?: unknown }>;
-function userPrompt(content?: unknown) {
+function userPrompt(content: unknown) {
   if (typeof content === "string") {
     return content;
   }

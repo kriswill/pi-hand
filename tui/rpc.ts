@@ -1,3 +1,4 @@
+import { parsePiEvent } from "./rpc-frame.ts";
 import type { Writable } from "node:stream";
 import { standaloneArgs } from "./launch.ts";
 import { isPromise } from "node:util/types";
@@ -201,11 +202,7 @@ async function readEvents(
         continue;
       }
       received = true;
-      const event: unknown = JSON.parse(line);
-      if (!isEvent(event)) {
-        throw Error("Malformed Pi RPC event");
-      }
-      receive(event);
+      receive(parsePiEvent(line));
     }
   }
   return received;
@@ -273,14 +270,4 @@ function nativeChild(bin: string, args: Array<string>, options: Options) {
     exited,
     kill: (sig: NodeJS.Signals) => child.kill(sig),
   };
-}
-
-// Pi owns the payload schema; reject non-event frames at the stream boundary.
-function isEvent(frame: unknown): frame is Event {
-  return (
-    typeof frame === "object" &&
-    frame !== null &&
-    "type" in frame &&
-    typeof frame.type === "string"
-  );
 }

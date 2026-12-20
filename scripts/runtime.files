@@ -95,6 +95,7 @@ tui/pressure.ts
 tui/reload.ts
 tui/restart.ts
 tui/resume.ts
+tui/rpc-frame.ts
 tui/rpc.ts
 tui/run.ts
 tui/screen.ts
