@@ -51,7 +51,9 @@ suite() {
     terminal) set -- lint native standalone shell product ;;
     development) set -- setup reload ;;
     build) set -- npm zip ;;
-    distribution) set -- login update package windows ;;
+    installed) set -- login update ;;
+    packages) set -- package windows ;;
+    distribution) suite installed "$mode"; suite packages "$mode"; return ;;
     *) echo "Unknown CI suite: $1" >&2; exit 2 ;;
   esac
   if [[ $mode == list ]]; then printf '%s\n' "$@"; return; fi
@@ -77,9 +79,9 @@ case ${1:-all} in
     dirname "$PI_HAND_TEST_BIN" >> "${GITHUB_PATH:?}" ;;
   list) suite "${2:?Expected a CI suite}" list ;;
   task) task "${2:?Expected a CI task}" ;;
-  build) suite build ;;
+  build|installed) suite "$1" ;;
   consumer) consumer ;;
-  terminal|development|distribution) stock "$work/stock"; suite "$1" ;;
+  terminal|development|distribution|packages) stock "$work/stock"; suite "$1" ;;
   all)
     suite build
     stock "$work/stock"

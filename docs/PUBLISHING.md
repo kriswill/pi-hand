@@ -21,7 +21,9 @@ bun run ci
 bun run ci:build          # npm tarball, Windows ZIP and checksum
 bun run ci:terminal       # lint fixtures, native and standalone TUI, shell, product
 bun run ci:development    # Bun setup and live reload
-bun run ci:distribution   # requires the artifacts from ci:build
+bun run ci:installed      # login, project trust and updates (requires npm tarball)
+bun run ci:packages       # npm lifecycle and ZIP checks (requires both distributions)
+bun run ci:distribution   # both of the above in sequence; does not rebuild
 bun run ci:consumer       # fresh npm install of that tarball on this host
 # For the tarball alone:
 bun run pack:npm
@@ -42,9 +44,15 @@ A **PR check** tests the proposed change. A **qualification** tests a specific `
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
 | Signed version tag | Validate the qualified artifact, request protected npm approval if enabled, upload, then independently verify registry availability. |
 
-On a cache miss, `build`, `terminal` and `development` start independently. `distribution` and the checkout-free `consumer` matrix download the build artifacts as soon as `build` succeeds. The `qualified` job requires all of them. An uploaded artifact alone is never a pass. The PR path remains the `linux` check and does not upload artifacts.
+On a cache miss, `build`, `terminal` and `development` start independently. After `build` succeeds, three groups run in parallel:
 
-Locally, `bun run ci` runs the same tasks sequentially with one temporary stock Pi. Rerun `ci:build` after source changes before testing distributions. Use the `ci:*` commands locally; the internal `scripts/ci.sh task` interface expects GitHub to have set up the job environment. The local consumer checks only the current host, not the native Windows installer. Hosted Linux jobs install only missing system tools (`zip` for building, `tmux` for the development and distribution jobs; the terminal job uses [Ghostty VT](DEVELOPMENT.md#terminal-integration)).
+- `installed` downloads the npm tarball and tests login, project trust and updates against the frozen checkout dependencies. It needs neither a separate stock Pi installation nor the ZIP.
+- `packages` downloads the same tarball and the Windows ZIP with its checksum. It installs pinned stock Pi for npm integration and checks the Windows installer on Linux.
+- The checkout-free `consumer` matrix tests fresh installs on Ubuntu, macOS and Windows.
+
+The `qualified` job requires all of them. An uploaded artifact alone is never a pass. The PR path remains the `linux` check and does not upload artifacts.
+
+Locally, `bun run ci` runs the same tasks sequentially with one temporary stock Pi. Rerun `ci:build` after source changes before testing distributions. Use the `ci:*` commands locally; the internal `scripts/ci.sh task` interface expects GitHub to have set up the job environment. The local consumer checks only the current host, not the native Windows installer. Hosted Linux jobs install only missing system tools (`zip` for building, `tmux` for `development`, `installed` and `packages`; the terminal job uses [Ghostty VT](DEVELOPMENT.md#terminal-integration)).
 
 `ci.yml` serializes runs by ref and SHA. `scripts/qualified-run.sh` looks only at this repository’s `ci.yml` runs for that exact SHA on `main` (push or manual dispatch). It requires a successful `qualified` job, including prior attempts, not a green PR, a skipped job or an identical tree on another commit. A persistent `pi-hand/main-qualified` commit status prevents an automatic rebuild if run history is lost. The status alone cannot select an artifact. API errors fail closed.
 
