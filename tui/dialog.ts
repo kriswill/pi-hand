@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-tui";
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import { clean, paint } from "./view.ts";
-import { makeEditor } from "./input.ts";
+import { makeDialogEditor } from "./input.ts";
 
 type Question = Extract<
   RpcExtensionUIRequest,
@@ -96,7 +96,7 @@ export function dialogs(
       !q.placeholder.startsWith(reviewPrefix)
         ? "Hint: " + clean(q.placeholder).replaceAll(/\s+/g, " ")
         : undefined;
-    const input = makeEditor(ui, () =>
+    const input = makeDialogEditor(ui, () =>
       q.method === "select" ? "Enter a number" : hint || "Esc to cancel",
     );
     if (q.method === "editor") {

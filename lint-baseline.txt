@@ -126,7 +126,6 @@ src/live.ts: The function `liveStatus` has too many lines (77). Maximum allowed 
 src/output.ts: method `finish` has a complexity of 15. Maximum allowed is 12. [Error/eslint(complexity)]
 src/presentation.ts: Forbidden non-null assertion. [Error/typescript(no-non-null-assertion)]
 src/presentation.ts: The function `setupPresentation` has too many lines (104). Maximum allowed is 60. [Error/eslint(max-lines-per-function)]
-src/presentation.ts: function `footerLine` has a complexity of 14. Maximum allowed is 12. [Error/eslint(complexity)]
 src/presentation.ts: function `render` has a complexity of 16. Maximum allowed is 12. [Error/eslint(complexity)]
 src/standalone.ts: Unsafe assignment of an any value. [Error/typescript(no-unsafe-assignment)]
 src/telemetry.ts: Function `forced` does not capture any variables from its parent scope [Error/unicorn(consistent-function-scoping)]

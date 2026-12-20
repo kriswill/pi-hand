@@ -100,6 +100,7 @@ tui/session-actions.ts
 tui/session-stats.ts
 tui/session-sync.ts
 tui/sessions.ts
+tui/shell-prompt.ts
 tui/shell-selector.ts
 tui/shell.ts
 tui/showcase.ts

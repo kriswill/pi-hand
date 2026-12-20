@@ -40,13 +40,25 @@ try {
   tmux("new-session", "-d", "-x", "106", "-y", "46", launch);
   await waitFor("fixture · off");
   await waitFor("Starting Pi", true);
+  tmux("send-keys", "-l", "!");
+  const shared = await waitFor(
+    "! shell · the model sees the output · !! keeps it private",
+  );
+  assert.match(shared, /fixture · off.*! shell.*context/);
+  tmux("send-keys", "-l", "!");
+  await waitFor("!! shell · not sent to the model");
+  tmux("send-keys", "BSpace");
+  await waitFor("! shell · the model sees the output");
+  tmux("send-keys", "BSpace");
+  await waitFor("? for shortcuts");
+  assert.equal(requests.length, 0);
   enter("!!sleep 20");
   await waitFor("Running Bash");
   tmux("send-keys", "/");
   await waitFor("1 of ");
   tmux("send-keys", "Escape");
   await waitFor("Running Bash");
-  tmux("send-keys", "Backspace");
+  tmux("send-keys", "BSpace");
   tmux("send-keys", "-l", "DRAFT_STAYS");
   tmux("send-keys", "Escape");
   await waitFor("Cancelled");

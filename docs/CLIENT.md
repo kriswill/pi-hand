@@ -133,6 +133,15 @@ Pi skill expansions appear as `/skill:NAME` followed by your request. Click the 
 
 ## Running Bash yourself
 
+Type `!` at the start of the prompt. The `›` disappears, the borders and `!` turn pink, and the footer shows who sees the output **before you press Enter**. Type another `!` to change the same draft to private mode. Backspace over the prefixes to switch back. Nothing runs until you submit.
+
+```text
+! shell · the model sees the output · !! keeps it private
+!! shell · not sent to the model · Pi can still save it locally
+```
+
+The hints shorten to `! shared` or `!! private` on narrow terminals and still work with `NO_COLOR`. These modes also apply to [one-command shell selectors](#choose-a-shell-for-one-command).
+
 - `!git status` runs Bash in the project and makes the command and output available to the model on your next turn. It does not start a model turn.
 - `!!git status` runs the same command but excludes the command and output from model context. The client skips editor history for `!!`. **This is not a secret channel:** Pi can still save both in the session and display them on resume. Extensions can see commands, and any files changed are still changed.
 

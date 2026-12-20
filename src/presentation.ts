@@ -43,6 +43,26 @@ export function presentation(pi: ExtensionAPI, ctx: ExtensionContext) {
   return { active: true, label: `UI ${requested} → pi-hand` };
 }
 
+export function contextMeter(
+  width: number,
+  percent: number | null,
+  accent: (text: string) => string,
+  track: (text: string) => string,
+  compact = false,
+) {
+  const known = percent !== null && Number.isFinite(percent) && percent >= 0;
+  const level = known ? `${Math.round(percent)}%` : "?";
+  const size = compact
+    ? Math.min(18, width - level.length - 9)
+    : Math.max(12, Math.min(40, Math.floor(width / 4)));
+  const filled = known ? Math.min(size, Math.round((percent * size) / 100)) : 0;
+  const bar =
+    known && (compact ? size >= 5 : width >= 55)
+      ? accent("━".repeat(filled)) + track("─".repeat(size - filled)) + " "
+      : "";
+  return width >= (compact ? 12 : 24) ? `context ${bar}${level}` : level;
+}
+
 export function footerLine(
   width: number,
   model: string,
@@ -51,15 +71,7 @@ export function footerLine(
   shortcut = "",
   track = (s: string) => s,
 ) {
-  const known = percent !== null && Number.isFinite(percent) && percent >= 0;
-  const level = known ? `${Math.round(percent)}%` : "?";
-  const size = Math.max(12, Math.min(40, Math.floor(width / 4)));
-  const filled = known ? Math.min(size, Math.round((percent * size) / 100)) : 0;
-  const bar =
-    known && width >= 55
-      ? accent("━".repeat(filled)) + track("─".repeat(size - filled)) + " "
-      : "";
-  const usage = width >= 24 ? `context ${bar}${level}` : level;
+  const usage = contextMeter(width, percent, accent, track);
   const room = width - visibleWidth(usage);
   if (room < 3) {
     return truncateToWidth(usage, width);
