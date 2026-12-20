@@ -8,50 +8,7 @@ import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { sessionHeader } from "./resume.ts";
-import { join, resolve } from "node:path";
-import type { Options } from "./rpc.ts";
-import { noModel } from "./login.ts";
-
-// Never use --continue: another process can make a different session the newest.
-export function reloadArgs(config: Options, state: RpcSessionState) {
-  const args: Array<string> = [];
-  if (config.workspace) {
-    args.push("--workspace");
-  }
-  if (config.telemetry === false) {
-    args.push("--no-hand-telemetry");
-  }
-  for (let i = 0; i < config.args.length; i++) {
-    const arg = config.args[i]!;
-    if (arg === "--continue") {
-      continue;
-    }
-    if (
-      arg === "--session" ||
-      arg === "--thinking" ||
-      (state.model && (arg === "--model" || arg === "--provider"))
-    ) {
-      i++;
-      continue;
-    }
-    args.push(arg);
-  }
-  if (state.model && !noModel(state.model)) {
-    args.push("--provider", state.model.provider, "--model", state.model.id);
-  }
-  args.push("--thinking", state.thinkingLevel);
-  // Do not turn a fresh, unsaved launch into an explicit resume: /login
-  // requires an empty session with neither --session nor --continue.
-  if (
-    state.sessionFile &&
-    (state.messageCount ||
-      state.sessionName ||
-      config.args.includes("--session"))
-  ) {
-    args.push("--session", resolve(config.cwd, state.sessionFile));
-  }
-  return args;
-}
+import { join } from "node:path";
 
 export function savedSession(state: RpcSessionState) {
   if (!state.sessionFile) {

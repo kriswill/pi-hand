@@ -1,3 +1,4 @@
+import { parseLaunch } from "./launch.ts";
 import { resolveShortSession } from "./resume.ts";
 import { backend, devPi, fixtureShell, isolatedEnv } from "./platform.ts";
 import { strategies } from "../src/context/strategy.ts";
@@ -31,74 +32,7 @@ First run: /login connects a provider (including Anthropic); /model selects a mo
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
 export function options(argv: Array<string>): Options {
-  const args: Array<string> = [];
-  let workspace = false;
-  let telemetry: boolean | undefined;
-  let short: string | undefined;
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    if (arg === "--resume") {
-      if (short !== undefined) {
-        throw Error("Use --resume only once.");
-      }
-      short = argv[++i] ?? "";
-      continue;
-    }
-    if (arg === "--hand-telemetry" || arg === "--no-hand-telemetry") {
-      const requested = arg === "--hand-telemetry";
-      if (telemetry !== undefined && telemetry !== requested) {
-        throw Error(
-          "Use only one of --hand-telemetry and --no-hand-telemetry.",
-        );
-      }
-      telemetry = requested;
-      continue;
-    }
-    if (arg === "--workspace") {
-      workspace = true;
-      continue;
-    }
-    if (
-      [
-        "--provider",
-        "--model",
-        "--thinking",
-        "--tools",
-        "--session",
-        "--hand-strategy",
-      ].includes(arg)
-    ) {
-      const value = argv[++i];
-      if (!value || value.startsWith("-")) {
-        throw new Error(`Missing value for ${arg}`);
-      }
-      if (arg === "--hand-strategy" && !strategies.includes(value)) {
-        throw new Error(
-          `Expected one of ${strategies.join(", ")} for --hand-strategy`,
-        );
-      }
-      args.push(arg, value);
-    } else if (
-      [
-        "--no-tools",
-        "--continue",
-        "--no-session",
-        "--no-mcp",
-        "--no-extensions",
-        "--hand-feedback",
-        "--hand-read-only",
-        "--hand-confirm-edits",
-        "--hand-recall",
-        "--hand-batch",
-        "--hand-pictx",
-        "--hand-proposals",
-      ].includes(arg)
-    ) {
-      args.push(arg);
-    } else {
-      throw new Error(`Unsupported option: ${arg}\n${usage}`);
-    }
-  }
+  const { args, workspace, telemetry, short } = parseLaunch(argv, usage);
   if (workspace && process.platform === "win32") {
     throw Error("--workspace is not supported on Windows.");
   }
@@ -118,7 +52,7 @@ export function options(argv: Array<string>): Options {
   return {
     resumeId: target?.id,
     workspace,
-    telemetry: telemetry ?? true,
+    telemetry,
     devReload: !!devPi && !args.includes("--no-session"),
     ...backend(),
     cwd: process.cwd(),
@@ -149,7 +83,7 @@ export async function demo() {
     return {
       dispose,
       config: {
-        ...backend(pi!),
+        ...backend(pi ?? undefined),
         cwd,
         args: [
           "--no-extensions",

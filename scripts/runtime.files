@@ -75,6 +75,7 @@ tui/events.ts
 tui/input.ts
 tui/interruption.ts
 tui/keys.ts
+tui/launch.ts
 tui/layout.ts
 tui/login.ts
 tui/main.ts

@@ -1,3 +1,6 @@
+import { resolve } from "node:path";
+import { reloadArgs, resumeFlags, standaloneArgs } from "../tui/launch.ts";
+import { options } from "../tui/options.ts";
 import { ModelControls } from "../tui/model-controls.ts";
 import { interruption } from "../tui/interruption.ts";
 import { catalog, resolveCommand } from "../tui/commands.ts";
@@ -453,4 +456,60 @@ test("only matching picker completions release reload, even when the menu cannot
     data: { levels: ["high"] },
   });
   expect(client.menu.active).toBe(false);
+});
+
+test("launch policy preserves restrictions, not session selectors or arbitrary values in printed hints", () => {
+  const config = options([
+    "--no-hand-telemetry",
+    "--hand-read-only",
+    "--hand-confirm-edits",
+    "--hand-feedback",
+    "--tools",
+    "read",
+    "--session",
+    "old.jsonl",
+    "--thinking",
+    "high",
+  ]);
+  expect(resumeFlags(config)).toEqual([
+    "--no-hand-telemetry",
+    "--hand-read-only",
+    "--hand-confirm-edits",
+  ]);
+  expect(standaloneArgs(config)).toContain("--standalone-hand-read-only");
+  expect(standaloneArgs(config)).not.toContain("--standalone-hand-telemetry");
+  expect(
+    reloadArgs(config, { ...state.data, sessionFile: "live.jsonl" }),
+  ).toEqual([
+    "--no-hand-telemetry",
+    "--hand-read-only",
+    "--hand-confirm-edits",
+    "--hand-feedback",
+    "--tools",
+    "read",
+    "--thinking",
+    "off",
+    "--session",
+    resolve("live.jsonl"),
+  ]);
+  const experiment = options([
+    "--hand-pictx",
+    "--hand-strategy",
+    "adaptive",
+    "--continue",
+  ]);
+  expect(resumeFlags(experiment)).toEqual([
+    "--hand-pictx",
+    "--hand-strategy",
+    "adaptive",
+  ]);
+  expect(
+    reloadArgs(experiment, { ...state.data, sessionFile: "unsaved.jsonl" }),
+  ).toEqual([
+    "--hand-pictx",
+    "--hand-strategy",
+    "adaptive",
+    "--thinking",
+    "off",
+  ]);
 });

@@ -1,3 +1,4 @@
+import { resumeFlags } from "./launch.ts";
 import { shortSession } from "./resume.ts";
 import { ReloadDraft } from "./reload.ts";
 import { root, usesBun } from "./layout.ts";
@@ -50,29 +51,7 @@ function resume(file: string, config: Options, id: string) {
   } catch {
     return;
   }
-  const flags = [hint];
-  if (config.telemetry === false) {
-    flags.push("--no-hand-telemetry");
-  }
-  const experiment = config.args.includes("--hand-pictx");
-  for (const [i, arg] of config.args.entries()) {
-    if (
-      !experiment &&
-      arg !== "--hand-read-only" &&
-      arg !== "--hand-confirm-edits"
-    ) {
-      continue;
-    }
-    if (!arg.startsWith("--hand-")) {
-      continue;
-    }
-    flags.push(arg);
-    // options() limits strategy values to the built-in names.
-    if (arg === "--hand-strategy") {
-      flags.push(config.args[i + 1]!);
-    }
-  }
-  console.log(flags.join(" "));
+  console.log([hint, ...resumeFlags(config)].join(" "));
 }
 
 async function start(

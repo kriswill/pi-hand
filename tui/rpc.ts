@@ -1,3 +1,4 @@
+import { standaloneArgs } from "./launch.ts";
 import { isPromise } from "node:util/types";
 import { root } from "./layout.ts";
 import { spawn } from "node:child_process";
@@ -29,13 +30,7 @@ export type Options = {
 };
 
 export function connect(options: Options, receive: (event: Event) => void) {
-  const args = [
-    "--hand",
-    "--hand-client",
-    "--hand-review-v1",
-    ...(options.telemetry ? ["--hand-telemetry"] : []),
-    ...options.args,
-  ].map((arg) => arg.replace(/^--hand(?=-|$)/, "--standalone-hand"));
+  const args = standaloneArgs(options);
   const entry = join(
     root,
     options.devReload ? "scripts/dev-profile.ts" : "src/standalone.ts",

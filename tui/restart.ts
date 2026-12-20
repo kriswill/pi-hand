@@ -1,3 +1,4 @@
+import { reloadArgs } from "./launch.ts";
 import { interruption } from "./interruption.ts";
 import type { Client } from "./client.ts";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
@@ -5,7 +6,7 @@ import { noModel } from "./login.ts";
 import type { Drafts } from "./drafts.ts";
 import type { ModelControls } from "./model-controls.ts";
 import { continuation, handoffKey } from "./dev-handoff.ts";
-import { liveReload, ReloadDraft, reloadArgs } from "./reload.ts";
+import { liveReload, ReloadDraft } from "./reload.ts";
 import { devLauncher } from "./platform.ts";
 import { root } from "./layout.ts";
 
