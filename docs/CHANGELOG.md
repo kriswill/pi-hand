@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Discover older, smaller groups of Bash results through a bounded telemetry hint or `pictx review older [page]`. Age alone never edits history.
+
 ## 0.3.0
 
 - Run local commands in the standalone terminal with `!git status`. Pi runs the command immediately without starting a model turn. The model can see the result with your next message or during compaction. `!!git status` excludes the command and output from model context, **not** from local Pi history.

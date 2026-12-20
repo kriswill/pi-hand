@@ -130,6 +130,7 @@ try {
   assert.equal(override.first.messages[0]?.content, "FIXED");
   assert.ok(!JSON.stringify(override.calls).includes(marker));
   assert.ok(override.output.includes("[pi-hand: context ~"));
+  await olderHistory();
   const large = next("large");
   await writeFile(join(cwd, "log"), "x".repeat(20_000));
   await rpcTurn({ ...probe, path: large, command: "cat log" });
@@ -262,4 +263,46 @@ try {
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
+}
+
+async function olderHistory() {
+  const local = {
+    cwd,
+    env,
+    path: next("older"),
+    flags: ["--hand-telemetry"],
+    message: "Prior work",
+  };
+  await writeFile(join(cwd, "sample"), "a".repeat(1120));
+  await rpcTurn({
+    ...local,
+    command: Array.from({ length: 4 }, () => ({
+      command: "cat sample",
+      description: "OLD_PRIVATE",
+    })),
+  });
+  const recent = await rpcTurn({
+    ...local,
+    message: "New work",
+    command: "printf CURRENT",
+  });
+  assert.doesNotMatch(recent.output, /older 4\//);
+  const later = await rpcTurn({
+    ...local,
+    message: "Continue",
+    command: "pictx review older 2",
+  });
+  const text = messageText(required(later.first.messages.at(-1)));
+  assert.match(text, /older 4\/\d+B ID:bytes (?:[\w-]+:\d+ ){2}[\w-]+:\d+;/);
+  assert.doesNotMatch(text, /OLD_PRIVATE|CURRENT/);
+  const page = messageText(required(later.last.messages.at(-2)));
+  assert.match(page, /Older originals .*page 2\/2/);
+  assert.doesNotMatch(page, /PRIVATE|CURRENT/);
+  assert.doesNotMatch(later.output, /older 4\//);
+  assert.ok(!(await readFile(local.path, "utf8")).includes("ID:bytes"));
+  const locked = await rpcTurn({
+    ...local,
+    flags: [...local.flags, "--hand-read-only"],
+  });
+  assert.doesNotMatch(locked.output, /older 4\//);
 }
