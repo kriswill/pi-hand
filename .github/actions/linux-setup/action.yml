@@ -20,7 +20,10 @@ runs:
       env:
         TOOL: ${{ inputs.tool }}
       run: |
-        case "$TOOL" in tmux|zip) ;; *) exit 2 ;; esac
+        case "$TOOL" in
+          tmux|zip) ;;
+          *) echo "Unsupported Linux setup tool: $TOOL" >&2; exit 2 ;;
+        esac
         if ! command -v "$TOOL" >/dev/null; then
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends "$TOOL"

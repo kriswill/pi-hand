@@ -12,6 +12,13 @@ bun - <<'JS'
   const setup = await read(".github/actions/linux-setup/action.yml");
   const steps = job => jobs[job].steps;
   const artifacts = (job, action) => steps(job).filter(s => s.uses?.startsWith(`actions/${action}-artifact@`)).map(s => s.with.name);
+  assert.equal(jobs.linux.if, "github.event_name == 'pull_request'");
+  assert.equal(jobs.distribution.if, undefined);
+  assert.equal(jobs.consumer.if, undefined);
+  for (const id of ["qualification","build","qualified"]) {
+    assert.equal(jobs[id].permissions.actions, "read");
+    assert.equal(jobs[id].permissions.statuses, id === "qualified" ? "write" : "read");
+  }
   assert.deepEqual(jobs.qualified.needs.slice().sort(), ["build","consumer","development","distribution","qualification","terminal"]);
   assert.equal(jobs.qualified.if, "github.ref == 'refs/heads/main' && needs.qualification.outputs.build == 'true'");
   assert.equal(jobs.qualification.if, "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'");
@@ -33,7 +40,9 @@ bun - <<'JS'
   assert.deepEqual(artifacts("consumer","download"),artifacts("build","upload"));
   assert(!steps("consumer").some(s => /checkout|setup-bun/.test(s.uses)));
   const retry = steps("build").find(s=>s.if==="github.run_attempt > 1");
-  for (const [file,step] of Object.entries({lookup:steps("qualification").find(s=>s.id==="lookup"),retry,tool:setup.runs.steps.find(s=>s.env?.TOOL)})) {
+  const finish = steps("qualified").at(-2);
+  assert.equal(finish.if, "github.run_attempt > 1");
+  for (const [file,step] of Object.entries({lookup:steps("qualification").find(s=>s.id==="lookup"),retry,finish,tool:setup.runs.steps.find(s=>s.env?.TOOL)})) {
     await Bun.write(process.env.FIXTURE+"/"+file, step.run);
   }
 JS
@@ -48,7 +57,11 @@ bash -e retry
 PRIOR=42 bash -e lookup
 [[ ! -s output ]]
 if PRIOR=42 bash -e retry >/dev/null; then exit 1; fi
-for step in lookup retry; do
+export GITHUB_RUN_ID=42
+bash -e finish
+PRIOR=42 bash -e finish
+if PRIOR=43 bash -e finish >/dev/null; then exit 1; fi
+for step in lookup retry finish; do
   if RESULT=1 bash -e "$step"; then exit 1; fi
 done
 printf '#!/bin/sh\necho "$*" >> "$FIXTURE/calls"\n' > sudo
