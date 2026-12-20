@@ -1,3 +1,4 @@
+import type { Outcome } from "./run.ts";
 import type { Client } from "./client.ts";
 import {
   opening,
@@ -103,10 +104,10 @@ export class Playback {
     }
   }
 
-  settle(label: string) {
+  settle(outcome: Outcome) {
     const { scripted, api, run, session } = this.client;
     const next =
-      label === "Worked for" && !session.closing && !run.queued
+      outcome === "completed" && !session.closing && !run.queued
         ? this.handoff
         : undefined;
     this.handoff = undefined;

@@ -8,6 +8,8 @@ type Message = Extract<
   { type: "message_end" }
 >["message"];
 
+export type Outcome = "completed" | "failed" | "interrupted" | "truncated";
+
 export class Run {
   started?: number;
   phase = "Thinking";
@@ -152,18 +154,18 @@ export class Run {
         break;
       case "agent_settled": {
         if (!this.busy) break;
-        const label =
+        const outcome: Outcome =
           e.aborted || this.outcome === "aborted"
-            ? "Interrupted after"
+            ? "interrupted"
             : this.outcome === "length"
-              ? "Reply cut short after"
+              ? "truncated"
               : this.outcome === "stop"
-                ? "Worked for"
-                : "Failed after";
-        this.chat.finish(label, this.elapsed);
+                ? "completed"
+                : "failed";
+        this.chat.finish(outcome, this.elapsed);
         this.started = undefined;
         this.tools = 0;
-        return label;
+        return outcome;
       }
     }
   }

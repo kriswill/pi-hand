@@ -115,7 +115,7 @@ export class Events {
       devHandoff?.observe(e.message);
       stats.schedule();
     }
-    const label = run.event(e);
+    const outcome = run.event(e);
     if (e.type === "agent_start") {
       stats.pressure.cancel();
       status("working");
@@ -125,14 +125,14 @@ export class Events {
       stats.schedule();
     }
     playback.advance(e);
-    if (label) {
+    if (outcome) {
       devHandoff?.settle(
-        label === "Worked for" && !!restart.reload?.pending && !run.queued,
+        outcome === "completed" && !!restart.reload?.pending && !run.queued,
       );
-      playback.settle(label);
-      status(label === "Failed after" ? "error" : "done");
+      playback.settle(outcome);
+      status(outcome === "failed" ? "error" : "done");
       this.sync.refresh();
-      if (label === "Worked for" || label === "Reply cut short after")
+      if (outcome === "completed" || outcome === "truncated")
         stats.pressure.settle(session.state?.sessionId, session.syncing);
     }
   }

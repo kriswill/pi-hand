@@ -1,3 +1,4 @@
+import type { Outcome } from "./run.ts";
 import { padPreview, pngPreview } from "./bitmap.ts";
 import { accent, monochrome } from "./activity.ts";
 import {
@@ -609,7 +610,7 @@ export class Conversation extends Container {
     );
   }
 
-  finish(outcome: string, elapsed: number) {
+  finish(outcome: Outcome, elapsed: number) {
     this.endDelta();
     this.group = undefined;
     for (const call of this.calls.values()) {
@@ -617,7 +618,13 @@ export class Conversation extends Container {
       call.output = "No completed result";
     }
     this.calls.clear();
-    const ok = outcome === "Worked for";
+    const label = {
+      completed: "Worked for",
+      failed: "Failed after",
+      interrupted: "Interrupted after",
+      truncated: "Reply cut short after",
+    }[outcome];
+    const ok = outcome === "completed";
     const icon = ok ? paint("success", "✓") : paint("error", "✗");
     const duration =
       elapsed < 60
@@ -627,9 +634,7 @@ export class Conversation extends Container {
       lines((width) => [
         rail,
         truncateToWidth(
-          paint("dim", " ╰─ ") +
-            icon +
-            paint("muted", ` ${outcome} ${duration}`),
+          paint("dim", " ╰─ ") + icon + paint("muted", ` ${label} ${duration}`),
           width,
         ),
       ]),

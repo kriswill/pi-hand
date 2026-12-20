@@ -145,7 +145,7 @@ test("a wrapped passing row cannot stand in for the actual diagnostic", () => {
 
 test("reload receipt aligns with Worked for and retains timing at narrow widths", () => {
   const chat = new Conversation(() => {});
-  chat.finish("Worked for", 1);
+  chat.finish("completed", 1);
   chat.reloaded(true, 854);
   chat.reloaded(false, Number.NaN);
   const rows = chat.render(80);
