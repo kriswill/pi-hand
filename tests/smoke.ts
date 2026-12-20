@@ -289,6 +289,7 @@ try {
     ),
   );
   const handTools = requests[0]!.tools;
+  assert.doesNotMatch(JSON.stringify(handTools), /sessionTitle/);
   const forced = await probe(
     "--no-extensions",
     "--tools",

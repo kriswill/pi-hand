@@ -323,6 +323,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
           "",
           "  " +
             wordmark(run.busy ? run.elapsed : undefined) +
+            paint("muted", ` v${pkg.version}`) +
             paint(
               "muted",
               scripted

@@ -29,6 +29,7 @@ export type RequestBody = {
 };
 export const requests: RequestBody[] = [];
 export type BashCall = {
+  sessionTitle?: string;
   command: string;
   description?: string;
   timeout?: number;
