@@ -31,7 +31,7 @@ Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or
 bun add -g --ignore-scripts @kriswill/pi-hand
 ```
 
-With `BUN_INSTALL` unset, pi-hand recognizes both `~/.bun` and `~/.cache/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. The terminal and Pi then use Bun.
+With `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. The terminal and Pi then use Bun.
 
 To skip Node entirely, run the installed file directly. From a trusted directory, `bun pm bin -g` locates Bun’s configured global bin directory; without `-g` it reports the project bin directory. These flags prevent Bun from loading the project’s `.env` or `bunfig.toml` at startup.
 
@@ -44,7 +44,7 @@ bun --no-env-file --config=/dev/null "$launcher"
 
 ### Switching between npm and Bun
 
-Installing twice can leave two `pi-hand` commands. **PATH order, not installation order, normally decides which runs.** Use `pi-hand --doctor` to see the active copy, runtime, Pi dependency versions, Bash and launchers in absolute PATH directories. In the terminal, `/status` and `/usage` show the runtime and installation type. The **Frontend** row identifies the running code (`JavaScript` or `TypeScript source`) and platform. On Unix, the doctor also checks `$BUN_INSTALL`, `~/.bun` and `~/.cache/.bun` for launchers outside PATH. Compare `bun pm bin -g` with `command -v pi-hand` before updating or removing a package. Diagnostics inspect files without running other launchers. They cannot see shell aliases, cached commands or every custom installation.
+Installing twice can leave two `pi-hand` commands. **PATH order, not installation order, normally decides which runs.** Use `pi-hand --doctor` to see the active copy, runtime, Pi dependency versions, Bash and launchers in absolute PATH directories. In the terminal, `/status` and `/usage` show the runtime and installation type. The **Frontend** row identifies the running code (`JavaScript` or `TypeScript source`) and platform. On Unix, the doctor also checks `$BUN_INSTALL`, `~/.bun`, `~/.cache/.bun` and `$XDG_CACHE_HOME/.bun` for launchers outside PATH. Compare `bun pm bin -g` with `command -v pi-hand` before updating or removing a package. Diagnostics inspect files without running other launchers. They cannot see shell aliases, cached commands or every custom installation.
 
 `/update` and `--update` warn about other recognized copies on PATH. Only the active installation can be updated. A bare command may target a different copy. Use the same launcher by absolute path with `--update` and verify the destination before confirming. If you want just one copy, close your sessions and choose **one** direction:
 
@@ -96,7 +96,7 @@ bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --update
 
 Check the installer, destination and exact version. Type `yes` to install or press Enter to cancel. The updater disables lifecycle scripts and verifies the new launcher. Restart pi-hand yourself. There is no automatic rollback.
 
-- **Bun self-update** requires `~/.bun`, `~/.cache/.bun` or an absolute `BUN_INSTALL`, with Bun in `bin` or provided by NixOS. For a cache install on 0.2.0 or 0.2.1, use `BUN_INSTALL="$HOME/.cache/.bun" "$HOME/.cache/.bun/bin/pi-hand" --update` to upgrade. The updater uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g --ignore-scripts @kriswill/pi-hand@latest`.
+- **Bun self-update** requires `~/.bun`, `~/.cache/.bun`, `$XDG_CACHE_HOME/.bun` or an absolute `BUN_INSTALL`. The launcher looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` or at the NixOS system path, not on PATH. Without a recognized Bun executable, implicit cache installs run under Node and need a manual upgrade. For a cache install on 0.2.0 or 0.2.1, use `BUN_INSTALL="$HOME/.cache/.bun" "$HOME/.cache/.bun/bin/pi-hand" --update` to upgrade. The updater uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g --ignore-scripts @kriswill/pi-hand@latest`.
 - **npm** needs Node’s adjacent npm CLI and the public registry. For split Node/npm installs or RC.4 and earlier, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest`.
 - For linked checkouts, local dependencies, ZIP installs or custom registries, use your original installer. If an update fails, check `pi-hand --version` before retrying.
 - Both installers default to `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` in the session and upgrade shell for prerelease checks. `next` can lag behind `latest`; the updater never downgrades.

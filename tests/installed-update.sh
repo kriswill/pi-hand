@@ -130,6 +130,29 @@ chmod +x "$bun_prefix/bin/bun"
 cache="$work/home/.cache/.bun"
 mkdir -p "$work/home/.cache"
 cp -R "$bun_prefix" "$cache"
+rm "$cache/bin/bun"
+# Simulate a host with Bun only on PATH, including on NixOS runners.
+cat > "$work/no-bun.mjs" <<'JS'
+import fs from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
+const exists = fs.existsSync;
+fs.existsSync = path => !String(path).endsWith('/bin/bun') && exists(path);
+syncBuiltinESMExports();
+JS
+info=$(env -i HOME="$work/home" PATH="$PATH" "$prefix/bin/node" --import "$work/no-bun.mjs" "$cache/bin/pi-hand" --doctor)
+[[ $info == *' · Node '*' · Bun global'* ]]
+tm respawn-pane -k '"$PREFIX/bin/node" --import "$MOCK" --import "$HOME/../no-bun.mjs" "$HOME/.cache/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
+wait_for 'RESULT=1'
+[[ $screen == *'Not a supported global'* && ! -e $cache/install/global/called ]]
+xdg="$work/home/custom cache"
+mkdir -p "$xdg"
+cp -R "$cache" "$xdg/.bun"
+tm respawn-pane -k 'export XDG_CACHE_HOME="$HOME/custom cache"; "$PREFIX/bin/node" "$XDG_CACHE_HOME/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
+wait_for 'Type yes'
+[[ $screen == *'global bun install'*'custom cache/.bun'* ]]
+tm send-keys Enter
+wait_for 'RESULT=0'
+[[ $screen == *Cancelled* && ! -e $xdg/.bun/install/global/called ]]
 info=$(env -i HOME="$work/home" PATH="$PATH" MOCK="$work/mock.mjs" "$prefix/bin/node" "$cache/bin/pi-hand" --doctor)
 [[ $info == *' · Bun '*' · Bun global'* && $info == *'Active: "'"$cache"'/install/global/node_modules/@kriswill/pi-hand"'* ]]
 # A custom absolute prefix still works, even with both defaults present.
