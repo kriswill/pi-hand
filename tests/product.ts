@@ -54,6 +54,7 @@ try {
   await mkdir(cwd);
   await mkdir(agent);
   await configure(agent);
+  await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
   await writeFile(
     join(agent, "settings.json"),
     JSON.stringify({ defaultProvider: "localtest", defaultModel: "fixture" }),
@@ -67,9 +68,9 @@ try {
     "107",
     "-y",
     "36",
-    '"$CLIENT" --no-mcp --no-extensions --workspace --provider localtest --model fixture; echo EXIT=$?; exec bash --norc',
+    '"$CLIENT" --no-mcp --no-extensions --tools bash,read --workspace --provider localtest --model fixture; echo EXIT=$?; exec bash --norc',
   );
-  await wait("fixture · off");
+  assert.match(await wait("fixture · off"), /pi-hand v\d+\.\d+\.\d+/);
   await wait("Starting Pi", true);
   if (process.env.TEST_FRONTEND) {
     const panel = await enter("/status", "Frontend");
@@ -90,8 +91,22 @@ try {
   assert.equal(await readFile(file, "utf8"), "before\n");
   assert.equal(requests.length, 0);
   fixture.reply = "ORIGINAL ANSWER";
+  function propose(sessionTitle: string) {
+    fixture.repeat = requests.length + 1;
+    fixture.bashCall = {
+      command: "true",
+      description: "Check fixture",
+      sessionTitle,
+    };
+  }
+  propose("First");
   await enter("original task", "Worked for");
-  await enter("/rename First", "Session renamed");
+  assert.match(JSON.stringify(requests[0]?.tools), /sessionTitle/);
+  assert.deepEqual(
+    requests[0]?.tools?.map((t) => t.function.name),
+    ["bash"],
+  );
+  assert.doesNotMatch(requests[0]!.messages[0]!.content, /sessionTitle/);
   await Bun.sleep(200);
   tm("send-keys", "-l", "/new");
   key("Enter");
@@ -127,25 +142,93 @@ try {
   key("Enter");
   await wait("ORIGINAL ANSWER");
   await wait("SECOND ANSWER", true);
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
   await enter("/quit", "EXIT=0");
   const hint = tm("capture-pane", "-pJ").trim().split("\n")[0]!;
   const id = JSON.parse((await readFile(first, "utf8")).split("\n")[0]!).id;
   assert.ok(hint.endsWith(` --resume ${id.slice(-8)}`), hint);
+  await mkdir(join(agent, "extensions"), { recursive: true });
+  await writeFile(
+    join(agent, "extensions", "ownership.ts"),
+    `export default function(pi) {
+    pi.on("before_agent_start", event => {
+      if (event.prompt === "forced") event.systemPromptOptions.forceSystemPrompt = "FIXED";
+    });
+    pi.on("session_info_changed", ({ name }) => {
+      if (name === "Contested") pi.setSessionName("Extension title");
+    });
+  }`,
+  );
   tm(
     "respawn-pane",
     "-k",
     "-c",
     cwd,
-    `${hint}; echo EXIT=$?; exec bash --norc`,
+    `${hint} --tools bash,read; echo EXIT=$?; exec bash --norc`,
   );
   await wait("ORIGINAL ANSWER");
   await wait("Loading session", true);
-  assert.equal(requests.length, 2, "resume command replayed work");
-  await enter("/quit", "EXIT=0");
-  console.log(
-    "Local checkpoint → diff → undo and project session browsing passed, 2 prompts / 2 requests",
+  assert.equal(requests.length, 3, "resume command replayed work");
+  propose("New focus");
+  fixture.reply = "UPDATED ANSWER";
+  await enter("new topic", "UPDATED ANSWER");
+  await Bun.sleep(300);
+  await enter("/status", "New focus");
+  await enter("/rename New focus", "Session renamed");
+  propose("Do not overwrite");
+  fixture.reply = "FINAL ANSWER";
+  await enter("still working", "FINAL ANSWER");
+  await Bun.sleep(300);
+  const records = (await readFile(first, "utf8"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    records.filter((e) => e.type === "session_info").map((e) => e.name),
+    ["First", "New focus", "New focus"],
   );
+  const declarations = records
+    .flatMap((e) => e.message?.toolsAdded ?? [])
+    .filter((tool) => tool.name === "bash");
+  assert.match(JSON.stringify(declarations[0]), /sessionTitle/);
+  assert.doesNotMatch(JSON.stringify(declarations.at(-1)), /sessionTitle/);
+  assert.deepEqual(
+    declarations.at(-1).parameters,
+    requests[5]!.tools![0]!.function.parameters,
+  );
+  assert.equal(requests.length, 7);
+  assert.match(JSON.stringify(requests[3]?.tools), /sessionTitle/);
+  for (const i of [5, 6])
+    assert.doesNotMatch(JSON.stringify(requests[i]?.tools), /sessionTitle/);
+  for (const i of [3, 5])
+    assert.equal(
+      requests[i]!.messages[0]!.content,
+      requests[0]!.messages[0]!.content,
+    );
+  tm("send-keys", "/new", "Enter");
+  await wait("FINAL ANSWER", true);
+  await wait("Loading session", true);
+  fixture.reply = "FORCED ANSWER";
+  await enter("forced", "FORCED ANSWER");
+  await Bun.sleep(300);
+  assert.equal(requests[7]!.messages[0]!.content, "FIXED");
+  assert.doesNotMatch(JSON.stringify(requests[7]!.tools), /sessionTitle/);
+  propose("Contested");
+  fixture.reply = "CONTESTED ANSWER";
+  await enter("name this", "CONTESTED ANSWER");
+  await Bun.sleep(300);
+  assert.match(JSON.stringify(requests[8]!.tools), /sessionTitle/);
+  await enter("/status", "Extension title");
+  fixture.reply = "LOCKED ANSWER";
+  await enter("next topic", "LOCKED ANSWER");
+  assert.doesNotMatch(JSON.stringify(requests[10]!.tools), /sessionTitle/);
+  for (const request of requests)
+    assert.deepEqual(
+      request.tools?.map((t) => t.function.name),
+      ["bash"],
+    );
+  await enter("/quit", "EXIT=0");
+  console.log("Local checkpoint, project browsing and title ownership passed");
 } finally {
   try {
     tm("kill-server");

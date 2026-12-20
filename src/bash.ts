@@ -1,12 +1,15 @@
 import {
   createBashToolDefinition,
   createLocalBashOperations,
+  type BashToolDetails,
+  type ToolDefinition,
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { activity, compactBash } from "./tool-view.ts";
 import { ShellOutput } from "./output.ts";
+import { shellOnly } from "./profile.ts";
 
 import { reserved } from "./context/inventory.ts";
 import type { Helper } from "./context/pictx.ts";
@@ -41,7 +44,7 @@ export function registerBash(
   canReload?: (ctx: ExtensionContext) => boolean,
 ) {
   const builtin = createBashToolDefinition(cwd);
-  pi.registerTool({
+  const tool: ToolDefinition<BashParameters, BashToolDetails | undefined> = {
     name: "bash",
     label: "Bash",
     parameters,
@@ -151,5 +154,29 @@ export function registerBash(
         isError,
       };
     },
-  });
+  };
+  pi.registerTool(tool);
+  let active = false;
+  return (titles: boolean) => {
+    if (active === titles) return;
+    // Pi refreshes the entire registry on registration, reactivating every
+    // --tools match. Preserve the pre-refresh selection, even if Bash is off.
+    const selected = shellOnly(pi.getActiveTools());
+    pi.registerTool({
+      ...tool,
+      parameters: titles
+        ? Type.Object({
+            ...parameters.properties,
+            sessionTitle: Type.Optional(
+              Type.String({
+                description:
+                  "On the first needed Bash call, give this session a short topic in the user’s language (≤60 characters, no secrets or paths). Revise only when the topic changes substantially. Never call Bash just to name a session.",
+              }),
+            ),
+          })
+        : parameters,
+    });
+    pi.setActiveTools(selected);
+    active = titles;
+  };
 }

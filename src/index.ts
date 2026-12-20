@@ -1,3 +1,4 @@
+import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
 import { recallHint } from "./context/excerpt.ts";
 import { setupTelemetry } from "./telemetry.ts";
@@ -96,6 +97,10 @@ export function registerProfile(
   const context = setupContext(pi, enabled, proposals, recall);
   setupRollover(pi, pictx);
   let installed = false;
+  let configureTitles: ReturnType<typeof registerBash> | undefined;
+  const titles = standalone
+    ? setupTitles(pi, () => installed && enabled())
+    : undefined;
   pi.registerFlag("hand-strategy", {
     type: "string",
     default: "passive",
@@ -155,8 +160,9 @@ export function registerProfile(
     const bash =
       tools.length && pi.getAllTools().find((tool) => tool.name === "bash");
     installed = !!bash && bash.sourceInfo.source === "builtin";
+    configureTitles = undefined;
     if (installed)
-      registerBash(
+      configureTitles = registerBash(
         pi,
         ctx.cwd,
         compact,
@@ -194,10 +200,10 @@ export function registerProfile(
     guidance = undefined;
     const options = event.systemPromptOptions;
     options.selectedTools = shellOnly(options.selectedTools);
-    if (
+    const useDefault =
       options.forceSystemPrompt === undefined &&
-      options.customPrompt === undefined
-    ) {
+      options.customPrompt === undefined;
+    if (useDefault) {
       options.customPrompt = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
       if (dev) {
         options.customPrompt +=
@@ -237,6 +243,18 @@ export function registerProfile(
           options.customPrompt += `\n${instruction}`;
       }
     }
+    const expected = options.customPrompt;
+    if (configureTitles && titles)
+      configureTitles(
+        titles(
+          ctx,
+          () =>
+            useDefault &&
+            options.forceSystemPrompt === undefined &&
+            options.customPrompt === expected &&
+            options.selectedTools.includes("bash"),
+        ),
+      );
   });
 
   pi.registerCommand("hand", {

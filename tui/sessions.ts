@@ -43,7 +43,7 @@ export async function projectSessions(cwd: string, active: string) {
       return [];
     try {
       const stamp = identity(s.path);
-      const title = clean(s.name || "Untitled")
+      const title = clean(s.name || `Session ${s.id.slice(-8)}`)
         .replace(/[\p{Cf}\s]+/gu, " ")
         .slice(0, 60);
       return [

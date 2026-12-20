@@ -508,6 +508,8 @@ cat pixel.png`,
     await waitFor("1 queued");
     await waitFor("Worked for");
     assert.ok(JSON.stringify(requests.at(-1)?.messages).includes(queued));
+    for (const request of requests)
+      assert.doesNotMatch(JSON.stringify(request.tools), /sessionTitle/);
     assert.ok(
       requests.every((body) =>
         body.messages.at(-1)?.content.startsWith("[pi-hand: turn "),
@@ -583,6 +585,7 @@ cat pixel.png`,
   await waitFor("Starting Pi", true);
   keys("first task", "Enter");
   await waitFor("Worked for");
+  assert.doesNotMatch(JSON.stringify(requests[0]?.tools), /sessionTitle/);
   fixture.reply = "Second task finished";
   keys("second task", "Enter");
   await waitFor("Second task finished");
