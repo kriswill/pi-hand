@@ -25,7 +25,8 @@ const env = {
   PI_OFFLINE: "1",
 };
 const feedback = ["--hand-feedback"];
-const proposals = ["--hand-pictx", "--hand-proposals"];
+const discovery = ["--hand-pictx"];
+const proposals = [...discovery, "--hand-proposals"];
 const suffix = /\n\n\[pi-hand: context ~\d+\/100000 tokens\]$/;
 const bytes = (body: unknown) => Buffer.byteLength(JSON.stringify(body));
 function prefix(a: Request, b: Request) {
@@ -57,6 +58,14 @@ function session(path: string, flags: string[]) {
       approve,
     });
     assert.equal(result.errors, 0);
+    if (flags.includes("--hand-pictx") && !message.startsWith("/")) {
+      const prompt = JSON.stringify(result.first.messages[0]);
+      assert.doesNotMatch(prompt, /Context policy:/);
+      assert.equal(
+        prompt.includes("pictx exclude ID"),
+        flags.includes("--hand-proposals"),
+      );
+    }
     if (!command?.startsWith("pictx exclude ") && !message.startsWith("/"))
       assert.equal(result.dialogs, 0);
     if (command && !command.startsWith("pictx ")) {
@@ -71,7 +80,7 @@ function session(path: string, flags: string[]) {
 }
 
 async function controls() {
-  for (const tools of [[], proposals]) {
+  for (const tools of [discovery, proposals]) {
     const plain = await session(fresh(`plain-${tools.length}`), tools)(
       "Check readiness",
       "printf READY",
@@ -84,7 +93,7 @@ async function controls() {
     assert.match(plain.output, /^READY\n/);
     assert.match(noted.output, /^READY\n/);
     console.log(
-      `short: proposals=${tools.length > 0}, feedback suffix=${bytes(noted.output) - bytes(noted.output.replace(suffix, ""))} JSON bytes`,
+      `short: proposals=${tools.includes("--hand-proposals")}, feedback suffix=${bytes(noted.output) - bytes(noted.output.replace(suffix, ""))} JSON bytes`,
     );
   }
 }
@@ -254,10 +263,10 @@ async function handover(log = standardLog, horizon = false) {
     for (const mode of modes) {
       if (horizon) requests.length = seedEnd; // start each fork at the same request count
       const path = fork(),
-        turn = session(
-          path,
-          mode === "disabled" ? notes : [...proposals, ...notes],
-        );
+        turn = session(path, [
+          ...(mode === "disabled" ? discovery : proposals),
+          ...notes,
+        ]);
       const review = mode === "approve" || mode === "deny";
       const start = requests.length;
       const inspect = await turn(

@@ -9,24 +9,24 @@ PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run eval:m3e
 
 ## Three diagnostics
 
-1. **Short control.** Cross feedback off/on with proposals disabled/enabled. For each capability setting the first request must match, `READY` must arrive, feedback must follow the flag and no proposal prompt should appear.
+1. **Short control.** Cross feedback off/on with explicit discovery alone (`--hand-pictx`) or with `--hand-proposals` added. Check the proposal hint on the wire; omitting both flags would select the proactive default. For each capability setting the first request must match, `READY` must arrive, feedback must follow the flag and no proposal prompt should appear.
 2. **Selective acquisition.** Find the one accepted value among 800 misleading rows. Compare a full read with a line search on the same report. Both must expose exactly the expected row; the search must omit rejected rows and shrink the second request. This tests on-disk search, not a new transcript search tool.
-3. **Noisy handover.** Fork one three-turn build history. It contains an obsolete log, a small obsolete warning and a **larger current** decision. Compare no helper, unused helper, denied exclusion and confirmed exclusion, each with feedback off and on. For the editing arms the test ranks the stale subset of `pictx list` by output bytes and checks the ID against the independently seeded pair. Labels are synthetic ground truth, not authority inferred from untrusted descriptions. Check that the instruction, current result and small warning survive, and that only approval removes the obsolete log. Restart Pi, check both resumed requests, undo the approved edit, then require the original result back. A file counter must still record exactly one execution of the old build.
+3. **Noisy handover.** Fork one three-turn build history. It contains an obsolete log, a small obsolete warning and a **larger current** decision. Compare metadata discovery alone, available but unused proposals, denied exclusion and confirmed exclusion, each with feedback off and on. For the editing arms the test ranks the stale subset of `pictx list` by output bytes and checks the ID against the independently seeded pair. Labels are synthetic ground truth, not authority inferred from untrusted descriptions. Check that the instruction, current result and small warning survive, and that only approval removes the obsolete log. Restart Pi, check both resumed requests, undo the approved edit, then require the original result back. A file counter must still record exactly one execution of the old build.
 
-## Example: Pi 1.8.0, host CLI
+## Example: Pi 1.10.0, host CLI
 
-Sizes are UTF-8 bytes of reserialized JSON request bodies. The short feedback suffix added 41 bytes. Search reduced the second request from 24,099 to 1,715 bytes. Exact byte counts may vary and are not golden thresholds.
+Sizes are UTF-8 bytes of reserialized JSON request bodies. The short feedback suffix added 41 bytes. Search reduced the second request from 25,582 to 3,198 bytes. Exact byte counts may vary and are not golden thresholds.
 
-Handover with feedback on; the same six seed calls (124,919 bytes) precede every arm. The scored interval runs from review through the resumed Bash result. Post-seed totals include tool calls, receipts and all repeated history. Count both input and confirmation dialogs across all three turns. Compare the seed messages through the final tool result at every request, including both halves of the targeted pair by call ID. The extra undo/recovery probe is outside that interval.
+Handover with feedback on; the same six seed calls (133,817 bytes) precede every arm. The scored interval runs from review through the resumed Bash result. Post-seed totals include tool calls, receipts and all repeated history. Count both input and confirmation dialogs across all three turns. Compare the seed messages through the final tool result at every request, including both halves of the targeted pair by call ID. The extra undo/recovery probe is outside that interval.
 
 | Mode | Calls | Input/confirmation dialogs | First resumed request | Post-seed total |
 |---|---:|---:|---:|---:|
-| Disabled | 4 | 0 | 42,110 | 168,376 |
-| Passive | 4 | 0 | 42,378 | 169,448 |
-| Denied | 6 | 1 | 43,439 | 258,302 |
-| Approved | 6 | 1 | 24,703 | 202,103 |
+| Proposals disabled | 4 | 0 | 42,630 | 170,456 |
+| Passive | 4 | 0 | 42,757 | 170,964 |
+| Denied | 6 | 1 | 43,818 | 260,576 |
+| Approved | 6 | 1 | 25,082 | 204,377 |
 
-With feedback off the post-seed totals were each 41 bytes smaller: the last ordinary Bash result is the only eligible feedback site in that interval. `review-prefix` is the common byte prefix before and after the proposal tool call (42,132 denied vs 952 approved), **not** a cache-hit count. The approved arm saved 17,675 bytes on the first resumed request versus passive but sent 32,655 more over this short interval. Fewer bytes on a single request do not establish a net benefit.
+With feedback off the post-seed totals were each 41 bytes smaller: the last ordinary Bash result is the only eligible feedback site in that interval. `review-prefix` is the common byte prefix before and after the proposal tool call (42,243 denied vs 1,063 approved), **not** a cache-hit count. The approved arm saved 17,675 bytes on the first resumed request versus passive but sent 33,413 more over this short interval. Fewer bytes on a single request do not establish a net benefit.
 
 ## How many more requests justify an exclusion?
 
