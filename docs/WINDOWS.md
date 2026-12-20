@@ -37,9 +37,9 @@ Click the tool row to expand its command and output. Press **Ctrl+D** with an em
 
 ### Windows Terminal shortcuts and pictures
 
-**RC.2 and RC.3:** Ctrl+O may toggle twice in Windows Terminal. Use the mouse instead. For screenshots, save a PNG and enter `/image C:\path\shot.png`. These builds may show an image label instead of a picture.
+**0.1.0-rc.2 and 0.1.0-rc.3:** Ctrl+O may toggle twice in Windows Terminal. Use the mouse instead. For screenshots, save a PNG and enter `/image C:\path\shot.png`. These builds may show an image label instead of a picture.
 
-**RC.4 and later:** Ctrl+O toggles once. Press Ctrl+V to stage a screenshot, or Alt+V if the terminal intercepts paste. Look for `[Image #1]` before submitting. Text pastes stay text. Backspace at the start of the draft removes the newest attachment. Use `/detach` to clear them all. A screenshot is sent with your next submitted message, not when you paste it.
+**0.1.0-rc.4 and later:** Ctrl+O toggles once. Press Ctrl+V to stage a screenshot, or Alt+V if the terminal intercepts paste. Look for `[Image #1]` before submitting. Text pastes stay text. Backspace at the start of the draft removes the newest attachment. Use `/detach` to clear them all. A screenshot is sent with your next submitted message, not when you paste it.
 
 The Windows clipboard reader accepts Pi’s 32-bit V5 bitmaps up to 10 MiB **before** PNG conversion. A large desktop screenshot can exceed this even if the PNG is small. Save it as a PNG and use `/image PATH` instead. The 10 MiB combined attachment limit still applies.
 

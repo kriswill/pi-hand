@@ -1,7 +1,11 @@
 # pi-hand changelog
 
-## Unreleased
+## 0.2.0
 
+- Resume conversations with short, project-local IDs. Full session UUIDs and explicit paths still work.
+- `/status` and `/usage` identify the active frontend. `--doctor` warns about possible duplicate profile settings and other launchers. Failed shell runs highlight only the failure count in red.
+- Use one JavaScript package for Node and Bun. Keep `--ignore-scripts` when installing or updating. Coming from `0.2.0-rc.2`? Close all sessions first, especially on Windows, then [switch to stable JavaScript](CLIENT.md#javascript-and-experimental-releases).
+- Paste clipboard images with `wl-paste` in any Wayland session. Bun installs are tested with Bun 1.5.0.
 - The standalone terminal now uses tangerine for the prompt, wordmark, activity and shell previews. Live `pi-hand-dev` uses violet. Pi’s interface is unchanged.
 - `pi-hand-dev` runs the live checkout and watches for edits by default. Rerun `bun run setup-dev` once and remove `-j` or `--source` from saved commands. No change to `pi-hand`.
 
