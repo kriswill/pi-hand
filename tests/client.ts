@@ -379,7 +379,7 @@ cat pixel.png`,
   assert.doesNotMatch(history, /\/(status|usage)\b/);
   const special = join(home, "a user's report.jsonl");
   await copyFile(join(home, "test.jsonl"), special);
-  restart(`"$CLIENT" --session "$HOME/a user's report.jsonl"`);
+  restart(`"$CLIENT" --session "$HOME/a user's report.jsonl" --hand-pictx`);
   await waitFor("Read a sample");
   await waitFor("Loading session", true);
   keys("/quit", "Enter");
@@ -387,7 +387,7 @@ cat pixel.png`,
   const hint = tmux("capture-pane", "-pJ").trim().split("\n")[0]!;
   assert.equal(
     hint,
-    `'${client}' --session '${home}/a user'\\''s report.jsonl'`,
+    `'${client}' --session '${home}/a user'\\''s report.jsonl' --hand-pictx`,
   );
   restart(hint);
   await waitFor("Read a sample");

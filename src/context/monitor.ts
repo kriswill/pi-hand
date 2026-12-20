@@ -123,6 +123,7 @@ export function setupMonitor(pi: ExtensionAPI) {
     ctx: ExtensionContext,
     usage: ContextUsage | undefined,
     calls: number,
+    actionable = true,
   ) {
     turn = calls + 1;
     try {
@@ -197,11 +198,13 @@ export function setupMonitor(pi: ExtensionAPI) {
       const transition = level || (early ? "LARGE" : "");
       if (!count) due = false;
       else if (transition) due = true;
-      const action = transition
-        ? ` | ${transition}${count ? ": pictx review" : ": no candidates"}`
-        : due
-          ? " | review due"
-          : "";
+      const action = !actionable
+        ? ""
+        : transition
+          ? ` | ${transition}${count ? ": pictx review" : ": no candidates"}`
+          : due
+            ? " | review due"
+            : "";
       return ` | until compact ${headroom(pi, ctx, usage)} | eligible ${count}/${bytes}B max ${largest}B | edits ${edits} active ${active} projected removed ~${removed} tokens | compactions ${compacts} | last review ${review}${action}`;
     } catch {
       return " | context inventory unavailable";

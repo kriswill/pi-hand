@@ -107,7 +107,14 @@ function resume(file: string, config: Options, id: string) {
   }
   const flags = [hint];
   if (config.telemetry === false) flags.push("--no-hand-telemetry");
-  if (config.args.includes("--hand-read-only")) flags.push("--hand-read-only");
+  const experiment = config.args.includes("--hand-pictx");
+  for (const [i, arg] of config.args.entries()) {
+    if (!experiment && arg !== "--hand-read-only") continue;
+    if (!arg.startsWith("--hand-")) continue;
+    flags.push(arg);
+    // options() limits strategy values to the built-in names.
+    if (arg === "--hand-strategy") flags.push(config.args[i + 1]!);
+  }
   console.log(flags.join(" "));
 }
 

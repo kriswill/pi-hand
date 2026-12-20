@@ -103,7 +103,7 @@ try {
     ]);
     assert.doesNotMatch(
       JSON.stringify(trial.first.messages[0]),
-      /pictx exclude|pictx read/,
+      /pictx exclude|pictx read|Context policy/,
     );
     assert.equal(trial.dialogs, 0);
     assert.match(trial.output, /pictx status/);
@@ -286,6 +286,7 @@ try {
     });
   const repeatedEdit = await repeated(fork(), `pictx exclude ${id}`);
   assert.deepEqual(repeatedEdit.timeouts, [60000]);
+  assert.match(repeatedEdit.output, /declined this run/);
   const proactive = fork();
   const act = (command: string, yes = false) =>
     run(proactive, `pictx ${command}`, [], "CONTEXT", yes);

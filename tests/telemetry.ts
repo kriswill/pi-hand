@@ -178,6 +178,11 @@ try {
     })),
   });
   const tails = runPolicy.calls.map((b) => b.messages.at(-1)!.content);
+  const defaultBytes = runPolicy.calls.map(
+    (body) => Buffer.byteLength(JSON.stringify(body.messages.at(-1))) + 1,
+  );
+  console.log(`Default tail JSON bytes: ${defaultBytes}`);
+  assert.ok(defaultBytes.every((n) => n > 0 && n < 512));
   assert.match(tails[0]!, /eligible 1\/\d+B max \d+B .*LARGE: pictx review/);
   assert.match(tails[1]!, /until compact ~28\d{3} .*REVIEW: pictx review/);
   assert.doesNotMatch(tails[2]!, /REVIEW|HIGH|LARGE/);

@@ -46,7 +46,7 @@ The [GitHub repository](https://github.com/kriswill/pi-hand) and [npm package](h
 - **M3a–b: [manual controls](M3.md)** — source-ID inventory, confirmed summaries and whole-pair exclusions, undo, restore, reset, real request comparison, branch and checkpoint tests.
 - **M3c: [automatic recovery tested](M3.md)** — Pi can summarize the latest user request on overflow. M3d adds a guarded path and explicit authorization.
 
-### M3d — Model-directed working context (opt-in)
+### M3d — Model-directed working context (confirmed by default; protected rollover opt-in)
 
 Follow the [M3d specification](SPEC.md#3d-model-directed-working-context-disabled-by-default). Review each step separately. A passing inventory test does not authorize writes.
 

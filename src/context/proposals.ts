@@ -170,8 +170,17 @@ export function setupProposals(
       expire();
       return reject;
     }
-    if (declinedThisRun || !allowed(ctx) || signal?.aborted || !call)
-      return reject;
+    if (declinedThisRun && !grant.pending())
+      return {
+        ...reject,
+        content: [
+          {
+            type: "text",
+            text: "Context edit declined this run. Do not retry automatically.",
+          },
+        ],
+      };
+    if (!allowed(ctx) || signal?.aborted || !call) return reject;
     const manager = ctx.sessionManager;
     const view = readView(manager);
     const decision = parse(view, command, batches(ctx));
@@ -258,6 +267,7 @@ export function setupProposals(
     };
     if (decision.v === 2) {
       grant.clear();
+      if (declinedThisRun) return declined();
       if (!(await reviewBatch(ctx, decision, view.pairs, timeout)))
         return declined();
       if (!verify()) return stale();
@@ -281,6 +291,7 @@ export function setupProposals(
       `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}\n${effect}\n` +
       "History stays on this branch. /hand context undo reverses the change. Type yes to confirm.";
     const delegated = grant.consume(ctx, decision, p.leaf);
+    if (declinedThisRun && !delegated) return declined();
     if (
       !delegated &&
       (await ctx.ui.input(prompt, "yes", { signal: ctx.signal, timeout })) !==
@@ -333,5 +344,12 @@ export function setupProposals(
     const content = [{ type: "text" as const, text }];
     return { messages: [...messages.slice(0, -1), { ...last, content }] };
   }
-  return { offer, commit, permission, report, hasOutcome: () => !!outcome };
+  return {
+    offer,
+    commit,
+    permission,
+    report,
+    declined: () => declinedThisRun,
+    hasOutcome: () => !!outcome,
+  };
 }

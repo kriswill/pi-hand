@@ -37,6 +37,15 @@ function tmux(...args: string[]) {
 }
 const keys = (...args: string[]) => tmux("send-keys", ...args);
 const screen = () => tmux("capture-pane", "-p");
+function footerUsage(text: string) {
+  const match = text
+    .trimEnd()
+    .split("\n")
+    .at(-1)
+    ?.match(/context .*?(\d+%)/);
+  assert.ok(match, "missing footer usage");
+  return `context ${match[1]}`;
+}
 async function waitFor(mark: string | RegExp) {
   const until = Date.now() + 6000;
   while (Date.now() < until) {
@@ -141,7 +150,7 @@ try {
   once(expanded, "Exit code: 0");
   once(collapsed, "Worked for");
   tmux("resize-window", "-x", "36");
-  await waitFor(`context ${expanded.match(/context .*?(\d+%)/)![1]}`);
+  await waitFor(footerUsage(expanded));
   tmux("resize-window", "-x", "100");
   await waitFor("context ─");
   keys("C-o");
@@ -330,7 +339,7 @@ try {
   const wide = await waitFor("Worked for");
   once(wide, "│  Another paragraph.");
   tmux("resize-window", "-x", "36");
-  const narrow = await waitFor(`context ${wide.match(/context .*?(\d+%)/)![1]}`);
+  const narrow = await waitFor(footerUsage(wide));
   once(narrow, "│  demonstrate the look of a");
   once(narrow, "│  Another paragraph.");
   fixture.reply = undefined;

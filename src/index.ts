@@ -72,19 +72,19 @@ export function registerProfile(
     type: "boolean",
     default: false,
     description:
-      "Enable protected automatic rollover and optional pictx capabilities",
+      "Use protected rollover instead of proactive defaults; proposals and recall require separate flags",
   });
   const pictx = () => enabled() && pi.getFlag("hand-pictx") === true;
   pi.registerFlag("hand-proposals", {
     type: "boolean",
     default: false,
-    description:
-      "Allow pictx to ask for confirmation of a proposed context change",
+    description: "With --hand-pictx: allow confirmed context proposals",
   });
   pi.registerFlag("hand-batch", {
     type: "boolean",
     default: false,
-    description: "Allow confirmed 2-3 pair exclusions in the standalone client",
+    description:
+      "With --hand-pictx and --hand-proposals: allow confirmed standalone batch exclusions",
   });
   pi.registerFlag("hand-review-v1", {
     type: "boolean",
@@ -132,7 +132,14 @@ export function registerProfile(
     enabled,
     !standalone,
     (ctx, usage, calls) =>
-      policy?.(ctx) ? monitor.signal(ctx, usage, calls) : "",
+      policy?.(ctx)
+        ? monitor.signal(
+            ctx,
+            usage,
+            calls,
+            writes() && ctx.hasUI && !proposals.declined(),
+          )
+        : "",
   );
   const feedback = setupFeedback(
     pi,
@@ -198,6 +205,7 @@ export function registerProfile(
           writes() ? proposals.offer : undefined,
           reads() ? recall : undefined,
           proactive() ? monitor.reviewed : undefined,
+          proposals.declined,
         ),
         dev ? canReload : undefined,
       );
@@ -245,7 +253,8 @@ export function registerProfile(
       ) {
         options.customPrompt += `\n${hint}`;
         // Preserve the explicit pictx strategy experiments, including passive.
-        if (proactive()) options.customPrompt += `\n${contextPolicy}`;
+        if (proactive() && writes() && ctx.hasUI)
+          options.customPrompt += `\n${contextPolicy}`;
         if (writes() && (ctx.hasUI || pictx())) {
           if (proactive()) options.customPrompt += " " + actionPolicy;
           options.customPrompt += " " + proposalHint;

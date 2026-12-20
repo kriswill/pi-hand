@@ -389,7 +389,6 @@ try {
     await prompt("/compact");
     await prompt("AFTER_MANUAL");
     assert.match(wire().at(-1)!.content, /context compacted: manual; before ~/);
-    console.log("Manual receipt:", wire().at(-1)!.content);
     await prompt("MANUAL_RECEIPT_CONSUMED");
     assert.doesNotMatch(JSON.stringify(wire()), /context compacted:/);
   });

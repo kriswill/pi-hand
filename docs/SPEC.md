@@ -73,7 +73,7 @@ Use `agent_settled` for final idle, not `agent_end`: queued work, retries and co
 
 ### 3. Reversible working context
 
-[Manual inventory and projection](M3.md) use `/hand context` in both interfaces. Only an older unambiguous Bash pair can be selected, and writes require human confirmation. A native checkpoint retires earlier decisions. Automatic overflow can replace the latest user request with a summary. M3d below adds opt-in protection and authorization.
+[Manual inventory and projection](M3.md) use `/hand context` in both interfaces. Only an older unambiguous Bash pair can be selected, and writes require human confirmation. A native checkpoint retires earlier decisions. Automatic overflow can replace the latest user request with a summary. M3d adds opt-in rollover protection. Trusted interactive sessions offer confirmed proposals by default.
 
 ```text
 Pi session tree (authoritative) + branch-local edit decisions
@@ -116,7 +116,7 @@ All dynamic modes use the same trusted prompt checks, eligibility protections an
 
 Use **FreeHand** as a behavioral reference on comparable work, not as another pi-hand setting. Separate spontaneous use, strategy-induced use and explicitly prompted capability checks. Keep passive behavior as the default; respect explicit prompts, disabled tools and project trust.
 
-**Guidance is not permission.** Keep M3d’s protection, confirmation, revocation and undo rules unchanged. Investigate whether fewer operator interruptions would justify broader, reversible delegation over eligible Bash pairs. Any expansion requires a separate design, explicit operator opt-in and independent authorization review before implementation. No automatic approvals or unrestricted history editing.
+**Guidance is not permission.** Keep M3d’s protection, confirmation, revocation and undo rules unchanged. Investigate whether fewer operator interruptions would justify broader, reversible delegation over eligible Bash pairs. The existing one-pair grant requires explicit confirmation even when proposals are available by default. Any expansion requires a separate design, explicit operator opt-in and independent authorization review before implementation. No automatic approvals or unrestricted history editing.
 
 **Grouped proposals (default standalone or explicit experiment).** The standalone trusted RPC client may additionally enable `--hand-batch` with discovery and proposals. Only 2–3 distinct untouched pairs may be excluded together. Require the review-v1 protocol, every target and effect visible, fresh challenge-bound typed confirmation and all single-proposal revalidation rules. No grant authorizes a group. Persist one versioned record or none. Reject overlaps. Restore by any active member or undo as one unit; bind the inverse to the exact prior record and ordered members, and preserve manual ownership. Permit operator recovery without enabling new proposals. See [controls](M3.md#optional-grouped-exclusions-standalone-client).
 
