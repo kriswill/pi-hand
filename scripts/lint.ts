@@ -50,11 +50,26 @@ function diagnostic(text: string) {
   return { key, size: Number(size ?? 0) };
 }
 
-const remaining = readFileSync(baseline, "utf8")
-  .split(/\r?\n/)
-  .filter(Boolean)
-  .map(diagnostic)
-  .sort((a, b) => a.size - b.size);
+function allowances(path: string) {
+  return readFileSync(path, "utf8")
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map(diagnostic)
+    .sort((a, b) => a.size - b.size);
+}
+function consume(pool: ReturnType<typeof allowances>, text: string) {
+  const { key, size } = diagnostic(text);
+  const index = pool.findIndex((old) => old.key === key && old.size >= size);
+  if (index < 0) {
+    return undefined;
+  }
+  return pool.splice(index, 1)[0];
+}
+const remaining = allowances(baseline);
+const base =
+  process.argv[2] === "--against"
+    ? allowances(process.argv[3] ?? "")
+    : undefined;
 const kept: Array<string> = [];
 let reduced = 0;
 for (const line of lines) {
@@ -62,17 +77,13 @@ for (const line of lines) {
     /^(.*?):\d+:\d+: /,
     (_, file: string) => file.replaceAll("\\", "/") + ": ",
   );
-  const { key, size } = diagnostic(text);
-  const index = remaining.findIndex(
-    (old) => old.key === key && old.size >= size,
-  );
-  const old = index < 0 ? undefined : remaining.splice(index, 1)[0];
-  if (!old) {
+  const old = consume(remaining, text);
+  if (!old || (base && !consume(base, text))) {
     process.stderr.write(`${line}\n`);
     process.exitCode = 1;
     continue;
   }
-  if (old.size > size) {
+  if (old.size > diagnostic(text).size) {
     reduced++;
   }
   kept.push(text);

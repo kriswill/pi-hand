@@ -30,6 +30,14 @@ probe 61 >src/sample.ts
 reject --prune
 grep -q 'too many lines (63)' result
 cmp before lint-baseline.txt
+# Editing the proposed baseline can fool the local gate but not the PR comparison.
+sed 's/(62)/(63)/' before >lint-baseline.txt
+bun run ./lint.ts
+reject --against before
+grep -q 'too many lines (63)' result
+probe 60 >src/sample.ts
+bun run ./lint.ts --prune
+bun run ./lint.ts --against before
 echo 'export function bad() { Promise.resolve(1); }' >src/sample.ts
 reject --prune
 grep -q 'no-floating-promises' result
