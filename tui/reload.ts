@@ -1,3 +1,4 @@
+import { field } from "../src/values.ts";
 import {
   decodePrintableKey,
   isKeyRelease,
@@ -18,9 +19,7 @@ export function savedSession(state: RpcSessionState) {
     return sessionHeader(state.sessionFile)?.id === state.sessionId;
   } catch (error) {
     // Pi creates the file lazily on the first turn.
-    return (
-      !state.messageCount && (error as NodeJS.ErrnoException).code === "ENOENT"
-    );
+    return !state.messageCount && field(error, "code") === "ENOENT";
   }
 }
 

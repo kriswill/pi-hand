@@ -1,3 +1,4 @@
+import { objectJSON } from "../src/values.ts";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 
 // Accept only the release formats pi-hand publishes. Compare numeric RC
@@ -32,7 +33,9 @@ export function newer(current: string, target: string) {
     return false;
   }
   const i = a.findIndex((n, k) => n !== b[k]);
-  return i >= 0 && b[i]! > a[i]!;
+  const from = a[i],
+    to = b[i];
+  return from !== undefined && to !== undefined && to > from;
 }
 
 export function updateLabel(target: string, width: number) {
@@ -75,11 +78,11 @@ export async function lookup(
   } finally {
     await reader.cancel();
   }
-  const version = JSON.parse(text)?.[channel];
-  if (!parts(version)) {
+  const version = objectJSON(text)?.[channel];
+  if (typeof version !== "string" || !parts(version)) {
     throw Error("Unsupported release");
   }
-  return version as string;
+  return version;
 }
 
 export function updates(

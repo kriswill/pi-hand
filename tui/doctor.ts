@@ -1,3 +1,4 @@
+import { objectJSON, field } from "../src/values.ts";
 import { defaultBunPrefixes } from "./bun-prefix.ts";
 import { devPi } from "./platform.ts";
 import { root } from "./layout.ts";
@@ -72,7 +73,7 @@ function metadata(dir: string) {
   if (!stat.isFile() || stat.size > 128 * 1024) {
     return;
   }
-  const { name, version } = JSON.parse(readFileSync(file, "utf8"));
+  const { name, version } = objectJSON(readFileSync(file, "utf8"));
   if (typeof version === "string" && /^[0-9a-z.+-]{1,48}$/i.test(version)) {
     return { name, version };
   }
@@ -88,33 +89,24 @@ export function inventory(
   const dirs = entries.filter(isAbsolute);
   const rows: Array<string> = [];
   const extra: Array<string> = [];
-  const bunDirs = windows
-    ? []
-    : bunPrefixes.filter(isAbsolute).map((prefix) => join(prefix, "bin"));
+  const bunDirs = extraBins(bunPrefixes);
   const seen = new Set<string>();
   let activeFirst = false;
   for (const dir of new Set([...dirs, ...bunDirs])) {
     const outside = !dirs.includes(dir);
+    visit(dir, outside);
+  }
+  function visit(dir: string, outside: boolean) {
     const file = join(dir, windows ? "pi-hand.cmd" : "pi-hand");
     if (!executable(file)) {
-      continue;
+      return;
     }
     try {
-      const target = realpathSync(file);
-      const home = windows
-        ? join(dirname(target), "node_modules", pkg.name)
-        : dirname(dirname(target));
-      if (windows ? !npmShim(target) : target !== join(home, entry)) {
-        throw Error();
+      const candidate = launcher(file, outside);
+      if (!candidate) {
+        return;
       }
-      if (outside && layout(home) !== "Bun global") {
-        continue;
-      }
-      const info = metadata(home);
-      if (info?.name !== pkg.name) {
-        throw Error();
-      }
-      const canonical = realpathSync(home);
+      const { canonical, info } = candidate;
       // A relative or empty PATH entry could shadow the launcher. Don't
       // inspect the project directory or suggest an unverified bare command.
       if (!outside && !rows.length) {
@@ -123,7 +115,7 @@ export function inventory(
           entries.slice(0, entries.indexOf(dir)).every(isAbsolute);
       }
       if (seen.has(canonical)) {
-        continue;
+        return;
       }
       seen.add(canonical);
       if (outside) {
@@ -160,23 +152,11 @@ export function resumeLauncher(
     ".local/share/pi-hand-dev/node_modules/@kriswill/pi-hand",
   );
   if (mode === "live" || (mode === "npm" && active === devRoot)) {
-    const name = windows ? "pi-hand-dev.cmd" : "pi-hand-dev";
-    const bin = join(home, ".local/bin");
-    if (!executable(join(bin, name))) {
-      return;
-    }
-    const first = path
-      .split(delimiter)
-      .find((dir) => !isAbsolute(dir) || existsSync(join(dir, name)));
-    return first === bin
-      ? name
-      : windows
-        ? String.raw`& "$HOME\.local\bin\pi-hand-dev.cmd"`
-        : '"$HOME/.local/bin/pi-hand-dev"';
+    return devCommand(home, path);
   }
-  if (!short) {
-    return;
-  }
+  return short ? shortCommand(mode, active, cwd, path) : undefined;
+}
+function shortCommand(mode: string, active: string, cwd: string, path: string) {
   if (mode === "npm" && inventory(active, path).activeFirst) {
     return windows ? "pi-hand.cmd" : "pi-hand";
   }
@@ -202,58 +182,8 @@ export function updateWarnings() {
 export function profileWarnings(agent: string, project: string) {
   const sources = new Set<string>();
   for (const dir of [agent, project]) {
-    try {
-      const extensions = join(dir, "extensions");
-      if (lstatSync(extensions).isDirectory()) {
-        for (const name of readdirSync(extensions)) {
-          if (/^pi-hand(?:\.[jt]s)?$/.test(name)) {
-            sources.add(join(extensions, name));
-          }
-        }
-      }
-    } catch {
-      // An extensions directory is optional.
-    }
-    try {
-      const file = join(dir, "settings.json");
-      const stat = dir === agent ? statSync(file) : lstatSync(file);
-      if (!stat.isFile() || stat.size > 256 * 1024) {
-        continue;
-      }
-      const settings = JSON.parse(readFileSync(file, "utf8"));
-      for (const list of [settings.packages, settings.extensions]) {
-        if (!Array.isArray(list)) {
-          continue;
-        }
-        for (const item of list) {
-          if (Array.isArray(item?.extensions) && !item.extensions.length) {
-            continue;
-          }
-          const source = typeof item === "string" ? item : item?.source;
-          if (typeof source !== "string" || /^[!-]/.test(source)) {
-            continue;
-          }
-          if (/^npm:@kriswill\/pi-hand(?:@|$)/.test(source)) {
-            sources.add(pkg.name);
-          } else if (
-            /(?:^|[/\\])pi-hand(?:-[\w.-]+|\.git)?(?:[/\\]src[/\\]index\.ts)?[/\\]?$/.test(
-              source,
-            )
-          ) {
-            sources.add(
-              resolve(
-                dir,
-                source
-                  .replace(/^~[/\\]/, () => homedir() + "/")
-                  .replace(/[/\\]src[/\\]index\.ts$/, ""),
-              ),
-            );
-          }
-        }
-      }
-    } catch {
-      // Missing or malformed settings are not evidence of a conflict.
-    }
+    scanExtensions(dir, sources);
+    scanSettings(dir, agent, sources);
   }
   return sources.size > 1
     ? [
@@ -290,6 +220,104 @@ export function doctor() {
       join(process.cwd(), ".pi"),
     ),
   );
+  tools(dirs, lines);
+  return lines.join("\n");
+}
+function launcher(file: string, outside: boolean) {
+  const target = realpathSync(file);
+  const home = windows
+    ? join(dirname(target), "node_modules", pkg.name)
+    : dirname(dirname(target));
+  if (windows ? !npmShim(target) : target !== join(home, entry)) {
+    throw Error();
+  }
+  if (outside && layout(home) !== "Bun global") {
+    return;
+  }
+  const info = metadata(home);
+  if (info?.name !== pkg.name) {
+    throw Error();
+  }
+  const canonical = realpathSync(home);
+  return { canonical, info };
+}
+function devCommand(home: string, path: string) {
+  const name = windows ? "pi-hand-dev.cmd" : "pi-hand-dev";
+  const bin = join(home, ".local/bin");
+  if (!executable(join(bin, name))) {
+    return;
+  }
+  const first = path
+    .split(delimiter)
+    .find((dir) => !isAbsolute(dir) || existsSync(join(dir, name)));
+  return first === bin
+    ? name
+    : windows
+      ? String.raw`& "$HOME\.local\bin\pi-hand-dev.cmd"`
+      : '"$HOME/.local/bin/pi-hand-dev"';
+}
+function scanExtensions(dir: string, sources: Set<string>) {
+  try {
+    const extensions = join(dir, "extensions");
+    if (!lstatSync(extensions).isDirectory()) {
+      return;
+    }
+    for (const name of readdirSync(extensions)) {
+      if (/^pi-hand(?:\.[jt]s)?$/.test(name)) {
+        sources.add(join(extensions, name));
+      }
+    }
+  } catch {
+    // An extensions directory is optional.
+  }
+}
+function scanSettings(dir: string, agent: string, sources: Set<string>) {
+  try {
+    const file = join(dir, "settings.json");
+    const stat = dir === agent ? statSync(file) : lstatSync(file);
+    if (!stat.isFile() || stat.size > 256 * 1024) {
+      return;
+    }
+    const settings = objectJSON(readFileSync(file, "utf8"));
+    for (const list of [settings.packages, settings.extensions]) {
+      if (!Array.isArray(list)) {
+        continue;
+      }
+      for (const item of list) {
+        addSource(item, dir, sources);
+      }
+    }
+  } catch {
+    // Missing or malformed settings are not evidence of a conflict.
+  }
+}
+function addSource(item: unknown, dir: string, sources: Set<string>) {
+  const extensions = field(item, "extensions");
+  if (Array.isArray(extensions) && !extensions.length) {
+    return;
+  }
+  const source = typeof item === "string" ? item : field(item, "source");
+  if (typeof source !== "string" || /^[!-]/.test(source)) {
+    return;
+  }
+  if (/^npm:@kriswill\/pi-hand(?:@|$)/.test(source)) {
+    sources.add(pkg.name);
+  } else if (
+    /(?:^|[/\\])pi-hand(?:-[\w.-]+|\.git)?(?:[/\\]src[/\\]index\.ts)?[/\\]?$/.test(
+      source,
+    )
+  ) {
+    sources.add(
+      resolve(
+        dir,
+        source
+          .replace(/^~[/\\]/, () => homedir() + "/")
+          .replace(/[/\\]src[/\\]index\.ts$/, ""),
+      ),
+    );
+  }
+}
+function tools(dirs: Array<string>, lines: Array<string>) {
   const find = (cmd: string) =>
     dirs.map((dir) => join(dir, windows ? cmd + ".exe" : cmd)).find(executable);
   const bash =
@@ -318,36 +346,46 @@ export function doctor() {
         : "Host Pi not found on PATH.",
     );
   } else {
-    for (const name of [
-      "@earendil-works/pi-coding-agent",
-      "@earendil-works/pi-tui",
-    ] as const) {
-      const expected = pkg.devDependencies[name];
-      try {
-        const module = fileURLToPath(import.meta.resolve(name));
-        if (!existsSync(module)) {
-          throw Error();
-        }
-        const dist = dirname(module);
-        const info = metadata(dirname(dist));
-        if (
-          info?.name !== name ||
-          (name.endsWith("coding-agent") &&
-            !existsSync(
-              join(dist, process.versions.bun ? "bun/cli.js" : "bundle/cli.js"),
-            ))
-        ) {
-          throw Error();
-        }
-        lines.push(
-          `${name}: ${info.version} (${info.version === expected ? "matches pin" : `expected ${expected}`})`,
-        );
-      } catch {
-        lines.push(
-          `${name}: missing or incomplete (expected ${expected}). Reinstall pi-hand.`,
-        );
+    peers(lines);
+  }
+}
+function peers(lines: Array<string>) {
+  for (const name of [
+    "@earendil-works/pi-coding-agent",
+    "@earendil-works/pi-tui",
+  ] as const) {
+    const expected = pkg.devDependencies[name];
+    try {
+      const module = fileURLToPath(import.meta.resolve(name));
+      if (!existsSync(module)) {
+        throw Error();
       }
+      const dist = dirname(module);
+      const info = metadata(dirname(dist));
+      if (
+        info?.name !== name ||
+        (name.endsWith("coding-agent") &&
+          !existsSync(
+            join(dist, process.versions.bun ? "bun/cli.js" : "bundle/cli.js"),
+          ))
+      ) {
+        throw Error();
+      }
+      lines.push(
+        `${name}: ${info.version} (${info.version === expected ? "matches pin" : `expected ${expected}`})`,
+      );
+    } catch {
+      lines.push(
+        `${name}: missing or incomplete (expected ${expected}). Reinstall pi-hand.`,
+      );
     }
   }
-  return lines.join("\n");
+}
+function extraBins(bunPrefixes: Array<string>) {
+  const bunDirs = windows
+    ? []
+    : bunPrefixes.flatMap((prefix) =>
+        isAbsolute(prefix) ? [join(prefix, "bin")] : [],
+      );
+  return bunDirs;
 }

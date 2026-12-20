@@ -179,7 +179,10 @@ export class Restart {
         process.disconnect?.();
         return;
       }
-      process.execve!(
+      if (!process.execve) {
+        throw Error("Restart unavailable.");
+      }
+      process.execve(
         process.execPath,
         [process.execPath, devLauncher, ...args],
         {

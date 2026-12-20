@@ -1,3 +1,4 @@
+import { objectJSON, isRecord } from "../src/values.ts";
 // Local developer install, separate from Bun's global packages and the Pi profile.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -113,23 +114,28 @@ function remove() {
   }
 }
 
+function checkManual() {
+  // Keep the original two-tarball manual install intact as a one-time backup.
+  const legacyNative = `${pkg.name}-${process.platform}-${process.arch}`;
+  const manifest = objectJSON(
+    readFileSync(join(prefix, "package.json"), "utf8"),
+  );
+  assert(
+    manifest.private &&
+      isRecord(manifest.dependencies) &&
+      !Array.isArray(manifest.dependencies) &&
+      manifest.dependencies?.[pkg.name] &&
+      manifest.dependencies[legacyNative] &&
+      Object.keys(manifest.dependencies).length === 2,
+    `Unrecognized installation or existing backup in ${prefix}`,
+  );
+}
 function install() {
   const { launcher, previous, managed } = inspect();
   const manual = previous && !managed;
   const backup = manual ? saved : displaced;
   if (manual) {
-    // Keep the original two-tarball manual install intact as a one-time backup.
-    const legacyNative = `${pkg.name}-${process.platform}-${process.arch}`;
-    const manifest = JSON.parse(
-      readFileSync(join(prefix, "package.json"), "utf8"),
-    );
-    assert(
-      manifest.private &&
-        manifest.dependencies?.[pkg.name] &&
-        manifest.dependencies[legacyNative] &&
-        Object.keys(manifest.dependencies).length === 2,
-      `Unrecognized installation or existing backup in ${prefix}`,
-    );
+    checkManual();
   }
   execFileSync(
     process.execPath,

@@ -1,3 +1,4 @@
+import { objectJSON } from "../src/values.ts";
 import { npmShim, updateWarnings } from "./doctor.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
@@ -105,6 +106,13 @@ export async function selfUpdate(current: string) {
     process.exitCode = 1;
     return;
   }
+  await replaceInstall(selected, current, version);
+}
+async function replaceInstall(
+  selected: NonNullable<ReturnType<typeof installation>>,
+  current: string,
+  version: string,
+) {
   const { manager, prefix, binary } = selected;
   const matches = (version: string) => {
     const actual = installation(version);
@@ -128,8 +136,6 @@ export async function selfUpdate(current: string) {
   if (answer !== "yes") {
     return console.log("Cancelled.");
   }
-  const installed = () =>
-    JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   if (
     !matches(current) ||
     installed().name !== name ||
@@ -159,6 +165,9 @@ export async function selfUpdate(current: string) {
   ) {
     throw Error("Could not verify the installed version.");
   }
+  verifyLauncher(manager, version);
+}
+function verifyLauncher(manager: string, version: string) {
   const reported = execFileSync(
     process.execPath,
     [
@@ -180,3 +189,5 @@ export async function selfUpdate(current: string) {
     `${motion ? "(╯°□°)╯︵ ┻━┻  " : ""}Installed pi-hand ${version}. Start pi-hand again.`,
   );
 }
+const installed = () =>
+  objectJSON(readFileSync(join(root, "package.json"), "utf8"));

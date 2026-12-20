@@ -57,6 +57,7 @@ src/telemetry.ts
 src/timeline.ts
 src/titles.ts
 src/tool-view.ts
+src/values.ts
 tests/assets/checks.png
 tests/assets/footer.png
 tests/fixture.ts

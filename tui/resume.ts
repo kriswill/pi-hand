@@ -1,3 +1,4 @@
+import { objectJSON } from "../src/values.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import {
   closeSync,
@@ -34,11 +35,11 @@ export function sessionHeader(file: string) {
     }
     const buffer = Buffer.alloc(65_536);
     const bytes = readSync(fd, buffer, 0, buffer.length, 0);
-    const header = JSON.parse(
-      buffer.toString("utf8", 0, bytes).split("\n", 1)[0]!,
+    const header = objectJSON(
+      buffer.toString("utf8", 0, bytes).split("\n", 1)[0] ?? "",
     );
     if (header.type === "session" && typeof header.id === "string") {
-      return { id: header.id as string, cwd: header.cwd as unknown };
+      return { id: header.id, cwd: header.cwd };
     }
   } finally {
     if (fd !== undefined) {

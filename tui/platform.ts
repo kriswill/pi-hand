@@ -6,7 +6,10 @@ import { usesBun, root } from "./layout.ts";
 
 export const installed = import.meta.url.endsWith(".mjs");
 // Keep pi-hand-dev on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
-const launcher = Reflect.get(globalThis, Symbol.for("pi-hand.dev.source"));
+const launcher: unknown = Object.getOwnPropertyDescriptor(
+  globalThis,
+  Symbol.for("pi-hand.dev.source"),
+)?.value;
 export const devLauncher =
   !installed && typeof launcher === "string" ? launcher : undefined;
 export const devPi = devLauncher

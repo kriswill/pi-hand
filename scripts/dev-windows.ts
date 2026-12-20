@@ -1,3 +1,4 @@
+import { field } from "../src/values.ts";
 // Windows has no execve. Only the short-lived frontend reads the console;
 // the launcher waits for clean shutdown before handing it to a fresh Bun.
 if (import.meta.main) {
@@ -7,14 +8,12 @@ if (import.meta.main) {
   let args = process.argv.slice(2);
   let env = process.env;
   for (;;) {
-    let restart:
-      | { args: Array<string>; id: string; restartAt: number; handoff?: string }
-      | undefined;
+    let restart: ReturnType<typeof decodeRestart>;
     const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
       stdio: ["inherit", "inherit", "inherit"],
       env,
       ipc(message) {
-        restart = message;
+        restart = decodeRestart(message);
       },
     });
     const code = await child.exited;
@@ -29,5 +28,21 @@ if (import.meta.main) {
       PI_HAND_RELOAD_STARTED: String(restart.restartAt),
       PI_HAND_RELOAD_HANDOFF: restart.handoff ?? "",
     };
+  }
+}
+
+function decodeRestart(value: unknown) {
+  const args = field(value, "args"),
+    id = field(value, "id"),
+    handoff = field(value, "handoff"),
+    restartAt = field(value, "restartAt");
+  if (
+    Array.isArray(args) &&
+    args.every((arg): arg is string => typeof arg === "string") &&
+    typeof id === "string" &&
+    typeof restartAt === "number" &&
+    (typeof handoff === "string" || handoff === undefined)
+  ) {
+    return { args, id, handoff, restartAt };
   }
 }
