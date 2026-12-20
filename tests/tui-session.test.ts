@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { wire, type Reply } from "../tui/client.ts";
 function fixture() {
   const sent: unknown[] = [];
-  const { client, drafts, sync, submit } = wire(
+  const { client, drafts, sync, submit, events, stats } = wire(
     { args: ["--no-session"], cwd: process.cwd(), env: {}, bin: "unused" },
     {
       send(command) {
@@ -24,6 +24,8 @@ function fixture() {
     submit,
     drafts,
     client,
+    events,
+    stats,
     editor: client.editor,
     session: client.session,
   };
@@ -196,3 +198,44 @@ test("session replacement invalidates an in-flight background refresh", () => {
   sync.response(commands("10"));
   expect(session.ready).toBe(true);
 });
+
+for (const [stopReason, outcome, status, warn] of [
+  ["stop", "completed", "done", true],
+  ["length", "truncated", "done", true],
+  ["error", "failed", "error", false],
+  ["aborted", "interrupted", "done", false],
+] as const)
+  test(`settlement: ${outcome}`, () => {
+    const { client, events, stats, session } = fixture();
+    session.state = state.data;
+    session.ready = true;
+    const statuses: string[] = [];
+    client.status = (s) => statuses.push(s);
+    client.clock = () => {};
+    const receipts: string[] = [];
+    client.chat.finish = (o) => receipts.push(o);
+    const emit = (e: unknown) =>
+      events.receive(e as Parameters<typeof events.receive>[0]);
+    const finish = (reason: string) =>
+      emit({
+        type: "message_end",
+        message: {
+          role: "assistant",
+          stopReason: reason,
+          usage: { output: 1 },
+          content: [],
+        },
+      });
+    emit({ type: "agent_start" });
+    if (stopReason === "stop") {
+      finish("error");
+      emit({ type: "auto_retry_start", attempt: 1, maxAttempts: 2 });
+      emit({ type: "auto_retry_end" });
+    }
+    finish(stopReason);
+    emit({ type: "agent_settled", aborted: false });
+    expect(receipts).toEqual([outcome]);
+    expect(statuses.at(-1)).toBe(status);
+    stats.pressure.link("synthetic", session.syncing, "stats");
+    expect(stats.pressure.sample("synthetic", "stats", 90)).toBe(warn);
+  });
