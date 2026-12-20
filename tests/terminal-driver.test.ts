@@ -81,3 +81,20 @@ pty(
     }
   },
 );
+pty(
+  "a read boundary inside synchronized output does not publish half a frame",
+  async () => {
+    const driver = await create();
+    try {
+      driver.start([
+        "bash",
+        "--norc",
+        "-c",
+        String.raw`printf '\033[?2026hfirst'; sleep 0.1; printf ' second\033[?2026l'; read -r`,
+      ]);
+      expect(await driver.waitFor("first")).toContain("first second");
+    } finally {
+      driver.close();
+    }
+  },
+);

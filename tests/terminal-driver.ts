@@ -36,6 +36,10 @@ function expectScreen(
         reject(Error(`Expected ${label}:\n${view.text()}`));
       }, timeout);
       function check() {
+        // A PTY read can end in the middle of a synchronized redraw (DEC 2026).
+        if (!closed() && view.vt.mode("sync_output")) {
+          return;
+        }
         const value = view.text();
         if (!closed() && !match(value)) {
           return;
