@@ -377,7 +377,7 @@ async function measure(old: boolean) {
       cwd,
       env,
       path: branch,
-      flags: [],
+      flags: ["--hand-read-only"],
       message: "/hand context undo",
       approve: true,
     });

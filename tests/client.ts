@@ -788,7 +788,7 @@ cat pixel.png`,
   }
   keys("C-d");
   await waitFor("EXIT=0");
-  restart(savedBatch);
+  restart(savedBatch + " --hand-read-only");
   await waitFor("Batch handled yes!");
   await waitFor("Loading session", true);
   keys(`/hand context restore ${ids[0]}`, "Enter");

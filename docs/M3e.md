@@ -79,7 +79,7 @@ The first version reminded even for the tiny result `CHECK`. The size floor remo
 
 ## Not scored here
 
-The fixture emits scripted responses and fixed usage. It cannot establish spontaneous selection, actual recall, task correctness, real cache behavior or cost. Keep passive M3d as the default. The [remaining plan](PLAN.md#m3e--context-management-strategy-and-evaluation) requires matched repeated work, independent task grading and fresh authorization for live evaluation. No expanded edit authority is implied.
+The fixture emits scripted responses and fixed usage. It cannot establish spontaneous selection, actual recall, task correctness, real cache behavior or cost. The explicit `--hand-pictx` experiment defaults to `passive`. Outside that experiment, eligible interactive sessions use the [proactive policy](M3.md#discovery). The [remaining plan](PLAN.md#m3e--context-management-strategy-and-evaluation) requires matched repeated work, independent task grading and fresh authorization for live evaluation. No expanded edit authority is implied.
 
 ### Size versus pressure
 
