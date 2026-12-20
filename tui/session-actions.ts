@@ -1,3 +1,4 @@
+import { interruption } from "./interruption.ts";
 import type { Client } from "./client.ts";
 import { discoverProviders, type Provider } from "./login.ts";
 import { projectSessions, revalidate, unchanged } from "./sessions.ts";
@@ -70,18 +71,9 @@ export class SessionActions {
   }
 
   private fresh() {
-    const { config, run, dialog, checkpoint, session } = this.client;
+    const { config, session } = this.client;
     return (
-      session.ready &&
-      !session.closing &&
-      !session.syncing &&
-      !this.drafts.pending &&
-      !session.switching &&
-      !this.drafts.occupied &&
-      !run.busy &&
-      !run.queued &&
-      !checkpoint?.active &&
-      !dialog.active &&
+      !interruption("login", this.client, this.drafts) &&
       session.state?.messageCount === 0 &&
       !session.observedSession &&
       !session.state.sessionName &&
@@ -93,29 +85,13 @@ export class SessionActions {
   }
 
   async browse() {
-    const {
-      config,
-      scripted,
-      redraw,
-      chat,
-      run,
-      editor,
-      menu,
-      dialog,
-      checkpoint,
-      session,
-    } = this.client;
+    const { config, scripted, redraw, chat, editor, menu, session } =
+      this.client;
     if (scripted || config.args.includes("--no-session"))
       return chat.note("Session browsing requires saved sessions.", true);
     const id = session.state?.sessionId;
     const blocked = () =>
-      !session.ready ||
-      session.closing ||
-      this.drafts.pending ||
-      run.busy ||
-      dialog.active ||
-      this.drafts.occupied ||
-      checkpoint?.active ||
+      interruption("resume", this.client, this.drafts) ||
       id !== session.state?.sessionId;
     if (!id || blocked())
       return chat.note(

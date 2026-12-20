@@ -1,3 +1,4 @@
+import { interruption } from "../tui/interruption.ts";
 import { catalog, resolveCommand } from "../tui/commands.ts";
 import { expect, test } from "bun:test";
 import { wire, type Reply } from "../tui/client.ts";
@@ -274,3 +275,53 @@ test("context alias requires the hand extension and steers even on follow-up", (
     { type: "prompt", message: "/hand context", streamingBehavior: "steer" },
   ]);
 });
+
+test("reload hints and interruption gates distinguish filters, held work and queued turns", () => {
+  const { client, drafts, session, editor } = fixture();
+  session.ready = true;
+  const check = (action: "login" | "resume" | "reload") =>
+    interruption(action, client, drafts);
+  editor.setText("filter");
+  expect(check("login")).toBeUndefined();
+  expect(check("reload")).toBe("clear draft");
+  editor.setText("");
+  client.run.queued = 1;
+  expect(check("resume")).toBeUndefined();
+  expect(check("reload")).toBe("wait for queue");
+  expect(check("login")).toBe("wait for queue");
+  client.run.queued = 0;
+  for (const action of ["login", "resume", "reload"] as const) {
+    expect(check(action)).toBeUndefined();
+    expect(
+      interruption(action, client, {
+        ...draftState(drafts),
+        readingClipboard: true,
+      }),
+    ).toBe("wait for clipboard");
+    expect(
+      interruption(action, client, {
+        ...draftState(drafts),
+        hasRejected: true,
+      }),
+    ).toBe("recover draft");
+    expect(
+      interruption(
+        action,
+        {
+          ...client,
+          checkpoint: { active: true } as NonNullable<typeof client.checkpoint>,
+        },
+        drafts,
+      ),
+    ).toBe("resolve checkpoint");
+  }
+});
+function draftState({
+  pending,
+  hasRejected,
+  pictures,
+  paste,
+  readingClipboard,
+}: Parameters<typeof interruption>[2]) {
+  return { pending, hasRejected, pictures, paste, readingClipboard };
+}

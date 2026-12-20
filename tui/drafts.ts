@@ -31,15 +31,6 @@ export class Drafts {
     return !!this.reading;
   }
 
-  get occupied() {
-    return (
-      this.readingClipboard ||
-      this.paste.active ||
-      !!this.pictures.count ||
-      this.hasRejected
-    );
-  }
-
   sent(id: string, draft: Draft) {
     this.submitting = { id, ...draft };
   }

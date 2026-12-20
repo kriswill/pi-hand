@@ -1,3 +1,4 @@
+import { interruption } from "./interruption.ts";
 import type { Client } from "./client.ts";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { noModel } from "./login.ts";
@@ -36,7 +37,7 @@ export class Restart {
     const { config, session, api, redraw, devHandoff, chat, status } = client;
     this.reload = config.devReload
       ? liveReload(root, {
-          idle: () => this.idle(),
+          idle: () => !this.blocker(),
           current: () => session.state?.sessionId,
           probe: () => api.send({ type: "get_state" }),
           redraw,
@@ -63,23 +64,10 @@ export class Restart {
     );
   }
 
-  private idle() {
-    const { run, editor, menu, dialog, checkpoint, session } = this.client;
+  private blocker() {
     return (
-      session.ready &&
-      !session.closing &&
-      !session.syncing &&
-      !session.syncFailed &&
-      !this.drafts.pending &&
-      !session.switching &&
-      !run.busy &&
-      !run.queued &&
-      !dialog.active &&
-      !this.drafts.occupied &&
-      !checkpoint?.active &&
-      !editor.getText() &&
-      !menu.active &&
-      !this.models.pending
+      interruption("reload", this.client, this.drafts) ??
+      (this.models.pending ? "wait for model" : undefined)
     );
   }
   heldDraft = () => {
@@ -90,14 +78,10 @@ export class Restart {
   };
 
   pending() {
-    const { editor, checkpoint } = this.client;
-    if (!this.reload?.pending) return;
-    const reason = this.reload.pending;
-    if (editor.getText()) return { reason, hint: "clear draft" };
-    if (this.drafts.hasRejected) return { reason, hint: "recover draft" };
-    if (this.drafts.pictures.count) return { reason, hint: "detach images" };
-    if (checkpoint?.active) return { reason, hint: "resolve checkpoint" };
-    return { reason };
+    const reason = this.reload?.pending;
+    if (!reason) return;
+    const hint = this.blocker();
+    return { reason, hint: hint === "wait for run" ? undefined : hint };
   }
 
   restoreInput() {
