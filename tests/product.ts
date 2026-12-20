@@ -1,3 +1,4 @@
+import { terminalDriver } from "./terminal-driver.ts";
 import { messageText } from "./fixture.ts";
 import { objectJSON, field } from "../src/values.ts";
 import { sessionId } from "./required.ts";
@@ -29,7 +30,6 @@ function propose(sessionTitle: string) {
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-product-"))),
   cwd = join(home, "project"),
   agent = join(home, "agent");
-const socket = join(home, "sock");
 const env = {
   HOME: home,
   TMPDIR: home,
@@ -40,30 +40,10 @@ const env = {
   SHELL: required(Bun.which("bash")),
   PATH: `${dirname(required(pi))}:${process.env.PATH}`,
 };
-function tm(...args: Array<string>) {
-  const p = Bun.spawnSync(["tmux", "-S", socket, "-f", "/dev/null", ...args], {
-    cwd,
-    env,
-  });
-  if (p.exitCode) {
-    throw Error(p.stderr.toString());
-  }
-  return p.stdout.toString();
-}
-const key = (k: string) => tm("send-keys", k);
-async function wait(text: string, absent = false) {
-  let screen = "";
-  for (let n = 0; n < 150; n++) {
-    screen = tm("capture-pane", "-p");
-    if (screen.includes(text) !== absent) {
-      return screen;
-    }
-    await Bun.sleep(60);
-  }
-  throw Error(`Waiting for ${text}: ${screen.trim().slice(-950)}`);
-}
+const terminal = terminalDriver(cwd, env, 9000);
+const { keys: key, waitFor: wait } = terminal;
 async function enter(text: string, match: string) {
-  tm("send-keys", "-l", text);
+  terminal.write(text);
   key("Enter");
   return wait(match);
 }
@@ -78,17 +58,12 @@ try {
   );
   const file = join(cwd, "dirty.txt");
   await writeFile(file, "before\n");
-  tm(
-    "new-session",
-    "-d",
-    "-x",
-    "107",
-    "-y",
-    "36",
+  terminal.start(
     '"$CLIENT" --no-mcp --no-extensions --tools bash,read --workspace --provider localtest --model fixture; echo EXIT=$?; exec bash --norc',
+    107,
+    36,
   );
-  assert.match(await wait("fixture · off"), /pi-hand v\d+\.\d+\.\d+/);
-  await wait("Starting Pi", true);
+  assert.match(await terminal.ready(), /pi-hand v\d+\.\d+\.\d+/);
   if (process.env.TEST_FRONTEND) {
     const panel = await enter("/status", "Frontend");
     assert.ok(
@@ -121,7 +96,7 @@ try {
     /sessionTitle/,
   );
   await Bun.sleep(200);
-  tm("send-keys", "-l", "/new");
+  terminal.write("/new");
   key("Enter");
   await wait("ORIGINAL ANSWER", true);
   await wait("Loading session", true);
@@ -163,7 +138,7 @@ try {
   await wait("SECOND ANSWER", true);
   assert.equal(requests.length, 3);
   await enter("/quit", "EXIT=0");
-  const hint = required(tm("capture-pane", "-pJ").trim().split("\n")[0]);
+  const hint = required(terminal.view.text(true).trim().split("\n")[0]);
   const id = sessionId(
     required((await readFile(first, "utf8")).split("\n")[0]),
   );
@@ -180,13 +155,7 @@ try {
     });
   }`,
   );
-  tm(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
-    `${hint} --tools bash,read; echo EXIT=$?; exec bash --norc`,
-  );
+  terminal.start(`${hint} --tools bash,read; echo EXIT=$?; exec bash --norc`);
   await wait("ORIGINAL ANSWER");
   await wait("Loading session", true);
   assert.equal(requests.length, 3, "resume command replayed work");
@@ -233,7 +202,7 @@ try {
       required(requests[0].messages[0]).content,
     );
   }
-  tm("send-keys", "/new", "Enter");
+  terminal.keys("/new", "Enter");
   await wait("FINAL ANSWER", true);
   await wait("Loading session", true);
   fixture.reply = "FORCED ANSWER";
@@ -265,11 +234,7 @@ try {
   await enter("/quit", "EXIT=0");
   console.log("Local checkpoint, project browsing and title ownership passed");
 } finally {
-  try {
-    tm("kill-server");
-  } catch {
-    /* tmux may have exited with the last pane. */
-  }
+  terminal.close();
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

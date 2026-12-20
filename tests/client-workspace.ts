@@ -1,6 +1,6 @@
-import { terminalDriver } from "./terminal-driver.ts";
+import { flat, terminalDriver } from "./terminal-driver.ts";
 import { required } from "./required.ts";
-// Drive the actual standalone executable and Pi through an isolated tmux server.
+// Drive the actual standalone executable and Pi through an isolated PTY.
 import { mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
@@ -14,7 +14,6 @@ const present = () =>
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-client-")));
 const cwd = join(home, "project");
 const agent = join(home, "agent");
-const socket = join(home, "tmux");
 const client =
   process.env.TEST_LAUNCHER ?? join(import.meta.dir, "..", "pi-hand");
 const env = {
@@ -29,25 +28,10 @@ const env = {
   LANG: "C.UTF-8",
   SHELL: required(Bun.which("bash")),
 };
-const { tmux, waitFor, flat } = terminalDriver(socket, cwd, env);
+const terminal = terminalDriver(cwd, env);
+const { waitFor, keys, click, paste } = terminal;
 function restart(command: string) {
-  tmux(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
-    `${command}; echo EXIT=$?; exec bash --norc`,
-  );
-}
-function paste(text: string) {
-  tmux("set-buffer", "--", text);
-  tmux("paste-buffer", "-p", "-d");
-}
-const keys = (...args: Array<string>) => tmux("send-keys", ...args);
-async function click(text: string) {
-  const pane = await waitFor(text);
-  const row = pane.split("\n").findIndex((line) => line.includes(text)) + 1;
-  tmux("send-keys", "-l", `\u001b[<0;10;${row}M\u001b[<0;10;${row}m`);
+  terminal.start(`${command}; echo EXIT=$?; exec bash --norc`);
 }
 const png =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
@@ -58,10 +42,8 @@ export {
   home,
   cwd,
   agent,
-  socket,
   client,
-  env,
-  tmux,
+  terminal,
   waitFor,
   flat,
   restart,

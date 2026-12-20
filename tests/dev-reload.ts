@@ -15,7 +15,7 @@ import {
   agent,
   copy,
   session,
-  tm,
+  terminal,
   screen,
   wait,
   submit,
@@ -46,15 +46,15 @@ try {
   assert.equal(requests.length, 4);
   const thinking = / › wait for edit\n ┆\n ● Thinking…/;
   assert.match(await wait("● Thinking…"), thinking);
-  tm("resize-window", "-x", "72", "-y", "14");
+  terminal.resize(72, 14);
   await wait("original user message", true);
   assert.match(await wait("● Thinking…"), thinking);
-  tm("send-keys", "-l", "\u001b[<64;5;3M");
+  terminal.write("\u001b[<64;5;3M");
   await wait("┆", true);
   assert.equal((await wait("● Thinking…")).split("● Thinking…").length, 2);
-  tm("send-keys", "-l", "\u001b[<65;5;3M");
+  terminal.write("\u001b[<65;5;3M");
   assert.match(await wait("┆"), thinking);
-  tm("resize-window", "-x", "115", "-y", "40");
+  terminal.resize(115, 40);
   const status = join(copy, "tui/status.ts");
   await writeFile(status, (await readFile(status, "utf8")) + "\n");
   await wait("Source changed");
@@ -94,10 +94,7 @@ try {
   fixture.repeat = 6;
   await wait("↻ [Self-prompt]");
   countRestart(); // The continuation already completed the first restart.
-  assert.match(
-    tm("capture-pane", "-pe"),
-    /38;2;98;205;227[^m]*m.*?↻ \[Self-prompt\]/,
-  );
+  assert.ok(terminal.view.hasColor([98, 205, 227], "↻ [Self-prompt]"));
   await wait("Model requested reload");
   await restored();
   assert.equal(
@@ -160,7 +157,7 @@ try {
     assert.equal(requests.length, start + 1);
     await writeFile(status, (await readFile(status, "utf8")) + "\n");
     await wait("Source changed");
-    tm("send-keys", marker, key);
+    terminal.keys(marker, key);
     await wait("1 queued");
     await Bun.sleep(650);
     assert.ok(screen().includes("reload pending"));
@@ -186,9 +183,9 @@ try {
     await Bun.sleep(30);
   }
   assert.ok(await closing.exists());
-  tm("send-keys", "discard this", "C-c");
-  tm("send-keys", "-l", `\u001b[200~${late}\u001b[201~`);
-  tm("send-keys", "Enter", "C-d");
+  terminal.keys("discard this", "C-c");
+  terminal.write(`\u001b[200~${late}\u001b[201~`);
+  terminal.keys("Enter", "C-d");
   await wait("Holding unsent draft");
   await writeFile(join(cwd, "release-close"), "");
   await wait("Unsent draft");
@@ -198,7 +195,7 @@ try {
   assert.equal(requests.length, beforeLate);
   assert.ok(!(await readFile(session, "utf8")).includes(late));
   fixture.reply = "Late draft delivered";
-  tm("send-keys", "Enter");
+  terminal.keys("Enter");
   await restored(late);
   assert.equal(requests.length, beforeLate + 1);
   assert.equal(
@@ -227,14 +224,14 @@ try {
     await Bun.sleep(30);
   }
   assert.ok(await starting.exists());
-  tm("send-keys", "clear this", "C-c", "/quit", "Enter", "C-d");
+  terminal.keys("clear this", "C-c", "/quit", "Enter", "C-d");
   await wait("Holding unsent draft");
   await writeFile(join(cwd, "release-start"), "");
   await restored("startup race");
   await wait("Dev handoff cancelled by incoming text");
   assert.ok((await wait("Unsent draft")).includes("/quit"));
   assert.equal(requests.length, preStart + 1);
-  tm("send-keys", "C-c");
+  terminal.keys("C-c");
   await wait("/quit", true);
   await Bun.sleep(350);
   assert.equal(requests.length, preStart + 1);
@@ -245,14 +242,10 @@ try {
   await writeFile(session, log);
   submit("/quit");
   await wait("EXIT=0");
-  tm(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
+  terminal.start(
     `${cmd.replace('--session "$HOME/my session.jsonl"', "--no-session --no-tools")}; echo EXIT=$?; exec bash --norc`,
   );
-  await wait("fixture · off");
+  await terminal.ready();
   submit("/reload");
   await wait("Unsupported command");
   fixture.reply = "TRANSIENT";
@@ -266,14 +259,8 @@ try {
   await wait("EXIT=0");
   // Saved dev sessions still support /reload with Bash disabled, but the
   // model must not see the restart command or gain access to any tools.
-  tm(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
-    `${cmd} --no-tools; echo EXIT=$?; exec bash --norc`,
-  );
-  await wait("fixture · off");
+  terminal.start(`${cmd} --no-tools; echo EXIT=$?; exec bash --norc`);
+  await terminal.ready();
   fixture.reply = "RESTRICTED";
   submit("no tools");
   await wait("RESTRICTED");
@@ -290,14 +277,10 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   await configure(agent, true, 100_000, true);
-  tm(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
+  terminal.start(
     `${cmd.replace("my session", "telemetry")} --no-tools; echo EXIT=$?; exec bash --norc`,
   );
-  await wait("fixture · off");
+  await terminal.ready();
   const marker = "[pi-hand: turn ";
   assert.ok(!JSON.stringify(requests).includes(marker));
   const count = requests.length;
@@ -349,14 +332,10 @@ try {
   );
   submit("/quit");
   await wait("EXIT=0");
-  tm(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
+  terminal.start(
     `pi-hand-dev --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
   );
-  await wait("fixture · off");
+  await terminal.ready();
   fixture.reply = "SHORT RESUME ANSWER";
   submit("short resume test");
   await wait("Worked for");
@@ -364,15 +343,9 @@ try {
   const before = requests.length;
   submit("/quit");
   await wait("EXIT=0");
-  const hint = required(tm("capture-pane", "-pJ").trim().split("\n")[0]);
+  const hint = required(terminal.view.text(true).trim().split("\n")[0]);
   assert.match(hint, /^pi-hand-dev --resume [0-9a-f]{8}$/);
-  tm(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
-    `${hint}; echo EXIT=$?; exec bash --norc`,
-  );
+  terminal.start(`${hint}; echo EXIT=$?; exec bash --norc`);
   await wait("SHORT RESUME ANSWER");
   await wait("Loading session", true);
   assert.equal(requests.length, before);
@@ -380,11 +353,7 @@ try {
   await wait("telemetry per call");
   submit("/quit");
   await wait("EXIT=0");
-  tm(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
+  terminal.start(
     `${hint} --no-hand-telemetry --hand-read-only --hand-confirm-edits; echo EXIT=$?; exec bash --norc`,
   );
   await wait("SHORT RESUME ANSWER");
@@ -408,15 +377,11 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   assert.equal(
-    tm("capture-pane", "-pJ").trim().split("\n")[0],
+    terminal.view.text(true).trim().split("\n")[0],
     `${hint} --no-hand-telemetry --hand-read-only --hand-confirm-edits`,
   );
   await rm(join(agent, "models.json"));
-  tm(
-    "respawn-pane",
-    "-k",
-    "-c",
-    cwd,
+  terminal.start(
     'bun "$CLIENT" --no-extensions --no-tools; echo EXIT=$?; exec bash --norc',
   );
   await wait("No model selected");
@@ -424,7 +389,7 @@ try {
   await wait("♻ Reloaded TypeScript in ");
   submit("/login");
   await wait("Anthropic Claude Pro/Max");
-  tm("send-keys", "Escape");
+  terminal.keys("Escape");
   await wait("Anthropic Claude Pro/Max", true);
   submit("/quit");
   await wait("EXIT=0");
@@ -432,11 +397,7 @@ try {
     "Dev reload: manual, source edit, deferred draft, queued steering and follow-up, and model restart without replay passed.",
   );
 } finally {
-  try {
-    tm("kill-server");
-  } catch {
-    /* not started */
-  }
+  terminal.close();
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

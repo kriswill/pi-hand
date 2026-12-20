@@ -15,7 +15,7 @@ import { terminalDriver } from "./terminal-driver.ts";
 import { required } from "./required.ts";
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-shell-")));
 const agent = join(home, "agent");
-const { tmux, waitFor } = terminalDriver(join(home, "socket"), home, {
+const terminal = terminalDriver(home, {
   HOME: home,
   PI_CODING_AGENT_DIR: agent,
   PI_HAND_TEST_BIN: required(pi),
@@ -25,11 +25,12 @@ const { tmux, waitFor } = terminalDriver(join(home, "socket"), home, {
   LANG: "C.UTF-8",
   CLIENT: process.env.TEST_LAUNCHER ?? join(import.meta.dir, "..", "pi-hand"),
 });
+const { waitFor } = terminal;
 const launch =
   '"$CLIENT" --no-mcp --provider localtest --model fixture --session "$HOME/session.jsonl"; echo CLIENT_STOPPED; exec bash --norc';
 function enter(text: string) {
-  tmux("send-keys", "-l", text);
-  tmux("send-keys", "Enter");
+  terminal.write(text);
+  terminal.keys("Enter");
 }
 try {
   await mkdir(agent);
@@ -37,35 +38,34 @@ try {
   await writeFile(join(home, "public.txt"), "VISIBLE_MARKER\n");
   await writeFile(join(home, "local.txt"), "PRIVATE_MARKER\n");
   fixture.reply = "LOOPBACK_ANSWER";
-  tmux("new-session", "-d", "-x", "106", "-y", "46", launch);
-  await waitFor("fixture · off");
-  await waitFor("Starting Pi", true);
-  tmux("send-keys", "-l", "!");
+  terminal.start(launch);
+  await terminal.ready();
+  terminal.write("!");
   const shared = await waitFor(
     "! shell · shared with your next message · !! runs without sharing",
   );
   assert.match(shared, /fixture · off.*! shell.*context/);
-  tmux("send-keys", "-l", "!");
+  terminal.write("!");
   await waitFor("!! shell · not sent to the model");
-  tmux("send-keys", "BSpace");
+  terminal.keys("BSpace");
   await waitFor("! shell · shared with your next message");
-  tmux("send-keys", "BSpace");
+  terminal.keys("BSpace");
   const normal = await waitFor("? for shortcuts");
   assert.match(normal, /› +Ask anything/);
   assert.doesNotMatch(normal, /! shell/);
   assert.equal(requests.length, 0);
   enter("!!sleep 20");
   await waitFor("Running Bash");
-  tmux("send-keys", "/");
+  terminal.keys("/");
   await waitFor("1 of ");
-  tmux("send-keys", "Escape");
+  terminal.keys("Escape");
   await waitFor("Running Bash");
-  tmux("send-keys", "BSpace");
-  tmux("send-keys", "-l", "DRAFT_STAYS");
-  tmux("send-keys", "Escape");
+  terminal.keys("BSpace");
+  terminal.write("DRAFT_STAYS");
+  terminal.keys("Escape");
   await waitFor("Cancelled");
   await waitFor("DRAFT_STAYS");
-  tmux("send-keys", "C-c");
+  terminal.keys("C-c");
   enter("!bash: exit 7");
   const notice = "The model will see this output with your next message";
   const failed = await waitFor(notice);
@@ -106,7 +106,7 @@ try {
   const saved = await readFile(join(home, "session.jsonl"), "utf8");
   assert.match(saved, /PRIVATE_MARKER/);
   assert.match(saved, /"excludeFromContext":true/);
-  tmux("respawn-pane", "-k", launch);
+  terminal.start(launch);
   const replay = await waitFor("PRIVATE_MARKER");
   assert.ok(!replay.includes(notice));
   await waitFor("VISIBLE_MARKER");
@@ -127,7 +127,7 @@ try {
 } finally {
   await server.stop(true);
   try {
-    tmux("kill-server");
+    terminal.close();
   } finally {
     await rm(home, { recursive: true, force: true });
   }

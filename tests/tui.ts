@@ -1,3 +1,4 @@
+import { terminalDriver } from "./terminal-driver.ts";
 import { objectJSON, field } from "../src/values.ts";
 import { required } from "./required.ts";
 // Real Pi in an isolated PTY. No existing tmux server, home or account is used.
@@ -18,7 +19,6 @@ const home = await realpath(await mkdtemp(join(tmpdir(), "hand-tui-")));
 const agent = join(home, "agent");
 const cwd = join(home, "project");
 const root = join(import.meta.dir, "..");
-let socket = "";
 const env = {
   HOME: home,
   TMPDIR: home,
@@ -29,18 +29,8 @@ const env = {
   LANG: "C.UTF-8",
   SHELL: required(Bun.which("bash")),
 };
-function tmux(...args: Array<string>) {
-  const result = Bun.spawnSync(
-    ["tmux", "-S", socket, "-f", "/dev/null", ...args],
-    { env, cwd },
-  );
-  if (result.exitCode !== 0) {
-    throw new Error(result.stderr.toString());
-  }
-  return result.stdout.toString();
-}
-const keys = (...args: Array<string>) => tmux("send-keys", ...args);
-const screen = () => tmux("capture-pane", "-p");
+const terminal = terminalDriver(cwd, env, 6000);
+const { keys, screen, waitFor } = terminal;
 function footerUsage(text: string) {
   const match = text
     .trimEnd()
@@ -50,38 +40,24 @@ function footerUsage(text: string) {
   assert.ok(match, "missing footer usage");
   return `context ${match[1]}`;
 }
-async function waitFor(mark: string | RegExp) {
-  const until = Date.now() + 6000;
-  while (Date.now() < until) {
-    const text = screen();
-    if (typeof mark === "string" ? text.includes(mark) : mark.test(text)) {
-      return text;
-    }
-    await Bun.sleep(60);
-  }
-  throw new Error(`Missing ${mark}:\n${screen()}`);
-}
 async function launch(name: string, ...args: Array<string>) {
-  socket = join(home, name + ".sock");
   requests.length = 0;
   const session = join(home, name + ".jsonl");
-  tmux(
-    "new-session",
-    "-d",
-    "-x",
-    "100",
-    "-y",
-    "40",
-    required(pi),
-    "--no-extensions",
-    "--no-mcp",
-    "--provider",
-    "localtest",
-    "--model",
-    "fixture",
-    "--session",
-    session,
-    ...args,
+  terminal.start(
+    [
+      required(pi),
+      "--no-extensions",
+      "--no-mcp",
+      "--provider",
+      "localtest",
+      "--model",
+      "fixture",
+      "--session",
+      session,
+      ...args,
+    ],
+    100,
+    40,
   );
   await waitFor("fixture");
   return session;
@@ -138,12 +114,14 @@ try {
   await waitFor("UI auto → pi-hand");
   keys("test task", "Enter");
   const collapsed = await waitFor("Worked for");
-  const styled = tmux("capture-pane", "-p", "-e");
   assert.ok(
-    styled.includes("38;2;88;88;88m├─"),
+    terminal.view.hasColor([88, 88, 88], "├─"),
     "missing subdued timeline color",
   );
-  assert.ok(styled.includes("38;2;48;220;125m✓"), "missing green success mark");
+  assert.ok(
+    terminal.view.hasColor([48, 220, 125], "✓"),
+    "missing green success mark",
+  );
   once(collapsed, "├─ Show sample output");
   assert.ok(!collapsed.includes("SAMPLE_RESULT"));
   once(collapsed, "› test task");
@@ -154,9 +132,9 @@ try {
   const expanded = await waitFor("printf SAMPLE_RESULT");
   once(expanded, "Exit code: 0");
   once(collapsed, "Worked for");
-  tmux("resize-window", "-x", "36");
+  terminal.resize(36);
   await waitFor(footerUsage(expanded));
-  tmux("resize-window", "-x", "100");
+  terminal.resize(100);
   await waitFor("context ─");
   keys("C-o");
   await writeFile(
@@ -198,7 +176,7 @@ try {
     interrupted.lastIndexOf("Interrupted after") >
       interrupted.lastIndexOf("Worked for"),
   );
-  tmux("kill-server");
+  terminal.close();
 
   fixture.bashCall = {
     description: "Show sample output",
@@ -214,7 +192,7 @@ try {
   const totals = await waitFor("Session branch");
   assert.ok(totals.includes("tokens unknown · cost unknown"));
   assert.deepEqual(await snapshot(off), active);
-  tmux("kill-server");
+  terminal.close();
 
   await launch("automatic", "-e", root, "--hand");
   fixture.bashCall = {
@@ -248,7 +226,7 @@ try {
   assert.match(edited, /Applied: exclude .*automatic/);
   fixture.repeat = undefined;
   fixture.reply = undefined;
-  tmux("kill-server");
+  terminal.close();
 
   await launch(
     "proposals",
@@ -300,7 +278,7 @@ try {
   }
   fixture.repeat = undefined;
   fixture.reply = undefined;
-  tmux("kill-server");
+  terminal.close();
 
   const stock = await launch("stock", "--tools", "bash");
   const stockScreen = screen();
@@ -313,13 +291,13 @@ try {
     requests[1]?.messages.find((m) => m.role === "tool")?.content,
     "STOCK_OUTPUT",
   );
-  tmux("kill-server");
+  terminal.close();
 
   await launch("inert", "-e", root, "--hand-ui", "on");
   keys("/hand", "Enter");
   const inert = await waitFor("pi-hand off");
   assert.ok(!inert.includes("pi-hand  v"));
-  tmux("kill-server");
+  terminal.close();
 
   await launch("settle", "-e", root, "--hand");
   fixture.bashCall = undefined;
@@ -343,7 +321,7 @@ try {
   assert.ok(requests.length >= 3);
   keys("/hand stats", "Enter");
   await waitFor("Run stop");
-  tmux("kill-server");
+  terminal.close();
 
   await launch("queue", "-e", root, "--hand");
   fixture.bashCall = { description: "Wait for input", command: "sleep 1" };
@@ -357,7 +335,7 @@ try {
   );
   keys("/hand stats", "Enter");
   await waitFor(/Run stop .*prompts 2/);
-  tmux("kill-server");
+  terminal.close();
 
   await launch("group", "-e", root, "--hand");
   fixture.bashCall = {
@@ -373,7 +351,7 @@ try {
   const details = await waitFor("Tool output: expanded");
   assert.equal(details.split("printf grouped_result").length, 4);
   fixture.repeat = undefined;
-  tmux("kill-server");
+  terminal.close();
 
   await launch("prose", "-e", root, "--hand");
   fixture.bashCall = undefined;
@@ -382,12 +360,12 @@ try {
   keys("test prose", "Enter");
   const wide = await waitFor("Worked for");
   once(wide, "│  Another paragraph.");
-  tmux("resize-window", "-x", "36");
+  terminal.resize(36);
   const narrow = await waitFor(footerUsage(wide));
   once(narrow, "│  demonstrate the look of a");
   once(narrow, "│  Another paragraph.");
   fixture.reply = undefined;
-  tmux("kill-server");
+  terminal.close();
 
   const other = join(cwd, "other.ts");
   await writeFile(
@@ -415,14 +393,14 @@ try {
     once(auto, "OTHER_HEADER");
     once(auto, "OTHER_STATUS");
     assert.ok(!auto.includes("pi-hand  v"));
-    tmux("kill-server");
+    terminal.close();
   }
   await launch("force", "-e", other, "-e", root, "--hand", "--hand-ui", "on");
   keys("/hand", "Enter");
   const forced = await waitFor("UI on → pi-hand");
   once(forced, "OTHER_STATUS");
   once(forced, "pi-hand  v");
-  tmux("kill-server");
+  terminal.close();
   const openTui = process.env.PI_HAND_TEST_OPEN_TUI;
   if (openTui) {
     for (const [i, args] of [
@@ -440,7 +418,7 @@ try {
       keys("/hand", "Enter");
       const real = await waitFor("UI auto → off (pi-open-tui)");
       assert.ok(!real.includes("pi-hand  v"));
-      tmux("kill-server");
+      terminal.close();
     }
     console.log("pi-open-tui: yielded in both load orders.");
   }
@@ -469,16 +447,12 @@ try {
     assert.ok(!JSON.stringify(messages.slice(0, -1)).includes(marker));
   }
   assert.ok(!(await readFile(trial, "utf8")).includes(marker));
-  tmux("kill-server");
+  terminal.close();
   console.log(
     "Pi TUI: tool rows, resize, reload, interruption, request/session parity and coexistence passed.",
   );
 } finally {
-  try {
-    tmux("kill-server");
-  } catch {
-    /* already stopped */
-  }
+  terminal.close();
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }

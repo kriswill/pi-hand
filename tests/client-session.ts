@@ -1,17 +1,16 @@
 import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
-// Drive the actual standalone executable and Pi through an isolated tmux server.
+// Drive the actual standalone executable and Pi through an isolated PTY.
 import assert from "node:assert/strict";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { configure, fixture, requests } from "./fixture.ts";
+import { fixture, requests } from "./fixture.ts";
 
 import {
   home,
   cwd,
-  agent,
   client,
-  tmux,
+  terminal,
   waitFor,
   restart,
   paste,
@@ -20,78 +19,12 @@ import {
   png,
   launch,
 } from "./client-workspace.ts";
-await mkdir(cwd);
-await mkdir(join(agent, "extensions"), { recursive: true });
-await configure(agent, true);
-// A checkout and an older catalog copy both register the public --hand flag.
-const checkout = join(agent, "extensions", "checkout.ts");
-const legacy = join(agent, "extensions", "legacy.ts");
-const oldProfile = `export default function(pi) {
-    pi.registerFlag('hand', { type: 'boolean', default: false });
-  }`;
-await writeFile(legacy, oldProfile);
-await writeFile(
-  checkout,
-  `export { default } from ${JSON.stringify(join(import.meta.dir, "../src/index.ts"))};`,
-);
-await writeFile(
-  join(agent, "settings.json"),
-  JSON.stringify({ defaultProvider: "localtest", defaultModel: "fixture" }),
-);
-await mkdir(join(agent, "prompts"));
-await writeFile(
-  join(agent, "prompts", "context.md"),
-  "SYNTHETIC TEMPLATE $ARGUMENTS",
-);
-fixture.usage = true;
-await writeFile(join(cwd, "pixel.png"), Buffer.from(png, "base64"));
-await writeFile(
-  join(home, "wl-paste"),
-  `#!/usr/bin/env bash
-[[ "$*" == '--no-newline --type image/png' ]] || exit 1
-cat pixel.png`,
-  { mode: 0o700 },
-);
-await writeFile(
-  join(agent, "extensions", "test.ts"),
-  `export default function(pi) {
-    pi.on('before_agent_start', event => {
-      if (event.prompt === 'force test') event.systemPromptOptions.forceSystemPrompt = 'FIXED';
-    });
-    pi.registerCommand('surface', {description:'Fixture UI', handler:async (args,ctx) => {
-      if (args === 'clear') {
-        ctx.ui.setWidget('above', undefined); ctx.ui.setWidget('below', undefined);
-        ctx.ui.setStatus('above',undefined); return;
-      }
-      const text = await ctx.ui.input('Type a title', 'Useful hint');
-      ctx.ui.setStatus('above', 'SEPARATE_STATUS');
-      ctx.ui.setWidget('above', ['FIRST_WIDGET_LINE', 'SECOND_WIDGET_LINE']);
-      ctx.ui.setWidget('below', ['BELOW_WIDGET ' + text], {placement:'belowEditor'});
-    }});
-    pi.registerCommand('oops', { description: 'Throw', handler: async () => {
-      throw new Error('Fixture extension failed');
-    }});
-    pi.registerCommand('replace', { description: 'Switch', handler: async (_, ctx) => {
-      await ctx.newSession();
-    }});
-    pi.on('session_before_switch', async () => { await new Promise(r => setTimeout(r, 250)); });
-    pi.registerCommand('question', { description: 'Fixture question', handler: async (_, ctx) => {
-      const confirmed = await ctx.ui.confirm('Synthetic confirmation', 'Continue?');
-      ctx.ui.notify(confirmed ? 'Accepted fixture' : 'Declined fixture');
-    }});
-  }`,
-);
-tmux(
-  "new-session",
-  "-d",
-  "-x",
-  "106",
-  "-y",
-  "46",
+terminal.start(
   `echo BEFORE_CLIENT; WAYLAND_DISPLAY=fixture PATH="$HOME:$PATH" ${launch}; echo EXIT=$?; exec bash --norc`,
+  106,
+  46,
 );
-await waitFor("fixture · off");
-await waitFor("Starting Pi", true);
+await terminal.ready();
 assert.equal(requests.length, 0);
 keys("/");
 await waitFor("1 of ");
@@ -219,10 +152,8 @@ assert.match(cold, /Frontend +TypeScript source · /);
 assert.match(cold, /Credentials +configured/);
 assert.equal(cold.match(/› \/status/g)?.length, 1);
 assert.match(cold, /› \/status\n +Model +fixture/);
-assert.match(
-  tmux("capture-pane", "-e", "-p"),
-  /38;2;255;149;0m›[^\n]*38;2;204;204;204m\/status/,
-);
+assert.ok(terminal.view.hasColor([255, 149, 0], "›", "› /status"));
+assert.ok(terminal.view.hasColor([204, 204, 204], "/status", "› /status"));
 assert.ok(!cold.includes("fixture-only"));
 assert.equal(requests.length, 0);
 keys("/detach", "Enter");
@@ -287,13 +218,13 @@ await waitFor("TOOL_OUTPUT", true);
 await click("click to expand");
 assert.ok(!(await waitFor("END_SCRIPT")).includes("TOOL_OUTPUT"));
 // Windows Terminal enhanced keyboard: press, auto-repeat, release.
-keys("-l", "\u001b[111;5u\u001b[111;5:2u\u001b[111;5:3u");
+terminal.write("\u001b[111;5u\u001b[111;5:2u\u001b[111;5:3u");
 await waitFor("TOOL_OUTPUT");
 keys("C-o");
 await waitFor("END_SCRIPT", true);
-tmux("resize-window", "-x", "56");
+terminal.resize(56);
 await waitFor("Read a sample");
-tmux("resize-window", "-x", "106");
+terminal.resize(106);
 keys("/hand stats", "Enter");
 const stats = (await waitFor("Session branch")).replaceAll(/\s+/g, " ");
 assert.ok(
@@ -308,7 +239,7 @@ assert.ok(
 await waitFor("Loading session", true);
 keys("C-d");
 await waitFor("EXIT=0");
-const shell = tmux("capture-pane", "-pJ").trim().split("\n");
+const shell = terminal.view.text(true).trim().split("\n");
 assert.equal(shell[0], "BEFORE_CLIENT");
 assert.equal(shell[1], `'${client}' --session '${home}/test.jsonl'`);
 assert.equal(shell[2], "EXIT=0");
@@ -322,7 +253,7 @@ await waitFor("Read a sample");
 await waitFor("Loading session", true);
 keys("/quit", "Enter");
 await waitFor("EXIT=0");
-const hint = required(tmux("capture-pane", "-pJ").trim().split("\n")[0]);
+const hint = required(terminal.view.text(true).trim().split("\n")[0]);
 assert.equal(
   hint,
   `'${client}' --session '${home}/a user'\\''s report.jsonl' --hand-pictx`,
@@ -333,7 +264,7 @@ await waitFor("Loading session", true);
 assert.equal(requests.length, 2, "resume hint replayed work");
 keys("/exit", "Enter");
 await waitFor("EXIT=0");
-assert.equal(tmux("capture-pane", "-pJ").trim().split("\n")[0], hint);
+assert.equal(terminal.view.text(true).trim().split("\n")[0], hint);
 restart(hint);
 await waitFor("Read a sample");
 await waitFor("Loading session", true);
@@ -361,5 +292,3 @@ await waitFor("Loading session", true);
 assert.equal(requests.length, 2);
 keys("C-c");
 requests.length = 0;
-
-export { checkout, oldProfile, legacy };

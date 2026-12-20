@@ -17,7 +17,7 @@ import { root } from "./layout.ts";
 import { installed } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import { updates } from "./update.ts";
-import { activityClock } from "./activity.ts";
+import { activityClock, demoRate } from "./activity.ts";
 import { editStage } from "./edit-stage.ts";
 import { Conversation } from "./view.ts";
 import { Run } from "./run.ts";
@@ -99,7 +99,7 @@ function createClient(
   const update = updates(pkg.version, scripted, process.env);
   const packaged = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const clock = activityClock(redraw);
-  const edit = editStage(redraw);
+  const edit = editStage(redraw, scripted ? demoRate : 1);
   const chat = new Conversation(redraw, scripted);
   const run = new Run(chat, config.devReload);
   const { editor, menu } = input(ui, terminal, run, config, pending);

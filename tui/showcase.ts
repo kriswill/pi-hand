@@ -1,5 +1,5 @@
 import { field, objectJSON, present } from "../src/values.ts";
-import { motion } from "./activity.ts";
+import { demoRate, motion } from "./activity.ts";
 import type { RequestBody, BashCall } from "../tests/fixture.ts";
 
 const encode = (choices: Array<unknown>, usage?: unknown) =>
@@ -366,10 +366,13 @@ export function showcase(body: RequestBody) {
           if (!frames.length) {
             controller.close();
           } else {
-            timer = setTimeout(send, 65);
+            timer = setTimeout(send, 65 / demoRate);
           }
         }
-        timer = setTimeout(send, pause ?? (body.tools?.length ? 420 : 1100));
+        timer = setTimeout(
+          send,
+          (pause ?? (body.tools?.length ? 420 : 1100)) / demoRate,
+        );
       },
       cancel() {
         clearTimeout(timer);
