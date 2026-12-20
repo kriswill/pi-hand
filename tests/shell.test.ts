@@ -200,3 +200,35 @@ for (const prefix of ["!", "!!"]) {
     expect(resets).toBe(1);
   });
 }
+
+test("only shared successful Bash receipts schedule coalesced context accounting", async () => {
+  const { session, submit, events, sent } = fixture();
+  session.ready = true;
+  function finish(id: string) {
+    events.receive({
+      type: "response",
+      command: "bash",
+      id,
+      success: true,
+      data: {
+        output: "result",
+        exitCode: 7,
+        cancelled: false,
+        truncated: false,
+      },
+    });
+  }
+  submit("!!pwd");
+  finish("1");
+  await Bun.sleep(70);
+  expect(sent).toHaveLength(1);
+  submit("!pwd");
+  finish("stale");
+  await Bun.sleep(70);
+  expect(sent).toHaveLength(2);
+  finish("2");
+  submit("!pwd");
+  finish("3");
+  await Bun.sleep(70);
+  expect(sent.slice(3)).toEqual([{ type: "get_session_stats" }]);
+});

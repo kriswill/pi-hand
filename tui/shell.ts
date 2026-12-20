@@ -131,7 +131,7 @@ export class Shell {
     ui.scrollToBottom();
     client.status("working");
   }
-  receive(client: Client, e: RpcResponse) {
+  receive(client: Client, e: RpcResponse, refreshUsage: () => void) {
     if (e.command !== "bash") {
       return false;
     }
@@ -142,6 +142,9 @@ export class Shell {
       if (e.success) {
         client.session.observedSession = client.session.state?.sessionId;
         client.run.shell({ ...current, ...e.data }, current.script);
+        if (!current.excludeFromContext) {
+          refreshUsage();
+        }
       } else {
         client.chat.note(e.error, true);
       }
