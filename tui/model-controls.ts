@@ -1,3 +1,4 @@
+import { exclusive } from "./interruption.ts";
 import type { Client, Reply } from "./client.ts";
 
 import { parseArgs } from "@earendil-works/pi-coding-agent";
@@ -13,7 +14,7 @@ export class ModelControls {
   private restoringEffort?: string;
   private effortFailed = false;
   private restoreFailed = false;
-  private selection?: string;
+
   private pickerRequest?: string;
   cancelPicker() {
     const pending = !!this.pickerRequest;
@@ -29,7 +30,7 @@ export class ModelControls {
   }
 
   get pending() {
-    return !!(this.pickerRequest || this.selection);
+    return !!(this.pickerRequest || this.client.session.setting);
   }
 
   get failed() {
@@ -78,9 +79,6 @@ export class ModelControls {
       this.restoringEffort = undefined;
       this.effortFailed = retry = true;
     }
-    if (this.selection && this.selection === id) {
-      this.selection = undefined;
-    }
     return retry;
   }
 
@@ -123,7 +121,7 @@ export class ModelControls {
   }
 
   models(e: Reply<"get_available_models">) {
-    const { scripted, api, chat, run, menu, session } = this.client;
+    const { scripted, api, chat, menu, session } = this.client;
     if (!this.accept(e.id)) {
       return;
     }
@@ -155,8 +153,8 @@ export class ModelControls {
         models,
         (name) => {
           const model = models.find((m) => m.name === name);
-          if (model && !run.busy && session.ready) {
-            this.selection = api.send({
+          if (model && !exclusive(this.client)) {
+            session.setting = api.send({
               type: "set_model",
               provider: model.provider,
               modelId: model.id,
@@ -168,7 +166,7 @@ export class ModelControls {
   }
 
   levels(e: Reply<"get_available_thinking_levels">) {
-    const { api, chat, run, menu, session } = this.client;
+    const { api, chat, menu, session } = this.client;
     if (!this.accept(e.id)) {
       return;
     }
@@ -182,8 +180,8 @@ export class ModelControls {
     } else {
       menu.choose("Reasoning effort", choices, (name) => {
         const level = e.data.levels.find((l) => l === name);
-        if (level && !run.busy && session.ready) {
-          api.send({ type: "set_thinking_level", level });
+        if (level && !exclusive(this.client)) {
+          session.setting = api.send({ type: "set_thinking_level", level });
         }
       });
     }
@@ -206,8 +204,7 @@ export class ModelControls {
       return "pending";
     }
     chat.note(`Model: ${e.data.provider}/${e.data.id}`);
-    if (this.selection && this.selection === e.id) {
-      this.selection = undefined;
+    if (e.id && e.id === this.client.session.setting) {
       if (this.preference && !this.preference.save(e.data)) {
         chat.note(
           "Model selected for this session only. Could not save the pi-hand preference.",

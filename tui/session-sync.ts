@@ -238,9 +238,16 @@ export class SessionSync {
         this.complete();
       }
     }
+    this.finishSetting(e);
     return true;
   }
 
+  private finishSetting(e: RpcResponse) {
+    const { session } = this.client;
+    if (session.setting && session.setting === e.id) {
+      session.setting = undefined;
+    }
+  }
   private success(e: Extract<RpcResponse, { success: true }>) {
     const { models, playback, restart, stats } = this.controls;
     const { chat, menu, canRecover, session } = this.client;

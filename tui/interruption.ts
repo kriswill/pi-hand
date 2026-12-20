@@ -42,14 +42,12 @@ export function interruption(
   if (dialog.active) {
     return "finish dialog";
   }
-  if (session.shell.running) {
-    return "wait for shell";
-  }
-  if (drafts.pending || run.busy) {
+  if (drafts.pending) {
     return "wait for run";
   }
-  if (!session.ready || session.closing) {
-    return "wait for session";
+  const reason = exclusive({ session, run });
+  if (reason) {
+    return reason;
   }
   if (action === "resume") {
     return;
@@ -70,5 +68,25 @@ function idleBlocker(
   }
   if (action === "reload" && active) {
     return "close menu";
+  }
+}
+
+// Session writes and replacement are exclusive. Read-only pickers may be
+// cancelled; steering and follow-ups intentionally bypass this policy.
+export function exclusive({ session, run }: Pick<Client, "session" | "run">) {
+  if (session.shell.running) {
+    return "wait for shell";
+  }
+  if (run.compacting) {
+    return "wait for compaction";
+  }
+  if (session.setting) {
+    return "wait for settings";
+  }
+  if (run.busy) {
+    return "wait for run";
+  }
+  if (!session.ready || session.closing) {
+    return "wait for session";
   }
 }

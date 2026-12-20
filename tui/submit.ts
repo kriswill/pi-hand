@@ -1,3 +1,4 @@
+import { exclusive } from "./interruption.ts";
 import type { Client, Controls } from "./client.ts";
 import type { SessionSync } from "./session-sync.ts";
 import { helpPanel, resolveCommand } from "./commands.ts";
@@ -213,17 +214,18 @@ export class Submission {
     name: string,
   ) {
     const { models } = this.controls;
-    const { api, chat, run, editor } = this.client;
+    const { api, chat, session, editor } = this.client;
     if (cmd === "/fork" || cmd === "/new") {
       this.sync.replace(cmd === "/fork" ? "clone" : "new_session");
       return;
     }
-    if (run.busy) {
-      return chat.note("Wait for the run to finish first.", true);
+    const blocker = exclusive(this.client);
+    if (blocker) {
+      return chat.note(`Before changing settings: ${blocker}.`, true);
     }
     if (cmd === "/rename") {
       if (name) {
-        api.send({ type: "set_session_name", name });
+        session.setting = api.send({ type: "set_session_name", name });
       } else {
         editor.setText("/rename ");
       }

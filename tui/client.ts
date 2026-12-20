@@ -65,6 +65,7 @@ class Session {
   state?: RpcSessionState;
   observedSession?: string;
   trustedSession?: Workspace;
+  setting?: string;
   switching?: Target;
   syncing?: string;
   syncFailed = false;

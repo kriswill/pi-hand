@@ -1,3 +1,4 @@
+import { exclusive } from "./interruption.ts";
 import { selectShell } from "./shell-selector.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import type { Client, Reply } from "./client.ts";
@@ -91,12 +92,12 @@ export class Shell {
   }
   start(client: Client, action: Command, text: string) {
     const { api, run, editor, chat, scripted, ui } = client;
-    if (scripted || run.busy || run.compacting || run.queued || this.running) {
+    if (scripted || exclusive(client) || run.queued) {
       editor.setText(text);
       chat.note(
         scripted
           ? "Shell commands are unavailable in the demo."
-          : "Wait for the current run before starting a shell.",
+          : "Wait for the current operation before starting a shell.",
         true,
       );
       return;
