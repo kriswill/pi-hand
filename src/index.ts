@@ -3,6 +3,7 @@ import { contextCapabilities } from "./context/capabilities.ts";
 import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
 import { composePrompt } from "./prompt.ts";
+import { setupFocus } from "./context/focus.ts";
 import { setupMonitor } from "./context/monitor.ts";
 import { setupTelemetry } from "./telemetry.ts";
 import { canReview } from "./context/batch.ts";
@@ -172,7 +173,11 @@ function contexts(
   });
   const recall = setupRecall(pi, (ctx) => reads() && permitted(ctx), proactive);
   const monitor = setupMonitor(pi);
-  const context = setupContext(pi, enabled, proposals, recall);
+  const focus = setupFocus(
+    pi,
+    (ctx) => proactive() && writes() && permitted(ctx),
+  );
+  const context = setupContext(pi, enabled, proposals, recall, focus);
   setupRollover(pi, pictx);
   return {
     proactive,
@@ -185,6 +190,7 @@ function contexts(
     proposals,
     recall,
     monitor,
+    focus,
     context,
   };
 }
@@ -330,6 +336,7 @@ function startSessions(profile: Profile) {
           reads() ? recall : undefined,
           proactive() ? monitor.reviewed : undefined,
           (current) => !writes() || !permitted(current) || proposals.declined(),
+          profile.focus.offer,
         ),
         dev ? canReload : undefined,
       );
@@ -338,21 +345,37 @@ function startSessions(profile: Profile) {
     publishWorkspace(pi, ctx, tools, state.installed);
   });
 }
-function configurePrompt(profile: Profile) {
+function currentHints(profile: Profile, ctx: ExtensionContext) {
   const {
     pi,
-    enabled,
     state,
-    standalone,
-    dev,
     advertise,
     proactive,
     automatic,
     batches,
     pictx,
     feedback,
-    titles,
   } = profile;
+  if (!state.installed || !ctx.isProjectTrusted()) {
+    return;
+  }
+  const available = advertise(ctx);
+  const concrete = !!recallDestination(ctx);
+  return {
+    edit: available.edit,
+    focus:
+      proactive() && available.edit && profile.focus.requested() && concrete,
+    recall: available.recall && concrete,
+    proactive: proactive(),
+    automatic: automatic(),
+    review: canReview(pi, ctx),
+    batches: batches(),
+    strategy:
+      pictx() && feedback.active() ? pi.getFlag("hand-strategy") : "passive",
+  };
+}
+function configurePrompt(profile: Profile) {
+  const { pi, enabled, state, standalone, dev, titles } = profile;
   const canReload = reloadGuard(profile);
   pi.on("before_agent_start", (event, ctx) => {
     if (!enabled()) {
@@ -364,24 +387,7 @@ function configurePrompt(profile: Profile) {
       standalone,
       dev,
       canReload: () => canReload(ctx),
-      context: () => {
-        if (!state.installed || !ctx.isProjectTrusted()) {
-          return;
-        }
-        const available = advertise(ctx);
-        return {
-          edit: available.edit,
-          recall: available.recall && !!recallDestination(ctx),
-          proactive: proactive(),
-          automatic: automatic(),
-          review: canReview(pi, ctx),
-          batches: batches(),
-          strategy:
-            pictx() && feedback.active()
-              ? pi.getFlag("hand-strategy")
-              : "passive",
-        };
-      },
+      context: () => currentHints(profile, ctx),
     });
     const resolved = (current: ExtensionContext) =>
       prompt.resolved(current.getSystemPrompt(), pi.getActiveTools());

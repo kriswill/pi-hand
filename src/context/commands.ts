@@ -1,6 +1,7 @@
 import type { Pair } from "./inventory.ts";
 import { present } from "../values.ts";
 import { saveEdit } from "./edit-display.ts";
+import type { setupFocus } from "./focus.ts";
 import type { setupRecall } from "./recall.ts";
 import { isDeepStrictEqual } from "node:util";
 import { canReview, reviewBatch } from "./batch.ts";
@@ -108,6 +109,7 @@ export function setupContext(
   enabled: () => boolean,
   proposals?: ReturnType<typeof setupProposals>,
   recall?: ReturnType<typeof setupRecall>,
+  focus?: ReturnType<typeof setupFocus>,
 ) {
   const state = { pending: false, reviewing: false, warning: "", revision: 0 };
   const reset = (ctx: ExtensionContext) => {
@@ -133,18 +135,17 @@ export function setupContext(
       return projection(messages, ctx);
     } catch (error) {
       recall?.expire();
-      const reason = `Working context unchanged: ${String(error)}`;
-      if (reason !== state.warning && ctx.hasUI) {
-        ctx.ui.notify(reason, "warning");
-      }
-      state.warning = reason;
+      focus?.expire();
+      projectionWarning(ctx, state, error);
     }
     return undefined;
   });
 
-  function hasWork() {
-    return state.pending || proposals?.hasOutcome() || recall?.pending();
-  }
+  const hasWork = () =>
+    state.pending ||
+    proposals?.hasOutcome() ||
+    recall?.pending() ||
+    focus?.pending();
   function projection(
     messages: Parameters<typeof project>[1],
     ctx: ExtensionContext,
@@ -154,12 +155,24 @@ export function setupContext(
     state.warning = "";
     const projected = result?.messages ?? messages;
     return (
+      focus?.report(view, projected, ctx) ??
       recall?.report(view, projected, ctx) ??
       proposals?.report(projected, ctx) ??
       result
     );
   }
   return operator(pi, enabled, state, reset);
+}
+function projectionWarning(
+  ctx: ExtensionContext,
+  state: { warning: string },
+  error: unknown,
+) {
+  const reason = `Working context unchanged: ${String(error)}`;
+  if (reason !== state.warning && ctx.hasUI) {
+    ctx.ui.notify(reason, "warning");
+  }
+  state.warning = reason;
 }
 function operator(
   pi: ExtensionAPI,

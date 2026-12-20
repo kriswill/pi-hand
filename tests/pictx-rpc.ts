@@ -16,6 +16,7 @@ type Options = {
   flags: Array<string>;
   message: string;
   stock?: boolean;
+  extraRequests?: number;
   inputs?: Array<number>;
   approve?: boolean;
   grant?: { id: string; revoke?: boolean };
@@ -170,7 +171,11 @@ export async function rpcTurn(options: Options) {
     const steps = configureTurn(options, start);
     rpc.send({ type: "prompt", message });
     const report = await observe(turn, options, start, release);
-    const calls = turnRequests(start, message, command ? steps + 1 : 1);
+    const calls = turnRequests(
+      start,
+      message,
+      (command ? steps + 1 : 1) + (options.extraRequests ?? 0),
+    );
     return {
       ...report,
       get first() {

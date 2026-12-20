@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Discover older, smaller groups of Bash results through a bounded telemetry hint or `pictx review older [page]`. Age alone never edits history.
+- Opt into bounded, tool-free questions about a visible original Bash result with `--hand-focus`. These requests can incur additional charges; findings are transient and usage is accounted separately.
 
 ## 0.3.0
 
