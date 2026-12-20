@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { expect, test } from "bun:test";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -6,6 +7,8 @@ import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { discoverProviders } from "../tui/login.ts";
 import { CommandMenu, filter } from "../tui/commands.ts";
 
+const compareArgs = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
+  String(a).localeCompare(String(b));
 test("login mirrors every interactive method in the isolated Pi CLI registry", async () => {
   const dir = await realpath(
     await mkdtemp(join(tmpdir(), "pi-hand-providers-")),
@@ -24,9 +27,9 @@ test("login mirrors every interactive method in the isolated Pi CLI registry", a
         ...(auth.oauth ? [[id]] : []),
         ...(auth.apiKey?.login ? [[id, "--api-key"]] : []),
       ]);
-    expect(rows.flatMap((r) => (r.args ? [r.args] : [])).sort()).toEqual(
-      expected.sort(),
-    );
+    expect(
+      rows.flatMap((r) => (r.args ? [r.args] : [])).sort(compareArgs),
+    ).toEqual(expected.sort(compareArgs));
     expect(new Set(rows.map((r) => r.name)).size).toBe(rows.length);
     const first = (q: string) => filter(rows, q)[0]?.name;
     expect(first("CLAUDE subscription")).toBe("Anthropic Claude Pro/Max");
@@ -37,7 +40,7 @@ test("login mirrors every interactive method in the isolated Pi CLI registry", a
     expect(first("Grok")).toBe("xAI OAuth");
     expect(first("OpenRouter OAuth")).toBe("OpenRouter OAuth");
     expect(first("nonexistent-method")).toBeUndefined();
-    const sample = pi.getProvider("anthropic")!;
+    const sample = required(pi.getProvider("anthropic"));
     const custom = await discoverProviders({
       getProviders: () => [
         { ...sample, id: "sample", name: "Sample" },
@@ -57,7 +60,7 @@ test("login mirrors every interactive method in the isolated Pi CLI registry", a
       ["second", "--api-key"],
       undefined,
     ]);
-    expect(custom[0]!.description).toContain("saved");
+    expect(required(custom[0]).description).toContain("saved");
     expect(custom.slice(1).every((r) => !r.description.includes("saved"))).toBe(
       true,
     );

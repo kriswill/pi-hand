@@ -1,5 +1,6 @@
+import { present, field, isRecord } from "../values.ts";
 import { validGroup, unlocked } from "./batch.ts";
-import type { Batch } from "./batch.ts";
+import type { Batch, Target } from "./batch.ts";
 import { isDeepStrictEqual } from "node:util";
 import type {
   ContextEvent,
@@ -7,6 +8,10 @@ import type {
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { inventory } from "./inventory.ts";
+
+function bad(): never {
+  throw new Error("invalid or overlapping batch decision");
+}
 
 export const kind = "pi-hand:context";
 export const resetDecision = { v: 1, action: "reset" } as const;
@@ -48,32 +53,95 @@ export function decisions(branch: Array<SessionEntry>) {
   return entries;
 }
 
-function validate(data: unknown): Decision {
-  const d = data as Partial<Decision> | undefined;
+function authorized(d: object) {
+  const origin = field(d, "origin"),
+    auth = field(d, "authorization");
+  return (
+    (origin === undefined && auth === undefined) ||
+    (origin === "model" &&
+      (auth === "confirmed" ||
+        auth === "automatic" ||
+        (auth === "delegated" && field(d, "action") === "exclude")))
+  );
+}
+function fingerprint(d: object) {
+  const digest = field(d, "digest");
+  return typeof digest === "string" && /^[a-f0-9]{64}$/.test(digest);
+}
+function decision(d: unknown): d is Decision {
   if (
-    d?.v !== 1 ||
-    ((d.origin !== undefined || d.authorization !== undefined) &&
-      !(
-        d.origin === "model" &&
-        (d.authorization === "confirmed" ||
-          d.authorization === "automatic" ||
-          (d.authorization === "delegated" && d.action === "exclude"))
-      )) ||
-    typeof d.id !== "string" ||
-    !d.id ||
-    typeof d.digest !== "string" ||
-    !/^[a-f0-9]{64}$/.test(d.digest) ||
-    !(
-      d.action === "exclude" ||
-      d.action === "restore" ||
-      (d.action === "summary" && validSummary(d.text))
-    )
+    !isRecord(d) ||
+    field(d, "v") !== 1 ||
+    !authorized(d) ||
+    !fingerprint(d)
   ) {
+    return false;
+  }
+  const id = field(d, "id"),
+    action = field(d, "action");
+  return (
+    typeof id === "string" &&
+    !!id &&
+    (action === "exclude" ||
+      action === "restore" ||
+      (action === "summary" && validSummary(field(d, "text"))))
+  );
+}
+function validate(d: unknown) {
+  if (!decision(d)) {
     throw new Error("invalid or stale context decision");
   }
-  return d as Decision;
+  return d;
 }
-
+function validTarget(t: unknown, version: number): t is Target {
+  if (!isRecord(t) || !fingerprint(t)) {
+    return false;
+  }
+  const id = field(t, "id"),
+    digest = field(t, "digest"),
+    text = field(t, "text");
+  return (
+    typeof id === "string" &&
+    isDeepStrictEqual(
+      t,
+      version === 3 && validModelSummary(text)
+        ? { id, digest, text }
+        : { id, digest },
+    )
+  );
+}
+function isBatch(data: unknown, version: 2 | 3): data is Batch {
+  const targets = field(data, "targets");
+  if (!Array.isArray(targets)) {
+    throw Error("invalid batch targets");
+  }
+  if (
+    !targets.every((t) => validTarget(t, version)) ||
+    !validGroup(
+      version,
+      targets.map((t) => t.id),
+    )
+  ) {
+    return false;
+  }
+  const action = field(data, "action");
+  const original = version === 3 ? "tidy" : "exclude";
+  const previous = field(data, "previous");
+  if (typeof previous === "string") {
+    return (
+      (action === "restore" || action === original) &&
+      isDeepStrictEqual(data, { previous, targets, action, v: version })
+    );
+  }
+  return isDeepStrictEqual(data, {
+    v: version,
+    targets,
+    action: original,
+    origin: "model",
+    authorization:
+      field(data, "authorization") === "automatic" ? "automatic" : "confirmed",
+  });
+}
 export function readView(
   manager: Pick<
     ExtensionContext["sessionManager"],
@@ -86,112 +154,14 @@ export function readView(
   const groups = new Map<string, Batch>(); // exact inverse for each active member
   let undo: Decision | Batch | undefined;
   for (const entry of decisions(manager.getBranch())) {
-    const version = (entry.data as { v?: number })?.v;
+    const version = field(entry.data, "v");
     if (version === 2 || version === 3) {
-      const batch = entry.data as Batch;
-      const { targets, action } = batch;
-      const bad = () => {
-        throw new Error("invalid or overlapping batch decision");
-      };
-      if (!Array.isArray(targets)) {
-        throw Error("invalid batch targets");
+      if (!isBatch(entry.data, version)) {
+        return bad();
       }
-      const ids = targets.map((t) => t?.id);
-      if (
-        !validGroup(version, ids) ||
-        targets.some(
-          (t) =>
-            !t ||
-            typeof t.digest !== "string" ||
-            !/^[a-f0-9]{64}$/.test(t.digest) ||
-            !isDeepStrictEqual(
-              t,
-              version === 3 && validModelSummary(t.text)
-                ? { id: t.id, digest: t.digest, text: t.text }
-                : { id: t.id, digest: t.digest },
-            ),
-        )
-      ) {
-        bad();
-      }
-      const inverse: Batch = {
-        previous: entry.id,
-        targets,
-        ...(version === 3
-          ? { v: 3, action: action === "restore" ? "tidy" : "restore" }
-          : { v: 2, action: action === "restore" ? "exclude" : "restore" }),
-      };
-      if ("previous" in batch) {
-        // Restore by any active member; re-exclusion only as an immediate undo.
-        if (
-          action === "restore"
-            ? !targets.every((t) => isDeepStrictEqual(groups.get(t.id), batch))
-            : !isDeepStrictEqual(undo, batch)
-        ) {
-          bad();
-        }
-      } else if (
-        !isDeepStrictEqual(batch, {
-          v: version,
-          targets,
-          action: version === 3 ? "tidy" : "exclude",
-          origin: "model",
-          authorization:
-            batch.authorization === "automatic" ? "automatic" : "confirmed",
-        }) ||
-        !unlocked(ids, active, manual)
-      ) {
-        bad();
-      }
-      for (const t of targets) {
-        if ("previous" in batch) {
-          manual.add(t.id);
-        }
-        if (action === "restore") {
-          active.delete(t.id);
-          groups.delete(t.id);
-        } else {
-          active.set(
-            t.id,
-            t.text === undefined
-              ? { v: 1, ...t, action: "exclude" }
-              : {
-                  v: 1,
-                  ...t,
-                  text: t.text,
-                  action: "summary",
-                  author: "model",
-                },
-          );
-          groups.set(t.id, inverse);
-        }
-      }
-      undo = inverse;
-      continue;
-    }
-    const d = validate(entry.data);
-    if (groups.has(d.id)) {
-      throw new Error("individual edit overlaps batch");
-    }
-    if (d.origin === "model" && manual.has(d.id)) {
-      throw new Error("manual decision conflict");
-    }
-    if (!d.origin) {
-      manual.add(d.id);
-    }
-    if (active.has(d.id) && active.get(d.id)?.digest !== d.digest) {
-      throw new Error("stale context fingerprint");
-    }
-    undo = active.get(d.id) ?? {
-      v: 1,
-      id: d.id,
-      digest: d.digest,
-      action: "restore",
-    };
-    if (d.action === "restore") {
-      active.delete(d.id);
+      undo = applyGroup(entry.data, entry.id, { active, groups, manual, undo });
     } else {
-      active.set(d.id, d);
+      undo = applyDecision(validate(entry.data), { active, groups, manual });
     }
   }
   // Validate record shapes during replay, but only require targets that still
@@ -238,7 +208,7 @@ export function projectedRows(
   const skip = new Set<string>();
   const replace = new Map<string, string>();
   for (const d of view.active.values()) {
-    const pair = view.pairs.get(d.id)!;
+    const pair = present(view.pairs.get(d.id));
     if (d.action === "exclude") {
       skip.add(pair.id);
       skip.add(pair.result);
@@ -259,7 +229,7 @@ export function projectedRows(
       continue;
     }
     const text = replace.get(id);
-    const m = messages[i]!;
+    const m = present(messages[i]);
     output.push({
       id,
       message:
@@ -269,4 +239,96 @@ export function projectedRows(
     });
   }
   return output;
+}
+
+type Replay = {
+  active: Map<string, Decision>;
+  manual: Set<string>;
+  groups: Map<string, Batch>;
+  undo?: Decision | Batch;
+};
+function applyGroup(
+  batch: Batch,
+  id: string,
+  { active, groups, manual, undo }: Replay,
+) {
+  const { v: version, targets, action } = batch;
+  const inverse: Batch = {
+    previous: id,
+    targets,
+    ...(version === 3
+      ? { v: 3, action: action === "restore" ? "tidy" : "restore" }
+      : { v: 2, action: action === "restore" ? "exclude" : "restore" }),
+  };
+  if ("previous" in batch) {
+    // Restore by any active member; re-exclusion only as an immediate undo.
+    if (
+      action === "restore"
+        ? !targets.every((t) => isDeepStrictEqual(groups.get(t.id), batch))
+        : !isDeepStrictEqual(undo, batch)
+    ) {
+      bad();
+    }
+  } else if (
+    !unlocked(
+      targets.map((t) => t.id),
+      active,
+      manual,
+    )
+  ) {
+    bad();
+  }
+  for (const t of targets) {
+    if ("previous" in batch) {
+      manual.add(t.id);
+    }
+    if (action === "restore") {
+      active.delete(t.id);
+      groups.delete(t.id);
+    } else {
+      active.set(
+        t.id,
+        t.text === undefined
+          ? { v: 1, ...t, action: "exclude" }
+          : {
+              v: 1,
+              ...t,
+              text: t.text,
+              action: "summary",
+              author: "model",
+            },
+      );
+      groups.set(t.id, inverse);
+    }
+  }
+  return inverse;
+}
+function applyDecision(
+  d: Decision,
+  { active, groups, manual }: Replay,
+): Decision {
+  if (groups.has(d.id)) {
+    throw new Error("individual edit overlaps batch");
+  }
+  if (d.origin === "model" && manual.has(d.id)) {
+    throw new Error("manual decision conflict");
+  }
+  if (!d.origin) {
+    manual.add(d.id);
+  }
+  if (active.has(d.id) && active.get(d.id)?.digest !== d.digest) {
+    throw new Error("stale context fingerprint");
+  }
+  const undo: Decision = active.get(d.id) ?? {
+    v: 1,
+    id: d.id,
+    digest: d.digest,
+    action: "restore",
+  };
+  if (d.action === "restore") {
+    active.delete(d.id);
+  } else {
+    active.set(d.id, d);
+  }
+  return undo;
 }

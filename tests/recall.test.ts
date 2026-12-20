@@ -1,11 +1,12 @@
+import { required } from "./required.ts";
+import { hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
+import { appender, conversation } from "./session-entry.ts";
+
 import { expirationEvents } from "./context-events.ts";
 import { expect, test } from "bun:test";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-  SessionEntry,
-} from "@earendil-works/pi-coding-agent";
+import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { excerpt, selection } from "../src/context/excerpt.ts";
 import { setupContext } from "../src/context/commands.ts";
 import { recallDestination, setupRecall } from "../src/context/recall.ts";
@@ -23,7 +24,7 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
   ]) {
     expect(selection("pictx " + args)).toBeUndefined();
   }
-  const query = selection("pictx search a [x]")!;
+  const query = required(selection("pictx search a [x]"));
   const text = excerpt(
     "other\n" + "\u001b[31m[X]\u001b[0m\u202e!\n".repeat(10),
     query,
@@ -32,22 +33,21 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
   expect(text).not.toContain("\u001b");
   expect(text).not.toMatch(/\u202e|10:/);
   expect(text).toEndWith("[truncated]");
-  const long = excerpt("🙂".repeat(2000), selection("pictx read a 1:8")!);
+  const long = excerpt(
+    "🙂".repeat(2000),
+    required(selection("pictx read a 1:8")),
+  );
   expect(Buffer.byteLength(long)).toBeLessThanOrEqual(2048);
   expect(Buffer.from(long).toString()).toBe(long);
   expect(long).toEndWith("[truncated]");
 });
 
-function harness(command: unknown = "echo DATA", mode = "exclude") {
+type SampleCommand = string | null | Record<string, never>;
+function recallLog(command: SampleCommand, mode: string) {
   const entries: Array<SessionEntry> = [];
-  const append = (data: object) =>
-    entries.push({
-      id: `e${entries.length}`,
-      parentId: entries.at(-1)?.id ?? null,
-      ...data,
-    } as SessionEntry);
-  const message = (message: object) => append({ type: "message", message });
-  const assistant = (id: string, command: unknown) =>
+  const append = appender(entries, "e");
+  const message = conversation(append);
+  const assistant = (id: string, command: SampleCommand) =>
     message({
       role: "assistant",
       stopReason: "toolUse",
@@ -68,11 +68,11 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
   message({ role: "user", content: "two" });
   const manager = {
     getSessionId: () => "session",
-    getLeafId: () => entries.at(-1)?.id,
+    getLeafId: () => entries.at(-1)?.id ?? null,
     getBranch: () => entries,
     buildSessionProjection: () => buildSessionProjection(entries),
   };
-  const { digest } = readView(manager).pairs.get("e1")!;
+  const { digest } = required(readView(manager).pairs.get("e1"));
   const d = {
     v: 1,
     id: "e1",
@@ -96,25 +96,27 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
   if (mode === "reset") {
     save({ v: 1, action: "reset" });
   }
-  type Handler = (event: object, ctx: ExtensionContext) => unknown;
-  const handlers = new Map<string, Array<Handler>>();
-  const pi = {
-    on: (name: string, f: Handler) =>
-      handlers.set(name, [...(handlers.get(name) ?? []), f]),
-    getActiveTools: () => ["bash"],
-  } as unknown as ExtensionAPI;
+  return { manager, assistant, result, entries };
+}
+function recallSetup(
+  manager: ReturnType<typeof recallLog>["manager"],
+  mode: string,
+) {
+  const handlers = listeners();
+  const pi = api({ on: handlers.on, getActiveTools: () => ["bash"] });
   const model = {
     provider: "fixture",
     id: "test",
     api: "openai-completions",
     baseUrl: "http://127.0.0.1",
   };
-  const ctx = {
+  const ctx = context({
+    signal: undefined,
     sessionManager: manager,
     model,
     isProjectTrusted: () => true,
     hasPendingMessages: () => false,
-  } as unknown as ExtensionContext;
+  });
   let prompts = 0;
   Object.assign(ctx, {
     hasUI: mode === "confirm",
@@ -131,27 +133,41 @@ function harness(command: unknown = "echo DATA", mode = "exclude") {
     () => mode === "confirm",
   );
   setupContext(pi, () => true, undefined, recall);
-  const event = (name: string) =>
-    handlers.get(name)?.forEach((f) => f({}, ctx));
+  const event = (name: string) => handlers.maybe(name, ctx);
   event("session_start");
+  return {
+    event,
+    model: required(ctx.model),
+    ctx,
+    recall,
+    handlers,
+    prompts: () => prompts,
+  };
+}
+function harness(command: SampleCommand = "echo DATA", mode = "exclude") {
+  const { manager, assistant, result, entries } = recallLog(command, mode);
+  const { event, model, ctx, recall, handlers, prompts } = recallSetup(
+    manager,
+    mode,
+  );
   async function offer(args = "read e1 1:1", forged = false) {
     const cmd = "pictx " + args,
       id = `c${entries.length}`;
     assistant(id, cmd);
     const r = await recall.offer(cmd, id, ctx);
-    result(id, forged ? "bogus" : r.content[0]!.text);
+    result(id, forged ? "bogus" : required(r.content[0]).text);
     return !r.isError;
   }
   async function send(truncate = false) {
     const messages = manager
       .buildSessionProjection()
       .messages.slice(truncate ? 1 : 0);
-    const projected = await handlers.get("context")![0]!({ messages }, ctx);
-    const result = projected as
-      { messages: Array<{ content: Array<{ text: string }> }> } | undefined;
-    return result?.messages.at(-1)?.content[0]?.text;
+    const projected = await handlers.project(messages, ctx);
+    const tail = projected?.messages?.at(-1);
+    const part = tail?.role === "toolResult" ? tail.content[0] : undefined;
+    return part?.type === "text" ? part.text : undefined;
   }
-  return { event, model, ctx, offer, send, entries, prompts: () => prompts };
+  return { event, model, ctx, offer, send, entries, prompts };
 }
 
 test("only model-excluded non-helper Bash; reject ambiguous or retired sources", async () => {

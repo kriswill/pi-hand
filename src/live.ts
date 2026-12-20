@@ -3,61 +3,27 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
+const emptyKeys: Keys = () => "";
+
 export type Keys = (
   id: "app.interrupt" | "app.tools.expand" | "tui.input.submit",
 ) => string;
 
 // Reuse the native working indicator: Pi still owns retry and compaction states.
 export function liveStatus(pi: ExtensionAPI) {
+  let keys: Keys = emptyKeys;
   let timer: ReturnType<typeof setInterval> | undefined;
   let refresh: (() => void) | undefined;
-  let tools = 0;
-  let streaming = false;
-  let reported = 0;
-  let current = 0;
-  let keys: Keys = () => "";
-
+  const run = { tools: 0, reported: 0, current: 0, streaming: false };
   function reset() {
     clearInterval(timer);
     timer = undefined;
     refresh = undefined;
-    tools = reported = current = 0;
-    streaming = false;
+    run.tools = run.reported = run.current = 0;
+    run.streaming = false;
   }
   pi.on("session_shutdown", reset);
-  pi.on("tool_execution_start", () => {
-    if (!refresh) {
-      return;
-    }
-    tools++;
-    refresh();
-  });
-  pi.on("tool_execution_end", () => {
-    if (!refresh) {
-      return;
-    }
-    tools = Math.max(0, tools - 1);
-    refresh();
-  });
-  pi.on("message_update", ({ assistantMessageEvent: event }) => {
-    if (!refresh || !("partial" in event)) {
-      return;
-    }
-    current = event.partial.usage.output;
-    if (event.type === "text_delta" && !streaming) {
-      streaming = true;
-      refresh();
-    }
-  });
-  pi.on("message_end", ({ message }) => {
-    if (!refresh || message.role !== "assistant") {
-      return;
-    }
-    reported += message.usage.output;
-    current = 0;
-    streaming = false;
-    refresh();
-  });
+  observe(pi, () => refresh, run);
   return {
     reset,
     get active() {
@@ -71,9 +37,13 @@ export function liveStatus(pi: ExtensionAPI) {
         return;
       }
       refresh = () => {
-        const phase = tools ? "Running" : streaming ? "Writing" : "Thinking";
+        const phase = run.tools
+          ? "Running"
+          : run.streaming
+            ? "Writing"
+            : "Thinking";
         const elapsed = Math.floor((performance.now() - start) / 1000);
-        const tokens = reported + current;
+        const tokens = run.reported + run.current;
         const key = keys("app.interrupt");
         const usage = tokens > 0 ? ` · ↓ ${tokens} tokens` : "";
         ctx.ui.setWorkingMessage(
@@ -85,4 +55,48 @@ export function liveStatus(pi: ExtensionAPI) {
       timer.unref();
     },
   };
+}
+
+function observe(
+  pi: ExtensionAPI,
+  getRefresh: () => (() => void) | undefined,
+  run: { tools: number; reported: number; current: number; streaming: boolean },
+) {
+  pi.on("tool_execution_start", () => {
+    const refresh = getRefresh();
+    if (!refresh) {
+      return;
+    }
+    run.tools++;
+    refresh();
+  });
+  pi.on("tool_execution_end", () => {
+    const refresh = getRefresh();
+    if (!refresh) {
+      return;
+    }
+    run.tools = Math.max(0, run.tools - 1);
+    refresh();
+  });
+  pi.on("message_update", ({ assistantMessageEvent: event }) => {
+    const refresh = getRefresh();
+    if (!refresh || !("partial" in event)) {
+      return;
+    }
+    run.current = event.partial.usage.output;
+    if (event.type === "text_delta" && !run.streaming) {
+      run.streaming = true;
+      refresh();
+    }
+  });
+  pi.on("message_end", ({ message }) => {
+    const refresh = getRefresh();
+    if (!refresh || message.role !== "assistant") {
+      return;
+    }
+    run.reported += message.usage.output;
+    run.current = 0;
+    run.streaming = false;
+    refresh();
+  });
 }

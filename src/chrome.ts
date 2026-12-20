@@ -1,3 +1,4 @@
+import { present } from "./values.ts";
 import { ink } from "./colors.ts";
 import type { Keys } from "./live.ts";
 import { homedir } from "node:os";
@@ -10,41 +11,14 @@ import {
 } from "@earendil-works/pi-tui";
 import pkg from "../package.json" with { type: "json" };
 
+const emptyKeys: Keys = () => "";
+
 export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
-  ctx.ui.setHeader((_tui, theme) => ({
-    invalidate() {},
-    render(width) {
-      const title =
-        theme.bold("pi-hand") + theme.fg("dim", `  v${pkg.version}`);
-      const model = [ctx.model?.id, ctx.thinkingLevel, ctx.model?.provider]
-        .filter(Boolean)
-        .join(" · ");
-      const path = ctx.cwd.startsWith(homedir() + "/")
-        ? "~" + ctx.cwd.slice(homedir().length)
-        : ctx.cwd;
-      const lines = [
-        title,
-        theme.italic("A terminal and a free hand."),
-        "",
-        model,
-        stripTerminalSequences(path),
-      ];
-      const mark = [" ⢀⣀⣀⣀⣀⡀ ", " ⠉⡏⠉⢹⠉⠁ ", "  ⡇  ⢸  ", " ⢀⡇  ⢸⡀ ", " ⠈⠁  ⠈⠁ "];
-      return lines.map((line, i) => {
-        const logo =
-          width < 46
-            ? ""
-            : theme.fg(i < 2 ? "accent" : "muted", mark[i]!) + "  ";
-        return truncateToWidth(
-          ` ${logo}${i ? theme.fg("muted", line) : line}`,
-          width,
-        );
-      });
-    },
-  }));
+  let binding: Keys = emptyKeys;
+  header(ctx);
   // Use the native editor's padding for the prompt. No changes to cursor coordinates,
   // completion rows, pasted text or key handling.
-  let binding: Keys = () => "";
+
   if (!ctx.ui.getEditorComponent()) {
     ctx.ui.setEditorComponent((tui, theme, keys) => {
       binding = (id) => keys.getKeys(id).join("/");
@@ -81,4 +55,38 @@ export function mountChrome(ctx: ExtensionContext, working: () => boolean) {
     });
   }
   return binding;
+}
+
+function header(ctx: ExtensionContext) {
+  ctx.ui.setHeader((_tui, theme) => ({
+    invalidate() {},
+    render(width) {
+      const title =
+        theme.bold("pi-hand") + theme.fg("dim", `  v${pkg.version}`);
+      const model = [ctx.model?.id, ctx.thinkingLevel, ctx.model?.provider]
+        .filter(Boolean)
+        .join(" · ");
+      const path = ctx.cwd.startsWith(homedir() + "/")
+        ? "~" + ctx.cwd.slice(homedir().length)
+        : ctx.cwd;
+      const lines = [
+        title,
+        theme.italic("A terminal and a free hand."),
+        "",
+        model,
+        stripTerminalSequences(path),
+      ];
+      const mark = [" ⢀⣀⣀⣀⣀⡀ ", " ⠉⡏⠉⢹⠉⠁ ", "  ⡇  ⢸  ", " ⢀⡇  ⢸⡀ ", " ⠈⠁  ⠈⠁ "];
+      return lines.map((line, i) => {
+        const logo =
+          width < 46
+            ? ""
+            : theme.fg(i < 2 ? "accent" : "muted", present(mark[i])) + "  ";
+        return truncateToWidth(
+          ` ${logo}${i ? theme.fg("muted", line) : line}`,
+          width,
+        );
+      });
+    },
+  }));
 }

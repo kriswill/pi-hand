@@ -1,3 +1,4 @@
+import { field } from "../values.ts";
 import {
   DEFAULT_COMPACTION_SETTINGS,
   estimateTokens,
@@ -9,6 +10,9 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { ordinaryBash } from "./inventory.ts";
 import { kind, projectedRows, readView } from "./projection.ts";
+
+const modelKey = (ctx: ExtensionContext) =>
+  `${ctx.model?.provider}/${ctx.model?.id}`;
 
 const highThreshold = 85;
 
@@ -49,23 +53,20 @@ function headroom(
   }
   const model = ctx.model;
   if (
-    !usage ||
-    usage.tokens === null ||
-    usage.tokens === undefined ||
+    typeof usage?.tokens !== "number" ||
     !model ||
     model.api === "pi-virtual"
   ) {
     return "?";
   }
-  const reserve =
-    settings?.modelOverrides?.[`${model.provider}/${model.id}`]
-      ?.reserveTokens ??
-    settings?.reserveTokens ??
-    DEFAULT_COMPACTION_SETTINGS.reserveTokens;
+  const reserve = reserveFor(settings, modelKey(ctx));
+  return remaining(usage.contextWindow, usage.tokens, reserve);
+}
+function remaining(window: number, tokens: number, reserve: number) {
   if (!Number.isSafeInteger(reserve) || reserve < 0) {
     return "?";
   }
-  return `~${Math.max(0, usage.contextWindow - reserve - usage.tokens)}`;
+  return `~${Math.max(0, window - reserve - tokens)}`;
 }
 
 export function inventoryStats(view: ReturnType<typeof readView>) {
@@ -104,68 +105,80 @@ export function inventoryStats(view: ReturnType<typeof readView>) {
   return { count, bytes, largest, removed, active: view.active.size };
 }
 
+type Cache = {
+  length: number;
+  leaf: string;
+  protectedCalls: Set<string>;
+  session: string;
+  stats: ReturnType<typeof inventoryStats>;
+};
+type Last = { tokens: number | null; turn: number; model: string };
+type Monitor = {
+  gate: ReturnType<typeof pressureGate>;
+  last?: Last;
+  turn: number;
+  largeSeen: boolean;
+  due: boolean;
+  awaitingCandidates: boolean;
+  reminder: boolean;
+  pendingSignal: string;
+  cached?: Cache;
+};
+function monitoring(): Monitor {
+  return {
+    gate: pressureGate(),
+    last: undefined,
+    turn: 0,
+    largeSeen: false,
+    due: false,
+    awaitingCandidates: false,
+    reminder: false,
+    pendingSignal: "",
+    cached: undefined,
+  };
+}
 export function setupMonitor(pi: ExtensionAPI) {
-  let gate = pressureGate();
-  let last: { tokens: number | null; turn: number; model: string } | undefined;
-  let turn = 0;
-  let largeSeen = false;
-  let due = false;
-  let awaitingCandidates = false;
-  let reminder = false;
-  let pendingSignal = "";
+  const state = monitoring();
   pi.on("message_end", ({ message }) => {
     if (
       message.role === "assistant" &&
       message.stopReason !== "error" &&
       message.stopReason !== "aborted"
     ) {
-      pendingSignal = "";
-      reminder = false;
+      state.pendingSignal = "";
+      state.reminder = false;
     }
   });
-  let cached:
-    | {
-        length: number;
-        leaf: string;
-        protectedCalls: Set<string>;
-        session: string;
-        stats: ReturnType<typeof inventoryStats>;
-      }
-    | undefined;
   const reset = () => {
-    awaitingCandidates = reminder = false;
-    pendingSignal = "";
-    gate = pressureGate();
-    due = false;
-    cached = undefined;
-    last = undefined;
-    largeSeen = false;
-    turn = 0;
+    Object.assign(state, monitoring());
   };
   pi.on("session_start", reset);
   pi.on("session_tree", reset);
   pi.on("session_compact", reset);
   pi.on("model_select", reset);
-  const modelKey = (ctx: ExtensionContext) =>
-    `${ctx.model?.provider}/${ctx.model?.id}`;
+
   function reviewed(ctx: ExtensionContext, hasLarge: boolean) {
-    last = {
+    state.last = {
       tokens: ctx.getContextUsage()?.tokens ?? null,
-      turn,
+      turn: state.turn,
       model: modelKey(ctx),
     };
-    awaitingCandidates = reminder = false;
-    pendingSignal = "";
-    largeSeen = hasLarge;
-    due = false;
+    state.awaitingCandidates = state.reminder = false;
+    state.pendingSignal = "";
+    state.largeSeen = hasLarge;
+    state.due = false;
   }
+  return { reviewed, signal: tracking(pi, state) };
+}
+function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
+  return signal;
   function signal(
     ctx: ExtensionContext,
     usage: ContextUsage | undefined,
     calls: number,
     actionable = true,
   ) {
-    turn = calls + 1;
+    state.turn = calls + 1;
     try {
       const branch = ctx.sessionManager.getBranch();
       const compacts = branch.filter((e) => e.type === "compaction").length;
@@ -173,108 +186,162 @@ export function setupMonitor(pi: ExtensionAPI) {
         (e) =>
           e.type === "custom" &&
           e.customType === kind &&
-          (e.data as { action?: string })?.action !== "reset",
+          field(e.data, "action") !== "reset",
       ).length;
       const leaf = ctx.sessionManager.getLeafId();
       const session = ctx.sessionManager.getSessionId();
       if (!leaf || !session) {
         return " | context inventory unavailable";
       }
-      // Current-turn assistant/tool rows cannot become candidates until the
-      // next user boundary. A reused call ID can invalidate an older pair.
-      // Never reuse this cache for authorization, projection or recall.
-      const previous = cached;
-      const sameTurn =
-        previous &&
-        previous.session === session &&
-        branch[previous.length - 1]?.id === previous.leaf &&
-        branch.slice(previous.length).every((entry) => {
-          if (entry.type !== "message") {
-            return false;
-          }
-          const m = entry.message;
-          if (m.role === "toolResult") {
-            return !previous.protectedCalls.has(m.toolCallId);
-          }
-          return (
-            m.role === "assistant" &&
-            m.content.every(
-              (part) =>
-                part.type !== "toolCall" ||
-                !previous.protectedCalls.has(part.id),
-            )
-          );
-        });
-      if (!sameTurn) {
-        const view = readView(ctx.sessionManager);
-        const protectedCalls = new Set<string>();
-        for (const { id, message } of view.rows) {
-          if (!view.pairs.has(id) || message.role !== "assistant") {
-            continue;
-          }
-          const call = message.content[0];
-          if (call?.type === "toolCall") {
-            protectedCalls.add(call.id);
-          }
-        }
-        cached = {
-          leaf,
-          session,
-          length: branch.length,
-          protectedCalls,
-          stats: inventoryStats(view),
-        };
-      } else {
-        cached = { ...previous, leaf, length: branch.length };
-      }
-      const { count, bytes, largest, removed, active } = cached.stats;
-      const tokens = usage?.tokens;
-      const known =
-        !!usage &&
-        tokens !== null &&
-        tokens !== undefined &&
-        Number.isSafeInteger(tokens) &&
-        tokens >= 0 &&
-        usage.contextWindow > 0;
-      const percent = known ? (100 * tokens) / usage.contextWindow : Number.NaN;
-      const level = actionable ? gate(percent) : "";
-      const growth =
-        known && last && last.tokens !== null && last.model === modelKey(ctx)
-          ? tokens - last.tokens
-          : undefined;
-      const review = last
-        ? `turn ${last.turn || "?"}, growth ${growth === undefined ? "?" : `~${growth}`}`
-        : "none";
-      const large = largest >= 16_384;
-      const early = large && !largeSeen;
-      // A HIGH crossing may precede the user boundary that unlocks the
-      // first pair. Send one reminder, without rearming either pressure gate.
-      if (!count) {
-        awaitingCandidates = true;
-        reminder = due = false;
-      }
-      if (actionable) {
-        largeSeen = large;
-        pendingSignal = level || pendingSignal || (early ? "LARGE" : "");
-        if (count && pendingSignal) {
-          due = true;
-        }
-        if (count && awaitingCandidates && (known || pendingSignal)) {
-          reminder = percent >= highThreshold && !pendingSignal;
-          awaitingCandidates = false;
-        }
-      }
-      const action = !actionable
-        ? ""
-        : pendingSignal
-          ? ` | ${pendingSignal}${count ? ": pictx review" : ": no candidates"}`
-          : due || reminder
-            ? " | review due"
-            : "";
+      state.cached = inventory(ctx, branch, session, leaf, state.cached);
+      const { count, bytes, largest, removed, active } = state.cached.stats;
+      const { known, percent, tokens } = occupancy(usage);
+      const level = actionable ? state.gate(percent) : "";
+      const review = reviewLabel(ctx, state.last, known ? tokens : undefined);
+      updatePressure(state, count, largest, actionable, level, known, percent);
+      const action = pressureLabel(state, actionable, count);
       return ` | until compact ${headroom(pi, ctx, usage)} | eligible ${count}/${bytes}B max ${largest}B | edits ${edits} active ${active} projected removed ~${removed} tokens | compactions ${compacts} | last review ${review}${action}`;
     } catch {
       return " | context inventory unavailable";
     }
   }
-  return { signal, reviewed };
+}
+function reviewLabel(
+  ctx: ExtensionContext,
+  last: Last | undefined,
+  tokens: number | undefined,
+) {
+  const growth =
+    tokens !== undefined &&
+    last &&
+    last.tokens !== null &&
+    last.model === modelKey(ctx)
+      ? tokens - last.tokens
+      : undefined;
+  return last
+    ? `turn ${last.turn || "?"}, growth ${growth === undefined ? "?" : `~${growth}`}`
+    : "none";
+}
+function updatePressure(
+  state: ReturnType<typeof monitoring>,
+  count: number,
+  largest: number,
+  actionable: boolean,
+  level: string,
+  known: boolean,
+  percent: number,
+) {
+  const large = largest >= 16_384;
+  const early = large && !state.largeSeen;
+  // A HIGH crossing may precede the user boundary that unlocks the
+  // first pair. Send one reminder, without rearming either pressure gate.
+  if (!count) {
+    state.awaitingCandidates = true;
+    state.reminder = state.due = false;
+  }
+  if (actionable) {
+    state.largeSeen = large;
+    state.pendingSignal =
+      level || state.pendingSignal || (early ? "LARGE" : "");
+    if (count && state.pendingSignal) {
+      state.due = true;
+    }
+    remind(state, count, known, percent);
+  }
+}
+function remind(
+  state: Monitor,
+  count: number,
+  known: boolean,
+  percent: number,
+) {
+  if (count && state.awaitingCandidates && (known || state.pendingSignal)) {
+    state.reminder = percent >= highThreshold && !state.pendingSignal;
+    state.awaitingCandidates = false;
+  }
+}
+function pressureLabel(state: Monitor, actionable: boolean, count: number) {
+  return !actionable
+    ? ""
+    : state.pendingSignal
+      ? ` | ${state.pendingSignal}${count ? ": pictx review" : ": no candidates"}`
+      : state.due || state.reminder
+        ? " | review due"
+        : "";
+}
+function occupancy(usage: ContextUsage | undefined) {
+  const tokens = usage?.tokens;
+  const known =
+    !!usage &&
+    tokens !== null &&
+    tokens !== undefined &&
+    Number.isSafeInteger(tokens) &&
+    tokens >= 0 &&
+    usage.contextWindow > 0;
+  const percent = known ? (100 * tokens) / usage.contextWindow : Number.NaN;
+  return { known, percent, tokens: known ? tokens : undefined };
+}
+function inventory(
+  ctx: ExtensionContext,
+  branch: ReturnType<ExtensionContext["sessionManager"]["getBranch"]>,
+  session: string,
+  leaf: string,
+  cached: Cache | undefined,
+) {
+  // Current-turn assistant/tool rows cannot become candidates until the
+  // next user boundary. A reused call ID can invalidate an older pair.
+  // Never reuse this cache for authorization, projection or recall.
+  const previous = cached;
+  const sameTurn =
+    previous &&
+    previous.session === session &&
+    branch[previous.length - 1]?.id === previous.leaf &&
+    branch.slice(previous.length).every((entry) => {
+      if (entry.type !== "message") {
+        return false;
+      }
+      const m = entry.message;
+      if (m.role === "toolResult") {
+        return !previous.protectedCalls.has(m.toolCallId);
+      }
+      return (
+        m.role === "assistant" &&
+        m.content.every(
+          (part) =>
+            part.type !== "toolCall" || !previous.protectedCalls.has(part.id),
+        )
+      );
+    });
+  if (!sameTurn) {
+    const view = readView(ctx.sessionManager);
+    const protectedCalls = new Set<string>();
+    for (const { id, message } of view.rows) {
+      if (!view.pairs.has(id) || message.role !== "assistant") {
+        continue;
+      }
+      const call = message.content[0];
+      if (call?.type === "toolCall") {
+        protectedCalls.add(call.id);
+      }
+    }
+    return {
+      leaf,
+      session,
+      length: branch.length,
+      protectedCalls,
+      stats: inventoryStats(view),
+    };
+  } else {
+    return { ...previous, leaf, length: branch.length };
+  }
+}
+function reserveFor(
+  settings: ReturnType<ExtensionAPI["getSettings"]>["compaction"],
+  key: string,
+) {
+  return (
+    settings?.modelOverrides?.[key]?.reserveTokens ??
+    settings?.reserveTokens ??
+    DEFAULT_COMPACTION_SETTINGS.reserveTokens
+  );
 }

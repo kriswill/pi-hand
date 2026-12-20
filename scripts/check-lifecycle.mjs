@@ -112,7 +112,12 @@ const passed =
     [join(modules, "@kriswill/pi-hand/bin/pi-hand.mjs"), "--self-test"],
     { stdio: "inherit", env: { ...process.env, PI_OFFLINE: "1" } },
   ).status === 0;
-const table = [["Package", "Version", "Hook", "Decision"], ...rows.sort()];
+const table = [
+  ["Package", "Version", "Hook", "Decision"],
+  ...rows.sort((a, b) =>
+    String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0,
+  ),
+];
 const report = [
   "Dependency lifecycle policy",
   ...table.map((row) =>

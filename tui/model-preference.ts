@@ -1,3 +1,4 @@
+import { objectJSON } from "../src/values.ts";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import {
@@ -37,13 +38,14 @@ export function modelPreference(args: Array<string>, dir = getAgentDir()) {
         if (!stat.isFile() || stat.size > 8192) {
           return;
         }
-        const { provider, id } = JSON.parse(readFileSync(path, "utf8"));
+        const { provider, id } = objectJSON(readFileSync(path, "utf8"));
         if (valid(provider) && valid(id)) {
           return { provider, id };
         }
       } catch {
         /* absent or unreadable: keep Pi's selection */
       }
+      return undefined;
     },
     save({ provider, id }: Choice) {
       const data = JSON.stringify({ provider, id }) + "\n";

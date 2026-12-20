@@ -1,23 +1,51 @@
+import { assistantMessage } from "./messages.ts";
+import { testModel } from "./pi-fixture.ts";
+import { state as session } from "./session-fixture.ts";
 import { expect, test } from "bun:test";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { ReloadDraft } from "../tui/reload.ts";
 import { DevHandoff, handoffKey, handoffMark } from "../tui/dev-handoff.ts";
 
 const note = "Handoff after reload: verify remaining work";
-function mark(text: string, stopReason = "stop", role = "assistant") {
-  return handoffMark({
-    role,
-    stopReason,
-    content: [{ type: "text", text }],
-  } as Parameters<typeof handoffMark>[0]);
+function mark(
+  text: string,
+  stopReason: "stop" | "length" | "aborted" | "error" | "toolUse" = "stop",
+  role: "assistant" | "user" | "toolResult" | "custom" = "assistant",
+) {
+  const content = [{ type: "text" as const, text }],
+    timestamp = 1;
+  switch (role) {
+    case "assistant":
+      return handoffMark(assistantMessage({ stopReason, content }));
+    case "user":
+      return handoffMark({ role, content, timestamp });
+    case "toolResult":
+      return handoffMark({
+        role,
+        content,
+        timestamp,
+        toolName: "bash",
+        toolCallId: "x",
+        isError: false,
+      });
+    case "custom":
+      return handoffMark({
+        role,
+        content,
+        timestamp,
+        customType: "test",
+        display: true,
+        details: undefined,
+      });
+  }
 }
 
 test("only a complete, explicitly marked assistant response can request a handoff", () => {
   expect(mark(note)).toBeDefined();
-  for (const reason of ["length", "aborted", "error", "toolUse"]) {
+  for (const reason of ["length", "aborted", "error", "toolUse"] as const) {
     expect(mark(note, reason)).toBeUndefined();
   }
-  for (const role of ["user", "toolResult", "custom"]) {
+  for (const role of ["user", "toolResult", "custom"] as const) {
     expect(mark(note, "stop", role)).toBeUndefined();
   }
   expect(mark("Example:\n" + note)).toBeUndefined();
@@ -26,12 +54,13 @@ test("only a complete, explicitly marked assistant response can request a handof
 });
 
 test("handoff fingerprint binds the exact saved response, session and model", () => {
-  const state = {
+  const state: RpcSessionState = {
+    ...session.data,
     sessionFile: "/example.jsonl",
     sessionId: "test",
     messageCount: 2,
-    model: { provider: "fixture", id: "example" },
-  } as RpcSessionState;
+    model: testModel({ id: "example" }),
+  };
   const key = handoffKey(state, mark(note));
   expect(key).toMatch(/^[a-f0-9]{64}$/);
   expect(handoffKey(state, mark(note + "!"))).not.toBe(key);
@@ -42,29 +71,30 @@ test("handoff fingerprint binds the exact saved response, session and model", ()
     { sessionId: "other" },
     { messageCount: 3 },
     { model: undefined },
-    { model: { provider: "other", id: "example" } },
-    { model: { provider: "fixture", id: "other" } },
+    { model: testModel({ provider: "other", id: "example" }) },
+    { model: testModel({ id: "other" }) },
   ]) {
-    expect(
-      handoffKey({ ...state, ...changes } as RpcSessionState, mark(note)),
-    ).not.toBe(key);
+    expect(handoffKey({ ...state, ...changes }, mark(note))).not.toBe(key);
   }
 });
 
 test("only an armed, successful, unexpired operator turn can be consumed once", () => {
-  const state = {
+  const state: RpcSessionState = {
+    ...session.data,
     sessionFile: "/example.jsonl",
     sessionId: "test",
     messageCount: 2,
-    model: { provider: "fixture", id: "example" },
-  } as RpcSessionState;
+    model: testModel({ id: "example" }),
+  };
   const h = new DevHandoff();
   const reply = () =>
-    h.observe({
-      role: "assistant",
-      stopReason: "stop",
-      content: [{ type: "text", text: note }],
-    } as Parameters<DevHandoff["observe"]>[0]);
+    h.observe(
+      assistantMessage({
+        role: "assistant",
+        stopReason: "stop",
+        content: [{ type: "text", text: note }],
+      }),
+    );
   h.reset(true);
   reply();
   h.settle(true, 100);

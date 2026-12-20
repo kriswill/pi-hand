@@ -162,4 +162,5 @@ function reloadSession(config: Options, state: RpcSessionState) {
   ) {
     return resolve(config.cwd, state.sessionFile);
   }
+  return undefined;
 }

@@ -84,6 +84,10 @@ export class SessionSync {
     ) {
       throw Error("Reload stopped: Pi opened a different session.");
     }
+    this.verifySwitch(e);
+  }
+  private verifySwitch(e: Reply<"get_state">) {
+    const { session } = this.client;
     if (session.switching) {
       if (
         session.switching.id !== e.data.sessionId ||
@@ -204,20 +208,12 @@ export class SessionSync {
 
   // Check ownership before changing the transcript, command catalog or readiness.
   response(e: RpcResponse) {
-    const { drafts, restart, stats } = this.controls;
-    const { session } = this.client;
     const part = e.command === "get_commands" || e.command === "get_messages";
     if (e.command === "get_state") {
-      if (restart.reload?.response(e.id, e.success ? e.data : undefined)) {
-        return false;
+      const handled = this.stateReply(e);
+      if (handled !== undefined) {
+        return handled;
       }
-      if (stats.capture(e)) {
-        return true;
-      }
-      if (!e.id || e.id !== session.syncing) {
-        return false;
-      }
-      session.syncing = undefined;
     } else if (part) {
       if (!e.id || this.outstanding.get(e.command) !== e.id) {
         return false;
@@ -229,6 +225,28 @@ export class SessionSync {
       }
       this.replacing = undefined;
     }
+    return this.applyReply(e, part);
+  }
+  private stateReply(
+    e: Extract<RpcResponse, { success: false }> | Reply<"get_state">,
+  ) {
+    const { restart, stats } = this.controls;
+    const { session } = this.client;
+    if (restart.reload?.response(e.id, e.success ? e.data : undefined)) {
+      return false;
+    }
+    if (stats.capture(e)) {
+      return true;
+    }
+    if (!e.id || e.id !== session.syncing) {
+      return false;
+    }
+    session.syncing = undefined;
+    return undefined;
+  }
+  private applyReply(e: RpcResponse, part: boolean) {
+    const { session } = this.client;
+    const { drafts } = this.controls;
     drafts.acknowledge(e.id, e.success);
     if (!e.success) {
       this.failure(e);
@@ -252,8 +270,8 @@ export class SessionSync {
     }
   }
   private success(e: Extract<RpcResponse, { success: true }>) {
-    const { models, playback, restart, stats } = this.controls;
-    const { chat, menu, canRecover, session } = this.client;
+    const { restart, stats } = this.controls;
+    const { menu, canRecover, session } = this.client;
     switch (e.command) {
       case "prompt":
         if (e.data.disposition === "handled") {
@@ -273,6 +291,13 @@ export class SessionSync {
         ).length;
         break;
       }
+      default:
+        return this.mutation(e);
+    }
+  }
+  private mutation(e: Extract<RpcResponse, { success: true }>) {
+    const { models } = this.controls;
+    switch (e.command) {
       case "get_available_models":
         return models.models(e);
       case "get_available_thinking_levels":
@@ -286,6 +311,14 @@ export class SessionSync {
         }
         break;
       }
+      default:
+        return this.sessionResult(e);
+    }
+  }
+  private sessionResult(e: Extract<RpcResponse, { success: true }>) {
+    const { playback } = this.controls;
+    const { chat, session } = this.client;
+    switch (e.command) {
       case "set_session_name":
         chat.note("Session renamed.");
         this.refresh();

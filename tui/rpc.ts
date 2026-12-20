@@ -1,3 +1,4 @@
+import { parsePiEvent } from "./rpc-frame.ts";
 import type { Writable } from "node:stream";
 import { standaloneArgs } from "./launch.ts";
 import { isPromise } from "node:util/types";
@@ -76,7 +77,15 @@ export function connect(options: Options, receive: (event: Event) => void) {
   };
 }
 
-export class HandFlagConflict extends Error {}
+export class HandFlagConflict extends Error {
+  static is(value: unknown): value is HandFlagConflict {
+    return (
+      typeof value === "object" &&
+      value !== null &&
+      Object.prototype.isPrototypeOf.call(this.prototype, value)
+    );
+  }
+}
 
 function launch(options: Options) {
   const [bin, ...args] = [
@@ -193,7 +202,10 @@ async function readEvents(
         continue;
       }
       received = true;
-      receive(JSON.parse(line));
+      const event = parsePiEvent(line);
+      if (event) {
+        receive(event);
+      }
     }
   }
   return received;

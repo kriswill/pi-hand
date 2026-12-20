@@ -17,6 +17,7 @@ export function shellPrefix(text: string): Prefix | undefined {
   if (input.startsWith("!")) {
     return "!";
   }
+  return undefined;
 }
 export function shellInk(text: string) {
   return monochrome

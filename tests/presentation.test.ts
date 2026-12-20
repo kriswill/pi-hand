@@ -1,11 +1,13 @@
+import { required } from "./required.ts";
+import { assistantMessage, tokens } from "./messages.ts";
+import { hooks as listeners } from "./pi-hooks.ts";
+import { api, context } from "./pi-fixture.ts";
+
 import { expect, test } from "bun:test";
-import type {
-  ExtensionAPI,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { timeline } from "../src/timeline.ts";
 import { liveStatus } from "../src/live.ts";
-import { visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth, stripTerminalSequences } from "@earendil-works/pi-tui";
 import {
   footerLine,
   presentation,
@@ -18,14 +20,34 @@ function select(
   hand = true,
   editor = false,
 ) {
-  const pi = {
+  const pi = api({
     getFlag: (name: string) => (name === "hand" ? hand : ui),
-    getCommands: () => [{ source: "prompt", name: "open-tui" }],
-  } as unknown as ExtensionAPI;
-  const ctx = {
+    getCommands: () => [
+      {
+        source: "prompt",
+        name: "open-tui",
+        sourceInfo: {
+          source: "fixture",
+          path: "",
+          scope: "user",
+          origin: "top-level",
+        },
+      },
+    ],
+  });
+  const ctx = context({
+    signal: undefined,
+    model: undefined,
     mode,
-    ui: { getEditorComponent: () => editor || undefined },
-  } as unknown as ExtensionContext;
+    ui: {
+      getEditorComponent: () =>
+        editor
+          ? () => {
+              throw Error("Unexpected editor creation");
+            }
+          : undefined,
+    },
+  });
   return presentation(pi, ctx);
 }
 
@@ -55,22 +77,22 @@ test("footer distinguishes zero from unknown, fits narrow widths and preserves w
   }
 });
 
+import { initTheme } from "@earendil-works/pi-coding-agent";
 function activeUI() {
-  const handlers = new Map<
-    string,
-    (event: object, ctx: ExtensionContext) => void
-  >();
-  const pi = {
+  initTheme("dark");
+  const handlers = listeners();
+  const pi = api({
     registerFlag() {},
     registerMarkdownTransformer() {},
     getFlag: (name: string) => (name === "hand" ? true : "on"),
-    on: handlers.set.bind(handlers),
-  } as unknown as ExtensionAPI;
+    on: handlers.on,
+  });
   const summaries: Array<string> = [];
-  const ctx = {
+  const ctx = context({
+    signal: undefined,
+    model: undefined,
     mode: "tui",
     ui: {
-      theme: { fg: (_tone: string, text: string) => text },
       setHeader() {},
       setFooter() {},
       setWorkingIndicator() {},
@@ -78,37 +100,34 @@ function activeUI() {
       getEditorComponent: () => undefined,
       setEditorComponent() {},
       notify(text: string) {
-        summaries.push(text);
+        summaries.push(stripTerminalSequences(text));
       },
     },
-  } as unknown as ExtensionContext;
-  const group = setupPresentation(pi).start(ctx)!;
+  });
+  const group = required(setupPresentation(pi).start(ctx));
   return { handlers, ctx, group, summaries };
 }
 
 test("empty text and thinking blocks preserve grouping, prose breaks it", () => {
   const { handlers, ctx, group } = activeUI();
-  handlers.get("agent_start")!({}, ctx);
+  handlers.fire("agent_start", {}, ctx);
   const previous = { hidden: false };
   group.complete(previous, () => {});
-  const content = [
+  const content: ReturnType<typeof assistantMessage>["content"] = [
     { type: "text", text: "  " },
     { type: "thinking", thinking: "" },
-    { type: "toolCall" },
+    { type: "toolCall", name: "bash", id: "test", arguments: {} },
   ];
-  handlers.get("message_end")!(
-    { message: { role: "assistant", content } },
-    ctx,
-  );
+  handlers.fire("message_end", { message: assistantMessage({ content }) }, ctx);
   const second = { hidden: false };
   group.complete(second, () => {});
   expect(previous.hidden).toBe(true);
-  handlers.get("message_end")!(
+  handlers.fire(
+    "message_end",
     {
-      message: {
-        role: "assistant",
+      message: assistantMessage({
         content: [{ type: "text", text: "Update" }],
-      },
+      }),
     },
     ctx,
   );
@@ -119,15 +138,18 @@ test("empty text and thinking blocks preserve grouping, prose breaks it", () => 
 test("a length stop is incomplete unless recovered before the single settlement", () => {
   for (const recovered of [false, true]) {
     const { handlers, ctx, summaries } = activeUI();
-    for (const stopReason of recovered ? ["length", "stop"] : ["length"]) {
-      handlers.get("agent_start")!({}, ctx);
-      handlers.get("message_end")!(
-        { message: { role: "assistant", content: [], stopReason } },
+    for (const stopReason of recovered
+      ? (["length", "stop"] as const)
+      : (["length"] as const)) {
+      handlers.fire("agent_start", {}, ctx);
+      handlers.fire(
+        "message_end",
+        { message: assistantMessage({ stopReason }) },
         ctx,
       );
       expect(summaries).toHaveLength(0);
     }
-    handlers.get("agent_settled")!({ aborted: false }, ctx);
+    handlers.fire("agent_settled", { aborted: false }, ctx);
     expect(summaries).toHaveLength(1);
     expect(summaries[0]).toContain(
       recovered ? "✓ Worked for" : "■ Reply cut short",
@@ -162,31 +184,35 @@ test("plain prose wraps inside a rail; leave block Markdown and inline code inta
 });
 
 test("live state counts only reported output and clears on shutdown", () => {
-  const handlers = new Map<string, (event: object) => void>();
-  const pi = { on: handlers.set.bind(handlers) } as unknown as ExtensionAPI;
+  const handlers = listeners();
+  const pi = api({ on: handlers.on });
   const live = liveStatus(pi);
   const messages: Array<string> = [];
-  const ctx = {
+  const ctx = context({
+    signal: undefined,
+    model: undefined,
     ui: { setWorkingMessage: (m: string) => messages.push(m) },
-  } as unknown as ExtensionContext;
+  });
   try {
     live.start(ctx, performance.now());
     expect(messages.at(-1)).toStartWith("Thinking…");
     expect(messages.at(-1)).not.toContain("tokens");
-    handlers.get("message_update")!({
+    handlers.fire("message_update", {
       assistantMessageEvent: {
         type: "text_delta",
-        partial: { usage: { output: 10 } },
+        contentIndex: 0,
+        delta: "x",
+        partial: assistantMessage({ usage: tokens(10) }),
       },
     });
     expect(messages.at(-1)).toStartWith("Writing…");
-    handlers.get("message_end")!({
-      message: { role: "assistant", usage: { output: 12 } },
+    handlers.fire("message_end", {
+      message: assistantMessage({ usage: tokens(12) }),
     });
-    handlers.get("tool_execution_start")!({});
+    handlers.fire("tool_execution_start", {});
     expect(messages.at(-1)).toStartWith("Running…");
     expect(messages.at(-1)).toContain("↓ 12 tokens");
-    handlers.get("session_shutdown")!({});
+    handlers.fire("session_shutdown", {});
     expect(live.active).toBe(false);
   } finally {
     live.reset();

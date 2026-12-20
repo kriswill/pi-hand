@@ -1,3 +1,4 @@
+import { present } from "../src/values.ts";
 import { selectorHelp } from "./shell-selector.ts";
 import { shellAction } from "./shell.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
@@ -75,7 +76,7 @@ export function resolveCommand(
   items: Array<Item>,
   devReload: boolean,
 ) {
-  const cmd = input.split(/\s/, 1)[0]!;
+  const cmd = present(input.split(/\s/, 1)[0]);
   const arg = input.slice(cmd.length).trim();
   if (cmd === "/login") {
     return { kind: "login" } as const;
@@ -95,6 +96,14 @@ export function resolveCommand(
   if (!cmd.startsWith("/")) {
     return { kind: "text" } as const;
   }
+  return resolveSlash(cmd, arg, input, items);
+}
+function resolveSlash(
+  cmd: string,
+  arg: string,
+  input: string,
+  items: Array<Item>,
+) {
   const name = cmd.slice(1);
   const item = items.find((i) => i.name === name);
   if (reserved.has(name)) {
@@ -125,15 +134,9 @@ export function catalog(
   devReload = false,
 ) {
   const names = new Set(
-    remote.filter((c) => c.source === "extension").map((c) => c.name),
+    remote.flatMap((c) => (c.source === "extension" ? [c.name] : [])),
   );
-  const items: Array<Item> = local
-    .filter(
-      ([group, name]) =>
-        (group !== "Workspace" || workspace) &&
-        (name !== "context" || names.has("hand")),
-    )
-    .map(([group, name, description]) => ({ group, name, description }));
+  const items = localItems(names, workspace);
   if (devReload) {
     items.push({
       group: "Setup",
@@ -327,7 +330,7 @@ export class CommandMenu {
     labels.forEach((label, i) => {
       const selected = start + i === this.index;
       const gap = " ".repeat(Math.max(2, pad - visibleWidth(label)));
-      const desc = this.shown[start + i]!.description;
+      const desc = present(this.shown[start + i]).description;
       rows.push(
         selected
           ? paint("accent", ` ❯ ${label}${gap}${desc}`)
@@ -372,6 +375,14 @@ export class CommandMenu {
     if (this.shortcuts) {
       return false;
     }
+    return this.navigate(data, text, set, submit);
+  }
+  private navigate(
+    data: string,
+    text: string,
+    set: (s: string) => void,
+    submit: (s: string) => void,
+  ) {
     if (matchesKey(data, "up") || matchesKey(data, "down")) {
       const n = this.shown.length;
       if (n) {
@@ -383,6 +394,14 @@ export class CommandMenu {
     if (!matchesKey(data, "enter") && !matchesKey(data, "tab")) {
       return false;
     }
+    return this.selectItem(data, text, set, submit);
+  }
+  private selectItem(
+    data: string,
+    text: string,
+    set: (s: string) => void,
+    submit: (s: string) => void,
+  ) {
     const choice = this.shown[this.index];
     if (!choice) {
       return true;
@@ -413,4 +432,17 @@ export class CommandMenu {
     }
     return true;
   }
+}
+
+function localItems(names: Set<string>, workspace: boolean) {
+  const items: Array<Item> = [];
+  for (const [group, name, description] of local) {
+    if (
+      (group !== "Workspace" || workspace) &&
+      (name !== "context" || names.has("hand"))
+    ) {
+      items.push({ group, name, description });
+    }
+  }
+  return items;
 }

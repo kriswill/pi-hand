@@ -27,7 +27,7 @@ export async function discoverProviders(
   const registry = pi.getProviders();
   const choices: Array<Provider> = [];
   for (const p of registry) {
-    const { id, auth } = p;
+    const { id } = p;
     // Pi resolves the first case-insensitive ID *or name* match. Never route a
     // selection to a different provider, or let a configured ID become a flag.
     if (
@@ -41,79 +41,12 @@ export async function discoverProviders(
     ) {
       continue;
     }
-    const label = safe(p.name) && p.name.trim() ? p.name.trim() : id;
-    const models = pi
-      .getModels(id)
-      .flatMap((m) => [m.id, m.name])
-      .join(" ")
-      .toLowerCase();
-    function add(
-      name: string,
-      method: string,
-      detail: string,
-      type?: "api_key" | "oauth",
-    ) {
-      const title = safe(name) ? name : `${id} ${method}`;
-      const description =
-        [
-          type && saved.get(id) === type && "saved",
-          !title.includes(method) && method,
-          id !== label.toLowerCase() && id,
-          safe(detail) && detail !== title && detail,
-        ]
-          .filter(Boolean)
-          .join(" · ") || id;
-      const aliases =
-        `${id} ${label} ${method} ${detail} ${type === "oauth" ? (auth.oauth?.loginLabel ?? "") : ""}`.toLowerCase();
-      choices.push({
-        name: title,
-        description,
-        group: "Model",
-        search: { aliases, models },
-        args:
-          type === "oauth"
-            ? [id]
-            : type === "api_key"
-              ? [id, "--api-key"]
-              : undefined,
-      });
-    }
-    if (auth.oauth) {
-      const name =
-        id === "anthropic"
-          ? "Anthropic Claude Pro/Max"
-          : id === "openai-codex"
-            ? "ChatGPT · OpenAI Codex"
-            : `${label} OAuth`;
-      add(
-        name,
-        auth.oauth.isSubscription
-          ? "OAuth · subscription · browser"
-          : "OAuth · browser",
-        auth.oauth.name,
-        "oauth",
-      );
-    }
-    if (auth.apiKey?.login) {
-      const detail = auth.apiKey.name;
-      const title = /api key/i.test(detail)
-        ? `${label} API key`
-        : `${label} credentials`;
-      add(
-        title,
-        /api key/i.test(detail) ? "API key" : "credentials",
-        detail,
-        "api_key",
-      );
-    }
-    if (!auth.oauth && !auth.apiKey?.login) {
-      add(
-        `${label} (external)`,
-        "External setup",
-        auth.apiKey?.name ?? "Ambient credentials",
-      );
-    }
+    const { label, add } = providerOptions(pi, p, saved.get(id), choices);
+    addMethods(p, label, add);
   }
+  return sortChoices(choices);
+}
+function sortChoices(choices: Array<Provider>) {
   // CommandMenu selects by label. Disambiguate duplicate display names.
   const names = new Set<string>();
   for (const row of choices) {
@@ -155,4 +88,101 @@ export function signIn(config: Options, provider: Provider) {
     { stdio: "inherit", env: config.env, cwd: config.cwd },
   );
   return result.status === 0;
+}
+
+type Entry = ReturnType<Registry["getProviders"]>[number];
+function providerOptions(
+  pi: Registry,
+  { id, auth, name: providerName }: Entry,
+  saved: string | undefined,
+  choices: Array<Provider>,
+) {
+  const label =
+    safe(providerName) && providerName.trim() ? providerName.trim() : id;
+  const models = pi
+    .getModels(id)
+    .flatMap((m) => [m.id, m.name])
+    .join(" ")
+    .toLowerCase();
+  function add(
+    name: string,
+    method: string,
+    detail: string,
+    type?: "api_key" | "oauth",
+  ) {
+    const title = safe(name) ? name : `${id} ${method}`;
+    const description =
+      [
+        type && saved === type && "saved",
+        !title.includes(method) && method,
+        id !== label.toLowerCase() && id,
+        safe(detail) && detail !== title && detail,
+      ]
+        .filter(Boolean)
+        .join(" · ") || id;
+    const aliases =
+      `${id} ${label} ${method} ${detail} ${loginAlias(type, auth.oauth?.loginLabel)}`.toLowerCase();
+    choices.push({
+      name: title,
+      description,
+      group: "Model",
+      search: { aliases, models },
+      args:
+        type === "oauth"
+          ? [id]
+          : type === "api_key"
+            ? [id, "--api-key"]
+            : undefined,
+    });
+  }
+  return { label, add };
+}
+function loginAlias(type?: string, label?: string) {
+  return type === "oauth" ? (label ?? "") : "";
+}
+function addMethods(
+  { id, auth }: Entry,
+  label: string,
+  add: ReturnType<typeof providerOptions>["add"],
+) {
+  if (auth.oauth) {
+    const name = oauthName(id, label);
+    add(
+      name,
+      auth.oauth.isSubscription
+        ? "OAuth · subscription · browser"
+        : "OAuth · browser",
+      auth.oauth.name,
+      "oauth",
+    );
+  }
+  if (auth.apiKey?.login) {
+    const detail = auth.apiKey.name;
+    const title = /api key/i.test(detail)
+      ? `${label} API key`
+      : `${label} credentials`;
+    add(
+      title,
+      /api key/i.test(detail) ? "API key" : "credentials",
+      detail,
+      "api_key",
+    );
+  }
+  if (!auth.oauth && !auth.apiKey?.login) {
+    add(
+      `${label} (external)`,
+      "External setup",
+      auth.apiKey?.name ?? "Ambient credentials",
+    );
+  }
+}
+
+function oauthName(id: string, label: string) {
+  const name =
+    id === "anthropic"
+      ? "Anthropic Claude Pro/Max"
+      : id === "openai-codex"
+        ? "ChatGPT · OpenAI Codex"
+        : `${label} OAuth`;
+  return name;
 }

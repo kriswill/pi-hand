@@ -1,3 +1,4 @@
+import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 import { setTimeout as sleep } from "node:timers/promises";
 // Installed native CLI acceptance probe. No account, real project or tmux needed.
@@ -65,25 +66,7 @@ async function probe(kind: "start" | "resume" | "disabled") {
         await sleep(10);
         continue;
       }
-      if (
-        e.type === "extension_error" ||
-        (e.type === "response" && !e.success)
-      ) {
-        throw Error(e.error);
-      }
-      if (
-        kind === "resume" &&
-        e.type === "response" &&
-        e.command === "get_messages" &&
-        e.success
-      ) {
-        assert.deepEqual(
-          e.data.messages.filter((m) => m.role !== "system").map((m) => m.role),
-          ["user", "assistant", "toolResult", "assistant"],
-        );
-        break;
-      }
-      if (e.type === "agent_end" && kind !== "resume") {
+      if (checkReply(e, kind)) {
         break;
       }
     }
@@ -116,7 +99,7 @@ try {
   );
   assert.equal(required(last).messages.at(-1)?.role, "tool");
   assert.match(
-    required(required(last).messages.at(-1)).content,
+    messageText(required(required(last).messages.at(-1))),
     /Café Δ — file verified[\s\S]*Exit code: 0/,
   );
   await probe("resume");
@@ -131,4 +114,26 @@ try {
 } finally {
   await server.stop(true);
   await rm(root, { recursive: true, force: true, maxRetries: 4 });
+}
+
+function checkReply(e: Event, kind: string) {
+  if (e.type === "extension_error" || (e.type === "response" && !e.success)) {
+    throw Error(e.error);
+  }
+  if (
+    kind === "resume" &&
+    e.type === "response" &&
+    e.command === "get_messages" &&
+    e.success
+  ) {
+    assert.deepEqual(
+      e.data.messages.filter((m) => m.role !== "system").map((m) => m.role),
+      ["user", "assistant", "toolResult", "assistant"],
+    );
+    return true;
+  }
+  if (e.type === "agent_end" && kind !== "resume") {
+    return true;
+  }
+  return false;
 }

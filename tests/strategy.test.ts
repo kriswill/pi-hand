@@ -5,6 +5,9 @@ import {
   reviewGate,
 } from "../src/context/strategy.ts";
 
+const list = () => [pair("one"), pair("two", 5), pair("three")];
+const large = () => [pair("x")];
+
 const pair = (digest: string, bytes = 16_384) => ({
   id: digest,
   digest,
@@ -28,7 +31,6 @@ test("size-aware: single result floor, cohort deduplication and hard limit", () 
 });
 
 test("adaptive: reserve pressure slot and do not backfill after pressure", () => {
-  const large = () => [pair("x")];
   const first = reviewGate();
   expect(first("adaptive", 60, 100, unused)).toBe("");
   expect(first("adaptive", 59, 100, large)).toBe(reminder);
@@ -46,7 +48,7 @@ test("adaptive: reserve pressure slot and do not backfill after pressure", () =>
 
 test("actionable counts all candidates, breaks ties newest first and bounds untrusted IDs", () => {
   const gate = reviewGate();
-  const list = () => [pair("one"), pair("two", 5), pair("three")];
+
   const expected =
     "3 eligible Bash, 32773 B; largest 16384 B: pictx inspect three";
   expect(gate("actionable", 10, 100, list)).toBe(expected);

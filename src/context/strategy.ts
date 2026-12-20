@@ -69,12 +69,7 @@ export function reviewGate() {
       armed = true;
     }
     const pressure = mode !== "size-aware" && armed && occupancy >= 0.7;
-    // Reserve at least one slot for pressure and never nudge just below 70%.
-    const size =
-      mode === "size-aware" ||
-      ((mode === "adaptive" || mode === "actionable") &&
-        remaining === 2 &&
-        occupancy < 0.6);
+    const size = sizeDue(mode, remaining, occupancy);
     if (!pressure && !size) {
       return "";
     }
@@ -96,4 +91,13 @@ export function reviewGate() {
     remaining--;
     return mode === "actionable" ? inventoryNote(pairs) : reminder;
   };
+}
+function sizeDue(mode: Dynamic, remaining: number, occupancy: number) {
+  // Reserve at least one slot for pressure and never nudge just below 70%.
+  return (
+    mode === "size-aware" ||
+    ((mode === "adaptive" || mode === "actionable") &&
+      remaining === 2 &&
+      occupancy < 0.6)
+  );
 }

@@ -12,10 +12,9 @@ export function interruption(
     checkpoint,
     dialog,
     menu,
-  }: Pick<
-    Client,
-    "session" | "run" | "editor" | "checkpoint" | "dialog" | "menu"
-  >,
+  }: Pick<Client, "session" | "run" | "editor" | "dialog" | "menu"> & {
+    checkpoint?: { active: boolean };
+  },
   drafts: Pick<
     Drafts,
     "pending" | "hasRejected" | "pictures" | "paste" | "readingClipboard"
@@ -81,6 +80,7 @@ function idleBlocker(
   if (action === "reload" && active) {
     return "close menu";
   }
+  return undefined;
 }
 
 // Session writes and replacement are exclusive. Read-only pickers may be
@@ -101,4 +101,5 @@ export function exclusive({ session, run }: Pick<Client, "session" | "run">) {
   if (!session.ready || session.closing) {
     return "wait for session";
   }
+  return undefined;
 }

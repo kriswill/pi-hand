@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { decodeEdit } from "../src/client-channel.ts";
 import { expect, test } from "bun:test";
 import {
@@ -41,8 +42,8 @@ test("edit animation has a bounded, static final line and a real impact transiti
   expect(at(3.8)[2]).toContain("39%");
   expect(at(4.1)[0]).toContain("·");
   expect(at(6)[1]).toEqual(at(duration)[0]);
-  expect(at(7.1)[2]!.indexOf("context")).toBeGreaterThan(
-    at(0.5)[2]!.indexOf("context"),
+  expect(required(at(7.1)[2]).indexOf("context")).toBeGreaterThan(
+    required(at(0.5)[2]).indexOf("context"),
   );
 });
 

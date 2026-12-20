@@ -1,3 +1,4 @@
+import { field } from "../src/values.ts";
 import { writeFile } from "node:fs/promises";
 import { requests } from "./fixture.ts";
 export async function writeProbe(probe: string) {
@@ -35,4 +36,13 @@ export const primarySince = (start: number) =>
           m.role === "system" &&
           JSON.stringify(m.content).includes("PROJECT_MARK"),
       ),
+    );
+
+export const userTexts = (messages: (typeof requests)[number]["messages"]) =>
+  messages
+    .filter((m) => m.role === "user")
+    .map(({ content }) =>
+      Array.isArray(content)
+        ? content.map((part) => field(part, "text")).join("")
+        : content,
     );

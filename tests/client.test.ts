@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { monochrome } from "../tui/activity.ts";
 import { expect, test } from "bun:test";
 import { PhotonImage } from "@silvia-odwyer/photon-node";
@@ -20,6 +21,8 @@ import {
   transcriptImage,
 } from "../tui/view.ts";
 import { options } from "../tui/options.ts";
+
+const noop = () => {};
 
 const pixel = {
   type: "image" as const,
@@ -183,7 +186,6 @@ test("standalone telemetry defaults on and accepts an explicit launch opt-out", 
 });
 
 function fakeTerminal() {
-  const noop = () => {};
   let output = "";
   const terminal = {
     columns: 102,
@@ -227,7 +229,7 @@ test("Kitty crops the actual padded display bitmap at native resolution when scr
   const viewport = new ConversationViewport(chat);
   const picture = png(203, 81);
   chat.picture(picture);
-  chat.addChild(lines(() => Array(20).fill("tail")));
+  chat.addChild(lines(() => Array<string>(20).fill("tail")));
   ui.setLayoutRoot(viewport);
   try {
     ui.start();
@@ -235,8 +237,10 @@ test("Kitty crops the actual padded display bitmap at native resolution when scr
     ui.renderNow();
     viewport.scrollTo(0);
     ui.renderNow();
-    // eslint-disable-next-line no-control-regex -- Kitty APC packets start and end with ESC sequences.
-    const data = /\u001b_Ga=T,[^;]+;([^\u001b]+)/.exec(output())![1]!;
+    const data = required(
+      // eslint-disable-next-line no-control-regex -- Kitty APC packets start and end with ESC sequences.
+      required(/\u001b_Ga=T,[^;]+;([^\u001b]+)/.exec(output()))[1],
+    );
     const preview = PhotonImage.new_from_byteslice(Buffer.from(data, "base64"));
     try {
       expect(preview.get_width()).toBe(203);
@@ -293,18 +297,8 @@ test("image reflow keeps the reader anchored when the editor or terminal resizes
   chat.picture(square);
   chat.picture(square);
   chat.addChild(lines(() => Array.from({ length: 60 }, (_, i) => `text ${i}`)));
-  ui.setLayoutRoot(
-    new VStack([
-      { component: viewport, grow: 1, basis: 0 },
-      { component: lines(() => Array(editorRows).fill("editor")) },
-    ]),
-  );
-  const check = () => {
-    ui.renderNow();
-    ui.renderNow();
-    expect(ui.getScreenLines()[0]).toContain("text 9");
-    expect(viewport.isFollowingEnd).toBe(false);
-  };
+  imageLayout(ui, viewport, () => editorRows);
+  const check = anchorCheck(ui, viewport);
   try {
     ui.start();
     ui.renderNow();
@@ -335,7 +329,7 @@ test("image reflow keeps the reader anchored when the editor or terminal resizes
     chat.clear();
     chat.picture(square);
     chat.picture(square);
-    chat.addChild(lines(() => Array(10).fill("tail")));
+    chat.addChild(lines(() => Array<string>(10).fill("tail")));
     ui.renderNow();
     ui.renderNow();
     viewport.scrollTo(17);
@@ -365,14 +359,9 @@ test("Pi corrects scroll bounds on the requested second frame and clears Kitty p
     ui.requestRender();
   });
   const viewport = new ConversationViewport(chat);
-  chat.addChild(lines(() => Array(60).fill("earlier messages")));
+  chat.addChild(lines(() => Array<string>(60).fill("earlier messages")));
   chat.picture(square);
-  ui.setLayoutRoot(
-    new VStack([
-      { component: viewport, grow: 1, basis: 0 },
-      { component: lines(() => Array(editorRows).fill("editor")) },
-    ]),
-  );
+  imageLayout(ui, viewport, () => editorRows);
   async function resize(rows: number, editor: number) {
     reset();
     terminal.rows = rows;
@@ -437,3 +426,25 @@ test.skipIf(monochrome)(
     }
   },
 );
+
+function imageLayout(
+  ui: TuiAltScreen,
+  viewport: ConversationViewport,
+  rows: () => number,
+) {
+  ui.setLayoutRoot(
+    new VStack([
+      { component: viewport, grow: 1, basis: 0 },
+      { component: lines(() => Array<string>(rows()).fill("editor")) },
+    ]),
+  );
+}
+
+function anchorCheck(ui: TuiAltScreen, viewport: ConversationViewport) {
+  return () => {
+    ui.renderNow();
+    ui.renderNow();
+    expect(ui.getScreenLines()[0]).toContain("text 9");
+    expect(viewport.isFollowingEnd).toBe(false);
+  };
+}

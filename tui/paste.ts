@@ -86,6 +86,9 @@ export function pastedImage(
   } else if (!windows) {
     path = path.replaceAll(String.raw`\ `, " ");
   }
+  return imageCandidate(windows, path, raw);
+}
+function imageCandidate(windows: boolean, path: string, raw: string) {
   if (windows && !drivePath(path) && !/^\.\.?[\\/][^:]+$/.test(path)) {
     return;
   }
@@ -106,60 +109,18 @@ export function pastedImage(
 export function pasteChoice(size: () => { columns: number; rows: number }) {
   let candidate: ReturnType<typeof pastedImage>;
   let local: ((path: string) => void) | undefined;
-  let shown = false;
-  let width = 0,
-    height = 0;
-  const panel: Component = {
-    invalidate() {
-      shown = false;
-    },
-    render(w) {
-      shown = false;
-      if (!candidate || w < 4) {
-        return [];
-      }
-      // Percent-escape spaces, percent signs, backslashes and non-ASCII bytes.
-      // Hard-wrap ASCII by cell, never word-wrap away filename whitespace.
-      const encoded = encodeURI(candidate.path);
-      const lines = wrapTextWithAnsi(
-        local
-          ? "Local preview only (escaped):"
-          : "Pasted image path (escaped):",
-        w,
-      );
-      for (let i = 0; i < encoded.length; i += w) {
-        lines.push(encoded.slice(i, i + w));
-      }
-      lines.push(
-        ...wrapTextWithAnsi(
-          local
-            ? "Ctrl+P preview · Esc cancel"
-            : "Ctrl+A attach · Ctrl+T text · Esc cancel",
-          w,
-        ),
-      );
-      width = w;
-      height = size().rows;
-      if (
-        lines.length > size().rows ||
-        lines.some((line) => visibleWidth(line) > w)
-      ) {
-        return wrapTextWithAnsi("Resize to review path. Esc cancels.", w).slice(
-          0,
-          size().rows,
-        );
-      }
-      shown = true;
-      return lines.map((line) => paint("accent", line));
-    },
-  };
+  const display = pathPanel(
+    size,
+    () => candidate,
+    () => !!local,
+  );
   function cancel() {
     local = undefined;
     candidate = undefined;
-    shown = false;
+    display.clear();
   }
   return {
-    panel,
+    panel: display.panel,
     cancel,
     get active() {
       return !!candidate;
@@ -194,24 +155,102 @@ export function pasteChoice(size: () => { columns: number; rows: number }) {
       if (matchesKey(key, "escape") || matchesKey(key, "ctrl+c")) {
         return cancel();
       }
-      if (!shown || size().columns !== width || size().rows !== height) {
+      if (!display.visible()) {
         return;
       }
-      if (local) {
-        if (matchesKey(key, "ctrl+p")) {
-          const load = local;
-          cancel();
-          load(current.path);
-        }
-        return;
-      }
-      if (matchesKey(key, "ctrl+a")) {
-        cancel();
-        attach(current.path);
-      } else if (matchesKey(key, "ctrl+t")) {
-        cancel();
-        insert(current.raw);
-      }
+      acceptPath(key, current, local, cancel, attach, insert);
     },
   };
+}
+
+function pathPanel(
+  size: () => { columns: number; rows: number },
+  current: () => ReturnType<typeof pastedImage>,
+  preview: () => boolean,
+) {
+  let shown = false;
+  let width = 0,
+    height = 0;
+  const panel: Component = {
+    invalidate() {
+      shown = false;
+    },
+    render(w) {
+      shown = false;
+      const candidate = current(),
+        local = preview();
+      if (!candidate || w < 4) {
+        return [];
+      }
+      const lines = pathLines(candidate.path, local, w);
+      width = w;
+      height = size().rows;
+      if (
+        lines.length > size().rows ||
+        lines.some((line) => visibleWidth(line) > w)
+      ) {
+        return wrapTextWithAnsi("Resize to review path. Esc cancels.", w).slice(
+          0,
+          size().rows,
+        );
+      }
+      shown = true;
+      return lines.map((line) => paint("accent", line));
+    },
+  };
+  return {
+    panel,
+    clear() {
+      shown = false;
+    },
+    visible() {
+      return shown && size().columns === width && size().rows === height;
+    },
+  };
+}
+
+function pathLines(path: string, local: boolean, w: number) {
+  // Percent-escape spaces, percent signs, backslashes and non-ASCII bytes.
+  // Hard-wrap ASCII by cell, never word-wrap away filename whitespace.
+  const encoded = encodeURI(path);
+  const lines = wrapTextWithAnsi(
+    local ? "Local preview only (escaped):" : "Pasted image path (escaped):",
+    w,
+  );
+  for (let i = 0; i < encoded.length; i += w) {
+    lines.push(encoded.slice(i, i + w));
+  }
+  lines.push(
+    ...wrapTextWithAnsi(
+      local
+        ? "Ctrl+P preview · Esc cancel"
+        : "Ctrl+A attach · Ctrl+T text · Esc cancel",
+      w,
+    ),
+  );
+  return lines;
+}
+function acceptPath(
+  key: string,
+  current: { path: string; raw: string },
+  local: ((path: string) => void) | undefined,
+  cancel: () => void,
+  attach: (path: string) => void,
+  insert: (text: string) => void,
+) {
+  if (local) {
+    if (matchesKey(key, "ctrl+p")) {
+      const load = local;
+      cancel();
+      load(current.path);
+    }
+    return;
+  }
+  if (matchesKey(key, "ctrl+a")) {
+    cancel();
+    attach(current.path);
+  } else if (matchesKey(key, "ctrl+t")) {
+    cancel();
+    insert(current.raw);
+  }
 }

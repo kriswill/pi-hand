@@ -3,7 +3,7 @@
 - Read `README.md`, `docs/SPEC.md` and `docs/PLAN.md`. Check `git status` first; preserve unrelated work.
 - pi-hand is public on GitHub, npm and the Pi catalog. The checkout manifest is intentionally private; `bun run pack:npm` generates the public package. See `docs/PUBLISHING.md`.
 - Use a topic branch and signed commits. Seek independent review before integration. Push topic branches or open PRs only when explicitly requested. Do not merge, tag, publish, change remotes or take other remote actions without separate explicit authorization. No global installation, host edits or changes to Pi, FreeHand or coordinator checkouts.
-- Follow `oxlint.config.ts` for new code. Keep `bun run lint` green. Never expand `lint-baseline.txt`; remove fixed findings with `bun run lint:prune`. See `docs/DEVELOPMENT.md`.
+- Keep `bun run lint:strict` and `bun run lint` clean and `lint-baseline.txt` empty. Use strict types in production and tests. Validate unknown input and use typed fixtures, not `any`, non-null assertions, unchecked casts or suppressions. See `docs/DEVELOPMENT.md`.
 - Prefer documented Pi APIs and small TypeScript modules. Pi supplies runtime peers. Keep off-mode inert and respect disabled tools, explicit instructions and project trust.
 - Use synthetic data, temporary directories and the loopback fixture. Never commit sessions, credentials, private traces or `.pi/` settings. Ask before live provider experiments.
 - `bun install --frozen-lockfile --ignore-scripts` then `bun run check`. Test what Pi actually sends, not only what the UI shows. Update docs and report evidence and gaps.

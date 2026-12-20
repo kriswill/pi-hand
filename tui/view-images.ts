@@ -1,0 +1,207 @@
+import { present } from "../src/values.ts";
+
+import { padPreview, pngPreview } from "./bitmap.ts";
+import { monochrome } from "./activity.ts";
+
+import {
+  getCapabilities,
+  getCellDimensions,
+  getImageDimensions,
+  imageFallback,
+  Image,
+  truncateToWidth,
+} from "@earendil-works/pi-tui";
+import type { Component } from "@earendil-works/pi-tui";
+
+import { paint, indent, lines } from "./view-style.ts";
+export type Picture = { type: "image"; data: string; mimeType: string };
+export function image(
+  pic: Picture,
+  maxHeightCells = 6,
+  demo = false,
+  maxWidthCells = 64,
+): Component {
+  const size = getImageDimensions(pic.data, pic.mimeType);
+  const theme = { fallbackColor: (text: string) => paint("muted", text) };
+  if (!size?.widthPx || !size.heightPx) {
+    return lines((width) => [
+      truncateToWidth(paint("muted", imageFallback(pic.mimeType)), width),
+    ]);
+  }
+  const fallback = new Image(
+    pic.data,
+    pic.mimeType,
+    theme,
+    { maxHeightCells, maxWidthCells },
+    size,
+  );
+  const native = nativeImage(fallback, (width, protocol, cell) =>
+    frameForImage(
+      { pic, theme, size, maxWidthCells, maxHeightCells, fallback },
+      width,
+      protocol,
+      cell,
+    ),
+  );
+  if (shouldPreview(demo, pic)) {
+    return pngPreview(pic.data, maxHeightCells, native, maxWidthCells);
+  }
+  return native;
+}
+
+type Cell = ReturnType<typeof getCellDimensions>;
+function nativeImage(
+  fallback: Image,
+  draw: (width: number, protocol: string, cell: Cell) => Array<string>,
+): Component {
+  let last = "",
+    frame: ReadonlyArray<string> = [];
+  return {
+    invalidate() {
+      last = "";
+      fallback.invalidate();
+    },
+    render(width) {
+      const protocol = getCapabilities().images;
+      if (!protocol) {
+        return fallback.render(width);
+      }
+      const cell = getCellDimensions();
+      const key = `${protocol}:${width}:${cell.widthPx}:${cell.heightPx}`;
+      if (key === last) {
+        return frame;
+      }
+      frame = draw(width, protocol, cell);
+      last = key;
+      return frame;
+    },
+  };
+}
+type ImageStyle = {
+  pic: Picture;
+  theme: { fallbackColor: (text: string) => string };
+  size: Cell;
+  maxWidthCells: number;
+  maxHeightCells: number;
+  fallback: Image;
+};
+function frameForImage(
+  style: ImageStyle,
+  width: number,
+  protocol: string,
+  cell: Cell,
+) {
+  const { pic, theme, size, maxWidthCells, maxHeightCells, fallback } = style;
+  const cols = Math.max(1, Math.min(width - 2, maxWidthCells));
+  const scale = Math.min(
+    1,
+    (cols * cell.widthPx) / size.widthPx,
+    (maxHeightCells * cell.heightPx) / size.heightPx,
+  );
+  // A cell-rounded-up destination would stretch a small bitmap. Reserve
+  // whole cells in Pi's layout, but omit Kitty's sizing controls at 1:1.
+  const columns = Math.ceil(size.widthPx / cell.widthPx),
+    rows = Math.ceil(size.heightPx / cell.heightPx);
+  const bottom = rows * cell.heightPx - size.heightPx;
+  const needsPad =
+    protocol === "kitty" && scale === 1 && rows > 1 && bottom > 0;
+  const data =
+    needsPad && pic.mimeType === "image/png"
+      ? padPreview(pic.data, size.widthPx, size.heightPx, bottom)
+      : needsPad
+        ? undefined
+        : pic.data;
+  // If padding is unavailable, fit within complete source rows instead.
+  const exact = scale === 1 && !!data;
+  const component = exact
+    ? new Image(
+        data,
+        pic.mimeType,
+        theme,
+        { maxWidthCells: columns, maxHeightCells: rows },
+        { widthPx: columns * cell.widthPx, heightPx: rows * cell.heightPx },
+      )
+    : new Image(
+        pic.data,
+        pic.mimeType,
+        theme,
+        {
+          maxWidthCells,
+          maxHeightCells: Math.max(
+            1,
+            Math.min(maxHeightCells, Math.floor(size.heightPx / cell.heightPx)),
+          ),
+        },
+        size,
+      );
+  return renderImage(component, fallback, width, cell, size, scale, exact);
+}
+function renderImage(
+  component: Image,
+  fallback: Image,
+  width: number,
+  cell: Cell,
+  size: Cell,
+  scale: number,
+  exact: boolean,
+) {
+  return component.render(width).map((line) => {
+    if (line.startsWith("\u001b_G")) {
+      // On very thin images let Kitty infer the sub-cell axis instead of
+      // forcing the shorter side to occupy at least one complete cell.
+      return line.replace(/,c=(\d+),r=(\d+)/, (_, c, r) => {
+        if (exact) {
+          return "";
+        }
+        if (Number(c) * cell.widthPx > size.widthPx) {
+          return `,r=${r}`;
+        }
+        if (Number(r) * cell.heightPx > size.heightPx) {
+          return `,c=${c}`;
+        }
+        return `,c=${c},r=${r}`;
+      });
+    }
+    if (line.includes("\u001b]1337;")) {
+      return line.replace(
+        /;width=\d+;/,
+        `;width=${Math.max(1, Math.floor(size.widthPx * scale))}px;`,
+      );
+    }
+    return line ? present(fallback.render(width)[0]) : line;
+  });
+}
+export function transcriptImage(
+  pic: Picture,
+  demo = false,
+  viewportRows?: () => number | undefined,
+): Component {
+  let preview: Component | undefined;
+  let height = 0;
+  return {
+    invalidate: () => preview?.invalidate(),
+    render(width) {
+      if (width < 6) {
+        return [];
+      }
+      // Leave room for a caption or status line. Pi fits the aspect ratio
+      // within the remaining text column and caches by width, not height.
+      const allocated = viewportRows?.();
+      const rows = allocated === undefined ? 15 : Math.max(1, allocated - 1);
+      if (!preview || rows !== height) {
+        height = rows;
+        preview = image(pic, rows, demo, Infinity);
+      }
+      return preview.render(width - 4).map((row) => indent + row);
+    },
+  };
+}
+function shouldPreview(demo: boolean, pic: Picture) {
+  return (
+    (demo || (process.platform === "win32" && process.env.WT_SESSION)) &&
+    !monochrome &&
+    pic.mimeType === "image/png" &&
+    !getCapabilities().images &&
+    getCapabilities().trueColor
+  );
+}

@@ -1,3 +1,5 @@
+import { messageText } from "./fixture.ts";
+import { objectJSON } from "../src/values.ts";
 import { required } from "./required.ts";
 // Exercise the installed Pi CLI and its actual serialized request, not a mock ExtensionAPI.
 import assert from "node:assert/strict";
@@ -75,7 +77,7 @@ function toolText() {
     (m) => m.role === "tool",
   );
   assert.equal(results.length, 1);
-  return required(results[0]).content;
+  return messageText(required(results[0]));
 }
 
 async function handCall(root: string, args: BashCall) {
@@ -128,6 +130,10 @@ async function feedbackProbe(root: string, enabled: boolean) {
   assert.ok(history.includes("RESULT_MARK"));
   assert.ok(!history.includes("[pi-hand: context"));
   assert.equal(requests.length, 3);
+  return compareFeedback(enabled);
+}
+
+function compareFeedback(enabled: boolean) {
   const note = /\n\n\[pi-hand: context ~(\d+)\/100000 tokens\]$/;
   const overhead: Array<number> = [];
   const comparable = requests.map(({ messages, tools }, i) => {
@@ -163,7 +169,7 @@ async function feedbackProbe(root: string, enabled: boolean) {
         required(requests[0]).messages,
       );
     }
-    return JSON.parse(
+    return objectJSON(
       JSON.stringify({ messages: stripped, tools }).replaceAll(
         /Exit code: 0 · [\d.]+s/g,
         "Exit code: 0",

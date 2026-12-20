@@ -37,6 +37,7 @@ src/context/monitor.ts
 src/context/pending.ts
 src/context/pictx.ts
 src/context/projection.ts
+src/context/proposal-parser.ts
 src/context/proposals.ts
 src/context/recall.ts
 src/context/receipt.ts
@@ -57,6 +58,7 @@ src/telemetry.ts
 src/timeline.ts
 src/titles.ts
 src/tool-view.ts
+src/values.ts
 tests/assets/checks.png
 tests/assets/footer.png
 tests/fixture.ts
@@ -93,6 +95,7 @@ tui/pressure.ts
 tui/reload.ts
 tui/restart.ts
 tui/resume.ts
+tui/rpc-frame.ts
 tui/rpc.ts
 tui/run.ts
 tui/screen.ts
@@ -108,4 +111,8 @@ tui/showcase.ts
 tui/status.ts
 tui/submit.ts
 tui/update.ts
+tui/view-images.ts
+tui/view-reply.ts
+tui/view-style.ts
+tui/view-tools.ts
 tui/view.ts

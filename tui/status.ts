@@ -23,23 +23,7 @@ export function statusPanel(
   skills: number,
 ) {
   const model = state.model;
-  const ctx = stats.contextUsage;
-  const window = ctx?.contextWindow || model?.contextWindow;
-  const context =
-    ctx?.tokens !== null && ctx?.tokens !== undefined && window && window > 0
-      ? `${count(ctx.tokens)} tokens of ${count(window)} (${((100 * ctx.tokens) / window).toFixed(1)}%)`
-      : `unknown${window ? ` of ${count(window)}` : ""}`;
-  const { input, cacheRead, cacheWrite, output } = stats.tokens;
-  const totalIn = input + cacheRead + cacheWrite;
-  const hit = totalIn
-    ? ` (${((100 * cacheRead) / totalIn).toFixed(1)}% cached)`
-    : "";
-  const cost =
-    Number.isFinite(stats.cost) && stats.cost > 0
-      ? `~$${Number(stats.cost.toPrecision(6))}`
-      : "cost unknown";
-  const file = stats.sessionFile;
-  const home = homedir() + "/";
+  const context = contextInfo(stats, model);
   const rows = [
     [
       "Model",
@@ -59,24 +43,12 @@ export function statusPanel(
       "This session",
       `model calls ${count(stats.assistantMessages)} · tool calls ${count(stats.toolCalls)}`,
     ],
-    [
-      "Tokens",
-      totalIn || output
-        ? `in ${count(totalIn)}${hit} · out ${count(output)} · ${cost}`
-        : "no usage reported",
-    ],
+    ["Tokens", usage(stats)],
     [
       "Extras",
       `${profile.mcp ?? "?"} MCP registered at start · ${skills} skill commands · auto-compaction ${state.autoCompactionEnabled ? "on" : "off"}`,
     ],
-    [
-      "Session",
-      file
-        ? file.startsWith(home)
-          ? "~/" + file.slice(home.length)
-          : file
-        : "in memory",
-    ],
+    ["Session", sessionName(stats)],
   ] as const;
   return lines((width) => [
     "",
@@ -96,4 +68,38 @@ export function statusPanel(
     }),
     "",
   ]);
+}
+
+function contextInfo(stats: SessionStats, model: RpcSessionState["model"]) {
+  const ctx = stats.contextUsage;
+  const window = ctx?.contextWindow || model?.contextWindow;
+  const context =
+    ctx?.tokens !== null && ctx?.tokens !== undefined && window && window > 0
+      ? `${count(ctx.tokens)} tokens of ${count(window)} (${((100 * ctx.tokens) / window).toFixed(1)}%)`
+      : `unknown${window ? ` of ${count(window)}` : ""}`;
+  return context;
+}
+function usage(stats: SessionStats) {
+  const { input, cacheRead, cacheWrite, output } = stats.tokens;
+  const totalIn = input + cacheRead + cacheWrite;
+  const hit = totalIn
+    ? ` (${((100 * cacheRead) / totalIn).toFixed(1)}% cached)`
+    : "";
+  const cost =
+    Number.isFinite(stats.cost) && stats.cost > 0
+      ? `~$${Number(stats.cost.toPrecision(6))}`
+      : "cost unknown";
+  return totalIn || output
+    ? `in ${count(totalIn)}${hit} · out ${count(output)} · ${cost}`
+    : "no usage reported";
+}
+
+function sessionName(stats: SessionStats) {
+  const file = stats.sessionFile;
+  const home = homedir() + "/";
+  return file
+    ? file.startsWith(home)
+      ? "~/" + file.slice(home.length)
+      : file
+    : "in memory";
 }

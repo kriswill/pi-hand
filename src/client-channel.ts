@@ -48,6 +48,7 @@ function object(text?: string) {
   } catch {
     /* malformed signals carry no authority */
   }
+  return undefined;
 }
 function count(value: unknown): value is number {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
@@ -80,6 +81,7 @@ function editFields(data?: object): Edit | undefined {
   ) {
     return { actor, before, after, window };
   }
+  return undefined;
 }
 function workspace(payload?: string): Workspace | undefined {
   const data = object(payload);
@@ -95,6 +97,7 @@ function workspace(payload?: string): Workspace | undefined {
       return value;
     }
   }
+  return undefined;
 }
 export function readStatus(key: string, text?: string) {
   switch (key) {

@@ -30,11 +30,7 @@ export function measures(
 ) {
   const { id, result } = pair;
   const state = view.active.get(id)?.action ?? "original";
-  const lock = view.groups.has(id)
-    ? "batch"
-    : view.manual.has(id)
-      ? "manual"
-      : "none";
+  const lock = lockFor(view, id);
   const at = view.rows.findIndex((r) => r.id === id);
   if (at < 0 || view.rows[at + 1]?.id !== result) {
     throw new Error("Unverified pair");
@@ -81,4 +77,11 @@ export function impact(
     `Projected non-system tokens: before ${prefix}, pair ${visible}, after ${suffix}. ` +
     "Not net savings; cache impact unknown."
   );
+}
+function lockFor(view: ReturnType<typeof readView>, id: string) {
+  return view.groups.has(id)
+    ? "batch"
+    : view.manual.has(id)
+      ? "manual"
+      : "none";
 }

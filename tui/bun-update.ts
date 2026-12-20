@@ -1,3 +1,4 @@
+import { objectJSON, isRecord } from "../src/values.ts";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -39,26 +40,10 @@ export function bunLayout(
     ) {
       return;
     }
-    const spec = JSON.parse(readFileSync(manifest, "utf8")).dependencies?.[
-      name
-    ];
-    if (![version, `^${version}`, `~${version}`].includes(spec)) {
+    if (!directDependency(manifest, name, version)) {
       return;
     }
-    if (
-      !["bun.lock", "bun.lockb"].some(
-        (file) =>
-          existsSync(join(global, file)) &&
-          lstatSync(join(global, file)).isFile(),
-      )
-    ) {
-      return;
-    }
-    if (
-      ["bunfig.toml", ".npmrc", ".env"].some((file) =>
-        existsSync(join(global, file)),
-      )
-    ) {
+    if (!standardConfig(global)) {
       return;
     }
     return global;
@@ -108,4 +93,35 @@ export function bunInstall(prefix: string, binary: string, target: string) {
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
+}
+
+function directDependency(file: string, name: string, version: string) {
+  const { dependencies } = objectJSON(readFileSync(file, "utf8"));
+  if (!isRecord(dependencies) || Array.isArray(dependencies)) {
+    return false;
+  }
+  const spec = dependencies[name];
+  return (
+    typeof spec === "string" &&
+    [version, `^${version}`, `~${version}`].includes(spec)
+  );
+}
+function standardConfig(global: string) {
+  if (
+    !["bun.lock", "bun.lockb"].some(
+      (file) =>
+        existsSync(join(global, file)) &&
+        lstatSync(join(global, file)).isFile(),
+    )
+  ) {
+    return;
+  }
+  if (
+    ["bunfig.toml", ".npmrc", ".env"].some((file) =>
+      existsSync(join(global, file)),
+    )
+  ) {
+    return;
+  }
+  return true;
 }

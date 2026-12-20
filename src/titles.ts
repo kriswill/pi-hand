@@ -1,5 +1,7 @@
+import { present } from "./values.ts";
 import type {
   ExtensionAPI,
+  ContextWithSystemEvent,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
@@ -17,17 +19,15 @@ function managed(manager: ExtensionContext["sessionManager"]) {
   return (
     next?.type === "custom" &&
     next.customType === marker &&
-    next.parentId === entries[index]!.id
+    next.parentId === present(entries[index]).id
   );
 }
 
 export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
-  let session: string | undefined;
-  let suggestion: string | undefined;
-  let eligible: (() => boolean) | undefined;
+  const state: TitleState = {};
   const reset = () => {
-    eligible = undefined;
-    session = suggestion = undefined;
+    state.eligible = undefined;
+    state.session = state.suggestion = undefined;
   };
   pi.on("session_start", reset);
   pi.on("before_agent_start", reset);
@@ -39,45 +39,71 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
       return;
     }
     if (
-      session === ctx.sessionManager.getSessionId() &&
-      eligible?.() &&
+      state.session === ctx.sessionManager.getSessionId() &&
+      state.eligible?.() &&
       managed(ctx.sessionManager)
     ) {
       return;
     }
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const message = messages[i]!;
-      if (message.role !== "system") {
-        continue;
-      }
-      const tool = message.toolsAdded?.find((t) => t.name === "bash");
-      if (!tool) {
-        if (message.toolsRemoved?.some((t) => t.name === "bash")) {
-          return;
-        }
-        continue;
-      }
-      const schema = tool.parameters;
-      if (
-        !("properties" in schema) ||
-        !schema.properties ||
-        typeof schema.properties !== "object" ||
-        !("sessionTitle" in schema.properties)
-      ) {
+    return withoutTitle(messages);
+  });
+  observeTitles(pi, state);
+  return (ctx: ExtensionContext, allowed: () => boolean) => {
+    state.eligible = allowed;
+    state.suggestion = undefined;
+    state.session =
+      ctx.mode === "rpc" &&
+      ctx.isProjectTrusted() &&
+      ctx.sessionManager.getSessionFile() &&
+      allowed() &&
+      managed(ctx.sessionManager)
+        ? ctx.sessionManager.getSessionId()
+        : undefined;
+    return !!state.session;
+  };
+}
+
+function withoutTitle(messages: ContextWithSystemEvent["messages"]) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = present(messages[i]);
+    if (message.role !== "system") {
+      continue;
+    }
+    const tool = message.toolsAdded?.find((t) => t.name === "bash");
+    if (!tool) {
+      if (message.toolsRemoved?.some((t) => t.name === "bash")) {
         return;
       }
-      const properties: Record<string, unknown> = { ...schema.properties };
-      delete properties.sessionTitle;
-      const toolsAdded = message.toolsAdded?.map((t) =>
-        t === tool ? { ...tool, parameters: { ...schema, properties } } : t,
-      );
-      return { messages: messages.with(i, { ...message, toolsAdded }) };
+      continue;
     }
-  });
+    const schema = tool.parameters;
+    if (
+      !("properties" in schema) ||
+      !schema.properties ||
+      typeof schema.properties !== "object" ||
+      !("sessionTitle" in schema.properties)
+    ) {
+      return;
+    }
+    const properties: { sessionTitle?: unknown } = { ...schema.properties };
+    delete properties.sessionTitle;
+    const toolsAdded = message.toolsAdded?.map((t) =>
+      t === tool ? { ...tool, parameters: { ...schema, properties } } : t,
+    );
+    return { messages: messages.with(i, { ...message, toolsAdded }) };
+  }
+  return undefined;
+}
+type TitleState = {
+  session?: string;
+  suggestion?: string;
+  eligible?: () => boolean;
+};
+function observeTitles(pi: ExtensionAPI, state: TitleState) {
   pi.on("tool_result", (event) => {
     if (
-      !session ||
-      !eligible?.() ||
+      !state.session ||
+      !state.eligible?.() ||
       event.toolName !== "bash" ||
       event.isError ||
       event.parentToolCallId
@@ -91,17 +117,17 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
       Array.from(title).length <= 60 &&
       /[\p{L}\p{N}]/u.test(title)
     ) {
-      suggestion = title.trim().replaceAll(/\s+/gu, " ");
+      state.suggestion = title.trim().replaceAll(/\s+/gu, " ");
     }
   });
   pi.on("agent_settled", ({ aborted }, ctx) => {
-    const title = suggestion;
+    const title = state.suggestion;
     const manager = ctx.sessionManager;
-    suggestion = undefined;
+    state.suggestion = undefined;
     if (
       !title ||
       aborted ||
-      session !== manager.getSessionId() ||
+      state.session !== manager.getSessionId() ||
       !ctx.isProjectTrusted() ||
       title === manager.getSessionName() ||
       !managed(manager)
@@ -118,22 +144,9 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
       entries.length === count + 1 &&
       entry?.type === "session_info" &&
       entry.name === title &&
-      session === manager.getSessionId()
+      state.session === manager.getSessionId()
     ) {
       pi.appendEntry(marker, {});
     }
   });
-  return (ctx: ExtensionContext, allowed: () => boolean) => {
-    eligible = allowed;
-    suggestion = undefined;
-    session =
-      ctx.mode === "rpc" &&
-      ctx.isProjectTrusted() &&
-      ctx.sessionManager.getSessionFile() &&
-      allowed() &&
-      managed(ctx.sessionManager)
-        ? ctx.sessionManager.getSessionId()
-        : undefined;
-    return !!session;
-  };
 }

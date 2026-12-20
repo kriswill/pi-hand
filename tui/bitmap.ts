@@ -1,3 +1,4 @@
+import { present, field, isRecord } from "../src/values.ts";
 import type {
   PhotonImage,
   Rgba,
@@ -11,16 +12,42 @@ import type { Component } from "@earendil-works/pi-tui";
 
 // Pi ships Photon. Resolve from Pi (including the ZIP launcher's managed
 // installation), not from the user's project. Load WASM only on first use.
-function photon(): {
+type Photon = {
   PhotonImage: typeof PhotonImage;
   Rgba: typeof Rgba;
   SamplingFilter: typeof SamplingFilter;
   resize: typeof resize;
   padding_bottom: typeof padding_bottom;
-} {
-  return createRequire(import.meta.resolve("@earendil-works/pi-coding-agent"))(
-    "@silvia-odwyer/photon-node",
+};
+function photon(): Photon {
+  const lib: unknown = createRequire(
+    import.meta.resolve("@earendil-works/pi-coding-agent"),
+  )("@silvia-odwyer/photon-node");
+  if (!isPhoton(lib)) {
+    throw Error("Invalid Photon module");
+  }
+  return lib;
+}
+function isPhoton(lib: unknown): lib is Photon {
+  if (
+    !isRecord(lib) ||
+    !("PhotonImage" in lib) ||
+    typeof lib.PhotonImage !== "function" ||
+    !("new_from_byteslice" in lib.PhotonImage) ||
+    typeof lib.PhotonImage.new_from_byteslice !== "function"
+  ) {
+    return false;
+  }
+  return (
+    typeof field(field(lib, "SamplingFilter"), "Triangle") === "number" &&
+    hasFactory(lib, "Rgba") &&
+    hasFactory(lib, "resize") &&
+    hasFactory(lib, "padding_bottom")
   );
+}
+function hasFactory(lib: object, key: string) {
+  const member: unknown = Object.getOwnPropertyDescriptor(lib, key)?.value;
+  return typeof member === "function";
 }
 
 // Pi's Windows clipboard helper returns a BMP with a BITMAPV5HEADER.
@@ -38,22 +65,10 @@ export function clipboardPng(bytes: Uint8Array, limit: number) {
     b.length === 150 + width * height * 4 &&
     b.subarray(138, 150).equals(b.subarray(54, 66));
   if (
-    b.readUInt16LE() !== 0x4d_42 ||
-    b.readUInt32LE(2) !== b.length ||
-    b.readUInt32LE(10) !== 138 ||
-    b.readUInt32LE(14) !== 124 ||
-    width < 1 ||
-    !height ||
-    width > 16_384 ||
-    height > 16_384 ||
+    !validHeader(b) ||
+    !validSize(width, height) ||
     (!repeated && width * height * 4 !== b.length - 138) ||
-    b.readUInt16LE(26) !== 1 ||
-    b.readUInt16LE(28) !== 32 ||
-    b.readUInt32LE(30) !== 3 ||
-    b.readUInt32LE(54) !== 0xff_00_00 ||
-    b.readUInt32LE(58) !== 0xff_00 ||
-    b.readUInt32LE(62) !== 0xff ||
-    ![0, 0xff_00_00_00].includes(b.readUInt32LE(66))
+    !packedRGB(b)
   ) {
     throw Error("Unsupported bitmap");
   }
@@ -117,7 +132,9 @@ function thumbnail(data: string, width: number, rows: number) {
   ) {
     return;
   }
-  const bytes = Buffer.from(data, "base64");
+  return pngCells(Buffer.from(data, "base64"), width, rows);
+}
+function pngCells(bytes: Buffer, width: number, rows: number) {
   if (
     bytes.length < 45 ||
     bytes.readUInt32BE(8) !== 13 ||
@@ -151,23 +168,15 @@ function thumbnail(data: string, width: number, rows: number) {
   );
   const x = Math.max(1, Math.round((w * scale) / cell.widthPx));
   const y = 2 * Math.max(1, Math.round((h * scale) / cell.heightPx));
-  const lib = photon();
-  const source = lib.PhotonImage.new_from_byteslice(bytes);
-  let pixels: Uint8Array;
-  try {
-    const small = lib.resize(source, x, y, lib.SamplingFilter.Triangle);
-    try {
-      pixels = small.get_raw_pixels();
-    } finally {
-      small.free();
-    }
-  } finally {
-    source.free();
-  }
+  return pixelRows(samplePixels(bytes, x, y), x, y);
+}
+function pixelRows(pixels: Uint8Array, x: number, y: number) {
   function color(offset: number) {
-    const alpha = pixels[offset + 3]! / 255;
+    const alpha = present(pixels[offset + 3]) / 255;
     return [0, 1, 2]
-      .map((k) => Math.round(pixels[offset + k]! * alpha + 24 * (1 - alpha)))
+      .map((k) =>
+        Math.round(present(pixels[offset + k]) * alpha + 24 * (1 - alpha)),
+      )
       .join(";");
   }
   return Array.from({ length: y / 2 }, (_, row) => {
@@ -213,4 +222,46 @@ export function pngPreview(
       return cache ?? fallback.render(width);
     },
   };
+}
+
+function samplePixels(bytes: Buffer, x: number, y: number) {
+  const lib = photon();
+  const source = lib.PhotonImage.new_from_byteslice(bytes);
+  let pixels: Uint8Array;
+  try {
+    const small = lib.resize(source, x, y, lib.SamplingFilter.Triangle);
+    try {
+      pixels = small.get_raw_pixels();
+    } finally {
+      small.free();
+    }
+  } finally {
+    source.free();
+  }
+  return pixels;
+}
+
+function packedRGB(b: Buffer) {
+  return !(
+    b.readUInt16LE(26) !== 1 ||
+    b.readUInt16LE(28) !== 32 ||
+    b.readUInt32LE(30) !== 3 ||
+    b.readUInt32LE(54) !== 0xff_00_00 ||
+    b.readUInt32LE(58) !== 0xff_00 ||
+    b.readUInt32LE(62) !== 0xff ||
+    ![0, 0xff_00_00_00].includes(b.readUInt32LE(66))
+  );
+}
+
+function validHeader(b: Buffer) {
+  return !(
+    b.readUInt16LE() !== 0x4d_42 ||
+    b.readUInt32LE(2) !== b.length ||
+    b.readUInt32LE(10) !== 138 ||
+    b.readUInt32LE(14) !== 124
+  );
+}
+
+function validSize(width: number, height: number) {
+  return !(width < 1 || !height || width > 16_384 || height > 16_384);
 }

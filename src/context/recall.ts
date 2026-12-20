@@ -35,6 +35,7 @@ export function recallDestination(ctx: ExtensionContext) {
   if (key.every((value) => typeof value === "string" && value.trim())) {
     return JSON.stringify(key);
   }
+  return undefined;
 }
 const fingerprint = (rows: View["rows"]) =>
   createHash("sha256").update(JSON.stringify(rows)).digest("hex");
@@ -53,6 +54,13 @@ function source(view: View, id: string) {
   ) {
     return;
   }
+  return readSource(view, pair);
+}
+function readSource(
+  view: View,
+  pair: NonNullable<ReturnType<View["pairs"]["get"]>>,
+) {
+  const { id } = pair;
   const a = view.rows.find((r) => r.id === id)?.message;
   const b = view.rows.find((r) => r.id === pair.result)?.message;
   if (a?.role !== "assistant" || b?.role !== "toolResult") {
@@ -70,88 +78,54 @@ export function setupRecall(
   enabled: (ctx: ExtensionContext) => boolean,
   confirm = () => false,
 ) {
-  let remaining = 4; // per loaded extension; navigating the tree never replenishes it
+  const budget = { remaining: 4 }; // per loaded extension; navigating the tree never replenishes it
   const work = pendingWork<Pending>(pi);
   pi.on("model_select", work.expire);
   const allowed = (ctx: ExtensionContext) =>
     enabled(ctx) &&
     (!confirm() || (ctx.hasUI && !work.declined())) &&
     liveContext(pi, ctx);
-  const offer: Helper = async (command, call, ctx, signal) => {
+  const services = { work, allowed, confirm, budget };
+  const offer = recallOffer(services);
+  return {
+    offer,
+    report: reporter(services),
+    expire: work.expire,
+    pending: work.pending,
+    remaining: (ctx: ExtensionContext) =>
+      allowed(ctx) && recallDestination(ctx) ? budget.remaining : 0,
+  };
+}
+type Services = {
+  work: ReturnType<typeof pendingWork<Pending>>;
+  allowed: (ctx: ExtensionContext) => boolean;
+  confirm: () => boolean;
+  budget: { remaining: number };
+};
+function recallOffer({ work, allowed, confirm, budget }: Services): Helper {
+  return async (command, call, ctx, signal) => {
     work.expire();
-    const reject = {
-      content: [
-        {
-          type: "text" as const,
-          text: "Recall unavailable: invalid, protected or budget exhausted.",
-        },
-      ],
-      details: undefined,
-      isError: true,
-    };
-    const query = selection(command),
-      model = recallDestination(ctx),
-      manager = ctx.sessionManager;
-    const session = manager.getSessionId(),
-      leaf = manager.getLeafId();
-    if (
-      !allowed(ctx) ||
-      !remaining ||
-      signal?.aborted ||
-      !query ||
-      !call ||
-      !model ||
-      !session ||
-      !leaf
-    ) {
+    const reject = unavailable();
+    if (!allowed(ctx) || !budget.remaining || signal?.aborted || !call) {
       return reject;
     }
-    const view = readView(manager);
-    if (
-      !uniqueCall(view, { command, call, leaf }) ||
-      view.rows.at(-1)?.id !== leaf
-    ) {
+    const request = prepare(ctx, command, call);
+    if (!request) {
       return reject;
     }
-    const target = source(view, query.id);
-    if (!target) {
-      return reject;
-    }
-    remaining--;
+    const { target, model, session, leaf, view, query } = request;
+    budget.remaining--;
     if (confirm()) {
-      const fresh = work.freshness();
-      const { pair } = target;
-      const title = [
-        `Allow pictx recall from ${query.id}?`,
-        `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}`,
-        `Request (untrusted): ${JSON.stringify(command)}`,
-        `Send up to 8 lines / 2 KiB to ${JSON.stringify([ctx.model?.provider, ctx.model?.id])} for this request. Type yes to confirm.`,
-      ].join("\n");
-      const answer = await ctx.ui.input(title, "yes", {
-        signal: ctx.signal,
-        timeout: 60_000,
-      });
-      if (
-        !fresh() ||
-        !allowed(ctx) ||
-        signal?.aborted ||
-        manager.getSessionId() !== session ||
-        manager.getLeafId() !== leaf ||
-        recallDestination(ctx) !== model
-      ) {
-        return reject;
-      }
-      if (answer !== "yes") {
-        work.decline();
-        return {
-          ...reject,
-          content: [
-            {
-              type: "text",
-              text: "Recall not approved. No excerpt sent. Do not retry automatically.",
-            },
-          ],
-        };
+      const refusal = await consent(
+        work,
+        allowed,
+        ctx,
+        request,
+        command,
+        signal,
+      );
+      if (refusal) {
+        return refusal;
       }
     }
     work.store({
@@ -171,8 +145,95 @@ export function setupRecall(
       isError: false,
     };
   };
-
-  // Only after project() verified every request message. Bind even exact retries
+}
+function unavailable() {
+  return {
+    content: [
+      {
+        type: "text" as const,
+        text: "Recall unavailable: invalid, protected or budget exhausted.",
+      },
+    ],
+    details: undefined,
+    isError: true,
+  };
+}
+function prepare(ctx: ExtensionContext, command: string, call: string) {
+  const query = selection(command),
+    model = recallDestination(ctx),
+    manager = ctx.sessionManager;
+  const session = manager.getSessionId(),
+    leaf = manager.getLeafId();
+  if (!query || !model || !session || !leaf) {
+    return;
+  }
+  const view = readView(manager);
+  if (
+    !uniqueCall(view, { command, call, leaf }) ||
+    view.rows.at(-1)?.id !== leaf
+  ) {
+    return;
+  }
+  const target = source(view, query.id);
+  if (!target) {
+    return;
+  }
+  return { target, model, session, leaf, view, query };
+}
+async function consent(
+  work: Services["work"],
+  allowed: Services["allowed"],
+  ctx: ExtensionContext,
+  {
+    target,
+    query,
+    session,
+    leaf,
+    model,
+  }: NonNullable<ReturnType<typeof prepare>>,
+  command: string,
+  signal: AbortSignal | undefined,
+): Promise<Awaited<ReturnType<Helper>> | undefined> {
+  const reject = unavailable(),
+    manager = ctx.sessionManager;
+  const fresh = work.freshness();
+  const { pair } = target;
+  const title = [
+    `Allow pictx recall from ${query.id}?`,
+    `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}`,
+    `Request (untrusted): ${JSON.stringify(command)}`,
+    `Send up to 8 lines / 2 KiB to ${JSON.stringify([ctx.model?.provider, ctx.model?.id])} for this request. Type yes to confirm.`,
+  ].join("\n");
+  const answer = await ctx.ui.input(title, "yes", {
+    signal: ctx.signal,
+    timeout: 60_000,
+  });
+  if (
+    !fresh() ||
+    !allowed(ctx) ||
+    signal?.aborted ||
+    manager.getSessionId() !== session ||
+    manager.getLeafId() !== leaf ||
+    recallDestination(ctx) !== model
+  ) {
+    return reject;
+  }
+  if (answer !== "yes") {
+    work.decline();
+    return {
+      ...reject,
+      content: [
+        {
+          type: "text",
+          text: "Recall not approved. No excerpt sent. Do not retry automatically.",
+        },
+      ],
+    };
+  }
+  return undefined;
+}
+function reporter({ work, allowed }: Services) {
+  return report; // Only after project() verified every request message. Bind even exact retries
   // to the original prefix and one successful, direct receipt child.
   function report(
     view: View,
@@ -189,18 +250,8 @@ export function setupRecall(
     ) {
       return;
     }
-    const receipt = bashReceipt(ctx.sessionManager, p, placeholder);
-    const last = messages.at(-1);
-    const row = view.rows.at(-1);
-    if (
-      !receipt ||
-      !row?.original ||
-      row.id !== receipt.id ||
-      last?.role !== "toolResult" ||
-      !isDeepStrictEqual(receipt.result, last) ||
-      !uniqueCall(view, p) ||
-      fingerprint(view.rows.slice(0, -1)) !== p.prefix
-    ) {
+    const last = verifiedResult(ctx, p, messages, view);
+    if (!last) {
       return;
     }
     const target = source(view, p.query.id);
@@ -220,12 +271,26 @@ export function setupRecall(
       ],
     };
   }
-  return {
-    offer,
-    report,
-    expire: work.expire,
-    pending: work.pending,
-    remaining: (ctx: ExtensionContext) =>
-      allowed(ctx) && recallDestination(ctx) ? remaining : 0,
-  };
+}
+function verifiedResult(
+  ctx: ExtensionContext,
+  p: Pending,
+  messages: ContextEvent["messages"],
+  view: View,
+) {
+  const receipt = bashReceipt(ctx.sessionManager, p, placeholder);
+  const last = messages.at(-1);
+  const row = view.rows.at(-1);
+  if (
+    !receipt ||
+    !row?.original ||
+    row.id !== receipt.id ||
+    last?.role !== "toolResult" ||
+    !isDeepStrictEqual(receipt.result, last) ||
+    !uniqueCall(view, p) ||
+    fingerprint(view.rows.slice(0, -1)) !== p.prefix
+  ) {
+    return;
+  }
+  return last;
 }

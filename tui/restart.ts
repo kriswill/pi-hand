@@ -78,6 +78,7 @@ export class Restart {
     if (session.firstSync && !session.syncFailed && !dialog.active) {
       return this.startup;
     }
+    return undefined;
   };
 
   pending() {
@@ -122,15 +123,9 @@ export class Restart {
     }
   }
 
-  private continueTask(key: string) {
-    const { api, chat, run, editor, dialog, session } = this.client;
-    if (
-      session.state &&
-      this.trustedDev(session.state.sessionId) &&
-      key === handoffKey(session.state, this.restoredMark) &&
-      !session.state.isStreaming &&
-      !session.state.isCompacting &&
-      !session.state.pendingMessageCount &&
+  private idleForHandoff() {
+    const { run, editor, dialog, session } = this.client;
+    return (
       !run.busy &&
       !session.closing &&
       !dialog.active &&
@@ -139,7 +134,19 @@ export class Restart {
       !this.drafts.paste.active &&
       !this.drafts.readingClipboard &&
       !this.drafts.pictures.count &&
-      !this.reload?.pending &&
+      !this.reload?.pending
+    );
+  }
+  private continueTask(key: string) {
+    const { api, chat, session } = this.client;
+    if (
+      session.state &&
+      this.trustedDev(session.state.sessionId) &&
+      key === handoffKey(session.state, this.restoredMark) &&
+      !session.state.isStreaming &&
+      !session.state.isCompacting &&
+      !session.state.pendingMessageCount &&
+      this.idleForHandoff() &&
       !this.models.failed &&
       !noModel(session.state.model)
     ) {
@@ -179,7 +186,10 @@ export class Restart {
         process.disconnect?.();
         return;
       }
-      process.execve!(
+      if (!process.execve) {
+        throw Error("Restart unavailable.");
+      }
+      process.execve(
         process.execPath,
         [process.execPath, devLauncher, ...args],
         {
@@ -191,5 +201,6 @@ export class Restart {
       );
       throw Error("Could not restart the dev launcher.");
     }
+    return undefined;
   }
 }

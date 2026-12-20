@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { expect, test } from "bun:test";
 import { getMarkdownTheme, initTheme } from "@earendil-works/pi-coding-agent";
 import {
@@ -41,16 +42,7 @@ test("streaming and settled tables dim only the grid at real column boundaries",
       if (width === 10) {
         continue;
       } // Pi's narrow raw Markdown fallback
-      if (plain(line).startsWith("│")) {
-        expect(line.split(grid("│")).length - 1).toBe(
-          monochrome ? plain(line).split("│").length - 1 : 3,
-        );
-        if (!monochrome) {
-          expect(line.replaceAll(grid("│"), "│")).toBe(reference[i]!);
-        }
-      } else {
-        expect(line.trimEnd()).toBe(grid(plain(line).trimEnd()));
-      }
+      verifyGrid(line, reference, i);
     }
   }
 });
@@ -69,3 +61,16 @@ test("literal diagrams in prose and code retain their native colors", () => {
     ),
   );
 });
+
+function verifyGrid(line: string, reference: ReadonlyArray<string>, i: number) {
+  if (plain(line).startsWith("│")) {
+    expect(line.split(grid("│")).length - 1).toBe(
+      monochrome ? plain(line).split("│").length - 1 : 3,
+    );
+    if (!monochrome) {
+      expect(line.replaceAll(grid("│"), "│")).toBe(required(reference[i]));
+    }
+  } else {
+    expect(line.trimEnd()).toBe(grid(plain(line).trimEnd()));
+  }
+}

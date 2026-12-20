@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { drivePath, isolatedEnv, resumeCommand } from "../tui/platform.ts";
 import { pastedImage } from "../tui/paste.ts";
 
+const paste = (value: string) =>
+  pastedImage(`\u001b[200~${value}\u001b[201~`, true);
+
 test("Windows pasted images require explicit paths and retain Windows separators", () => {
-  const paste = (value: string) =>
-    pastedImage(`\u001b[200~${value}\u001b[201~`, true);
   const file = `C:\\Users\\Zoë\\My Picture.png`;
   expect(paste(`"${file}"`)?.path).toBe(file);
   expect(paste("./folder/file.png")?.path).toBe("./folder/file.png");

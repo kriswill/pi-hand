@@ -1,9 +1,8 @@
+import { context } from "./pi-fixture.ts";
+
 import { expect, test } from "bun:test";
-import type {
-  ExtensionAPI,
-  ExtensionToolContext,
-  ToolDefinition,
-} from "@earendil-works/pi-coding-agent";
+import { required } from "./required.ts";
+import type { Bash } from "../src/bash.ts";
 import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,24 +15,16 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
   try {
     process.env.TMPDIR = dir;
     await writeFile(join(dir, "log"), "x".repeat(250_000));
-    let tool!: ToolDefinition;
-    registerBash(
-      {
-        getSettings: () => ({}),
-        registerTool: (definition: ToolDefinition) => {
-          tool = definition;
-        },
-      } as unknown as ExtensionAPI,
-      dir,
-    );
-    const ctx = {
+    const ctx = context({
+      model: undefined,
+      thinkingLevel: "off",
       cwd: dir,
       sessionManager: {
         getSessionId: () => "fixture",
         getSessionFile: () => undefined,
       },
-    } as unknown as ExtensionToolContext;
-    const pending = tool.execute(
+    });
+    const pending = registeredTool(dir).execute(
       "test",
       {
         description: "Wait for cancellation",
@@ -53,9 +44,8 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
     const result = await pending;
     expect(files.some((file) => file.startsWith("pi-hand-"))).toBe(true);
     expect(result.isError).toBe(true);
-    expect(result.content[0]).toMatchObject({
-      text: expect.stringContaining("Command aborted"),
-    });
+    const item = required(result.content[0]);
+    expect(item.type === "text" && item.text).toContain("Command aborted");
     expect(await readdir(dir)).toEqual(["log"]);
   } finally {
     controller.abort();
@@ -67,3 +57,19 @@ test("aborting a running Pi shell removes its partial overflow file", async () =
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+function registeredTool(dir: string) {
+  const tools: Array<Bash> = [];
+  registerBash(
+    {
+      getActiveTools: () => [],
+      setActiveTools() {},
+      getSettings: () => ({}),
+      registerTool: (definition) => {
+        tools.push(definition);
+      },
+    },
+    dir,
+  );
+  return required(tools[0]);
+}

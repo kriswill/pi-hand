@@ -1,269 +1,29 @@
-import { branch as forkSession, firstAssistant } from "./branches.ts";
+import { messageText } from "./fixture.ts";
+import { field } from "../src/values.ts";
+import { catalogRow } from "./required.ts";
 import { required } from "./required.ts";
 // Isolated real RPC sessions; inspect the literal payload, not just the tool callback.
-import { SessionManager } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { rpcTurn, turns } from "./pictx-rpc.ts";
-import { configure, fixture, requests, server } from "./fixture.ts";
+import { readFile, rm } from "node:fs/promises";
+import { rpcTurn } from "./pictx-rpc.ts";
+import { fixture, requests, server } from "./fixture.ts";
 
-const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-pictx-")));
-const agent = join(home, "agent"),
-  cwd = join(home, "project");
-const env = {
-  HOME: home,
-  TMPDIR: home,
-  PATH: process.env.PATH,
-  PI_CODING_AGENT_DIR: agent,
-  PI_OFFLINE: "1",
-};
-const session = join(home, "test.jsonl");
-const flags = ["--hand-pictx"];
-const run = turns(cwd, env, flags);
+import { run, home, cwd, env, flags, bytes } from "./pictx-workspace.ts";
+const originalPresent = (r: Awaited<ReturnType<typeof run>>) =>
+  r.last.messages.some(
+    (m) => m.role === "tool" && m.content.includes("PRIVATE_RESULT"),
+  );
+const repeated = (path: string, command: string) =>
+  rpcTurn({
+    cwd,
+    env,
+    path,
+    flags: ["--hand-confirm-edits"],
+    message: "Respect denial",
+    command: [1, 2].map(() => ({ command, description: "Review" })),
+  });
 try {
-  await mkdir(agent);
-  await mkdir(cwd);
-  await configure(agent);
-  await writeFile(join(cwd, "AGENTS.md"), "PROJECT_MARK");
-  const open = (path = session) => SessionManager.open(path, home, cwd);
-  await run(session, `printf '%s%s' PRIVATE _RESULT`, [], "FIRST");
-  const base = open();
-  const pair = firstAssistant(base);
-  const id = pair.id;
-  const fork = () => forkSession(open(), base.getLeafId());
-  const baseline = (await run(fork(), undefined, [])).first;
-  const feedback = (await run(fork(), undefined, ["--hand-feedback"])).first;
-  assert.deepEqual(feedback, baseline);
-  const enabled = (await run(fork())).first;
-  assert.deepEqual(enabled.tools, baseline.tools);
-  assert.deepEqual(enabled.messages.slice(1), baseline.messages.slice(1));
-  assert.doesNotMatch(
-    JSON.stringify(enabled.messages[0]),
-    /Read-only metadata|Context policy/,
-  );
-  const prompt = JSON.stringify(baseline.messages[0]);
-  const explicit = Buffer.from(JSON.stringify(enabled));
-  const defaults = Buffer.from(JSON.stringify(baseline));
-  const shared = defaults.findIndex((byte, i) => explicit[i] !== byte);
-  assert.ok(shared > 0);
-  assert.equal(
-    defaults.length - explicit.length,
-    1006,
-    "update docs/M3.md if the policy changes",
-  );
-  console.log(
-    `Default vs --hand-pictx: +${defaults.length - explicit.length} JSON bytes; ${shared} shared prefix bytes`,
-  );
-  assert.match(prompt, /pictx status.*review.*impact ID/);
-  assert.match(prompt, /Choose obsolete logs yourself/);
-  assert.match(prompt, /Context policy:.*70%.*85%.*pictx review/);
-  assert.match(prompt, /pictx exclude.*pictx read.*pictx search.*confirmation/);
-  assert.match(prompt, /2-3 IDs/);
-  assert.match(prompt, /Edit automatically without asking/);
-  assert.doesNotMatch(prompt, /approval UI|joint confirmation/);
-  for (const cmd of [
-    "pictx review",
-    "pictx list largest",
-    `pictx inspect ${id}`,
-  ]) {
-    const trial = await run(fork(), cmd, []);
-    assert.match(trial.output, /Bash|description/);
-    assert.doesNotMatch(trial.output, /PRIVATE|printf|AGENTS/);
-  }
-  for (const mode of [[], ["--hand-confirm-edits"], ["--hand-pictx"]]) {
-    for (const cmd of [`pictx exclude ${id}`, `pictx read ${id} 1:1`]) {
-      const trial = await run(fork(), cmd, [
-        ...mode,
-        "--hand-read-only",
-        "--hand-proposals",
-        "--hand-recall",
-      ]);
-      assert.doesNotMatch(
-        JSON.stringify(trial.first.messages[0]),
-        /pictx exclude|pictx read|Context policy/,
-      );
-      assert.equal(trial.dialogs, 0);
-      assert.match(trial.output, /pictx status/);
-    }
-  }
-  for (const stock of [false, true]) {
-    const locked = await rpcTurn({
-      cwd,
-      env,
-      path: fork(),
-      stock,
-      message: "Read only",
-      command: `pictx exclude ${id}`,
-      flags: stock
-        ? ["-e", join(import.meta.dir, ".."), "--hand"]
-        : ["--system-prompt", "CUSTOM"],
-    });
-    assert.equal(locked.dialogs, 0);
-    assert.match(locked.output, /unavailable/);
-    assert.doesNotMatch(
-      JSON.stringify(locked.first.messages[0]),
-      /Context policy/,
-    );
-  }
-  for (const flags of [[], ["--hand-confirm-edits"], ["--hand-read-only"]]) {
-    const review = await run(fork(), `pictx review ${id}`, flags);
-    const guidance = JSON.stringify(review.first.messages[0]);
-    const readonly = flags.includes("--hand-read-only");
-    assert.equal(
-      review.output.includes("No edit proposals available."),
-      readonly,
-      review.output,
-    );
-    assert.equal(
-      guidance.includes("Edit automatically without asking"),
-      !flags.length,
-    );
-    assert.equal(
-      guidance.includes("approval UI"),
-      flags.includes("--hand-confirm-edits"),
-    );
-    assert.equal(guidance.includes("pictx read"), !readonly);
-    assert.equal(review.dialogs, 0);
-  }
-  const deniedDefault = await run(fork(), "pictx review", ["--no-approve"]);
-  assert.match(deniedDefault.output, /unavailable/);
-  assert.doesNotMatch(
-    JSON.stringify(deniedDefault.first.messages[0]),
-    /Context policy|pictx status/,
-  );
-  const disabled = (await run(fork(), undefined, [...flags, "--no-tools"]))
-    .first;
-  assert.doesNotMatch(JSON.stringify(disabled.messages[0]), /pictx status/);
-  assert.equal(disabled.tools?.length ?? 0, 0);
-  const untrusted = await run(fork(), "pictx list", [...flags, "--no-approve"]);
-  assert.match(untrusted.output, /unavailable/);
-  assert.doesNotMatch(
-    JSON.stringify(untrusted.first.messages[0]),
-    /pictx status/,
-  );
-  const branch = fork();
-  const list = await run(branch, "pictx list");
-  assert.match(
-    list.output,
-    /1 Bash pair \(newest\) · page 1\/1 · current turn excluded/,
-  );
-  assert.ok(list.output.includes(id));
-  assert.doesNotMatch(list.output, /PRIVATE|printf|AGENTS/);
-  assert.match(
-    JSON.stringify(enabled.messages[0]),
-    /list \[largest\|oldest\].*find TEXT/,
-  );
-  const found = await run(fork(), 'pictx find "inspect data" --min-size 1');
-  assert.equal(
-    (await run(fork(), "pictx find inspect data --min-size 1")).output,
-    found.output,
-  );
-  assert.equal(
-    found.output.split("\n")[0],
-    "1 match (descriptions only) · page 1/1 · current turn excluded",
-  );
-  assert.equal(
-    (await run(fork(), "pictx find inspect data --min-size 8K")).output,
-    "0 matches (descriptions only) · current turn excluded",
-  );
-  assert.equal(JSON.parse(required(found.output.split("\n")[1])).id, id);
-  assert.doesNotMatch(found.output, /PRIVATE|printf|AGENTS/);
-  assert.equal(
-    (await run(fork(), "pictx find PRIVATE")).output,
-    "0 matches (descriptions only) · current turn excluded",
-  );
-  assert.match(
-    (await run(fork(), "pictx list largest", [...flags, "--no-approve"]))
-      .output,
-    /unavailable/,
-  );
-  assert.match(
-    (await run(fork(), "pictx find data; echo BAD")).output,
-    /standalone Bash/i,
-  );
-  const sibling = required(
-    open().createBranchedSession(required(pair.parentId)),
-  );
-  const overview = await run(fork(), "pictx review");
-  assert.match(overview.output, /1 unlocked original Bash pair,/);
-  assert.ok(overview.output.includes(id));
-  assert.match(JSON.stringify(overview.first.messages[0]), /review, verify/);
-  const adviceDetail = await run(fork(), `pictx review ${id}`);
-  assert.match(adviceDetail.output, /No edit proposals available/);
-  for (const r of [overview, adviceDetail]) {
-    assert.equal(r.dialogs + r.errors, 0);
-    assert.doesNotMatch(r.output, /PRIVATE|printf|Inspect data|AGENTS/);
-    assert.ok(Buffer.byteLength(r.output) <= 768);
-    const size = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
-    console.log(
-      `Review: ${size(r.last) - size(r.first)} B call and result; ${Buffer.byteLength(r.output)} B response`,
-    );
-  }
-  assert.match(
-    (await run(sibling, `pictx review ${id}`)).output,
-    /Unknown or protected/,
-  );
-  assert.match(
-    (await run(fork(), "pictx review", [...flags, "--no-approve"])).output,
-    /unavailable/,
-  );
-  const impact = await run(branch, `pictx impact ${id}`);
-  assert.match(
-    impact.output,
-    /^original; lock: none.*before ~\d+, pair ~\d+, after ~\d+/,
-  );
-  assert.doesNotMatch(impact.output, /PRIVATE|printf|inspect data/i);
-  assert.ok(Buffer.byteLength(impact.output) <= 256);
-  assert.equal(impact.dialogs, 0);
-  const delta =
-    Buffer.byteLength(JSON.stringify(impact.last)) -
-    Buffer.byteLength(JSON.stringify(impact.first));
-  console.log(
-    `Impact: ${impact.output}; ${Buffer.byteLength(impact.output)} B result, +${delta} B call and result`,
-  );
-  assert.match(
-    (await run(sibling, `pictx impact ${id}`)).output,
-    /Unknown or protected/,
-  );
-  assert.match(
-    (await run(fork(), `pictx impact ${id}`, [...flags, "--no-approve"]))
-      .output,
-    /unavailable/,
-  );
-  const detail = await run(branch, `pictx inspect ${id}`);
-  assert.equal(JSON.parse(detail.output).id, id);
-  assert.match(
-    (await run(sibling, `pictx inspect ${id}`)).output,
-    /Unknown or protected/,
-  );
-  assert.match(
-    (await run(fork(), "pictx verify")).output,
-    /verify: 1 eligible/,
-  );
-  assert.match(
-    (await run(fork(), "pictx status")).output,
-    /status: 1 eligible/,
-  );
-  assert.match(
-    (await run(fork(), "pictx list; echo NOT_EXECUTED")).output,
-    /standalone Bash/i,
-  );
-  assert.equal(
-    open(branch)
-      .getBranch()
-      .filter((e) => e.type === "custom" && e.customType === "pi-hand:context")
-      .length,
-    0,
-  );
+  const { open, fork, id } = await import("./pictx-discovery.ts");
   const writes = [...flags, "--hand-proposals"];
   // Same description and tiny output, before and after the user-turn boundary.
   const lifecycle = fork();
@@ -291,7 +51,7 @@ try {
     "2 matches (descriptions only) · page 1/1 · current turn excluded",
   );
   assert.equal(later.length, 3);
-  assert.ok(later.slice(1).every((line) => JSON.parse(line).bytes < 100));
+  assert.ok(later.slice(1).every((line) => catalogRow(line).bytes < 100));
   const target = fork();
   const records = () =>
     open(target)
@@ -299,19 +59,6 @@ try {
       .filter((e) => e.type === "custom" && e.customType === "pi-hand:context");
   const proposal = (operation: string, yes = false, path = target) =>
     run(path, `pictx ${operation}`, writes, "PROPOSE", yes);
-  const originalPresent = (r: Awaited<ReturnType<typeof run>>) =>
-    r.last.messages.some(
-      (m) => m.role === "tool" && m.content.includes("PRIVATE_RESULT"),
-    );
-  const repeated = (path: string, command: string) =>
-    rpcTurn({
-      cwd,
-      env,
-      path,
-      flags: ["--hand-confirm-edits"],
-      message: "Respect denial",
-      command: [1, 2].map(() => ({ command, description: "Review" })),
-    });
   const repeatedEdit = await repeated(fork(), `pictx exclude ${id}`);
   assert.deepEqual(repeatedEdit.timeouts, [60_000]);
   assert.match(repeatedEdit.output, /declined this run/);
@@ -390,7 +137,7 @@ try {
     /No proposal: invalid, unavailable or protected/,
   );
 
-  const twinIds = later.slice(1).map((row) => JSON.parse(row).id);
+  const twinIds = later.slice(1).map((row) => catalogRow(row).id);
   const mixed = required(
     open(lifecycle).createBranchedSession(
       required(open(lifecycle).getLeafId()),
@@ -499,17 +246,17 @@ try {
   });
   assert.equal(budget.dialogs + budget.errors, 0);
   for (let i = 0; i < 5; i++) {
-    const tip = required(
-      required(budget.calls[2 * i + 1]).messages.at(-1),
-    ).content;
+    const tip = messageText(
+      required(required(budget.calls[2 * i + 1]).messages.at(-1)),
+    );
     assert.match(tip, /pictx restore/);
     assert.doesNotMatch(
       JSON.stringify(budget.calls[2 * i + 1]),
       /PRIVATE_RESULT/,
     );
-    const evidence = required(
-      required(budget.calls[2 * i + 2]).messages.at(-1),
-    ).content;
+    const evidence = messageText(
+      required(required(budget.calls[2 * i + 2]).messages.at(-1)),
+    );
     if (i < 4) {
       assert.ok(tip.includes(`${4 - i} attempt${i === 3 ? "" : "s"} left`));
       assert.match(evidence, /PRIVATE_RESULT/);
@@ -611,10 +358,7 @@ try {
       );
     assert.equal(edits.length, mode === "match" ? 1 : 0);
     if (mode === "match") {
-      assert.equal(
-        (edits[0] as { authorization: string }).authorization,
-        "delegated",
-      );
+      assert.equal(field(edits[0], "authorization"), "delegated");
     }
   }
   const rejected = fork();
@@ -645,7 +389,7 @@ try {
     ...original.slice(0, idx - 1),
     ...original.slice(idx + 1),
   ]);
-  const bytes = (v: unknown) => Buffer.byteLength(JSON.stringify(v));
+
   console.log(
     `Delegated exclusion removed ${bytes(original) - bytes(projected)} serialized bytes; provider rejection and undo passed`,
   );

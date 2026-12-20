@@ -1,3 +1,4 @@
+import { present } from "../values.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 
 export const recallHint =
@@ -12,7 +13,7 @@ export function selection(command: string) {
     const start = Number(range[2]),
       end = Number(range[3]);
     if (start <= end && end - start < lines) {
-      return { id: range[1]!, start, end };
+      return { id: present(range[1]), start, end };
     }
   }
   const search =
@@ -22,10 +23,11 @@ export function selection(command: string) {
   if (!search || /(?:^|\s)--/.test(search[4] ?? "")) {
     return;
   }
-  const needle = (search[2] ?? search[3] ?? search[4]!).trim();
+  const needle = (search[2] ?? search[3] ?? present(search[4])).trim();
   if (needle && Array.from(needle).length <= 120) {
-    return { id: search[1]!, needle: needle.toLowerCase() };
+    return { id: present(search[1]), needle: needle.toLowerCase() };
   }
+  return undefined;
 }
 export type Selection = NonNullable<ReturnType<typeof selection>>;
 
@@ -50,18 +52,11 @@ export function excerpt(text: string, query: Selection) {
       return body + clipped;
     }
     const row = `\n${n}: ${JSON.stringify(line)}`;
-    let remaining = limit - Buffer.byteLength(body + clipped);
+    const remaining = limit - Buffer.byteLength(body + clipped);
     if (Buffer.byteLength(row) <= remaining) {
       body += row;
     } else {
-      for (const char of row) {
-        remaining -= Buffer.byteLength(char);
-        if (remaining < 0) {
-          break;
-        }
-        body += char;
-      }
-      return body + clipped;
+      return body + clipRow(row, remaining) + clipped;
     }
   }
   return count
@@ -69,4 +64,16 @@ export function excerpt(text: string, query: Selection) {
     : query.needle
       ? "0 matching lines."
       : "No lines in range.";
+}
+
+function clipRow(row: string, remaining: number) {
+  let body = "";
+  for (const char of row) {
+    remaining -= Buffer.byteLength(char);
+    if (remaining < 0) {
+      break;
+    }
+    body += char;
+  }
+  return body;
 }

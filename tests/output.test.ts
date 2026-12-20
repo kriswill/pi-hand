@@ -1,3 +1,4 @@
+import { required } from "./required.ts";
 import { expect, test } from "bun:test";
 import {
   mkdtempSync,
@@ -42,8 +43,8 @@ test("preserves raw bytes and both ends across UTF-8 splits and ring wraps", () 
       const { text, path, error } = output.finish();
       expect(error).toBeUndefined();
       expect(text === headTail(log.toString())).toBe(true);
-      expect(statSync(path!).mode & 0o777).toBe(0o600);
-      expect(readFileSync(path!).equals(log)).toBe(true);
+      expect(statSync(required(path)).mode & 0o777).toBe(0o600);
+      expect(readFileSync(required(path)).equals(log)).toBe(true);
     }
   });
 });

@@ -1,3 +1,6 @@
+import { messageText } from "./fixture.ts";
+import { objectJSON, field } from "../src/values.ts";
+import { sessionId } from "./required.ts";
 import { required } from "./required.ts";
 // Operator controls, including a real on-disk switch and a no-replay check.
 import assert from "node:assert/strict";
@@ -14,6 +17,15 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { configure, fixture, pi, requests, server } from "./fixture.ts";
+
+function propose(sessionTitle: string) {
+  fixture.repeat = requests.length + 1;
+  fixture.bashCall = {
+    command: "true",
+    description: "Check fixture",
+    sessionTitle,
+  };
+}
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-product-"))),
   cwd = join(home, "project"),
   agent = join(home, "agent");
@@ -96,14 +108,7 @@ try {
   assert.equal(await readFile(file, "utf8"), "before\n");
   assert.equal(requests.length, 0);
   fixture.reply = "ORIGINAL ANSWER";
-  function propose(sessionTitle: string) {
-    fixture.repeat = requests.length + 1;
-    fixture.bashCall = {
-      command: "true",
-      description: "Check fixture",
-      sessionTitle,
-    };
-  }
+
   propose("First");
   await enter("original task", "Worked for");
   assert.match(JSON.stringify(requests[0]?.tools), /sessionTitle/);
@@ -112,7 +117,7 @@ try {
     ["bash"],
   );
   assert.doesNotMatch(
-    required(requests[0].messages[0]).content,
+    messageText(required(requests[0].messages[0])),
     /sessionTitle/,
   );
   await Bun.sleep(200);
@@ -159,9 +164,9 @@ try {
   assert.equal(requests.length, 3);
   await enter("/quit", "EXIT=0");
   const hint = required(tm("capture-pane", "-pJ").trim().split("\n")[0]);
-  const id = JSON.parse(
+  const id = sessionId(
     required((await readFile(first, "utf8")).split("\n")[0]),
-  ).id;
+  );
   assert.ok(hint.endsWith(` --resume ${id.slice(-8)}`), hint);
   await mkdir(join(agent, "extensions"), { recursive: true });
   await writeFile(
@@ -198,18 +203,23 @@ try {
   const records = (await readFile(first, "utf8"))
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line));
+    .map(objectJSON);
   assert.deepEqual(
     records.filter((e) => e.type === "session_info").map((e) => e.name),
     ["First", "New focus", "New focus"],
   );
-  const declarations = records
-    .flatMap((e) => e.message?.toolsAdded ?? [])
-    .filter((tool) => tool.name === "bash");
+  const declarations = records.flatMap((e) => {
+    const tools = field(e.message, "toolsAdded");
+    return Array.isArray(tools)
+      ? tools.flatMap((tool: unknown) =>
+          field(tool, "name") === "bash" ? [tool] : [],
+        )
+      : [];
+  });
   assert.match(JSON.stringify(declarations[0]), /sessionTitle/);
   assert.doesNotMatch(JSON.stringify(declarations.at(-1)), /sessionTitle/);
   assert.deepEqual(
-    declarations.at(-1).parameters,
+    field(declarations.at(-1), "parameters"),
     required(required(required(requests[5]).tools)[0]).function.parameters,
   );
   assert.equal(requests.length, 7);

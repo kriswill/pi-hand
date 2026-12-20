@@ -7,6 +7,19 @@ import {
 
 import { devLauncher } from "./platform.ts";
 
+const ink = (ch: string, strength: number) =>
+  styleText(
+    ch,
+    {
+      fg: rgbColor(
+        255 - Math.round((255 - accent[0]) * strength),
+        255 - Math.round((255 - accent[1]) * strength),
+        255 - Math.round((255 - accent[2]) * strength),
+      ),
+    },
+    "truecolor",
+  );
+
 export const accent: readonly [number, number, number] = devLauncher
   ? [179, 139, 255]
   : [255, 149, 0];
@@ -29,18 +42,7 @@ export function wordmark(
   if (plain) {
     return `π   ${name}`;
   }
-  const ink = (ch: string, strength: number) =>
-    styleText(
-      ch,
-      {
-        fg: rgbColor(
-          255 - Math.round((255 - accent[0]) * strength),
-          255 - Math.round((255 - accent[1]) * strength),
-          255 - Math.round((255 - accent[2]) * strength),
-        ),
-      },
-      "truecolor",
-    );
+
   return (
     ink("π", 0) +
     "   " +

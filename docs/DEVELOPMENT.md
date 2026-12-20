@@ -95,7 +95,9 @@ Bun provides the checker, linter and formatter. `@types/bun` supplies declaratio
 
 Bun lint runs the pinned Cloudflare Oxlint preset with type-aware rules. Bun 1.5 does not support `allowMixedPromiseArrays`, so `await-thenable` runs without that option. Terminal entry points and test programs may use `console.log` and `console.error`. Keep files within **500 lines**, functions within **60 lines** (excluding comments and blanks), complexity at most **12**, and nesting at most **3**. Prefer code with a clear responsibility over extracting one-line wrappers.
 
-`bun run lint` is the migration gate in `check` and CI. It compares diagnostics to `lint-baseline.txt` by file, rule and message, not line number. Duplicate messages count separately; a replacement with the same message in the same file is indistinguishable. Increasing a reported length, complexity or depth fails. New files have no allowance. Never add entries to pass a check. PR CI also checks diagnostics against the target branch baseline (the reviewed seed on the initial migration PR). After resolving an existing finding, run `bun run lint:prune` and commit the reduction. Use `bun lint --no-script path/to/file.ts` to see all findings for one file. `bash tests/lint.sh` verifies the gate in a temporary project.
+`bun run lint:strict` must pass with zero findings. `bun run lint` runs in `check` and CI; its migration baseline is now empty and must stay empty. PR CI also compares against the target branch. Run `bash tests/lint.sh` to exercise the gate in a temporary project.
+
+Use the same typing standard in fixtures and production. TypeScript strict mode is supplemented by checked indexed access, explicit returns and overrides, switch fallthrough checks, and errors for unreachable code and unused declarations. Prefer a discriminated union for mutually exclusive states and a narrow interface for a dependency. Treat external data as `unknown` until checked. Validate every field the declared type promises, not just a tag. Do not use `any`, chained casts, non-null assertions or suppressions to satisfy the checker. Construct complete test values or use real in-memory Pi services.
 
 Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. Compiled executables are built and tested only on `native-bun`.
 
@@ -103,8 +105,7 @@ Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. Compiled execut
 bun install --frozen-lockfile --ignore-scripts
 bun run typecheck                # Bun built-in checker; no standalone TypeScript compiler
 bun run lint                     # required: no new lint diagnostics or stale entries
-bun run lint:strict              # full audit, including existing debt (currently fails)
-bun run lint:prune               # after fixes: only remove or reduce existing entries
+bun run lint:strict              # full audit; zero findings required
 bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
 bun tests/dev-windows.ts         # Windows 11: ConPTY reload with a disposable checkout and local model fixture

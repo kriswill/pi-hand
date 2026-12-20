@@ -15,11 +15,11 @@ const profile = {
     strategy: "passive",
   }),
 };
-function options() {
+function options(): Parameters<typeof composePrompt>[0] {
   return {
     selectedTools: ["read", "bash"],
-    customPrompt: undefined as string | undefined,
-    forceSystemPrompt: undefined as string | undefined,
+    customPrompt: undefined,
+    forceSystemPrompt: undefined,
   };
 }
 test("declaration, resolved prefix and forced overrides are independent observations", () => {

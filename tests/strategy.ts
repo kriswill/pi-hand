@@ -1,3 +1,5 @@
+import { messageText } from "./fixture.ts";
+import { field } from "../src/values.ts";
 import { branch as forkSession, firstAssistant } from "./branches.ts";
 import { required } from "./required.ts";
 // Compare scripted actions, not model decisions. All measurements use actual RPC request copies.
@@ -56,7 +58,7 @@ const run = async (
       assert.ok(entry.type === "message" && entry.message.role === "system");
     }
     if (entry.type === "custom" && entry.customType === "pi-hand:context") {
-      assert.notEqual((entry.data as { origin?: string }).origin, "model");
+      assert.notEqual(field(entry.data, "origin"), "model");
     }
   }
   const first = turn.first.messages[0];
@@ -70,7 +72,7 @@ const run = async (
   }
   const results = turn.calls
     .slice(1)
-    .map((b) => required(b.messages.at(-1)).content);
+    .map((b) => messageText(required(b.messages.at(-1))));
   const estimates = results.map((s) => Number(s.match(/context ~(\d+)/)?.[1]));
   const triggered = results.flatMap((s, i) =>
     s.includes(reminder) || s.includes("eligible Bash,") ? [i] : [],
@@ -114,12 +116,7 @@ try {
       const result = await run(forkSession(session), strategy, inputs);
       assert.deepEqual(result.estimates, ramp);
       assert.deepEqual(result.triggered, expected, `${label}: ${strategy[1]}`);
-      const bodies = result.calls.map((body) =>
-        JSON.stringify(body).replaceAll(
-          /Exit code: 0 · [\d.]+s/g,
-          "Exit code: 0",
-        ),
-      );
+      const bodies = result.calls.map(normalizeDuration);
       for (const body of bodies) {
         assert.equal(
           body.split(instruction).length - 1,
@@ -131,9 +128,11 @@ try {
     const pair = firstAssistant(session);
     const passive = await capture([], []);
     const originalBytes = Buffer.byteLength(
-      required(
-        required(requests[count]).messages.find((m) => m.role === "tool"),
-      ).content,
+      messageText(
+        required(
+          required(requests[count]).messages.find((m) => m.role === "tool"),
+        ),
+      ),
     );
     for (const [strategy, expected] of variants) {
       const bodies = await capture(strategy, expected);
@@ -283,4 +282,11 @@ try {
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
+}
+
+function normalizeDuration(body: object) {
+  return JSON.stringify(body).replaceAll(
+    /Exit code: 0 · [\d.]+s/g,
+    "Exit code: 0",
+  );
 }

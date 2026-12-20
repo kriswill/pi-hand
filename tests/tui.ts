@@ -1,3 +1,4 @@
+import { objectJSON, field } from "../src/values.ts";
 import { required } from "./required.ts";
 // Real Pi in an isolated PTY. No existing tmux server, home or account is used.
 import assert from "node:assert/strict";
@@ -99,13 +100,13 @@ async function snapshot(path: string) {
   const entries = (await readFile(path, "utf8"))
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line));
+    .map((line) => objectJSON(line));
   const messages = entries
     .filter((e) => e.type === "message")
     .map(({ message: m }) => ({
-      role: m.role,
-      content: m.content,
-      isError: m.isError,
+      role: field(m, "role"),
+      content: field(m, "content"),
+      isError: field(m, "isError"),
     }));
   assert.deepEqual(
     messages.map((m) => m.role),
@@ -117,7 +118,7 @@ async function snapshot(path: string) {
     "Exit code: 0",
   );
   assert.doesNotMatch(json, /Worked for|UI auto|╭─ pi-hand/);
-  return JSON.parse(json);
+  return objectJSON(json);
 }
 
 try {

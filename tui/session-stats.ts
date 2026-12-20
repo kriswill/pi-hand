@@ -80,7 +80,7 @@ export class SessionStats {
   }
 
   receive(e: Reply<"get_session_stats">) {
-    const { ui, chat, run, menu, session } = this.client;
+    const { ui, chat, session } = this.client;
     if (this.statusRequest && e.id === this.statusRequest.id) {
       const { state: snapshot, command } = this.statusRequest;
       this.statusRequest = undefined;
@@ -103,6 +103,10 @@ export class SessionStats {
         chat.note("Session changed. Retry /status.", true);
       }
     }
+    this.sample(e);
+  }
+  private sample(e: Reply<"get_session_stats">) {
+    const { chat, run, menu, session } = this.client;
     if (session.state?.sessionId === e.data.sessionId) {
       const percent = e.data.contextUsage?.percent ?? null;
       if (e.id && e.id === this.usageRequest) {

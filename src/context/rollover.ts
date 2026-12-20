@@ -1,3 +1,4 @@
+import { present, field } from "../values.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
@@ -6,6 +7,14 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+
+function stop(ctx: ExtensionContext, reason: string) {
+  ctx.abort();
+  ctx.ui.notify(
+    `Context stopped: ${reason}. Review the session; resume on a larger model or start a new session with unresolved instructions.`,
+    "error",
+  );
+}
 
 type Message = ContextEvent["messages"][number];
 type User = Extract<Message, { role: "user" }>;
@@ -45,12 +54,45 @@ function protectedUsers(ctx: ExtensionContext) {
   if (marker?.type !== "custom" || marker.customType === abandoned) {
     return { missing, visible };
   }
-  const data = marker.data as { v: number; ids: Array<string>; digest: string };
-  if (data?.v !== 1 || !Array.isArray(data.ids)) {
+  const originals = verifyOriginals(
+    branch,
+    cut,
+    branch.indexOf(marker),
+    marker.data,
+  );
+  const retained = new Set(visible.map((u) => u.id));
+  const omitted = originals.filter((u) => !retained.has(u.id));
+  if (
+    !isDeepStrictEqual(
+      [...omitted, ...visible].slice(0, originals.length),
+      originals,
+    )
+  ) {
+    fail();
+  }
+  return { missing: omitted, visible };
+}
+
+function verifyOriginals(
+  branch: ReturnType<ExtensionContext["sessionManager"]["getBranch"]>,
+  cut: number,
+  index: number,
+  marker: unknown,
+) {
+  const data = {
+    v: field(marker, "v"),
+    ids: field(marker, "ids"),
+    digest: field(marker, "digest"),
+  };
+  if (
+    data.v !== 1 ||
+    !Array.isArray(data.ids) ||
+    !data.ids.every((id): id is string => typeof id === "string")
+  ) {
     return fail();
   }
   const ids = new Set(data.ids);
-  const source = branch.slice(0, branch.indexOf(marker));
+  const source = branch.slice(0, index);
   const originals = source.flatMap((e) => {
     if (!ids.has(e.id)) {
       return [];
@@ -74,19 +116,8 @@ function protectedUsers(ctx: ExtensionContext) {
   ) {
     fail();
   }
-  const retained = new Set(visible.map((u) => u.id));
-  const omitted = originals.filter((u) => !retained.has(u.id));
-  if (
-    !isDeepStrictEqual(
-      [...omitted, ...visible].slice(0, originals.length),
-      originals,
-    )
-  ) {
-    fail();
-  }
-  return { missing: omitted, visible };
+  return originals;
 }
-
 function fits(ctx: ExtensionContext, messages: Array<Message>) {
   const model = ctx.model;
   if (!model?.contextWindow) {
@@ -104,13 +135,6 @@ function fits(ctx: ExtensionContext, messages: Array<Message>) {
 }
 
 export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
-  function stop(ctx: ExtensionContext, reason: string) {
-    ctx.abort();
-    ctx.ui.notify(
-      `Context stopped: ${reason}. Review the session; resume on a larger model or start a new session with unresolved instructions.`,
-      "error",
-    );
-  }
   function retire(ctx: ExtensionContext) {
     const last = ctx.sessionManager
       .getBranch()
@@ -159,7 +183,11 @@ export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
       stop(ctx, "cannot identify protected input");
       return { cancel: true };
     }
+    return undefined;
   });
+  restoreProtected(pi, active);
+}
+function restoreProtected(pi: ExtensionAPI, active: () => boolean) {
   pi.on("context", ({ messages }, ctx) => {
     if (!active()) {
       return;
@@ -189,7 +217,7 @@ export function setupRollover(pi: ExtensionAPI, active: () => boolean) {
         fail();
       }
       const next = [
-        messages[0]!,
+        present(messages[0]),
         ...structuredClone(carry),
         ...messages.slice(1),
       ];

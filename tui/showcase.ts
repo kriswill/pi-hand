@@ -1,5 +1,18 @@
+import { field, objectJSON, present } from "../src/values.ts";
 import { motion } from "./activity.ts";
 import type { RequestBody, BashCall } from "../tests/fixture.ts";
+
+const encode = (choices: Array<unknown>, usage?: unknown) =>
+  new TextEncoder().encode(
+    `data: ${JSON.stringify({
+      id: "demo",
+      object: "chat.completion.chunk",
+      model: "fixture",
+      created: 1,
+      choices,
+      usage,
+    })}\n\n`,
+  );
 
 export const opening =
   "The third check is red. Can you fix the footer without breaking wide screens?";
@@ -34,16 +47,16 @@ done`;
 const prefix =
   "The conversation history before this point was compacted into the following summary:\n\n<summary>\n";
 const split = "\n\n---\n\n**Turn Context (split turn):**\n\n";
-function isHandoff({ role, content }: { role: string; content: unknown }) {
+function isHandoff({ role, content }: { role: string; content?: unknown }) {
   if (
     role !== "user" ||
     !Array.isArray(content) ||
     content.length !== 1 ||
-    content[0]?.type !== "text"
+    field(content[0], "type") !== "text"
   ) {
     return false;
   }
-  const text = content[0].text;
+  const text = field(content[0], "text");
   return [
     summary,
     `No prior history.${split}${summary}`,
@@ -57,7 +70,7 @@ function tracePair(result: string) {
     return;
   }
   try {
-    const pair = JSON.parse(rows[1]!);
+    const pair = objectJSON(present(rows[1]));
     if (
       pair.description === trace &&
       pair.state === "original" &&
@@ -65,14 +78,15 @@ function tracePair(result: string) {
       /^[\w-]{1,64}$/.test(pair.id)
     ) {
       return {
-        id: pair.id as string,
-        result: pair.result as unknown,
-        bytes: pair.bytes as unknown,
+        id: pair.id,
+        result: pair.result,
+        bytes: pair.bytes,
       };
     }
   } catch {
     /* discovery failed */
   }
+  return undefined;
 }
 
 // Only the disposable demo creates this one-shot reviewer. Bind its answer to
@@ -126,114 +140,139 @@ interface Scene {
 }
 // Select the next scene from the wire, not a timer or a mutable script cursor.
 // Shell commands are fixed. Only a validated entry ID goes into the reserved pictx helper.
-export function scene(body: RequestBody): Scene {
+type Messages = ReadonlyArray<{ role: string; content?: unknown }>;
+function userPrompt(content: unknown) {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (Array.isArray(content)) {
+    return field(
+      content.find((part) => field(part, "text")),
+      "text",
+    );
+  }
+  return undefined;
+}
+const failed = {
+  text: "I couldn’t verify the sample. Expand the shell output with **Ctrl+O**, then type `demo` to retry.",
+};
+export function scene(body: {
+  messages: Messages;
+  tools?: RequestBody["tools"];
+}): Scene {
   if (!body.tools?.length) {
     return { text: summary };
   }
   const start = body.messages.findLastIndex((m) => m.role === "user");
   const content = body.messages[start]?.content;
-  const prompt =
-    typeof content === "string"
-      ? content
-      : (content as Array<{ text?: string }> | undefined)?.find((p) => p.text)
-          ?.text;
+  const prompt = userPrompt(content);
   const results = body.messages
     .slice(start + 1)
-    .filter((m) => m.role === "tool")
-    .map((m) => (typeof m.content === "string" ? m.content : ""));
-  const failed = {
-    text: "I couldn’t verify the sample. Expand the shell output with **Ctrl+O**, then type `demo` to retry.",
-  };
+    .flatMap((m) =>
+      m.role === "tool" ? [typeof m.content === "string" ? m.content : ""] : [],
+    );
+  const prior = body.messages.slice(0, start);
   if (prompt === followup) {
-    if (!body.messages.slice(0, start).some(isHandoff)) {
-      return {
-        text: "The handoff was missing from the next request. Type `demo` to retry.",
-      };
-    }
-    if (!results.length) {
-      return {
-        text: "The summary kept the **40-column breakpoint** and the three test widths. I’ll run the same check again.",
-        tool: {
-          description: "Test the compact, boundary and wide layouts",
-          command: check,
-        },
-      };
-    }
-    if (![32, 40, 80].every((n) => results[0]?.includes(`PASS ${n} columns`))) {
-      return failed;
-    }
-    return {
-      text: [
-        "## All three layouts fit",
-        "",
-        "| Width | Label | Result |",
-        "| ---: | :--- | :--- |",
-        "| 32 | Compact | ✅ Pass |",
-        "| 40 | Full | ✅ Pass |",
-        "| 80 | Full | ✅ Pass |",
-        "",
-        "Only the narrow layout changed. The full hint still fits at `40` columns.",
-        "",
-        "**Ctrl+O** inspect commands · `/status` usage · `demo` replay · `/quit` exit",
-      ].join("\n"),
-    };
+    return retest(prior, results);
   }
   if (prompt === cleanup) {
-    const prior = body.messages.slice(0, start);
-    const hasTrace = prior.some(
-      (m) =>
-        m.role === "tool" &&
-        typeof m.content === "string" &&
-        m.content.includes(marker),
-    );
-    if (!results.length && hasTrace) {
-      return {
-        text: "I’ll look for the 300 measurements, not the failure or the patch.",
-        tool: {
-          description: "Locate the old trace",
-          command: `pictx find ${trace}`,
-        },
-      };
-    }
-    const id = tracePair(results[0] ?? "")?.id;
-    if (!id || results.length > 2) {
-      return failed;
-    }
-    if (results.length === 1 && hasTrace) {
-      return {
-        text: "I’ll drop the trace from working memory. The failure and the fix stay in view.",
-        tool: {
-          description: "Clear 300 measurements from working context",
-          command: `pictx exclude ${id}`,
-        },
-      };
-    }
-    const applied =
-      results[1] ===
-        "Applied: exclude (1 Bash pair, confirmed). History preserved." &&
-      !hasTrace;
-    const declined =
-      results[1] === "Not approved. No change. Do not retry automatically." &&
-      hasTrace;
-    if (!applied && !declined) {
-      return failed;
-    }
-    // Let the real edit stage snap and rebound before the next streamed paragraph.
-    return {
-      input: contextWindow - 196,
-      pause: applied && motion ? 5700 : undefined,
-      text:
-        (applied
-          ? "**300 measurements out of view.** The trace stayed in history."
-          : "The trace stayed in this request.") +
-        "\n\nNext, Pi will compact the conversation. Let’s see if the breakpoint survives.",
-    };
+    return removeTrace(prior, results);
   }
   if (prompt !== opening) {
     return {
       text: "This is a scripted local demo. Type `demo` to replay or `/status` to see usage.",
     };
   }
+  return reproduce(results);
+}
+function retest(prior: Messages, results: Array<string>): Scene {
+  if (!prior.some(isHandoff)) {
+    return {
+      text: "The handoff was missing from the next request. Type `demo` to retry.",
+    };
+  }
+  if (!results.length) {
+    return {
+      text: "The summary kept the **40-column breakpoint** and the three test widths. I’ll run the same check again.",
+      tool: {
+        description: "Test the compact, boundary and wide layouts",
+        command: check,
+      },
+    };
+  }
+  if (![32, 40, 80].every((n) => results[0]?.includes(`PASS ${n} columns`))) {
+    return failed;
+  }
+  return {
+    text: [
+      "## All three layouts fit",
+      "",
+      "| Width | Label | Result |",
+      "| ---: | :--- | :--- |",
+      "| 32 | Compact | ✅ Pass |",
+      "| 40 | Full | ✅ Pass |",
+      "| 80 | Full | ✅ Pass |",
+      "",
+      "Only the narrow layout changed. The full hint still fits at `40` columns.",
+      "",
+      "**Ctrl+O** inspect commands · `/status` usage · `demo` replay · `/quit` exit",
+    ].join("\n"),
+  };
+}
+function removeTrace(prior: Messages, results: Array<string>): Scene {
+  const hasTrace = prior.some(
+    (m) =>
+      m.role === "tool" &&
+      typeof m.content === "string" &&
+      m.content.includes(marker),
+  );
+  if (!results.length && hasTrace) {
+    return {
+      text: "I’ll look for the 300 measurements, not the failure or the patch.",
+      tool: {
+        description: "Locate the old trace",
+        command: `pictx find ${trace}`,
+      },
+    };
+  }
+  const id = tracePair(results[0] ?? "")?.id;
+  if (!id || results.length > 2) {
+    return failed;
+  }
+  if (results.length === 1 && hasTrace) {
+    return {
+      text: "I’ll drop the trace from working memory. The failure and the fix stay in view.",
+      tool: {
+        description: "Clear 300 measurements from working context",
+        command: `pictx exclude ${id}`,
+      },
+    };
+  }
+  return reviewResult(results[1], hasTrace);
+}
+function reviewResult(result: string | undefined, hasTrace: boolean): Scene {
+  const applied =
+    result ===
+      "Applied: exclude (1 Bash pair, confirmed). History preserved." &&
+    !hasTrace;
+  const declined =
+    result === "Not approved. No change. Do not retry automatically." &&
+    hasTrace;
+  if (!applied && !declined) {
+    return failed;
+  }
+  // Let the real edit stage snap and rebound before the next streamed paragraph.
+  return {
+    input: contextWindow - 196,
+    pause: applied && motion ? 5700 : undefined,
+    text:
+      (applied
+        ? "**300 measurements out of view.** The trace stayed in history."
+        : "The trace stayed in this request.") +
+      "\n\nNext, Pi will compact the conversation. Let’s see if the breakpoint survives.",
+  };
+}
+function reproduce(results: Array<string>): Scene {
   if (!results.length) {
     return {
       text: "",
@@ -286,17 +325,7 @@ for ((w=21; w<=320; w++)); do printf 'width=%d label=%d spare=%d\\n' "$w" "$n" "
 
 export function showcase(body: RequestBody) {
   const { text, tool, input = 420, pause } = scene(body);
-  const encode = (choices: Array<unknown>, usage?: unknown) =>
-    new TextEncoder().encode(
-      `data: ${JSON.stringify({
-        id: "demo",
-        object: "chat.completion.chunk",
-        model: "fixture",
-        created: 1,
-        choices,
-        usage,
-      })}\n\n`,
-    );
+
   const delta = (value: object, finish_reason: string | null = null) =>
     encode([{ index: 0, delta: value, finish_reason }]);
   const frames = [
@@ -333,7 +362,7 @@ export function showcase(body: RequestBody) {
     new ReadableStream({
       start(controller) {
         function send() {
-          controller.enqueue(frames.shift()!);
+          controller.enqueue(present(frames.shift()));
           if (!frames.length) {
             controller.close();
           } else {

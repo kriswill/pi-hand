@@ -1,12 +1,18 @@
+import type { JsonObject } from "../src/values.ts";
 import { homedir } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
 import { join, win32, posix } from "node:path";
 
 import { usesBun, root } from "./layout.ts";
 
+const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+
 export const installed = import.meta.url.endsWith(".mjs");
 // Keep pi-hand-dev on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
-const launcher = Reflect.get(globalThis, Symbol.for("pi-hand.dev.source"));
+const launcher: unknown = Object.getOwnPropertyDescriptor(
+  globalThis,
+  Symbol.for("pi-hand.dev.source"),
+)?.value;
 export const devLauncher =
   !installed && typeof launcher === "string" ? launcher : undefined;
 export const devPi = devLauncher
@@ -112,32 +118,25 @@ export function resumeCommand(
     `${command ?? launcher} ${key ? `--resume ${key}` : `--session ${quotedFile}`}`;
   if (windows) {
     // PowerShell treats curly quotes as syntax too. Skip ambiguous hints.
-    if (
-      !drivePath(root) ||
-      !drivePath(file) ||
-      /[\u2018-\u201b]/u.test(root + file)
-    ) {
+    if (!safeResume(root, file)) {
       return;
     }
-    const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+
     const launcher = npm
       ? `${runtime} ${quote(win32.join(root, "bin", "pi-hand.mjs"))}`
       : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
     return hint(launcher, quote(file));
   }
-  const quote = quotePosix;
+
   const launcher = npm
-    ? `${runtime} ${quote(posix.join(root, "bin", "pi-hand.mjs"))}`
-    : quote(join(root, "pi-hand"));
-  return hint(launcher, quote(file));
+    ? `${runtime} ${quotePosix(posix.join(root, "bin", "pi-hand.mjs"))}`
+    : quotePosix(join(root, "pi-hand"));
+  return hint(launcher, quotePosix(file));
 }
 
 // Pi's official installer optionally provisions Portable Git outside PATH.
 // Carry just that shell choice into the disposable demo, not the real profile.
-export function fixtureShell(
-  agent: string,
-  settings: Record<string, unknown> = {},
-) {
+export function fixtureShell(agent: string, settings: JsonObject = {}) {
   const shellPath = join(
     homedir(),
     ".pi",
@@ -158,3 +157,11 @@ export function fixtureShell(
 
 export const quotePosix = (s: string) =>
   "'" + s.replaceAll("'", String.raw`'\''`) + "'";
+
+function safeResume(root: string, file: string) {
+  return !(
+    !drivePath(root) ||
+    !drivePath(file) ||
+    /[\u2018-\u201b]/u.test(root + file)
+  );
+}

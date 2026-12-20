@@ -11,6 +11,9 @@ export async function loopback(options: {
   async function serve(req: IncomingMessage, res: ServerResponse) {
     const chunks: Array<Buffer> = [];
     for await (const chunk of req) {
+      if (!Buffer.isBuffer(chunk)) {
+        throw Error("Expected HTTP bytes");
+      }
       chunks.push(chunk);
     }
     const reply = await options.fetch(

@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 import { cleanup, demoReview, followup, scene } from "../tui/showcase.ts";
-import type { RequestBody } from "./fixture.ts";
+
+const run = (visible: boolean, ...results: Array<string>) =>
+  scene({
+    tools: [{ function: { name: "bash", parameters: { required: [] } } }],
+    messages: [
+      ...(visible ? [tool("width=320 label=36 spare=284")] : []),
+      { role: "user", content: cleanup },
+      ...results.map(tool),
+    ],
+  });
+const tool = (content: string) => ({ role: "tool", content });
 
 const summary = scene({ messages: [] }).text;
 const split = "\n\n---\n\n**Turn Context (split turn):**\n\n";
@@ -14,7 +24,7 @@ function probe(role: string, content: unknown) {
       { role, content },
       { role: "user", content: followup },
     ],
-  } as RequestBody);
+  });
 }
 test("only Pi compaction text blocks carry the demo handoff", () => {
   for (const body of [
@@ -45,16 +55,6 @@ test("only Pi compaction text blocks carry the demo handoff", () => {
 });
 
 test("demo cleanup requires one original trace and matching projection and receipt", () => {
-  const tool = (content: string) => ({ role: "tool", content });
-  const run = (visible: boolean, ...results: Array<string>) =>
-    scene({
-      tools: [{ function: { name: "bash", parameters: { required: [] } } }],
-      messages: [
-        ...(visible ? [tool("width=320 label=36 spare=284")] : []),
-        { role: "user", content: cleanup },
-        ...results.map(tool),
-      ],
-    });
   const row = {
     description: "Original footer width trace",
     id: "a12",

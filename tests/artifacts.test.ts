@@ -1,11 +1,16 @@
+import { required } from "./required.ts";
 import { Attachments } from "../tui/attachments.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { inlineMarker, makeEditor, maxImageBytes } from "../tui/input.ts";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import type { TUI } from "@earendil-works/pi-tui";
+import { TuiAltScreen, ProcessTerminal } from "@earendil-works/pi-tui";
 import { expect, test } from "bun:test";
 import { localImageLinks } from "../tui/artifacts.ts";
 import { pasteChoice } from "../tui/paste.ts";
+
+const reject = () => {
+  throw Error("unexpected attachment or text");
+};
 
 test("local preview finds image links, not remote URLs, HTML, code or unrelated links", () => {
   const text = [
@@ -32,9 +37,7 @@ test("local preview never accepts attach keys, requires full review and is singl
   const screen = { columns: 36, rows: 1 };
   const ui = pasteChoice(() => screen);
   const opened: Array<string> = [];
-  const reject = () => {
-    throw Error("unexpected attachment or text");
-  };
+
   const key = (key: string) => ui.handle(key, reject, reject);
   expect(ui.preview("/tmp/chart.png", (f) => opened.push(f))).toBe(true);
   ui.panel.render(36);
@@ -98,13 +101,13 @@ test("pending reload fits the top rule without displacing scroll counts or the d
   initTheme("dark");
   let pending = "";
   const editor = makeEditor(
-    { terminal: { rows: 15 } } as TUI,
+    new TuiAltScreen(new TestTerminal()),
     () => "",
     () => (pending ? { reason: pending } : undefined),
   );
   pending = "Source changed";
   for (const width of [8, 12, 24, 48]) {
-    const top = editor.render(width)[0]!;
+    const top = required(editor.render(width)[0]);
     expect(visibleWidth(top)).toBe(width);
     expect(stripTerminalSequences(top)).toContain(width < 12 ? "↻" : "reload");
   }
@@ -115,8 +118,8 @@ test("pending reload fits the top rule without displacing scroll counts or the d
     pending = "Source changed";
     const [top, ...rest] = editor.render(width);
     expect(rest).toEqual(before.slice(1));
-    expect(visibleWidth(top!)).toBe(width);
-    const plain = stripTerminalSequences(top!);
+    expect(visibleWidth(required(top))).toBe(width);
+    const plain = stripTerminalSequences(required(top));
     expect(plain).toContain("↑ 8 more");
     if (width >= 25) {
       expect(plain).toContain("reload");
@@ -126,3 +129,9 @@ test("pending reload fits the top rule without displacing scroll counts or the d
     }
   }
 });
+
+class TestTerminal extends ProcessTerminal {
+  override get rows() {
+    return 15;
+  }
+}

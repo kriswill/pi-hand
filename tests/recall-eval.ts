@@ -1,3 +1,4 @@
+import { objectJSON } from "../src/values.ts";
 import { required } from "./required.ts";
 // One synthetic investigation, one exclusion, matched branches. Score delivery, not model reasoning.
 import assert from "node:assert/strict";
@@ -12,7 +13,9 @@ import {
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { RequestBody } from "./fixture.ts";
 import { configure, requests, server } from "./fixture.ts";
+type Turn = Awaited<ReturnType<typeof rpcTurn>>;
 import { rpcTurn } from "./pictx-rpc.ts";
 import { readView } from "../src/context/projection.ts";
 
@@ -120,94 +123,24 @@ try {
     control ??= result.first;
     assert.deepEqual(result.first, control);
     assert.ok(!JSON.stringify(result.first).includes(answer));
-    for (const [i, body] of result.calls.entries()) {
-      if (!i) {
-        continue;
-      }
-      const last = required(body.messages.at(-1));
-      assert.equal(last.role, "tool");
-      if (restore) {
-        assert.match(last.content, /^Applied: restore/);
-      } else {
-        assert.ok(!JSON.stringify(body.messages.slice(0, -1)).includes(answer));
-        assert.equal(
-          last.content,
-          i === 5
-            ? "Recall unavailable: invalid, protected or budget exhausted."
-            : commands[i - 1] === miss
-              ? "0 matching lines."
-              : expected,
-        );
-      }
-    }
+    verifyReceipts(result, restore, commands, miss, expected);
     const resumed = await turn(
       path,
       "Continue the handover without running any commands.",
     );
     assert.equal(resumed.errors + resumed.dialogs, 0);
-    for (const [i, body] of [...result.calls, resumed.first].entries()) {
-      const messages = body.messages;
-      assert.deepEqual(
-        messages.find((m) => m.role === "user"),
-        instruction,
-      );
-      // Only the restored pair may change the prefix. Check every subsequent
-      // helper against its command and receipt, including after resume.
-      const at = messages.findIndex((m) => JSON.stringify(m).includes(shell));
-      const common =
-        restore && i && at >= 0 ? messages.toSpliced(at, 2) : messages;
-      assert.deepEqual(
-        common.slice(0, control.messages.length),
-        control.messages,
-      );
-      const tail = common.slice(control.messages.length) as Array<{
-        role: string;
-        tool_call_id?: string;
-        tool_calls?: Array<{
-          id: string;
-          function: { name: string; arguments: string };
-        }>;
-      }>;
-      const calls = Math.min(i, commands.length);
-      const ids = new Set<string>();
-      for (let j = 0; j < calls; j++) {
-        const assistant = required(tail[2 * j]),
-          receipt = required(tail[2 * j + 1]);
-        assert.equal(assistant.role, "assistant");
-        assert.equal(assistant.tool_calls?.length, 1);
-        const call = required(assistant.tool_calls[0]);
-        assert.ok(call.id && !ids.has(call.id));
-        ids.add(call.id);
-        assert.equal(call.function.name, "bash");
-        assert.equal(JSON.parse(call.function.arguments).command, commands[j]);
-        assert.equal(receipt.role, "tool");
-        assert.equal(receipt.tool_call_id, call.id);
-      }
-      assert.deepEqual(
-        tail.slice(2 * calls).map((m) => m.role),
-        i === result.calls.length ? ["assistant", "user"] : [],
-      );
-      assert.ok(
-        messages.some((m) => m.role === "tool" && m.content === work.output),
-      );
-      if (restore && i) {
-        assert.ok(at >= 0);
-        assert.deepEqual(messages.slice(at, at + 2), pair);
-        assert.equal(JSON.stringify(body).split(answer).length, 2);
-      } else {
-        assert.equal(at, -1);
-        assert.doesNotMatch(JSON.stringify(body), /row-\d+: irrelevant/);
-        const hasHit =
-          i > 0 &&
-          i <= 4 &&
-          commands[i - 1] !== miss &&
-          i < result.calls.length;
-        assert.equal(
-          JSON.stringify(body).split(answer).length - 1,
-          Number(hasHit),
-        );
-      }
-    }
+    verifyReplay(
+      result,
+      resumed,
+      instruction,
+      shell,
+      restore,
+      control,
+      commands,
+      work,
+      pair,
+      miss,
+    );
     if (!restore) {
       assert.ok(!JSON.stringify(resumed.first).includes(answer));
       assert.equal(
@@ -236,4 +169,114 @@ try {
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
+}
+
+function verifyReceipts(
+  result: Turn,
+  restore: boolean,
+  commands: ReadonlyArray<string>,
+  miss: string,
+  expected: string,
+) {
+  for (const [i, body] of result.calls.entries()) {
+    if (!i) {
+      continue;
+    }
+    const last = required(body.messages.at(-1));
+    assert.equal(last.role, "tool");
+    if (restore) {
+      assert.match(last.content, /^Applied: restore/);
+    } else {
+      assert.ok(!JSON.stringify(body.messages.slice(0, -1)).includes(answer));
+      assert.equal(
+        last.content,
+        i === 5
+          ? "Recall unavailable: invalid, protected or budget exhausted."
+          : commands[i - 1] === miss
+            ? "0 matching lines."
+            : expected,
+      );
+    }
+  }
+}
+
+function verifyReplay(
+  result: Turn,
+  resumed: Turn,
+  instruction: RequestBody["messages"][number],
+  shell: string,
+  restore: boolean,
+  control: RequestBody,
+  commands: ReadonlyArray<string>,
+  work: Turn,
+  pair: RequestBody["messages"],
+  miss: string,
+) {
+  for (const [i, body] of [...result.calls, resumed.first].entries()) {
+    const messages = body.messages;
+    assert.deepEqual(
+      messages.find((m) => m.role === "user"),
+      instruction,
+    );
+    // Only the restored pair may change the prefix. Check every subsequent
+    // helper against its command and receipt, including after resume.
+    const at = messages.findIndex((m) => JSON.stringify(m).includes(shell));
+    const common =
+      restore && i && at >= 0 ? messages.toSpliced(at, 2) : messages;
+    assert.deepEqual(
+      common.slice(0, control.messages.length),
+      control.messages,
+    );
+    verifyCalls(
+      common.slice(control.messages.length),
+      commands,
+      i,
+      i === result.calls.length,
+    );
+    assert.ok(
+      messages.some((m) => m.role === "tool" && m.content === work.output),
+    );
+    if (restore && i) {
+      assert.ok(at >= 0);
+      assert.deepEqual(messages.slice(at, at + 2), pair);
+      assert.equal(JSON.stringify(body).split(answer).length, 2);
+    } else {
+      assert.equal(at, -1);
+      assert.doesNotMatch(JSON.stringify(body), /row-\d+: irrelevant/);
+      const hasHit =
+        i > 0 && i <= 4 && commands[i - 1] !== miss && i < result.calls.length;
+      assert.equal(
+        JSON.stringify(body).split(answer).length - 1,
+        Number(hasHit),
+      );
+    }
+  }
+}
+
+function verifyCalls(
+  messages: RequestBody["messages"],
+  commands: ReadonlyArray<string>,
+  i: number,
+  last: boolean,
+) {
+  const tail = messages;
+  const calls = Math.min(i, commands.length);
+  const ids = new Set<string>();
+  for (let j = 0; j < calls; j++) {
+    const assistant = required(tail[2 * j]),
+      receipt = required(tail[2 * j + 1]);
+    assert.equal(assistant.role, "assistant");
+    assert.equal(assistant.tool_calls?.length, 1);
+    const call = required(assistant.tool_calls[0]);
+    assert.ok(call.id && !ids.has(call.id));
+    ids.add(call.id);
+    assert.equal(call.function.name, "bash");
+    assert.equal(objectJSON(call.function.arguments).command, commands[j]);
+    assert.equal(receipt.role, "tool");
+    assert.equal(receipt.tool_call_id, call.id);
+  }
+  assert.deepEqual(
+    tail.slice(2 * calls).map((m) => m.role),
+    last ? ["assistant", "user"] : [],
+  );
 }

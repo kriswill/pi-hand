@@ -194,6 +194,7 @@ export class Run {
       default:
         this.activity(e);
     }
+    return undefined;
   }
   private settle(aborted: boolean) {
     if (!this.busy) {
