@@ -116,7 +116,8 @@ bun run eval:maintenance         # six-stage synthetic invoice exercise
 bun run eval:compare             # two scripted rounds of ten profiles
 bun run preview                  # one-turn local RPC rendering experiment
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
-bun run ci                       # full release checks against an isolated stock npm Pi
+bun run ci:pr                    # Linux PR checks and basic npm install (requires jq)
+bun run ci                       # main qualification only; excludes PR checks
 ```
 
 `tests/smoke.ts` uses a temporary home and project, an isolated Pi config, synthetic instructions, and a loopback streaming fixture. It checks the provider request, not just the TUI. It needs permission to bind localhost, not a real model account. `bun test` alone is the fast unit suite. The SDK's CLI shadows the system Pi in Bun scripts; the smoke test prefers host Pi, falls back to the pinned Bun CLI on Unix, and prints its path. Node-specific signal tests run only when Node is installed.

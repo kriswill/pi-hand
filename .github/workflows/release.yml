@@ -6,33 +6,45 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  statuses: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  qualify:
-    uses: ./.github/workflows/ci.yml
-
   validate:
-    needs: qualify
+    if: github.event_name == 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
+      run: ${{ steps.qualified.outputs.run }}
+      integrity: ${{ steps.manifest.outputs.integrity }}
       channel: ${{ steps.manifest.outputs.channel }}
       digest: ${{ steps.manifest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'push'
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Require release tags to point to commits on main
-        if: github.event_name == 'push'
-        run: git merge-base --is-ancestor HEAD refs/remotes/origin/main
+      - name: Find the full qualification for this exact main commit
+        id: qualified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          run=$(bash scripts/qualified-run.sh)
+          if [[ -z $run ]]; then
+            echo '::error::No passing main qualification for this SHA. Check CI; never rebuild in a release.'
+            exit 1
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "[Qualified artifacts]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run) for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pi-hand-npm
+          github-token: ${{ github.token }}
+          run-id: ${{ steps.qualified.outputs.run }}
       - name: Inspect the tested tarball; require an exact version tag on push
         id: manifest
         env:
@@ -53,7 +65,11 @@ jobs:
           if [[ $version == *-* && "v$version" != "$LATEST_TAG" ]]; then channel=next; fi
           echo "npm channel: **$channel**" >> "$GITHUB_STEP_SUMMARY"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
-          echo "digest=$(sha256sum pi-hand.tgz | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          digest=$(sha256sum pi-hand.tgz | cut -d' ' -f1)
+          integrity=$(node -e 'console.log("sha512-" + require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync("pi-hand.tgz")).digest("base64"))')
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "integrity=$integrity" >> "$GITHUB_OUTPUT"
+          echo "Version $version · SHA-256 $digest · $integrity" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Publish ${{ github.ref_name }} to npm (${{ needs.validate.outputs.channel }})
@@ -62,6 +78,7 @@ jobs:
     environment: npm
     permissions:
       contents: read
+      actions: read
       id-token: write
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -73,9 +90,12 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pi-hand-npm
-      - name: Publish verified package with npm trusted publishing
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.validate.outputs.run }}
+      - name: Verify package and check previous upload attempts
+        id: preflight
         env:
-          CHANNEL: ${{ needs.validate.outputs.channel }}
+          GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ needs.validate.outputs.digest }}
           APPROVED_TAG: ${{ vars.NPM_JS_TAG }}
         shell: bash
@@ -86,24 +106,44 @@ jobs:
           registry=https://registry.npmjs.org
           name=@kriswill/pi-hand
           url="$registry/@kriswill%2fpi-hand"
-          file=pi-hand.tgz
           version=${GITHUB_REF_NAME#v}
-          integrity="sha512-$(node -e 'console.log(require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync(process.argv[1])).digest("base64"))' "$file")"
           status=$(curl -sS --max-time 30 -o metadata.json -w '%{http_code}' "$url/$version")
           case $status in
-            404) npm publish "./$file" --provenance --access public --ignore-scripts --tag "$CHANNEL" --registry="$registry/" ;;
-            200) echo "Checking previously published $name@$version" ;;
+            200) echo "Checking previously published $name@$version"; exit 0 ;;
+            404) ;;
             *) echo "::error::Unexpected registry response $status for $name"; exit 1 ;;
           esac
-          # A retry can resume only if the original immutable bytes, provenance
-          # and intended channel are visible. Never republish or move a tag.
-          for attempt in {1..12}; do
-            if curl -fsS --max-time 15 "$url" -o metadata.json &&
-               jq -e --arg v "$version" --arg hash "$integrity" --arg tag "$CHANNEL" '
-                 .["dist-tags"][$tag] == $v and .versions[$v].dist.integrity == $hash and
-                 .versions[$v].dist.attestations.provenance.predicateType == "https://slsa.dev/provenance/v1"' metadata.json; then
-              break
+          # A workflow retry is not necessarily an upload retry. Only the
+          # dedicated step below can have started publishing in a prior attempt.
+          if (( GITHUB_RUN_ATTEMPT > 1 )); then
+            previous=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" |
+              jq -r --argjson attempt "$GITHUB_RUN_ATTEMPT" '
+                .jobs[] | select(.run_attempt < $attempt) | .steps[]? |
+                select(.name == "Upload package to npm" and .conclusion != "skipped") | .name')
+            if [[ -n $previous ]]; then
+              echo '::error::An earlier upload may still be processing. Verify registry state; do not republish.'
+              exit 1
             fi
-            if [[ $attempt == 12 ]]; then echo "::error::Registry verification failed for $name"; exit 1; fi
-            sleep 5
-          done
+          fi
+          echo 'upload=true' >> "$GITHUB_OUTPUT"
+      - name: Upload package to npm
+        if: steps.preflight.outputs.upload == 'true'
+        env:
+          CHANNEL: ${{ needs.validate.outputs.channel }}
+        run: npm publish ./pi-hand.tgz --provenance --access public --ignore-scripts --tag "$CHANNEL" --registry=https://registry.npmjs.org/
+
+  verify:
+    needs: [validate, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Wait for public npm metadata, provenance and downloadable bytes
+        env:
+          CHANNEL: ${{ needs.validate.outputs.channel }}
+          INTEGRITY: ${{ needs.validate.outputs.integrity }}
+        run: bash scripts/verify-npm.sh "${GITHUB_REF_NAME#v}" "$CHANNEL" "$INTEGRITY"

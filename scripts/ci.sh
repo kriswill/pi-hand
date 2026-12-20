@@ -11,7 +11,15 @@ npm install --prefix "$work/stock" --ignore-scripts --no-audit --no-fund --no-sa
 export PI_HAND_TEST_BIN="$work/stock/node_modules/.bin/pi"
 export PATH="$work/stock/node_modules/.bin:$PATH" PI_OFFLINE=1
 [[ $("$PI_HAND_TEST_BIN" --version) == "$version" ]]
-bun run check
+if [[ ${1:-} == pr ]]; then
+  bun run format:check
+  bash tests/release-ci.sh
+  if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
+  bun run check
+  bun run pack:npm
+  bash scripts/check-npm.sh basic
+  exit 0
+fi
 bun run tui
 bun run client
 bun run product

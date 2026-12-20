@@ -1,7 +1,11 @@
 import { Attachments } from "../tui/attachments.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { inlineMarker, makeEditor, maxImageBytes } from "../tui/input.ts";
-import { stripTerminalSequences, visibleWidth, type TUI } from "@earendil-works/pi-tui";
+import {
+  stripTerminalSequences,
+  visibleWidth,
+  type TUI,
+} from "@earendil-works/pi-tui";
 import { expect, test } from "bun:test";
 import { localImageLinks } from "../tui/artifacts.ts";
 import { pasteChoice } from "../tui/paste.ts";

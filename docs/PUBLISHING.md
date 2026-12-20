@@ -10,10 +10,12 @@ Public [GitHub repository](https://github.com/kriswill/pi-hand) and [npm package
 
 ## Run CI locally
 
-Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bash, tmux, Python 3 and zip. Package installation fetches public dependencies; agent tests use synthetic data, explicit loopback providers and isolated projects. No model account, Nix setup or patched system `pi` is required.
+Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bash, jq, tmux, Python 3 and zip. Package installation fetches public dependencies; agent tests use synthetic data, explicit loopback providers and isolated projects. No model account, Nix setup or patched system `pi` is required.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
+bun run ci:pr  # Linux pull-request path
+# Separate main qualification (does not include the PR checks):
 bun run ci
 # For the tarball alone:
 bun run pack:npm
@@ -22,7 +24,21 @@ tar -tzf dist/npm/pi-hand.tgz
 sha256sum dist/npm/pi-hand.tgz
 ```
 
-`ci.yml` runs on PRs, pushes to main, manual dispatch and calls from the release workflow. Linux installs the upstream Pi version declared in `devDependencies` with npm in a temporary prefix. The isolated terminal passes the selected CLI path through `PI_HAND_TEST_BIN` so `--demo` cannot fall back to a host installation. It tests the source, both UIs and project controls, the staged npm package and Windows ZIP. The release artifact is a single JavaScript package with external Pi peers. Bun is used for bundling, not compiling an executable. The extension is TypeScript loaded by Pi. The checked tarball has an exact file allowlist and no install scripts. CI then installs that same tarball on Linux, macOS and Windows for account-free RPC self-tests. Windows also tests the ZIP installer against the npm shim. Hosted tests are not desktop qualification. Local `bun run check` can still exercise your own `pi` for compatibility; results from a customized host are not the release baseline.
+## One qualification per main commit
+
+A **PR check** tests the proposed change. A **qualification** tests a specific `main` commit and its distributions. **Release validation** selects those same bytes; it never runs CI. **Publication** uploads them to npm. A **GitHub Release** is the separate public release page and downloads. A signed tag alone is not a GitHub Release.
+
+| Event | What runs |
+| --- | --- |
+| Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test and version check. No release artifacts. |
+| Push to `main` | With pinned stock Pi, run terminal, project, reload, login, update, installed-package and Windows ZIP tests. Do not repeat PR formatting, typecheck, lint, unit tests or source loopback suites. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
+| Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
+| Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
+| Signed version tag | Validate the qualified artifact, request protected npm approval if enabled, upload, then independently verify registry availability. |
+
+`ci.yml` serializes runs by ref and SHA. `scripts/qualified-run.sh` looks only at this repository’s `ci.yml` runs for that exact SHA on `main` (push or manual dispatch). It requires a successful `qualified` job, including prior attempts, not a green PR, a skipped job or an identical tree on another commit. A persistent `pi-hand/main-qualified` commit status prevents an automatic rebuild if run history is lost. The status alone cannot select an artifact. API errors fail closed.
+
+Use **Re-run failed jobs** for a failed qualification. Keep successful artifacts for 90 days, subject to repository retention limits. If a qualifying run or its artifacts are gone, stop: neither rebuild that SHA nor substitute a PR or another commit’s files. Prepare a new reviewed commit on `main` if a new qualification is needed. Never move an existing tag. Hosted checks do not qualify native desktop behavior. Local checks do not confer hosted qualification.
 
 ## Dependency lifecycle policy
 
@@ -44,8 +60,25 @@ To check a public release independently, run `npm view @kriswill/pi-hand@latest 
 
 - `0.1.0-rc.2` was staged from the [validated artifact](https://github.com/kriswill/pi-hand/actions/runs/49444690933) at `00aa24c` and approved interactively. `latest` was moved from npm’s empty `0.0.0-stage` placeholder to the RC; `next` initially pointed to it. Never republish this version. Subsequent prereleases default to `next`.
 - The GitHub `npm` environment requires owner approval and accepts only `v*` tags. Use npm 11.15.0+ for `npm trust` commands (OIDC publishing itself requires 11.5.1+). If no binding exists, configure the [npm trusted publisher](https://docs.npmjs.com/trusted-publishers/) with two-factor authentication: `npm trust github @kriswill/pi-hand --repo kriswill/pi-hand --file release.yml --env npm --allow-publish`. The [registry grants staging for new bindings](https://docs.npmjs.com/trusted-publishers/); `--allow-publish` requests direct publication. Verify effective permissions with `npm trust list @kriswill/pi-hand`. A new binding expires if it does not complete a successful publish within two days. Use GitHub-hosted runners. Enable `NPM_PUBLISH_ENABLED=true` only after binding and approval. Never store an npm token in CI.
-- Bump the source manifest to an unused semver, review, merge and wait for green CI. A manual **npm release** run always validates without publishing, even if run on a tag. Inspect its artifacts, version, integrity and printed digest. When authorized, set the repository variable `NPM_JS_TAG` to the exact upcoming JavaScript tag (for example `v0.2.0-rc.3`), then push that signed `v<package.json version>` tag at the reviewed commit. Remove the tag opt-in after publication. This is required in addition to `NPM_PUBLISH_ENABLED=true` and approval of the `npm` environment; `NPM_NATIVE_TAG` does not authorize a JavaScript release. No branch push or PR can trigger publishing.
-- `release.yml` requalifies the tag, checks its name against the packed version and reuses the tested tarball without rebuilding it. The publish job checks its SHA-256 digest before upload and verifies registry integrity, provenance and channel afterward. Retries verify existing bytes rather than republishing. Only the publish job has OIDC write access. Stable releases go to `latest`. Check provenance and dist-tags on npm after publication. The workflow does not create a GitHub Release. Never move a public tag or reuse a published version.
+### Prepare and publish
+
+1. Review an unused version, its catalog image tag, changelog and release examples. Merge the release PR. Wait for **CI → qualified** on the exact merge SHA. Record the SHA and original qualifying run ID, not a later run that skipped the work.
+2. Run **npm release** manually on `main`. Inspect the summary’s commit, linked qualifying run, version, channel, SHA-256 and SHA-512 integrity. Inspect `pi-hand-npm` from that run. If `main` moved, check the SHA before proceeding. The release workflow reads the qualified run directly; it does not upload another copy.
+3. With authorization, set `NPM_JS_TAG` to the exact upcoming tag and push that signed tag at the qualified SHA. Do not tag the PR head. `NPM_NATIVE_TAG` does not enable this JavaScript release. Example in Bash with `sha` set to the reviewed full commit ID and `version` to the bare version:
+
+```sh
+tag="v$version"
+git fetch origin main
+git merge-base --is-ancestor "$sha" origin/main
+git tag -s "$tag" "$sha" -m "pi-hand $version"
+git verify-tag "$tag"
+gh variable set NPM_JS_TAG --body "$tag"
+git push origin "refs/tags/$tag"
+```
+
+4. Confirm the tag workflow selected the same qualification and digest. The owner approves the **npm** deployment only after checking `Publish v… to npm (latest)` or the intended prerelease channel. Only this job has OIDC write permission. It checks the SHA-256 again before upload.
+5. Wait for **verify**. npm can accept a package minutes before the public tarball is downloadable. The read-only check polls roughly every 20 seconds for up to about 20 minutes for the channel, SHA-512, SLSA provenance record and actual tarball bytes. A digest mismatch is a hard failure. A processing timeout is **not** evidence that upload failed. Re-run only **verify**, or run `bash scripts/verify-npm.sh "$version" "$channel" "$integrity"` with the recorded channel and `sha512-…` value. Do not republish. If an upload job itself failed, inspect its receipt and registry state first. A retry can still make the first upload after a failed validation, download or approval. If an earlier attempt reached the upload step and npm returns 404, the workflow refuses another upload. Investigate separately; never move the tag.
+6. Confirm `npm view @kriswill/pi-hand dist-tags --json`, check the provenance source, tag, workflow and subject against the release, and remove `NPM_JS_TAG` only if it still names this tag. Clean up any version-specific channel override you set. Continue to the GitHub Release below.
 
 ## Choose the npm channel before tagging
 
@@ -62,3 +95,29 @@ gh variable set NPM_LATEST_TAG --body v0.1.0-rc.5
 The validation summary previews the channel. Check the version and channel in the publish job name before approving the `npm` deployment. Only a tag push can publish; a manual run cannot. The variable is read during validation, so changing it after validation does not redirect a pending approval. Reject an unexpected deployment.
 
 Publishing to `latest` leaves `next` unchanged. After publication, verify both with `npm view @kriswill/pi-hand dist-tags` and remove the override with `gh variable delete NPM_LATEST_TAG`. A stale value or wildcard cannot select a different release. This does not retag already published packages.
+
+## Create the GitHub Release
+
+The workflow does not publish a GitHub Release. After npm verification and explicit approval, use the **existing signed tag**. In a clean checkout at that tag, set `tag`, `sha` and `version` as above, `run` to the original **main CI** run ID from the validation summary, and `notes` to a reviewed Markdown file. Include user-visible changes and defaults, opt-outs, pinned npm and Bun commands with `--ignore-scripts`, `pi-hand --self-test`, and versioned guide and comparison links.
+
+```bash
+set -euo pipefail
+test "$(git rev-parse HEAD)" = "$sha"
+test "$(git rev-parse "refs/tags/$tag^{commit}")" = "$sha"
+test "$tag" = "v$version"
+git verify-tag "$tag"
+# Package tracked source at the verified tag, even for a GitHub merge commit.
+bash scripts/package.sh --release-tag
+assets=$(mktemp -d)
+gh run download "$run" -n pi-hand-npm -D "$assets/npm"
+gh run download "$run" -n pi-hand-windows -D "$assets"
+cp "dist/pi-hand-$version.tgz"{,.sha256} "$assets/"
+mv "$assets/npm/pi-hand.tgz" "$assets/pi-hand-$version-npm.tgz"
+curl -fsS "https://registry.npmjs.org/@kriswill/pi-hand/-/pi-hand-$version.tgz" | cmp - "$assets/pi-hand-$version-npm.tgz"
+(cd "$assets" && sha256sum "pi-hand-$version-npm.tgz" > "pi-hand-$version-npm.tgz.sha256" && sha256sum -c ./*.sha256)
+# Stable release only. For an RC replace --latest with --prerelease --latest=false.
+gh release create "$tag" --verify-tag --latest --title "pi-hand $version" --notes-file "$notes" \
+  "$assets"/*.tgz "$assets"/*.zip "$assets"/*.sha256
+```
+
+Verify the public page, release notes and six asset digests (npm tarball, Linux source bundle, Windows ZIP and three checksums). Compare `gh release view "$tag" --json assets,isDraft,isPrerelease,url` with local `sha256sum` results. Check `gh api repos/kriswill/pi-hand/releases/latest --jq .tag_name` for a stable release. GitHub’s automatic source archives do not replace these files. If the release already exists, inspect it and repair only missing assets with authorization; never replace verified bytes silently.

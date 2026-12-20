@@ -24,6 +24,7 @@ for tool in node bash env cat sh; do ln -s "$(command -v "$tool")" "$work/bin/$t
   [[ $actual == "$expected" ]] || { echo "Expected $expected, got $actual" >&2; exit 1; }
   echo "$actual"
 )
+if [[ ${1:-} == basic ]]; then exit 0; fi
 # Test loading the packed extension with a separately installed, unmodified CLI.
 export PI_HAND_TEST_BIN="${PI_HAND_TEST_BIN:-$PWD/node_modules/.bin/pi}"
 PI_HAND_TEST_PACKAGE="$work/consumer/node_modules/@kriswill/pi-hand" bun run smoke
