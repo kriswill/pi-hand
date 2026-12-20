@@ -18,7 +18,7 @@ export function shellAction(input: string) {
           "Use !command for Bash or !!command to exclude it from model context.",
       } as const);
 }
-type Result = Reply<"bash">["data"] & Command;
+export type Result = Reply<"bash">["data"] & Command;
 
 function receipt(result: Result, width: number) {
   const {
@@ -79,7 +79,7 @@ export function shellResult(
 // Operator commands are neither agent turns nor tool calls. Only the matching
 // bash reply releases the slot, including after an abort acknowledgement.
 export class Shell {
-  private pending?: Command & { id: string; shell: string };
+  private pending?: Command & { id: string; shell: string; script: string };
   get running() {
     return !!this.pending;
   }
@@ -118,7 +118,13 @@ export class Shell {
       chat.note("Unable to send shell command.", true);
       return;
     }
-    this.pending = { id, command, excludeFromContext, shell: selected.shell };
+    this.pending = {
+      id,
+      command,
+      excludeFromContext,
+      script: selected.command,
+      shell: selected.shell,
+    };
     if (!excludeFromContext) {
       editor.addToHistory(text);
     }
@@ -135,7 +141,7 @@ export class Shell {
       client.status(client.run.busy ? "working" : "idle");
       if (e.success) {
         client.session.observedSession = client.session.state?.sessionId;
-        shellResult(client.chat, { ...current, ...e.data }, "live");
+        client.run.shell({ ...current, ...e.data }, current.script);
       } else {
         client.chat.note(e.error, true);
       }

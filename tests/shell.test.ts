@@ -164,3 +164,39 @@ test.skipIf(process.platform === "win32")(
     expect(child.stdout.toString()).toBe("");
   },
 );
+
+for (const prefix of ["!", "!!"]) {
+  test(`${prefix} selector receipts reconcile against Pi's recorded script without erasing local notes`, () => {
+    const { submit, client, session, events } = fixture();
+    session.ready = true;
+    submit(prefix + "sh: pwd");
+    const data = {
+      output: "/test",
+      exitCode: 0,
+      cancelled: false,
+      truncated: false,
+    };
+    events.receive({
+      type: "response",
+      command: "bash",
+      id: "1",
+      success: true,
+      data,
+    });
+    const stored = {
+      role: "bashExecution",
+      command: "exec sh -c 'pwd'",
+      ...data,
+      timestamp: 123,
+      excludeFromContext: prefix === "!!",
+    } as const;
+    let resets = 0;
+    const reset = () => {
+      resets++;
+    };
+    client.run.reconcile([stored], false, reset);
+    expect(resets).toBe(0);
+    client.run.reconcile([{ ...stored, output: "changed" }], false, reset);
+    expect(resets).toBe(1);
+  });
+}
