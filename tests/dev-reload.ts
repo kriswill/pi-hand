@@ -578,7 +578,7 @@ try {
     "-k",
     "-c",
     cwd,
-    `${hint} --no-hand-telemetry --hand-read-only; echo EXIT=$?; exec bash --norc`,
+    `${hint} --no-hand-telemetry --hand-read-only --hand-confirm-edits; echo EXIT=$?; exec bash --norc`,
   );
   await wait("SHORT RESUME ANSWER");
   await wait("Loading session", true);
@@ -602,7 +602,7 @@ try {
   await wait("EXIT=0");
   assert.equal(
     tm("capture-pane", "-pJ").trim().split("\n")[0],
-    `${hint} --no-hand-telemetry --hand-read-only`,
+    `${hint} --no-hand-telemetry --hand-read-only --hand-confirm-edits`,
   );
   await rm(join(agent, "models.json"));
   tm(

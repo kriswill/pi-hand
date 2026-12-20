@@ -11,7 +11,7 @@ export const kind = "pi-hand:context";
 export const resetDecision = { v: 1, action: "reset" } as const;
 export type Decision = {
   origin?: "model";
-  authorization?: "confirmed" | "delegated";
+  authorization?: "confirmed" | "delegated" | "automatic";
   v: 1;
   id: string;
   digest: string;
@@ -47,6 +47,7 @@ function validate(data: unknown): Decision {
       !(
         d.origin === "model" &&
         (d.authorization === "confirmed" ||
+          d.authorization === "automatic" ||
           (d.authorization === "delegated" && d.action === "exclude"))
       )) ||
     typeof d.id !== "string" ||
@@ -117,7 +118,8 @@ export function readView(
           targets,
           action: "exclude",
           origin: "model",
-          authorization: "confirmed",
+          authorization:
+            batch.authorization === "automatic" ? "automatic" : "confirmed",
         }) ||
         targets.some((t) => active.has(t.id) || manual.has(t.id))
       )

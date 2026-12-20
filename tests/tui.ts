@@ -211,6 +211,37 @@ try {
   assert.deepEqual(await snapshot(off), active);
   tmux("kill-server");
 
+  await launch("automatic", "-e", root, "--hand");
+  fixture.bashCall = {
+    command: "printf RETIRED_LOG",
+    description: "Print log",
+  };
+  keys("seed", "Enter");
+  await waitFor("Worked for");
+  fixture.reply = "New task";
+  keys("continue", "Enter");
+  await waitFor("New task");
+  keys("/hand context", "Enter");
+  const automaticId = (await waitFor("1 eligible")).match(
+    /(\w+) +assistant +Bash pair/,
+  )?.[1];
+  assert.ok(automaticId);
+  assert.match(JSON.stringify(requests.at(-1)!.messages), /RETIRED_LOG/);
+  fixture.bashCall = {
+    command: `pictx exclude ${automaticId}`,
+    description: "Retire log",
+  };
+  fixture.repeat = requests.length + 1;
+  fixture.reply = "Cleanup complete";
+  keys("clean up", "Enter");
+  await waitFor("Cleanup complete"); // No operator input after submission.
+  const edited = JSON.stringify(requests.at(-1)!.messages);
+  assert.doesNotMatch(edited, /RETIRED_LOG/);
+  assert.match(edited, /Applied: exclude .*automatic/);
+  fixture.repeat = undefined;
+  fixture.reply = undefined;
+  tmux("kill-server");
+
   await launch(
     "proposals",
     "-e",

@@ -69,7 +69,7 @@ export function review(view: View, id: string | undefined, opts: Options) {
       lines.push(`One fact: pictx search ${id} TEXT (${budget}).`);
     else lines.push("Selective recall unavailable.");
     if (opts.proposals)
-      lines.push(`For repeated use, propose pictx restore ${id}.`);
+      lines.push(`For repeated use, consider pictx restore ${id}.`);
   } else if (!opts.proposals) lines.push("No edit proposals available.");
   else if (p.bytes < medium) lines.push("Small output: usually keep it.");
   else {

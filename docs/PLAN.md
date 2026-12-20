@@ -1,6 +1,6 @@
 # Implementation and evaluation plan
 
-Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is implemented with confirmed proposals and opt-in single-use exclusions. M3e local diagnostics and strategy delivery are implemented; behavioral trials remain planned. No milestone authorizes changes to other projects.
+Each milestone is independently reviewable. Keep the smallest version that earns its complexity. Change the spec when measurements disprove an assumption. M0 through M1c are complete. M1d is an experimental standalone client. M2 accounting and opt-in model feedback are complete. M3 manual projection and synthetic compaction tests are complete. M3d is implemented with automatic edits, optional confirmation and opt-in single-use exclusions. M3e local diagnostics and strategy delivery are implemented; behavioral trials remain planned. No milestone authorizes changes to other projects.
 
 ## Public product priorities
 
@@ -46,7 +46,7 @@ The [GitHub repository](https://github.com/kriswill/pi-hand) and [npm package](h
 - **M3a–b: [manual controls](M3.md)** — source-ID inventory, confirmed summaries and whole-pair exclusions, undo, restore, reset, real request comparison, branch and checkpoint tests.
 - **M3c: [automatic recovery tested](M3.md)** — Pi can summarize the latest user request on overflow. M3d adds a guarded path and explicit authorization.
 
-### M3d — Model-directed working context (confirmed by default; protected rollover opt-in)
+### M3d — Model-directed working context (automatic by default; confirmation and protected rollover opt-in)
 
 Follow the [M3d specification](SPEC.md#3d-model-directed-working-context). Review each step separately. A passing inventory test does not authorize writes.
 
