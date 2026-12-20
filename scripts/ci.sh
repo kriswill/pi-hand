@@ -11,6 +11,7 @@ npm install --prefix "$work/stock" --ignore-scripts --no-audit --no-fund --no-sa
 export PI_HAND_TEST_BIN="$work/stock/node_modules/.bin/pi"
 export PATH="$work/stock/node_modules/.bin:$PATH" PI_OFFLINE=1
 [[ $("$PI_HAND_TEST_BIN" --version) == "$version" ]]
+bash tests/lint.sh
 if [[ ${1:-} == pr ]]; then
   bun run format:check
   bash tests/release-ci.sh
@@ -20,6 +21,7 @@ if [[ ${1:-} == pr ]]; then
   bash scripts/check-npm.sh basic
   exit 0
 fi
+bun run lint
 bun run tui
 bun run client
 bun run product

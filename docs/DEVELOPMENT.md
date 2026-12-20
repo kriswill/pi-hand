@@ -93,12 +93,18 @@ To undo the install, quit `pi-hand-dev` and run `bun run remove-dev`. This remov
 
 Bun provides the checker, linter and formatter. `@types/bun` supplies declarations for the `Bun` global and `bun:test`. Use `bun check --no-script` to run just the checker: bare `bun check` runs the repository’s full `check` script.
 
+Bun lint runs the pinned Cloudflare Oxlint preset with type-aware rules. Bun 1.5 does not support `allowMixedPromiseArrays`, so `await-thenable` runs without that option. Terminal entry points and test programs may use `console.log` and `console.error`. Keep files within **500 lines**, functions within **60 lines** (excluding comments and blanks), complexity at most **12**, and nesting at most **3**. Prefer code with a clear responsibility over extracting one-line wrappers.
+
+`bun run lint` is the migration gate in `check` and CI. It compares diagnostics to `lint-baseline.txt` by file, rule and message, not line number. Duplicate messages count separately; a replacement with the same message in the same file is indistinguishable. Increasing a reported length, complexity or depth fails. New files have no allowance. Never add entries to pass a check. After resolving an existing finding, run `bun run lint:prune` and commit the reduction. Use `bun lint --no-script path/to/file.ts` to see all findings for one file. `bash tests/lint.sh` verifies the gate in a temporary project.
+
 Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. Compiled executables are built and tested only on `native-bun`.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
 bun run typecheck                # Bun built-in checker; no standalone TypeScript compiler
-bun run lint                     # Bun built-in linter
+bun run lint                     # required: no new lint diagnostics or stale entries
+bun run lint:strict              # full audit, including existing debt (currently fails)
+bun run lint:prune               # after fixes: only remove or reduce existing entries
 bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
 bun tests/dev-windows.ts         # Windows 11: ConPTY reload with a disposable checkout and local model fixture
