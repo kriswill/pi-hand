@@ -64,37 +64,8 @@ export function editFrame(edit: Edit, time: number, width: number) {
   );
   const edge = Math.max(level > 0.005 ? 1 : 0, Math.round(level * n));
   const flash = since < 0 ? snap : Math.exp(-since * 6);
-  let bar = "";
-  for (let i = 0; i < n; i++) {
-    const distance = Math.abs(i - edge + 0.5);
-    const trail =
-      since < 0 &&
-      snap > 0 &&
-      (i - edge) * (end - start) <= 0 &&
-      distance < n * snap * 0.55;
-    bar +=
-      i < edge || trail || flash > distance * 0.28
-        ? light("━", flash * (1 - distance / n))
-        : paint("dim", "─");
-  }
-  const pulse = 0.5 - 0.5 * Math.cos((time * Math.PI * 2) / 1.2);
-  const label =
-    edit.actor === "model"
-      ? "The model is editing its own context"
-      : "Loading your edited context";
-  const title = label.length + 3 <= width ? label : "Editing context";
-  const shimmer = Array.from(title, (ch, i) =>
-    light(
-      ch,
-      Math.exp(-((((time % 3) / 3) * (title.length + 10) - 5 - i) ** 2) / 16),
-    ),
-  ).join("");
-  const caption =
-    since >= 0
-      ? editLine(edit, width)
-      : " " +
-        light(pulse > 0.66 ? "◆ " : pulse > 0.33 ? "◈ " : "◇ ", pulse) +
-        shimmer;
+  const bar = editBar(n, edge, since, snap, flash, end - start);
+  const caption = editCaption(edit, width, time, since);
   const row =
     " ".repeat(offset) +
     paint("muted", "context ") +
@@ -157,4 +128,49 @@ export function editStage(redraw: () => void) {
         ? editFrame(active, (performance.now() - start) / 1000, width)
         : [],
   };
+}
+
+function editBar(
+  n: number,
+  edge: number,
+  since: number,
+  snap: number,
+  flash: number,
+  delta: number,
+) {
+  let bar = "";
+  for (let i = 0; i < n; i++) {
+    const distance = Math.abs(i - edge + 0.5);
+    const trail =
+      since < 0 &&
+      snap > 0 &&
+      (i - edge) * delta <= 0 &&
+      distance < n * snap * 0.55;
+    bar +=
+      i < edge || trail || flash > distance * 0.28
+        ? light("━", flash * (1 - distance / n))
+        : paint("dim", "─");
+  }
+  return bar;
+}
+function editCaption(edit: Edit, width: number, time: number, since: number) {
+  const pulse = 0.5 - 0.5 * Math.cos((time * Math.PI * 2) / 1.2);
+  const label =
+    edit.actor === "model"
+      ? "The model is editing its own context"
+      : "Loading your edited context";
+  const title = label.length + 3 <= width ? label : "Editing context";
+  const shimmer = Array.from(title, (ch, i) =>
+    light(
+      ch,
+      Math.exp(-((((time % 3) / 3) * (title.length + 10) - 5 - i) ** 2) / 16),
+    ),
+  ).join("");
+  const caption =
+    since >= 0
+      ? editLine(edit, width)
+      : " " +
+        light(pulse > 0.66 ? "◆ " : pulse > 0.33 ? "◈ " : "◇ ", pulse) +
+        shimmer;
+  return caption;
 }

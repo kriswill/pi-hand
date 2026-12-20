@@ -25,62 +25,18 @@ export function savedSession(state: RpcSessionState) {
 
 // Ask Pi for fresh state only after the client looks idle. Check both again
 // on the reply: the editor, session or agent may have changed in between.
-export function liveReload(
-  root: string,
-  client: {
-    idle: () => boolean;
-    current: () => string | undefined;
-    probe: () => string | undefined;
-    redraw: () => void;
-    warn: (text: string) => void;
-    restart: (state: RpcSessionState) => void;
-  },
-) {
+export function liveReload(root: string, client: ReloadClient) {
   let revision = 0;
   let pending = "";
   let target: string | undefined;
   let probe: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const watchers: Array<FSWatcher> = [];
   function poll() {
     if (client.idle()) {
       probe = client.probe();
     }
     if (!probe) {
       timer = setTimeout(poll, 250);
-    }
-  }
-  // Parse and resolve local imports without executing edited code. A partial
-  // save must not destroy the running terminal. A newer save supersedes this one.
-  async function check(ticket: number) {
-    let valid = false;
-    try {
-      valid = (
-        await Bun.build({
-          entrypoints: [
-            join(root, "tui/main.ts"),
-            join(root, "scripts/dev-profile.ts"),
-          ],
-          root,
-          target: "bun",
-          packages: "external",
-          throw: false,
-        })
-      ).success;
-    } catch {
-      /* The entry itself may be temporarily missing during a save. */
-    }
-    if (ticket !== revision) {
-      return;
-    }
-    if (valid) {
-      poll();
-    } else {
-      pending = "";
-      client.warn(
-        "Reload failed: source did not build. The old frontend is still running. Fix the edit and save again.",
-      );
-      client.redraw();
     }
   }
   function request(reason: string) {
@@ -91,23 +47,19 @@ export function liveReload(
     clearTimeout(timer);
     probe = undefined;
     const ticket = ++revision;
-    timer = setTimeout(() => void check(ticket), 350);
+    timer = scheduleCheck(
+      root,
+      () => ticket === revision,
+      poll,
+      () => {
+        pending = "";
+        client.warn(buildWarning);
+        client.redraw();
+      },
+    );
     client.redraw();
   }
-  for (const dir of ["src", "tui"]) {
-    const failed = () => client.warn(`Cannot watch ${dir}/. Use /reload.`);
-    try {
-      const watcher = watch(join(root, dir), { recursive: true }, (_, file) => {
-        if (file?.endsWith(".ts")) {
-          request("Source changed");
-        }
-      });
-      watcher.on("error", failed);
-      watchers.push(watcher);
-    } catch {
-      failed();
-    }
-  }
+  const stopWatching = watchSources(root, client, request);
   return {
     get pending() {
       return pending;
@@ -118,24 +70,9 @@ export function liveReload(
         return false;
       }
       probe = undefined;
-      if (
-        !state ||
-        state.sessionId !== client.current() ||
-        (target && target !== state.sessionId)
-      ) {
-        client.warn("Reload cancelled: session changed or unavailable.");
-      } else if (
-        !client.idle() ||
-        state.isCompacting ||
-        state.isStreaming ||
-        state.pendingMessageCount
-      ) {
+      if (!finishProbe(state, target, client)) {
         timer = setTimeout(poll, 250);
         return true;
-      } else if (!savedSession(state)) {
-        client.warn("Reload cancelled: saved session missing or changed.");
-      } else {
-        client.restart(state);
       }
       pending = "";
       client.redraw();
@@ -144,9 +81,7 @@ export function liveReload(
     close() {
       revision++;
       clearTimeout(timer);
-      for (const watcher of watchers) {
-        watcher.close();
-      }
+      stopWatching();
     },
   };
 }
@@ -192,6 +127,9 @@ export class ReloadDraft {
       }
       return;
     }
+    this.insert(data);
+  }
+  private insert(data: string) {
     const paste =
       data.startsWith("\u001b[200~") && data.endsWith("\u001b[201~");
     if (
@@ -209,18 +147,8 @@ export class ReloadDraft {
       }
       return;
     }
-    const value = matchesKey(data, "tab")
-      ? "\t"
-      : matchesKey(data, "shift+enter")
-        ? "\n"
-        : paste
-          ? stripTerminalSequences(
-              data.slice(6, -6).replaceAll(/\r\n?/g, "\n"),
-            ).replaceAll(/(?!\n|\t)\p{Cc}/gu, "")
-          : (decodePrintableKey(data) ?? (/\p{Cc}/u.test(data) ? "" : data));
-    this.append(value);
+    this.append(inputText(data, paste));
   }
-
   private append(value: string) {
     if (!value) {
       return;
@@ -231,4 +159,119 @@ export class ReloadDraft {
     this.submitted = false;
     this.text += value;
   }
+}
+
+type ReloadClient = {
+  idle: () => boolean;
+  current: () => string | undefined;
+  probe: () => string | undefined;
+  redraw: () => void;
+  warn: (text: string) => void;
+  restart: (state: RpcSessionState) => void;
+};
+function watchSources(
+  root: string,
+  client: ReloadClient,
+  request: (reason: string) => void,
+) {
+  const watchers: Array<FSWatcher> = [];
+  for (const dir of ["src", "tui"]) {
+    const failed = () => client.warn(`Cannot watch ${dir}/. Use /reload.`);
+    try {
+      const watcher = watch(join(root, dir), { recursive: true }, (_, file) => {
+        if (file?.endsWith(".ts")) {
+          request("Source changed");
+        }
+      });
+      watcher.on("error", failed);
+      watchers.push(watcher);
+    } catch {
+      failed();
+    }
+  }
+  return () => {
+    for (const watcher of watchers) {
+      watcher.close();
+    }
+  };
+}
+async function builds(root: string) {
+  let valid = false;
+  try {
+    valid = (
+      await Bun.build({
+        entrypoints: [
+          join(root, "tui/main.ts"),
+          join(root, "scripts/dev-profile.ts"),
+        ],
+        root,
+        target: "bun",
+        packages: "external",
+        throw: false,
+      })
+    ).success;
+  } catch {
+    /* The entry itself may be temporarily missing during a save. */
+  }
+  return valid;
+}
+function inputText(data: string, paste: boolean) {
+  return matchesKey(data, "tab")
+    ? "\t"
+    : matchesKey(data, "shift+enter")
+      ? "\n"
+      : paste
+        ? stripTerminalSequences(
+            data.slice(6, -6).replaceAll(/\r\n?/g, "\n"),
+          ).replaceAll(/(?!\n|\t)\p{Cc}/gu, "")
+        : (decodePrintableKey(data) ?? (/\p{Cc}/u.test(data) ? "" : data));
+}
+
+function finishProbe(
+  state: RpcSessionState | undefined,
+  target: string | undefined,
+  client: ReloadClient,
+) {
+  if (
+    !state ||
+    state.sessionId !== client.current() ||
+    (target && target !== state.sessionId)
+  ) {
+    client.warn("Reload cancelled: session changed or unavailable.");
+  } else if (
+    !client.idle() ||
+    state.isCompacting ||
+    state.isStreaming ||
+    state.pendingMessageCount
+  ) {
+    return false;
+  } else if (!savedSession(state)) {
+    client.warn("Reload cancelled: saved session missing or changed.");
+  } else {
+    client.restart(state);
+  }
+  return true;
+}
+const buildWarning =
+  "Reload failed: source did not build. The old frontend is still running. Fix the edit and save again.";
+// Never reload a partial save or a build superseded by a newer edit.
+function scheduleCheck(
+  root: string,
+  current: () => boolean,
+  poll: () => void,
+  fail: () => void,
+) {
+  return setTimeout(
+    () =>
+      void builds(root).then((valid) => {
+        if (current()) {
+          if (valid) {
+            poll();
+          } else {
+            fail();
+          }
+        }
+      }),
+    350,
+  );
 }

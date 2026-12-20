@@ -48,6 +48,9 @@ export function header(client: Client) {
 function widgetArea({ terminal, session }: Client, below: boolean) {
   return lines((width) => {
     const limit = Math.min(6, Math.floor(terminal.rows / 6));
+    if (!limit) {
+      return [];
+    }
     const rows: Array<string> = [];
     for (const widget of session.widgets.values()) {
       if (widget.below !== below) {
@@ -55,12 +58,10 @@ function widgetArea({ terminal, session }: Client, below: boolean) {
       }
       for (const row of widget.rows) {
         if (rows.length >= limit) {
-          if (limit) {
-            rows[limit - 1] = paint(
-              "muted",
-              truncateToWidth("  … more widget lines", width),
-            );
-          }
+          rows[limit - 1] = paint(
+            "muted",
+            truncateToWidth("  … more widget lines", width),
+          );
           return rows;
         }
         rows.push(truncateToWidth("  " + row, width));

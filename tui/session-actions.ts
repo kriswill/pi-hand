@@ -20,7 +20,7 @@ export class SessionActions {
   }
 
   signIn(input: string) {
-    const { scripted, ui, redraw, chat, editor, menu, session } = this.client;
+    const { scripted, ui, chat } = this.client;
     ui.scrollToBottom();
     // Never record login arguments in prompt history or forward them to Pi RPC.
     if (scripted) {
@@ -44,6 +44,10 @@ export class SessionActions {
     chat.note(
       "Choose a provider. Pi will take over the terminal for sign-in, then pi-hand will reopen. Never enter keys in chat.",
     );
+    this.showProviders(blocked);
+  }
+  private showProviders(blocked: () => void) {
+    const { chat, session, menu, editor, redraw } = this.client;
     // Reserve filter input immediately, even while the local catalog loads.
     const current = menu.choose("Loading Pi providers…", [], () => {});
     void discoverProviders()

@@ -4,7 +4,7 @@ import { ReloadDraft } from "./reload.ts";
 import { root, usesBun } from "./layout.ts";
 import { doctor, resumeLauncher } from "./doctor.ts";
 import { signIn } from "./login.ts";
-import type { Provider } from "./login.ts";
+
 import { selfUpdate } from "./self-update.ts";
 import { devLauncher, installed, resumeCommand } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -101,6 +101,14 @@ async function start(
   if (app.actions.login) {
     return app.actions.login;
   }
+  offerResume(app, config, scripted);
+}
+function offerResume(
+  app: ReturnType<typeof wire>,
+  config: Options,
+  scripted: boolean,
+) {
+  const { session } = app.client;
   const { ready, syncFailed, state, observedSession } = session;
   // Only after successful RPC shutdown, not during a switch or an unresolved command.
   if (
@@ -186,59 +194,85 @@ if (args.length === 1 && args[0] === "--version") {
   console.error("pi-hand requires an interactive terminal.");
   process.exitCode = 1;
 } else {
+  await interactive();
+}
+async function interactive() {
   const sandbox =
     args.length === 1 && args[0] === "--demo" ? await demo() : undefined;
-  let recovery: ReloadDraft | undefined;
+  const pending: { recovery?: ReloadDraft } = {};
   try {
-    let config: Options = sandbox?.config ?? options(args);
+    const config: Options = sandbox?.config ?? options(args);
     if (config.devReload && boot.reloadId) {
-      recovery = new ReloadDraft();
+      pending.recovery = new ReloadDraft();
     }
-    let signedIn: boolean | undefined;
-    for (;;) {
-      let provider: Provider | undefined;
-      try {
-        const result = await start(config, !!sandbox, signedIn, recovery);
-        if (result && "reconnect" in result) {
-          recovery = result.draft;
-          config = options(result.reconnect);
-          config.resumeId = result.id === "empty" ? undefined : result.id;
-          boot.incoming = undefined;
-          signedIn = undefined;
-          continue;
-        }
-        if (recovery?.text.trim()) {
-          break;
-        } // Warn in finally on pre-sync exit.
-        recovery = undefined;
-        provider = result;
-      } catch (error) {
-        if (
-          !(error instanceof HandFlagConflict) ||
-          sandbox ||
-          config.args.includes("--no-extensions")
-        ) {
-          throw error;
-        }
-        if (!(await confirmIsolation(error))) {
-          process.exitCode = 1;
-          break;
-        }
-        config.args.push("--no-extensions");
-        continue;
-      }
-      if (!provider) {
-        break;
-      }
-      signedIn = signIn(config, provider);
-    }
+    await runSessions(config, !!sandbox, pending);
   } catch (error) {
     console.error(clean(String(error)));
     process.exitCode = 1;
   } finally {
-    if (recovery?.text.trim()) {
+    if (pending.recovery?.text.trim()) {
       console.error(lostDraft);
     }
     await sandbox?.dispose();
+  }
+}
+
+async function attempt(
+  config: Options,
+  sandbox: boolean,
+  signedIn?: boolean,
+  recovery?: ReloadDraft,
+) {
+  try {
+    return await start(config, sandbox, signedIn, recovery);
+  } catch (error) {
+    if (
+      !HandFlagConflict.is(error) ||
+      sandbox ||
+      config.args.includes("--no-extensions")
+    ) {
+      throw error;
+    }
+    if (!(await confirmIsolation(error))) {
+      process.exitCode = 1;
+      return "cancel" as const;
+    }
+    config.args.push("--no-extensions");
+    return "retry" as const;
+  }
+}
+
+async function runSessions(
+  config: Options,
+  sandbox: boolean,
+  pending: { recovery?: ReloadDraft },
+) {
+  let signedIn: boolean | undefined;
+  for (;;) {
+    const result = await attempt(config, sandbox, signedIn, pending.recovery);
+    if (result === "retry") {
+      continue;
+    }
+    if (result === "cancel") {
+      break;
+    }
+
+    if (result && "reconnect" in result) {
+      pending.recovery = result.draft;
+      config = options(result.reconnect);
+      config.resumeId = result.id === "empty" ? undefined : result.id;
+      boot.incoming = undefined;
+      signedIn = undefined;
+      continue;
+    }
+    if (pending.recovery?.text.trim()) {
+      break;
+    } // Warn in finally on pre-sync exit.
+    pending.recovery = undefined;
+    const provider = result;
+    if (!provider) {
+      break;
+    }
+    signedIn = signIn(config, provider);
   }
 }

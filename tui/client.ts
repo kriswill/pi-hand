@@ -81,6 +81,13 @@ class Session {
 
 export type Client = ReturnType<typeof createClient>;
 
+function screen() {
+  initTheme("dark");
+  const terminal = new ProcessTerminal();
+  const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
+  const redraw = () => ui.requestRender();
+  return { terminal, ui, redraw };
+}
 function createClient(
   config: Options,
   scripted: boolean,
@@ -88,28 +95,14 @@ function createClient(
   pending: () => { reason: string; hint?: string } | undefined,
 ) {
   const session = new Session();
-  initTheme("dark");
-  const terminal = new ProcessTerminal();
-  const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
-  const redraw = () => ui.requestRender();
+  const { terminal, ui, redraw } = screen();
   const update = updates(pkg.version, scripted, process.env);
   const packaged = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const clock = activityClock(redraw);
   const edit = editStage(redraw);
   const chat = new Conversation(redraw, scripted);
   const run = new Run(chat, config.devReload);
-  const editor = makeEditor(
-    ui,
-    () =>
-      run.busy
-        ? "Write to the model; it reads this before its next step"
-        : "Ask anything · / commands · @ files",
-    pending,
-  );
-  const menu = new CommandMenu(() => terminal.rows);
-  editor.setAutocompleteProvider(
-    new CombinedAutocompleteProvider([], config.cwd),
-  );
+  const { editor, menu } = input(ui, terminal, run, config, pending);
   const checkpoint = config.workspace ? new Checkpoint(config.cwd) : undefined;
   const canRecover = () =>
     checkpoint?.allows(session.trustedSession, session.state?.sessionId) ??
@@ -219,4 +212,26 @@ function stopWork({ dialog, run, session, api }: Client) {
   if (session.shell.running) {
     api.send({ type: "abort_bash" });
   }
+}
+
+function input(
+  ui: TuiAltScreen,
+  terminal: ProcessTerminal,
+  run: Run,
+  config: Options,
+  pending: () => { reason: string; hint?: string } | undefined,
+) {
+  const editor = makeEditor(
+    ui,
+    () =>
+      run.busy
+        ? "Write to the model; it reads this before its next step"
+        : "Ask anything · / commands · @ files",
+    pending,
+  );
+  const menu = new CommandMenu(() => terminal.rows);
+  editor.setAutocompleteProvider(
+    new CombinedAutocompleteProvider([], config.cwd),
+  );
+  return { editor, menu };
 }

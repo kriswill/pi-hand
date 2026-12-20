@@ -31,16 +31,9 @@ export class Keys {
   }
 
   private handle(data: string) {
-    const { drafts, restart } = this.controls;
-    const { redraw, editor, menu, dialog, session } = this.client;
-    const eligible =
-      session.ready &&
-      !session.closing &&
-      !dialog.active &&
-      !drafts.paste.active &&
-      !drafts.readingClipboard &&
-      !menu.choosing &&
-      !/^\s*[!/]/.test(editor.getText());
+    const { restart } = this.controls;
+    const { redraw, session } = this.client;
+    const eligible = this.pasteEligible();
     if (this.pairedPaste(data, eligible)) {
       data = "\u0016";
     }
@@ -67,6 +60,11 @@ export class Keys {
     if (session.closing) {
       return { consume: true };
     }
+    return this.dispatch(data, eligible);
+  }
+  private dispatch(data: string, eligible: boolean) {
+    const { dialog } = this.client;
+    const { drafts } = this.controls;
     if (dialog.active) {
       if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
         dialog.cancel();
@@ -90,16 +88,7 @@ export class Keys {
       );
       redraw();
     } else if (drafts.readingClipboard) {
-      if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
-        drafts.cancelPaste();
-        redraw();
-      } else if (
-        !matchesKey(data, "enter") &&
-        !matchesKey(data, "alt+enter") &&
-        !matchesKey(data, "ctrl+v")
-      ) {
-        return false;
-      }
+      return this.clipboardKey(data);
     } else if (
       eligible &&
       (matchesKey(data, "ctrl+v") ||
@@ -118,15 +107,7 @@ export class Keys {
       menu.dismiss();
       models.cancelPicker();
       redraw();
-    } else if (
-      drafts.pictures.count &&
-      !menu.choosing &&
-      ((matchesKey(data, "backspace") &&
-        !editor.getCursor().line &&
-        !editor.getCursor().col) ||
-        (drafts.justStaged &&
-          (matchesKey(data, "ctrl+-") || data === "\u001f")))
-    ) {
+    } else if (this.removeKey(data)) {
       drafts.pictures.remove(present(drafts.pictures.current.at(-1)).id);
       drafts.justStaged = false;
       redraw();
@@ -152,8 +133,8 @@ export class Keys {
     return true;
   }
   private shortcut(data: string) {
-    const { exit, models, playback } = this.controls;
-    const { api, redraw, chat, run, editor, menu } = this.client;
+    const { models } = this.controls;
+    const { redraw, editor, menu } = this.client;
     if (matchesKey(data, "escape") && models.cancelPicker()) {
       return true;
     } else if (
@@ -172,7 +153,15 @@ export class Keys {
       menu.dismiss();
       editor.setText("");
       redraw();
-    } else if (matchesKey(data, "ctrl+o")) {
+    } else {
+      return this.runShortcut(data);
+    }
+    return true;
+  }
+  private runShortcut(data: string) {
+    const { exit, playback } = this.controls;
+    const { editor, chat, api, run } = this.client;
+    if (matchesKey(data, "ctrl+o")) {
       if (!isKeyRepeat(data)) {
         chat.toggle();
       }
@@ -202,5 +191,48 @@ export class Keys {
       return;
     }
     return true;
+  }
+  private pasteEligible() {
+    const { session, dialog, menu, editor } = this.client;
+    const { drafts } = this.controls;
+    const eligible =
+      session.ready &&
+      !session.closing &&
+      !dialog.active &&
+      !drafts.paste.active &&
+      !drafts.readingClipboard &&
+      !menu.choosing &&
+      !/^\s*[!/]/.test(editor.getText());
+    return eligible;
+  }
+
+  private clipboardKey(data: string) {
+    const { drafts } = this.controls;
+    const { redraw } = this.client;
+    if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
+      drafts.cancelPaste();
+      redraw();
+    } else if (
+      !matchesKey(data, "enter") &&
+      !matchesKey(data, "alt+enter") &&
+      !matchesKey(data, "ctrl+v")
+    ) {
+      return false;
+    }
+    return true;
+  }
+
+  private removeKey(data: string) {
+    const { drafts } = this.controls;
+    const { editor, menu } = this.client;
+    return (
+      drafts.pictures.count &&
+      !menu.choosing &&
+      ((matchesKey(data, "backspace") &&
+        !editor.getCursor().line &&
+        !editor.getCursor().col) ||
+        (drafts.justStaged &&
+          (matchesKey(data, "ctrl+-") || data === "\u001f")))
+    );
   }
 }

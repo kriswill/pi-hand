@@ -13,6 +13,7 @@ export function localImageLinks(text: string, cwd: string) {
     if (
       token.type !== "image" ||
       paths.size >= 12 ||
+      typeof token.href !== "string" ||
       token.href.length > 4096
     ) {
       return;

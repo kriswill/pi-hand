@@ -44,7 +44,7 @@ export class Events {
 
   private extension(e: RpcExtensionUIRequest) {
     const { drafts, playback } = this.controls;
-    const { edit, chat, editor, dialog, status, session } = this.client;
+    const { edit, chat, editor, dialog, status } = this.client;
     switch (e.method) {
       case "notify":
         if (playback.saved(e.message) && e.notifyType === "info") {
@@ -56,14 +56,7 @@ export class Events {
       case "setStatus":
         return this.extensionStatus(e);
       case "setWidget":
-        if (e.widgetLines?.length) {
-          session.widgets.set(e.widgetKey, {
-            below: e.widgetPlacement === "belowEditor",
-            rows: e.widgetLines.flatMap((line) => clean(line).split("\n")),
-          });
-        } else {
-          session.widgets.delete(e.widgetKey);
-        }
+        this.widget(e);
         break;
       case "setTitle":
         break;
@@ -88,18 +81,10 @@ export class Events {
   private extensionStatus(
     e: Extract<RpcExtensionUIRequest, { method: "setStatus" }>,
   ) {
-    const { restart } = this.controls;
-    const { run, session } = this.client;
+    const { session } = this.client;
     const signal = readStatus(e.statusKey, e.statusText);
     if (signal?.kind === "reload") {
-      if (
-        restart.reload &&
-        run.busy &&
-        session.state &&
-        signal.value === session.state.sessionId
-      ) {
-        restart.reload.request("Model requested reload");
-      }
+      this.requestReload(signal.value);
     } else if (signal?.kind === "workspace") {
       session.trustedSession = signal.value;
     } else if (signal?.kind === "edit") {
@@ -127,7 +112,65 @@ export class Events {
   }
   private agent(e: JsonAgentSessionEvent) {
     const { playback, restart, stats } = this.controls;
-    const { edit, run, status, devHandoff, session } = this.client;
+    const { run, status, devHandoff, session } = this.client;
+    this.observeSession(e);
+    playback.observe(e);
+    if (e.type === "message_end") {
+      devHandoff?.observe(e.message);
+      stats.schedule();
+    }
+    const outcome = run.event(e);
+    this.activity(e);
+    playback.advance(e);
+    if (outcome) {
+      devHandoff?.settle(
+        outcome === "completed" && !!restart.reload?.pending && !run.queued,
+      );
+      playback.settle(outcome);
+      status(outcome === "failed" ? "error" : "done");
+      this.sync.refresh();
+      if (outcome === "completed" || outcome === "truncated") {
+        stats.pressure.settle(session.state?.sessionId, session.syncing);
+      }
+    }
+  }
+  private activity(e: JsonAgentSessionEvent) {
+    const { status } = this.client;
+    const { stats } = this.controls;
+    if (e.type === "agent_start") {
+      stats.pressure.cancel();
+      status("working");
+    }
+    if (e.type === "compaction_end" && !e.errorMessage && !e.aborted) {
+      stats.pressure.reset();
+      stats.schedule();
+    }
+  }
+  private widget(e: Extract<RpcExtensionUIRequest, { method: "setWidget" }>) {
+    const { session } = this.client;
+    if (e.widgetLines?.length) {
+      session.widgets.set(e.widgetKey, {
+        below: e.widgetPlacement === "belowEditor",
+        rows: e.widgetLines.flatMap((line) => clean(line).split("\n")),
+      });
+    } else {
+      session.widgets.delete(e.widgetKey);
+    }
+  }
+  private requestReload(id?: string) {
+    const { restart } = this.controls;
+    const { run, session } = this.client;
+    if (
+      restart.reload &&
+      run.busy &&
+      session.state &&
+      id === session.state.sessionId
+    ) {
+      restart.reload.request("Model requested reload");
+    }
+  }
+  private observeSession(e: JsonAgentSessionEvent) {
+    const { edit, session } = this.client;
     // First-turn interruption can close RPC before the settled state refresh.
     if (
       session.ready &&
@@ -141,32 +184,6 @@ export class Events {
     }
     if (e.type === "agent_settled" && e.aborted) {
       edit.finish();
-    }
-    playback.observe(e);
-    if (e.type === "message_end") {
-      devHandoff?.observe(e.message);
-      stats.schedule();
-    }
-    const outcome = run.event(e);
-    if (e.type === "agent_start") {
-      stats.pressure.cancel();
-      status("working");
-    }
-    if (e.type === "compaction_end" && !e.errorMessage && !e.aborted) {
-      stats.pressure.reset();
-      stats.schedule();
-    }
-    playback.advance(e);
-    if (outcome) {
-      devHandoff?.settle(
-        outcome === "completed" && !!restart.reload?.pending && !run.queued,
-      );
-      playback.settle(outcome);
-      status(outcome === "failed" ? "error" : "done");
-      this.sync.refresh();
-      if (outcome === "completed" || outcome === "truncated") {
-        stats.pressure.settle(session.state?.sessionId, session.syncing);
-      }
     }
   }
 }

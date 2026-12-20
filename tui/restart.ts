@@ -122,15 +122,9 @@ export class Restart {
     }
   }
 
-  private continueTask(key: string) {
-    const { api, chat, run, editor, dialog, session } = this.client;
-    if (
-      session.state &&
-      this.trustedDev(session.state.sessionId) &&
-      key === handoffKey(session.state, this.restoredMark) &&
-      !session.state.isStreaming &&
-      !session.state.isCompacting &&
-      !session.state.pendingMessageCount &&
+  private idleForHandoff() {
+    const { run, editor, dialog, session } = this.client;
+    return (
       !run.busy &&
       !session.closing &&
       !dialog.active &&
@@ -139,7 +133,19 @@ export class Restart {
       !this.drafts.paste.active &&
       !this.drafts.readingClipboard &&
       !this.drafts.pictures.count &&
-      !this.reload?.pending &&
+      !this.reload?.pending
+    );
+  }
+  private continueTask(key: string) {
+    const { api, chat, session } = this.client;
+    if (
+      session.state &&
+      this.trustedDev(session.state.sessionId) &&
+      key === handoffKey(session.state, this.restoredMark) &&
+      !session.state.isStreaming &&
+      !session.state.isCompacting &&
+      !session.state.pendingMessageCount &&
+      this.idleForHandoff() &&
       !this.models.failed &&
       !noModel(session.state.model)
     ) {

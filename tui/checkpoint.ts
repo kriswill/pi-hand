@@ -127,26 +127,27 @@ export class Checkpoint {
   get active() {
     return !!this.base;
   }
+  private create(arg: string) {
+    if (!arg) {
+      return this.base
+        ? `Checkpoint: ${this.base.file}. /diff to review, /discard to forget.`
+        : "Use /checkpoint relative/path before making changes.";
+    }
+    if (this.base) {
+      throw Error("Use /discard to forget the current checkpoint first.");
+    }
+    if (
+      !arg.split("/").every((s) => /^[\w][\w. -]*$/.test(s) && !s.endsWith(" "))
+    ) {
+      throw Error("Use a non-hidden project-relative file path.");
+    }
+    const path = resolve(this.root, arg);
+    this.base = { file: arg, path, version: read(path) };
+    return `Checkpoint saved in memory: ${arg}. Use /diff after changes.`;
+  }
   command(cmd: string, arg: string) {
     if (cmd === "/checkpoint") {
-      if (!arg) {
-        return this.base
-          ? `Checkpoint: ${this.base.file}. /diff to review, /discard to forget.`
-          : "Use /checkpoint relative/path before making changes.";
-      }
-      if (this.base) {
-        throw Error("Use /discard to forget the current checkpoint first.");
-      }
-      if (
-        !arg
-          .split("/")
-          .every((s) => /^[\w][\w. -]*$/.test(s) && !s.endsWith(" "))
-      ) {
-        throw Error("Use a non-hidden project-relative file path.");
-      }
-      const path = resolve(this.root, arg);
-      this.base = { file: arg, path, version: read(path) };
-      return `Checkpoint saved in memory: ${arg}. Use /diff after changes.`;
+      return this.create(arg);
     }
     if (cmd === "/discard") {
       this.clear();
@@ -177,6 +178,14 @@ export class Checkpoint {
         "Missing or stale confirmation. Run /diff and check all changes first.",
       );
     }
+    return this.restore(file, path, version, current);
+  }
+  private restore(
+    file: string,
+    path: string,
+    version: ReturnType<typeof read>,
+    current: ReturnType<typeof read>,
+  ) {
     const folder = join(this.root, `.pi-hand-${token()}`),
       backup = join(folder, "before-undo"),
       replacement = join(folder, "restored");

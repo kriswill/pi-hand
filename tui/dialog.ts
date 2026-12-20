@@ -26,6 +26,56 @@ export function dialogs(
   const content = new Container();
   let pending: Question | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const { panel, readable, reset } = dialogPanel(ui, content, () => !!pending);
+  function close() {
+    clearTimeout(timer);
+    pending = undefined;
+    reset();
+    content.clear();
+    restore();
+  }
+  function cancel() {
+    if (!pending) {
+      return;
+    }
+    send({ type: "extension_ui_response", id: pending.id, cancelled: true });
+    close();
+  }
+  function ask(q: Question) {
+    // Never redirect keystrokes between overlapping dialogs.
+    if (pending) {
+      send({ type: "extension_ui_response", id: q.id, cancelled: true });
+      return;
+    }
+    pending = q;
+    const input = questionInput(ui, content, q);
+    input.onSubmit = (value) => {
+      if (pending !== q || !readable()) {
+        return;
+      }
+      if (!answer(q, value, send)) {
+        return;
+      }
+      close();
+    };
+    content.addChild(input);
+    ui.setFocus(input);
+    if ("timeout" in q && q.timeout !== undefined) {
+      timer = setTimeout(close, q.timeout);
+    }
+  }
+  return {
+    panel,
+    ask,
+    cancel,
+    readable,
+    get active() {
+      return !!pending;
+    },
+  };
+}
+
+function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
   // The dialog is the only fixed-height child while active. Never let the
   // stack clip off the top of a question while retaining the input below it.
   let shown: { width: number; height: number } | undefined;
@@ -38,7 +88,7 @@ export function dialogs(
     },
     render(width) {
       shown = undefined;
-      if (!pending) {
+      if (!active()) {
         return [];
       }
       const height = ui.terminal.rows;
@@ -59,86 +109,61 @@ export function dialogs(
         .map((line) => paint("accent", truncateToWidth(line, width)));
     },
   };
-  function close() {
-    clearTimeout(timer);
-    pending = undefined;
-    shown = undefined;
-    content.clear();
-    restore();
-  }
-  function cancel() {
-    if (!pending) {
-      return;
-    }
-    send({ type: "extension_ui_response", id: pending.id, cancelled: true });
-    close();
-  }
-  function ask(q: Question) {
-    // Never redirect keystrokes between overlapping dialogs.
-    if (pending) {
-      send({ type: "extension_ui_response", id: q.id, cancelled: true });
-      return;
-    }
-    pending = q;
-    const detail =
-      q.method === "confirm"
-        ? `${q.message}\nType yes to confirm; Esc cancels.`
-        : q.method === "select"
-          ? q.options.map((v, i) => `${i + 1}. ${v}`).join("\n")
-          : "";
-    content.addChild(
-      new Text(paint("accent", clean(`${q.title}\n${detail}`)), 1, 0),
-    );
-    const hint =
-      q.method === "input" &&
-      q.placeholder &&
-      q.placeholder.trim().toLowerCase() !== "yes" &&
-      !q.placeholder.startsWith(reviewPrefix)
-        ? "Hint: " + clean(q.placeholder).replaceAll(/\s+/g, " ")
-        : undefined;
-    const input = makeDialogEditor(ui, () =>
-      q.method === "select" ? "Enter a number" : hint || "Esc to cancel",
-    );
-    if (q.method === "editor") {
-      input.setText(q.prefill ?? "");
-    }
-    input.onSubmit = (value) => {
-      if (pending !== q || !readable()) {
-        return;
-      }
-      const base = { type: "extension_ui_response" as const, id: q.id };
-      if (q.method === "input" && q.placeholder?.startsWith(reviewPrefix)) {
-        if (value !== "yes" || clean(q.title) !== q.title) {
-          send({ ...base, cancelled: true });
-        } else {
-          send({ ...base, value: response(q.placeholder, q.title) });
-        }
-      } else if (q.method === "confirm") {
-        send({ ...base, confirmed: value === "yes" });
-      } else if (q.method === "select") {
-        const option = q.options[Number(value) - 1];
-        if (option === undefined) {
-          return;
-        }
-        send({ ...base, value: option });
-      } else {
-        send({ ...base, value });
-      }
-      close();
-    };
-    content.addChild(input);
-    ui.setFocus(input);
-    if ("timeout" in q && q.timeout !== undefined) {
-      timer = setTimeout(close, q.timeout);
-    }
-  }
   return {
     panel,
-    ask,
-    cancel,
     readable,
-    get active() {
-      return !!pending;
+    reset: () => {
+      shown = undefined;
     },
   };
+}
+function questionInput(ui: TUI, content: Container, q: Question) {
+  const detail =
+    q.method === "confirm"
+      ? `${q.message}\nType yes to confirm; Esc cancels.`
+      : q.method === "select"
+        ? q.options.map((v, i) => `${i + 1}. ${v}`).join("\n")
+        : "";
+  content.addChild(
+    new Text(paint("accent", clean(`${q.title}\n${detail}`)), 1, 0),
+  );
+  const hint =
+    q.method === "input" &&
+    q.placeholder &&
+    q.placeholder.trim().toLowerCase() !== "yes" &&
+    !q.placeholder.startsWith(reviewPrefix)
+      ? "Hint: " + clean(q.placeholder).replaceAll(/\s+/g, " ")
+      : undefined;
+  const input = makeDialogEditor(ui, () =>
+    q.method === "select" ? "Enter a number" : hint || "Esc to cancel",
+  );
+  if (q.method === "editor") {
+    input.setText(q.prefill ?? "");
+  }
+  return input;
+}
+function answer(
+  q: Question,
+  value: string,
+  send: (reply: RpcExtensionUIResponse) => void,
+) {
+  const base = { type: "extension_ui_response" as const, id: q.id };
+  if (q.method === "input" && q.placeholder?.startsWith(reviewPrefix)) {
+    if (value !== "yes" || clean(q.title) !== q.title) {
+      send({ ...base, cancelled: true });
+    } else {
+      send({ ...base, value: response(q.placeholder, q.title) });
+    }
+  } else if (q.method === "confirm") {
+    send({ ...base, confirmed: value === "yes" });
+  } else if (q.method === "select") {
+    const option = q.options[Number(value) - 1];
+    if (option === undefined) {
+      return false;
+    }
+    send({ ...base, value: option });
+  } else {
+    send({ ...base, value });
+  }
+  return true;
 }

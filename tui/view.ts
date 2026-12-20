@@ -272,7 +272,11 @@ export class Conversation extends Container {
     // visible, and let the native Markdown renderer lay out each section.
     let prose = "";
     for (const token of new Marked().lexer(source)) {
-      if (token.type === "code" && token.text.split("\n").length > 10) {
+      if (
+        token.type === "code" &&
+        typeof token.text === "string" &&
+        token.text.split("\n").length > 10
+      ) {
         this.markdown(prose, false);
         this.markdown(token.raw, true);
         prose = "";

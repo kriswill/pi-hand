@@ -1,3 +1,4 @@
+import type { JsonObject } from "../src/values.ts";
 import { homedir } from "node:os";
 import { existsSync, writeFileSync } from "node:fs";
 import { join, win32, posix } from "node:path";
@@ -117,11 +118,7 @@ export function resumeCommand(
     `${command ?? launcher} ${key ? `--resume ${key}` : `--session ${quotedFile}`}`;
   if (windows) {
     // PowerShell treats curly quotes as syntax too. Skip ambiguous hints.
-    if (
-      !drivePath(root) ||
-      !drivePath(file) ||
-      /[\u2018-\u201b]/u.test(root + file)
-    ) {
+    if (!safeResume(root, file)) {
       return;
     }
 
@@ -139,10 +136,7 @@ export function resumeCommand(
 
 // Pi's official installer optionally provisions Portable Git outside PATH.
 // Carry just that shell choice into the disposable demo, not the real profile.
-export function fixtureShell(
-  agent: string,
-  settings: Record<string, unknown> = {},
-) {
+export function fixtureShell(agent: string, settings: JsonObject = {}) {
   const shellPath = join(
     homedir(),
     ".pi",
@@ -163,3 +157,11 @@ export function fixtureShell(
 
 export const quotePosix = (s: string) =>
   "'" + s.replaceAll("'", String.raw`'\''`) + "'";
+
+function safeResume(root: string, file: string) {
+  return !(
+    !drivePath(root) ||
+    !drivePath(file) ||
+    /[\u2018-\u201b]/u.test(root + file)
+  );
+}

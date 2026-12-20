@@ -120,7 +120,7 @@ export class Submission {
   }
 
   private local(cmd: string, arg: string) {
-    const { actions, drafts, stats } = this.controls;
+    const { actions, stats } = this.controls;
     const { chat, menu } = this.client;
     switch (cmd) {
       case "/checkpoint":
@@ -139,12 +139,26 @@ export class Submission {
         return chat.addChild(helpPanel(menu.items));
       case "/skills":
         return this.skillsList();
+      default:
+        return this.mutate(cmd, arg);
+    }
+  }
+  private mutate(cmd: string, arg: string) {
+    switch (cmd) {
       case "/model":
       case "/effort":
       case "/rename":
       case "/fork":
       case "/new":
         return this.sessionCommand(cmd, arg);
+      default:
+        return this.draftCommand(cmd, arg);
+    }
+  }
+  private draftCommand(cmd: string, arg: string) {
+    const { drafts } = this.controls;
+    const { chat } = this.client;
+    switch (cmd) {
       case "/preview":
         return drafts.showPreview(arg);
       case "/detach":
@@ -242,25 +256,14 @@ export class Submission {
     text: string,
     followUp: boolean,
   ) {
-    const { drafts, playback, restart } = this.controls;
-    const { api, chat, editor, devHandoff, session } = this.client;
+    const { drafts, playback } = this.controls;
+    const { api, chat, editor } = this.client;
     if (action.kind === "context") {
-      const id = api.send({
-        type: "prompt",
-        message: "/hand context",
-        streamingBehavior: "steer",
-      });
-      if (id) {
-        drafts.sent(id, { text });
-      }
+      this.sendContext(text);
       return;
     }
     const slash = action.kind === "remote";
-    if (
-      drafts.pictures.count &&
-      !slash &&
-      !session.state?.model?.input.includes("image")
-    ) {
+    if (!slash && this.unsupportedImages()) {
       chat.note("This model does not accept images. Use /detach.", true);
       editor.setText(text);
       return;
@@ -276,11 +279,34 @@ export class Submission {
       streamingBehavior: followUp ? "followUp" : "steer",
     });
     if (id) {
-      devHandoff?.reset(!slash && !restart.reload?.pending);
+      this.resetHandoff(slash);
       drafts.sent(id, { text, pictures: staged });
       if (staged) {
         drafts.pictures.show();
       }
+    }
+  }
+  private unsupportedImages() {
+    return (
+      this.controls.drafts.pictures.count &&
+      !this.client.session.state?.model?.input.includes("image")
+    );
+  }
+  private resetHandoff(slash: boolean) {
+    this.client.devHandoff?.reset(
+      !slash && !this.controls.restart.reload?.pending,
+    );
+  }
+  private sendContext(text: string) {
+    const { api } = this.client;
+    const { drafts } = this.controls;
+    const id = api.send({
+      type: "prompt",
+      message: "/hand context",
+      streamingBehavior: "steer",
+    });
+    if (id) {
+      drafts.sent(id, { text });
     }
   }
 }
