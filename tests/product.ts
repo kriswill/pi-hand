@@ -68,7 +68,7 @@ try {
     "107",
     "-y",
     "36",
-    '"$CLIENT" --no-mcp --no-extensions --workspace --provider localtest --model fixture; echo EXIT=$?; exec bash --norc',
+    '"$CLIENT" --no-mcp --no-extensions --tools bash,read --workspace --provider localtest --model fixture; echo EXIT=$?; exec bash --norc',
   );
   assert.match(await wait("fixture · off"), /pi-hand v\d+\.\d+\.\d+/);
   await wait("Starting Pi", true);
@@ -102,6 +102,10 @@ try {
   propose("First");
   await enter("original task", "Worked for");
   assert.match(JSON.stringify(requests[0]?.tools), /sessionTitle/);
+  assert.deepEqual(
+    requests[0]?.tools?.map((t) => t.function.name),
+    ["bash"],
+  );
   assert.doesNotMatch(requests[0]!.messages[0]!.content, /sessionTitle/);
   await Bun.sleep(200);
   tm("send-keys", "-l", "/new");
@@ -160,7 +164,7 @@ try {
     "-k",
     "-c",
     cwd,
-    `${hint}; echo EXIT=$?; exec bash --norc`,
+    `${hint} --tools bash,read; echo EXIT=$?; exec bash --norc`,
   );
   await wait("ORIGINAL ANSWER");
   await wait("Loading session", true);
@@ -218,6 +222,11 @@ try {
   fixture.reply = "LOCKED ANSWER";
   await enter("next topic", "LOCKED ANSWER");
   assert.doesNotMatch(JSON.stringify(requests[10]!.tools), /sessionTitle/);
+  for (const request of requests)
+    assert.deepEqual(
+      request.tools?.map((t) => t.function.name),
+      ["bash"],
+    );
   await enter("/quit", "EXIT=0");
   console.log("Local checkpoint, project browsing and title ownership passed");
 } finally {

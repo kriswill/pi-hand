@@ -9,6 +9,7 @@ import {
 import { Type } from "typebox";
 import { activity, compactBash } from "./tool-view.ts";
 import { ShellOutput } from "./output.ts";
+import { shellOnly } from "./profile.ts";
 
 import { reserved } from "./context/inventory.ts";
 import type { Helper } from "./context/pictx.ts";
@@ -158,6 +159,9 @@ export function registerBash(
   let active = false;
   return (titles: boolean) => {
     if (active === titles) return;
+    // Pi refreshes the entire registry on registration, reactivating every
+    // --tools match. Preserve the pre-refresh selection, even if Bash is off.
+    const selected = shellOnly(pi.getActiveTools());
     pi.registerTool({
       ...tool,
       parameters: titles
@@ -172,6 +176,7 @@ export function registerBash(
           })
         : parameters,
     });
+    pi.setActiveTools(selected);
     active = titles;
   };
 }
