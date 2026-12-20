@@ -1,3 +1,5 @@
+import { pendingWork } from "./pending.ts";
+import { clientAttached } from "../client-channel.ts";
 import type { Pair } from "./inventory.ts";
 import { bashReceipt, uniqueCall } from "./receipt.ts";
 import type { BashCall } from "./receipt.ts";
@@ -138,6 +140,14 @@ function proposalPrompt(decision: Decision, pair: Pair) {
   );
 }
 
+function expired(ctx: ExtensionContext) {
+  ctx.ui.notify(
+    "Context proposal expired; no change. A fresh proposal is required.",
+    "warning",
+  );
+  return false;
+}
+
 export function setupProposals(
   pi: ExtensionAPI,
   enabled: (ctx: ExtensionContext) => boolean,
@@ -146,10 +156,8 @@ export function setupProposals(
   automatic = () => false,
 ) {
   const grant = exclusionGrant();
-  let declinedThisRun = false;
   const batches = (ctx: ExtensionContext) =>
     batchEnabled() && canReview(pi, ctx);
-  let pending: Pending | undefined;
   // A pending tool result is durable. Only its immediately following request
   // (or a retry at that same leaf) can carry an authoritative outcome.
   let outcome:
@@ -160,29 +168,14 @@ export function setupProposals(
         saved?: Decision | Batch;
       }
     | undefined;
-  let epoch = 0;
-  const expire = () => {
+  const work = pendingWork<Pending>(pi, () => {
     grant.clear();
-    pending = undefined;
     outcome = undefined;
-    epoch++;
-  };
-  // Pi also starts an agent on internal retries and continuations.
-  pi.on("agent_start", expire);
-  const reset = () => {
-    declinedThisRun = false;
-    expire();
-  };
-  pi.on("session_start", reset);
-  pi.on("session_tree", expire);
-  pi.on("session_shutdown", expire);
-  pi.on("session_before_compact", expire);
-  pi.on("session_compact", expire);
-  pi.on("agent_settled", reset);
+  });
   const allowed = (ctx: ExtensionContext) =>
     enabled(ctx) && canPropose(pi, ctx);
   async function permission(args: string, ctx: ExtensionContext) {
-    expire();
+    work.expire();
     if (args === "revoke") {
       return ctx.ui.notify("Grant and pending proposal revoked.", "info");
     }
@@ -207,11 +200,11 @@ export function setupProposals(
       isError: true,
       details: undefined,
     };
-    if (pending) {
-      expire();
+    if (work.pending()) {
+      work.expire();
       return reject;
     }
-    if (declinedThisRun && !grant.pending()) {
+    if (work.declined() && !grant.pending()) {
       return {
         ...reject,
         content: [
@@ -237,7 +230,7 @@ export function setupProposals(
     if (!uniqueCall(view, p)) {
       return reject;
     }
-    pending = p;
+    work.store(p);
     return {
       content: [{ type: "text", text: receipt }],
       details: undefined,
@@ -245,23 +238,19 @@ export function setupProposals(
     };
   };
 
-  async function commit(
+  function reviewSnapshot(
+    p: Pending,
     messages: ContextEvent["messages"],
     ctx: ExtensionContext,
   ) {
-    const p = pending;
-    pending = undefined; // A retry never consumes the same authorization twice.
-    if (!p) {
-      return false;
-    }
-    const version = epoch,
+    const fresh = work.freshness(),
       manager = ctx.sessionManager;
     const resultId = manager.getLeafId();
     const decision = p.decision;
     const verify = () => {
       if (
         !allowed(ctx) ||
-        version !== epoch ||
+        !fresh() ||
         !resultId ||
         bashReceipt(manager, p, receipt)?.id !== resultId
       ) {
@@ -283,34 +272,41 @@ export function setupProposals(
       }
       return view;
     };
-    const stale = () => {
-      ctx.ui.notify(
-        "Context proposal expired; no change. A fresh proposal is required.",
-        "warning",
-      );
+    return { resultId, verify };
+  }
+  async function commit(
+    messages: ContextEvent["messages"],
+    ctx: ExtensionContext,
+  ) {
+    const p = work.take(); // A retry never consumes the same authorization twice.
+    if (!p) {
       return false;
-    };
+    }
+    const { resultId, verify } = reviewSnapshot(p, messages, ctx);
+    const decision = p.decision;
     const view = verify();
     if (!view || !resultId) {
-      return stale();
+      return expired(ctx);
     }
     const resolved = { session: p.session, result: resultId, call: p.call };
     const timeout = proactive() ? 60_000 : undefined;
     const declined = () => {
       if (verify()) {
-        declinedThisRun = proactive();
+        if (proactive()) {
+          work.decline();
+        }
         outcome = resolved;
-        if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true) {
+        if (clientAttached(pi, ctx)) {
           ctx.ui.notify("Context edit declined. No change.", "info");
         }
       } else {
-        return stale();
+        return expired(ctx);
       }
       return false;
     };
     if (decision.v !== 1) {
       grant.clear();
-      if (declinedThisRun) {
+      if (work.declined()) {
         return declined();
       }
       if (
@@ -320,7 +316,7 @@ export function setupProposals(
         return declined();
       }
       if (!verify()) {
-        return stale();
+        return expired(ctx);
       }
       saveEdit(pi, ctx, decision, "model");
       outcome = { ...resolved, saved: decision };
@@ -332,11 +328,11 @@ export function setupProposals(
     }
     const pair = view.pairs.get(decision.id);
     if (!pair) {
-      return stale();
+      return expired(ctx);
     }
     const prompt = proposalPrompt(decision, pair);
     const delegated = grant.consume(ctx, decision, p.leaf);
-    if (declinedThisRun && !delegated) {
+    if (work.declined() && !delegated) {
       return declined();
     }
     if (
@@ -348,7 +344,7 @@ export function setupProposals(
       return declined();
     }
     if (!verify()) {
-      return stale();
+      return expired(ctx);
     }
     const authorization = delegated
       ? "delegated"
@@ -414,7 +410,7 @@ export function setupProposals(
     commit,
     permission,
     report,
-    declined: () => declinedThisRun,
+    declined: work.declined,
     hasOutcome: () => !!outcome,
   };
 }

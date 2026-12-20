@@ -1,3 +1,4 @@
+import { pendingWork } from "./pending.ts";
 import { liveContext } from "./capabilities.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -69,33 +70,15 @@ export function setupRecall(
   enabled: (ctx: ExtensionContext) => boolean,
   confirm = () => false,
 ) {
-  let pending: Pending | undefined;
   let remaining = 4; // per loaded extension; navigating the tree never replenishes it
-  let epoch = 0;
-  let declined = false;
-  const expire = () => {
-    epoch++;
-    pending = undefined;
-  };
-  // Pi also starts an agent on internal retries and continuations.
-  pi.on("agent_start", expire);
-  const reset = () => {
-    declined = false;
-    expire();
-  };
-  pi.on("agent_settled", reset);
-  pi.on("session_start", reset);
-  pi.on("session_tree", expire);
-  pi.on("session_shutdown", expire);
-  pi.on("session_before_compact", expire);
-  pi.on("session_compact", expire);
-  pi.on("model_select", expire);
+  const work = pendingWork<Pending>(pi);
+  pi.on("model_select", work.expire);
   const allowed = (ctx: ExtensionContext) =>
     enabled(ctx) &&
-    (!confirm() || (ctx.hasUI && !declined)) &&
+    (!confirm() || (ctx.hasUI && !work.declined())) &&
     liveContext(pi, ctx);
   const offer: Helper = async (command, call, ctx, signal) => {
-    expire();
+    work.expire();
     const reject = {
       content: [
         {
@@ -136,7 +119,7 @@ export function setupRecall(
     }
     remaining--;
     if (confirm()) {
-      const version = epoch;
+      const fresh = work.freshness();
       const { pair } = target;
       const title = [
         `Allow pictx recall from ${query.id}?`,
@@ -149,7 +132,7 @@ export function setupRecall(
         timeout: 60_000,
       });
       if (
-        version !== epoch ||
+        !fresh() ||
         !allowed(ctx) ||
         signal?.aborted ||
         manager.getSessionId() !== session ||
@@ -159,7 +142,7 @@ export function setupRecall(
         return reject;
       }
       if (answer !== "yes") {
-        declined = true;
+        work.decline();
         return {
           ...reject,
           content: [
@@ -171,7 +154,7 @@ export function setupRecall(
         };
       }
     }
-    pending = {
+    work.store({
       query,
       digest: target.digest,
       session,
@@ -181,7 +164,7 @@ export function setupRecall(
       model,
       prefix: fingerprint(view.rows),
       signal,
-    };
+    });
     return {
       content: [{ type: "text", text: placeholder }],
       details: undefined,
@@ -196,8 +179,8 @@ export function setupRecall(
     messages: ContextEvent["messages"],
     ctx: ExtensionContext,
   ) {
-    const p = pending;
-    expire();
+    const p = work.take();
+    work.expire();
     if (
       !p ||
       !allowed(ctx) ||
@@ -229,7 +212,7 @@ export function setupRecall(
       return;
     }
     const text = excerpt(target.text, p.query);
-    pending = { ...p, retry };
+    work.store({ ...p, retry });
     return {
       messages: [
         ...messages.slice(0, -1),
@@ -240,8 +223,8 @@ export function setupRecall(
   return {
     offer,
     report,
-    expire,
-    pending: () => !!pending,
+    expire: work.expire,
+    pending: work.pending,
     remaining: (ctx: ExtensionContext) =>
       allowed(ctx) && recallDestination(ctx) ? remaining : 0,
   };

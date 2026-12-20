@@ -1,3 +1,4 @@
+import { expirationEvents } from "./context-events.ts";
 import { setupMonitor } from "../src/context/monitor.ts";
 import { expect, test } from "bun:test";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
@@ -503,16 +504,7 @@ test("only the unique matching result may advance a proposal; retries cannot reu
 });
 
 test("intervening state changes during confirmation invalidate the pending edit", async () => {
-  for (const event of [
-    "arrival",
-    "queue",
-    "abort",
-    "agent_settled",
-    "session_start",
-    "session_tree",
-    "session_shutdown",
-    "session_before_compact",
-  ]) {
+  for (const event of ["arrival", "queue", "abort", ...expirationEvents]) {
     expect(await trial("ok", event)).toEqual({ writes: 0, confirmed: 1 });
   }
 });

@@ -1,3 +1,4 @@
+import { expirationEvents } from "./context-events.ts";
 import { expect, test } from "bun:test";
 import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
 import type {
@@ -187,9 +188,7 @@ test("exact retry reuses a slot; repeated searches, misses and out-of-range read
 
 test("recall drops on change, forged receipt or unverified copy, without changing decisions", async () => {
   for (const change of [
-    "agent_settled",
-    "session_tree",
-    "session_before_compact",
+    ...expirationEvents,
     "model_select",
     "provider",
     "queue",

@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { strategies } from "../src/context/strategy.ts";
@@ -117,7 +118,7 @@ export function standaloneArgs(config: Options) {
   ].map((arg) => arg.replace(/^--hand(?=-|$)/, "--standalone-hand"));
 }
 // Never use --continue: another process can make a different session the newest.
-export function reloadArgs(config: Options, state: RpcSessionState) {
+export function reloadPlan(config: Options, state: RpcSessionState) {
   const args: Array<string> = [];
   if (config.workspace) {
     args.push("--workspace");
@@ -142,7 +143,13 @@ export function reloadArgs(config: Options, state: RpcSessionState) {
   if (session) {
     args.push("--session", session);
   }
-  return args;
+  return { args, id: reloadIdentity(session, state) };
+}
+
+function reloadIdentity(session: string | undefined, state: RpcSessionState) {
+  // Pi gives a lazy session a new ID on reopen until it writes the file.
+  const persisted = session && (state.messageCount > 0 || existsSync(session));
+  return persisted ? state.sessionId : "empty";
 }
 function reloadSession(config: Options, state: RpcSessionState) {
   // Do not turn a fresh, unsaved launch into an explicit resume: /login

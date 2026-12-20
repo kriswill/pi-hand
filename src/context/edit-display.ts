@@ -1,3 +1,4 @@
+import { clientAttached } from "../client-channel.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type {
   ExtensionAPI,
@@ -29,7 +30,7 @@ export function saveEdit(
   try {
     // Pi already projects the latest checkpoint summary and retained tail.
     // Compare that same base on both sides, never the pre-compaction history.
-    if (ctx.mode === "rpc" && pi.getFlag("hand-client") === true && window) {
+    if (clientAttached(pi, ctx) && window) {
       before = measure(ctx);
     }
   } catch {

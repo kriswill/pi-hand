@@ -23,6 +23,7 @@ pi-hand
 src/accounting.ts
 src/bash.ts
 src/chrome.ts
+src/client-channel.ts
 src/colors.ts
 src/context/batch.ts
 src/context/capabilities.ts
@@ -33,6 +34,7 @@ src/context/grant.ts
 src/context/impact.ts
 src/context/inventory.ts
 src/context/monitor.ts
+src/context/pending.ts
 src/context/pictx.ts
 src/context/projection.ts
 src/context/proposals.ts

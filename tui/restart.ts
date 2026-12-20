@@ -1,4 +1,4 @@
-import { reloadArgs } from "./launch.ts";
+import { reloadPlan } from "./launch.ts";
 import { interruption } from "./interruption.ts";
 import type { Client } from "./client.ts";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
@@ -60,10 +60,8 @@ export class Restart {
   }
 
   private trustedDev(sessionId: string) {
-    return (
-      this.client.session.trustedSession ===
-      JSON.stringify({ id: sessionId, cwd: this.client.config.cwd })
-    );
+    const grant = this.client.session.trustedSession;
+    return grant?.id === sessionId && grant.cwd === this.client.config.cwd;
   }
 
   private blocker() {
@@ -160,10 +158,7 @@ export class Restart {
     const { config } = this.client;
     // Only replace this process after Pi and the terminal shut down successfully.
     if (this.restarting && devLauncher) {
-      const args = reloadArgs(config, this.restarting);
-      const id = this.restarting.messageCount
-        ? this.restarting.sessionId
-        : "empty";
+      const { args, id } = reloadPlan(config, this.restarting);
       // Input raced the final idle check. Reconnect to the verified session
       // with this frontend, keeping the draft out of argv, env and disk. Retry
       // the actual frontend replacement only after the draft is resolved.

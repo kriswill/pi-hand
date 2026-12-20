@@ -89,7 +89,6 @@ export class SessionStats {
         snapshot.sessionId === e.data.sessionId &&
         snapshot.sessionId === session.state?.sessionId
       ) {
-        session.state = snapshot;
         chat.addChild(
           statusPanel(
             command,

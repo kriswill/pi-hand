@@ -69,8 +69,7 @@ export class Submission {
     const { drafts, playback } = this.controls;
     if (scripted && input === "demo" && !run.busy && !drafts.pictures.count) {
       // A checkpoint retires pre-compaction measurements. Replay in a fresh sandbox session.
-      playback.playSample = true;
-      this.sync.replace("new_session");
+      playback.playSample = this.sync.replace("new_session");
       return true;
     }
     return false;
@@ -198,20 +197,13 @@ export class Submission {
     name: string,
   ) {
     const { models } = this.controls;
-    const { api, chat, run, editor, checkpoint } = this.client;
-    if (checkpoint?.active && ["/fork", "/new"].includes(cmd)) {
-      return chat.note(
-        "Use /discard to forget the checkpoint before switching.",
-        true,
-      );
+    const { api, chat, run, editor } = this.client;
+    if (cmd === "/fork" || cmd === "/new") {
+      this.sync.replace(cmd === "/fork" ? "clone" : "new_session");
+      return;
     }
     if (run.busy) {
-      return chat.note(
-        cmd === "/new"
-          ? "Wait for the run to finish before starting a new session."
-          : "Wait for the run to finish first.",
-        cmd !== "/new",
-      );
+      return chat.note("Wait for the run to finish first.", true);
     }
     if (cmd === "/rename") {
       if (name) {
@@ -219,8 +211,6 @@ export class Submission {
       } else {
         editor.setText("/rename ");
       }
-    } else if (cmd === "/fork" || cmd === "/new") {
-      this.sync.replace(cmd === "/fork" ? "clone" : "new_session");
     } else {
       models.request(cmd);
     }

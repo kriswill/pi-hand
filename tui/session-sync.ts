@@ -1,3 +1,4 @@
+import { interruption } from "./interruption.ts";
 import type { Client, Controls, Reply } from "./client.ts";
 
 import { unchanged } from "./sessions.ts";
@@ -31,6 +32,11 @@ export class SessionSync {
 
   replace(target: "new_session" | "clone" | Target) {
     const { api, session } = this.client;
+    const reason = interruption("resume", this.client, this.controls.drafts);
+    if (reason || this.client.editor.getText()) {
+      this.client.chat.note(switchHint(reason), true);
+      return false;
+    }
     this.block();
     this.controls.stats.cancel();
     this.outstanding.clear();
@@ -41,6 +47,7 @@ export class SessionSync {
         ? { type: target }
         : { type: "switch_session", sessionPath: target.path },
     );
+    return true;
   }
 
   refresh(block = false) {
@@ -292,5 +299,18 @@ export class SessionSync {
         // Other Pi events and replies have no effect on this controller.
         return;
     }
+  }
+}
+
+function switchHint(reason?: ReturnType<typeof interruption>) {
+  switch (reason) {
+    case "resolve checkpoint":
+      return "Use /discard to forget the checkpoint before switching.";
+    case "recover draft":
+      return "Use /recover to resolve rejected drafts before switching. Detach any staged images first.";
+    case "detach images":
+      return "Send the staged images or use /detach before switching.";
+    default:
+      return `Before switching: ${reason ?? "clear draft"}.`;
   }
 }

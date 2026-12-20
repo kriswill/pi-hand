@@ -1,15 +1,10 @@
+import { decodeEdit } from "../src/client-channel.ts";
 import { expect, test } from "bun:test";
 import {
   stripTerminalSequences as plain,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import {
-  decodeEdit,
-  duration,
-  editFrame,
-  editLine,
-  editStage,
-} from "../tui/edit-stage.ts";
+import { duration, editFrame, editLine, editStage } from "../tui/edit-stage.ts";
 import { motion } from "../tui/activity.ts";
 const edit = {
   actor: "model",

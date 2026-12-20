@@ -1,3 +1,4 @@
+import { publish } from "./client-channel.ts";
 import {
   createBashToolDefinition,
   createLocalBashOperations,
@@ -79,10 +80,10 @@ export function registerBash(
       if (canReload && command.trim() === "pi-hand:reload") {
         const accepted = !signal?.aborted && canReload(ctx);
         if (accepted) {
-          ctx.ui.setStatus(
-            "pi-hand:dev-reload",
-            ctx.sessionManager.getSessionId(),
-          );
+          publish(ctx.ui, {
+            kind: "reload",
+            value: ctx.sessionManager.getSessionId(),
+          });
         }
         return {
           content: [

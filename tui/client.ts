@@ -1,3 +1,4 @@
+import type { Workspace } from "../src/client-channel.ts";
 import {
   CombinedAutocompleteProvider,
   ProcessTerminal,
@@ -61,7 +62,7 @@ export type Reply<C extends RpcResponse["command"]> = Extract<
 class Session {
   state?: RpcSessionState;
   observedSession?: string;
-  trustedSession?: string;
+  trustedSession?: Workspace;
   switching?: Target;
   syncing?: string;
   syncFailed = false;
