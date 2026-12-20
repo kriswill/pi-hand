@@ -123,17 +123,24 @@ function progress(
   });
 }
 
+function footerName(session: Client["session"]) {
+  return session.ready && noModel(session.state?.model)
+    ? "/login · Connect provider"
+    : [session.state?.model?.id ?? "No model", session.state?.thinkingLevel]
+        .filter(Boolean)
+        .join(" · ");
+}
 function footer({ terminal, session, menu, run, edit, update }: Client) {
   return lines((width) => {
     if (menu.active) {
       return menu.render(width);
     }
-    const name =
-      session.ready && noModel(session.state?.model)
-        ? "/login · Connect provider"
-        : [session.state?.model?.id ?? "No model", session.state?.thinkingLevel]
-            .filter(Boolean)
-            .join(" · ");
+    if (session.shell.running) {
+      return [
+        paint("accent", truncateToWidth("  " + session.shell.hint, width)),
+      ];
+    }
+    const name = footerName(session);
     const hint = run.busy ? "enter queues a message" : "? for shortcuts";
     const line = edit.showing()
       ? truncateToWidth(`${name}   ${hint}`, width - 4)

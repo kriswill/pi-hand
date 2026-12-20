@@ -57,6 +57,8 @@ Decide at startup. Let `/hand` report the requested mode, effective presentation
 
 The separate `./pi-hand` executable owns its fullscreen view without changing `pi --hand`. Launch one Pi RPC subprocess, request the same profile, and let Pi interpret session, model and tool selection. Never grant project trust or answer a confirmation implicitly. Preserve user drafts across RPC dialogs. Use authoritative completed messages, display deltas while streaming and settle only on `agent_settled`. Keep expansion state, viewport layout and status out of conversation history.
 
+Route operator `!` and `!!` commands through Pi’s Bash RPC, not the model prompt or tool API. Exclude `!!` commands and results from model context without promising deletion from local history.
+
 Render a continuous rail after Markdown layout. Keep long fenced scripts and grouped shell details individually accessible by click or keyboard. Use Pi's native image protocol and a terminal-safe fallback. File attachments must be explicit and removable before submit. See [client scope](CLIENT.md).
 
 The self-playing `--demo` uses a disposable, offline loopback session. Only its scripted cleanup turn may answer one exact exclusion preview for the discovered synthetic width trace. The extension still validates and commits the edit; normal sessions never use the demo responder.

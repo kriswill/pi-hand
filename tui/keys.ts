@@ -73,7 +73,7 @@ export class Keys {
         return;
       }
     } else if (!this.handlePaste(data, eligible)) {
-      if (drafts.readingClipboard || !this.shortcut(data)) {
+      if (drafts.readingClipboard || !this.route(data)) {
         return;
       }
     }
@@ -135,6 +135,19 @@ export class Keys {
     return true;
   }
 
+  private route(data: string) {
+    return this.cancelShell(data) || this.shortcut(data);
+  }
+  private cancelShell(data: string) {
+    if (
+      !this.client.session.shell.running ||
+      !(matchesKey(data, "escape") || matchesKey(data, "ctrl+c"))
+    ) {
+      return false;
+    }
+    this.client.api.send({ type: "abort_bash" });
+    return true;
+  }
   private shortcut(data: string) {
     const { exit, models, playback } = this.controls;
     const { api, redraw, chat, run, editor, menu } = this.client;

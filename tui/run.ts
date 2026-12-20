@@ -1,3 +1,4 @@
+import { shellResult } from "./shell.ts";
 import { createHash } from "node:crypto";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { continuation, continuationText, isHandoff } from "./dev-handoff.ts";
@@ -10,6 +11,7 @@ type Message = Extract<
 
 function isVisible(m: Message) {
   return (
+    m.role === "bashExecution" ||
     m.role === "user" ||
     m.role === "assistant" ||
     m.role === "toolResult" ||
@@ -90,6 +92,9 @@ export class Run {
     this.displayed.push(
       createHash("sha256").update(JSON.stringify(m)).digest("hex"),
     );
+    if (m.role === "bashExecution") {
+      return shellResult(this.chat, m);
+    }
     if (m.role === "assistant") {
       return this.assistant(m);
     }

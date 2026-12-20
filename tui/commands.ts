@@ -1,3 +1,4 @@
+import { shellAction } from "./shell.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import {
   matchesKey,
@@ -83,7 +84,7 @@ export function resolveCommand(
     return { kind: "reload", arg } as const;
   }
   if (input.startsWith("!")) {
-    return { kind: "error", message: unsupported } as const;
+    return shellAction(input);
   }
   if (!cmd.startsWith("/")) {
     return { kind: "text" } as const;
@@ -154,6 +155,8 @@ export function catalog(
 
 const shortcuts = [
   ["/", "commands"],
+  ["!cmd", "Bash → context"],
+  ["!!cmd", "Bash (no context)"],
   ["@", "mention a file"],
   ["enter", "send or steer"],
   ["alt+enter", "queue follow-up"],

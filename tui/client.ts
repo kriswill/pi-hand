@@ -1,3 +1,4 @@
+import { Shell } from "./shell.ts";
 import type { Workspace } from "../src/client-channel.ts";
 import {
   CombinedAutocompleteProvider,
@@ -60,6 +61,7 @@ export type Reply<C extends RpcResponse["command"]> = Extract<
 
 // One instance per connection. Never carry session identity or trust across a restart.
 class Session {
+  readonly shell = new Shell();
   state?: RpcSessionState;
   observedSession?: string;
   trustedSession?: Workspace;
@@ -166,7 +168,7 @@ export function wire(
   },
 ) {
   const client = createClient(config, scripted, api, () => restart.pending());
-  const { session, edit, clock, dialog, run } = client;
+  const { session, edit, clock } = client;
   const drafts = new Drafts(client);
   const stats = new SessionStats(client);
   const playback = new Playback(client);
@@ -190,12 +192,7 @@ export function wire(
     drafts.cancelPaste();
     edit.finish();
     clock(false);
-    if (dialog.active) {
-      dialog.cancel();
-    }
-    if (run.busy) {
-      api.send({ type: "abort" });
-    }
+    stopWork(client);
     api.close();
   }
   return {
@@ -209,4 +206,16 @@ export function wire(
     events,
     submit: submission.submit,
   };
+}
+
+function stopWork({ dialog, run, session, api }: Client) {
+  if (dialog.active) {
+    dialog.cancel();
+  }
+  if (run.busy) {
+    api.send({ type: "abort" });
+  }
+  if (session.shell.running) {
+    api.send({ type: "abort_bash" });
+  }
 }
