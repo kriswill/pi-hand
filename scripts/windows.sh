@@ -3,6 +3,7 @@
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
+bun scripts/runtime.mjs
 mkdir -p dist
 out=$(mktemp -d "$PWD/dist/.win.XXXXXXXX")
 trap 'rm -rf -- "$out"' EXIT
