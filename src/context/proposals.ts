@@ -1,3 +1,6 @@
+import type { Pair } from "./inventory.ts";
+import { bashReceipt, uniqueCall } from "./receipt.ts";
+import type { BashCall } from "./receipt.ts";
 import { canPropose } from "./capabilities.ts";
 import { ordinaryBash } from "./inventory.ts";
 import { saveEdit } from "./edit-display.ts";
@@ -19,13 +22,7 @@ export const proposalHint =
 const receipt =
   "Proposal queued for pre-call validation, not an approval. Check pictx inspect before relying on it.";
 type View = ReturnType<typeof readView>;
-type Pending = {
-  decision: Decision | Batch;
-  session: string;
-  leaf: string;
-  call: string;
-  command: string;
-};
+type Pending = BashCall & { decision: Decision | Batch };
 
 function parse(
   view: View,
@@ -127,32 +124,17 @@ function parse(
   }
 }
 
-export function uniqueCall(
-  view: View,
-  p: Pick<Pending, "leaf" | "call" | "command">,
-) {
-  const row = view.rows.find((r) => r.id === p.leaf);
-  if (
-    !row?.original ||
-    row.message.role !== "assistant" ||
-    row.message.stopReason !== "toolUse"
-  ) {
-    return false;
-  }
-  const calls = row.message.content.filter((c) => c.type === "toolCall");
-  if (
-    calls.length !== 1 ||
-    calls[0]!.id !== p.call ||
-    calls[0]!.name !== "bash" ||
-    calls[0]!.arguments.command !== p.command
-  ) {
-    return false;
-  }
-  return !view.rows.some(
-    (r) =>
-      r.id !== p.leaf &&
-      r.message.role === "assistant" &&
-      r.message.content.some((c) => c.type === "toolCall" && c.id === p.call),
+function proposalPrompt(decision: Decision, pair: Pair) {
+  const effect =
+    decision.action === "summary"
+      ? `Replace output with model summary: ${JSON.stringify(decision.text)}`
+      : decision.action === "exclude"
+        ? "Omit the call and output from requests."
+        : "Restore original call and output.";
+  return (
+    `Model proposal: ${decision.action} ${pair.id} + ${pair.result}?\n` +
+    `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}\n${effect}\n` +
+    "History stays on this branch. /hand context undo reverses the change. Type yes to confirm."
   );
 }
 
@@ -280,27 +262,8 @@ export function setupProposals(
       if (
         !allowed(ctx) ||
         version !== epoch ||
-        manager.getSessionId() !== p.session ||
         !resultId ||
-        manager.getLeafId() !== resultId
-      ) {
-        return;
-      }
-      const last = manager.getBranch().at(-1);
-      if (
-        last?.type !== "message" ||
-        last.id !== resultId ||
-        last.parentId !== p.leaf
-      ) {
-        return;
-      }
-      const r = last.message;
-      if (
-        r.role !== "toolResult" ||
-        r.toolCallId !== p.call ||
-        r.toolName !== "bash" ||
-        r.isError !== false ||
-        !isDeepStrictEqual(r.content, [{ type: "text", text: receipt }])
+        bashReceipt(manager, p, receipt)?.id !== resultId
       ) {
         return;
       }
@@ -328,10 +291,10 @@ export function setupProposals(
       return false;
     };
     const view = verify();
-    if (!view) {
+    if (!view || !resultId) {
       return stale();
     }
-    const resolved = { session: p.session, result: resultId!, call: p.call };
+    const resolved = { session: p.session, result: resultId, call: p.call };
     const timeout = proactive() ? 60_000 : undefined;
     const declined = () => {
       if (verify()) {
@@ -367,17 +330,11 @@ export function setupProposals(
       );
       return true;
     }
-    const pair = view.pairs.get(decision.id)!;
-    const effect =
-      decision.action === "summary"
-        ? `Replace output with model summary: ${JSON.stringify(decision.text)}`
-        : decision.action === "exclude"
-          ? "Omit the call and output from requests."
-          : "Restore original call and output.";
-    const prompt =
-      `Model proposal: ${decision.action} ${pair.id} + ${pair.result}?\n` +
-      `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}\n${effect}\n` +
-      "History stays on this branch. /hand context undo reverses the change. Type yes to confirm.";
+    const pair = view.pairs.get(decision.id);
+    if (!pair) {
+      return stale();
+    }
+    const prompt = proposalPrompt(decision, pair);
     const delegated = grant.consume(ctx, decision, p.leaf);
     if (declinedThisRun && !delegated) {
       return declined();

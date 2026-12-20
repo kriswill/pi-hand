@@ -11,16 +11,13 @@ import type { Selection } from "./excerpt.ts";
 import { ordinaryBash } from "./inventory.ts";
 import type { Helper } from "./pictx.ts";
 import { readView } from "./projection.ts";
-import { uniqueCall } from "./proposals.ts";
+import { uniqueCall, bashReceipt } from "./receipt.ts";
+import type { BashCall } from "./receipt.ts";
 
 type View = ReturnType<typeof readView>;
-type Pending = {
+type Pending = BashCall & {
   query: Selection;
   digest: string;
-  session: string;
-  leaf: string;
-  call: string;
-  command: string;
   model: string;
   prefix: string;
   retry?: string;
@@ -64,7 +61,7 @@ function source(view: View, id: string) {
   if (!ordinaryBash(a) || output?.type !== "text") {
     return;
   }
-  return { digest: pair.digest, text: output.text };
+  return { pair, digest: pair.digest, text: output.text };
 }
 
 export function setupRecall(
@@ -140,7 +137,7 @@ export function setupRecall(
     remaining--;
     if (confirm()) {
       const version = epoch;
-      const pair = view.pairs.get(query.id)!;
+      const { pair } = target;
       const title = [
         `Allow pictx recall from ${query.id}?`,
         `${pair.bytes} bytes · Description (untrusted): ${JSON.stringify(pair.description)}`,
@@ -209,22 +206,15 @@ export function setupRecall(
     ) {
       return;
     }
-    const manager = ctx.sessionManager,
-      leaf = manager.getBranch().at(-1),
-      last = messages.at(-1);
+    const receipt = bashReceipt(ctx.sessionManager, p, placeholder);
+    const last = messages.at(-1);
+    const row = view.rows.at(-1);
     if (
-      manager.getSessionId() !== p.session ||
-      leaf?.type !== "message" ||
-      leaf.parentId !== p.leaf ||
-      leaf.id !== manager.getLeafId() ||
-      view.rows.at(-1)?.id !== leaf.id ||
-      !view.rows.at(-1)?.original ||
+      !receipt ||
+      !row?.original ||
+      row.id !== receipt.id ||
       last?.role !== "toolResult" ||
-      last.toolCallId !== p.call ||
-      last.toolName !== "bash" ||
-      last.isError !== false ||
-      !isDeepStrictEqual(leaf.message, last) ||
-      !isDeepStrictEqual(last.content, [{ type: "text", text: placeholder }]) ||
+      !isDeepStrictEqual(receipt.result, last) ||
       !uniqueCall(view, p) ||
       fingerprint(view.rows.slice(0, -1)) !== p.prefix
     ) {
