@@ -30,6 +30,7 @@ export const palette = {
   muted: rgbColor(160, 160, 160),
   accent: rgbColor(...accent),
   success: rgbColor(48, 220, 125),
+  handoff: rgbColor(98, 205, 227),
   error: rgbColor(255, 92, 95),
   text: rgbColor(204, 204, 204),
 };
@@ -322,6 +323,13 @@ export class Conversation extends Container {
   declare children: Block[];
   private viewportRows?: number;
   private hasPictures = false;
+  liveTail?: Component;
+
+  override render(width: number) {
+    const rows = super.render(width);
+    const tail = this.liveTail?.render(width);
+    return tail?.length ? rows.concat(tail) : rows;
+  }
 
   override addChild(child: Component) {
     super.addChild(new Block(child));
@@ -416,7 +424,7 @@ export class Conversation extends Container {
     this.redraw();
   }
 
-  user(text: string) {
+  user(text: string, self = false) {
     this.group = undefined;
     const block = parseSkillBlock(text);
     const skill =
@@ -432,7 +440,9 @@ export class Conversation extends Container {
           : text;
       const rows = wrapTextWithAnsi(clean(display), width - 4).map(
         (line, i) => {
-          const row = (i ? "   " : ` ${paint("accent", "›")} `) + line;
+          const row = self
+            ? paint("handoff", (i ? "   " : " ↻ ") + line)
+            : (i ? "   " : ` ${paint("accent", "›")} `) + line;
           return monochrome
             ? row
             : styleText(
@@ -570,6 +580,32 @@ export class Conversation extends Container {
           paint(error ? "error" : "muted", ` ${line}`),
         ),
       ),
+    );
+  }
+
+  reloaded(restored: boolean, elapsedMs: number) {
+    this.group = undefined;
+    const timing =
+      Number.isFinite(elapsedMs) && elapsedMs >= 0
+        ? ` in ${(elapsedMs / 1000).toFixed(1)}s`
+        : "";
+    const label = restored
+      ? "Reloaded TypeScript · session restored"
+      : "Reloaded TypeScript";
+    const icon =
+      (restored ? paint("dim", " ╰─ ") : "    ") + paint("success", "♻");
+    this.addChild(
+      lines((width) => {
+        const full = ` ${label}${timing}`;
+        const short = ` ${restored ? "Restored" : "Reloaded"}${timing}`;
+        return [
+          truncateToWidth(
+            icon +
+              paint("muted", visibleWidth(icon + full) <= width ? full : short),
+            width,
+          ),
+        ];
+      }),
     );
   }
 

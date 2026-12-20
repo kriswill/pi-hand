@@ -1,5 +1,11 @@
 # pi-hand changelog
 
+## Unreleased
+
+- In `pi-hand-dev`, pending reloads appear on the prompt border. A marked assistant handoff can request [one new turn after reload](DEVELOPMENT.md#one-shot-dev-handoff) in a trusted saved session. Manual `/reload` still stops at the prompt.
+- The standalone terminal and `pi --hand` now send per-call context, usage, cost and timing counters to compatible models in trusted projects by default. This includes Pi print, JSON and RPC runs with `--hand`. Use `--no-hand-telemetry` to opt out. `/hand telemetry on` and `/hand telemetry off` override the launch setting until session replacement or reload.
+- Counters now include elapsed session time, including idle time. When active, they replace the duplicate Bash estimate from `--hand-feedback` without disabling its strategy guidance.
+
 ## 0.2.0
 
 - Resume conversations with short, project-local IDs. Full session UUIDs and explicit paths still work.

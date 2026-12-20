@@ -9,6 +9,7 @@ import { noModel } from "./login.ts";
 export function reloadArgs(config: Options, state: RpcSessionState) {
   const args: string[] = [];
   if (config.workspace) args.push("--workspace");
+  if (config.telemetry === false) args.push("--no-hand-telemetry");
   for (let i = 0; i < config.args.length; i++) {
     const arg = config.args[i]!;
     if (arg === "--continue") continue;

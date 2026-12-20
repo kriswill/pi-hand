@@ -5,7 +5,7 @@ Early-adopter release: 0.2.0. The standalone terminal remains experimental. Refe
 ## Product boundaries
 
 - **Shipped:** `pi-hand` runs the standalone terminal with the packaged Pi runtime. `pi-hand --demo` uses a disposable profile and loopback provider. The Pi catalog installs the extension for Pi’s own interface; `pi --hand` activates the profile. The two installation paths are alternatives.
-- **Opt-in:** provider-facing telemetry, model edit proposals, grouped review, recall and local file checkpoints require explicit options. The demo’s one synthetic cleanup approval grants no authority in real sessions.
+- **Opt-in:** model edit proposals, grouped review, recall and local file checkpoints require explicit options. The demo’s one synthetic cleanup approval grants no authority in real sessions.
 - **First run (0.1.2):** when the standalone client has no model, show `/login` and `/model`. Discover methods from the local Pi CLI registry, filter by name, ID, model or method, and mark stored methods without probing accounts. Sign-in hands an idle empty session to Pi’s own provider command. Never send login arguments to the model or record them in chat history. Pi owns credential input and storage. Model selection and `/status` inspect configuration, not provider acceptance.
 - **Compatibility:** the catalog extension runs inside the user’s Pi. Rolling host smoke tests do not replace the pinned standalone qualification or imply desktop coverage.
 
@@ -65,7 +65,7 @@ The self-playing `--demo` uses a disposable, offline loopback session. Only its 
 
 M2b adds `--hand-feedback`, disabled by default and inert without `--hand`. Use the documented pre-call `context` copy only. Append one numeric occupancy estimate to a matching trailing pi-hand Bash text result. Leave earlier messages, tool metadata, user input, system instructions and durable history untouched. Never guess an unknown count or publish a new message just to deliver feedback.
 
-M2c adds optional `--hand-telemetry`: use a transient numeric `context_with_system` tail on trusted, compatible models, not a new user turn. Preserve protected messages, leading prompt, tools, saved history and edit permissions. Keep M2b separate; never promote guidance or tool text to system instructions.
+M2c is on by default in the standalone terminal and with `pi --hand` (`--no-hand-telemetry` to disable), inert without the profile: use a transient numeric `context_with_system` tail on trusted, compatible models, not a new user turn. Preserve protected messages, leading prompt, tools, saved history and edit permissions. Keep M2b separate; never promote guidance or tool text to system instructions.
 
 Separate per-call, per-run and session totals. Track available context occupancy, input, cache reads/writes, generated tokens, elapsed time, tool durations, turn count and cost when known. Explain provider-specific accounting; do not double-count cache reads. Separate user-visible status from an optional short model-facing update near the changing suffix. Avoid inserting a new system prefix on every call. Unknown/unpriced must not appear as zero/free. Keep raw commands, prompts, file contents and provider headers out of metrics.
 

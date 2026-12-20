@@ -160,6 +160,18 @@ test("client honors Pi selection flags and does not accept mode changes or impli
     expect(() => options([flag])).toThrow();
 });
 
+test("standalone telemetry defaults on and accepts an explicit launch opt-out", () => {
+  expect(options([]).telemetry).toBe(true);
+  expect(options(["--hand-telemetry"]).telemetry).toBe(true);
+  const disabled = options(["--no-hand-telemetry", "--no-tools"]);
+  expect(disabled.telemetry).toBe(false);
+  expect(disabled.args).toEqual(["--no-tools"]);
+  for (const flags of [
+    ["--hand-telemetry", "--no-hand-telemetry"],
+    ["--no-hand-telemetry", "--hand-telemetry"],
+  ]) expect(() => options(flags)).toThrow(/only one/);
+});
+
 function fakeTerminal() {
   const noop = () => {};
   let output = "";

@@ -428,7 +428,10 @@ cat pixel.png`,
     description: "Wait to be interrupted",
   };
   keys("abort this", "Enter");
-  await waitFor("Running…");
+  assert.match(
+    await waitFor("● Running…"),
+    / ├─ Wait to be interrupted\n ┆\n ● Running…/,
+  );
   // eslint-disable-next-line no-control-regex -- Match literal terminal SGR sequences, not plain text.
   const sgr = /\x1b\[[0-9;]+m/g;
   const colors = () =>
@@ -445,7 +448,7 @@ cat pixel.png`,
   await waitFor("model calls 1 · tool calls 1");
   assert.equal(requests.length, 1);
   keys("Escape");
-  await waitFor("Interrupted after");
+  assert.ok(!(await waitFor("Interrupted after")).includes("┆"));
   assert.equal(colors(), undefined);
   await Bun.sleep(250);
   const settled = tmux("capture-pane", "-pe");
@@ -495,7 +498,7 @@ cat pixel.png`,
       command: "sleep 1",
       description: "Testing queued messages",
     };
-    restart(launch + " --hand-telemetry");
+    restart(follow ? launch + " --hand-telemetry" : launch);
     await waitFor("fixture · off");
     await waitFor("Starting Pi", true);
     keys("start a task", "Enter");
@@ -523,7 +526,19 @@ cat pixel.png`,
   }
   requests.length = 0;
   fixture.bashCall = undefined;
-  restart(launch + " --hand-telemetry --tools read");
+  restart(launch + " --no-hand-telemetry");
+  await waitFor("fixture · off");
+  await waitFor("Starting Pi", true);
+  fixture.reply = "Counters disabled";
+  keys("check launch opt-out", "Enter");
+  await waitFor("Counters disabled");
+  await waitFor("Worked for");
+  assert.equal(requests.length, 1);
+  assert.ok(!JSON.stringify(requests).includes("[pi-hand: turn "));
+  keys("C-d");
+  await waitFor("EXIT=0");
+  requests.length = 0;
+  restart(launch + " --tools read");
   await waitFor("fixture · off");
   await waitFor("Starting Pi", true);
   fixture.reply = "forced reply";

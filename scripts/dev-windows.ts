@@ -7,7 +7,9 @@ if (import.meta.main) {
   let args = process.argv.slice(2);
   let env = process.env;
   for (;;) {
-    let restart: { args: string[]; id: string } | undefined;
+    let restart:
+      | { args: string[]; id: string; restartAt: number; handoff?: string }
+      | undefined;
     const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
       stdio: ["inherit", "inherit", "inherit"],
       env,
@@ -21,6 +23,11 @@ if (import.meta.main) {
       break;
     }
     args = restart.args;
-    env = { ...process.env, PI_HAND_RELOAD_ID: restart.id };
+    env = {
+      ...process.env,
+      PI_HAND_RELOAD_ID: restart.id,
+      PI_HAND_RELOAD_STARTED: String(restart.restartAt),
+      PI_HAND_RELOAD_HANDOFF: restart.handoff ?? "",
+    };
   }
 }

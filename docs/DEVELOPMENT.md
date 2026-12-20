@@ -63,9 +63,17 @@ Run `pi-hand-dev` in the project you want Pi to work in. To edit pi-hand itself,
 
 ### Live reload
 
-`pi-hand-dev` watches the setup checkout’s `src/` and `tui/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and does not send another prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
+`pi-hand-dev` watches the setup checkout’s `src/` and `tui/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and never replays the previous prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
+
+Pending reloads appear at the top right of the prompt border, not in the activity stream. When space permits, the notice identifies a draft, attachment or checkpoint holding up the restart. The green ♻ line reports elapsed time from shutdown to the new client’s first completed session sync, excluding the wait for idle.
 
 In a trusted, saved dev session with pi-hand Bash enabled, the default prompt tells the model it can request the same deferred restart by calling Bash with exactly `pi-hand:reload`. The dev profile intercepts that command; it is not executed by a shell. It does not add a tool or enable disabled tools. Custom and forced system prompts still take precedence. Reload is off for the demo, `--no-session`, packaged clients, ordinary `./pi-hand` and `pi --hand`. Only use source mode with a checkout you trust: edits become running code automatically.
+
+### One-shot dev handoff
+
+Reload normally stops at the restored prompt. In a trusted saved dev session with pi-hand Bash, the assistant can explicitly request one more turn when a source or model reload is pending. Its final reply must start with `Handoff after reload:` followed by the objective, completed work, outstanding steps and checks. The note stays an assistant message. On successful restore the client submits a **new, visible, fixed continuation prompt** to the same model. The terminal shows this prompt in cyan with a `↻ [Self-prompt]` label, which also works without color. This uses provider tokens and can run tools under the session’s existing permissions. It never resends the original task, attachments or tool calls.
+
+Every nonempty submission clears the previous handoff, even a local command such as `/status` or a rejected input. A plain message sent before a reload is pending can arm a new handoff, including when steering a run. Manual `/reload`, other slash commands, interrupted or truncated replies and automatic continuations cannot arm it. A failed reload check, session change or five-minute delay after settlement also cancels it. The client passes only a fingerprint across the restart and checks the restored session, message count, final response, model and project trust. If the checks fail, continue manually. No handoff is queued on disk or recovered on ordinary resume.
 
 ### Updating and removing the dev launcher
 

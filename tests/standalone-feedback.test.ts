@@ -1,6 +1,8 @@
 import { test, expect } from "bun:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { continuation } from "../tui/dev-handoff.ts";
+import { Run } from "../tui/run.ts";
 import { Conversation, paint } from "../tui/view.ts";
 initTheme("dark");
 const display = (chat: Conversation, width = 80) => {
@@ -139,4 +141,49 @@ test("a wrapped passing row cannot stand in for the actual diagnostic", () => {
   );
   for (const width of [32, 33])
     expect(display(chat, width)).toContain("unexpected hue");
+});
+
+test("reload receipt aligns with Worked for and retains timing at narrow widths", () => {
+  const chat = new Conversation(() => {});
+  chat.finish("Worked for", 1);
+  chat.reloaded(true, 854);
+  chat.reloaded(false, Number.NaN);
+  const rows = chat.render(80);
+  expect(rows.at(-2)).toContain(paint("success", "♻"));
+  expect(display(chat)).toContain(
+    " ╰─ ✓ Worked for 1.0s\n ╰─ ♻ Reloaded TypeScript · session restored in 0.9s\n    ♻ Reloaded TypeScript",
+  );
+  expect(display(chat, 28)).toContain("♻ Restored in 0.9s");
+  expect(display(chat)).not.toContain("NaN");
+});
+
+test("only the dev continuation following a marked reply gets a self-prompt label", () => {
+  const reply = {
+    role: "assistant",
+    stopReason: "stop",
+    usage: { output: 1 },
+    content: [
+      { type: "text", text: "Handoff after reload: check the result." },
+    ],
+  } as Parameters<Run["message"]>[0];
+  const prompt = { role: "user", content: continuation, timestamp: 1 } as const;
+  for (const dev of [false, true]) {
+    const chat = new Conversation(() => {});
+    const run = new Run(chat, dev);
+    run.message(prompt);
+    run.message(reply);
+    run.message({ role: "system", content: "update", timestamp: 1 });
+    run.message(prompt);
+    expect(display(chat).split("[Self-prompt]").length - 1).toBe(dev ? 1 : 0);
+    expect(display(chat)).toContain("› [pi-hand dev reload]");
+    if (dev) {
+      const lines = chat.render(40);
+      const start = lines.findIndex((line) => line.includes("[Self-prompt]"));
+      expect(start).toBeGreaterThan(0);
+      for (const line of lines.slice(start)) {
+        const plain = stripTerminalSequences(line).trimEnd();
+        expect(line).toContain(paint("handoff", plain));
+      }
+    }
+  }
 });

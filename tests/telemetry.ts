@@ -56,7 +56,7 @@ try {
         `branch in ${i * 100} (cached ${i * 70}, written 0) out ${i * 12} | cost ${i ? "~$" + (i * 19) / 1e5 : "?"} |`,
       ),
     );
-    assert.match(tail.content, /work [\d.]+s \| run \d+s\]$/);
+    assert.match(tail.content, /work [\d.]+s \| elapsed \d+s \| run \d+s\]$/);
     const before = { ...body, messages: body.messages.slice(0, -1) };
     assert.equal(clean(before), clean(control.calls[i]));
     return (
@@ -90,6 +90,27 @@ try {
   });
   assert.ok(disabled.output.startsWith(marker));
   assert.equal(disabled.first.tools?.length ?? 0, 0);
+  // Exercise the public Pi extension directly, without the standalone RPC adapter.
+  for (const [name, extra, expected] of [
+    ["default", ["--hand"], true],
+    ["trial", ["--hand", "--no-hand-telemetry"], false],
+    ["both", ["--hand", "--hand-telemetry", "--no-hand-telemetry"], false],
+    ["reversed", ["--hand", "--no-hand-telemetry", "--hand-telemetry"], false],
+    ["inert", [], false],
+    ["flag-only", ["--hand-telemetry"], false],
+    ["untrusted", ["--hand", "--no-approve"], false],
+  ] as const) {
+    const native = await rpcTurn({
+      cwd,
+      env,
+      stock: true,
+      path: next(`native-${name}`),
+      message: "Probe",
+      flags: ["-e", join(import.meta.dir, ".."), ...extra],
+    });
+    assert.equal(JSON.stringify(native.calls).includes(marker), expected, name);
+    if (expected) assert.ok(native.output.startsWith(marker));
+  }
   const forced = join(home, "forced.ts");
   await writeFile(
     forced,

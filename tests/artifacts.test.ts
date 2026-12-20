@@ -1,6 +1,7 @@
 import { Attachments } from "../tui/attachments.ts";
-import { inlineMarker, maxImageBytes } from "../tui/input.ts";
-import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { initTheme } from "@earendil-works/pi-coding-agent";
+import { inlineMarker, makeEditor, maxImageBytes } from "../tui/input.ts";
+import { stripTerminalSequences, visibleWidth, type TUI } from "@earendil-works/pi-tui";
 import { expect, test } from "bun:test";
 import { localImageLinks } from "../tui/artifacts.ts";
 import { pasteChoice } from "../tui/paste.ts";
@@ -86,5 +87,35 @@ test("narrow panes keep all image IDs visible and reserve typing space", () => {
     expect(rows.map(stripTerminalSequences).join(" ")).toMatch(
       /#1\s+#2\s+#3\s+#4/,
     );
+  }
+});
+
+test("pending reload fits the top rule without displacing scroll counts or the draft", () => {
+  initTheme("dark");
+  let pending = "";
+  const editor = makeEditor(
+    { terminal: { rows: 15 } } as TUI,
+    () => "",
+    () => (pending ? { reason: pending } : undefined),
+  );
+  pending = "Source changed";
+  for (const width of [8, 12, 24, 48]) {
+    const top = editor.render(width)[0]!;
+    expect(visibleWidth(top)).toBe(width);
+    expect(stripTerminalSequences(top)).toContain(width < 12 ? "↻" : "reload");
+  }
+  editor.setText("a\n".repeat(12) + "end");
+  for (const width of [14, 25, 36, 52, 80, 115]) {
+    pending = "";
+    const before = editor.render(width);
+    pending = "Source changed";
+    const [top, ...rest] = editor.render(width);
+    expect(rest).toEqual(before.slice(1));
+    expect(visibleWidth(top!)).toBe(width);
+    const plain = stripTerminalSequences(top!);
+    expect(plain).toContain("↑ 8 more");
+    if (width >= 25) expect(plain).toContain("reload");
+    if (width >= 80)
+      expect(plain).toEndWith("Source changed · reload pending until idle ──");
   }
 });

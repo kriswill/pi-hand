@@ -4,6 +4,7 @@ import {
   Editor,
   getImageDimensions,
   truncateToWidth,
+  visibleWidth,
   type TUI,
 } from "@earendil-works/pi-tui";
 import { paint, type Picture } from "./view.ts";
@@ -13,9 +14,38 @@ export function inlineMarker(width: number, marker: string) {
   return marker.length > 0 && width >= 4 * (marker.length + 3);
 }
 
-export function makeEditor(ui: TUI, hint: () => string) {
+export function makeEditor(
+  ui: TUI,
+  hint: () => string,
+  pendingReload?: () => { reason: string; hint?: string } | undefined,
+) {
   return new (class extends Editor {
     marker = "";
+    protected override renderTopBorder(width: number, hidden: number) {
+      const pending = pendingReload?.();
+      if (pending) {
+        const { reason, hint } = pending;
+        // Leave room for Pi's scroll count on a multiline draft.
+        const reserve = hidden ? visibleWidth(`─ ↑ ${hidden} more ─`) : 2;
+        for (const text of [
+          `${reason} · reload pending ${hint ? "· " + hint : "until idle"}`,
+          `${reason} · reload pending`,
+          "reload pending",
+          "reload",
+          "↻",
+        ]) {
+          const left = width - visibleWidth(text) - 4;
+          if (left >= reserve)
+            return (
+              super.renderTopBorder(left, hidden) +
+              paint("accent", ` ${text} `) +
+              this.borderColor("──")
+            );
+        }
+      }
+      return super.renderTopBorder(width, hidden);
+    }
+
     override render(width: number) {
       const label = inlineMarker(width, this.marker) ? this.marker + " " : "";
       this.setPaddingX(2 + label.length);

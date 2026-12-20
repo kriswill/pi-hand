@@ -1,4 +1,10 @@
 import { shortSession } from "./resume.ts";
+import {
+  continuation,
+  DevHandoff,
+  handoffKey,
+  handoffMark,
+} from "./dev-handoff.ts";
 import { liveReload, reloadArgs } from "./reload.ts";
 import { root, usesBun } from "./layout.ts";
 import { doctor, resumeLauncher, updateWarnings } from "./doctor.ts";
@@ -70,7 +76,8 @@ import { demo, options, usage } from "./options.ts";
 import { Run } from "./run.ts";
 import { catalog, CommandMenu, helpPanel, localOnly } from "./commands.ts";
 
-function resume(file: string, cwd: string, id: string) {
+function resume(file: string, config: Options, id: string) {
+  const { cwd } = config;
   const session = resolve(cwd, file);
   const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const key = shortSession(cwd, session, id);
@@ -98,7 +105,7 @@ function resume(file: string, cwd: string, id: string) {
   } catch {
     return;
   }
-  console.log(hint);
+  console.log(config.telemetry === false ? `${hint} --no-hand-telemetry` : hint);
 }
 
 async function start(config: Options, scripted: boolean, signedIn?: boolean) {
@@ -122,11 +129,22 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
   const edit = editStage(redraw);
   const pressure = pressureWatch();
   const chat = new Conversation(redraw, scripted);
-  const run = new Run(chat);
-  const editor = makeEditor(ui, () =>
-    run.busy
-      ? "Write to the model; it reads this before its next step"
-      : "Ask anything · / commands · @ files",
+  const run = new Run(chat, config.devReload);
+  const editor = makeEditor(
+    ui,
+    () =>
+      run.busy
+        ? "Write to the model; it reads this before its next step"
+        : "Ask anything · / commands · @ files",
+    (): { reason: string; hint?: string } | undefined => {
+      if (!reload?.pending) return;
+      const reason = reload.pending;
+      if (editor.getText()) return { reason, hint: "clear draft" };
+      if (rejected.length) return { reason, hint: "recover draft" };
+      if (pictures.count) return { reason, hint: "detach images" };
+      if (checkpoint?.active) return { reason, hint: "resolve checkpoint" };
+      return { reason };
+    },
   );
   const menu = new CommandMenu(() => terminal.rows);
   let pickerRequest: string | undefined;
@@ -211,6 +229,12 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     redraw();
   });
   let restarting: RpcSessionState | undefined;
+  let restartAt: number | undefined;
+  const devHandoff = config.devReload ? new DevHandoff() : undefined;
+  let restoredMark: string | undefined;
+  let outgoing: string | undefined;
+  const trustedDev = (sessionId: string) =>
+    trustedSession === JSON.stringify({ id: sessionId, cwd: config.cwd });
   const reload = config.devReload
     ? liveReload(root, {
         idle: () =>
@@ -235,29 +259,45 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         current: () => state?.sessionId,
         probe: () => api.send({ type: "get_state" }),
         redraw,
-        warn: (text) => chat.note(text, true),
+        warn: (text) => {
+          devHandoff?.reset();
+          chat.note(text, true);
+        },
         restart: (snapshot) => {
+          if (trustedDev(snapshot.sessionId))
+            outgoing = devHandoff?.take(snapshot);
+          restartAt = Date.now();
           restarting = snapshot;
           exit();
         },
       })
     : undefined;
+  const outsideDialog = () => !dialog.active && !paste.active;
+  // Keep the same height when the reader scrolls away from the live tail,
+  // without drawing a connector to an unrelated historical message.
+  const activityRows = (width: number, attached: boolean) => {
+    const rows = [];
+    if (terminal.rows >= 10) rows.push(attached ? paint("dim", " ┆") : "");
+    rows.push(
+      " " + activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1),
+    );
+    if (terminal.rows >= 14) rows.push("");
+    return rows;
+  };
+  chat.liveTail = lines((width) =>
+    run.busy && outsideDialog() && viewport.isFollowingEnd
+      ? activityRows(width, true)
+      : [],
+  );
   const progress = lines((width) => {
     const rows = [];
     if (!ready) rows.push(state ? "Loading session…" : "Starting Pi…");
-    if (reload?.pending)
-      rows.push(
-        `${reload.pending} · reload pending until idle; clear drafts, images and checkpoints`,
-      );
     if (reading) rows.push("Reading clipboard image… Esc cancels");
     if (run.queued) rows.push(`${run.queued} queued`);
-    if (run.busy)
-      rows.push(
-        activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1),
-      );
     if (terminal.rows < 14 || width < 26) edit.finish();
     return [
       ...rows.map((s) => truncateToWidth(" " + s, width)),
+      ...(run.busy && !viewport.isFollowingEnd ? activityRows(width, false) : []),
       ...edit.render(width),
     ];
   });
@@ -296,7 +336,6 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       ),
     ];
   });
-  const outsideDialog = () => !dialog.active && !paste.active;
   ui.setLayoutRoot(
     new VStack([
       { component: viewport, grow: 1, basis: 0 },
@@ -444,7 +483,10 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
       )
         return;
       if (submitting && submitting.id === e.id) {
-        if (!e.success) restore(submitting);
+        if (!e.success) {
+          devHandoff?.reset();
+          restore(submitting);
+        }
         submitting = undefined;
       }
       if (!e.success) {
@@ -537,6 +579,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
             }
             const changed = state?.sessionId !== e.data.sessionId;
             if (changed) {
+              devHandoff?.reset();
               checkpoint?.clear();
               cancelPaste();
               observedSession = undefined;
@@ -594,6 +637,8 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
             }
             break;
           case "get_messages":
+            if (firstSync && incoming)
+              restoredMark = handoffMark(e.data.messages.at(-1));
             run.reconcile(e.data.messages, changedSession, () => {
               run.queued = 0;
               pictures.show();
@@ -746,12 +791,40 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         if (firstSync && !scripted) {
           firstSync = false;
           if (reload && reloadId) {
-            chat.note(
-              reloadId === "empty"
-                ? "Reloaded TypeScript."
-                : "Reloaded TypeScript · session restored.",
-            );
+            chat.reloaded(reloadId !== "empty", Date.now() - reloadStarted);
+            const key = incoming;
+            incoming = undefined;
             reloadId = undefined;
+            if (key) {
+              if (
+                state &&
+                trustedDev(state.sessionId) &&
+                key === handoffKey(state, restoredMark) &&
+                !state.isStreaming &&
+                !state.isCompacting &&
+                !state.pendingMessageCount &&
+                !run.busy &&
+                !closing &&
+                !dialog.active &&
+                !editor.getText() &&
+                !syncFailed &&
+                !paste.active &&
+                !reading &&
+                !pictures.count &&
+                !reload.pending &&
+                !restoreFailed &&
+                !effortFailed &&
+                !noModel(state.model)
+              ) {
+                if (!api.send({ type: "prompt", message: continuation }))
+                  chat.note("Could not submit dev handoff.", true);
+              } else
+                chat.note(
+                  "Dev handoff skipped. Check the restored session before continuing.",
+                  true,
+                );
+              restoredMark = undefined;
+            }
           }
           if (restoreFailed)
             chat.note(
@@ -867,6 +940,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         e.message.content[0]?.type === "text"
       )
         review.observe(e.message.content[0].text);
+      if (e.type === "message_end") devHandoff?.observe(e.message);
       const label = run.event(e);
       if (e.type === "agent_start") {
         pressure.cancel();
@@ -898,6 +972,9 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         handoff = "compacted";
       }
       if (label) {
+        devHandoff?.settle(
+          label === "Worked for" && !!reload?.pending && !run.queued,
+        );
         const next =
           label === "Worked for" && !closing && !run.queued
             ? handoff
@@ -996,6 +1073,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     const input = text.trim();
     if (!input) return;
     const cmd = input.split(/\s/, 1)[0]!;
+    devHandoff?.reset();
     if (cmd === "/login") {
       ui.scrollToBottom();
       // Never record login arguments in prompt history or forward them to Pi RPC.
@@ -1236,6 +1314,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
         streamingBehavior: followUp ? "followUp" : "steer",
       });
       if (id) {
+        devHandoff?.reset(!slash && !reload?.pending);
         submitting = { id, text, pictures: staged };
         if (staged) pictures.show();
       }
@@ -1386,14 +1465,19 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     const id = restarting.messageCount ? restarting.sessionId : "empty";
     if (process.platform === "win32") {
       if (!process.send) throw Error("Missing dev launcher IPC channel.");
-      process.send({ args, id });
+      process.send({ args, id, handoff: outgoing, restartAt });
       process.disconnect?.();
       return;
     }
     process.execve!(
       process.execPath,
       [process.execPath, devLauncher, ...args],
-      { ...process.env, PI_HAND_RELOAD_ID: id },
+      {
+        ...process.env,
+        PI_HAND_RELOAD_ID: id,
+        PI_HAND_RELOAD_STARTED: String(restartAt),
+        PI_HAND_RELOAD_HANDOFF: outgoing ?? "",
+      },
     );
     throw Error("Could not restart the dev launcher.");
   }
@@ -1408,7 +1492,7 @@ async function start(config: Options, scripted: boolean, signedIn?: boolean) {
     state?.sessionFile &&
     (state.messageCount > 0 || observedSession === state.sessionId)
   )
-    resume(state.sessionFile, config.cwd, state.sessionId);
+    resume(state.sessionFile, config, state.sessionId);
 }
 
 async function confirmIsolation(error: HandFlagConflict) {
@@ -1433,6 +1517,10 @@ async function confirmIsolation(error: HandFlagConflict) {
   }
 }
 
+const reloadStarted = Number(process.env.PI_HAND_RELOAD_STARTED);
+delete process.env.PI_HAND_RELOAD_STARTED;
+let incoming = process.env.PI_HAND_RELOAD_HANDOFF;
+delete process.env.PI_HAND_RELOAD_HANDOFF;
 let reloadId = process.env.PI_HAND_RELOAD_ID;
 delete process.env.PI_HAND_RELOAD_ID;
 const args = process.argv.slice(2);
