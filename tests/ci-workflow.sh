@@ -13,6 +13,7 @@ bun - <<'JS'
   const steps = job => jobs[job].steps;
   const artifacts = (job, action) => steps(job).filter(s => s.uses?.startsWith(`actions/${action}-artifact@`)).map(s => s.with.name);
   assert.equal(jobs.linux.if, "github.event_name == 'pull_request'");
+  const mandatory = step => step.if === undefined && !step["continue-on-error"];
   const distribution = ["installed", "packages"];
   assert.equal(jobs.consumer.if, undefined);
   for (const id of ["qualification","build","qualified"]) {
@@ -29,18 +30,21 @@ bun - <<'JS'
     assert.equal(job.if, built ? undefined : "needs.qualification.outputs.build == 'true'");
     assert(!job["continue-on-error"]);
     const tasks = steps(id).filter(s => s.run?.startsWith("bash scripts/ci.sh task "));
-    assert(tasks.every(s => s.name && !s.if && !s["continue-on-error"]));
+    assert(tasks.every(s => s.name && mandatory(s)));
     const plan = Bun.spawnSync(["bash","scripts/ci.sh","list",id]);
     assert.equal(plan.exitCode,0);
     assert.deepEqual(tasks.map(s=>s.run),plan.stdout.toString().trim().split("\n").map(t=>`bash scripts/ci.sh task ${t}`));
     const setup = steps(id).slice(0,steps(id).indexOf(tasks[0]));
-    assert.equal(setup.some(s=>s.run === "bash scripts/ci.sh stock"), !["build","installed"].includes(id));
+    const stock = setup.filter(s=>s.run === "bash scripts/ci.sh stock");
+    assert.equal(stock.length, ["build","installed"].includes(id) ? 0 : 1);
+    assert(stock.every(mandatory));
     if (built) {
+      assert(setup.some(s=>s.uses === "./.github/actions/linux-setup" && s.with?.tool === "tmux" && mandatory(s)));
       const downloads = setup.filter(s=>s.uses?.startsWith("actions/download-artifact@"));
       const expected = [{name:"pi-hand-npm", path:"dist/npm"}];
       if (id === "packages") expected.push({name:"pi-hand-windows",path:"dist"});
       assert.deepEqual(downloads.map(s=>s.with),expected);
-      assert(downloads.every(s=>!s.if && !s["continue-on-error"]));
+      assert(downloads.every(mandatory));
       assert.equal(artifacts(id,"upload").length,0);
     }
   }
@@ -59,8 +63,28 @@ bun - <<'JS'
     await Bun.write(process.env.FIXTURE+"/"+file, step.run);
   }
 JS
+# Exercise the local dispatcher in isolation. Stop at the npm boundary rather
+# than installing Pi; installed must not reach it, packages must reach it.
+mkdir "$work/scripts" "$work/tests" "$work/bin"
+cp scripts/ci.sh "$work/scripts/"
+cp package.json "$work/"
 cd "$work"
-mkdir scripts
+printf 'echo login\n' > tests/installed-login.sh
+printf 'echo update\n' > tests/installed-update.sh
+printf '#!/bin/sh\nexit 85\n' > bin/npm
+printf '#!/bin/sh\nexit 86\n' > bin/bun
+chmod +x bin/*
+(
+  unset PI_HAND_TEST_BIN
+  export PATH="$work/bin:$PATH"
+  result=$(bash scripts/ci.sh installed)
+  [[ $result == $'==> login\nlogin\n==> update\nupdate' ]]
+  status=0
+  bash scripts/ci.sh packages || status=$?
+  [[ $status == 85 ]]
+  if bash scripts/ci.sh task package >missing 2>&1; then exit 1; fi
+  grep -q PI_HAND_TEST_BIN missing
+)
 printf '%s\n' 'echo "$PRIOR"; exit "$RESULT"' > scripts/qualified-run.sh
 export GITHUB_OUTPUT=$work/output GITHUB_STEP_SUMMARY=$work/summary RESULT=0 PRIOR=''
 bash -e lookup

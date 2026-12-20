@@ -39,7 +39,9 @@ task() {
     zip) bun run release:windows ;;
     login) bash tests/installed-login.sh ;;
     update) bash tests/installed-update.sh ;;
-    package) bun run check:npm ;;
+    package)
+      : "${PI_HAND_TEST_BIN:?Install pinned stock Pi before the package task}"
+      bun run check:npm ;;
     windows) bun run check:windows ;;
     *) echo "Unknown CI task: $1" >&2; exit 2 ;;
   esac
