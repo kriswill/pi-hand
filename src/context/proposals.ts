@@ -1,3 +1,4 @@
+import { ordinaryBash } from "./inventory.ts";
 import { saveEdit } from "./edit-display.ts";
 import { canReview, reviewBatch, type Batch } from "./batch.ts";
 import { exclusionGrant } from "./grant.ts";
@@ -27,7 +28,12 @@ function parse(
   view: View,
   command: string,
   batches: boolean,
+  automatic: boolean,
 ): Decision | Batch | undefined {
+  const eligible = (id: string) =>
+    view.pairs.has(id) &&
+    (!automatic ||
+      view.rows.some((row) => row.id === id && ordinaryBash(row.message)));
   if (
     batches &&
     /^pictx exclude [\w-]{1,64}(?: [\w-]{1,64}){1,2}$/.test(command)
@@ -36,8 +42,7 @@ function parse(
     if (
       new Set(ids).size !== ids.length ||
       ids.some(
-        (id) =>
-          !view.pairs.has(id) || view.manual.has(id) || view.active.has(id),
+        (id) => !eligible(id) || view.manual.has(id) || view.active.has(id),
       )
     )
       return;
@@ -45,7 +50,7 @@ function parse(
       v: 2,
       action: "exclude",
       origin: "model",
-      authorization: "confirmed",
+      authorization: automatic ? "automatic" : "confirmed",
       targets: ids.map((id) => ({ id, digest: view.pairs.get(id)!.digest })),
     };
   }
@@ -54,7 +59,13 @@ function parse(
   if (!match) return;
   const [, op, id, text] = match;
   const pair = view.pairs.get(id!);
-  if (!pair || view.manual.has(pair.id) || view.groups.has(pair.id)) return;
+  if (
+    !pair ||
+    !eligible(pair.id) ||
+    view.manual.has(pair.id) ||
+    view.groups.has(pair.id)
+  )
+    return;
   const current = view.active.get(pair.id);
   const base = { v: 1 as const, id: pair.id, digest: pair.digest };
   if (op === "restore" && !text && current?.origin === "model")
@@ -101,6 +112,7 @@ export function setupProposals(
   enabled: (ctx: ExtensionContext) => boolean,
   batchEnabled = () => pi.getFlag("hand-batch") === true,
   proactive = () => false,
+  automatic = () => false,
 ) {
   const grant = exclusionGrant();
   let declinedThisRun = false;
@@ -185,7 +197,7 @@ export function setupProposals(
     if (!allowed(ctx) || signal?.aborted || !call) return reject;
     const manager = ctx.sessionManager;
     const view = readView(manager);
-    const decision = parse(view, command, batches(ctx));
+    const decision = parse(view, command, batches(ctx), automatic());
     const session = manager.getSessionId(),
       leaf = manager.getLeafId();
     if (!decision || !session || !leaf) return reject;
@@ -238,7 +250,10 @@ export function setupProposals(
       const view = readView(manager);
       if (
         !uniqueCall(view, p) ||
-        !isDeepStrictEqual(parse(view, p.command, batches(ctx)), decision) ||
+        !isDeepStrictEqual(
+          parse(view, p.command, batches(ctx), automatic()),
+          decision,
+        ) ||
         !isDeepStrictEqual(
           view.rows.map((row) => row.message),
           messages,
@@ -270,7 +285,10 @@ export function setupProposals(
     if (decision.v === 2) {
       grant.clear();
       if (declinedThisRun) return declined();
-      if (!(await reviewBatch(ctx, decision, view.pairs, timeout)))
+      if (
+        !automatic() &&
+        !(await reviewBatch(ctx, decision, view.pairs, timeout))
+      )
         return declined();
       if (!verify()) return stale();
       saveEdit(pi, ctx, decision, "model");
@@ -295,13 +313,18 @@ export function setupProposals(
     const delegated = grant.consume(ctx, decision, p.leaf);
     if (declinedThisRun && !delegated) return declined();
     if (
+      !automatic() &&
       !delegated &&
       (await ctx.ui.input(prompt, "yes", { signal: ctx.signal, timeout })) !==
         "yes"
     )
       return declined();
     if (!verify()) return stale();
-    const authorization = delegated ? "delegated" : "confirmed";
+    const authorization = delegated
+      ? "delegated"
+      : automatic()
+        ? "automatic"
+        : "confirmed";
     const saved: Decision = { ...decision, origin: "model", authorization };
     saveEdit(pi, ctx, saved, "model");
     outcome = { ...resolved, saved };

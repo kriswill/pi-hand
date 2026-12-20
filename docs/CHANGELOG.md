@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Trusted interactive sessions with the default prompt now apply reversible model context edits without asking. Use `--hand-confirm-edits` for the previous approval workflow or `--hand-read-only` to disable edits and recall. Selective recall still needs separate confirmation by default.
+
 - Recognize Bun global installs in `~/.cache/.bun` or `$XDG_CACHE_HOME/.bun` for startup and `--update` without setting `BUN_INSTALL`. With that variable unset and no known Bun executable, the launcher still runs under Node.
 - npm’s homepage now points to [pi-hand.dev](https://pi-hand.dev/). The repository and issue tracker remain on GitHub.
 - Linux PR checks include a basic package install. Releases reuse the exact main qualification and verify the public npm download separately from upload. See the [GitHub Release checklist](PUBLISHING.md#create-the-github-release).

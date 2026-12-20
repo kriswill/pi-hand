@@ -69,7 +69,7 @@ On a normal launch, `/model` remembers your choice for future pi-hand sessions i
 
 Ctrl+C cancels Pi’s prompt. Retry `/login` in an empty session. If `/model` is empty, check your profile directory, retry sign-in and check `/model` again. For a session with work in progress, open a new PowerShell tab and run `pi-hand.cmd` there for setup. Restart the original client to reload the profile. The demo never signs you in.
 
-Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects history and keeps `--no-hand-telemetry` and `--hand-read-only` when supplied. In explicit `--hand-pictx` mode it also keeps that flag and its experiment options. Reapply other launch restrictions yourself. `--workspace` file recovery is unavailable on Windows.
+Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects history and keeps `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` when supplied. In explicit `--hand-pictx` mode it also keeps that flag and its experiment options. Reapply other launch restrictions yourself. `--workspace` file recovery is unavailable on Windows.
 
 ## Update or remove
 

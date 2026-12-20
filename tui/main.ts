@@ -109,7 +109,12 @@ function resume(file: string, config: Options, id: string) {
   if (config.telemetry === false) flags.push("--no-hand-telemetry");
   const experiment = config.args.includes("--hand-pictx");
   for (const [i, arg] of config.args.entries()) {
-    if (!experiment && arg !== "--hand-read-only") continue;
+    if (
+      !experiment &&
+      arg !== "--hand-read-only" &&
+      arg !== "--hand-confirm-edits"
+    )
+      continue;
     if (!arg.startsWith("--hand-")) continue;
     flags.push(arg);
     // options() limits strategy values to the built-in names.

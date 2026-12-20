@@ -17,7 +17,8 @@ export const usage = `pi-hand [--demo | Pi session options]
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
   Trusted UI: confirmed proposals and confirmed recall by default.
-  --hand-read-only  Disable model edit proposals and selective recall
+  --hand-read-only  Disable model context edits and selective recall
+  --hand-confirm-edits  Ask before model context edits
   --hand-recall     With --hand-pictx, preauthorize recall including on resume
   --hand-batch      With --hand-pictx and --hand-proposals, review 2-3 exclusions together
   --hand-proposals  With --hand-pictx, allow individual context proposals
@@ -81,6 +82,7 @@ export function options(argv: string[]): Options {
         "--no-extensions",
         "--hand-feedback",
         "--hand-read-only",
+        "--hand-confirm-edits",
         "--hand-recall",
         "--hand-batch",
         "--hand-pictx",

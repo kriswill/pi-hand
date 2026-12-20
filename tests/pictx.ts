@@ -75,7 +75,7 @@ try {
   assert.ok(shared > 0);
   assert.equal(
     defaults.length - explicit.length,
-    963,
+    867,
     "update docs/M3.md if the policy changes",
   );
   console.log(
@@ -86,6 +86,8 @@ try {
   assert.match(prompt, /Context policy:.*70%.*85%.*pictx review/);
   assert.match(prompt, /pictx exclude.*pictx read.*pictx search.*confirmation/);
   assert.match(prompt, /2-3 IDs/);
+  assert.match(prompt, /Edit automatically without asking/);
+  assert.doesNotMatch(prompt, /approval UI|joint confirmation/);
   for (const cmd of [
     "pictx review",
     "pictx list largest",
@@ -95,7 +97,7 @@ try {
     assert.match(trial.output, /Bash|description/);
     assert.doesNotMatch(trial.output, /PRIVATE|printf|AGENTS/);
   }
-  for (const mode of [[], ["--hand-pictx"]]) {
+  for (const mode of [[], ["--hand-confirm-edits"], ["--hand-pictx"]]) {
     for (const cmd of [`pictx exclude ${id}`, `pictx read ${id} 1:1`]) {
       const trial = await run(fork(), cmd, [
         ...mode,
@@ -302,7 +304,7 @@ try {
       cwd,
       env,
       path,
-      flags: [],
+      flags: ["--hand-confirm-edits"],
       message: "Respect denial",
       command: [1, 2].map(() => ({ command, description: "Review" })),
     });
@@ -312,12 +314,16 @@ try {
   const proactive = fork();
   const act = (command: string, yes = false) =>
     run(proactive, `pictx ${command}`, [], "CONTEXT", yes);
-  const refused = await act(`exclude ${id}`);
+  const refused = await run(proactive, `pictx exclude ${id}`, [
+    "--hand-confirm-edits",
+  ]);
+  assert.match(JSON.stringify(refused.first.messages[0]), /approval UI/);
   assert.equal(refused.dialogs, 1);
   assert.ok(originalPresent(refused));
   assert.match(refused.output, /Not approved/);
-  const saved = await act(`exclude ${id}`, true);
-  assert.equal(saved.dialogs, 1);
+  const saved = await act(`exclude ${id}`);
+  assert.equal(saved.dialogs, 0);
+  assert.match(saved.output, /automatic/);
   assert.ok(!originalPresent(saved));
   assert.match(saved.output, /Applied: exclude/);
   const blocked = await act(`read ${id} 1:1`);
@@ -332,23 +338,35 @@ try {
   const excerpt = await act(`search ${id} _result`, true);
   assert.match(excerpt.previews[0]!, /Allow pictx recall/);
   assert.match(excerpt.output, /PRIVATE_RESULT/);
-  assert.ok(originalPresent(await act(`restore ${id}`, true)));
-  const summaryDefault = await act(`summarize ${id} useful fact`, true);
+  const back = await act(`restore ${id}`);
+  assert.equal(back.dialogs, 0);
+  assert.ok(originalPresent(back));
+  assert.match(back.output, /automatic/);
+  const summaryDefault = await act(`summarize ${id} useful fact`);
+  assert.equal(summaryDefault.dialogs, 0);
+  assert.match(summaryDefault.output, /automatic/);
   assert.match(
     JSON.stringify(summaryDefault.last),
     /Model summary of Bash output/,
   );
   assert.ok(!originalPresent(summaryDefault));
   const twinIds = later.slice(1).map((row) => JSON.parse(row).id);
+  const confirmedGroup = await run(
+    lifecycle,
+    `pictx exclude ${twinIds.join(" ")}`,
+    ["--hand-confirm-edits"],
+    "GROUP",
+  );
+  assert.deepEqual(confirmedGroup.timeouts, [60000]);
+  assert.match(confirmedGroup.output, /Not approved/);
   const group = await run(
     lifecycle,
     `pictx exclude ${twinIds.join(" ")}`,
     [],
     "GROUP",
-    true,
   );
-  assert.equal(group.dialogs, 1);
-  assert.deepEqual(group.timeouts, [60000]);
+  assert.equal(group.dialogs, 0);
+  assert.match(group.output, /automatic/);
   assert.match(group.output, /Applied: exclude .*2 Bash pairs/);
   const readonly = await run(
     target,

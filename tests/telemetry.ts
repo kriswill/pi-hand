@@ -195,7 +195,7 @@ try {
   );
   assert.doesNotMatch(tails[5]!, /HIGH/);
   assert.match(tails[7]!, /HIGH: no candidates/);
-  assert.equal(runPolicy.dialogs, 1);
+  assert.equal(runPolicy.dialogs, 0);
   assert.ok(!JSON.stringify(runPolicy.last).includes("x".repeat(1000)));
   assert.ok(!(await readFile(proactive, "utf8")).includes("until compact"));
   const resumedPolicy = await rpcTurn({ ...auto, command: undefined });

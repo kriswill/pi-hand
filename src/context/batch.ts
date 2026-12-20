@@ -7,7 +7,11 @@ import type { Pair } from "./inventory.ts";
 
 export type Target = Pick<Pair, "id" | "digest">;
 export type Batch = { v: 2; targets: Target[] } & (
-  | { action: "exclude"; origin: "model"; authorization: "confirmed" }
+  | {
+      action: "exclude";
+      origin: "model";
+      authorization: "confirmed" | "automatic";
+    }
   | { action: "exclude" | "restore"; previous: string }
 );
 export const batchHint =

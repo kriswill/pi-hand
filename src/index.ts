@@ -94,9 +94,17 @@ export function registerProfile(
   pi.registerFlag("hand-read-only", {
     type: "boolean",
     default: false,
-    description: "Disable model edit proposals and recall",
+    description: "Disable model context edits and recall",
+  });
+  pi.registerFlag("hand-confirm-edits", {
+    type: "boolean",
+    default: false,
+    description:
+      "Ask before model context edits instead of applying them automatically",
   });
   const proactive = () => enabled() && !pictx();
+  const automatic = () =>
+    proactive() && pi.getFlag("hand-confirm-edits") !== true;
   const writable = () => enabled() && pi.getFlag("hand-read-only") !== true;
   const writes = () =>
     writable() && (proactive() || pi.getFlag("hand-proposals") === true);
@@ -112,6 +120,7 @@ export function registerProfile(
     (ctx) => writes() && permitted(ctx),
     batches,
     proactive,
+    automatic,
   );
   pi.registerFlag("hand-recall", {
     type: "boolean",
@@ -267,10 +276,17 @@ export function registerProfile(
         if (proactive() && writes() && interactive(ctx))
           options.customPrompt += `\n${contextPolicy}`;
         if (writes() && (interactive(ctx) || pictx())) {
-          if (proactive()) options.customPrompt += " " + actionPolicy;
-          options.customPrompt += " " + proposalHint;
-          if (batches() && canReview(pi, ctx))
-            options.customPrompt += " " + batchHint;
+          if (automatic()) {
+            options.customPrompt +=
+              " Choose obsolete logs yourself. Edit automatically without asking: pictx exclude ID for superseded output, pictx summarize ID TEXT for useful facts, or pictx restore ID for individual model edits. Check the outcome. Respect explicit instructions.";
+            if (canReview(pi, ctx))
+              options.customPrompt += " One exclusion may name 2-3 IDs.";
+          } else {
+            if (proactive()) options.customPrompt += " " + actionPolicy;
+            options.customPrompt += " " + proposalHint;
+            if (batches() && canReview(pi, ctx))
+              options.customPrompt += " " + batchHint;
+          }
         } else if (proactive())
           options.customPrompt +=
             " Read-only metadata. Keep logs intact; use targeted reads and short tool outputs.";
