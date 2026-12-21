@@ -18,6 +18,7 @@ const run = Bun.spawnSync(
     "scripts",
     "bin",
     "windows",
+    "dev",
   ],
   { stderr: "inherit" },
 );

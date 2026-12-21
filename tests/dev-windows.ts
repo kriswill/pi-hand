@@ -35,6 +35,10 @@ try {
     "src",
     "tui",
     "scripts",
+    "dev",
+    "tests/terminal-driver.ts",
+    "tests/terminal-screen.ts",
+    "tests/required.ts",
     "tests/fixture.ts",
     "tests/node-loopback.ts",
   ]) {

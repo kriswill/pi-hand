@@ -50,6 +50,16 @@ export type Bash = ToolDefinition<
   | undefined,
   Row & Parameters<NativeCall>[2]["state"]
 >;
+export interface DevCommand {
+  prefix: string;
+  hint: string;
+  enabled: (ctx: ExtensionContext) => boolean;
+  run: (
+    input: string,
+    ctx: ExtensionContext,
+    signal?: AbortSignal,
+  ) => ReturnType<Bash["execute"]>;
+}
 type BashHost = Pick<
   ExtensionAPI,
   "getSettings" | "getActiveTools" | "setActiveTools"
@@ -61,6 +71,7 @@ export function registerBash(
   completed?: (id: string) => void,
   helper?: Helper,
   canReload?: (ctx: ExtensionContext) => boolean,
+  extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
 ) {
   const builtin = createBashToolDefinition(cwd);
@@ -86,7 +97,7 @@ export function registerBash(
     },
     renderResult: builtin.renderResult,
     ...(group ? compactBash(defaultTimeout, group) : null),
-    execute: executor(pi, cwd, completed, helper, canReload, questions),
+    execute: executor(pi, cwd, completed, helper, canReload, extra, questions),
   };
   pi.registerTool(tool);
   let active = false;
@@ -116,11 +127,33 @@ export function registerBash(
   };
 }
 
-function canReloadFor(
+function developmentCommand(
   command: string,
-  guard?: (ctx: ExtensionContext) => boolean,
-) {
-  return command.trim() === "pi-hand:reload" ? guard : undefined;
+  extra: DevCommand | undefined,
+  ctx: ExtensionContext,
+  canReload: ((ctx: ExtensionContext) => boolean) | undefined,
+  signal?: AbortSignal,
+): ReturnType<Bash["execute"]> | undefined {
+  if (canReload && command.trim() === "pi-hand:reload") {
+    return Promise.resolve(reload(ctx, canReload, signal));
+  }
+  if (extra && command.trimStart().startsWith(extra.prefix)) {
+    if (!signal?.aborted && canReload?.(ctx) && extra.enabled(ctx)) {
+      return extra.run(
+        command.trimStart().slice(extra.prefix.length).trim(),
+        ctx,
+        signal,
+      );
+    }
+    return Promise.resolve({
+      content: [
+        { type: "text" as const, text: "Development command unavailable." },
+      ],
+      details: undefined,
+      isError: true,
+    });
+  }
+  return undefined;
 }
 function executor(
   pi: BashHost,
@@ -128,6 +161,7 @@ function executor(
   completed?: (id: string) => void,
   helper?: Helper,
   canReload?: (ctx: ExtensionContext) => boolean,
+  extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
 ): Bash["execute"] {
   return async (
@@ -140,9 +174,9 @@ function executor(
     if (askCommand.test(command.trimStart())) {
       return askUser(command, ctx, questions, timeout, signal);
     }
-    const reloadRequest = canReloadFor(command, canReload);
-    if (reloadRequest) {
-      return reload(ctx, reloadRequest, signal);
+    const dev = developmentCommand(command, extra, ctx, canReload, signal);
+    if (dev) {
+      return dev;
     }
     if (helper && reserved(command)) {
       return helper(command.trimStart(), id, ctx, signal);

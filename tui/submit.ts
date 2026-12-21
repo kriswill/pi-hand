@@ -9,12 +9,17 @@ export class Submission {
     private readonly client: Client,
     private readonly controls: Controls,
     private readonly sync: SessionSync,
+    private readonly allowSubmit: (text: string) => boolean = () => true,
   ) {}
   submit = (text: string, followUp = false) => {
     const { actions, exit, restart } = this.controls;
     const { devHandoff, chat } = this.client;
     const input = text.trim();
     if (!input) {
+      return;
+    }
+    if (!this.allowSubmit(text)) {
+      chat.note("Command unavailable in this isolated session.", true);
       return;
     }
     const action = resolveCommand(

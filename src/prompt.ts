@@ -92,6 +92,7 @@ export function composePrompt(
     standalone: boolean;
     dev: boolean;
     canReload: () => boolean;
+    extra?: string;
     questions?: boolean;
     context: () => ContextHints | undefined;
   },
@@ -109,7 +110,9 @@ export function composePrompt(
         profile.dev,
         reload,
         profile.questions === true && selected(),
-      ) + (features ? contextHints(features) : "");
+      ) +
+      (reload && profile.extra ? "\n" + profile.extra : "") +
+      (features ? contextHints(features) : "");
   }
   const expected = options.customPrompt;
   const unchanged = () =>

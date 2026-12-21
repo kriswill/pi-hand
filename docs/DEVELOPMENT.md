@@ -73,6 +73,28 @@ Pending reloads appear at the top right of the prompt border, not in the activit
 
 In a trusted, saved dev session with pi-hand Bash enabled, the default prompt tells the model it can request the same deferred restart by calling Bash with exactly `pi-hand:reload`. The dev profile intercepts that command; it is not executed by a shell. It does not add a tool or enable disabled tools. Custom and forced system prompts still take precedence. Reload is off for the demo, `--no-session`, packaged clients, ordinary `./pi-hand` and `pi --hand`. Only use source mode with a checkout you trust: edits become running code automatically.
 
+### Drive an isolated terminal
+
+In a trusted, saved **pi-hand-dev** session started at the root of its own checkout on Linux or macOS, the model can use the existing Bash tool with exactly `pi-hand:drive` followed by one JSON object. This is an internal development action, not a command installed on PATH. It requires active pi-hand Bash. The driver is not shipped. Other projects, `--no-session`, ordinary `pi-hand` and Windows do not get it.
+
+```text
+pi-hand:drive {"start":[108,44]}
+pi-hand:drive {"submit":"A synthetic prompt"}
+pi-hand:drive {"wait":"Offline fixture reply."}
+pi-hand:drive {"type":"/"}
+pi-hand:drive {"key":"Escape"}
+pi-hand:drive {"key":"Backspace"}
+pi-hand:drive {"submit":"/context"}
+pi-hand:drive {"click":"b Hive"}
+pi-hand:drive {"screenshot":true}
+pi-hand:drive {"stop":true}
+```
+
+Screen actions return the active guest terminal. `type` enters printable text without submitting; `submit` adds Enter. `key` accepts Enter, Escape, Tab, BackTab, Space, Backspace, arrows (Left, Right, Up, Down), Home, End, PageUp, PageDown, Clear (Ctrl+C) or Expand (Ctrl+O). Use `observe` with `true` to read again, `wait` for a visible substring, `resize` with `[columns,rows]`, or `click`, `up` and `down` (mouse wheel) with a label or **one-based** `[column,row]`. `start: true` defaults to 108×44. Use sequential calls. Guest exit, starting again, stopping, session shutdown or three idle minutes dispose of the child. `screenshot` adds a PNG rendered from the PTY cells with ImageMagick (`magick`); this approximates fonts, not native desktop pixels or inline images.
+
+Only use synthetic data: observations and screenshots are tool results in the parent conversation. The guest runs the checkout's UI with a temporary project, profile and session, a fixed loopback reply, no tools, no MCP and no automatic extension discovery. It accepts prompts and local commands such as `/`, `/context`, `/theme`, `/help`, `/status`, `/usage`, `/hand` and `/new`. Filesystem completion is disabled. Shell submissions, login, updates and external attachments are blocked. This is test isolation, not an OS sandbox. Run `bun tests/dev-drive.ts` for the loopback wire check. Changes under `dev/` and `scripts/` require `/reload`.
+
+
 ### One-shot dev handoff
 
 Reload normally stops at the restored prompt. In a trusted saved dev session with pi-hand Bash, the assistant can explicitly request one more turn when a source or model reload is pending. Its final reply must start with `Handoff after reload:` followed by the objective, completed work, outstanding steps and checks. The note stays an assistant message. On successful restore the client submits a **new, visible, fixed continuation prompt** to the same model. The terminal shows this prompt in cyan with a `↻ [Self-prompt]` label, which also works without color. This uses provider tokens and can run tools under the session’s existing permissions. It never resends the original task, attachments or tool calls.

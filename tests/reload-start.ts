@@ -31,6 +31,10 @@ for (const name of [
   "src",
   "tui",
   "scripts",
+  "dev",
+  "tests/terminal-driver.ts",
+  "tests/terminal-screen.ts",
+  "tests/required.ts",
   "tests/fixture.ts",
   "tests/node-loopback.ts",
 ]) {
@@ -122,6 +126,10 @@ await wait("Worked for");
 assert.match(
   JSON.stringify(required(requests[0]).messages[0]),
   /pi-hand:reload/,
+);
+assert.doesNotMatch(
+  JSON.stringify(required(requests[0]).messages[0]),
+  /pi-hand:drive/,
 );
 const header = async () =>
   sessionId(required((await readFile(session, "utf8")).split("\n")[0]));

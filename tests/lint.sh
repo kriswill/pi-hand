@@ -8,8 +8,8 @@ cp oxlint.config.ts tsconfig.json "$work/"
 ln -s "$PWD/node_modules" "$work/node_modules"
 cp scripts/lint.ts "$work/"
 cd "$work"
-mkdir src tui tests scripts bin windows
-for dir in tui tests scripts bin windows; do echo 'export {};' > "$dir/empty.ts"; done
+mkdir src tui tests scripts bin windows dev
+for dir in tui tests scripts bin windows dev; do echo 'export {};' > "$dir/empty.ts"; done
 probe() {
   echo 'export function example() {'
   for ((i=0;i<$1;i++)); do echo '  Math.random();'; done
