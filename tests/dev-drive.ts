@@ -44,7 +44,7 @@ try {
   await mkdir(outside);
   await writeFile(join(outside, "SYNTHETIC_PRIVATE_FILENAME_42"), "");
   const steps = [
-    { start: true },
+    { present: true },
     { submit: "Synthetic prompt" },
     { wait: "Offline fixture reply." },
     { type: "/" },
@@ -54,12 +54,27 @@ try {
     { wait: "[All]" },
     { click: "b Hive" },
     { wait: "Working heat" },
+    {
+      note: {
+        text: "Each cell represents one entry.",
+        target: "Working heat",
+      },
+    },
+    { ask: { text: "Which layout?", choices: ["Stacked", "Side by side"] } },
+    { ask: { text: "What should change?" } },
+    { ask: { text: "Any other suggestions?" } },
     { resize: [80, 25] },
     { key: "Escape" },
     { key: "Escape" },
     { submit: "!echo never" },
     { wait: "Command unavailable" },
-    ...(Bun.which("magick") ? [{ screenshot: true }] : []),
+    ...(Bun.which("magick")
+      ? [
+          { screenshot: true },
+          { screenshot: "presentation" },
+          { screenshot: "question" },
+        ]
+      : []),
     { type: `look ${outside}/` },
     { key: "Tab" },
     { observe: true },
@@ -74,6 +89,44 @@ try {
   fixture.repeat = steps.length;
   fixture.reply = "DONE TESTING DRIVER";
   t.keys("test driver", "Enter", "PRESERVED_DRAFT");
+  await t.waitFor("LIVE · Offline");
+  t.keys("?");
+  await t.waitFor("Esc hides the demo");
+  t.keys("?");
+  await t.waitFor("Click b Hive");
+  await t.waitFor("◉");
+  await t.waitFor("Working heat");
+  const annotated = await t.waitFor("Each cell represents one entry.");
+  assert.match(
+    annotated,
+    /Working heat[\s\S]*LIVE · Offline[\s\S]*▌ Each cell[\s\S]*fixture · off[\s\S]*context/,
+  );
+  const border = required(
+    annotated.split("\n").find((row) => row.includes("╭──")),
+  );
+  assert.equal(border.indexOf("╭"), 0);
+  assert.equal(border.indexOf("╮"), 105);
+  assert.doesNotMatch(
+    annotated,
+    /PRESERVED_DRAFT|test driver|Exercise isolated terminal|Write to the model|dev reload/,
+  );
+  await t.waitFor("Which layout?");
+  t.resize(78, 34);
+  const stacked = await t.waitFor("╭" + "─".repeat(76) + "╮");
+  assert.match(stacked, /Which layout\?[\s\S]*Side by side/);
+  t.resize(108, 125);
+  await t.waitFor("╭" + "─".repeat(106) + "╮");
+  await t.click("Side by side");
+  await t.waitFor("› 2. Side by side");
+  t.keys("Enter");
+  await t.waitFor("What should change?");
+  t.keys("Wider preview", "Enter");
+  await t.waitFor("Any other suggestions?");
+  t.keys("discard this", "Escape");
+  assert.doesNotMatch(
+    await t.waitFor("Resize to 80×25"),
+    /Each cell represents/,
+  );
   await t.waitFor(fixture.reply);
   await t.waitFor("PRESERVED_DRAFT");
   assert.match(
@@ -93,9 +146,21 @@ try {
     /Working heat/,
   );
   assert.match(
-    JSON.stringify(required(requests[15]).messages.at(-1)),
+    JSON.stringify(required(requests[19]).messages.at(-1)),
     /Command unavailable/,
   );
+  for (const [i, expected] of [
+    "User feedback: Side by side",
+    "User feedback: Wider preview",
+    "Feedback skipped.",
+  ].entries()) {
+    assert.ok(
+      JSON.stringify(required(requests[12 + i]).messages.at(-1)).includes(
+        expected,
+      ),
+      expected,
+    );
+  }
   assert.doesNotMatch(
     JSON.stringify(requests),
     /SYNTHETIC_PRIVATE_FILENAME_42/,
@@ -110,6 +175,13 @@ try {
   );
   assert.doesNotMatch(JSON.stringify(requests), /discard this|PRESERVED_DRAFT/);
   if (Bun.which("magick")) {
+    for (const index of [21, 22]) {
+      const response = JSON.stringify(
+        required(requests.at(index)).messages.slice(-2),
+      );
+      assert.match(response, /Presentation · 108×125/);
+      assert.match(response, /data:image\/(?:png|jpeg);base64,/);
+    }
     assert.ok(
       JSON.stringify(required(requests.at(-1))).includes(
         "data:image/png;base64,",
@@ -136,8 +208,9 @@ try {
     /Driver stopped/,
   );
   await assertClean();
+  await resumeAndInterrupt();
   console.log(
-    "Development driver: resize, draft isolation, clicks, restricted commands and teardown passed.",
+    "Development driver: resize, footer, feedback, draft isolation, clicks, restricted commands and teardown passed.",
   );
 } finally {
   t.close();
@@ -153,4 +226,53 @@ async function assertClean() {
     await Bun.sleep(50);
   }
   assert.fail("Guest directory not removed");
+}
+
+function sequence(actions: Array<object>) {
+  requests.length = 0;
+  fixture.sequence = actions.map((step) => ({
+    command: `pi-hand:drive ${JSON.stringify(step)}`,
+    description: "Exercise live feedback",
+  }));
+  fixture.repeat = actions.length;
+}
+async function resumeAndInterrupt() {
+  t.resize(106, 46);
+  sequence([
+    { present: true },
+    { submit: "Cross turn" },
+    { wait: "Offline fixture reply." },
+    { submit: "/context" },
+    { wait: "[All]" },
+  ]);
+  fixture.reply = "First turn settled";
+  t.keys("start presentation", "Enter");
+  await t.waitFor(fixture.reply);
+  await t.waitFor("LIVE ·", true);
+  t.resize(78, 34);
+  sequence([
+    { observe: true },
+    { note: { text: "Check revived view" } },
+    { ask: { text: "Interrupt this question?" } },
+  ]);
+  fixture.reply = "Unexpected follow-up";
+  t.keys("resume presentation", "Enter", "RESTORED_PARENT_DRAFT");
+  await t.waitFor("Check revived view");
+  await t.waitFor("╭" + "─".repeat(76) + "╮");
+  await t.waitFor("Interrupt this question?");
+  t.keys("NOT_SUBMITTED");
+  await t.waitFor("NOT_SUBMITTED");
+  t.keys("C-c");
+  await t.waitFor("RESTORED_PARENT_DRAFT");
+  await assertClean();
+  await Bun.sleep(250);
+  assert.equal(
+    requests.length,
+    3,
+    "Ctrl+C must not request another completion",
+  );
+  assert.doesNotMatch(
+    JSON.stringify(requests),
+    /NOT_SUBMITTED|RESTORED_PARENT_DRAFT/,
+  );
 }
