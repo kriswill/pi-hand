@@ -38,7 +38,7 @@ export class Keys {
       data = "\u0016";
     }
     // Pi filters releases for focused components only, after global listeners.
-    if (isKeyRelease(data)) {
+    if (isKeyRelease(data) || this.client.presentation.intercept(data)) {
       return { consume: true };
     }
     const holding = restart.heldDraft();

@@ -55,6 +55,31 @@ function resume(file: string, config: Options, id: string) {
   console.log([hint, ...resumeFlags(config)].join(" "));
 }
 
+function isPreview(value: unknown): value is {
+  viewer: (client: ReturnType<typeof wire>["client"]) => (raw?: string) => void;
+} {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "viewer" in value &&
+    typeof value.viewer === "function"
+  );
+}
+async function mountPreview(client: ReturnType<typeof wire>["client"]) {
+  if (
+    !client.config.devReload ||
+    client.config.cwd !== root ||
+    process.platform === "win32"
+  ) {
+    return;
+  }
+  const entry = join(root, "dev/viewer.ts");
+  const mod: unknown = await import(entry);
+  if (!isPreview(mod)) {
+    throw Error("Missing dev preview");
+  }
+  client.presentation.show = mod.viewer(client);
+}
 async function start(
   config: Options,
   scripted: boolean,
@@ -81,6 +106,7 @@ async function start(
   process.once("SIGTERM", exit);
   process.once("SIGINT", exit);
   try {
+    await mountPreview(client);
     ui.start();
     ui.watchTheme(() => !session.closing);
     sync.refresh(true);

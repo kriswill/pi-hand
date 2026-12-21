@@ -20,6 +20,9 @@ export class Events {
   ) {}
   receive(e: Event) {
     const { playback } = this.controls;
+    if (this.previewEvent(e)) {
+      return;
+    }
     const { redraw, clock, chat, run, dialog, session } = this.client;
     if (e.type === "extension_error") {
       chat.note(`Extension error (${e.event}): ${e.error}`, true);
@@ -44,6 +47,30 @@ export class Events {
     redraw();
   }
 
+  private previewEvent(e: Parameters<Events["receive"]>[0]) {
+    if (e.type === "agent_settled") {
+      this.client.presentation.show?.();
+    }
+    if (e.type !== "extension_ui_request") {
+      return false;
+    }
+    const { presentation } = this.client;
+    if (e.method === "input") {
+      return presentation.request?.(e.id, e.title, e.placeholder) ?? false;
+    }
+    if (e.method !== "setStatus") {
+      return false;
+    }
+    if (e.statusKey === "pi-hand:drive-answer") {
+      presentation.request?.(e.id, e.statusKey);
+      return true;
+    }
+    if (e.statusKey === "pi-hand:drive-frame") {
+      presentation.show?.(e.statusText);
+      return true;
+    }
+    return false;
+  }
   private extension(e: RpcExtensionUIRequest) {
     const { drafts } = this.controls;
     const { edit, editor, dialog, status } = this.client;
@@ -70,6 +97,7 @@ export class Events {
       default:
         drafts.cancelPaste();
         edit.finish();
+        this.client.presentation.show?.();
         dialog.ask(e);
         status("blocked");
         break;

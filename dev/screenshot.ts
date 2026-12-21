@@ -1,5 +1,8 @@
+import { fitsCapture } from "./geometry.ts";
 import type { CellInfo, CellStyle, RGB } from "libghostty-vt";
-import type { Screen } from "../tests/terminal-screen.ts";
+import { visibleWidth } from "@earendil-works/pi-tui";
+import { objectJSON } from "../src/values.ts";
+import { Screen } from "../tests/terminal-screen.ts";
 
 // Render only the isolated VT cell grid. Never load links, external assets or
 // terminal graphics, and never pass screen text to the shell or SVG attributes.
@@ -66,4 +69,36 @@ export function screenshot(view: Screen) {
     mimeType: "image/png",
     data: result.stdout.toString("base64"),
   };
+}
+
+function validRow(row: unknown, width: number): row is string {
+  return typeof row === "string" && visibleWidth(row) <= width;
+}
+export function capture(raw: string) {
+  if (raw.length > 2_000_000) {
+    throw Error("Presenter frame too large");
+  }
+  const { width, rows } = objectJSON(raw);
+  if (
+    typeof width !== "number" ||
+    !Array.isArray(rows) ||
+    !fitsCapture(width, rows.length)
+  ) {
+    throw Error("Invalid presenter size");
+  }
+  const view = new Screen(width, rows.length, () => {});
+  try {
+    for (const [i, row] of rows.entries()) {
+      if (!validRow(row, width)) {
+        throw Error("Invalid presenter row");
+      }
+      view.vt.vtWrite(Buffer.from(`\u001b[${i + 1};1H\u001b[0m${row}`));
+    }
+    return {
+      text: `Presentation · ${width}×${rows.length}`,
+      image: screenshot(view),
+    };
+  } finally {
+    view.vt.close();
+  }
 }

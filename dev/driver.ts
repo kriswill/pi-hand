@@ -1,4 +1,7 @@
 import { guestHeight } from "./geometry.ts";
+import { annotation } from "./bubble.ts";
+import { Live, initialSize } from "./live.ts";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, dirname, delimiter } from "node:path";
@@ -153,20 +156,83 @@ function parse(raw: string) {
   }
   return present(entries[0]);
 }
-function requireGuest(guest: Awaited<ReturnType<typeof launch>> | undefined) {
-  if (!guest) {
-    throw Error('Start with pi-hand:drive {"start":true}');
+async function explain(
+  t: Terminal,
+  arg: unknown,
+  live: Live | undefined,
+  signal?: AbortSignal,
+) {
+  if (!live) {
+    throw Error('Annotations require {"present":true}');
   }
-  return guest.terminal;
+  const note = annotation(arg);
+  if (note.target) {
+    point(t, note.target);
+  }
+  live.show(note.target ?? "Walkthrough", undefined, note);
+  // Keep a short note readable even when actions are issued back to back.
+  const until = performance.now() + Math.max(2000, note.text.length * 40);
+  while (performance.now() < until) {
+    signal?.throwIfAborted();
+    await Bun.sleep(100);
+  }
+  return { text: t.screen(), image: undefined };
+}
+function caption(action: string, arg: unknown) {
+  const value = typeof arg === "string" ? arg.slice(0, 72) : "";
+  switch (action) {
+    case "key":
+      return `Press ${value}`;
+    case "click":
+      return `Click ${value}`.trimEnd();
+    case "up":
+    case "down":
+      return `Scroll ${action}`;
+    case "submit":
+      return value.startsWith("/") ? `Run ${value}` : "Send prompt";
+    case "type":
+      return `Type ${value}`;
+    case "resize":
+      return `Resize to ${size(arg).join("×")}`;
+    default:
+      return "Walkthrough";
+  }
+}
+async function perform(
+  t: Terminal,
+  action: string,
+  arg: unknown,
+  live: Live | undefined,
+  signal?: AbortSignal,
+) {
+  if (action === "screenshot" && arg !== true) {
+    return present(live).screenshot(arg, signal);
+  }
+  if (action === "note") {
+    return explain(t, arg, live, signal);
+  }
+  if (action === "ask") {
+    return present(live).ask(arg, signal);
+  }
+  return interact(t, action, arg, live, signal);
 }
 async function interact(
   t: Terminal,
   action: string,
   arg: unknown,
+  live: Live | undefined,
   signal?: AbortSignal,
 ) {
+  if (action === "resize" && live) {
+    size(arg);
+    live.fixed();
+  }
+  const label = caption(action, arg);
+  if (action === "click" && live) {
+    await live.spotlight(label, point(t, arg), signal);
+  }
   const exited = t.exited;
-  if (action !== "start") {
+  if (!["start", "present"].includes(action)) {
     await step(t, action, arg);
   }
   const quitting = action === "submit" && (arg === "/quit" || arg === "/exit");
@@ -181,22 +247,39 @@ async function interact(
     }
     return { text: "Guest exited.", image: undefined };
   }
+  live?.show(label);
+  if (live) {
+    await Bun.sleep(500);
+  }
   return {
     text: t.screen(),
     image: action === "screenshot" ? screenshot(t.view) : undefined,
   };
 }
+function requireGuest(guest: Awaited<ReturnType<typeof launch>> | undefined) {
+  if (!guest) {
+    throw Error('Start with pi-hand:drive {"start":true}');
+  }
+  return guest.terminal;
+}
 export function driver() {
   let active: Awaited<ReturnType<typeof launch>> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let busy = false;
+  let live: Live | undefined;
   async function stop() {
     clearTimeout(timer);
+    live?.stop();
+    live = undefined;
     const old = active;
     active = undefined;
     await old?.close();
   }
-  async function run(raw: string, signal?: AbortSignal) {
+  async function run(
+    raw: string,
+    ui: ExtensionContext["ui"],
+    signal?: AbortSignal,
+  ) {
     if (busy) {
       throw Error("Drive busy. Use sequential calls.");
     }
@@ -209,17 +292,20 @@ export function driver() {
         await stop();
         return { text: "Driver stopped.", image: undefined };
       }
-      if (action === "start") {
+      if (action === "start" || action === "present") {
         await stop();
-        const guest = await launch(arg);
+        const guest = await launch(await initialSize(action, arg, ui, signal));
         active = guest;
         void guest.terminal.exited.then(async () => {
           if (active === guest) {
             await stop();
           }
         });
+        if (action === "present") {
+          live = new Live(ui, active.terminal, arg === true);
+        }
       }
-      return await interact(requireGuest(active), action, arg, signal);
+      return await perform(requireGuest(active), action, arg, live, signal);
     } finally {
       busy = false;
       if (signal?.aborted) {

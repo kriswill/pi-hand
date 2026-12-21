@@ -88,6 +88,15 @@ function screen(theme?: ReturnType<typeof themePreference>) {
   const redraw = () => ui.requestRender();
   return { terminal, ui, redraw };
 }
+const ignore = () => false;
+function preview() {
+  const value: {
+    intercept: (data: string) => boolean;
+    show?: (raw?: string) => void;
+    request?: (id: string, title: string, placeholder?: string) => boolean;
+  } = { intercept: ignore };
+  return value;
+}
 function createClient(
   config: Options,
   scripted: boolean,
@@ -121,6 +130,7 @@ function createClient(
     },
     (width) => presentationFooter({ session }, width, ""),
   );
+  const presentation = preview();
   const devHandoff = config.devReload ? new DevHandoff() : undefined;
   return {
     config,
@@ -140,6 +150,7 @@ function createClient(
     checkpoint,
     canRecover,
     status,
+    presentation,
     devHandoff,
     update,
     packaged,
