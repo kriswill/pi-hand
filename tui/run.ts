@@ -123,7 +123,10 @@ export class Run {
     const text =
       typeof m.content === "string"
         ? m.content
-        : m.content.map((p) => (p.type === "text" ? p.text : "")).join("\n");
+        : m.content
+            .filter((p) => p.type === "text")
+            .map((p) => p.text)
+            .join("\n");
     if (m.role === "custom") {
       if (m.display) {
         this.chat.note(text);

@@ -1,10 +1,4 @@
-import {
-  rgbColor,
-  styleText,
-  visibleWidth,
-  truncateToWidth,
-} from "@earendil-works/pi-tui";
-import { monochrome } from "./activity.ts";
+import { visibleWidth, truncateToWidth } from "@earendil-works/pi-tui";
 import { paint } from "./view.ts";
 import { contextMeter } from "../src/presentation.ts";
 
@@ -20,9 +14,7 @@ export function shellPrefix(text: string): Prefix | undefined {
   return undefined;
 }
 export function shellInk(text: string) {
-  return monochrome
-    ? text
-    : styleText(text, { fg: rgbColor(255, 71, 126) }, "truecolor");
+  return paint("shell", text);
 }
 
 // Keep the disclosure readable before spending cells on the model or meter.

@@ -39,10 +39,7 @@ async function restored(after?: string) {
     tag,
   );
   const receipt = required(pane.split("\n").find((line) => line.includes(tag)));
-  assert.match(
-    receipt,
-    / ╰─ ♻ Reloaded TypeScript · session restored in \d+\.\ds/,
-  );
+  assert.match(receipt, / ╰─ ♻ Session restored in \d+\.\ds/);
   assert.ok(terminal.view.hasColor([48, 220, 125], "♻", tag));
   if (after) {
     const index = pane.lastIndexOf(after);

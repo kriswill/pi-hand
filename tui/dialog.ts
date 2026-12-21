@@ -10,7 +10,7 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 import type { Component, TUI } from "@earendil-works/pi-tui";
-import { clean, paint } from "./view.ts";
+import { clean, lines, paint } from "./view.ts";
 import { makeDialogEditor } from "./input.ts";
 
 type Question = Extract<
@@ -124,8 +124,9 @@ function questionInput(ui: TUI, content: Container, q: Question) {
       : q.method === "select"
         ? q.options.map((v, i) => `${i + 1}. ${v}`).join("\n")
         : "";
+  const title = new Text(clean(`${q.title}\n${detail}`), 1, 0);
   content.addChild(
-    new Text(paint("accent", clean(`${q.title}\n${detail}`)), 1, 0),
+    lines((width) => title.render(width).map((row) => paint("accent", row))),
   );
   const hint =
     q.method === "input" &&

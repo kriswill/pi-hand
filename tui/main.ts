@@ -1,3 +1,4 @@
+import { themePreference } from "./theme.ts";
 import { resumeFlags } from "./launch.ts";
 import { shortSession } from "./resume.ts";
 import { ReloadDraft } from "./reload.ts";
@@ -64,7 +65,13 @@ async function start(
   let app: ReturnType<typeof wire>;
   const api = connect(config, (event) => app.events.receive(event));
   try {
-    app = wire(config, api, { scripted, boot, signedIn, startup });
+    app = wire(config, api, {
+      scripted,
+      boot,
+      signedIn,
+      startup,
+      theme: scripted ? undefined : themePreference(),
+    });
   } catch (error) {
     api.close();
     throw error;
@@ -75,6 +82,7 @@ async function start(
   process.once("SIGINT", exit);
   try {
     ui.start();
+    ui.watchTheme(() => !session.closing);
     sync.refresh(true);
     if (packaged && !update.disabled) {
       void update.refresh().then(() => {

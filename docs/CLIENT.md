@@ -127,7 +127,7 @@ Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
   - In a trusted project with the default prompt, the model can name a saved session on a successful Bash call and revise its title when the topic shifts. No separate model request is made. `/status` shows the title. Use `/rename TITLE` to keep your own name, even if it matches the suggested one. Existing manual names stay yours after resume. Naming guidance lives in an optional Bash field, not the system prompt. After a manual rename, Pi records a Bash declaration without that field on the next turn. Providers that support in-place tool changes can reuse the earlier prefix; others may refresh their prompt cache. A custom prompt also disables the field. If another extension overrides the prompt after tool selection, pi-hand filters the outgoing declaration without editing the saved transcript. If another extension immediately replaces a suggested name, pi-hand leaves that replacement alone.
   - `/resume` shows a session ID suffix for unnamed conversations, not the first prompt. Browsing never requests titles or edits old sessions. A resumed conversation can get a title as you work. Text-only conversations may remain unnamed.
 - Model: `/model` and `/effort` show Pi's available choices; type to filter, Enter selects and Esc cancels. `/usage` shows the session overview, not provider account limits. The overview echoes `/status` or `/usage` above the grid, locally only; neither command adds a session message. Model, effort, rename and fork changes are idle-only. Pi owns configuration and persistence.
-- Setup: `/skills` lists registered skill commands and `/help` shows supported keys. Use `/login` for [provider setup](#connect-a-provider). No local `/logout`, `/mcp`, `/theme`, `/vim`, `/mouse`, `/init` or `/review`. A Pi extension can supply additional commands. Use Pi for other authentication and trust settings.
+- Setup: [`/theme`](#theme-and-highlight) changes the appearance, `/skills` lists registered skill commands and `/help` shows supported keys. Use `/login` for [provider setup](#connect-a-provider). No local `/logout`, `/mcp`, `/vim`, `/mouse`, `/init` or `/review`. A Pi extension can supply additional commands. Use Pi for other authentication and trust settings.
 
 Pi skill expansions appear as `/skill:NAME` followed by your request. Click the row or use Ctrl+O to inspect the instructions, including on resume. This only changes presentation: Pi still sends and records the complete skill. Failed calls show validation reasons or exit status before the command. Click to see the full submitted arguments and output.
 
@@ -209,9 +209,25 @@ Pi extension commands returned by `get_commands` are available. Input hints are 
 
 On Linux, a direct Ghostty 1.4.0 demo on Wayland showed the synthetic PNG. The chart’s green and red pixel values were verified in the demo window. Tests cover both iTerm2 protocol bytes from the image component and the label fallback after alternate-screen startup, not a macOS desktop.
 
+## Theme and highlight
+
+Open `/theme` and use ↑/↓ and Enter to pick **system**, **light**, **dark** or **highlight**. Esc cancels. System queries the terminal’s current light/dark scheme and listens for changes. If the terminal doesn’t report a scheme, it uses the reported background, then `COLORFGBG`, then dark. Light and dark paint the harness screen without changing your terminal settings.
+
+Choose a swatch (tangerine, violet, blue, teal, green or rose) or select **custom** and type a color. You can also skip the menu:
+
+```text
+/theme light
+/theme violet
+/theme #3f5eaa
+/theme rgb(63, 94, 170)
+/theme hsl(220, 60%, 45%)
+```
+
+Changes apply immediately. The swatch and saved preference keep the exact color you enter. If that color would be hard to read against the background, pi-hand lightens or darkens it for text and navigation. The standalone client saves both choices in `pi-hand-theme.json` in your Pi agent directory (`~/.pi/agent` or `PI_CODING_AGENT_DIR`). The demo ignores this file and only changes its own screen. To restore the defaults, run `/theme system` and `/theme tangerine` (`#FF9500`).
+
 ## Activity and motion
 
-The `π   pi-hand` header fades from white to tangerine (`#FF9500`). While working, a highlight travels across the name on the same three-second cycle as the activity label. It rests on the gradient when idle or in reduced motion. A dim `┆` connects the last stream row to the activity dot. Scrolling back keeps the status visible without connecting it to older messages. The standalone status line uses a pulsing tangerine dot and a three-second highlight across the phase label, based on an isolated FreeHand 0.1.5 loopback comparison. Thinking, shell execution, writing, retries and compaction use the actual Pi event stream. The activity clock requests a redraw every 100 ms while visible and stops at settlement, during dialogs and on exit. At narrow widths the interrupt hint takes priority over the token count.
+The `π   pi-hand` header fades from a contrasting shade to your highlight color. While working, a highlight travels across the name on the same three-second cycle as the activity label. It rests on the gradient when idle or in reduced motion. A dim `┆` connects the last stream row to the activity dot. Scrolling back keeps the status visible without connecting it to older messages. The standalone status line uses a pulsing dot in your highlight color and a three-second highlight across the phase label, based on an isolated FreeHand 0.1.5 loopback comparison. Thinking, shell execution, writing, retries and compaction use the actual Pi event stream. The activity clock requests a redraw every 100 ms while visible and stops at settlement, during dialogs and on exit. At narrow widths the interrupt hint takes priority over the token count.
 
 - `PI_HAND_REDUCED_MOTION=1 ./pi-hand --demo` keeps static colors and a once-per-second elapsed clock.
 - `NO_COLOR=1 ./pi-hand --demo` disables pi-hand text colors and motion. A dumb terminal selects the same fallback. This does not disable image protocols, terminal cursor styling or controls supplied by the terminal library.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use `/theme` to choose system, light or dark and a preset or custom highlight. The standalone and live development clients remember both choices and default to system and tangerine.
+
 - Discover older, smaller groups of Bash results through a bounded telemetry hint or `pictx review older [page]`. Age alone never edits history.
 
 ## 0.3.0

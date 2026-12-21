@@ -1,13 +1,5 @@
-import { objectJSON } from "../src/values.ts";
+import { readPreference, savePreference } from "./preference.ts";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { randomUUID } from "node:crypto";
-import {
-  lstatSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
 import { join } from "node:path";
 
 type Choice = { provider: string; id: string };
@@ -33,17 +25,9 @@ export function modelPreference(args: Array<string>, dir = getAgentDir()) {
   const path = join(dir, "pi-hand-model.json");
   return {
     read(): Choice | undefined {
-      try {
-        const stat = lstatSync(path);
-        if (!stat.isFile() || stat.size > 8192) {
-          return;
-        }
-        const { provider, id } = objectJSON(readFileSync(path, "utf8"));
-        if (valid(provider) && valid(id)) {
-          return { provider, id };
-        }
-      } catch {
-        /* absent or unreadable: keep Pi's selection */
+      const { provider, id } = readPreference(path) ?? {};
+      if (valid(provider) && valid(id)) {
+        return { provider, id };
       }
       return undefined;
     },
@@ -52,19 +36,7 @@ export function modelPreference(args: Array<string>, dir = getAgentDir()) {
       if (!valid(provider) || !valid(id) || Buffer.byteLength(data) > 8192) {
         return false;
       }
-      const temp = `${path}.${randomUUID()}.tmp`;
-      try {
-        writeFileSync(temp, data, { flag: "wx", mode: 0o600 });
-        renameSync(temp, path);
-        return true;
-      } catch {
-        try {
-          rmSync(temp, { force: true });
-        } catch {
-          /* best effort */
-        }
-        return false;
-      }
+      return savePreference(path, data);
     },
   };
 }
