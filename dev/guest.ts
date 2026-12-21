@@ -41,6 +41,16 @@ const app = wire(config, api, {
     );
   },
 });
+// The stock provider can list paths outside the disposable project before
+// submission. Keep the command menu but never ask the filesystem for matches.
+app.client.editor.setAutocompleteProvider({
+  getSuggestions: async () => null,
+  applyCompletion: (lines, cursorLine, cursorCol) => ({
+    lines,
+    cursorLine,
+    cursorCol,
+  }),
+});
 const { ui } = app.client;
 process.once("SIGTERM", app.exit);
 process.once("SIGHUP", app.exit);

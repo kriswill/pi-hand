@@ -97,7 +97,7 @@ function launch(
     view.vt.close();
   }
   const until = expectScreen(view, listeners, () => closed);
-  return { pty, view, until, close };
+  return { pty, view, until, close, exited: child.exited };
 }
 function matchScreen(
   until: (match: (text: string) => boolean, label: string) => Promise<string>,
@@ -187,6 +187,9 @@ export function terminalDriver(
     resize,
     waitFor,
     until,
+    get exited() {
+      return current().exited;
+    },
     get view() {
       return current().view;
     },

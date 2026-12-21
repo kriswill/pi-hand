@@ -40,6 +40,9 @@ try {
     "fixture",
   ]);
   await t.ready();
+  const outside = join(home, "synthetic");
+  await mkdir(outside);
+  await writeFile(join(outside, "SYNTHETIC_PRIVATE_FILENAME_42"), "");
   const steps = [
     { start: true },
     { submit: "Synthetic prompt" },
@@ -57,6 +60,13 @@ try {
     { submit: "!echo never" },
     { wait: "Command unavailable" },
     ...(Bun.which("magick") ? [{ screenshot: true }] : []),
+    { type: `look ${outside}/` },
+    { key: "Tab" },
+    { observe: true },
+    { key: "Clear" },
+    { submit: "/quit" },
+    { observe: true },
+    { observe: true },
     { stop: true },
   ];
   fixture.sequence = steps.map((step) => ({
@@ -87,6 +97,14 @@ try {
   assert.match(
     JSON.stringify(required(requests[15]).messages.at(-1)),
     /Command unavailable/,
+  );
+  assert.doesNotMatch(
+    JSON.stringify(requests),
+    /SYNTHETIC_PRIVATE_FILENAME_42/,
+  );
+  assert.match(
+    JSON.stringify(required(requests.at(-2)).messages.at(-1)),
+    /Start with pi-hand:drive/,
   );
   assert.doesNotMatch(JSON.stringify(requests), /discard this|PRESERVED_DRAFT/);
   if (Bun.which("magick")) {

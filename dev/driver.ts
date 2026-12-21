@@ -153,6 +153,12 @@ function parse(raw: string) {
   }
   return present(entries[0]);
 }
+function requireGuest(guest: Awaited<ReturnType<typeof launch>> | undefined) {
+  if (!guest) {
+    throw Error('Start with pi-hand:drive {"start":true}');
+  }
+  return guest.terminal;
+}
 export function driver() {
   let active: Awaited<ReturnType<typeof launch>> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -178,17 +184,21 @@ export function driver() {
       }
       if (action === "start") {
         await stop();
-        active = await launch(arg);
+        const guest = await launch(arg);
+        active = guest;
+        void guest.terminal.exited.then(async () => {
+          if (active === guest) {
+            await stop();
+          }
+        });
       }
-      if (!active) {
-        throw Error('Start with pi-hand:drive {"start":true}');
-      }
-      const t = active.terminal;
+      const t = requireGuest(active);
       if (action !== "start") {
         await step(t, action, arg);
       }
       await Bun.sleep(120);
       signal?.throwIfAborted();
+      requireGuest(active);
       return {
         text: t.screen(),
         image: action === "screenshot" ? screenshot(t.view) : undefined,
