@@ -176,11 +176,26 @@ test("reload receipt has blank lines around it and retains timing at narrow widt
   const chat = new Conversation(() => {});
   chat.finish("completed", 1);
   chat.reloaded(true, 854);
+  expect(display(chat)).toEndWith(" ╰─ ♻ Session restored in 0.9s\n");
+  chat.user("open a PR");
+  chat.user("next prompt");
+  expect(
+    display(chat)
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .slice(-5),
+  ).toEqual([
+    " ╰─ ♻ Session restored in 0.9s",
+    "",
+    " › open a PR",
+    "",
+    " › next prompt",
+  ]);
   chat.reloaded(false, Number.NaN);
   const rows = chat.render(80);
   expect(rows.at(-2)).toContain(paint("success", "♻"));
   expect(display(chat)).toContain(
-    " ╰─ ✓ Worked for 1.0s\n │\n ╰─ ♻ Session restored in 0.9s\n\n\n    ♻ Reloaded TypeScript\n",
+    " ╰─ ✓ Worked for 1.0s\n │\n ╰─ ♻ Session restored in 0.9s\n\n › open a PR",
   );
   expect(display(chat, 26)).toContain("♻ Restored in 0.9s");
   expect(display(chat)).not.toContain("NaN");

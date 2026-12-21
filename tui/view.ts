@@ -34,7 +34,10 @@ export type { Picture } from "./view-images.ts";
 class Block implements Component {
   rows = 0;
   previous = 0;
-  constructor(readonly child: Component) {}
+  constructor(
+    readonly child: Component,
+    readonly endsWithGap = false,
+  ) {}
   render(width: number) {
     const frame = this.child.render(width);
     this.rows = frame.length;
@@ -96,8 +99,8 @@ export class Conversation extends Container {
     return tail?.length ? rows.concat(tail) : rows;
   }
 
-  override addChild(child: Component) {
-    super.addChild(new Block(child));
+  override addChild(child: Component, endsWithGap = false) {
+    super.addChild(new Block(child, endsWithGap));
   }
   override removeChild(child: Component) {
     const block = this.children.find((b) => b.child === child);
@@ -201,6 +204,7 @@ export class Conversation extends Container {
 
   user(text: string, self = false) {
     this.group = undefined;
+    const spaced = this.children.at(-1)?.endsWithGap;
     const block = parseSkillBlock(text);
     const skill =
       block &&
@@ -235,7 +239,7 @@ export class Conversation extends Container {
           ),
         );
       }
-      return ["", ...rows];
+      return spaced ? rows : ["", ...rows];
     };
     if (skill) {
       this.expandable(render);
@@ -413,6 +417,7 @@ export class Conversation extends Container {
           "",
         ];
       }),
+      true,
     );
   }
 
