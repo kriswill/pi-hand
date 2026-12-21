@@ -99,7 +99,7 @@ function progress(
   return lines((width) => {
     const { session, run, terminal, edit } = client;
     const rows = [];
-    if (!session.ready) {
+    if (!session.ready || drafts.pending) {
       rows.push(session.state ? "Loading session…" : "Starting Pi…");
     }
     const collecting = heldDraft();

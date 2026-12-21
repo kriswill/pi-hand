@@ -189,3 +189,15 @@ test("unacknowledged work warns on import and parked drafts may be discarded wit
   expect(editor.getText()).toBe("");
   expect(sent).toEqual([]);
 });
+
+test("closing the inspector keeps loading visible until the prompt is acknowledged", () => {
+  const { client, session, drafts } = fixture();
+  session.state = state.data;
+  session.ready = true;
+  const screen = () => client.ui.render(100).join("\n");
+  drafts.sent("review", { text: "/context" });
+  expect(drafts.pending).toBe(true);
+  expect(screen()).toContain("Loading session…");
+  drafts.acknowledge("review", true);
+  expect(screen()).not.toContain("Loading session…");
+});
