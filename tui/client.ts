@@ -157,12 +157,14 @@ export function wire(
     signedIn,
     startup,
     theme,
+    allowSubmit,
   }: {
     theme?: ReturnType<typeof themePreference>;
     scripted: boolean;
     boot: ReturnType<typeof readBoot>;
     signedIn?: boolean;
     startup?: ReloadDraft;
+    allowSubmit?: (text: string) => boolean;
   },
 ) {
   const pending = () => restart.pending();
@@ -178,7 +180,7 @@ export function wire(
   const actions = new SessionActions(client, drafts, sync, exit);
   const controls = { ...shared, actions, exit };
   const events = new Events(client, controls, sync);
-  const submission = new Submission(client, controls, sync);
+  const submission = new Submission(client, controls, sync, allowSubmit);
   mountScreen(client, drafts, restart.heldDraft);
   new Keys(client, controls, submission.submit).bind();
 

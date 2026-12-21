@@ -189,7 +189,7 @@ assert.match(
 );
 assert.doesNotMatch(
   JSON.stringify(instructions),
-  /Development mode:|pi-hand:reload/,
+  /Development mode:|pi-hand:reload|pi-hand:drive/,
 );
 const original = JSON.stringify(required(requests[0]).messages);
 assert.ok(original.includes(png) && original.includes("show the sample"));

@@ -15,6 +15,7 @@ import type { Dynamic } from "./context/strategy.ts";
 import { setupFeedback } from "./feedback.ts";
 import { setupMetrics } from "./metrics.ts";
 import { setupPresentation } from "./presentation.ts";
+import type { DevCommand } from "./bash.ts";
 import { registerBash } from "./bash.ts";
 import type {
   ExtensionAPI,
@@ -42,13 +43,19 @@ export function registerProfile(
   pi: ExtensionAPI,
   standalone: boolean,
   dev = false,
+  extra?: DevCommand,
 ) {
-  const profile = profileServices(pi, standalone, dev);
+  const profile = profileServices(pi, standalone, dev, extra);
   startSessions(profile);
   configurePrompt(profile);
   registerHand(profile);
 }
-function profileServices(pi: ExtensionAPI, standalone: boolean, dev = false) {
+function profileServices(
+  pi: ExtensionAPI,
+  standalone: boolean,
+  dev = false,
+  extra?: DevCommand,
+) {
   const state: ProfileState = { installed: false };
   const { ui, enabled, metrics } = features(pi);
   const pictx = contextFlags(pi, enabled);
@@ -64,6 +71,7 @@ function profileServices(pi: ExtensionAPI, standalone: boolean, dev = false) {
     pi,
     standalone,
     dev,
+    extra,
     state,
     enabled,
     ui,
@@ -346,6 +354,7 @@ function startSessions(profile: Profile) {
           (current) => !writes() || !permitted(current) || proposals.declined(),
         ),
         dev ? canReload : undefined,
+        profile.extra,
         profile.standalone
           ? (current) => questions(profile, current)
           : undefined,
@@ -381,6 +390,7 @@ function configurePrompt(profile: Profile) {
       dev: profile.dev,
       canReload: () => canReload(ctx),
       questions: questions(profile, ctx),
+      extra: profile.extra?.enabled(ctx) ? profile.extra.hint : undefined,
       context: () => {
         if (!state.installed || !ctx.isProjectTrusted()) {
           return;
