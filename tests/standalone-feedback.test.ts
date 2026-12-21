@@ -1,3 +1,4 @@
+import { monochrome } from "../tui/activity.ts";
 import { assistantMessage, tokens } from "./messages.ts";
 import { test, expect } from "bun:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
@@ -368,6 +369,8 @@ test("provider and retry errors stay on the rail and count adjacent repeats only
   const errorMessage = "Codex error: Overloaded.\nTry again later.";
   const failed = assistantMessage({ stopReason: "error", errorMessage });
   run.message(failed);
+  run.message(failed);
+  const mark = monochrome ? "! " : "";
   run.event({
     type: "auto_retry_end",
     attempt: 1,
@@ -375,19 +378,19 @@ test("provider and retry errors stay on the rail and count adjacent repeats only
     finalError: errorMessage,
   });
   expect(display(chat)).toBe(
-    " │\n ├─ Codex error: Overloaded.\n │  Try again later. · ×2",
+    ` │\n ├─ ${mark}Codex error: Overloaded.\n │  Try again later. · ×2`,
   );
-  expect(display(chat, 16)).toStartWith(
-    " │\n ├─ Codex error:\n │  Overloaded.\n │  Try again",
+  expect(display(chat, monochrome ? 18 : 16)).toStartWith(
+    ` │\n ├─ ${mark}Codex error:\n │  Overloaded.\n │  Try again`,
   );
   chat.note("Status");
   run.message(failed);
   expect(display(chat)).toEndWith(
-    " Status\n │\n ├─ Codex error: Overloaded.\n │  Try again later.",
+    ` Status\n │\n ├─ ${mark}Codex error: Overloaded.\n │  Try again later.`,
   );
   chat.clear();
   run.message(failed);
   expect(display(chat)).toBe(
-    " │\n ├─ Codex error: Overloaded.\n │  Try again later.",
+    ` │\n ├─ ${mark}Codex error: Overloaded.\n │  Try again later.`,
   );
 });

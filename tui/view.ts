@@ -399,6 +399,13 @@ export class Conversation extends Container {
     this.modelEdit(receipt);
   }
 
+  retryEnded(text: string) {
+    // Pi repeats the final failed attempt in auto_retry_end.
+    if (this.lastError?.text !== text) {
+      this.note(text, true);
+    }
+  }
+
   note(text: string, error = false) {
     this.group = undefined;
     if (error) {
@@ -407,7 +414,7 @@ export class Conversation extends Container {
         return;
       }
       const entry = { text, count: 1 };
-      const message = clean(text);
+      const message = (monochrome ? "! " : "") + clean(text);
       this.addChild(
         lines((width) => {
           const count =
