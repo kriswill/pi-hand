@@ -273,7 +273,10 @@ for await (const line of console) {
   restart('WAYLAND_DISPLAY=fixture PATH="$HOME:$PATH" "$CLIENT"');
   await waitFor("probe · high");
   await waitFor("Retries failed");
-  await waitFor("Compaction failed");
+  assert.match(
+    await waitFor("Compaction failed"),
+    / │\n ├─ Retries failed\n │\n ├─ Compaction failed/,
+  );
   await waitFor("old view");
   keys("/status", "Enter");
   await waitFor("updated · off · test");

@@ -7,7 +7,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { clean } from "./view.ts";
 import { readStatus } from "../src/client-channel.ts";
-import { editLine } from "./edit-stage.ts";
+import { editLine, ModelReceipt } from "./edit-stage.ts";
 import type { Event } from "./rpc.ts";
 import type { SessionSync } from "./session-sync.ts";
 
@@ -44,15 +44,11 @@ export class Events {
   }
 
   private extension(e: RpcExtensionUIRequest) {
-    const { drafts, playback } = this.controls;
-    const { edit, chat, editor, dialog, status } = this.client;
+    const { drafts } = this.controls;
+    const { edit, editor, dialog, status } = this.client;
     switch (e.method) {
       case "notify":
-        if (playback.saved(e.message) && e.notifyType === "info") {
-          chat.note("Demo · Trace kept in history.");
-        } else {
-          chat.note(e.message, e.notifyType === "error");
-        }
+        this.notify(e);
         break;
       case "setStatus":
         return this.extensionStatus(e);
@@ -76,6 +72,20 @@ export class Events {
         dialog.ask(e);
         status("blocked");
         break;
+    }
+  }
+
+  private notify(e: Extract<RpcExtensionUIRequest, { method: "notify" }>) {
+    const { chat } = this.client;
+    if (this.controls.playback.saved(e.message) && e.notifyType === "info") {
+      chat.modelSaved("Demo · Trace kept in history.");
+    } else if (
+      e.notifyType === "info" &&
+      e.message.startsWith("Model context saved: ")
+    ) {
+      chat.modelSaved(e.message);
+    } else {
+      chat.note(e.message, e.notifyType === "error");
     }
   }
 
@@ -113,11 +123,16 @@ export class Events {
     if (!dialog.active) {
       edit.play(event, terminal.columns, terminal.rows);
     }
+    if (event.actor === "model") {
+      chat.modelEdit(new ModelReceipt(event, () => edit.showing(event)));
+      return;
+    }
     chat.edit((width) => (edit.showing(event) ? [] : [editLine(event, width)]));
   }
   private agent(e: JsonAgentSessionEvent) {
     const { playback, restart, stats } = this.controls;
     const { run, status, devHandoff, session } = this.client;
+
     this.observeSession(e);
     playback.observe(e);
     if (e.type === "message_end") {

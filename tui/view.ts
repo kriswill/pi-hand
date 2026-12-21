@@ -1,3 +1,4 @@
+import { ModelReceipt } from "./edit-stage.ts";
 import type { Outcome } from "./run.ts";
 
 import { monochrome } from "./activity.ts";
@@ -99,7 +100,12 @@ export class Conversation extends Container {
     return tail?.length ? rows.concat(tail) : rows;
   }
 
+  private pendingReceipt?: ModelReceipt;
+  private lastError?: { text: string; count: number };
+
   override addChild(child: Component, endsWithGap = false) {
+    this.pendingReceipt = undefined;
+    this.lastError = undefined;
     super.addChild(new Block(child, endsWithGap));
   }
   override removeChild(child: Component) {
@@ -166,6 +172,8 @@ export class Conversation extends Container {
 
   override clear() {
     super.clear();
+    this.pendingReceipt = undefined;
+    this.lastError = undefined;
     this.hasPictures = false;
     this.lastImageReply = "";
     this.calls.clear();
@@ -373,12 +381,58 @@ export class Conversation extends Container {
     this.addChild(lines(render));
   }
 
+  modelEdit(receipt: ModelReceipt) {
+    this.group = undefined;
+    this.addChild(receipt);
+    this.pendingReceipt = receipt;
+  }
+
+  modelSaved(text: string) {
+    const last = this.pendingReceipt;
+    if (last && !last.notice) {
+      last.notice = text;
+      return;
+    }
+    // Equal token counts or unavailable measurements produce no edit event.
+    const receipt = new ModelReceipt();
+    receipt.notice = text;
+    this.modelEdit(receipt);
+  }
+
+  retryEnded(text: string) {
+    // Pi repeats the final failed attempt in auto_retry_end.
+    if (this.lastError?.text !== text) {
+      this.note(text, true);
+    }
+  }
+
   note(text: string, error = false) {
     this.group = undefined;
+    if (error) {
+      if (this.lastError?.text === text) {
+        this.lastError.count++;
+        return;
+      }
+      const entry = { text, count: 1 };
+      const message = (monochrome ? "! " : "") + clean(text);
+      this.addChild(
+        lines((width) => {
+          const count =
+            entry.count > 1 ? paint("muted", ` · ×${entry.count}`) : "";
+          const rows = wrapTextWithAnsi(
+            paint("error", message) + count,
+            width - 4,
+          );
+          return [rail, ...rows.map((line, i) => (i ? indent : branch) + line)];
+        }),
+      );
+      this.lastError = entry;
+      return;
+    }
     this.addChild(
       lines((width) =>
         wrapTextWithAnsi(clean(text), width - 2).map((line) =>
-          paint(error ? "error" : "muted", ` ${line}`),
+          paint("muted", ` ${line}`),
         ),
       ),
     );

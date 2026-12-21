@@ -265,7 +265,7 @@ export class Run {
         break;
       case "auto_retry_end":
         if (e.finalError) {
-          this.chat.note(e.finalError, true);
+          this.chat.retryEnded(e.finalError);
         }
         this.phase = "Thinking";
         break;

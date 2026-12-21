@@ -285,6 +285,10 @@ await Bun.sleep(3700);
 const settledEdit = await waitFor("The model edited its own context");
 assert.equal(settledEdit.split("The model edited its own context").length, 2);
 assert.doesNotMatch(settledEdit, /editing its own context/);
+assert.match(
+  settledEdit,
+  / │\n ├─ ◆ The model edited its own context[^\n]*\n │ {2}Model context saved:/,
+);
 assert.equal(settledEdit.match(/context [━─]+/g)?.length, 1, settledEdit);
 await Bun.sleep(200);
 assert.equal(terminal.screen(), settledEdit);
