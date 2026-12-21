@@ -47,7 +47,7 @@ test("notice wraps after a blank row, never implies the model sees usage", () =>
     expect(rows[0]).toBe("");
     expect(rows.every((line) => visibleWidth(line) <= width)).toBe(true);
     expect(rows.map(plain).join(" ").trim().replaceAll(/\s+/g, " ")).toBe(
-      "The context is 86% full. Use /context to review older Bash results.",
+      "The context is 86% full. Open /context and press z to sort by size.",
     );
     expect(rows.join("").includes("242;184;75")).toBe(!monochrome);
   }

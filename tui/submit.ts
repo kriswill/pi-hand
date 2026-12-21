@@ -304,7 +304,7 @@ export class Submission {
     const { drafts } = this.controls;
     const id = api.send({
       type: "prompt",
-      message: "/hand context",
+      message: "/hand context review",
       streamingBehavior: "steer",
     });
     if (id) {

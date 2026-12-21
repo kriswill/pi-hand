@@ -1,3 +1,5 @@
+import { inspectorHost } from "./inspector.ts";
+import { draftProgress, inspectorTitle } from "../src/context/inspector.ts";
 import { reviewPrefix, response } from "../src/context/batch.ts";
 import type {
   RpcExtensionUIRequest,
@@ -18,16 +20,29 @@ type Question = Extract<
   { method: "select" | "input" | "confirm" | "editor" }
 >;
 
+function matchesProgress(
+  pending: Question | undefined,
+  token: string | undefined,
+) {
+  return (
+    token &&
+    pending?.method === "select" &&
+    pending.title === draftProgress &&
+    pending.options[0] === token
+  );
+}
 export function dialogs(
   ui: TUI,
   send: (reply: RpcExtensionUIResponse) => void,
   restore: () => void,
 ) {
   const content = new Container();
+  const host = inspectorHost(ui, cancel);
   let pending: Question | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const { panel, readable, reset } = dialogPanel(ui, content, () => !!pending);
   function close() {
+    host.clear();
     clearTimeout(timer);
     pending = undefined;
     reset();
@@ -48,31 +63,76 @@ export function dialogs(
       return;
     }
     pending = q;
-    const input = questionInput(ui, content, q);
-    input.onSubmit = (value) => {
-      if (pending !== q || !readable()) {
-        return;
-      }
-      if (!answer(q, value, send)) {
-        return;
-      }
-      close();
-    };
-    content.addChild(input);
-    ui.setFocus(input);
     if ("timeout" in q && q.timeout !== undefined) {
       timer = setTimeout(close, q.timeout);
     }
+    focusQuestion(
+      host,
+      ui,
+      content,
+      q,
+      () => pending === q && readable(),
+      send,
+      close,
+    );
   }
   return {
     panel,
     ask,
+    finishDraft(token: string | undefined) {
+      if (matchesProgress(pending, token)) {
+        close();
+      }
+    },
     cancel,
+    escape: host.escape,
     readable,
     get active() {
       return !!pending;
     },
   };
+}
+
+function focusQuestion(
+  host: ReturnType<typeof inspectorHost>,
+  ui: TUI,
+  content: Container,
+  q: Question,
+  ready: () => boolean,
+  send: (reply: RpcExtensionUIResponse) => void,
+  close: () => void,
+) {
+  if (q.method === "select" && q.title === draftProgress) {
+    const progress = new Text("Drafting summary… Esc to cancel", 1, 0);
+    content.addChild(progress);
+    ui.setFocus(progress);
+    return;
+  }
+  if (q.method === "select" && q.title === inspectorTitle) {
+    const choose = (value: string) => {
+      if (ready()) {
+        send({ type: "extension_ui_response", id: q.id, value });
+        close();
+      }
+    };
+    const picker = host.select(q.options, choose);
+    if (!picker) {
+      send({ type: "extension_ui_response", id: q.id, cancelled: true });
+      close();
+      return;
+    }
+    content.addChild(picker);
+    ui.setFocus(picker);
+    return;
+  }
+  const input = questionInput(ui, content, q);
+  input.onSubmit = (value) => {
+    if (ready() && answer(q, value, send)) {
+      close();
+    }
+  };
+  content.addChild(input);
+  ui.setFocus(input);
 }
 
 function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
@@ -82,6 +142,9 @@ function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
   const readable = () =>
     shown?.width === ui.terminal.columns && shown?.height === ui.terminal.rows;
   const panel: Component = {
+    handleMouse(event) {
+      return readable() ? content.handleMouse(event) : undefined;
+    },
     invalidate() {
       shown = undefined;
       content.invalidate();

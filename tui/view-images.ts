@@ -1,6 +1,6 @@
 import { present } from "../src/values.ts";
 
-import { padPreview, pngPreview } from "./bitmap.ts";
+import { padPreview, pngPreview, previewPng } from "./bitmap.ts";
 import { monochrome } from "./activity.ts";
 
 import {
@@ -10,24 +10,26 @@ import {
   imageFallback,
   Image,
   truncateToWidth,
+  visibleWidth,
 } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
 
 import { paint, indent, lines } from "./view-style.ts";
 export type Picture = { type: "image"; data: string; mimeType: string };
 export function image(
-  pic: Picture,
+  original: Picture,
   maxHeightCells = 6,
   demo = false,
   maxWidthCells = 64,
 ): Component {
-  const size = getImageDimensions(pic.data, pic.mimeType);
+  const size = getImageDimensions(original.data, original.mimeType);
   const theme = { fallbackColor: (text: string) => paint("muted", text) };
   if (!size?.widthPx || !size.heightPx) {
     return lines((width) => [
-      truncateToWidth(paint("muted", imageFallback(pic.mimeType)), width),
+      truncateToWidth(paint("muted", imageFallback(original.mimeType)), width),
     ]);
   }
+  const pic = displayPicture(original, size, demo);
   const fallback = new Image(
     pic.data,
     pic.mimeType,
@@ -43,12 +45,65 @@ export function image(
       cell,
     ),
   );
-  if (shouldPreview(demo, pic)) {
+  if (pic.mimeType === "image/png" && shouldPreview(demo)) {
     return pngPreview(pic.data, maxHeightCells, native, maxWidthCells);
   }
   return native;
 }
 
+// Pi reserves two columns inside Image.render. The inspector already
+// supplies its own gutters, so give those columns back to the image.
+export function centeredPicture(pic: Picture, width: number, height: number) {
+  const component = image(pic, height, true, width);
+  const size = getImageDimensions(pic.data, pic.mimeType);
+  return () => {
+    const rows = component.render(width + 2);
+    const cell = getCellDimensions();
+    // Graphics escape sequences have no text width. Use the same fit and
+    // native-size ceiling as frameForImage; text fallbacks measure directly.
+    const scale = size ? fitScale(size, cell, width, height) : 0;
+    const columns = size ? Math.ceil((size.widthPx * scale) / cell.widthPx) : 0;
+    const top = Math.max(0, Math.floor((height - rows.length) / 2));
+    return [
+      ...Array<string>(top).fill(""),
+      ...rows.map((row) => {
+        if (!row) {
+          return "";
+        }
+        const used = visibleWidth(row) || columns;
+        return " ".repeat(Math.max(0, Math.floor((width - used) / 2))) + row;
+      }),
+    ];
+  };
+}
+function fitScale(size: Cell, cell: Cell, cols: number, rows: number) {
+  return Math.min(
+    1,
+    (cols * cell.widthPx) / size.widthPx,
+    (rows * cell.heightPx) / size.heightPx,
+  );
+}
+// Keep the converted bitmap only as long as its source is live. A resize
+// rebuilds layout, not the attachment. Cache failed conversions too.
+const conversions = new WeakMap<Picture, Picture>();
+function displayPicture(pic: Picture, size: Cell, demo: boolean): Picture {
+  if (
+    pic.mimeType === "image/png" ||
+    !(getCapabilities().images === "kitty" || shouldPreview(demo))
+  ) {
+    return pic;
+  }
+  const cached = conversions.get(pic);
+  if (cached) {
+    return cached;
+  }
+  const data = previewPng(pic.data, size.widthPx, size.heightPx);
+  const display: Picture = data
+    ? { type: "image", mimeType: "image/png", data }
+    : pic;
+  conversions.set(pic, display);
+  return display;
+}
 type Cell = ReturnType<typeof getCellDimensions>;
 function nativeImage(
   fallback: Image,
@@ -93,11 +148,7 @@ function frameForImage(
 ) {
   const { pic, theme, size, maxWidthCells, maxHeightCells, fallback } = style;
   const cols = Math.max(1, Math.min(width - 2, maxWidthCells));
-  const scale = Math.min(
-    1,
-    (cols * cell.widthPx) / size.widthPx,
-    (maxHeightCells * cell.heightPx) / size.heightPx,
-  );
+  const scale = fitScale(size, cell, cols, maxHeightCells);
   // A cell-rounded-up destination would stretch a small bitmap. Reserve
   // whole cells in Pi's layout, but omit Kitty's sizing controls at 1:1.
   const columns = Math.ceil(size.widthPx / cell.widthPx),
@@ -196,11 +247,10 @@ export function transcriptImage(
     },
   };
 }
-function shouldPreview(demo: boolean, pic: Picture) {
+function shouldPreview(demo: boolean) {
   return (
     (demo || (process.platform === "win32" && process.env.WT_SESSION)) &&
     !monochrome &&
-    pic.mimeType === "image/png" &&
     !getCapabilities().images &&
     getCapabilities().trueColor
   );

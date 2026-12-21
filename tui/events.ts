@@ -1,3 +1,4 @@
+import { draftProgress } from "../src/context/inspector.ts";
 import type { Edit } from "../src/client-channel.ts";
 import type { Client, Controls } from "./client.ts";
 import type {
@@ -82,6 +83,10 @@ export class Events {
     e: Extract<RpcExtensionUIRequest, { method: "setStatus" }>,
   ) {
     const { session } = this.client;
+    if (e.statusKey === draftProgress) {
+      this.client.dialog.finishDraft(e.statusText);
+      return;
+    }
     const signal = readStatus(e.statusKey, e.statusText);
     if (signal?.kind === "reload") {
       this.requestReload(signal.value);
@@ -137,6 +142,9 @@ export class Events {
   private activity(e: JsonAgentSessionEvent) {
     const { status } = this.client;
     const { stats } = this.controls;
+    if (e.type === "entry_appended" && e.entry.type === "usage") {
+      stats.schedule();
+    }
     if (e.type === "agent_start") {
       stats.pressure.cancel();
       status("working");

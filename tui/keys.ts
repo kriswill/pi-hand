@@ -67,7 +67,9 @@ export class Keys {
     const { drafts } = this.controls;
     if (dialog.active) {
       if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
-        dialog.cancel();
+        if (!matchesKey(data, "escape") || !dialog.escape()) {
+          dialog.cancel();
+        }
       } else if (dialog.readable()) {
         return;
       }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `/context` opens a full-screen inspector with local fuzzy search, filters, keyboard and mouse controls, and syntax-highlighted previews. For eligible older Bash results, request a model draft with explicit send approval, write a summary yourself, exclude or restore. Saving requires separate confirmation.
+
+- Preview images at the available pane size. Omit or restore a single attachment from an older user message without changing the saved conversation.
+
 - Highlight expanded Bash and Python commands and Bash receipts in the standalone terminal. Simple shell command chains wrap at semicolons, and a divider separates commands from output. Shell code fences and commands recognize simple Python, Node and Bun heredocs and inline scripts.
 
 - Use `/theme` to choose system, light or dark and a preset or custom highlight. The standalone and live development clients remember both choices and default to system and tangerine.

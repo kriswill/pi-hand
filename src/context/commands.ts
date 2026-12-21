@@ -1,5 +1,10 @@
+import { liveImage } from "./image-edit.ts";
+import type { ImageEdit } from "./image-edit.ts";
 import type { Pair } from "./inventory.ts";
 import { present } from "../values.ts";
+import { clientAttached } from "../client-channel.ts";
+import type { Account } from "./summary-draft.ts";
+import { pickContext } from "./picker.ts";
 import { saveEdit } from "./edit-display.ts";
 import type { setupRecall } from "./recall.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -30,7 +35,7 @@ function list(view: View, page: number) {
     return `Choose page 1–${pages}`;
   }
   return [
-    `Working context · ${rows.length} messages · ${view.pairs.size} eligible · ${view.active.size} edits`,
+    `Working context · ${rows.length} messages · ${view.pairs.size} eligible · ${view.active.size + view.images.size} edits`,
     `Newest first · page ${page}/${pages} · system instructions protected`,
     ...rows.slice((page - 1) * size, page * size).map(({ id, message }) => {
       const pair = view.pairs.get(id);
@@ -218,7 +223,7 @@ function summary(
   text: string | undefined,
 ): Decision | string {
   if (!validSummary(text)) {
-    return "Supply a single-line summary (1–500 characters).";
+    return "Supply a single-line summary (1–500 UTF-16 units).";
   }
   return { v: 1, id, digest, action: "summary", text };
 }
@@ -238,6 +243,7 @@ async function confirm(
   }
   if (
     !enabled() ||
+    ctx.signal?.aborted ||
     !idle() ||
     version !== state.revision ||
     session !== manager.getSessionId() ||
@@ -258,7 +264,7 @@ async function execute(request: Request) {
       !(await confirm(
         request,
         "Reset working context?",
-        "Show all original pairs on this branch and retire earlier decisions, including undo.",
+        "Show all original pairs and images on this branch and retire earlier decisions, including undo.",
       ))
     ) {
       return;
@@ -268,6 +274,9 @@ async function execute(request: Request) {
     return notify("Context reset to Pi projection");
   }
   const view = readView(manager);
+  if (args === "review") {
+    return review(request, view);
+  }
   const page = /^list(?: (\d+))?$/.exec(args || "list");
   if (page) {
     return notify(list(view, Number(page[1] ?? 1)));
@@ -275,17 +284,116 @@ async function execute(request: Request) {
   if (args === "verify") {
     return notify(
       state.warning ||
-        `Valid decisions · ${view.active.size} active · checked again before each request`,
+        `Valid decisions · ${view.active.size + view.images.size} active · checked again before each request`,
     );
+  }
+  return executeEdit(request, view);
+}
+async function executeEdit(request: Request, view: View) {
+  const { args, notify } = request;
+  if (args === "undo" && view.imageUndo) {
+    await editImage(request, view.imageUndo);
+    return;
   }
   const decision = proposal(view, args);
   if (typeof decision === "string") {
     return notify(decision);
   }
   if (decision.v !== 1) {
-    return reverse(request, view, decision);
+    await reverse(request, view, decision);
+    return;
   }
-  return edit(request, view, decision);
+  await edit(request, view, decision);
+}
+// Usage is a session entry, not a message. Only follow the exact child we
+// just appended: unrelated session or leaf changes still invalidate review.
+function recordUsage(request: Request, record: Parameters<Account>[0]) {
+  const { manager, session, leaf, pi } = request;
+  if (session !== manager.getSessionId() || leaf !== manager.getLeafId()) {
+    request.notify("Session changed; draft usage not recorded.");
+    return request;
+  }
+  pi.appendUsage(record);
+  const entry = manager.getLeafEntry();
+  return entry?.type === "usage" &&
+    entry.parentId === leaf &&
+    entry.kind === record.kind
+    ? { ...request, leaf: entry.id }
+    : request;
+}
+async function review(request: Request, view: View) {
+  const { ctx, notify, state, session, manager, enabled } = request;
+  const idle = () => ctx.isIdle() && !ctx.hasPendingMessages();
+  if (!clientAttached(request.pi, ctx)) {
+    return notify(
+      "Use /context in the standalone client or /hand context list here.",
+    );
+  }
+  if (!ctx.hasUI || !idle() || state.reviewing) {
+    return notify("Review context when the current task is finished.");
+  }
+  const token = crypto.randomUUID();
+  let current = request;
+  const account: Account = (record) => {
+    current = recordUsage(current, record);
+  };
+  const valid = () =>
+    enabled() &&
+    idle() &&
+    !ctx.signal?.aborted &&
+    current.version === state.revision &&
+    session === manager.getSessionId() &&
+    current.leaf === manager.getLeafId();
+  while (valid()) {
+    state.reviewing = true;
+    let selected;
+    try {
+      selected = await pickContext(ctx, view, valid, token, account);
+    } finally {
+      state.reviewing = false;
+    }
+    if (!selected || !valid()) {
+      return;
+    }
+    if (selected === "back") {
+      continue;
+    }
+    const saved = await applySelection(current, view, selected);
+    if (!valid() && !saved) {
+      return;
+    }
+    current = {
+      ...request,
+      leaf: manager.getLeafId(),
+      version: state.revision,
+    };
+    view = readView(manager);
+  }
+}
+function applySelection(
+  request: Request,
+  view: View,
+  choice: NonNullable<Awaited<ReturnType<typeof pickContext>>>,
+) {
+  if (typeof choice !== "string" && "v" in choice) {
+    return editImage(request, choice);
+  }
+  const selected = typeof choice === "string" ? choice : choice.args;
+  const { notify } = request;
+  const next = { ...request, args: selected };
+  const decision = proposal(view, selected);
+  if (typeof decision === "string") {
+    return notify(decision);
+  }
+  return decision.v === 1
+    ? edit(
+        next,
+        view,
+        typeof choice !== "string" && decision.action === "summary"
+          ? { ...decision, author: choice.author }
+          : decision,
+      )
+    : reverse(next, view, decision);
 }
 async function reverse(
   {
@@ -333,9 +441,10 @@ async function reverse(
     }
     saveEdit(pi, ctx, decision, "operator");
     reset(ctx);
-    return notify(
+    notify(
       `Context saved: batch ${decision.action} (${decision.targets.length})`,
     );
+    return true;
   } finally {
     state.reviewing = false;
   }
@@ -351,7 +460,7 @@ async function edit(request: Request, view: View, decision: Decision) {
         : "Show the original call and output to the model.";
   const confirmed = await confirm(
     request,
-    `Context: ${decision.action} Bash pair ${pair.id} + ${pair.result}?`,
+    `Context: ${decision.action === "exclude" ? "omit" : decision.action} Bash pair ${pair.id} + ${pair.result}?`,
     `Description: ${pair.description}\n${pair.bytes} output bytes. ${detail}\nOriginal history stays on this branch. The decision is saved.`,
   );
   if (!confirmed) {
@@ -372,4 +481,27 @@ async function edit(request: Request, view: View, decision: Decision) {
   notify(
     `Context saved: ${decision.action} ${decision.id} · /hand context undo`,
   );
+  return true;
+}
+
+async function editImage(request: Request, decision: ImageEdit) {
+  const { ctx, manager, state, pi } = request;
+  const { id, index, omit } = decision;
+  if (
+    !(await confirm(
+      request,
+      `${omit ? "Omit" : "Restore"} image in future requests?`,
+      `User message ${id}, part ${index + 1}. ${omit ? "Replace only this image with a text marker." : "Send this image again."} Original history stays saved.`,
+    ))
+  ) {
+    return;
+  }
+  if (!liveImage(readView(manager).rows, decision)) {
+    return request.notify("Session changed; preview again.");
+  }
+  saveEdit(pi, ctx, decision, "operator");
+  state.revision++;
+  state.pending = true;
+  request.notify(`Context saved: image ${omit ? "omitted" : "restored"}`);
+  return true;
 }

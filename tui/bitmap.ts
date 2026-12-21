@@ -84,6 +84,33 @@ export function clipboardPng(bytes: Uint8Array, limit: number) {
   }
 }
 
+// Kitty accepts PNG only. Decode just the selected display copy, within
+// the same bounds used by the thumbnail renderer. Keep the attachment intact.
+export function previewPng(data: string, width: number, height: number) {
+  if (
+    data.length > 14_000_000 ||
+    !validSize(width, height) ||
+    width * height > 4_194_304
+  ) {
+    return;
+  }
+  try {
+    const source = photon().PhotonImage.new_from_byteslice(
+      Buffer.from(data, "base64"),
+    );
+    try {
+      if (source.get_width() !== width || source.get_height() !== height) {
+        return;
+      }
+      return Buffer.from(source.get_bytes()).toString("base64");
+    } finally {
+      source.free();
+    }
+  } catch {
+    return;
+  }
+}
+
 // Pi crops Kitty graphics in whole rows. Complete the last display row
 // with transparent pixels so even a one-row crop is an in-bounds 1:1 slice.
 export function padPreview(
