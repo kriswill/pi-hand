@@ -26,7 +26,7 @@ const local = [
   [
     "Conversation",
     "context",
-    "inspect older Bash pairs and reversible decisions",
+    "browse messages, summarize Bash results or restore edits",
   ],
   ["Conversation", "image", "add a local image: /image PATH"],
   ["Conversation", "preview", "view local images only: /preview [PATH]"],

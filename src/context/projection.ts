@@ -1,3 +1,5 @@
+import { replayImage, projectImages } from "./image-edit.ts";
+import type { ImageEdit } from "./image-edit.ts";
 import { present, field, isRecord } from "../values.ts";
 import { validGroup, unlocked } from "./batch.ts";
 import type { Batch, Target } from "./batch.ts";
@@ -152,9 +154,17 @@ export function readView(
   const active = new Map<string, Decision>();
   const manual = new Set<string>();
   const groups = new Map<string, Batch>(); // exact inverse for each active member
+  const images = new Map<string, ImageEdit>();
+  let imageUndo: ImageEdit | undefined;
   let undo: Decision | Batch | undefined;
   for (const entry of decisions(manager.getBranch())) {
     const version = field(entry.data, "v");
+    if (version === 4) {
+      imageUndo = replayImage(rows, entry.data, images);
+      undo = undefined;
+      continue;
+    }
+    imageUndo = undefined;
     if (version === 2 || version === 3) {
       if (!isBatch(entry.data, version)) {
         return bad();
@@ -179,7 +189,7 @@ export function readView(
   ) {
     undo = undefined;
   }
-  return { rows, pairs, active, undo, manual, groups };
+  return { rows, pairs, active, undo, manual, groups, images, imageUndo };
 }
 
 export function project(
@@ -193,7 +203,7 @@ export function project(
   ) {
     throw new Error("request differs from Pi projection");
   }
-  if (!view.active.size) {
+  if (!view.active.size && !view.images.size) {
     return;
   }
   return { messages: projectedRows(view, messages).map((r) => r.message) };
@@ -229,7 +239,7 @@ export function projectedRows(
       continue;
     }
     const text = replace.get(id);
-    const m = present(messages[i]);
+    const m = projectImages(id, present(messages[i]), view.images);
     output.push({
       id,
       message:

@@ -184,18 +184,7 @@ const inventory = await waitFor("1 eligible");
 const pair = inventory.match(/(\w+) +assistant +Bash pair/)?.[1];
 assert.ok(pair);
 await waitFor("Loading session", true);
-keys("/hand context exclude " + pair, "Enter");
-await waitFor("Type yes to confirm");
-keys("yes", "Enter");
-await waitFor("Context saved: exclude");
-await waitFor("Loading session", true);
-assert.equal(requests.length, 3);
-fixture.reply = "Third task finished";
-keys("third task", "Enter");
-await waitFor("Third task finished");
-assert.ok(!JSON.stringify(requests.at(-1)?.messages).includes("ORIGINAL_MARK"));
-keys("C-o");
-await waitFor("ORIGINAL_MARK");
+await import("./client-browser.ts");
 keys("C-d");
 assert.doesNotMatch(
   await waitFor("EXIT=0"),

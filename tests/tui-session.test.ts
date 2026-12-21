@@ -238,7 +238,11 @@ test("context alias requires the hand extension and steers even on follow-up", (
   client.menu.items = catalog([{ name: "hand", source: "extension" }]);
   submit("/context", true);
   expect(sent).toEqual([
-    { type: "prompt", message: "/hand context", streamingBehavior: "steer" },
+    {
+      type: "prompt",
+      message: "/hand context review",
+      streamingBehavior: "steer",
+    },
   ]);
 });
 

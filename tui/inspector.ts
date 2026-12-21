@@ -1,0 +1,367 @@
+import { decodePrintableKey, parseKey } from "@earendil-works/pi-tui";
+import type { TUI, TuiMouseEvent, Component } from "@earendil-works/pi-tui";
+import { copyToClipboard } from "@earendil-works/pi-coding-agent";
+import { localText } from "../src/context/browser.ts";
+import { readSnapshot } from "../src/context/inspector.ts";
+import type { Snapshot } from "../src/context/inspector.ts";
+import { bookmark, InspectorModel, original } from "./inspector-model.ts";
+import { InspectorView, layout } from "./inspector-view.ts";
+
+function search(m: InspectorModel, key: string, data: string) {
+  if (key === "enter") {
+    m.editing = false;
+    return;
+  }
+  if (key === "backspace") {
+    m.state.query = Array.from(m.state.query).slice(0, -1).join("");
+  } else {
+    const paste =
+      data.startsWith("\u001b[200~") && data.endsWith("\u001b[201~")
+        ? data.slice(6, -6)
+        : undefined;
+    const char =
+      paste ??
+      decodePrintableKey(data) ??
+      (Array.from(data).length === 1 ? data : "");
+    if (!char || /^\p{Cc}$/u.test(char)) {
+      return;
+    }
+    m.state.query = Array.from(
+      m.state.query + localText(char).replaceAll("\n", " "),
+    )
+      .slice(0, 160)
+      .join("");
+  }
+  m.refresh();
+}
+export class Inspector implements Component {
+  readonly capturesViewportInput = true;
+  readonly view = new InspectorView();
+  private shown = false;
+  private width = 0;
+  private dragging = false;
+  constructor(
+    private readonly ui: TUI,
+    readonly model: InspectorModel,
+    private readonly choose: (response: string) => void,
+    private readonly cancel: () => void = () => {},
+  ) {}
+  invalidate() {
+    this.shown = false;
+    this.view.preview.invalidate();
+  }
+  render(width: number) {
+    this.width = width;
+    const height = this.ui.terminal.rows;
+    const rows = this.view.render(this.model, width, height);
+    this.shown = height >= 14 && rows.length === height;
+    return rows;
+  }
+  private get grid() {
+    return layout(this.width, this.ui.terminal.rows, this.model.full);
+  }
+  private redraw() {
+    this.shown = false;
+    this.ui.requestRender();
+  }
+  escape() {
+    if (this.model.snapshot.proposal || !this.model.escape()) {
+      return false;
+    }
+    this.redraw();
+    return true;
+  }
+  handleInput(data: string) {
+    if (!this.width) {
+      return;
+    }
+    this.dispatch(parseKey(data) ?? data, data);
+  }
+  private dispatch(key: string, data: string) {
+    const m = this.model;
+    m.notice = "";
+    if (m.snapshot.proposal) {
+      this.proposal(key);
+    } else if (m.editing) {
+      search(m, key, data);
+    } else if (key === "?") {
+      m.help = !m.help;
+      m.helpOffset = 0;
+    } else if (m.help) {
+      this.scroll(key);
+    } else {
+      this.command(key);
+    }
+    this.redraw();
+  }
+  private proposal(key: string) {
+    if (["a", "e", "g"].includes(key) && this.shown) {
+      this.choose(key);
+    } else {
+      this.scroll(key);
+    }
+  }
+  private command(key: string) {
+    const m = this.model;
+    if (key === "enter" && m.entry) {
+      m.state.expanded = !m.state.expanded;
+      return;
+    }
+    if (m.state.expanded) {
+      if (key === "[" || key === "]") {
+        m.select(m.position + (key === "[" ? -1 : 1));
+        return;
+      }
+      if (this.scroll(key)) {
+        return;
+      }
+    } else if (this.browse(key)) {
+      return;
+    }
+    if (key === "v") {
+      m.state.raw = !m.state.raw;
+      return;
+    }
+    if (!this.shown) {
+      return;
+    }
+    this.submit(key);
+  }
+  private submit(key: string) {
+    if (key === "u" && this.model.snapshot.undo) {
+      this.choose("undo");
+      return;
+    }
+    this.action(key);
+  }
+  private browse(key: string) {
+    const m = this.model;
+    if (key === "/") {
+      m.editing = true;
+      return true;
+    }
+    if (key === "tab" || key === "shift+tab") {
+      m.filter(key === "tab" ? 1 : -1);
+      return true;
+    }
+    if (key === "z") {
+      m.state.largest = !m.state.largest;
+      m.refresh();
+      return true;
+    }
+    return this.move(key);
+  }
+  private action(key: string) {
+    const m = this.model;
+    const entry = m.entry;
+    if (!entry) {
+      return;
+    }
+    if (key === "y") {
+      void copyToClipboard(original(entry))
+        .then(
+          () => {
+            m.notice = "Copied original text";
+          },
+          () => {
+            m.notice = "Clipboard unavailable";
+          },
+        )
+        .finally(() => this.redraw());
+    } else if (key.length === 1 && entry.actions.includes(key)) {
+      this.choose(`${key}:${m.rows[m.position]}`);
+    }
+  }
+  private move(key: string) {
+    const m = this.model;
+
+    const positions = new Map([
+      ["j", m.position + 1],
+      ["down", m.position + 1],
+      ["k", m.position - 1],
+      ["up", m.position - 1],
+      ["g", 0],
+      ["G", m.rows.length - 1],
+    ]);
+    const next = positions.get(key);
+    if (next !== undefined) {
+      m.select(next);
+      return true;
+    }
+    return this.scroll(key);
+  }
+  private scroll(key: string) {
+    const m = this.model;
+    const page = m.help ? this.ui.terminal.rows - 8 : this.grid.body;
+    const half = Math.max(1, Math.floor(page / 2));
+    const delta = new Map([
+      ["up", -1],
+      ["down", 1],
+      ["j", 1],
+      ["k", -1],
+      ["ctrl+n", 1],
+      ["ctrl+p", -1],
+      ["ctrl+d", half],
+      ["ctrl+u", -half],
+      ["pageDown", page],
+      ["pageUp", -page],
+      ["home", -Number.MAX_SAFE_INTEGER],
+      ["end", Number.MAX_SAFE_INTEGER],
+    ]).get(key);
+    if (delta === undefined) {
+      return false;
+    }
+    if (m.help) {
+      m.helpOffset += delta;
+    } else {
+      m.state.offset += delta;
+    }
+    return true;
+  }
+  private listMouse({ wheelDelta, y, type }: TuiMouseEvent) {
+    const m = this.model;
+    if (wheelDelta) {
+      m.select(m.position + wheelDelta);
+    } else if (type === "click" && y - 4 + this.view.start < m.rows.length) {
+      m.select(this.view.start + y - 4);
+    }
+  }
+  private track(event: TuiMouseEvent) {
+    const { x, y, width, type, button } = event;
+    const g = this.grid;
+    if (type === "release") {
+      this.dragging = false;
+      return false;
+    }
+    if (
+      type === "press" &&
+      button === "left" &&
+      x === width - 2 &&
+      y > g.top &&
+      y <= g.top + g.body &&
+      this.view.total > g.body
+    ) {
+      this.dragging = true;
+    }
+    if (!this.dragging) {
+      return false;
+    }
+    this.model.state.offset = Math.round(
+      ((y - g.top - 1) / Math.max(1, g.body - 1)) * (this.view.total - g.body),
+    );
+    this.redraw();
+    return true;
+  }
+  private click(event: TuiMouseEvent) {
+    const action = this.view.hit(event.x, event.y);
+    if (action === undefined) {
+      return false;
+    }
+    const m = this.model;
+    if (action === "escape") {
+      if (!this.escape()) {
+        this.cancel();
+      }
+    } else if (typeof action === "number" || action === "tab") {
+      m.editing = false;
+      m.notice = "";
+      if (action !== m.state.filter) {
+        m.filter(action === "tab" ? 1 : action - m.state.filter);
+      }
+      this.redraw();
+    } else if (action === "/") {
+      m.editing = true;
+      m.notice = "";
+      this.redraw();
+    } else {
+      this.dispatch(action, "");
+    }
+    return true;
+  }
+  private consumeClick(event: TuiMouseEvent) {
+    return event.button !== "left" || !this.current(event) || this.click(event);
+  }
+  private current(event: TuiMouseEvent) {
+    return (
+      this.shown &&
+      event.width === this.width &&
+      event.height === this.ui.terminal.rows
+    );
+  }
+  handleMouse(event: TuiMouseEvent) {
+    const { type } = event;
+    const m = this.model;
+    if (!m.help && this.track(event)) {
+      return { capture: true, render: true };
+    }
+    if (!["click", "wheel"].includes(type)) {
+      return { handled: true, render: false };
+    }
+    if (type === "click" && this.consumeClick(event)) {
+      return { handled: true, render: true };
+    }
+    return this.paneMouse(event);
+  }
+  private imageClick({ type, x, y }: TuiMouseEvent) {
+    const g = this.grid;
+    return (
+      type === "click" &&
+      !!this.model.entry?.picture &&
+      y > g.top &&
+      x > (g.stacked ? 0 : g.list)
+    );
+  }
+  private paneMouse(event: TuiMouseEvent) {
+    const g = this.grid;
+    const { x, y, wheelDelta } = event;
+    const m = this.model;
+    if (m.help) {
+      m.helpOffset += wheelDelta ?? 0;
+      return { handled: true, render: true };
+    }
+    if (!this.shown || y < 4 || y >= event.height - 4) {
+      return { handled: true };
+    }
+    if (this.imageClick(event)) {
+      this.command("enter");
+    } else if (x <= g.list && y < 4 + g.count) {
+      this.listMouse(event);
+    } else if (wheelDelta) {
+      m.state.offset += wheelDelta;
+    }
+    this.redraw();
+    return { handled: true, render: true };
+  }
+}
+export function inspectorHost(ui: TUI, cancel: () => void) {
+  let saved = bookmark("");
+  let active: Inspector | undefined;
+  function open(snapshot: Snapshot, choose: (value: string) => void) {
+    if (saved.token !== snapshot.token) {
+      saved = bookmark(snapshot.token);
+    }
+    const state = snapshot.proposal ? { ...saved, offset: 0 } : saved;
+    const instance = new Inspector(
+      ui,
+      new InspectorModel(snapshot, state),
+      choose,
+      () => {
+        if (active === instance) {
+          cancel();
+        }
+      },
+    );
+    active = instance;
+    return instance;
+  }
+  return {
+    select(options: Array<string>, choose: (value: string) => void) {
+      const snapshot = readSnapshot(options);
+      return snapshot ? open(snapshot, choose) : undefined;
+    },
+    clear() {
+      active = undefined;
+    },
+    escape: () => active?.escape() ?? false,
+  };
+}

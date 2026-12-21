@@ -60,7 +60,7 @@ export function pressureNotice(percent: number, contextCommand: boolean) {
   const message =
     `The context is ${Math.round(percent)}% full.` +
     (contextCommand
-      ? " Use /context to review older Bash results."
+      ? " Use /context to review your largest Bash results."
       : " Use /status to check usage.");
   return lines((width) => [
     "",

@@ -77,7 +77,7 @@ Use `agent_settled` for final idle, not `agent_end`: queued work, retries and co
 
 ### 3. Reversible working context
 
-[Manual inventory and projection](M3.md) use `/hand context` in both interfaces. Only an older unambiguous Bash pair can be selected, and manual writes require human confirmation. A native checkpoint retires earlier decisions. Automatic overflow can replace the latest user request with a summary. M3d adds opt-in rollover protection. Automatic model edits affect the request projection, not the saved transcript.
+[Manual inventory and projection](M3.md) use `/hand context` in both interfaces. Only an older unambiguous Bash pair or an individual image on an older original user message can be selected for editing. Image omission is operator-only in the standalone inspector, replacing the selected part with a marker. Manual writes require human confirmation. A native checkpoint retires earlier decisions. Automatic overflow can replace the latest user request with a summary. M3d adds opt-in rollover protection. Automatic model edits affect the request projection, not the saved transcript.
 
 ```text
 Pi session tree (authoritative) + branch-local edit decisions

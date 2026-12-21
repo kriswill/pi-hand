@@ -1,0 +1,306 @@
+import { imageKey, imageTarget } from "./image-edit.ts";
+import type { ImageEdit } from "./image-edit.ts";
+import { assistantBlocks, localText, pairSource, rowText } from "./browser.ts";
+import { draft, canDraft } from "./summary-draft.ts";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { ordinaryBash } from "./inventory.ts";
+import type { Pair, Row } from "./inventory.ts";
+import { readView, validModelSummary } from "./projection.ts";
+import { getImageDimensions } from "@earendil-works/pi-tui";
+import { photo, inspectorTitle } from "./inspector.ts";
+import type { Entry, Snapshot } from "./inspector.ts";
+import { present } from "../values.ts";
+type View = ReturnType<typeof readView>;
+type Selection = ImageEdit | string | { args: string; author: "model" };
+function permissions(view: View, pair: Pair, offer: boolean) {
+  if (view.groups.has(pair.id)) {
+    return "r";
+  }
+  const action = view.active.get(pair.id)?.action;
+  if (action === "exclude") {
+    return "r";
+  }
+  if (action === "summary") {
+    return "edr";
+  }
+  return offer ? "sed" : "ed";
+}
+function plain(row: Row, index: number): Entry {
+  const m = row.message;
+  const body = localText(rowText(row));
+  const blocks = assistantBlocks(row);
+  const title = blocks?.find((b) => b.value.trim())?.value ?? body;
+  const role =
+    m.role === "bashExecution" && m.excludeFromContext ? "Private !!" : m.role;
+  return {
+    id: `${row.id}:${index}`,
+    role,
+    blocks,
+    title: title.slice(0, 180).replaceAll(/\s+/g, " ").trim() || role,
+    command: "",
+    body,
+    summary: "",
+    actions: "",
+    bytes: Buffer.byteLength(body),
+    time: "timestamp" in m ? m.timestamp : 0,
+    omitted: false,
+  };
+}
+function commandEntry(
+  ctx: ExtensionContext,
+  view: View,
+  pair: Pair,
+  row: Row,
+  result: Row,
+): Entry {
+  const m = row.message;
+  const call = m.role === "assistant" ? m.content[0] : undefined;
+  const cmd = call?.type === "toolCall" ? call.arguments?.command : undefined;
+  const command = localText(typeof cmd === "string" ? cmd : "");
+  const body = localText(rowText(result));
+  const active = view.active.get(pair.id);
+  const offer =
+    ordinaryBash(m) && canDraft(ctx, `Command\n${command}\n\nOutput\n${body}`);
+  return {
+    id: pair.id,
+    role: "Bash",
+    title:
+      pair.description === "No Bash description"
+        ? command.slice(0, 160).replaceAll(/\s+/g, " ")
+        : pair.description,
+    command,
+    body,
+    summary: active?.action === "summary" ? active.text : "",
+    actions: permissions(view, pair, offer),
+    bytes: pair.bytes,
+    time: m.timestamp,
+    omitted: active?.action === "exclude",
+  };
+}
+function descriptionText(value: unknown, fallback: string) {
+  return typeof value === "string" ? localText(value) : fallback;
+}
+// Pair protected single calls for display only. They never acquire actions.
+function protectedCall(
+  row: Row,
+  next: Row | undefined,
+  index: number,
+): Entry | undefined {
+  const m = row.message;
+  if (!next) {
+    return;
+  }
+  const r = next.message;
+  if (
+    m.role !== "assistant" ||
+    m.content.length !== 1 ||
+    r.role !== "toolResult" ||
+    r.toolName !== "bash"
+  ) {
+    return;
+  }
+  const call = present(m.content[0]);
+  if (
+    call.type !== "toolCall" ||
+    call.name !== "bash" ||
+    call.id !== r.toolCallId ||
+    typeof call.arguments?.command !== "string"
+  ) {
+    return;
+  }
+  const command = localText(call.arguments.command);
+  const description = call.arguments.description;
+  const title = descriptionText(description, command);
+  const entry = plain(next, index);
+  return {
+    ...entry,
+    role: "Bash",
+    command,
+    title: title.replaceAll(/\s+/g, " ").slice(0, 180),
+  };
+}
+function attachments(
+  row: Row,
+  parent: Entry,
+  view: View,
+  older: boolean,
+  targets: Map<string, ImageEdit>,
+) {
+  const m = row.message;
+  const list: Array<Entry> = [];
+  if (m.role !== "user" || typeof m.content === "string") {
+    return list;
+  }
+  for (const [i, part] of m.content.entries()) {
+    if (part.type !== "image") {
+      continue;
+    }
+    const picture = photo(part);
+    if (!picture) {
+      continue;
+    }
+    const { data, mimeType } = picture;
+    const dims = getImageDimensions(data, mimeType);
+    const bytes = Buffer.from(data, "base64").length;
+    const format = mimeType.slice(6).toUpperCase();
+    const title = `${format} · ${dims ? `${dims.widthPx}×${dims.heightPx}` : "Unknown dimensions"}`;
+    const id = imageKey(row.id, i);
+    const omitted = view.images.has(id);
+    const target = older ? imageTarget(row, i, !omitted) : undefined;
+    if (target) {
+      targets.set(id, target);
+    }
+    list.push({
+      ...parent,
+      id,
+      omitted,
+      actions: target ? (omitted ? "r" : "d") : "",
+      picture,
+      bytes,
+      role: "Image",
+      title,
+      body: `${title} · ${bytes.toLocaleString("en-US")} bytes`,
+    });
+  }
+  return list;
+}
+export function snapshot(
+  ctx: ExtensionContext,
+  view: View,
+  token: string,
+  targets = new Map<string, ImageEdit>(),
+): Snapshot {
+  const latest = view.rows.findLastIndex((r) => r.message.role === "user");
+  const entries: Array<Entry> = [];
+  for (let i = 0; i < view.rows.length; i++) {
+    const row = present(view.rows[i]);
+    const pair = view.pairs.get(row.id);
+    if (pair) {
+      entries.push(commandEntry(ctx, view, pair, row, present(view.rows[++i])));
+    } else {
+      const grouped = protectedCall(row, view.rows[i + 1], i);
+      const entry = grouped ?? plain(row, i);
+      entries.push(
+        ...attachments(row, entry, view, i < latest, targets).reverse(),
+        entry,
+      );
+      if (grouped) {
+        i++;
+      }
+    }
+  }
+  const usage = ctx.getContextUsage();
+  const label =
+    usage && usage.tokens !== null
+      ? `~${usage.tokens.toLocaleString("en-US")} / ${usage.contextWindow.toLocaleString("en-US")} tokens`
+      : "Usage unknown";
+  return {
+    token,
+    entries: entries.reverse(),
+    usage: label,
+    undo: !!view.undo || !!view.imageUndo,
+    proposal: "",
+    percent: usage?.percent ?? null,
+  };
+}
+async function summarize(
+  ctx: ExtensionContext,
+  pair: Pair,
+  source: string,
+  valid: () => boolean,
+  agent: boolean,
+  previous: string,
+  propose: (text: string) => Promise<string | undefined>,
+): Promise<Selection | undefined> {
+  const fresh = () => {
+    if (!valid()) {
+      return false;
+    }
+    const live = readView(ctx.sessionManager);
+    return (
+      !live.active.has(pair.id) &&
+      live.pairs.get(pair.id)?.digest === pair.digest &&
+      pairSource(live, pair) === source
+    );
+  };
+  const text = agent
+    ? await draft(ctx, source, fresh, propose)
+    : await ctx.ui.editor(
+        "Summary for future requests · one line, up to 500 characters",
+        previous,
+      );
+  if (text === undefined) {
+    return;
+  }
+  if (!validModelSummary(text)) {
+    ctx.ui.notify(
+      "No change. Use a one-line summary of 1–500 characters.",
+      "warning",
+    );
+    return;
+  }
+  const args = `summarize ${pair.id} ${text}`;
+  return agent ? { args, author: "model" } : args;
+}
+
+export async function pickContext(
+  ctx: ExtensionContext,
+  view: View,
+  valid: () => boolean,
+  token: string,
+): Promise<Selection | undefined> {
+  const targets = new Map<string, ImageEdit>();
+  const { entries, ...meta } = snapshot(ctx, view, token, targets);
+  const rows = entries.map((e) => JSON.stringify(e));
+  const show = (proposal: string) =>
+    ctx.ui.select(
+      inspectorTitle,
+      [JSON.stringify({ ...meta, proposal }), ...rows],
+      { signal: ctx.signal },
+    );
+  const response = await show("");
+  if (!response || !valid()) {
+    return;
+  }
+  if (response === "undo" && meta.undo) {
+    return view.imageUndo ?? response;
+  }
+  const match = /^([sedr]):(\d+)$/.exec(response);
+  if (!match) {
+    return;
+  }
+  const action = present(match[1]);
+  const entry = entries[Number(match[2])];
+  if (!entry?.actions.includes(action)) {
+    return;
+  }
+  if (entry.picture) {
+    return targets.get(entry.id);
+  }
+  return bashSelection(ctx, view, entry, action, valid, show);
+}
+async function bashSelection(
+  ctx: ExtensionContext,
+  view: View,
+  entry: Entry,
+  action: string,
+  valid: () => boolean,
+  show: (text: string) => Promise<string | undefined>,
+) {
+  const pair = present(view.pairs.get(entry.id));
+  if (action === "d" || action === "r") {
+    return `${action === "d" ? "exclude" : "restore"} ${pair.id}`;
+  }
+  const source = present(pairSource(view, pair));
+  return (
+    (await summarize(
+      ctx,
+      pair,
+      source,
+      valid,
+      action === "s",
+      entry.summary,
+      show,
+    )) ?? "back"
+  );
+}
