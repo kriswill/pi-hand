@@ -3,6 +3,7 @@ import { test, expect } from "bun:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { continuation } from "../tui/dev-handoff.ts";
+import { ModelReceipt } from "../tui/edit-stage.ts";
 import { Run } from "../tui/run.ts";
 import { Conversation, paint } from "../tui/view.ts";
 initTheme("dark");
@@ -325,5 +326,68 @@ test("history can redraw a live response without counting it or settling from an
   expect(display(chat)).toContain("previous response");
   expect(run.event({ type: "agent_settled", aborted: false })).toBe(
     "completed",
+  );
+});
+
+test("model edits share one rail branch with the wrapped undo notice", () => {
+  const chat = new Conversation(() => {});
+  const screen = (width = 80) =>
+    display(chat, width)
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .join("\n");
+  let moving = true;
+  const notice =
+    "Model context saved: exclude a12 (automatic) · /hand context undo";
+  chat.prose("Before");
+  chat.modelEdit(
+    new ModelReceipt(
+      { actor: "model", before: 72_000, after: 39_000, window: 100_000 },
+      () => moving,
+    ),
+  );
+  chat.modelSaved(notice);
+  chat.prose("After");
+  expect(screen()).toContain(` ├─ Before\n │\n ├─ ${notice}\n │\n ├─ After`);
+  moving = false;
+  expect(screen(106)).toContain(
+    ` ├─ Before\n │\n ├─ ◆ The model edited its own context · ~72.0K → ~39.0K message tokens\n │  ${notice}\n │\n ├─ After`,
+  );
+  const narrow = display(chat, 32).split("\n");
+  expect(narrow).toContain(" ├─ ◆ Context edited");
+  expect(narrow.slice(4, -2).every((line) => line.startsWith(" │  "))).toBe(
+    true,
+  );
+  chat.modelSaved(notice);
+  expect(screen()).toEndWith(` ├─ After\n │\n ├─ ${notice}`);
+});
+
+test("provider and retry errors stay on the rail and count adjacent repeats only", () => {
+  const chat = new Conversation(() => {});
+  const run = new Run(chat);
+  const errorMessage = "Codex error: Overloaded.\nTry again later.";
+  const failed = assistantMessage({ stopReason: "error", errorMessage });
+  run.message(failed);
+  run.event({
+    type: "auto_retry_end",
+    attempt: 1,
+    success: false,
+    finalError: errorMessage,
+  });
+  expect(display(chat)).toBe(
+    " │\n ├─ Codex error: Overloaded.\n │  Try again later. · ×2",
+  );
+  expect(display(chat, 16)).toStartWith(
+    " │\n ├─ Codex error:\n │  Overloaded.\n │  Try again",
+  );
+  chat.note("Status");
+  run.message(failed);
+  expect(display(chat)).toEndWith(
+    " Status\n │\n ├─ Codex error: Overloaded.\n │  Try again later.",
+  );
+  chat.clear();
+  run.message(failed);
+  expect(display(chat)).toBe(
+    " │\n ├─ Codex error: Overloaded.\n │  Try again later.",
   );
 });

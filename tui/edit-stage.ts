@@ -5,9 +5,10 @@ import {
   styleText,
   truncateToWidth,
   visibleWidth,
+  wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import { accent, blend, monochrome, motion } from "./activity.ts";
-import { paint } from "./view.ts";
+import { branch, clean, indent, paint, rail } from "./view-style.ts";
 
 // Reference timings in seconds: lift, 2s anticipation, snap, rebound,
 // hold, return. Advance by wall time, not by the number of terminal redraws.
@@ -24,7 +25,7 @@ function light(s: string, amount: number) {
 }
 const format = (n: number) =>
   n >= 10_000 ? `${(n / 1000).toFixed(1)}K` : String(n);
-export function editLine(edit: Edit, width: number) {
+export function editLine(edit: Edit, width: number, lead = " ") {
   const label =
     edit.actor === "model"
       ? "The model edited its own context"
@@ -33,10 +34,39 @@ export function editLine(edit: Edit, width: number) {
   const title = width >= label.length + 6 ? label : "Context edited";
   const note = ` · ${amounts} message tokens`;
   return truncateToWidth(
-    paint("text", ` ◆ ${title}`) +
-      (title.length + note.length + 3 <= width ? paint("muted", note) : ""),
+    paint("text", `${lead}◆ ${title}`) +
+      (title.length + note.length + 2 + lead.length <= width
+        ? paint("muted", note)
+        : ""),
     width,
   );
+}
+
+// The commit event and its undo notice arrive separately. During the animation
+// the notice heads the branch; afterwards it sits under the settled caption.
+export class ModelReceipt {
+  notice = "";
+  constructor(
+    private edit?: Edit,
+    private showing?: () => boolean,
+  ) {}
+  invalidate() {}
+  render(width: number) {
+    if (width < 6) {
+      return [];
+    }
+    const room = width - 4;
+    const body =
+      this.edit && !this.showing?.() ? [editLine(this.edit, room, "")] : [];
+    if (this.notice) {
+      for (const line of wrapTextWithAnsi(clean(this.notice), room)) {
+        body.push(paint("muted", line));
+      }
+    }
+    return body.length
+      ? [rail, ...body.map((line, i) => (i ? indent : branch) + line)]
+      : [];
+  }
 }
 
 export function editFrame(edit: Edit, time: number, width: number) {
