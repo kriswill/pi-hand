@@ -97,6 +97,8 @@ test("only a successful visible request consumes an older-work signal; age alone
   for (const why of ["error", "aborted"] as const) {
     expect(sample()).toContain("older");
     finish(why);
+    // Muting telemetry skips signal() on the next successful request.
+    finish("stop");
   }
   expect(sample()).toContain("older");
   finish("stop");

@@ -146,15 +146,16 @@ function monitoring(): Monitor {
 export function setupMonitor(pi: ExtensionAPI) {
   const state = monitoring();
   pi.on("message_end", ({ message }) => {
-    if (
-      message.role === "assistant" &&
-      message.stopReason !== "error" &&
-      message.stopReason !== "aborted"
-    ) {
-      if (state.offering) {
-        state.announced = state.offering;
+    if (message.role !== "assistant") {
+      return;
+    }
+    // A later call can bypass signal() entirely, e.g. after /hand telemetry off.
+    const offered = state.offering;
+    state.offering = undefined;
+    if (message.stopReason !== "error" && message.stopReason !== "aborted") {
+      if (offered) {
+        state.announced = offered;
       }
-      state.offering = undefined;
       state.pendingSignal = "";
       state.reminder = false;
     }
