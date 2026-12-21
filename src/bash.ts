@@ -45,7 +45,7 @@ type NativeCall = NonNullable<
 >;
 export type Bash = ToolDefinition<
   BashParameters,
-  BashToolDetails | undefined,
+  (BashToolDetails & { piHandSeparator?: number }) | undefined,
   Row & Parameters<NativeCall>[2]["state"]
 >;
 type BashHost = Pick<
@@ -151,13 +151,17 @@ function executor(
     } catch (error) {
       status = error instanceof Error ? error.message : String(error);
     }
-    const body = receipt(output.finish(signal?.aborted), start, status);
+    const { body, details } = receipt(
+      output.finish(signal?.aborted),
+      start,
+      status,
+    );
     if (!signal?.aborted) {
       completed?.(id);
     }
     return {
       content: [{ type: "text", text: body }],
-      details: undefined,
+      details,
       isError,
     };
   };
@@ -232,5 +236,10 @@ function receipt(
   const body = [text, artifact, `${status} · ${elapsed}s`]
     .filter(Boolean)
     .join("\n\n");
-  return body;
+  // Preserve provider text exactly. Only the standalone display may share
+  // the output's trailing newline with the separator we add here.
+  const details = text.endsWith("\n")
+    ? { piHandSeparator: text.length }
+    : undefined;
+  return { body, details };
 }

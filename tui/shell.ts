@@ -4,6 +4,8 @@ import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import type { Client, Reply } from "./client.ts";
 import type { Conversation } from "./view.ts";
 import { clean, paint } from "./view.ts";
+import { outputDivider } from "./view-style.ts";
+import { commandInk } from "./syntax.ts";
 import { shellInk } from "./shell-prompt.ts";
 import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
@@ -21,9 +23,8 @@ export function shellAction(input: string) {
 }
 export type Result = Reply<"bash">["data"] & Command;
 
-function receipt(result: Result, width: number) {
+function receipt(result: Result, width: number, command: string) {
   const {
-    command,
     excludeFromContext,
     output,
     exitCode,
@@ -39,11 +40,14 @@ function receipt(result: Result, width: number) {
     );
   const prefix = excludeFromContext ? "!!" : "!";
   const rows = wrapTextWithAnsi(
-    `${prefix} ${clean(command)}`,
+    shellInk(prefix + " ") + command,
     Math.max(1, width),
-  ).map(shellInk);
+  );
   if (output) {
-    rows.push(...detail(output.replace(/\n$/, ""), "muted"));
+    rows.push(
+      indent + outputDivider(width - indent.length),
+      ...detail(output.replace(/\n$/, ""), "muted"),
+    );
   }
   if (truncated) {
     rows.push(
@@ -60,17 +64,28 @@ function receipt(result: Result, width: number) {
   return rows;
 }
 
+function operatorInk(source: string, prefixWidth: number) {
+  const selector = /^[a-z][\w-]*: */i.exec(source)?.[0] ?? "";
+  if (selector && !/^(?:ba)?sh:/i.test(selector)) {
+    return () => shellInk(source);
+  }
+  const body = commandInk(source.slice(selector.length), "bash", prefixWidth);
+  return () => (selector ? shellInk(selector) : "") + body();
+}
+
 export function shellResult(
   chat: Conversation,
   result: Result,
-  source: "live" | "history",
+  origin: "live" | "history",
 ) {
-  chat.edit((width) => receipt(result, width));
+  const source = clean(result.command);
+  const command = operatorInk(source, result.excludeFromContext ? 3 : 2);
+  chat.edit((width) => receipt(result, width, command()));
   if (result.excludeFromContext) {
     chat.note(
       "Not sent to the model. Pi can still save this command and output locally.",
     );
-  } else if (source === "live") {
+  } else if (origin === "live") {
     chat.note(
       "The model will see this output with your next message (!! runs without sharing).",
     );

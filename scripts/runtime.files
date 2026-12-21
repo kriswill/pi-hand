@@ -107,12 +107,14 @@ tui/session-actions.ts
 tui/session-stats.ts
 tui/session-sync.ts
 tui/sessions.ts
+tui/shell-layout.ts
 tui/shell-prompt.ts
 tui/shell-selector.ts
 tui/shell.ts
 tui/showcase.ts
 tui/status.ts
 tui/submit.ts
+tui/syntax.ts
 tui/theme.ts
 tui/update.ts
 tui/view-images.ts

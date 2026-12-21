@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Highlight expanded Bash and Python commands and Bash receipts in the standalone terminal. Simple shell command chains wrap at semicolons, and a divider separates commands from output. Shell code fences and commands recognize simple Python, Node and Bun heredocs and inline scripts.
+
 - Use `/theme` to choose system, light or dark and a preset or custom highlight. The standalone and live development clients remember both choices and default to system and tangerine.
 
 - Discover older, smaller groups of Bash results through a bounded telemetry hint or `pictx review older [page]`. Age alone never edits history.

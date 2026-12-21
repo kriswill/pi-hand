@@ -26,7 +26,7 @@ import {
 import { transcriptImage } from "./view-images.ts";
 import type { Picture } from "./view-images.ts";
 import { Reply } from "./view-reply.ts";
-import { renderCalls } from "./view-tools.ts";
+import { toolCall, renderCalls } from "./view-tools.ts";
 import type { Call } from "./view-tools.ts";
 export { paint, clean, palette, lines } from "./view-style.ts";
 export { image, transcriptImage } from "./view-images.ts";
@@ -335,17 +335,7 @@ export class Conversation extends Container {
     name: string,
     args: { command?: unknown; description?: unknown },
   ) {
-    const call: Call = {
-      label: clean(
-        typeof args?.description === "string" ? args.description : name,
-      ),
-      command: clean(
-        typeof args?.command === "string"
-          ? args.command
-          : (JSON.stringify(args) ?? ""),
-      ),
-      name,
-    };
+    const call = toolCall(name, args);
     this.calls.set(id, call);
     if (name !== "bash") {
       this.group = undefined;

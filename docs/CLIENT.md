@@ -131,6 +131,12 @@ Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 
 Pi skill expansions appear as `/skill:NAME` followed by your request. Click the row or use Ctrl+O to inspect the instructions, including on resume. This only changes presentation: Pi still sends and records the complete skill. Failed calls show validation reasons or exit status before the command. Click to see the full submitted arguments and output.
 
+### Syntax highlighting
+
+Click a tool row or press Ctrl+O to see the highlighted command. The standalone client uses Pi’s built-in highlight.js grammars for labeled Markdown fences, expanded Bash and Python commands, and Bash command receipts. The `$`, `!` and `!!` prefixes keep their usual colors. Simple Bash commands separated by `;` appear on separate lines under one prompt. Original and inserted lines align under the first command. Quoted text and heredoc bodies keep their semicolons. When the shell structure is ambiguous, the client leaves the remaining lines unsplit and uses Pi’s Bash colors. A short divider separates the command from its output, which is never interpreted as code. For output ending in a newline, pi-hand records a separator offset in Bash result details so the display can avoid an extra blank row before the footer. It does not change the command or result text sent to the model.
+
+In `bash`, `sh` and `shell` blocks, the client colors leading program names and common subcommands such as `git status` and `pictx inspect`. Simple Python, Node and Bun invocations get language-specific colors inside complete heredocs and quoted `-c` (Python) or `-e` (Node and Bun) snippets. Try `./pi-hand --demo`: expand the Bash width check and compare it with the Python example in the final reply. The example is displayed, not executed. Highlighting is display-only, follows light/dark changes and falls back to plain text with `NO_COLOR` or for snippets longer than 16,384 UTF-16 code units.
+
 ## Running Bash yourself
 
 Type `!` at the start of the prompt. The `›` disappears, the borders and `!` turn pink, and the footer shows who sees the output **before you press Enter**. Type another `!` to change the same draft to private mode. On an otherwise empty `!` prompt, Backspace returns to the regular `›` prompt without running anything. From `!!`, Backspace removes one `!` at a time.
