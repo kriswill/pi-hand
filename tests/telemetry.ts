@@ -299,6 +299,7 @@ async function olderHistory() {
   assert.match(page, /Older originals .*page 2\/2/);
   assert.doesNotMatch(page, /PRIVATE|CURRENT/);
   assert.doesNotMatch(later.output, /older 4\//);
+  assert.match(later.output, /last review none/);
   assert.ok(!(await readFile(local.path, "utf8")).includes("ID:bytes"));
   const locked = await rpcTurn({
     ...local,

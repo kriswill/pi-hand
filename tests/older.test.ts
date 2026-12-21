@@ -101,6 +101,7 @@ test("only a successful visible request consumes an older-work signal; age alone
     finish("stop");
   }
   expect(sample()).toContain("older");
+  h.fire("message_end", { message: result });
   finish("stop");
   expect(sample()).not.toContain("older");
   manager.append({ type: "message", message: stop });
@@ -108,4 +109,17 @@ test("only a successful visible request consumes an older-work signal; age alone
   expect(sample()).not.toContain("older");
   h.fire("session_tree");
   expect(sample()).toContain("older");
+});
+
+test("older metadata rejects untrusted or oversized entry IDs on the page and hint", () => {
+  for (const invalid of ["fake ID", "bad\nID", "x".repeat(65)]) {
+    const view = readView(history(5, 1100));
+    const row = required(view.rows.find((r) => r.id === "id-1"));
+    const pair = required(view.pairs.get(row.id));
+    view.pairs.delete(row.id);
+    row.id = invalid;
+    view.pairs.set(invalid, { ...pair, id: invalid });
+    expect(olderPage(view, 1)).toEndWith("id-3:1100 id-5:1100 id-7:1100");
+    expect(olderHint(view)?.text).toContain("older 4/4400B ID:bytes id-3:1100");
+  }
 });
