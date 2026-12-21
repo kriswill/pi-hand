@@ -272,7 +272,7 @@ function hiveHeader(
   if (height === 1) {
     const e = m.entry;
     const label = e
-      ? `#${m.snapshot.entries.length - (m.rows[m.position] ?? 0)} ${tag(e)}`
+      ? `#${m.snapshot.entries.length - (m.rows[m.position] ?? 0)} ${m.state.hive.original ? "Original" : "Working"} ~${weight(e, m.state.hive.original)} ${tag(e)}`
       : "No matches";
     return [
       split(

@@ -183,12 +183,7 @@ function attachments(
       ...parent,
       id,
       originalTokens: estimateTokens({ ...m, content: [part] }),
-      tokens: estimateTokens({
-        ...m,
-        content: omitted
-          ? [{ type: "text", text: "[Image omitted by user]" }]
-          : [part],
-      }),
+      tokens: omitted ? 0 : estimateTokens({ ...m, content: [part] }),
       omitted,
       actions: target ? (omitted ? "r" : "d") : "",
       picture,
@@ -199,6 +194,22 @@ function attachments(
     });
   }
   return list;
+}
+// Pi rounds the whole message, not each marker. Preserve the text cost and
+// distribute only the remaining projected tokens among omitted attachments.
+function allocateMarkers(photos: Array<Entry>, text: number, working: number) {
+  const markers = photos.filter((p) => p.omitted);
+  if (!markers.length) {
+    return;
+  }
+  const total =
+    working - text - photos.reduce((n, p) => n + (p.tokens ?? 0), 0);
+  let allocated = 0;
+  for (const [i, marker] of markers.entries()) {
+    const through = Math.round(((i + 1) * total) / markers.length);
+    marker.tokens = through - allocated;
+    allocated = through;
+  }
 }
 // Count each source once. A Bash cell owns its call and result; an image
 // owns its own bytes and token estimate, not the surrounding user text.
@@ -232,6 +243,7 @@ function inventoryEntries(
       0,
       original - photos.reduce((n, p) => n + (p.originalTokens ?? 0), 0),
     );
+    allocateMarkers(photos, entry.originalTokens, working);
     entry.tokens = Math.max(
       0,
       working - photos.reduce((n, p) => n + (p.tokens ?? 0), 0),

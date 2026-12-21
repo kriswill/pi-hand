@@ -1,3 +1,4 @@
+import { imageTarget } from "../src/context/image-edit.ts";
 import { expect, test } from "bun:test";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import {
@@ -18,6 +19,12 @@ import { layout } from "../tui/inspector-view.ts";
 import { setPalette } from "../tui/view-style.ts";
 import { tangerine } from "../tui/highlight.ts";
 import { monochrome } from "../tui/activity.ts";
+
+const picture = {
+  type: "image" as const,
+  mimeType: "image/png",
+  data: "AAAA",
+};
 
 function sample() {
   const manager = state([
@@ -223,11 +230,6 @@ function checkScreen(
 }
 
 test("image tokens belong to the attachment, not the parent; private shells contribute zero", () => {
-  const picture = {
-    type: "image" as const,
-    mimeType: "image/png",
-    data: "AAAA",
-  };
   const text = { type: "text" as const, text: "test" };
   const manager = state([
     { ...user, content: [text, picture] },
@@ -459,4 +461,46 @@ test("Editable isolates actionable entries and marking only compares them", () =
   const index = m.rows[m.position];
   key("d");
   expect(replies).toEqual([`d:${index}`]);
+});
+
+test("marker estimates sum to Pi's rounded total without taking tokens from surviving text", () => {
+  for (const value of ["", "x", "abcde"]) {
+    const text = { type: "text" as const, text: value };
+    const manager = state([
+      { ...user, content: [text, picture, picture, picture, picture] },
+      stop,
+      user,
+      stop,
+    ]);
+    const row = required(readView(manager).rows[0]);
+    for (const i of [1, 2, 3, 4]) {
+      manager.append({
+        type: "custom",
+        customType: kind,
+        data: required(imageTarget(row, i, true)),
+      });
+    }
+    const view = readView(manager);
+    const { entries } = snapshot(context(), view, "hive");
+    expect(entries.find((e) => e.role === "user" && !e.latest)?.tokens).toBe(
+      estimateTokens({ ...user, content: [text] }),
+    );
+    expect(entries.filter((e) => e.picture && e.omitted)).toHaveLength(4);
+    expect(entries.reduce((n, e) => n + required(e.tokens), 0)).toBe(
+      projectedRows(
+        view,
+        view.rows.map((r) => r.message),
+      ).reduce((n, r) => n + estimateTokens(r.message), 0),
+    );
+  }
+});
+test("a short stacked Hive shows the focused cost and active heat", () => {
+  const { m, ui, key } = demo(1);
+  const entry = required(m.entry);
+  entry.tokens = 5;
+  entry.originalTokens = 200;
+  const screen = () => ui.view.render(m, 72, 14).map(plain).join("\n");
+  expect(screen()).toContain("Working ~5");
+  key("t");
+  expect(screen()).toContain("Original ~200");
 });
