@@ -155,3 +155,33 @@ test("branch telemetry reports inclusive totals and distinguishes unknown from a
     }).session.snapshot(),
   ).toContain("cost $0 |");
 });
+
+test("unpriced drafts preserve the known branch subtotal without implying a free request", () => {
+  const missing = {
+    type: "usage" as const,
+    kind: "summary-draft",
+    usage: tokens(),
+  };
+  const paid = { ...missing, usage };
+  const { session } = branch(entry, missing, paid, missing);
+  expect(session.describe("branch")).toContain(
+    "partial in 40 · read 120 (60.0%) · write 40 · out 24 · cost ~$0.02 + 2 unreported",
+  );
+  expect(session.snapshot()).toContain(
+    "branch partial in 200 (cached 120, written 40) out 24 | cost ~$0.02 + 2 unreported |",
+  );
+  const only = branch(missing).session;
+  expect(only.describe("branch")).toContain("tokens unknown · cost unknown");
+  expect(only.snapshot()).toContain("cost ? |");
+  const free = {
+    ...missing,
+    usage: { ...tokens(), cost: { total: 0, totalFromProvider: true } },
+  };
+  expect(branch(free, missing).session.snapshot()).toContain(
+    "cost $0 + 1 unreported |",
+  );
+  expect(branch(entry, free).session.snapshot()).toContain("cost ~$0.01 |");
+  expect(
+    branch(entry, missing, { ...missing, kind: "other" }).session.snapshot(),
+  ).toContain("cost ? |");
+});

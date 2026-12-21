@@ -166,6 +166,7 @@ assert.equal(requests[0]?.tools?.length ?? 0, 0);
 keys("C-d");
 await waitFor("EXIT=0");
 requests.length = 0;
+await configure(agent, true, 100_000, true);
 fixture.intro = undefined;
 fixture.bashCall = {
   command: "printf ORIGINAL_MARK",
@@ -190,6 +191,7 @@ assert.doesNotMatch(
   await waitFor("EXIT=0"),
   /--session|--resume|Ask anything|for shortcuts/,
 );
+await configure(agent, true);
 await import("./client-image-edits.ts");
 requests.length = 0;
 fixture.bashCall = {

@@ -184,3 +184,14 @@ keys("Escape");
 await waitFor("/ ORIGINAL_MARK", true);
 await close();
 await waitFor("Draft cancelled.");
+
+keys("/hand stats", "Enter");
+await waitFor("cost ~$0.00171 + 1 unreported", false, true);
+await waitFor("Loading session", true);
+fixture.reply = "Accounting verified";
+keys("check cancelled draft accounting", "Enter");
+await waitFor(fixture.reply);
+assert.match(
+  JSON.stringify(required(requests.at(-1)).messages),
+  /branch partial in 900 .*?cost ~\$0\.00171 \+ 1 unreported \|/,
+);

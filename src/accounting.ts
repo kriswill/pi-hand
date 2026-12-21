@@ -13,7 +13,8 @@ type LedgerEntry =
       type: "message";
       message: { role: Message["role"]; durationMs?: number; usage?: Usage };
     }
-  | { type: "usage" | "compaction" | "branch_summary"; usage?: Usage }
+  | { type: "usage"; kind?: string; usage?: Usage }
+  | { type: "compaction" | "branch_summary"; usage?: Usage }
   | {
       type: Exclude<
         SessionEntry["type"],
@@ -42,8 +43,9 @@ export class Totals {
   private cost = 0;
   private estimated = false;
   private unpriced = false;
+  private unpricedDrafts = 0;
 
-  private add(usage?: Usage) {
+  private add(usage?: Usage, draft = false) {
     // Pi initializes missing usage to all zeros, including on provider errors.
     if (
       !usage ||
@@ -61,7 +63,11 @@ export class Totals {
     }
     const cost = usage?.cost;
     if (!valid(cost?.total) || (!cost.totalFromProvider && cost.total === 0)) {
-      this.unpriced = true;
+      if (draft) {
+        this.unpricedDrafts++;
+      } else {
+        this.unpriced = true;
+      }
     } else {
       this.estimated ||= !cost.totalFromProvider;
       this.cost += cost.total;
@@ -93,20 +99,23 @@ export class Totals {
     }
   }
 
-  auxiliary(usage?: Usage) {
+  auxiliary(usage?: Usage, kind?: string) {
     // A local summary need not involve a model at all.
     if (!usage) {
       return;
     }
     this.extra++;
-    this.add(usage);
+    this.add(usage, kind === "summary-draft");
   }
 
-  private price() {
-    if (this.unpriced || (!this.calls && !this.extra)) {
-      return "?";
+  private price(unknown = "?") {
+    if (this.unpriced || this.calls + this.extra === this.unpricedDrafts) {
+      return unknown;
     }
-    return `${this.estimated ? "~" : ""}$${Number(this.cost.toPrecision(6))}`;
+    const subtotal = `${this.estimated ? "~" : ""}$${Number(this.cost.toPrecision(6))}`;
+    return this.unpricedDrafts
+      ? `${subtotal} + ${this.unpricedDrafts} unreported`
+      : subtotal;
   }
 
   // Same active-branch accounting as /hand stats. Cache reads and writes are
@@ -147,7 +156,7 @@ export class Totals {
     if (!n) {
       return lines.length === 1 ? `${label} · no calls` : lines.join(" · ");
     }
-    const price = this.unpriced ? "unknown" : this.price();
+    const price = this.price("unknown");
     const usage = this.usage(n);
     return `${lines.join(" · ")}\n  ${usage} · cost ${price}`;
   }
@@ -181,7 +190,10 @@ export function branchStats(entries: ReadonlyArray<LedgerEntry>) {
       entry.type === "compaction" ||
       entry.type === "branch_summary"
     ) {
-      session.auxiliary(entry.usage);
+      session.auxiliary(
+        entry.usage,
+        entry.type === "usage" ? entry.kind : undefined,
+      );
     }
   }
   return { session, last };
