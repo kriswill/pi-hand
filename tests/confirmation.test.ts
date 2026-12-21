@@ -1,0 +1,129 @@
+import { expect, test } from "bun:test";
+import {
+  stripTerminalSequences as plain,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
+import { Confirmation } from "../tui/confirmation.ts";
+import { fixture } from "./session-fixture.ts";
+import { required } from "./required.ts";
+
+const question = {
+  type: "extension_ui_request",
+  method: "confirm",
+  id: "image",
+  title: "Omit image in future requests?",
+  message:
+    "User message 48358725, part 2.\nReplace only this image with a text marker.\nOriginal history stays saved.",
+} as const;
+function setup() {
+  const { client, sent } = fixture();
+  const { ui, dialog } = client;
+  dialog.ask(question);
+  const focus = () => required(ui.getFocusedComponent());
+  const key = (data: string) => focus().handleInput?.(data);
+  const draw = () => dialog.panel.render(ui.terminal.columns).map(plain);
+  return { ui, dialog, sent, key, draw, focus };
+}
+test("confirm starts on No every time and ignores typed or pasted approval", () => {
+  const { sent, key, draw, focus, dialog } = setup();
+  const old = focus();
+  key("\r");
+  expect(sent).toEqual([]);
+  expect(draw().join("\n")).toContain("[ No ]");
+  for (const data of ["y", "e", "s", "\u001b[200~yes\u001b[201~", "\r"]) {
+    key(data);
+  }
+  expect(sent).toEqual([
+    { type: "extension_ui_response", id: "image", confirmed: false },
+  ]);
+  dialog.ask({ ...question, id: "second" });
+  draw();
+  old.handleInput?.("l");
+  old.handleInput?.("\r");
+  expect(sent.length).toBe(1);
+  key("\t");
+  expect(draw().join("\n")).toContain("[ Yes ]");
+  key("h");
+  key("l");
+  key("\r");
+  expect(sent.at(-1)).toEqual({
+    type: "extension_ui_response",
+    id: "second",
+    confirmed: true,
+  });
+  dialog.ask({ ...question, id: "third" });
+  expect(draw().join("\n")).toContain("[ No ]");
+  dialog.cancel();
+  expect(sent.at(-1)).toMatchObject({ id: "third", cancelled: true });
+});
+test("only visible left-button hits activate a choice; clipped prompts are inert", () => {
+  const { ui, dialog, draw, sent, key } = setup();
+  const width = ui.terminal.columns,
+    height = ui.terminal.rows;
+  const rows = draw();
+  const y = rows.findIndex((r) => r.includes("[ No ]"));
+  const x = required(rows[y]).indexOf("Yes");
+  const click = {
+    type: "click" as const,
+    button: "left" as const,
+    x,
+    y,
+    screenX: x,
+    screenY: y,
+    height,
+    width,
+    ctrl: false,
+    shift: false,
+    alt: false,
+  };
+  const mouse = dialog.panel.handleMouse?.bind(dialog.panel);
+  mouse?.({ ...click, button: "right" });
+  mouse?.({ ...click, x: x - 4 });
+  mouse?.({ ...click, y: y - 1 });
+  mouse?.({ ...click, width: width - 1 });
+  dialog.panel.invalidate();
+  mouse?.(click);
+  key("l");
+  key("\r");
+  expect(sent).toEqual([]);
+  expect(dialog.panel.render(28).map(plain).join("\n")).toContain("Resize");
+  expect(dialog.readable()).toBe(false);
+  key("l");
+  key("\r");
+  expect(sent).toEqual([]);
+  draw();
+  mouse?.(click);
+  expect(sent).toEqual([
+    { type: "extension_ui_response", id: "image", confirmed: true },
+  ]);
+});
+test("compact 34×14 confirmation keeps the entire message and both buttons visible", () => {
+  const { client } = fixture();
+  const ui = client.ui;
+  Object.defineProperty(ui.terminal, "rows", { value: 14, configurable: true });
+  const answers: Array<boolean> = [];
+  const modal = new Confirmation(ui, question.title, question.message, (yes) =>
+    answers.push(yes),
+  );
+  const rows = modal.render(34).map(plain);
+  expect(rows.length).toBe(14);
+  expect(rows.every((row) => visibleWidth(row) === 34)).toBe(true);
+  const text = rows.join("").replaceAll(/[│\s]/gu, "");
+  expect(text).toContain(question.message.replaceAll(/\s/gu, ""));
+  const y = rows.findIndex((row) => row.includes("[ No ]"));
+  const x = required(rows[y]).indexOf("No");
+  modal.handleMouse({
+    type: "click",
+    button: "left",
+    x,
+    y,
+    screenX: x,
+    screenY: y,
+    width: 34,
+    height: 14,
+    alt: false,
+    shift: false,
+    ctrl: false,
+  });
+  expect(answers).toEqual([false]);
+});

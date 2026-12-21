@@ -36,7 +36,12 @@ async function change(key: string, omitted: boolean) {
       ? "Omit image in future requests?"
       : "Restore image in future requests?",
   );
-  keys("yes", "Enter");
+  const modal = await waitFor("[ No ]");
+  assert.doesNotMatch(modal, /Type yes|Esc to cancel/);
+  assert.match(modal, /Original history stays saved/);
+  keys("\u001b[C");
+  await waitFor("[ Yes ]");
+  keys("Enter");
   await waitFor(omitted ? "Omitted from context" : "Included in context");
   keys("Escape");
   await waitFor("[Images]", true);
