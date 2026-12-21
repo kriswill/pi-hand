@@ -1,3 +1,5 @@
+import { Confirmation } from "./confirmation.ts";
+import type { Backdrop } from "./confirmation.ts";
 import { inspectorHost } from "./inspector.ts";
 import { draftProgress, inspectorTitle } from "../src/context/inspector.ts";
 import { reviewPrefix, response } from "../src/context/batch.ts";
@@ -7,6 +9,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import {
   Container,
+  stripTerminalSequences,
   Text,
   truncateToWidth,
   visibleWidth,
@@ -39,13 +42,14 @@ export function dialogs(
   const content = new Container();
   const host = inspectorHost(ui, cancel);
   let pending: Question | undefined;
+  let backdrop: Backdrop | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const { panel, readable, reset } = dialogPanel(ui, content, () => !!pending);
+  const view = dialogPanel(ui, content, () => !!pending);
   function close() {
     host.clear();
     clearTimeout(timer);
     pending = undefined;
-    reset();
+    view.reset();
     content.clear();
     restore();
   }
@@ -66,18 +70,15 @@ export function dialogs(
     if ("timeout" in q && q.timeout !== undefined) {
       timer = setTimeout(close, q.timeout);
     }
-    focusQuestion(
-      host,
-      ui,
-      content,
-      q,
-      () => pending === q && readable(),
-      send,
-      close,
-    );
+    const previous = backdrop;
+    backdrop = undefined;
+    const ready = () => pending === q && view.readable();
+    const capture = () => (backdrop = view.capture());
+    const base = { host, ui, content, ready, send, close };
+    focusQuestion({ ...base, previous, capture }, q);
   }
   return {
-    panel,
+    panel: view.panel,
     ask,
     finishDraft(token: string | undefined) {
       if (matchesProgress(pending, token)) {
@@ -86,22 +87,42 @@ export function dialogs(
     },
     cancel,
     escape: host.escape,
-    readable,
+    readable: view.readable,
     get active() {
       return !!pending;
     },
   };
 }
 
-function focusQuestion(
-  host: ReturnType<typeof inspectorHost>,
-  ui: TUI,
-  content: Container,
-  q: Question,
-  ready: () => boolean,
-  send: (reply: RpcExtensionUIResponse) => void,
-  close: () => void,
-) {
+interface DialogContext {
+  host: ReturnType<typeof inspectorHost>;
+  ui: TUI;
+  content: Container;
+  ready: () => boolean;
+  send: (reply: RpcExtensionUIResponse) => void;
+  close: () => void;
+  previous: Backdrop | undefined;
+  capture: () => void;
+}
+function focusQuestion(context: DialogContext, q: Question) {
+  const { host, ui, content, ready, send, close, previous, capture } = context;
+  if (q.method === "confirm") {
+    const modal = new Confirmation(
+      ui,
+      q.title,
+      q.message,
+      (confirmed) => {
+        if (ready()) {
+          send({ type: "extension_ui_response", id: q.id, confirmed });
+          close();
+        }
+      },
+      previous,
+    );
+    content.addChild(modal);
+    ui.setFocus(modal);
+    return;
+  }
   if (q.method === "select" && q.title === draftProgress) {
     const progress = new Text("Drafting summary… Esc to cancel", 1, 0);
     content.addChild(progress);
@@ -111,6 +132,7 @@ function focusQuestion(
   if (q.method === "select" && q.title === inspectorTitle) {
     const choose = (value: string) => {
       if (ready()) {
+        capture();
         send({ type: "extension_ui_response", id: q.id, value });
         close();
       }
@@ -135,15 +157,46 @@ function focusQuestion(
   ui.setFocus(input);
 }
 
+type Frame = { width: number; height: number; rows: ReadonlyArray<string> };
+// Preserve the inspector chrome, not private search text, preview data,
+// terminal graphics or controls. The backdrop never handles input.
+function inspectorBackdrop({
+  width,
+  height,
+  rows,
+}: Frame): Backdrop | undefined {
+  if (rows.length !== height) {
+    return;
+  }
+  return {
+    width,
+    rows: rows.map((row, i) => {
+      if (i < 2) {
+        return stripTerminalSequences(row);
+      }
+      if (i === height - 1) {
+        return "╰" + "─".repeat(width - 2) + "╯";
+      }
+      return "│" + " ".repeat(width - 2) + "│";
+    }),
+  };
+}
 function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
-  // The dialog is the only fixed-height child while active. Never let the
-  // stack clip off the top of a question while retaining the input below it.
-  let shown: { width: number; height: number } | undefined;
+  // Never clip off the top of a question while retaining its controls.
+  let shown: Frame | undefined;
   const readable = () =>
     shown?.width === ui.terminal.columns && shown?.height === ui.terminal.rows;
   const panel: Component = {
     handleMouse(event) {
-      return readable() ? content.handleMouse(event) : undefined;
+      // Container re-renders at the event width. Reject stale geometry first.
+      if (
+        !readable() ||
+        event.width !== shown?.width ||
+        event.height !== shown.rows.length
+      ) {
+        return;
+      }
+      return content.handleMouse(event);
     },
     invalidate() {
       shown = undefined;
@@ -161,7 +214,7 @@ function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
         rows.length <= height &&
         rows.every((row) => visibleWidth(row) <= width)
       ) {
-        shown = { width, height };
+        shown = { width, height, rows };
         return rows;
       }
       return [
@@ -175,6 +228,7 @@ function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
   return {
     panel,
     readable,
+    capture: () => shown && inspectorBackdrop(shown),
     reset: () => {
       shown = undefined;
     },
@@ -182,11 +236,9 @@ function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
 }
 function questionInput(ui: TUI, content: Container, q: Question) {
   const detail =
-    q.method === "confirm"
-      ? `${q.message}\nType yes to confirm; Esc cancels.`
-      : q.method === "select"
-        ? q.options.map((v, i) => `${i + 1}. ${v}`).join("\n")
-        : "";
+    q.method === "select"
+      ? q.options.map((v, i) => `${i + 1}. ${v}`).join("\n")
+      : "";
   const title = new Text(clean(`${q.title}\n${detail}`), 1, 0);
   content.addChild(
     lines((width) => title.render(width).map((row) => paint("accent", row))),
@@ -218,8 +270,6 @@ function answer(
     } else {
       send({ ...base, value: response(q.placeholder, q.title) });
     }
-  } else if (q.method === "confirm") {
-    send({ ...base, confirmed: value === "yes" });
   } else if (q.method === "select") {
     const option = q.options[Number(value) - 1];
     if (option === undefined) {

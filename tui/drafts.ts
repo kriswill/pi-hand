@@ -28,6 +28,10 @@ export class Drafts {
     return !!this.submitting;
   }
 
+  get pendingContext() {
+    return this.submitting?.text.trim() === "/context";
+  }
+
   get hasRejected() {
     return !!this.rejected.length;
   }

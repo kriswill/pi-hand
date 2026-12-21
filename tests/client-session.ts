@@ -81,7 +81,7 @@ await waitFor("Declined fixture");
 await waitFor("Loading session", true);
 keys("  /question argument", "Enter");
 await waitFor("Synthetic confirmation");
-keys("yes", "Enter");
+keys("Tab", "Enter");
 await waitFor("Accepted fixture");
 await waitFor("Loading session", true);
 keys("/surface", "Enter");

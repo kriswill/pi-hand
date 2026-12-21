@@ -491,7 +491,7 @@ async function editImage(request: Request, decision: ImageEdit) {
     !(await confirm(
       request,
       `${omit ? "Omit" : "Restore"} image in future requests?`,
-      `User message ${id}, part ${index + 1}. ${omit ? "Replace only this image with a text marker." : "Send this image again."} Original history stays saved.`,
+      `User message ${id}, part ${index + 1}.\n${omit ? "Replace only this image with a text marker." : "Send this image again."}\nOriginal history stays saved.`,
     ))
   ) {
     return;

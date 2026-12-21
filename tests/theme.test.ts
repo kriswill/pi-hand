@@ -107,14 +107,14 @@ test.skipIf(monochrome)(
         title: "Confirm",
         message: "Continue?",
       });
-      const title = () => dialog.panel.render(80)[0];
+      const title = () => dialog.panel.render(80).join("\n");
       const before = title();
       const transcript = client.chat.render(80);
       expect(before).toContain("Confirm");
       input("\u001b[?997;1n");
       expect(lightMode).toBe(false);
       expect(title()).not.toEqual(before);
-      expect(title()).toContain(paint("accent", " Confirm".padEnd(80)));
+      expect(title()).toContain(paint("accent", "Confirm"));
       expect(client.chat.render(80)).not.toEqual(transcript);
       dialog.cancel();
       ui.themeCommand(client, "dark");
