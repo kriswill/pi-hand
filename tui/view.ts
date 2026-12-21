@@ -404,7 +404,7 @@ export class Conversation extends Container {
     this.addChild(
       lines((width) => {
         const icon =
-          (restored ? paint("dim", " ╰─ ") : "    ") + paint("success", "♻");
+          (restored ? paint("dim", " ╰─ ") : "    ") + paint("success", "♻️");
         const full = ` ${label}${timing}`;
         const short = ` ${restored ? "Restored" : "Reloaded"}${timing}`;
         return [

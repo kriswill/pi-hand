@@ -386,7 +386,7 @@ try {
   );
   await wait("No model selected");
   submit("/reload");
-  await wait("♻ Reloaded TypeScript in ");
+  await wait("♻️ Reloaded TypeScript in ");
   submit("/login");
   await wait("Anthropic Claude Pro/Max");
   terminal.keys("Escape");
