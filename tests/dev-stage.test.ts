@@ -133,3 +133,30 @@ test("saved question frames always use the original selection", async () => {
   expect(before).toBeDefined();
   expect(forms.read("question")).toBe(before);
 });
+
+test("caption growth and shorter hints reserve a consistent final viewport", () => {
+  for (const [height, length, index, at] of [
+    [12, 24, 4, "bottom-right"],
+    [13, 9, 8, "auto"],
+  ] as const) {
+    const source = Array<string>(length).fill(" ".repeat(34));
+    source[index] = "TARGET";
+    const message = annotation({
+      text: "abcdefghij ".repeat(12),
+      target: "TARGET",
+      at,
+    });
+    const result = stage(
+      { label: "Preview", rows: source, note: message },
+      34,
+      height,
+      footer,
+    );
+    const shown = result.rows.map(plain);
+    expect(shown).toHaveLength(height);
+    expect(result.room).toBeLessThanOrEqual(index);
+    expect(shown.join("\n")).toContain("Resize to see TARGET");
+    expect(shown.join("\n")).toContain("LIVE · Resize");
+    expect(shown.slice(0, result.room).join("")).not.toContain("TARGET");
+  }
+});

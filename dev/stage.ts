@@ -67,12 +67,13 @@ export function stage(
     )
       .slice(0, Math.max(1, h - 4))
       .map((line) => paint("accent", "▌ ") + paint("text", line));
-  // Measure the caption first. Place highlights and bubbles only on the
-  // visible guest, never on rows hidden behind the input or footer.
-  const measured = narration(caption(frame, width, source.slice()));
-  const guest = source.slice(0, h - measured.length - 3);
-  const body = narration(caption(frame, width, guest));
-  const room = h - body.length - 3;
+  const { guest, body, room } = placeCaption(
+    frame,
+    source,
+    width,
+    h,
+    narration,
+  );
   const clipped = cols > w || source.length > room;
   const label = feedback ? "LIVE · Feedback" : liveLabel(w, clipped);
   const margin = " ".repeat(Math.floor((w - width) / 2));
@@ -97,4 +98,30 @@ function liveLabel(width: number, clipped: boolean) {
     return "LIVE · Resize · Esc Hide";
   }
   return "LIVE · Offline · Esc Hide";
+}
+
+// Reserve more rows if a bubble falls back to wrapped narration. Never give
+// rows back to the guest during this render: a shorter resize hint could
+// otherwise make its target visible and oscillate back to the longer caption.
+function placeCaption(
+  frame: Frame,
+  source: Array<string>,
+  width: number,
+  h: number,
+  narrate: (s: string) => Array<string>,
+) {
+  let reserved = 1;
+  for (;;) {
+    const room = Math.max(0, h - reserved - 3);
+    const guest = source.slice(0, room);
+    const body = narrate(caption(frame, width, guest));
+    if (body.length <= reserved) {
+      return {
+        guest,
+        room,
+        body: body.concat(Array<string>(reserved - body.length).fill("")),
+      };
+    }
+    reserved = body.length;
+  }
 }
