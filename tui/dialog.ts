@@ -1,4 +1,4 @@
-import { questionTitle } from "../src/question.ts";
+import { busyQuestion, questionTitle } from "../src/question.ts";
 import { questionPanel } from "./feedback.ts";
 import { Confirmation } from "./confirmation.ts";
 import type { Backdrop } from "./confirmation.ts";
@@ -37,6 +37,12 @@ function matchesProgress(
     pending.options[0] === token
   );
 }
+function collision(q: Question): RpcExtensionUIResponse {
+  const base = { type: "extension_ui_response" as const, id: q.id };
+  return q.method === "select" && q.title === questionTitle
+    ? { ...base, value: busyQuestion }
+    : { ...base, cancelled: true };
+}
 export function dialogs(
   ui: TUI,
   send: (reply: RpcExtensionUIResponse) => void,
@@ -67,7 +73,7 @@ export function dialogs(
   function ask(q: Question) {
     // Never redirect keystrokes between overlapping dialogs.
     if (pending) {
-      send({ type: "extension_ui_response", id: q.id, cancelled: true });
+      send(collision(q));
       return;
     }
     pending = q;

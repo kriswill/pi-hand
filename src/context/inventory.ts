@@ -1,5 +1,5 @@
-import { isQuestion } from "../question.ts";
-import { field, present } from "../values.ts";
+import { questionResult } from "../question.ts";
+import { present } from "../values.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -19,12 +19,7 @@ export function ordinaryBash(message: Row["message"]) {
     call?.type === "toolCall" &&
     call.name === "bash" &&
     call.arguments?.command;
-  return (
-    typeof cmd === "string" &&
-    !!cmd.trim() &&
-    !reserved(cmd) &&
-    !isQuestion("bash", cmd)
-  );
+  return typeof cmd === "string" && !!cmd.trim() && !reserved(cmd);
 }
 
 type Message = ContextEvent["messages"][number];
@@ -163,7 +158,7 @@ function matchingCall(m: Message, r: Message, counts: Map<string, number>) {
   if (!uniqueCall(call, r.toolCallId, counts) || output?.type !== "text") {
     return;
   }
-  if (isQuestion(call.name, field(call.arguments, "command"))) {
+  if (questionResult(r.details)) {
     return;
   }
   return { call, output };

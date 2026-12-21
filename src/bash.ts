@@ -46,7 +46,8 @@ type NativeCall = NonNullable<
 >;
 export type Bash = ToolDefinition<
   BashParameters,
-  (BashToolDetails & { piHandSeparator?: number }) | undefined,
+  | (BashToolDetails & { piHandSeparator?: number; piHandQuestion?: 1 })
+  | undefined,
   Row & Parameters<NativeCall>[2]["state"]
 >;
 type BashHost = Pick<

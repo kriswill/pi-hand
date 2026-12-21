@@ -1,3 +1,4 @@
+import { questionResult } from "../src/question.ts";
 import { field } from "../src/values.ts";
 import type { Result } from "./shell.ts";
 import { shellResult } from "./shell.ts";
@@ -159,7 +160,12 @@ export class Run {
       const self = afterHandoff && text === continuation;
       this.chat.user(self ? `[Self-prompt] ${continuationText}` : text, self);
     } else {
-      this.chat.result(m.toolCallId, displayResult(text, m), m.isError);
+      this.chat.result(
+        m.toolCallId,
+        displayResult(text, m),
+        m.isError,
+        questionResult(m.details),
+      );
     }
     if (typeof m.content !== "string") {
       this.pictures(m.content);

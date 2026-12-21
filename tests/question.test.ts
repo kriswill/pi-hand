@@ -1,24 +1,41 @@
 import { test, expect } from "bun:test";
 import { context } from "./pi-fixture.ts";
 import { askUser, questionTitle } from "../src/question.ts";
-import { ordinaryBash } from "../src/context/inventory.ts";
-import { assistantMessage } from "./messages.ts";
+import { inventory } from "../src/context/inventory.ts";
+import {
+  state,
+  call,
+  assistant,
+  result,
+  stop,
+  user,
+} from "./context-fixture.ts";
+import { readQuestion } from "../src/question.ts";
+import { Conversation } from "../tui/view.ts";
 const command = 'pi-hand:ask {"text":"Which?","choices":["A","B"]}';
-test("question responses are not ordinary shell output", () => {
-  const call = {
-    type: "toolCall",
-    id: "q",
-    name: "bash",
-    arguments: { command },
-  } as const;
-  expect(ordinaryBash(assistantMessage({ content: [call] }))).toBe(false);
-  expect(
-    ordinaryBash(
-      assistantMessage({
-        content: [{ ...call, arguments: { command: "echo hi" } }],
-      }),
+test("only a marked result is a protected operator answer", () => {
+  const a = { ...assistant, content: [{ ...call, arguments: { command } }] };
+  for (const marked of [true, false]) {
+    const r = {
+      ...result,
+      details: marked ? { piHandQuestion: 1 } : undefined,
+    };
+    const { pairs } = inventory(
+      state([user, a, r, stop, user, stop]).buildSessionProjection(),
+    );
+    expect(pairs.size).toBe(marked ? 0 : 1);
+    const chat = new Conversation(() => {});
+    chat.tool("call", "bash", { command });
+    chat.result("call", "User answer: A", false, marked);
+    expect(chat.render(80).join(" ").includes("You: A")).toBe(marked);
+  }
+});
+test("malformed UTF-16 choices are rejected", () => {
+  expect(() =>
+    readQuestion(
+      String.raw`pi-hand:ask {"text":"Which?","choices":["\ud800","\ud801"]}`,
     ),
-  ).toBe(true);
+  ).toThrow();
 });
 test("unavailable and malformed question requests never reach the panel", async () => {
   let asked = false;

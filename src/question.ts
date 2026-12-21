@@ -10,14 +10,18 @@ export function isQuestion(name: string, command: unknown) {
     askCommand.test(command.trimStart())
   );
 }
+export function questionResult(details: unknown) {
+  return field(details, "piHandQuestion") === 1;
+}
+export const busyQuestion = "\u0000busy";
 export const askHint =
-  'For a clarification, Bash pi-hand:ask {"text":"Which layout?","choices":["Stacked","Split"]} or omit choices for text. Never request secrets or authorization. A skip is not consent.';
+  'For a clarification, Bash pi-hand:ask {"text":"Which layout?","choices":["Stacked","Split"]} or omit choices for text. Ask one question per batch. Never request secrets or authorization. A skip is not consent.';
 function phrase(value: unknown, limit: number) {
   if (
     typeof value !== "string" ||
     !value.trim() ||
     value.length > limit ||
-    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)
+    /[\p{Cs}\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(value)
   ) {
     throw Error(`Use 1–${limit} printable characters`);
   }
@@ -51,7 +55,7 @@ export function readQuestion(command: string) {
 function result(text: string, isError = false) {
   return {
     content: [{ type: "text" as const, text }],
-    details: undefined,
+    details: { piHandQuestion: 1 as const },
     isError,
   };
 }
@@ -84,7 +88,7 @@ export async function askUser(
     ) {
       return result("Question skipped. No answer provided.");
     }
-    return result(`User answer: ${answer(value, prompt.choices)}`);
+    return submitted(value, prompt.choices);
   } catch {
     return result(
       "Invalid question or answer. Use pi-hand:ask with text and optionally 2–5 distinct choices.",
@@ -93,4 +97,14 @@ export async function askUser(
   } finally {
     ctx.ui.setStatus(questionTitle, token);
   }
+}
+
+function submitted(value: string, choices: Array<string>) {
+  if (value === busyQuestion) {
+    return result(
+      "Question not shown: another dialog is active. Ask separately.",
+      true,
+    );
+  }
+  return result(`User answer: ${answer(value, choices)}`);
 }

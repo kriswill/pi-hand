@@ -359,11 +359,15 @@ export class Conversation extends Container {
     }
   }
 
-  result(id: string, text: string, failed: boolean) {
+  result(id: string, text: string, failed: boolean, question = false) {
     const call = this.calls.get(id);
     if (!call) {
       this.note(text || "Tool result", failed);
       return;
+    }
+    if (call.name === "question" && !question) {
+      call.name = "bash";
+      call.label = "bash";
     }
     call.output = clean(text);
     call.failed = failed;

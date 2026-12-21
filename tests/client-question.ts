@@ -29,6 +29,10 @@ try {
     command: `pi-hand:ask ${JSON.stringify(prompt)}`,
     description: "Clarify layout",
   }));
+  fixture.parallelCall = {
+    command: 'pi-hand:ask {"text":"Parallel question?"}',
+    description: "Parallel clarification",
+  };
   fixture.repeat = 3;
   fixture.reply = "Done asking";
   keys("design a layout", "Enter", "DRAFT_STAYS_HERE");
@@ -53,13 +57,17 @@ try {
   const instructions = JSON.stringify(required(requests[0]).messages[0]);
   assert.match(instructions, /pi-hand:ask/);
   assert.doesNotMatch(instructions, /pi-hand:drive|pi-hand:reload/);
+  assert.match(
+    JSON.stringify(required(requests[1]).messages.slice(-2)),
+    /Question not shown/,
+  );
   for (const [i, expected] of [
     "User answer: Split",
     "User answer: Keep my colors",
     "Question skipped.",
   ].entries()) {
     assert.ok(
-      JSON.stringify(required(requests[i + 1]).messages.at(-1)).includes(
+      JSON.stringify(required(requests[i + 1]).messages.slice(-2)).includes(
         expected,
       ),
       expected,
