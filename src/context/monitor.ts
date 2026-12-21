@@ -1,3 +1,4 @@
+import { olderHint } from "./older.ts";
 import { field } from "../values.ts";
 import {
   DEFAULT_COMPACTION_SETTINGS,
@@ -111,6 +112,7 @@ type Cache = {
   protectedCalls: Set<string>;
   session: string;
   stats: ReturnType<typeof inventoryStats>;
+  older: ReturnType<typeof olderHint>;
 };
 type Last = { tokens: number | null; turn: number; model: string };
 type Monitor = {
@@ -123,6 +125,8 @@ type Monitor = {
   reminder: boolean;
   pendingSignal: string;
   cached?: Cache;
+  announced?: string;
+  offering?: string;
 };
 function monitoring(): Monitor {
   return {
@@ -135,16 +139,23 @@ function monitoring(): Monitor {
     reminder: false,
     pendingSignal: "",
     cached: undefined,
+    announced: undefined,
+    offering: undefined,
   };
 }
 export function setupMonitor(pi: ExtensionAPI) {
   const state = monitoring();
   pi.on("message_end", ({ message }) => {
-    if (
-      message.role === "assistant" &&
-      message.stopReason !== "error" &&
-      message.stopReason !== "aborted"
-    ) {
+    if (message.role !== "assistant") {
+      return;
+    }
+    // A later call can bypass signal() entirely, e.g. after /hand telemetry off.
+    const offered = state.offering;
+    state.offering = undefined;
+    if (message.stopReason !== "error" && message.stopReason !== "aborted") {
+      if (offered) {
+        state.announced = offered;
+      }
       state.pendingSignal = "";
       state.reminder = false;
     }
@@ -178,6 +189,7 @@ function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
     calls: number,
     actionable = true,
   ) {
+    state.offering = undefined;
     state.turn = calls + 1;
     try {
       const branch = ctx.sessionManager.getBranch();
@@ -200,7 +212,11 @@ function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
       const review = reviewLabel(ctx, state.last, known ? tokens : undefined);
       updatePressure(state, count, largest, actionable, level, known, percent);
       const action = pressureLabel(state, actionable, count);
-      return ` | until compact ${headroom(pi, ctx, usage)} | eligible ${count}/${bytes}B max ${largest}B | edits ${edits} active ${active} projected removed ~${removed} tokens | compactions ${compacts} | last review ${review}${action}`;
+      const hint = state.cached.older;
+      if (actionable && hint && state.announced !== hint.key) {
+        state.offering = hint.key;
+      }
+      return ` | until compact ${headroom(pi, ctx, usage)} | eligible ${count}/${bytes}B max ${largest}B | edits ${edits} active ${active} projected removed ~${removed} tokens | compactions ${compacts} | last review ${review}${action}${state.offering ? hint?.text : ""}`;
     } catch {
       return " | context inventory unavailable";
     }
@@ -330,6 +346,7 @@ function inventory(
       length: branch.length,
       protectedCalls,
       stats: inventoryStats(view),
+      older: olderHint(view),
     };
   } else {
     return { ...previous, leaf, length: branch.length };

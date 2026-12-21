@@ -1,5 +1,6 @@
 import { present } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
+import { olderPage } from "./older.ts";
 import { review } from "./review.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
@@ -115,6 +116,11 @@ export function discovery(
   function inspectView(args: string, ctx: ExtensionContext) {
     const manager = ctx.sessionManager;
     const view = readView(manager);
+    const older = /^review older(?: ([1-9]\d{0,5}))?$/.exec(args);
+    if (older) {
+      const page = olderPage(view, Number(older[1] ?? 1));
+      return page ? result(page) : result("No such older page", true);
+    }
     const advice = /^review(?: ([\w-]{1,64}))?$/.exec(args);
     if (advice) {
       const text = review(view, advice[1], {
