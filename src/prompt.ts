@@ -3,7 +3,6 @@ import { PREAMBLE, STANDALONE_PREAMBLE, shellOnly } from "./profile.ts";
 import { contextPolicy, hint, actionPolicy } from "./context/pictx.ts";
 import { batchHint, tidyHint } from "./context/batch.ts";
 import { proposalHint } from "./context/proposals.ts";
-import { focusHint } from "./context/focus.ts";
 import { recallHint } from "./context/excerpt.ts";
 import { dynamic, instruction } from "./context/strategy.ts";
 
@@ -13,7 +12,6 @@ type Options = Pick<
 >;
 type ContextHints = {
   edit: boolean;
-  focus?: boolean;
   recall: boolean;
   proactive: boolean;
   automatic: boolean;
@@ -66,9 +64,6 @@ function editHints({
 }
 function contextHints(features: ContextHints) {
   let text = `\n${hint}` + editHints(features);
-  if (features.focus) {
-    text += " " + focusHint;
-  }
   if (features.recall) {
     text += " " + recallHint;
     if (features.proactive) {

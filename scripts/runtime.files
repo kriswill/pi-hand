@@ -30,7 +30,6 @@ src/context/capabilities.ts
 src/context/commands.ts
 src/context/edit-display.ts
 src/context/excerpt.ts
-src/context/focus.ts
 src/context/grant.ts
 src/context/impact.ts
 src/context/inventory.ts

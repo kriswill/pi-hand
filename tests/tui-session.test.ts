@@ -418,7 +418,6 @@ test("only matching picker completions release reload, even when the menu cannot
 
 test("launch policy preserves restrictions, not session selectors or arbitrary values in printed hints", () => {
   const config = options([
-    "--hand-focus",
     "--no-hand-telemetry",
     "--hand-read-only",
     "--hand-confirm-edits",
@@ -436,7 +435,6 @@ test("launch policy preserves restrictions, not session selectors or arbitrary v
     "--hand-confirm-edits",
   ]);
   expect(standaloneArgs(config)).toContain("--standalone-hand-read-only");
-  expect(standaloneArgs(config)).toContain("--standalone-hand-focus");
   expect(standaloneArgs(config)).not.toContain("--standalone-hand-telemetry");
   expect(
     reloadPlan(config, { ...state.data, sessionFile: "live.jsonl" }).args,

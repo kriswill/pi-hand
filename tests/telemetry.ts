@@ -131,8 +131,6 @@ try {
   assert.ok(!JSON.stringify(override.calls).includes(marker));
   assert.ok(override.output.includes("[pi-hand: context ~"));
   await olderHistory();
-  const { focusTrials } = await import("./focus-trials.ts");
-  await focusTrials({ cwd, env, path: next("focused") });
   const large = next("large");
   await writeFile(join(cwd, "log"), "x".repeat(20_000));
   await rpcTurn({ ...probe, path: large, command: "cat log" });
