@@ -140,12 +140,16 @@ export class Confirmation implements Component {
       this.yes = false;
       return [];
     }
-    const size = Math.min(68, width - 2);
+    let size = Math.min(68, width - 2);
     const regular = card(this.title, this.message, size, this.yes, false);
     const compact = regular.length > height;
-    const rows = compact
+    let rows = compact
       ? card(this.title, this.message, size, this.yes, true)
       : regular;
+    if (rows.length > height && size < width - 2) {
+      size = width - 2;
+      rows = card(this.title, this.message, size, this.yes, true);
+    }
     // Empty content tells dialogPanel to block input, never clip the decision.
     if (rows.length > height || rows.some((row) => visibleWidth(row) > size)) {
       this.yes = false;

@@ -127,3 +127,23 @@ test("compact 34×14 confirmation keeps the entire message and both buttons visi
   });
   expect(answers).toEqual([false]);
 });
+
+test("a long preview uses the available width before blocking a short terminal", () => {
+  const {
+    client: { ui },
+  } = fixture();
+  Object.defineProperty(ui.terminal, "rows", { value: 14, configurable: true });
+  const message = `Synthetic command\n${"sample ".repeat(71).trim()}\nOriginal history stays saved.`;
+  const modal = new Confirmation(
+    ui,
+    "Summarize command output?",
+    message,
+    () => {},
+  );
+  const rows = modal.render(120).map(plain);
+  expect(rows).toHaveLength(14);
+  expect(rows.join("").replaceAll(/[│\s]/gu, "")).toContain(
+    message.replaceAll(/\s/gu, ""),
+  );
+  expect(rows.join("\n")).toMatch(/\[ No \].+Yes/);
+});
