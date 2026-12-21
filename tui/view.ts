@@ -7,7 +7,6 @@ import {
   ScrollView,
   Marked,
   MouseRegion,
-  rgbColor,
   styleText,
   truncateToWidth,
   visibleWidth,
@@ -15,7 +14,15 @@ import {
 } from "@earendil-works/pi-tui";
 import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 
-import { paint, clean, rail, branch, indent, lines } from "./view-style.ts";
+import {
+  palette,
+  paint,
+  clean,
+  rail,
+  branch,
+  indent,
+  lines,
+} from "./view-style.ts";
 import { transcriptImage } from "./view-images.ts";
 import type { Picture } from "./view-images.ts";
 import { Reply } from "./view-reply.ts";
@@ -27,7 +34,10 @@ export type { Picture } from "./view-images.ts";
 class Block implements Component {
   rows = 0;
   previous = 0;
-  constructor(readonly child: Component) {}
+  constructor(
+    readonly child: Component,
+    readonly endsWithGap = false,
+  ) {}
   render(width: number) {
     const frame = this.child.render(width);
     this.rows = frame.length;
@@ -89,8 +99,8 @@ export class Conversation extends Container {
     return tail?.length ? rows.concat(tail) : rows;
   }
 
-  override addChild(child: Component) {
-    super.addChild(new Block(child));
+  override addChild(child: Component, endsWithGap = false) {
+    super.addChild(new Block(child, endsWithGap));
   }
   override removeChild(child: Component) {
     const block = this.children.find((b) => b.child === child);
@@ -194,6 +204,7 @@ export class Conversation extends Container {
 
   user(text: string, self = false) {
     this.group = undefined;
+    const spaced = this.children.at(-1)?.endsWithGap;
     const block = parseSkillBlock(text);
     const skill =
       block &&
@@ -215,7 +226,7 @@ export class Conversation extends Container {
             ? row
             : styleText(
                 row + " ".repeat(Math.max(0, width - visibleWidth(row))),
-                { bg: rgbColor(38, 38, 38) },
+                { bg: palette.panel, fg: palette.text },
                 "truecolor",
               );
         },
@@ -228,7 +239,7 @@ export class Conversation extends Container {
           ),
         );
       }
-      return ["", ...rows];
+      return spaced ? rows : ["", ...rows];
     };
     if (skill) {
       this.expandable(render);
@@ -389,23 +400,24 @@ export class Conversation extends Container {
       Number.isFinite(elapsedMs) && elapsedMs >= 0
         ? ` in ${(elapsedMs / 1000).toFixed(1)}s`
         : "";
-    const label = restored
-      ? "Reloaded TypeScript · session restored"
-      : "Reloaded TypeScript";
-    const icon =
-      (restored ? paint("dim", " ╰─ ") : "    ") + paint("success", "♻");
+    const label = restored ? "Session restored" : "Reloaded TypeScript";
     this.addChild(
       lines((width) => {
+        const icon =
+          (restored ? paint("dim", " ╰─ ") : "    ") + paint("success", "♻️");
         const full = ` ${label}${timing}`;
         const short = ` ${restored ? "Restored" : "Reloaded"}${timing}`;
         return [
+          restored ? rail : "",
           truncateToWidth(
             icon +
               paint("muted", visibleWidth(icon + full) <= width ? full : short),
             width,
           ),
+          "",
         ];
       }),
+      true,
     );
   }
 
@@ -424,7 +436,6 @@ export class Conversation extends Container {
       truncated: "Reply cut short after",
     }[outcome];
     const ok = outcome === "completed";
-    const icon = ok ? paint("success", "✓") : paint("error", "✗");
     const duration =
       elapsed < 60
         ? `${elapsed.toFixed(1)}s`
@@ -433,7 +444,9 @@ export class Conversation extends Container {
       lines((width) => [
         rail,
         truncateToWidth(
-          paint("dim", " ╰─ ") + icon + paint("muted", ` ${label} ${duration}`),
+          paint("dim", " ╰─ ") +
+            (ok ? paint("success", "✓") : paint("error", "✗")) +
+            paint("muted", ` ${label} ${duration}`),
           width,
         ),
       ]),

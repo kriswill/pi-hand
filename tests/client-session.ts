@@ -2,6 +2,7 @@ import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 // Drive the actual standalone executable and Pi through an isolated PTY.
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { copyFile, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fixture, requests } from "./fixture.ts";
@@ -251,6 +252,24 @@ await copyFile(join(home, "test.jsonl"), special);
 restart(`"$CLIENT" --session "$HOME/a user's report.jsonl" --hand-pictx`);
 await waitFor("Read a sample");
 await waitFor("Loading session", true);
+keys("/theme", "Enter");
+await waitFor("choose color");
+keys("light", "Enter");
+const background = () => terminal.view.vt.cellAt({ x: 0, y: 0 })?.style?.bg;
+await terminal.until(
+  () => isDeepStrictEqual(background(), [250, 250, 250]),
+  "light background",
+);
+keys("/theme", "Enter", "highlight", "Enter");
+await waitFor("tangerine");
+keys("custom", "Enter");
+await waitFor("Enter a color:");
+keys("rgb(63, 94, 170)", "Enter");
+await terminal.until(
+  () => terminal.view.hasColor([63, 94, 170], "›"),
+  "custom highlight",
+);
+assert.doesNotMatch(terminal.screen(), /Theme:/);
 keys("/quit", "Enter");
 await waitFor("EXIT=0");
 const hint = required(terminal.view.text(true).trim().split("\n")[0]);
@@ -261,6 +280,33 @@ assert.equal(
 restart(hint);
 await waitFor("Read a sample");
 await waitFor("Loading session", true);
+assert.deepEqual(background(), [250, 250, 250]);
+assert.ok(terminal.view.hasColor([63, 94, 170], "›"));
+keys("/theme", "Enter");
+await waitFor("❯ light");
+keys("Escape");
+await waitFor("❯ light", true);
+keys("/theme rgb(999, 0, 0)", "Enter");
+await waitFor("Use /theme to choose");
+keys("/theme dark", "Enter");
+await terminal.until(
+  () => isDeepStrictEqual(background(), [23, 23, 23]),
+  "dark background",
+);
+assert.ok(!terminal.view.hasColor([63, 94, 170], "›"));
+keys("/theme", "Enter");
+await waitFor("choose color");
+assert.ok(terminal.view.hasColor([63, 94, 170], "■■"));
+keys("Escape");
+await waitFor("choose color", true);
+keys("/theme system", "Enter");
+await terminal.until(() => background() === undefined, "terminal background");
+keys("/theme tangerine", "Enter");
+await terminal.until(
+  () => terminal.view.hasColor([255, 149, 0], "›"),
+  "tangerine highlight",
+);
+assert.doesNotMatch(terminal.screen(), /Theme:/);
 assert.equal(requests.length, 2, "resume hint replayed work");
 keys("/exit", "Enter");
 await waitFor("EXIT=0");

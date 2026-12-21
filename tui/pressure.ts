@@ -1,6 +1,5 @@
-import { rgbColor, styleText, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { monochrome } from "./activity.ts";
-import { lines } from "./view.ts";
+import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { lines, paint } from "./view.ts";
 
 // Correlate the existing settlement refresh: get_state -> get_session_stats.
 // Navigation, a new run and other reads must never reuse its authorization.
@@ -66,11 +65,7 @@ export function pressureNotice(percent: number, contextCommand: boolean) {
   return lines((width) => [
     "",
     ...wrapTextWithAnsi(message, width - 2).map(
-      (row) =>
-        " " +
-        (monochrome
-          ? row
-          : styleText(row, { fg: rgbColor(242, 184, 75) }, "truecolor")),
+      (row) => " " + paint("warning", row),
     ),
   ]);
 }

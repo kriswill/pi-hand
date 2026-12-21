@@ -131,6 +131,8 @@ export class Submission {
       case "/status":
       case "/usage":
         return stats.show(cmd);
+      case "/theme":
+        return this.client.ui.themeCommand(this.client, arg);
       case "/update":
         return this.checkUpdate();
       case "/resume":

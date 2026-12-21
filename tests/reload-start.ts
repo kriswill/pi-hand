@@ -115,7 +115,7 @@ const cmd =
   'bun "$CLIENT" --no-mcp --no-extensions --workspace --provider localtest --model fixture --session "$HOME/my session.jsonl"';
 terminal.start(`${cmd}; echo EXIT=$?; exec bash --norc`, 115, 40);
 await terminal.ready();
-assert.ok(terminal.view.hasColor([179, 139, 255], "›"));
+assert.ok(terminal.view.hasColor([255, 149, 0], "›"));
 fixture.reply = "ORIGINAL RESPONSE";
 submit("original user message");
 await wait("Worked for");

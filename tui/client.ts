@@ -3,10 +3,10 @@ import type { Workspace } from "../src/client-channel.ts";
 import {
   CombinedAutocompleteProvider,
   ProcessTerminal,
-  TuiAltScreen,
 } from "@earendil-works/pi-tui";
-import type { ProgramStatus } from "@earendil-works/pi-tui";
-import { initTheme } from "@earendil-works/pi-coding-agent";
+import type { ProgramStatus, TuiAltScreen } from "@earendil-works/pi-tui";
+import type { themePreference } from "./theme.ts";
+import { ThemeScreen } from "./theme.ts";
 import type {
   RpcSessionState,
   RpcResponse,
@@ -81,10 +81,10 @@ class Session {
 
 export type Client = ReturnType<typeof createClient>;
 
-function screen() {
-  initTheme("dark");
+function screen(theme?: ReturnType<typeof themePreference>) {
   const terminal = new ProcessTerminal();
-  const ui = new TuiAltScreen(terminal, false, undefined, { mouse: true });
+  const ui = new ThemeScreen(terminal, false, undefined, { mouse: true });
+  ui.initialize(theme);
   const redraw = () => ui.requestRender();
   return { terminal, ui, redraw };
 }
@@ -93,9 +93,10 @@ function createClient(
   scripted: boolean,
   api: ReturnType<typeof connect>,
   pending: () => { reason: string; hint?: string } | undefined,
+  theme?: ReturnType<typeof themePreference>,
 ) {
   const session = new Session();
-  const { terminal, ui, redraw } = screen();
+  const { terminal, ui, redraw } = screen(theme);
   const update = updates(pkg.version, scripted, process.env);
   const packaged = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const clock = activityClock(redraw);
@@ -154,14 +155,17 @@ export function wire(
     boot,
     signedIn,
     startup,
+    theme,
   }: {
+    theme?: ReturnType<typeof themePreference>;
     scripted: boolean;
     boot: ReturnType<typeof readBoot>;
     signedIn?: boolean;
     startup?: ReloadDraft;
   },
 ) {
-  const client = createClient(config, scripted, api, () => restart.pending());
+  const pending = () => restart.pending();
+  const client = createClient(config, scripted, api, pending, theme);
   const { session, edit, clock } = client;
   const drafts = new Drafts(client);
   const stats = new SessionStats(client);

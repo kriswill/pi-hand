@@ -79,6 +79,7 @@ tui/doctor.ts
 tui/drafts.ts
 tui/edit-stage.ts
 tui/events.ts
+tui/highlight.ts
 tui/input.ts
 tui/interruption.ts
 tui/keys.ts
@@ -92,6 +93,7 @@ tui/options.ts
 tui/paste.ts
 tui/platform.ts
 tui/playback.ts
+tui/preference.ts
 tui/pressure.ts
 tui/reload.ts
 tui/restart.ts
@@ -111,6 +113,7 @@ tui/shell.ts
 tui/showcase.ts
 tui/status.ts
 tui/submit.ts
+tui/theme.ts
 tui/update.ts
 tui/view-images.ts
 tui/view-reply.ts

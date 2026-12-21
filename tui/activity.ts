@@ -5,7 +5,18 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 
-import { devLauncher } from "./platform.ts";
+import { tangerine } from "./highlight.ts";
+import type { RGB } from "./highlight.ts";
+export let accent: RGB = tangerine;
+export let lightMode = false;
+export function setActivityColors(light: boolean, rgb: RGB) {
+  lightMode = light;
+  accent = rgb;
+}
+export function blend(channel: number, strength: number) {
+  const base = lightMode ? 24 : 255;
+  return base - Math.round((base - channel) * strength);
+}
 
 // The scripted provider and its edit animation must advance at the same rate.
 export const demoRate = process.env.PI_HAND_FAST_DEMO === "1" ? 4 : 1;
@@ -15,17 +26,13 @@ const ink = (ch: string, strength: number) =>
     ch,
     {
       fg: rgbColor(
-        255 - Math.round((255 - accent[0]) * strength),
-        255 - Math.round((255 - accent[1]) * strength),
-        255 - Math.round((255 - accent[2]) * strength),
+        blend(accent[0], strength),
+        blend(accent[1], strength),
+        blend(accent[2], strength),
       ),
     },
     "truecolor",
   );
-
-export const accent: readonly [number, number, number] = devLauncher
-  ? [179, 139, 255]
-  : [255, 149, 0];
 
 export const monochrome = !!process.env.NO_COLOR || process.env.TERM === "dumb";
 export const motion = !monochrome && process.env.PI_HAND_REDUCED_MOTION !== "1";
@@ -72,22 +79,29 @@ export function activity(
     ? Math.round(21 * (1 - Math.cos(seconds * Math.PI)))
     : 0;
   const [r, g, b] = accent;
-  const dot = !devLauncher
-    ? tint("● ", r, g + pulse, b + pulse)
-    : tint("● ", r + pulse, g + Math.round(pulse / 3), b - pulse);
+  const shift = (v: number) =>
+    lightMode ? Math.max(0, v - pulse) : Math.min(255, v + pulse);
+  const dot = tint("● ", shift(r), shift(g), shift(b));
+  const muted = lightMode ? 90 : 160;
   const label = `${phase}…`;
   const title =
     animate && !plain
       ? Array.from(label, (letter, i) =>
-          tint(letter, 160 + Math.round(81 * sweep(seconds, label.length, i))),
+          tint(
+            letter,
+            muted +
+              Math.round(
+                (lightMode ? -70 : 81) * sweep(seconds, label.length, i),
+              ),
+          ),
         ).join("")
-      : tint(label, 160);
+      : tint(label, muted);
   const time = Math.floor(seconds);
   const elapsed =
     time < 60
       ? `${time}s`
       : `${Math.floor(time / 60)}m ${String(time % 60).padStart(2, "0")}s`;
-  const base = dot + title + tint(`  ${elapsed}`, 160);
+  const base = dot + title + tint(`  ${elapsed}`, muted);
   const count = tokens ? ` · ↓ ${tokens} tokens` : "";
   const stop = " · esc to interrupt";
   const room = width - visibleWidth(base);
@@ -99,7 +113,7 @@ export function activity(
         : room >= 6
           ? " · esc"
           : "";
-  return truncateToWidth(base + tint(suffix, 160), width);
+  return truncateToWidth(base + tint(suffix, muted), width);
 }
 
 export function activityClock(redraw: () => void, animate = motion) {

@@ -1,6 +1,6 @@
 import { present } from "../src/values.ts";
 
-import { monochrome } from "./activity.ts";
+import { lightMode, monochrome } from "./activity.ts";
 import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import {
   Markdown,
@@ -10,6 +10,7 @@ import {
 
 import { paint } from "./view-style.ts";
 export class Reply extends Markdown {
+  private light = lightMode;
   private previous?: ReadonlyArray<string>;
   private styled: ReadonlyArray<string> = [];
   constructor(private source: string) {
@@ -20,6 +21,10 @@ export class Reply extends Markdown {
     super.setText(text);
   }
   override render(width: number) {
+    if (this.light !== lightMode) {
+      this.invalidate();
+      this.light = lightMode;
+    }
     const rows = super.render(width);
     if (rows !== this.previous) {
       this.previous = rows;

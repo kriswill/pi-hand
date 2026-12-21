@@ -10,7 +10,7 @@ import {
   TuiAltScreen,
   VStack,
 } from "@earendil-works/pi-tui";
-import type { Terminal } from "@earendil-works/pi-tui";
+import { fakeTerminal } from "./fake-terminal.ts";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import {
   Conversation,
@@ -21,8 +21,6 @@ import {
   transcriptImage,
 } from "../tui/view.ts";
 import { options } from "../tui/options.ts";
-
-const noop = () => {};
 
 const pixel = {
   type: "image" as const,
@@ -184,37 +182,6 @@ test("standalone telemetry defaults on and accepts an explicit launch opt-out", 
     expect(() => options(flags)).toThrow(/only one/);
   }
 });
-
-function fakeTerminal() {
-  let output = "";
-  const terminal = {
-    columns: 102,
-    rows: 52,
-    kittyProtocolActive: false,
-    write(data) {
-      output += data;
-    },
-    start: noop,
-    stop: noop,
-    drainInput: async () => {},
-    moveBy: noop,
-    hideCursor: noop,
-    showCursor: noop,
-    clearLine: noop,
-    clearFromCursor: noop,
-    clearScreen: noop,
-    setTitle: noop,
-    setProgress: noop,
-    setProgramStatus: noop,
-  } satisfies Terminal;
-  return {
-    terminal,
-    output: () => output,
-    reset: () => {
-      output = "";
-    },
-  };
-}
 
 test("Kitty crops the actual padded display bitmap at native resolution when scrolling", () => {
   const caps = getCapabilities(),

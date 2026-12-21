@@ -6,7 +6,7 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import { accent, monochrome, motion } from "./activity.ts";
+import { accent, blend, monochrome, motion } from "./activity.ts";
 import { paint } from "./view.ts";
 
 // Reference timings in seconds: lift, 2s anticipation, snap, rebound,
@@ -15,7 +15,7 @@ export const duration = 215 / 30;
 const hit = 3.8;
 const clamp = (n: number) => Math.max(0, Math.min(n, 1));
 function light(s: string, amount: number) {
-  const rgb = accent.map((v) => Math.round(v + (255 - v) * clamp(amount)));
+  const rgb = accent.map((v) => blend(v, 1 - clamp(amount)));
   return styleText(
     s,
     { fg: rgbColor(present(rgb[0]), present(rgb[1]), present(rgb[2])) },

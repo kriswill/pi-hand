@@ -57,7 +57,7 @@ Windows uses a waiting Bun process to restart the frontend in the same terminal.
 
 ### Daily development
 
-Run `pi-hand-dev` in the project you want Pi to work in. To edit pi-hand itself, launch from the setup checkout. The launcher runs that checkout’s `tui/main.ts` and pinned Pi CLI under Bun, even if another `pi` is on PATH. `/status` shows `TypeScript source`. Live development uses violet (`#B38BFF`) highlights when color is enabled. For the packaged client, run `pi-hand` instead.
+Run `pi-hand-dev` in the project you want Pi to work in. To edit pi-hand itself, launch from the setup checkout. The launcher runs that checkout’s `tui/main.ts` and pinned Pi CLI under Bun, even if another `pi` is on PATH. `/status` shows `TypeScript source`. Live development shares the standalone [theme preference](CLIENT.md#theme-and-highlight). Use `/theme violet` for the former development highlight. For the packaged client, run `pi-hand` instead.
 
 **Upgrading from the two-mode launcher?** Quit all dev sessions and rerun `bun run setup-dev` once from your trusted checkout. Drop the old `-j` or `--source` flag from aliases and saved commands. To resume, use `pi-hand-dev --resume ID`.
 
@@ -69,7 +69,7 @@ A message shown as queued (Enter for steering, Alt+Enter for follow-up) is alrea
 
 During startup sync and shutdown, navigation, expansion and image-paste shortcuts are unavailable. On Windows the client does not drain console input during a restart; a stray printable fragment may appear as a draft. This protects text and complete bracketed pastes received by the client, not attachments, partial terminal sequences, crashes, or input the terminal never delivers. For automated reviews, keep a separate report file and wait for the restored prompt before pasting a notification.
 
-Pending reloads appear at the top right of the prompt border, not in the activity stream. When space permits, the notice explains what needs attention, such as a draft, attachment, checkpoint, paste or open menu. It also indicates when reload is waiting for queued work or session synchronization. The green ♻ line reports elapsed time from shutdown to the new client’s first completed session sync, excluding the wait for idle.
+Pending reloads appear at the top right of the prompt border, not in the activity stream. When space permits, the notice explains what needs attention, such as a draft, attachment, checkpoint, paste or open menu. It also indicates when reload is waiting for queued work or session synchronization. The green ♻️ line reports elapsed time from shutdown to the new client’s first completed session sync, excluding the wait for idle.
 
 In a trusted, saved dev session with pi-hand Bash enabled, the default prompt tells the model it can request the same deferred restart by calling Bash with exactly `pi-hand:reload`. The dev profile intercepts that command; it is not executed by a shell. It does not add a tool or enable disabled tools. Custom and forced system prompts still take precedence. Reload is off for the demo, `--no-session`, packaged clients, ordinary `./pi-hand` and `pi --hand`. Only use source mode with a checkout you trust: edits become running code automatically.
 

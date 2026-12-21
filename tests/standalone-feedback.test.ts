@@ -149,17 +149,55 @@ test("a wrapped passing row cannot stand in for the actual diagnostic", () => {
   }
 });
 
-test("reload receipt aligns with Worked for and retains timing at narrow widths", () => {
+test("attachments start directly below the caption without adding prompt rows", () => {
+  const image = { type: "image", mimeType: "image/png", data: "AA==" } as const;
+  for (const caption of ["looking good!", "first\nsecond"]) {
+    const chat = new Conversation(() => {});
+    const run = new Run(chat);
+    run.message({
+      role: "user",
+      timestamp: 1,
+      content: [{ type: "text", text: caption }, image, image],
+    });
+    const rows = display(chat)
+      .split("\n")
+      .map((row) => row.trimEnd());
+    expect(rows.slice(0, -2)).toEqual([
+      "",
+      ...caption.split("\n").map((line, i) => (i ? "   " : " › ") + line),
+    ]);
+    for (const row of rows.slice(-2)) {
+      expect(row).toContain("image/png");
+    }
+  }
+});
+
+test("reload receipt has blank lines around it and retains timing at narrow widths", () => {
   const chat = new Conversation(() => {});
   chat.finish("completed", 1);
   chat.reloaded(true, 854);
+  expect(display(chat)).toEndWith(" ╰─ ♻️ Session restored in 0.9s\n");
+  chat.user("open a PR");
+  chat.user("next prompt");
+  expect(
+    display(chat)
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .slice(-5),
+  ).toEqual([
+    " ╰─ ♻️ Session restored in 0.9s",
+    "",
+    " › open a PR",
+    "",
+    " › next prompt",
+  ]);
   chat.reloaded(false, Number.NaN);
   const rows = chat.render(80);
-  expect(rows.at(-2)).toContain(paint("success", "♻"));
+  expect(rows.at(-2)).toContain(paint("success", "♻️"));
   expect(display(chat)).toContain(
-    " ╰─ ✓ Worked for 1.0s\n ╰─ ♻ Reloaded TypeScript · session restored in 0.9s\n    ♻ Reloaded TypeScript",
+    " ╰─ ✓ Worked for 1.0s\n │\n ╰─ ♻️ Session restored in 0.9s\n\n › open a PR",
   );
-  expect(display(chat, 28)).toContain("♻ Restored in 0.9s");
+  expect(display(chat, 26)).toContain("♻️ Restored in 0.9s");
   expect(display(chat)).not.toContain("NaN");
 });
 
