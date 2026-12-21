@@ -1,3 +1,4 @@
+import { field } from "../src/values.ts";
 import type { Result } from "./shell.ts";
 import { shellResult } from "./shell.ts";
 import { createHash } from "node:crypto";
@@ -9,6 +10,27 @@ type Message = Extract<
   JsonAgentSessionEvent,
   { type: "message_end" }
 >["message"];
+
+// The separator offset refers to raw text, before display cleanup. Old
+// sessions and other tools without a marker keep every line verbatim.
+function displayResult(
+  text: string,
+  result: Extract<Message, { role: "toolResult" }>,
+) {
+  if (result.toolName !== "bash" || result.content.length !== 1) {
+    return text;
+  }
+  const at = field(result.details, "piHandSeparator");
+  if (
+    typeof at !== "number" ||
+    !Number.isSafeInteger(at) ||
+    at < 1 ||
+    !text.startsWith("\n\n\n", at - 1)
+  ) {
+    return text;
+  }
+  return text.slice(0, at) + text.slice(at + 1);
+}
 
 // The RPC receipt has no persistence timestamp. Compare the fields Pi records,
 // including the translated script rather than the editor's selector spelling.
@@ -137,7 +159,7 @@ export class Run {
       const self = afterHandoff && text === continuation;
       this.chat.user(self ? `[Self-prompt] ${continuationText}` : text, self);
     } else {
-      this.chat.result(m.toolCallId, text, m.isError);
+      this.chat.result(m.toolCallId, displayResult(text, m), m.isError);
     }
     if (typeof m.content !== "string") {
       this.pictures(m.content);

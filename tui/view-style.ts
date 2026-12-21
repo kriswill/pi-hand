@@ -14,6 +14,8 @@ const dark = {
   panel: rgbColor(38, 38, 38),
   warning: rgbColor(242, 184, 75),
   shell: rgbColor(255, 71, 126),
+  executable: rgbColor(187, 154, 247),
+  subcommand: rgbColor(104, 195, 223),
   dim: rgbColor(88, 88, 88),
   muted: rgbColor(160, 160, 160),
   accent: rgbColor(...tangerine),
@@ -27,6 +29,8 @@ const light = {
   panel: rgbColor(231, 234, 239),
   warning: rgbColor(145, 83, 0),
   shell: rgbColor(176, 24, 79),
+  executable: rgbColor(102, 62, 160),
+  subcommand: rgbColor(0, 100, 140),
   dim: rgbColor(130, 130, 130),
   muted: rgbColor(85, 85, 85),
   success: rgbColor(0, 116, 62),
@@ -74,6 +78,9 @@ export function setPalette(
 }
 export function paint(key: keyof typeof palette, text: string) {
   return monochrome ? text : styleText(text, { fg: palette[key] }, "truecolor");
+}
+export function outputDivider(width: number) {
+  return paint("dim", "─".repeat(Math.min(24, width)));
 }
 export function clean(text: string) {
   return stripTerminalSequences(text).replaceAll(/(?!\n)\p{Cc}/gu, " ");

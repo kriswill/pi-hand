@@ -40,6 +40,15 @@ try {
   await waitFor("demo replay");
   const report = await waitFor("? for shortcuts");
   assert.match(report, /summary kept the 40-column breakpoint/);
+  assert.ok(report.includes("python3 - <<'PY'"));
+  assert.ok(
+    report.includes('print(width, "compact" if width < 40 else "full")'),
+  );
+  const loop = "for width in (32, 40, 80):";
+  assert.notDeepEqual(
+    terminal.view.tokenColor(loop, "for"),
+    terminal.view.tokenColor(loop, "32"),
+  );
   assert.match(report, /32 +│ Compact │ ✅ Pass/);
   assert.equal(report.match(/✅ Pass/g)?.length, 3);
   keys("/status", "Enter");

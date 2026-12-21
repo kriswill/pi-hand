@@ -26,9 +26,71 @@ test("only the failure count is red in folded and expanded shell runs", () => {
     expect(rendered).toContain(
       paint("muted", " · ") + paint("error", "1 failed"),
     );
-    expect(rendered).toContain(paint("accent", "$ false"));
+    expect(rendered).toContain(paint("accent", open ? "$ " : "$ false"));
+    expect(stripTerminalSequences(rendered)).toContain("$ false");
     expect(rendered).toContain(paint("muted", "missing file"));
     expect(rendered).toContain(paint("muted", "Exit code: 1 · 0.001s"));
+  }
+});
+
+test("a divider separates an expanded command from output, not from running or folded rows", () => {
+  const chat = new Conversation(() => {});
+  chat.tool("1", "bash", { command: "echo hello" });
+  chat.toggle();
+  expect(display(chat)).not.toContain("──");
+  new Run(chat).message({
+    role: "toolResult",
+    toolName: "bash",
+    toolCallId: "1",
+    timestamp: 1,
+    isError: false,
+    details: { piHandSeparator: "hello\n\n\nworld\n".length },
+    content: [
+      { type: "text", text: "hello\n\n\nworld\n\n\nExit code: 0 · 0.003s" },
+    ],
+  });
+  const rows = display(chat)
+    .split("\n")
+    .map((line) => line.trimEnd());
+  expect(rows.slice(2)).toEqual([
+    " │  $ echo hello",
+    " │  " + "─".repeat(24),
+    " │  hello",
+    " │",
+    " │",
+    " │  world",
+    " │",
+    " │  Exit code: 0 · 0.003s",
+  ]);
+  expect(display(chat, 16)).toContain(" │  " + "─".repeat(12));
+  chat.toggle();
+  expect(display(chat)).not.toContain("──");
+});
+
+test("status lookalikes in unmarked Bash output retain every blank row", () => {
+  for (const details of [
+    undefined,
+    { piHandSeparator: -1 },
+    { piHandSeparator: 100 },
+  ]) {
+    const chat = new Conversation(() => {});
+    chat.tool("1", "bash", { command: "printf sample" });
+    chat.toggle();
+    new Run(chat).message({
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId: "1",
+      timestamp: 1,
+      isError: false,
+      details,
+      content: [{ type: "text", text: "one\n\n\nExit code: 0 · 0.001s" }],
+    });
+    expect(
+      display(chat)
+        .split("\n")
+        .slice(-4)
+        .map((row) => row.trimEnd()),
+    ).toEqual([" │  one", " │", " │", " │  Exit code: 0 · 0.001s"]);
   }
 });
 

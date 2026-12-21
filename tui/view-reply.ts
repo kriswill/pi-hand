@@ -8,13 +8,14 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 
+import { syntaxLines } from "./syntax.ts";
 import { paint } from "./view-style.ts";
 export class Reply extends Markdown {
   private light = lightMode;
   private previous?: ReadonlyArray<string>;
   private styled: ReadonlyArray<string> = [];
   constructor(private source: string) {
-    super(source, 0, 0, getMarkdownTheme());
+    super(source, 0, 0, { ...getMarkdownTheme(), highlightCode: syntaxLines });
   }
   override setText(text: string) {
     this.source = text;

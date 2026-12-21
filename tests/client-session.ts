@@ -165,7 +165,7 @@ keys("C-a");
 await waitFor("› [Image #5]");
 fixture.bashCall = {
   description: "Read a sample",
-  command: "printf TOOL_OUTPUT",
+  command: "printf TOOL_OUTPUT; echo",
 };
 fixture.intro = "I will read a sample.";
 fixture.reply =
@@ -196,8 +196,9 @@ assert.match(
   messageText(
     required(required(requests[1]).messages.find((m) => m.role === "tool")),
   ),
-  /TOOL_OUTPUT/,
+  /TOOL_OUTPUT\n\n\nExit code: 0/,
 );
+assert.doesNotMatch(JSON.stringify(requests), /piHandSeparator/);
 keys("/usage", "Enter");
 const priced = await waitFor("in 200 (70.0% cached) · out 24 · ~$0.00038");
 assert.equal(priced.match(/› \/usage/g)?.length, 1);
@@ -211,6 +212,15 @@ assert.match(
 );
 await click("Read a sample");
 const expanded = await waitFor("TOOL_OUTPUT");
+assert.match(
+  expanded,
+  /\$ printf TOOL_OUTPUT;\n +│ +echo\n +│ +─+\n +│ +TOOL_OUTPUT\n +│ *\n +│ +Exit code: 0/,
+);
+assert.ok(terminal.view.hasColor([255, 149, 0], "$", "$ printf TOOL_OUTPUT"));
+assert.notDeepEqual(
+  terminal.view.tokenColor("$ printf TOOL_OUTPUT", "printf"),
+  terminal.view.tokenColor("$ printf TOOL_OUTPUT", "TOOL_OUTPUT"),
+);
 assert.ok(
   !expanded.includes("END_SCRIPT") && !expanded.includes("[pi-hand: context"),
 );

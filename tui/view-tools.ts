@@ -2,14 +2,41 @@ import { present } from "../src/values.ts";
 
 import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
-import { paint, rail, branch, indent } from "./view-style.ts";
+import { commandInk } from "./syntax.ts";
+import {
+  clean,
+  paint,
+  outputDivider,
+  rail,
+  branch,
+  indent,
+} from "./view-style.ts";
 export type Call = {
   name: string;
   command: string;
+  syntax?: () => string;
   label: string;
   output?: string;
   failed?: boolean;
 };
+export function toolCall(
+  name: string,
+  args: { command?: unknown; description?: unknown },
+): Call {
+  const raw = typeof args?.command === "string" ? args.command : undefined;
+  const command = clean(raw ?? JSON.stringify(args) ?? "");
+  return {
+    name,
+    command,
+    label: clean(
+      typeof args?.description === "string" ? args.description : name,
+    ),
+    syntax:
+      raw !== undefined && (name === "bash" || name === "python")
+        ? commandInk(command, name, name === "bash" ? 2 : name.length + 1)
+        : undefined,
+  };
+}
 export function renderCalls(calls: Array<Call>, width: number, open: boolean) {
   const failed = calls.filter((c) => c.failed).length;
   const active = calls.find((c) => c.output === undefined);
@@ -63,7 +90,7 @@ function appendCall(
   open: boolean,
 ) {
   const prefix = c.name === "bash" ? "$ " : `${c.name} `;
-  const command = prefix + c.command;
+  const command = commandRows(c, prefix, room, open);
   const output = c.output ?? "Running…";
 
   const reason = !open
@@ -74,22 +101,31 @@ function appendCall(
       result.push(indent + paint("muted", line));
     }
   }
-  appendOutput(result, open, room, command, output, reason);
+  for (const line of command) {
+    result.push(indent + line);
+  }
+  if (open && c.output && c.syntax) {
+    result.push(indent + outputDivider(room));
+  }
+  appendOutput(result, open, room, output, reason);
+}
+function commandRows(c: Call, prefix: string, room: number, open: boolean) {
+  if (open && c.syntax) {
+    return wrapTextWithAnsi(paint("accent", prefix) + c.syntax(), room);
+  }
+  const command = prefix + c.command;
+  const rows = open
+    ? wrapTextWithAnsi(command, room)
+    : [truncateToWidth(command.replaceAll(/\s+/g, " "), room)];
+  return rows.map((row) => paint("accent", row));
 }
 function appendOutput(
   result: Array<string>,
   open: boolean,
   room: number,
-  command: string,
   output: string,
   reason?: Array<string>,
 ) {
-  const commandLines = open
-    ? wrapTextWithAnsi(command, room)
-    : [truncateToWidth(command.replaceAll(/\s+/g, " "), room)];
-  for (const line of commandLines) {
-    result.push(indent + paint("accent", line));
-  }
   const body = reason ? [] : wrapTextWithAnsi(output, room);
   if (reason || (!open && body.length > 6)) {
     result.push(indent + truncateToWidth("… click for full output", room));
