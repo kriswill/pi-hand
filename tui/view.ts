@@ -345,7 +345,7 @@ export class Conversation extends Container {
   ) {
     const call = toolCall(name, args);
     this.calls.set(id, call);
-    if (name !== "bash") {
+    if (call.name !== "bash") {
       this.group = undefined;
     }
     if (!this.group) {
@@ -354,16 +354,20 @@ export class Conversation extends Container {
       this.expandable((width, open) => renderCalls(calls, width, open));
     }
     this.group.calls.push(call);
-    if (name !== "bash") {
+    if (call.name !== "bash") {
       this.group = undefined;
     }
   }
 
-  result(id: string, text: string, failed: boolean) {
+  result(id: string, text: string, failed: boolean, question = false) {
     const call = this.calls.get(id);
     if (!call) {
       this.note(text || "Tool result", failed);
       return;
+    }
+    if (call.name === "question" && !question) {
+      call.name = "bash";
+      call.label = "bash";
     }
     call.output = clean(text);
     call.failed = failed;

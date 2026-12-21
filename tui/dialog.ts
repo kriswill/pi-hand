@@ -1,3 +1,5 @@
+import { busyQuestion, questionTitle } from "../src/question.ts";
+import { questionPanel } from "./feedback.ts";
 import { Confirmation } from "./confirmation.ts";
 import type { Backdrop } from "./confirmation.ts";
 import { inspectorHost } from "./inspector.ts";
@@ -24,20 +26,28 @@ type Question = Extract<
 >;
 
 function matchesProgress(
+  title: string,
   pending: Question | undefined,
   token: string | undefined,
 ) {
   return (
     token &&
     pending?.method === "select" &&
-    pending.title === draftProgress &&
+    pending.title === title &&
     pending.options[0] === token
   );
+}
+function collision(q: Question): RpcExtensionUIResponse {
+  const base = { type: "extension_ui_response" as const, id: q.id };
+  return q.method === "select" && q.title === questionTitle
+    ? { ...base, value: busyQuestion }
+    : { ...base, cancelled: true };
 }
 export function dialogs(
   ui: TUI,
   send: (reply: RpcExtensionUIResponse) => void,
   restore: () => void,
+  footer: (width: number) => string = () => "",
 ) {
   const content = new Container();
   const host = inspectorHost(ui, cancel);
@@ -63,7 +73,7 @@ export function dialogs(
   function ask(q: Question) {
     // Never redirect keystrokes between overlapping dialogs.
     if (pending) {
-      send({ type: "extension_ui_response", id: q.id, cancelled: true });
+      send(collision(q));
       return;
     }
     pending = q;
@@ -75,13 +85,13 @@ export function dialogs(
     const ready = () => pending === q && view.readable();
     const capture = () => (backdrop = view.capture());
     const base = { host, ui, content, ready, send, close };
-    focusQuestion({ ...base, previous, capture }, q);
+    focusQuestion({ ...base, previous, capture, footer, cancel }, q);
   }
   return {
     panel: view.panel,
     ask,
-    finishDraft(token: string | undefined) {
-      if (matchesProgress(pending, token)) {
+    finishDraft(token: string | undefined, title = draftProgress) {
+      if (matchesProgress(title, pending, token)) {
         close();
       }
     },
@@ -95,6 +105,8 @@ export function dialogs(
 }
 
 interface DialogContext {
+  footer: (width: number) => string;
+  cancel: () => void;
   host: ReturnType<typeof inspectorHost>;
   ui: TUI;
   content: Container;
@@ -104,8 +116,33 @@ interface DialogContext {
   previous: Backdrop | undefined;
   capture: () => void;
 }
+function focusFeedback(
+  { ui, content, ready, send, close, footer, cancel }: DialogContext,
+  q: Extract<Question, { method: "select" }>,
+) {
+  try {
+    const panel = questionPanel(
+      ui,
+      q.options[1] ?? "",
+      (value) => {
+        if (ready() && value !== undefined) {
+          send({ type: "extension_ui_response", id: q.id, value });
+          close();
+        }
+      },
+      footer,
+    );
+    content.addChild(panel);
+    ui.setFocus(panel);
+  } catch {
+    cancel();
+  }
+}
 function focusQuestion(context: DialogContext, q: Question) {
   const { host, ui, content, ready, send, close, previous, capture } = context;
+  if (q.method === "select" && q.title === questionTitle) {
+    return focusFeedback(context, q);
+  }
   if (q.method === "confirm") {
     const modal = new Confirmation(
       ui,

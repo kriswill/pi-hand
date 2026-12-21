@@ -1,3 +1,4 @@
+import { questionResult } from "../question.ts";
 import { present } from "../values.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { createHash } from "node:crypto";
@@ -155,6 +156,9 @@ function matchingCall(m: Message, r: Message, counts: Map<string, number>) {
   const call = m.content[0],
     output = r.content[0];
   if (!uniqueCall(call, r.toolCallId, counts) || output?.type !== "text") {
+    return;
+  }
+  if (questionResult(r.details)) {
     return;
   }
   return { call, output };

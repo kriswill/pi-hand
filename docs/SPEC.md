@@ -147,3 +147,7 @@ Use small synthetic fixtures, a controlled loopback provider and joined comparis
 ### 4a–b. Standalone operator controls
 
 Project-local `/resume` uses the public Pi session list and switch APIs only. `/checkpoint`, `/diff`, `/undo CODE` and `/discard` require the local `--workspace` opt-in and trusted built-in Bash. Limit scope to one operator-named text file, a fresh reviewed state, a retained displaced version and explicit conflict refusal. No automatic writes or tool grants. See [boundaries](CLIENT.md#project-sessions-and-file-recovery).
+
+### Standalone clarification requests
+
+Only the trusted standalone RPC profile with active pi-hand Bash advertises `pi-hand:ask {"text":"Which layout?","choices":["Stacked","Split"]}` in the default prompt. Omit choices for single-line text. The reserved invocation is not a shell command. The tool accepts a 140-character question, 2–5 distinct choices of up to 48 characters each, and up to 500 characters of text. Verify trust, session and tool availability at submission. Esc, cancellation and timeout do not submit partial input. The tool result is history, not an authorization grant or an editable Bash pair. No development driver is required.

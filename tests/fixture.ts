@@ -139,6 +139,7 @@ export const fixture: {
   rejectAt?: number;
   bashCall?: BashCall;
   sequence?: Array<BashCall>;
+  parallelCall?: BashCall;
   repeat?: number;
   summaryDelay?: number;
   overflows?: number;
@@ -218,12 +219,7 @@ function chunksFor(body: RequestBody) {
     ? fixture.sequence.shift()
     : fixture.bashCall;
   const call = command && requests.length <= (fixture.repeat ?? 1);
-  const tool = {
-    index: 0,
-    id: `call_fixture_${requests.length}`,
-    type: "function",
-    function: { name: "bash", arguments: JSON.stringify(command) },
-  };
+  const tools = fixtureCalls(command);
   const reply =
     !body.tools?.length && fixture.summaryReply
       ? fixture.summaryReply
@@ -233,7 +229,7 @@ function chunksFor(body: RequestBody) {
       delta: {
         role: "assistant",
         ...(call
-          ? { content: fixture.intro, tool_calls: [tool] }
+          ? { content: fixture.intro, tool_calls: tools }
           : { content: reply ?? "OK" }),
       },
       finish_reason: null,
@@ -313,4 +309,26 @@ export async function configure(
       },
     }),
   );
+}
+
+function fixtureCalls(command: BashCall | undefined) {
+  const tool = {
+    index: 0,
+    id: `call_fixture_${requests.length}`,
+    type: "function",
+    function: { name: "bash", arguments: JSON.stringify(command) },
+  };
+  const tools = [tool];
+  if (fixture.parallelCall && requests.length === 1) {
+    tools.push({
+      ...tool,
+      index: 1,
+      id: "parallel",
+      function: {
+        name: "bash",
+        arguments: JSON.stringify(fixture.parallelCall),
+      },
+    });
+  }
+  return tools;
 }

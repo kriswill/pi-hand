@@ -1,3 +1,4 @@
+import { questionTitle } from "../src/question.ts";
 import { draftProgress } from "../src/context/inspector.ts";
 import type { Edit } from "../src/client-channel.ts";
 import type { Client, Controls } from "./client.ts";
@@ -93,8 +94,9 @@ export class Events {
     e: Extract<RpcExtensionUIRequest, { method: "setStatus" }>,
   ) {
     const { session } = this.client;
-    if (e.statusKey === draftProgress) {
-      this.client.dialog.finishDraft(e.statusText);
+
+    if ([draftProgress, questionTitle].includes(e.statusKey)) {
+      this.client.dialog.finishDraft(e.statusText, e.statusKey);
       return;
     }
     const signal = readStatus(e.statusKey, e.statusText);

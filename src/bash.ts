@@ -1,3 +1,4 @@
+import { askCommand, askUser } from "./question.ts";
 import { present } from "./values.ts";
 import { publish } from "./client-channel.ts";
 import {
@@ -45,7 +46,8 @@ type NativeCall = NonNullable<
 >;
 export type Bash = ToolDefinition<
   BashParameters,
-  (BashToolDetails & { piHandSeparator?: number }) | undefined,
+  | (BashToolDetails & { piHandSeparator?: number; piHandQuestion?: 1 })
+  | undefined,
   Row & Parameters<NativeCall>[2]["state"]
 >;
 type BashHost = Pick<
@@ -59,6 +61,7 @@ export function registerBash(
   completed?: (id: string) => void,
   helper?: Helper,
   canReload?: (ctx: ExtensionContext) => boolean,
+  questions?: (ctx: ExtensionContext) => boolean,
 ) {
   const builtin = createBashToolDefinition(cwd);
   const tool: Bash = {
@@ -83,7 +86,7 @@ export function registerBash(
     },
     renderResult: builtin.renderResult,
     ...(group ? compactBash(defaultTimeout, group) : null),
-    execute: executor(pi, cwd, completed, helper, canReload),
+    execute: executor(pi, cwd, completed, helper, canReload, questions),
   };
   pi.registerTool(tool);
   let active = false;
@@ -113,12 +116,19 @@ export function registerBash(
   };
 }
 
+function canReloadFor(
+  command: string,
+  guard?: (ctx: ExtensionContext) => boolean,
+) {
+  return command.trim() === "pi-hand:reload" ? guard : undefined;
+}
 function executor(
   pi: BashHost,
   cwd: string,
   completed?: (id: string) => void,
   helper?: Helper,
   canReload?: (ctx: ExtensionContext) => boolean,
+  questions?: (ctx: ExtensionContext) => boolean,
 ): Bash["execute"] {
   return async (
     id,
@@ -127,8 +137,12 @@ function executor(
     update,
     ctx,
   ) => {
-    if (canReload && command.trim() === "pi-hand:reload") {
-      return reload(ctx, canReload, signal);
+    if (askCommand.test(command.trimStart())) {
+      return askUser(command, ctx, questions, timeout, signal);
+    }
+    const reloadRequest = canReloadFor(command, canReload);
+    if (reloadRequest) {
+      return reload(ctx, reloadRequest, signal);
     }
     if (helper && reserved(command)) {
       return helper(command.trimStart(), id, ctx, signal);
