@@ -1,3 +1,4 @@
+import { category, Hive, logOutput } from "./hive.ts";
 import type { Entry, Snapshot } from "../src/context/inspector.ts";
 import { present } from "../src/values.ts";
 
@@ -9,7 +10,44 @@ export const filters = [
   "Edited",
   "Omitted",
 ];
-function includes(entry: Entry, filter: number) {
+const hiveTabs = [
+  "All",
+  "Shell",
+  "Chat",
+  "Images",
+  "Edited",
+  "Omitted",
+  "Editable",
+  "Latest",
+  "Locks",
+  "Logs",
+  "Summaries",
+  "Other",
+  "Marked",
+];
+function includes(entry: Entry, m: InspectorModel) {
+  switch (m.tab) {
+    case "Shell":
+    case "Chat":
+    case "Other":
+      return category(entry) === m.tab;
+    case "Editable":
+      return entry.actions.includes("d") || entry.actions.includes("e");
+    case "Latest":
+      return !!entry.latest;
+    case "Locks":
+      return !!entry.lock;
+    case "Logs":
+      return logOutput(entry);
+    case "Summaries":
+      return !!entry.summary;
+    case "Marked":
+      return m.state.hive.marks.has(entry.id);
+    default:
+      return baseFilter(entry, m.state.filter);
+  }
+}
+function baseFilter(entry: Entry, filter: number) {
   switch (filter) {
     case 1:
       return (
@@ -100,6 +138,7 @@ export function findText(text: string, query: string) {
 export function bookmark(token: string) {
   return {
     token,
+    hive: new Hive(),
     filter: 0,
     id: "",
     query: "",
@@ -118,12 +157,26 @@ export class InspectorModel {
   editing = false;
   help = false;
   helpOffset = 0;
+  get tabs() {
+    return this.state.hive.active ? hiveTabs : filters;
+  }
+  get tab() {
+    return this.tabs[this.state.filter];
+  }
+  get mapping() {
+    return (
+      this.state.hive.active &&
+      !this.help &&
+      !this.snapshot.proposal &&
+      !this.state.expanded
+    );
+  }
   get full() {
     return (
       this.state.expanded ||
       !!this.snapshot.proposal ||
       this.help ||
-      !this.entry
+      (!this.entry && !this.mapping)
     );
   }
   notice = "";
@@ -138,6 +191,14 @@ export class InspectorModel {
     this.edits = snapshot.entries.filter(
       (e) => !!e.summary || e.omitted,
     ).length;
+    if (state.hive.marks.size) {
+      const ids = new Set(snapshot.entries.map((e) => e.id));
+      for (const id of state.hive.marks) {
+        if (!ids.has(id)) {
+          state.hive.marks.delete(id);
+        }
+      }
+    }
     this.refresh(true);
   }
   get entry() {
@@ -145,11 +206,11 @@ export class InspectorModel {
     return index === undefined ? undefined : this.snapshot.entries[index];
   }
   refresh(restore = false) {
-    const { query, filter, id } = this.state;
+    const { query, hive } = this.state;
     const exact: Array<number> = [],
       fuzzy: Array<number> = [];
     for (const [i, e] of this.snapshot.entries.entries()) {
-      if (!includes(e, filter)) {
+      if (!includes(e, this)) {
         continue;
       }
       const hit = findText(present(this.index[i]), query);
@@ -157,13 +218,19 @@ export class InspectorModel {
         (hit.rank ? fuzzy : exact).push(i);
       }
     }
-    if (this.state.largest) {
+    if (this.state.largest && !hive.active) {
       const bytes = (i: number) => present(this.snapshot.entries[i]).bytes;
       for (const group of [exact, fuzzy]) {
         group.sort((a, b) => bytes(b) - bytes(a));
       }
     }
-    this.rows = [...exact, ...fuzzy];
+    this.rows = hive.active
+      ? hive.arrange(this, new Set([...exact, ...fuzzy]))
+      : [...exact, ...fuzzy];
+    this.restorePosition(restore);
+  }
+  private restorePosition(restore: boolean) {
+    const { id } = this.state;
     const saved = restore
       ? this.rows.findIndex((i) => this.snapshot.entries[i]?.id === id)
       : -1;
@@ -184,8 +251,8 @@ export class InspectorModel {
   }
   filter(delta: number) {
     this.state.filter =
-      (this.state.filter + delta + filters.length) % filters.length;
-    this.refresh();
+      (this.state.filter + delta + this.tabs.length) % this.tabs.length;
+    this.refresh(this.mapping);
   }
   escape() {
     if (this.help) {
@@ -196,6 +263,10 @@ export class InspectorModel {
       this.state.query = "";
       this.editing = false;
       this.refresh(true);
+    } else if (this.state.hive.marks.size) {
+      this.state.hive.clear(this);
+    } else if (this.state.hive.active) {
+      this.state.hive.toggle(this);
     } else {
       return false;
     }

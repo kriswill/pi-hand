@@ -1,6 +1,6 @@
 import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import type { InspectorModel } from "./inspector-model.ts";
-import { filters } from "./inspector-model.ts";
+
 import { paint } from "./view-style.ts";
 
 const help = [
@@ -27,13 +27,21 @@ const help = [
   "d   Omit command and output",
   "r   Restore original content",
   "u   Undo last context edit",
-  "Only eligible older Bash results can change. Protected entries stay as they are. Private !! commands stay local.",
+  "Only eligible older Bash results and user images can change. Private !! commands stay local.",
+  "Context hive",
+  "b   Switch between list and hive. Oldest at top left; z sorts by heat.",
+  "Arrows or hjkl move between matches. Click to focus; Enter expands.",
+  "One block per entry. Teal: shell and tools. Blue: chat. Violet: images. Amber: other. The separate header meter shows capacity.",
+  "f   Show entries you can summarize or omit. Press f again for All. Edited includes entries you can restore. Latest: last turn. Locks: manual/batch decisions. Logs: large output.",
+  "Color follows the strip. Click a segment or label to filter; click again for All. Stronger contrast means more tokens.",
+  "t   Working or original token estimates. Heat: 0, 1+, 128+, 512+, 2k+, 8k+. Pi estimates images at 1,200 tokens. Not billing or attention.",
+  "Space, Shift-click or click again to mark. Solid white or black: focus. Gold bands: marks. Monochrome: # focus, + marked, @ both. a marks all matches. m isolates marks. c or leaving Hive clears them. Marks are local; clear before editing. y copies only the focused text.",
   "Summaries replace output, not the command. Changes never erase history.",
 ];
 export function helpRows(m: InspectorModel, width: number, height: number) {
   const rows = help.flatMap((line, i) =>
     wrapTextWithAnsi(
-      [0, 7, 17].includes(i) ? paint("accent", line) : line,
+      [0, 7, 17, 24].includes(i) ? paint("accent", line) : line,
       width,
     ),
   );
@@ -44,7 +52,7 @@ export function emptyState(m: InspectorModel) {
   if (!m.snapshot.entries.length) {
     return ["No messages yet", "Esc to return to chat"];
   }
-  const tab = filters[m.state.filter];
+  const tab = m.tab;
   if (m.state.query) {
     return [`No matches in ${tab}`, "Esc to clear search"];
   }
@@ -66,6 +74,9 @@ function hints(room: number, ...options: Array<string>) {
     .join("  ");
 }
 function actions(m: InspectorModel, room: number) {
+  if (m.state.hive.marks.size) {
+    return hints(room, "Clear marks to edit");
+  }
   const e = m.entry;
   if (e?.picture) {
     return imageActions(e.actions, m.state.expanded, room);
@@ -85,7 +96,7 @@ function actions(m: InspectorModel, room: number) {
       room,
       e?.role === "Private !!"
         ? "Private command · not sent to the model"
-        : "Only eligible older Bash results can be edited",
+        : "Only eligible older commands and images can be edited",
       "y Copy original text",
     );
   }
@@ -102,21 +113,28 @@ function actions(m: InspectorModel, room: number) {
 }
 function browse(m: InspectorModel, w: number) {
   const esc = m.state.query ? "Esc Clear" : "Esc Close";
+  if (m.mapping) {
+    return hiveHints(m, w);
+  }
   if (!m.snapshot.entries.length) {
     return [hints(w, "? Help  Esc Close"), ""];
   }
   if (!m.entry) {
     return [
-      hints(w, "Tab Filter  / Search  ? Help", "Tab Filter  / Search"),
+      hints(
+        w,
+        "b Hive  Tab Filter  / Search  ? Help",
+        "b Hive  Tab Filter  / Search",
+      ),
       hints(w, esc),
     ];
   }
   const nav = hints(
     w,
-    `↑↓ Select  Tab Filter  / Search  z Sort  Enter Expand  ^N/^P Scroll  ? Help  ${esc}`,
-    `↑↓ Select  / Search  Tab Filter  Enter Expand  ? Help  ${esc}`,
-    `↑↓ Move  / Search  ? Help  ${esc}`,
-    `↑↓  /  Tab  ? Help  ${esc}`,
+    `b Hive  ↑↓ Select  Tab Filter  / Search  z Sort  Enter Expand  ^N/^P Scroll  ? Help  ${esc}`,
+    `b Hive  ↑↓ Select  / Search  Tab Filter  Enter Expand  ? Help  ${esc}`,
+    `b Hive  ↑↓ Move  / Search  ? Help  ${esc}`,
+    `b Hive  /  Tab  ?  ${esc}`,
   );
   return [actions(m, w), nav];
 }
@@ -163,4 +181,50 @@ function imageActions(keys: string, expanded: boolean, room: number) {
   const action = keys === "r" ? "r Restore" : keys === "d" ? "d Omit" : "";
   const view = expanded ? "Enter Back" : "Enter Enlarge";
   return hints(room, `${view}  ${action}`);
+}
+
+function hiveHints(m: InspectorModel, w: number) {
+  const h = m.state.hive;
+  const marked = h.marks.size;
+  const esc = m.state.query ? "Esc Clear" : marked ? "Esc Unmark" : "Esc List";
+  const heat = h.original ? "t Working" : "t Original";
+  const focus = m.tab === "Marked" ? "m All" : "m Marked";
+  const controls = hints(
+    w,
+    `b List  hjkl Move  Space Compare  ${focus}  ${heat}  z Sort  Enter Expand  ? Help  ${esc}`,
+    `b List  Space Compare  ${focus}  ${heat}  / Search  ? Help  ${esc}`,
+    `b List  Space Compare  ${focus}  ? Help`,
+    "b List  Space Compare  ?",
+  );
+  const set = hints(
+    w,
+    `Compare only · totals for ${marked} marked  c Clear marks to edit  a Mark matches  y Copy focused`,
+    `${marked} marked  c Clear marks to edit`,
+    "c Clear marks to edit",
+  );
+  if (!m.entry && !marked) {
+    return [hints(w, "Tab Filter  / Search  Esc Back"), controls];
+  }
+  if (marked) {
+    return [set, controls];
+  }
+  if (m.entry && !m.entry.actions) {
+    return [
+      hints(
+        w,
+        "f Find editable commands and images" +
+          (m.snapshot.undo ? "  u Undo last edit" : ""),
+        "f Find editable entries",
+      ),
+      controls,
+    ];
+  }
+  return [hiveActions(m, w), controls];
+}
+function hiveActions(m: InspectorModel, w: number) {
+  const primary = actions(m, w);
+  const filter = m.tab === "Editable" ? "f Show all" : "f Editable";
+  return visibleWidth(primary) + filter.length + 2 <= w
+    ? primary + "  " + hints(w, filter)
+    : primary;
 }

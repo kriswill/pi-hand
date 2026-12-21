@@ -78,7 +78,7 @@ export function impact(
     "Not net savings; cache impact unknown."
   );
 }
-function lockFor(view: ReturnType<typeof readView>, id: string) {
+export function lockFor(view: ReturnType<typeof readView>, id: string) {
   return view.groups.has(id)
     ? "batch"
     : view.manual.has(id)

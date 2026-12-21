@@ -1,3 +1,4 @@
+import { hiveGrid, hiveKey, moveHive } from "./hive.ts";
 import { decodePrintableKey, parseKey } from "@earendil-works/pi-tui";
 import type { TUI, TuiMouseEvent, Component } from "@earendil-works/pi-tui";
 import { copyToClipboard } from "@earendil-works/pi-coding-agent";
@@ -58,7 +59,12 @@ export class Inspector implements Component {
     return rows;
   }
   private get grid() {
-    return layout(this.width, this.ui.terminal.rows, this.model.full);
+    return layout(
+      this.width,
+      this.ui.terminal.rows,
+      this.model.full,
+      this.model.mapping,
+    );
   }
   private redraw() {
     this.shown = false;
@@ -83,7 +89,7 @@ export class Inspector implements Component {
     if (m.snapshot.proposal) {
       this.proposal(key);
     } else if (m.editing) {
-      search(m, key, data);
+      this.searchInput(key, data);
     } else if (key === "?") {
       m.help = !m.help;
       m.helpOffset = 0;
@@ -93,6 +99,36 @@ export class Inspector implements Component {
       this.command(key);
     }
     this.redraw();
+  }
+  private searchInput(key: string, data: string) {
+    const m = this.model;
+    if (m.mapping && ["up", "down", "left", "right"].includes(key)) {
+      m.editing = false;
+      this.moveCell(key);
+      return;
+    }
+    search(m, key, data);
+  }
+  private moveCell(key: string) {
+    const g = this.grid;
+    return moveHive(
+      this.model,
+      key,
+      hiveGrid(g.list, g.count, this.model.snapshot.entries.length).columns,
+    );
+  }
+  private wheel(delta: number) {
+    if (!this.model.mapping) {
+      this.model.select(this.model.position + delta);
+      return;
+    }
+    for (let i = 0; i < Math.min(Math.abs(delta), this.grid.count); i++) {
+      const before = this.model.position;
+      this.moveCell(delta > 0 ? "down" : "up");
+      if (before === this.model.position) {
+        break;
+      }
+    }
   }
   private proposal(key: string) {
     if (["a", "e", "g"].includes(key) && this.shown) {
@@ -128,6 +164,12 @@ export class Inspector implements Component {
     this.submit(key);
   }
   private submit(key: string) {
+    if (this.model.state.hive.marks.size && key !== "y") {
+      if (["s", "e", "d", "r", "u"].includes(key)) {
+        this.model.notice = "Clear marks to edit";
+      }
+      return;
+    }
     if (key === "u" && this.model.snapshot.undo) {
       this.choose("undo");
       return;
@@ -136,6 +178,16 @@ export class Inspector implements Component {
   }
   private browse(key: string) {
     const m = this.model;
+    const g = this.grid;
+    if (
+      hiveKey(
+        m,
+        key,
+        hiveGrid(g.list, g.count, m.snapshot.entries.length).columns,
+      )
+    ) {
+      return true;
+    }
     if (key === "/") {
       m.editing = true;
       return true;
@@ -146,7 +198,7 @@ export class Inspector implements Component {
     }
     if (key === "z") {
       m.state.largest = !m.state.largest;
-      m.refresh();
+      m.refresh(m.mapping && !m.state.largest);
       return true;
     }
     return this.move(key);
@@ -218,10 +270,20 @@ export class Inspector implements Component {
     }
     return true;
   }
-  private listMouse({ wheelDelta, y, type }: TuiMouseEvent) {
+  private listMouse({ wheelDelta, x, y, type, shift }: TuiMouseEvent) {
     const m = this.model;
     if (wheelDelta) {
-      m.select(m.position + wheelDelta);
+      this.wheel(wheelDelta);
+    } else if (m.mapping) {
+      const pos = this.view.cellAt(x, y);
+      if (pos !== undefined) {
+        const mark = shift || pos === m.position;
+        m.editing = false;
+        m.select(pos);
+        if (mark) {
+          m.state.hive.mark(m);
+        }
+      }
     } else if (type === "click" && y - 4 + this.view.start < m.rows.length) {
       m.select(this.view.start + y - 4);
     }
