@@ -159,6 +159,10 @@ Click a filter tab, **Search**, a row, or a footer shortcut. When only one tab f
 
 The inspector covers the current branch’s working context, not other branches or pre-compaction history. System messages are absent; hidden reasoning and hidden extension messages use placeholders. Private `!!` receipts are read-only. Simple Bash calls and their results appear together; only eligible older pairs have Bash edit shortcuts. Omitted entries remain searchable and restorable. Grouped edits restore together.
 
+### Model questions
+
+In trusted standalone sessions with pi-hand Bash enabled, the model can pause to ask for a choice or a short answer. The **Model question** panel replaces the prompt temporarily; your draft stays intact. Click a choice, use the arrows, or press its number. **Enter sends your answer to the model** and records it in the conversation. Esc skips without sending what you typed. Questions expire after at most two minutes. Do not enter secrets. Answers are for clarification, not authorization; approvals still use their own dialogs.
+
 **Confirmations:** No is selected by default. Use ←/→, `h`/`l` or Tab to choose, then Enter or Space to activate. Click either button directly, or press Esc to cancel. Only complete prompts accept input. Challenge-bound batch reviews still require typed approval.
 
 **Images:** user attachments appear separately after their message and under Images. Select an attachment to see its stored format, dimensions and decoded file size (not a token estimate). Previews are centered and fit the pane without stretching or upscaling. Click the preview or press Enter to use the full width; Esc returns to the list. Kitty terminals display a locally converted PNG preview of saved JPEG screenshots. The attachment stays in its original format. Oversized or unsupported images can fall back to a text label. The parent text still uses an image placeholder.

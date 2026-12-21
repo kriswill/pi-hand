@@ -163,6 +163,7 @@ await terminal.ready();
 keys("no tools task", "Enter");
 await waitFor("Worked for");
 assert.equal(requests[0]?.tools?.length ?? 0, 0);
+assert.doesNotMatch(JSON.stringify(requests[0]?.messages[0]), /pi-hand:ask/);
 keys("C-d");
 await waitFor("EXIT=0");
 requests.length = 0;

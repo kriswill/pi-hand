@@ -149,6 +149,26 @@ function standardFooter(
         (s) => paint("dim", s),
       );
 }
+export function presentationFooter(
+  { session }: Pick<Client, "session">,
+  width: number,
+  hint = "? for shortcuts",
+) {
+  return (
+    "  " +
+    paint(
+      "muted",
+      footerLine(
+        Math.max(1, width - 4),
+        footerName(session),
+        session.usage,
+        (s) => paint("accent", s),
+        hint,
+        (s) => paint("dim", s),
+      ),
+    )
+  );
+}
 function footer(client: Client) {
   const { terminal, session, menu, run, editor, update } = client;
   return lines((width) => {

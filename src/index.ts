@@ -275,6 +275,20 @@ function clientStatus(pi: ExtensionAPI, enabled: () => boolean) {
   };
 }
 type Profile = ReturnType<typeof profileServices>;
+function questions(
+  { pi, standalone, state, enabled }: Profile,
+  ctx: ExtensionContext,
+) {
+  return (
+    standalone &&
+    enabled() &&
+    state.installed &&
+    clientAttached(pi, ctx) &&
+    ctx.hasUI &&
+    ctx.isProjectTrusted() &&
+    pi.getActiveTools().includes("bash")
+  );
+}
 function reloadGuard({ pi, state, dev, standalone, enabled }: Profile) {
   const canReload = (ctx: ExtensionContext) =>
     dev &&
@@ -332,6 +346,9 @@ function startSessions(profile: Profile) {
           (current) => !writes() || !permitted(current) || proposals.declined(),
         ),
         dev ? canReload : undefined,
+        profile.standalone
+          ? (current) => questions(profile, current)
+          : undefined,
       );
     }
     pi.setActiveTools(tools);
@@ -344,7 +361,6 @@ function configurePrompt(profile: Profile) {
     enabled,
     state,
     standalone,
-    dev,
     advertise,
     proactive,
     automatic,
@@ -362,8 +378,9 @@ function configurePrompt(profile: Profile) {
     state.policy = undefined;
     const prompt = composePrompt(event.systemPromptOptions, {
       standalone,
-      dev,
+      dev: profile.dev,
       canReload: () => canReload(ctx),
+      questions: questions(profile, ctx),
       context: () => {
         if (!state.installed || !ctx.isProjectTrusted()) {
           return;

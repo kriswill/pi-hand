@@ -59,6 +59,7 @@ src/output.ts
 src/presentation.ts
 src/profile.ts
 src/prompt.ts
+src/question.ts
 src/standalone.ts
 src/telemetry.ts
 src/timeline.ts
@@ -85,6 +86,7 @@ tui/doctor.ts
 tui/drafts.ts
 tui/edit-stage.ts
 tui/events.ts
+tui/feedback.ts
 tui/highlight.ts
 tui/input.ts
 tui/inspector-hints.ts

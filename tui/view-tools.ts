@@ -1,3 +1,4 @@
+import { isQuestion, readQuestion } from "../src/question.ts";
 import { present } from "../src/values.ts";
 
 import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
@@ -19,12 +20,22 @@ export type Call = {
   output?: string;
   failed?: boolean;
 };
+function questionCall(command: string): Call {
+  try {
+    return { name: "question", command, label: readQuestion(command).text };
+  } catch {
+    return { name: "question", command, label: "Invalid question" };
+  }
+}
 export function toolCall(
   name: string,
   args: { command?: unknown; description?: unknown },
 ): Call {
   const raw = typeof args?.command === "string" ? args.command : undefined;
   const command = clean(raw ?? JSON.stringify(args) ?? "");
+  if (isQuestion(name, raw)) {
+    return questionCall(command);
+  }
   return {
     name,
     command,
@@ -37,7 +48,27 @@ export function toolCall(
         : undefined,
   };
 }
+function questionRows(call: Call, width: number) {
+  if (!call.output) {
+    return [];
+  }
+  const rows = [
+    rail,
+    ...wrapTextWithAnsi(paint("accent", call.label), width - 4).map(
+      (line, i) => (i ? indent : branch) + line,
+    ),
+  ];
+  const text = call.output.replace(/^User answer: /u, "You: ");
+  for (const line of wrapTextWithAnsi(text, width - 4)) {
+    rows.push(indent + paint(call.failed ? "error" : "text", line));
+  }
+  return rows;
+}
 export function renderCalls(calls: Array<Call>, width: number, open: boolean) {
+  const first = calls[0];
+  if (first?.name === "question") {
+    return questionRows(first, width);
+  }
   const failed = calls.filter((c) => c.failed).length;
   const active = calls.find((c) => c.output === undefined);
   const title =

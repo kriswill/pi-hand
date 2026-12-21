@@ -30,7 +30,7 @@ import type { Target } from "./sessions.ts";
 import type { Profile } from "./status.ts";
 import { DevHandoff } from "./dev-handoff.ts";
 
-import { mountScreen } from "./screen.ts";
+import { mountScreen, presentationFooter } from "./screen.ts";
 import { Restart } from "./restart.ts";
 import type { readBoot } from "./restart.ts";
 import { Drafts } from "./drafts.ts";
@@ -119,6 +119,7 @@ function createClient(
       status(run.busy ? "working" : "idle");
       redraw();
     },
+    (width) => presentationFooter({ session }, width, ""),
   );
   const devHandoff = config.devReload ? new DevHandoff() : undefined;
   return {

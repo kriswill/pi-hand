@@ -1,3 +1,4 @@
+import { askHint } from "./question.ts";
 import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import { PREAMBLE, STANDALONE_PREAMBLE, shellOnly } from "./profile.ts";
 import { contextPolicy, hint, actionPolicy } from "./context/pictx.ts";
@@ -22,8 +23,16 @@ type ContextHints = {
 export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
   return options.forceSystemPrompt !== undefined;
 }
-function base(standalone: boolean, dev: boolean, reload: boolean) {
+function base(
+  standalone: boolean,
+  dev: boolean,
+  reload: boolean,
+  ask: boolean,
+) {
   let text = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
+  if (ask) {
+    text += "\n" + askHint;
+  }
   if (dev) {
     text +=
       "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/ or tui/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
@@ -83,6 +92,7 @@ export function composePrompt(
     standalone: boolean;
     dev: boolean;
     canReload: () => boolean;
+    questions?: boolean;
     context: () => ContextHints | undefined;
   },
 ) {
@@ -92,11 +102,13 @@ export function composePrompt(
     !forcedPrompt(options) && options.customPrompt === undefined;
   const features = useDefault && selected() ? profile.context() : undefined;
   if (useDefault) {
+    const reload = profile.dev && selected() && profile.canReload();
     options.customPrompt =
       base(
         profile.standalone,
         profile.dev,
-        profile.dev && selected() && profile.canReload(),
+        reload,
+        profile.questions === true && selected(),
       ) + (features ? contextHints(features) : "");
   }
   const expected = options.customPrompt;
