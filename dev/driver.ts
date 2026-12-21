@@ -205,6 +205,7 @@ async function perform(
   live: Live | undefined,
   signal?: AbortSignal,
 ) {
+  live?.resume();
   if (action === "screenshot" && arg !== true) {
     return present(live).screenshot(arg, signal);
   }
@@ -235,17 +236,9 @@ async function interact(
   if (!["start", "present"].includes(action)) {
     await step(t, action, arg);
   }
-  const quitting = action === "submit" && (arg === "/quit" || arg === "/exit");
-  const code = await Promise.race([
-    exited,
-    Bun.sleep(quitting ? 3000 : 120).then(() => undefined),
-  ]);
-  signal?.throwIfAborted();
-  if (code !== undefined) {
-    if (code !== 0) {
-      throw Error(`Guest exited with status ${code}`);
-    }
-    return { text: "Guest exited.", image: undefined };
+  const closed = await guestExit(exited, action, arg, signal);
+  if (closed) {
+    return closed;
   }
   live?.show(label);
   if (live) {
@@ -317,4 +310,25 @@ export function driver() {
     }
   }
   return { run, stop };
+}
+
+async function guestExit(
+  exited: Promise<number>,
+  action: string,
+  arg: unknown,
+  signal?: AbortSignal,
+) {
+  const quitting = action === "submit" && (arg === "/quit" || arg === "/exit");
+  const code = await Promise.race([
+    exited,
+    Bun.sleep(quitting ? 3000 : 120).then(() => undefined),
+  ]);
+  signal?.throwIfAborted();
+  if (code !== undefined) {
+    if (code !== 0) {
+      throw Error(`Guest exited with status ${code}`);
+    }
+    return { text: "Guest exited.", image: undefined };
+  }
+  return undefined;
 }

@@ -208,6 +208,7 @@ try {
     /Driver stopped/,
   );
   await assertClean();
+  await resumeAndInterrupt();
   console.log(
     "Development driver: resize, footer, feedback, draft isolation, clicks, restricted commands and teardown passed.",
   );
@@ -225,4 +226,53 @@ async function assertClean() {
     await Bun.sleep(50);
   }
   assert.fail("Guest directory not removed");
+}
+
+function sequence(actions: Array<object>) {
+  requests.length = 0;
+  fixture.sequence = actions.map((step) => ({
+    command: `pi-hand:drive ${JSON.stringify(step)}`,
+    description: "Exercise live feedback",
+  }));
+  fixture.repeat = actions.length;
+}
+async function resumeAndInterrupt() {
+  t.resize(106, 46);
+  sequence([
+    { present: true },
+    { submit: "Cross turn" },
+    { wait: "Offline fixture reply." },
+    { submit: "/context" },
+    { wait: "[All]" },
+  ]);
+  fixture.reply = "First turn settled";
+  t.keys("start presentation", "Enter");
+  await t.waitFor(fixture.reply);
+  await t.waitFor("LIVE ·", true);
+  t.resize(78, 34);
+  sequence([
+    { observe: true },
+    { note: { text: "Check revived view" } },
+    { ask: { text: "Interrupt this question?" } },
+  ]);
+  fixture.reply = "Unexpected follow-up";
+  t.keys("resume presentation", "Enter", "RESTORED_PARENT_DRAFT");
+  await t.waitFor("Check revived view");
+  await t.waitFor("╭" + "─".repeat(76) + "╮");
+  await t.waitFor("Interrupt this question?");
+  t.keys("NOT_SUBMITTED");
+  await t.waitFor("NOT_SUBMITTED");
+  t.keys("C-c");
+  await t.waitFor("RESTORED_PARENT_DRAFT");
+  await assertClean();
+  await Bun.sleep(250);
+  assert.equal(
+    requests.length,
+    3,
+    "Ctrl+C must not request another completion",
+  );
+  assert.doesNotMatch(
+    JSON.stringify(requests),
+    /NOT_SUBMITTED|RESTORED_PARENT_DRAFT/,
+  );
 }

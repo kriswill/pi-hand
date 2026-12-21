@@ -180,6 +180,9 @@ class Viewer {
       return false;
     }
     if (matchesKey(data, "ctrl+c")) {
+      // Let the normal abort cancel the RPC. Resolving it as a skip here
+      // would race the abort and could start another model request.
+      this.feedback = undefined;
       this.hide();
       this.hidden = true;
       return false;

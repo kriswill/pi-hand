@@ -104,3 +104,32 @@ test("portrait captures preserve the landscape cell budgets", async () => {
   expect(fitsCapture(240, 101)).toBe(false);
   expect(fitsCapture(108, 201)).toBe(false);
 });
+
+test("notes cannot point to a clipped row or occupy invisible space", () => {
+  for (const at of ["auto", "bottom-right"]) {
+    const hidden = annotation({ text: "Look here", target: label, at });
+    const result = stage({ label, rows, note: hidden }, 108, 20, footer)
+      .rows.map(plain)
+      .join("\n");
+    expect(result).toContain("Resize to see 394 cells");
+    expect(result).not.toContain("╭─ Note");
+  }
+});
+test("saved question frames always use the original selection", async () => {
+  const { PresentationFrames } = await import("../dev/capture.ts");
+  const { Feedback } = await import("../tui/feedback.ts");
+  const forms = new PresentationFrames();
+  const form = new Feedback(
+    { text: "Pick one", choices: ["First", "Second"] },
+    () => {},
+  );
+  const frame = { label, rows };
+  forms.render(frame, 140, 44, footer, form);
+  const before = forms.read("question");
+  form.key("2", 140, 44);
+  expect(
+    forms.render(frame, 140, 44, footer, form).rows.map(plain).join(""),
+  ).toContain("› 2. Second");
+  expect(before).toBeDefined();
+  expect(forms.read("question")).toBe(before);
+});

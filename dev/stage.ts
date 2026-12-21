@@ -56,18 +56,24 @@ export function stage(
   }
   const cols = Math.max(...frame.rows.map(visibleWidth), 18);
   const width = Math.min(cols, w);
-  const guest = frame.rows.map((row) => fit(row, width));
-  const text = caption(frame, width, guest);
-  const exposition = help
-    ? "Esc hides the demo · ? closes help · Ctrl+C interrupts the turn"
-    : text;
-  const body =
+  const source = frame.rows.map((row) => fit(row, width));
+  const narration = (text: string) =>
     feedback ??
-    wrapTextWithAnsi(exposition, w - 4)
+    wrapTextWithAnsi(
+      help
+        ? "Esc hides the demo · ? closes help · Ctrl+C interrupts the turn"
+        : text,
+      w - 4,
+    )
       .slice(0, Math.max(1, h - 4))
       .map((line) => paint("accent", "▌ ") + paint("text", line));
+  // Measure the caption first. Place highlights and bubbles only on the
+  // visible guest, never on rows hidden behind the input or footer.
+  const measured = narration(caption(frame, width, source.slice()));
+  const guest = source.slice(0, h - measured.length - 3);
+  const body = narration(caption(frame, width, guest));
   const room = h - body.length - 3;
-  const clipped = cols > w || guest.length > room;
+  const clipped = cols > w || source.length > room;
   const label = feedback ? "LIVE · Feedback" : liveLabel(w, clipped);
   const margin = " ".repeat(Math.floor((w - width) / 2));
   const top = Math.max(0, Math.floor((room - guest.length) / 2));

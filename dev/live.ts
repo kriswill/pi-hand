@@ -50,15 +50,24 @@ export async function initialSize(
 }
 export class Live {
   private readonly watcher = new AbortController();
+  private following = false;
   private label = "Walkthrough";
   private note?: Annotation;
   constructor(
     private ui: UI,
     private t: Terminal,
-    auto: boolean,
+    private auto: boolean,
   ) {
-    if (auto) {
-      void this.follow().catch(() => this.fixed());
+    this.resume();
+  }
+  resume() {
+    if (this.auto && !this.following && !this.watcher.signal.aborted) {
+      this.following = true;
+      void this.follow()
+        .catch(() => this.fixed())
+        .finally(() => {
+          this.following = false;
+        });
     }
   }
   async spotlight(
