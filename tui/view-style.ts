@@ -43,7 +43,7 @@ const linear = (channel: number) => {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 };
 // Relative luminance in linear sRGB. Adjust only UI ink, never the saved color or swatch.
-function luminance({ r, g, b }: RgbColor) {
+export function luminance({ r, g, b }: RgbColor) {
   return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
 }
 function readableAccent([r, g, b]: RGB, background: RgbColor) {

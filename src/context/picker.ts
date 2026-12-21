@@ -1,12 +1,19 @@
+import { lockFor } from "./impact.ts";
 import { imageKey, imageTarget } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import { assistantBlocks, localText, pairSource, rowText } from "./browser.ts";
 import type { Account } from "./summary-draft.ts";
 import { draft, canDraft } from "./summary-draft.ts";
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
-import { readView, validModelSummary, validSummary } from "./projection.ts";
+import {
+  projectedRows,
+  readView,
+  validModelSummary,
+  validSummary,
+} from "./projection.ts";
 import { getImageDimensions } from "@earendil-works/pi-tui";
 import { photo, inspectorTitle } from "./inspector.ts";
 import type { Entry, Snapshot } from "./inspector.ts";
@@ -47,6 +54,25 @@ function plain(row: Row, index: number): Entry {
     omitted: false,
   };
 }
+function decisionInfo(
+  view: View,
+  id: string,
+): Pick<Entry, "origin" | "lock" | "grouped"> {
+  const active = view.active.get(id);
+  const lock = lockFor(view, id);
+  return {
+    origin:
+      lock === "batch"
+        ? "model"
+        : active
+          ? ((active.action === "summary" ? active.author : undefined) ??
+            active.origin ??
+            "manual")
+          : undefined,
+    lock: lock === "none" ? undefined : lock,
+    grouped: view.groups.get(id)?.targets.length,
+  };
+}
 function commandEntry(
   ctx: ExtensionContext,
   view: View,
@@ -60,10 +86,12 @@ function commandEntry(
   const command = localText(typeof cmd === "string" ? cmd : "");
   const body = localText(rowText(result));
   const active = view.active.get(pair.id);
+
   const offer =
     ordinaryBash(m) && canDraft(ctx, `Command\n${command}\n\nOutput\n${body}`);
   return {
     id: pair.id,
+    ...decisionInfo(view, pair.id),
     role: "Bash",
     title:
       pair.description === "No Bash description"
@@ -154,6 +182,8 @@ function attachments(
     list.push({
       ...parent,
       id,
+      originalTokens: estimateTokens({ ...m, content: [part] }),
+      tokens: omitted ? 0 : estimateTokens({ ...m, content: [part] }),
       omitted,
       actions: target ? (omitted ? "r" : "d") : "",
       picture,
@@ -165,31 +195,75 @@ function attachments(
   }
   return list;
 }
+// Pi rounds the whole message, not each marker. Preserve the text cost and
+// distribute only the remaining projected tokens among omitted attachments.
+function allocateMarkers(photos: Array<Entry>, text: number, working: number) {
+  const markers = photos.filter((p) => p.omitted);
+  if (!markers.length) {
+    return;
+  }
+  const total =
+    working - text - photos.reduce((n, p) => n + (p.tokens ?? 0), 0);
+  let allocated = 0;
+  for (const [i, marker] of markers.entries()) {
+    const through = Math.round(((i + 1) * total) / markers.length);
+    marker.tokens = through - allocated;
+    allocated = through;
+  }
+}
+// Count each source once. A Bash cell owns its call and result; an image
+// owns its own bytes and token estimate, not the surrounding user text.
+function inventoryEntries(
+  ctx: ExtensionContext,
+  view: View,
+  targets: Map<string, ImageEdit>,
+) {
+  const latest = view.rows.findLastIndex((r) => r.message.role === "user");
+  const projected = projectedRows(
+    view,
+    view.rows.map((r) => r.message),
+  );
+  const costs = new Map(
+    projected.map((r) => [r.id, estimateTokens(r.message)]),
+  );
+  const entries: Array<Entry> = [];
+  for (let i = 0; i < view.rows.length; i++) {
+    const row = present(view.rows[i]);
+    const pair = view.pairs.get(row.id);
+    const next = view.rows[i + 1];
+    const grouped = pair
+      ? commandEntry(ctx, view, pair, row, present(next))
+      : protectedCall(row, next, i);
+    const entry = grouped ?? plain(row, i);
+    entry.latest = latest >= 0 && i >= latest;
+    const photos = attachments(row, entry, view, i < latest, targets);
+    const original = estimateTokens(row.message);
+    const working = costs.get(row.id) ?? 0;
+    entry.originalTokens = Math.max(
+      0,
+      original - photos.reduce((n, p) => n + (p.originalTokens ?? 0), 0),
+    );
+    allocateMarkers(photos, entry.originalTokens, working);
+    entry.tokens = Math.max(
+      0,
+      working - photos.reduce((n, p) => n + (p.tokens ?? 0), 0),
+    );
+    if (grouped && next) {
+      entry.originalTokens += estimateTokens(next.message);
+      entry.tokens += costs.get(next.id) ?? 0;
+      i++;
+    }
+    entries.push(...photos.reverse(), entry);
+  }
+  return entries.reverse();
+}
 export function snapshot(
   ctx: ExtensionContext,
   view: View,
   token: string,
   targets = new Map<string, ImageEdit>(),
 ): Snapshot {
-  const latest = view.rows.findLastIndex((r) => r.message.role === "user");
-  const entries: Array<Entry> = [];
-  for (let i = 0; i < view.rows.length; i++) {
-    const row = present(view.rows[i]);
-    const pair = view.pairs.get(row.id);
-    if (pair) {
-      entries.push(commandEntry(ctx, view, pair, row, present(view.rows[++i])));
-    } else {
-      const grouped = protectedCall(row, view.rows[i + 1], i);
-      const entry = grouped ?? plain(row, i);
-      entries.push(
-        ...attachments(row, entry, view, i < latest, targets).reverse(),
-        entry,
-      );
-      if (grouped) {
-        i++;
-      }
-    }
-  }
+  const entries = inventoryEntries(ctx, view, targets);
   const usage = ctx.getContextUsage();
   const label =
     usage && usage.tokens !== null
@@ -197,7 +271,7 @@ export function snapshot(
       : "Usage unknown";
   return {
     token,
-    entries: entries.reverse(),
+    entries,
     usage: label,
     undo: !!view.undo || !!view.imageUndo,
     proposal: "",

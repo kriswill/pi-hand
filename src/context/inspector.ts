@@ -28,6 +28,13 @@ export function photo(value: unknown): Photo | undefined {
   return { type: "image", data, mimeType };
 }
 export interface Entry {
+  latest?: boolean;
+  tokens?: number;
+  originalTokens?: number;
+  origin?: "manual" | "model";
+  lock?: "manual" | "batch";
+  grouped?: number;
+
   picture?: Photo;
   blocks?: Array<Block>;
   id: string;
@@ -76,6 +83,11 @@ function block(raw: unknown): Block {
     value: text(raw, "value"),
   };
 }
+function estimate(value: unknown) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0
+    ? value
+    : undefined;
+}
 function entry(raw: string): Entry {
   const obj = objectJSON(raw);
   const { bytes, time, omitted } = obj;
@@ -88,6 +100,15 @@ function entry(raw: string): Entry {
   }
   return {
     id: text(obj, "id"),
+    latest: typeof obj.latest === "boolean" ? obj.latest : undefined,
+    tokens: estimate(obj.tokens),
+    originalTokens: estimate(obj.originalTokens),
+    origin:
+      obj.origin === "model" || obj.origin === "manual"
+        ? obj.origin
+        : undefined,
+    lock: obj.lock === "manual" || obj.lock === "batch" ? obj.lock : undefined,
+    grouped: estimate(obj.grouped),
     picture: photo(obj.picture),
     blocks: Array.isArray(obj.blocks) ? obj.blocks.map(block) : undefined,
     role: text(obj, "role").replaceAll("\n", " "),

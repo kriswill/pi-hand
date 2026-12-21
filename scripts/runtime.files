@@ -88,6 +88,8 @@ tui/edit-stage.ts
 tui/events.ts
 tui/feedback.ts
 tui/highlight.ts
+tui/hive-view.ts
+tui/hive.ts
 tui/input.ts
 tui/inspector-hints.ts
 tui/inspector-model.ts

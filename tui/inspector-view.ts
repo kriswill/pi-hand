@@ -6,7 +6,9 @@ import {
 } from "@earendil-works/pi-tui";
 import type { Entry } from "../src/context/inspector.ts";
 import { paint } from "./view-style.ts";
-import { filters, size } from "./inspector-model.ts";
+import { hiveRows } from "./hive-view.ts";
+import type { CellHit, InspectorHit as Target } from "./hive-view.ts";
+import { size } from "./inspector-model.ts";
 import type { InspectorModel } from "./inspector-model.ts";
 import { emptyState, footer, helpRows } from "./inspector-hints.ts";
 import { centeredPicture } from "./view-images.ts";
@@ -57,9 +59,26 @@ function item(model: InspectorModel, i: number, width: number) {
     : paint(e.omitted ? "muted" : "text", label);
   return `${marker} ${fit(icon(e), 2)} ${title}  ${paint("muted", bytes)} `;
 }
-type Target = { x: number; y: number; end: number; action: string | number };
+
+function searchLabel(
+  query: string,
+  short: string,
+  width: number,
+  editing: boolean,
+) {
+  const available = width - visibleWidth(short) - 10;
+  const length = visibleWidth(query);
+  const tail =
+    length > available
+      ? "…" + sliceByColumn(query, length - available + 1, available - 1, true)
+      : query;
+  return editing || query
+    ? accent(`/ ${tail}${editing ? "▏" : ""}`)
+    : paint("muted", "/ Search");
+}
 function tabs(m: InspectorModel, width: number, targets: Array<Target>) {
   const { query, filter } = m.state;
+  const filters = m.tabs;
   if (m.help) {
     return frame(accent(" Inspector shortcuts"), width);
   }
@@ -73,42 +92,38 @@ function tabs(m: InspectorModel, width: number, targets: Array<Target>) {
     );
   }
   const short = accent(`[${filters[filter]}] ›`);
-  const available = width - visibleWidth(short) - 10;
-  const length = visibleWidth(query);
-  const tail =
-    length > available
-      ? "…" + sliceByColumn(query, length - available + 1, available - 1, true)
-      : query;
-  const search =
-    m.editing || query
-      ? accent(`/ ${tail}${m.editing ? "▏" : ""}`)
-      : paint("muted", "/ Search");
+  const search = searchLabel(query, short, width, m.editing);
   const labels = filters.map((name, i) =>
     filter === i ? accent(`[${name}]`) : paint("muted", name),
   );
-  const full = labels.join("  ");
-  const compact = visibleWidth(full) + visibleWidth(search) + 6 > width;
-  const shown = compact ? [short] : labels;
+  const room = width - visibleWidth(search) - 6;
+  const spacer =
+    m.mapping && visibleWidth(labels.join("  ")) > room ? " " : "  ";
+  const shown = visibleWidth(labels.join(spacer)) <= room ? labels : [short];
+  const compact = shown.length === 1;
   let x = 2;
   for (const [index, label] of shown.entries()) {
     const end = x + visibleWidth(label);
     targets.push({ x, y: 2, end, action: compact ? "tab" : index });
-    x = end + 2;
+    x = end + spacer.length;
   }
+  x += 2 - spacer.length;
+  const gap = m.mapping ? Math.max(3, width - x - visibleWidth(search)) : 3;
   targets.push({
-    x: x + 1,
+    x: x + gap - 2,
     y: 2,
-    end: x + 1 + visibleWidth(search),
+    end: x + gap - 2 + visibleWidth(search),
     action: "/",
   });
-  return frame(` ${shown.join("  ")}   ${search}`, width);
+  return frame(` ${shown.join(spacer)}${" ".repeat(gap)}${search}`, width);
 }
 // Only the trusted footer labels are shortcuts. Never interpret preview or search text as actions.
 const shortcuts = new Map([
   ["Tab", "tab"],
+  ["Space", "space"],
   ["Enter", "enter"],
   ["Esc", "escape"],
-  ...Array.from("/z?sedruyagv", (key): [string, string] => [key, key]),
+  ...Array.from("/z?sedruyagvbctmf", (key): [string, string] => [key, key]),
 ]);
 const pairs = new Map<string, [string, string]>([
   ["↑↓", ["up", "down"]],
@@ -128,7 +143,11 @@ function shortcutRow(
     const action = shortcuts.get(key);
     const end = x + visibleWidth(item);
     const pair = pairs.get(key);
-    if (pair) {
+    if (key === "hjkl") {
+      for (const [i, dir] of ["left", "down", "up", "right"].entries()) {
+        targets.push({ x: x + i, y, end: x + i + 1, action: dir });
+      }
+    } else if (pair) {
       const split = x + (key === "[" ? 2 : Math.ceil(key.length / 2));
       targets.push(
         { x, y, end: split, action: pair[0] },
@@ -141,26 +160,47 @@ function shortcutRow(
   }
   return frame(" " + text, width);
 }
+function compactHeat(m: InspectorModel, width: number) {
+  if (!m.mapping) {
+    return "";
+  }
+  const h = m.state.hive;
+  const value = h.original ? m.entry?.originalTokens : m.entry?.tokens;
+  return paint(
+    "muted",
+    `${h.original ? "Orig" : width > 40 ? "Working" : "Now"} ~${value ?? "?"}`,
+  );
+}
+function capacity(pct: number, hive: boolean) {
+  const filled = Math.round(pct / 5);
+  if (!hive) {
+    return (
+      "   " +
+      accent("━".repeat(filled)) +
+      dim("─".repeat(20 - filled)) +
+      ` ${Math.round(pct)}%`
+    );
+  }
+  return (
+    "   " +
+    accent("█".repeat(filled)) +
+    dim("░".repeat(20 - filled)) +
+    ` ${100 - Math.round(pct)}% free`
+  );
+}
 function summary(m: InspectorModel, width: number) {
   const at = m.rows.length ? m.position + 1 : 0;
   const pct = m.snapshot.percent;
-  const filled = Math.round((pct ?? 0) / 5);
-  const meter =
-    width >= 99 && pct !== null
-      ? "   " +
-        accent("━".repeat(filled)) +
-        dim("─".repeat(20 - filled)) +
-        ` ${Math.round(pct)}%`
-      : "";
-  const title = accent("◈ Context");
+  const meter = width >= 99 && pct !== null ? capacity(pct, m.mapping) : "";
+  const title = accent(m.mapping ? "◈ Hive" : "◈ Context");
   const count = at
-    ? `${m.state.largest ? "Size ↓  " : ""}${at}/${m.rows.length}`
+    ? `${m.state.largest && !m.mapping ? "Size ↓  " : ""}${at}/${m.rows.length}`
     : "";
   const usage = paint(
     "muted",
     `${m.snapshot.usage}  ·  ${m.edits} edit${m.edits === 1 ? "" : "s"}`,
   );
-  const right = width >= 66 ? `${usage}${meter}` : "";
+  const right = width >= 66 ? `${usage}${meter}` : compactHeat(m, width);
   return frame(
     ` ${fit(title + "   " + count, width - 4 - visibleWidth(right))}${right} `,
     width,
@@ -199,6 +239,18 @@ function status(e: Entry, width: number) {
   const color = e.omitted ? "warning" : "text";
   return ` ${fit(paint(color, label), room)} ${paint("muted", permission)} `;
 }
+function detailTitle(e: Entry, role: string, hive: boolean) {
+  return e.command || e.picture
+    ? e.title
+    : hive
+      ? `${role} · ${e.title}`
+      : role;
+}
+function wideList(inner: number, hive: boolean) {
+  return hive
+    ? Math.max(36, Math.min(44, Math.round(inner / 3)))
+    : Math.min(49, Math.floor(inner * 0.38));
+}
 function detail(
   m: InspectorModel,
   width: number,
@@ -207,10 +259,16 @@ function detail(
 ) {
   const e = m.entry;
   if (!e) {
-    return [];
+    return [
+      fit(" No matches in " + m.tab, width),
+      fit(
+        m.state.query ? " Esc to clear search" : " Tab to change filter",
+        width,
+      ),
+    ];
   }
   const role = roles.get(e.role) ?? e.role;
-  const title = e.command || e.picture ? e.title : role;
+  const title = detailTitle(e, role, m.mapping);
   const time = e.time
     ? new Date(e.time).toLocaleTimeString([], {
         hour: "2-digit",
@@ -266,19 +324,20 @@ function bar(i: number, offset: number, total: number, height: number) {
   const start = Math.round((offset / (total - height)) * (height - length));
   return i >= start && i < start + length ? accent("┃") : dim("│");
 }
-export function layout(width: number, height: number, expanded: boolean) {
+export function layout(
+  width: number,
+  height: number,
+  expanded: boolean,
+  hive = false,
+) {
   const inner = width - 2;
   const span = height - 8;
   const stacked = width < 85 && !expanded;
-  const list = expanded
-    ? 0
-    : stacked
-      ? inner
-      : Math.min(49, Math.floor(inner * 0.38));
+  const list = expanded ? 0 : stacked ? inner : wideList(inner, hive);
   const count = expanded
     ? 0
     : stacked
-      ? Math.max(1, Math.floor((span - 1) / 3))
+      ? Math.max(1, Math.floor((span - 1) / (hive ? 2 : 3)))
       : span;
   const detailWidth = stacked || expanded ? inner : inner - list - 1;
   const gap = height >= 22 ? 1 : 0;
@@ -319,14 +378,19 @@ export class InspectorView {
   hit(x: number, y: number) {
     return this.targets.find((t) => t.y === y && x >= t.x && x < t.end)?.action;
   }
+  readonly cells: Array<CellHit> = [];
+  cellAt(x: number, y: number) {
+    return this.cells.find((hit) => hit.x === x && hit.y === y)?.position;
+  }
   start = 0;
   total = 0;
   render(m: InspectorModel, width: number, height: number) {
     this.targets.length = 0;
+    this.cells.length = 0;
     if (width < 34 || height < 14) {
       return [truncateToWidth("Resize to 34×14 · Esc closes", width)];
     }
-    const grid = layout(width, height, m.full);
+    const grid = layout(width, height, m.full, m.mapping);
     const rule = (join: string) =>
       dim(
         grid.stacked || m.full
@@ -345,7 +409,7 @@ export class InspectorView {
           frame(" " + line, width),
         ),
       );
-    } else if (!m.entry) {
+    } else if (!m.entry && !m.mapping) {
       rows.push(...empty(m, width, height - 8));
     } else {
       rows.push(...this.panes(m, width, grid));
@@ -354,7 +418,7 @@ export class InspectorView {
       rows.push(frame("", width));
     }
     const [primary, secondary] = footer(m, width - 4);
-    const motto = " Edit your context. Keep your history. ";
+    const motto = m.mapping ? "" : " Edit your context. Keep your history. ";
     const tail = width > 45 ? motto : "";
     rows.push(
       dim("├") + rule("┴") + dim("┤"),
@@ -377,9 +441,11 @@ export class InspectorView {
       0,
       Math.min(m.position - Math.floor(g.count / 2), m.rows.length - g.count),
     );
-    const list = Array.from({ length: g.count }, (_, i) =>
-      item(m, this.start + i, g.list),
-    );
+    const list = m.mapping
+      ? hiveRows(m, g.list, g.count, this.cells, this.targets)
+      : Array.from({ length: g.count }, (_, i) =>
+          item(m, this.start + i, g.list),
+        );
     const picture = this.picture(m, g.detailWidth - 3, g.body);
     const preview = picture
       ? { rows: picture, total: picture.length }
