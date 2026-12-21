@@ -1,11 +1,12 @@
 import { imageKey, imageTarget } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import { assistantBlocks, localText, pairSource, rowText } from "./browser.ts";
+import type { Account } from "./summary-draft.ts";
 import { draft, canDraft } from "./summary-draft.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
-import { readView, validModelSummary } from "./projection.ts";
+import { readView, validModelSummary, validSummary } from "./projection.ts";
 import { getImageDimensions } from "@earendil-works/pi-tui";
 import { photo, inspectorTitle } from "./inspector.ts";
 import type { Entry, Snapshot } from "./inspector.ts";
@@ -211,6 +212,7 @@ async function summarize(
   agent: boolean,
   previous: string,
   propose: (text: string) => Promise<string | undefined>,
+  account: Account,
 ): Promise<Selection | undefined> {
   const fresh = () => {
     if (!valid()) {
@@ -224,17 +226,19 @@ async function summarize(
     );
   };
   const text = agent
-    ? await draft(ctx, source, fresh, propose)
+    ? await draft(ctx, source, fresh, propose, account)
     : await ctx.ui.editor(
-        "Summary for future requests · one line, up to 500 characters",
+        "Summary for future requests · one line, up to 500 UTF-16 units",
         previous,
       );
   if (text === undefined) {
     return;
   }
-  if (!validModelSummary(text)) {
+  if (!(agent ? validModelSummary(text) : validSummary(text))) {
     ctx.ui.notify(
-      "No change. Use a one-line summary of 1–500 characters.",
+      agent
+        ? "No change. Use 1–500 UTF-16 units without control, format or line separator characters."
+        : "No change. Use one line of 1–500 UTF-16 units without control characters.",
       "warning",
     );
     return;
@@ -248,6 +252,7 @@ export async function pickContext(
   view: View,
   valid: () => boolean,
   token: string,
+  account: Account,
 ): Promise<Selection | undefined> {
   const targets = new Map<string, ImageEdit>();
   const { entries, ...meta } = snapshot(ctx, view, token, targets);
@@ -277,7 +282,7 @@ export async function pickContext(
   if (entry.picture) {
     return targets.get(entry.id);
   }
-  return bashSelection(ctx, view, entry, action, valid, show);
+  return bashSelection(ctx, view, entry, action, valid, show, account);
 }
 async function bashSelection(
   ctx: ExtensionContext,
@@ -286,6 +291,7 @@ async function bashSelection(
   action: string,
   valid: () => boolean,
   show: (text: string) => Promise<string | undefined>,
+  account: Account,
 ) {
   const pair = present(view.pairs.get(entry.id));
   if (action === "d" || action === "r") {
@@ -301,6 +307,7 @@ async function bashSelection(
       action === "s",
       entry.summary,
       show,
+      account,
     )) ?? "back"
   );
 }

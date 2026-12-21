@@ -56,7 +56,13 @@ test("inspector pairs calls with output and resolves identical titles by snapsho
       editor: async () => "Keep the outcome",
     },
   });
-  const result = await pickContext(ctx, view, () => true, "test");
+  const result = await pickContext(
+    ctx,
+    view,
+    () => true,
+    "test",
+    () => {},
+  );
   expect(result).toBe(
     `summarize ${required([...view.pairs.values()][1]).id} Keep the outcome`,
   );
@@ -119,7 +125,15 @@ test("private operator results and the latest turn have only local, read-only pr
       },
     },
   });
-  expect(await pickContext(ctx, view, () => true, "test")).toBeUndefined();
+  expect(
+    await pickContext(
+      ctx,
+      view,
+      () => true,
+      "test",
+      () => {},
+    ),
+  ).toBeUndefined();
 });
 
 test("draft input contains the displayed pair, never hidden control sequences or surrounding conversation", () => {
@@ -185,6 +199,7 @@ for (const change of ["trust", "session", "model", "cancel"]) {
         "SYNTHETIC",
         () => valid,
         async () => undefined,
+        () => {},
       ),
     ).toBeUndefined();
     expect(approved).toBe(true);

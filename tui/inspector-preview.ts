@@ -6,7 +6,7 @@ import type { Block, Entry } from "../src/context/inspector.ts";
 import { syntaxLines } from "./syntax.ts";
 import { paint } from "./view-style.ts";
 import { Reply } from "./view-reply.ts";
-import { findText, original, size } from "./inspector-model.ts";
+import { previewHit, original, size } from "./inspector-model.ts";
 import type { InspectorModel } from "./inspector-model.ts";
 
 const languages = new Map([
@@ -168,7 +168,7 @@ function wrap(source: Array<string>, query: string, width: number) {
     best = 2;
   for (const line of source) {
     const text = query ? stripTerminalSequences(line) : "";
-    const hit = query ? findText(text.toLowerCase(), query) : undefined;
+    const hit = query ? previewHit(text, query) : undefined;
     if (!hit) {
       for (const part of wrapTextWithAnsi(line, width)) {
         rows.push(part);

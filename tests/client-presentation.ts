@@ -88,7 +88,7 @@ try {
     );
     assert.match(
       panel,
-      /Worked for [^\n]+\n\s*\n +The context is 86% full\. Use \/context/,
+      /Worked for [^\n]+\n\s*\n +The context is 86% full\. Open \/context and press z to sort by size\./,
     );
     assert.equal(
       panel.match(/The context is/g)?.length,

@@ -190,6 +190,7 @@ assert.doesNotMatch(
   await waitFor("EXIT=0"),
   /--session|--resume|Ask anything|for shortcuts/,
 );
+await import("./client-image-edits.ts");
 requests.length = 0;
 fixture.bashCall = {
   command: "printf ORIGINAL_MARK; printf %012000d 0",

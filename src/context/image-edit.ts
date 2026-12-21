@@ -33,34 +33,60 @@ export function imageTarget(
     digest: createHash("sha256").update(JSON.stringify(m)).digest("hex"),
   };
 }
-export function replayImage(
-  rows: Array<Row>,
-  data: unknown,
-  images: Map<string, ImageEdit>,
-) {
+// A native edit may have changed a restored target. Validate record shape
+// and transitions here, and only check live targets after all records replay.
+export function replayImage(data: unknown, images: Map<string, ImageEdit>) {
   const id = field(data, "id"),
     index = field(data, "index"),
-    omit = field(data, "omit");
-  const row = rows.find((r) => r.id === id);
+    omit = field(data, "omit"),
+    digest = field(data, "digest");
   if (
-    !row ||
+    typeof id !== "string" ||
+    !id ||
     typeof index !== "number" ||
+    !Number.isSafeInteger(index) ||
+    index < 0 ||
     typeof omit !== "boolean" ||
-    !Number.isSafeInteger(index)
+    typeof digest !== "string" ||
+    !/^[a-f0-9]{64}$/.test(digest)
   ) {
     throw Error("Invalid image decision");
   }
-  const target = imageTarget(row, index, omit);
-  if (!target || target.digest !== field(data, "digest")) {
-    throw Error("Stale image decision");
+  return applyImage(images, { v: 4, id, index, omit, digest });
+}
+function applyImage(images: Map<string, ImageEdit>, target: ImageEdit) {
+  const { id, index, omit, digest } = target;
+  const key = imageKey(id, index);
+  if (omit ? images.has(key) : images.get(key)?.digest !== digest) {
+    throw Error("Invalid image transition");
   }
-  const key = imageKey(row.id, index);
   if (omit) {
     images.set(key, target);
   } else {
     images.delete(key);
   }
   return { ...target, omit: !omit };
+}
+export function liveImage(rows: Array<Row>, edit: ImageEdit) {
+  const i = rows.findIndex((row) => row.id === edit.id);
+  const row = rows[i];
+  return (
+    !!row &&
+    i < rows.findLastIndex((r) => r.message.role === "user") &&
+    imageTarget(row, edit.index, edit.omit)?.digest === edit.digest
+  );
+}
+export function checkImages(
+  rows: Array<Row>,
+  images: Map<string, ImageEdit>,
+  undo?: ImageEdit,
+) {
+  for (const edit of images.values()) {
+    if (!liveImage(rows, edit)) {
+      throw Error("Stale image decision");
+    }
+  }
+  return undo && liveImage(rows, undo) ? undo : undefined;
 }
 export function projectImages(
   id: string,

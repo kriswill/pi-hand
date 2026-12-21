@@ -1,4 +1,4 @@
-import { replayImage, projectImages } from "./image-edit.ts";
+import { checkImages, replayImage, projectImages } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import { present, field, isRecord } from "../values.ts";
 import { validGroup, unlocked } from "./batch.ts";
@@ -160,7 +160,7 @@ export function readView(
   for (const entry of decisions(manager.getBranch())) {
     const version = field(entry.data, "v");
     if (version === 4) {
-      imageUndo = replayImage(rows, entry.data, images);
+      imageUndo = replayImage(entry.data, images);
       undo = undefined;
       continue;
     }
@@ -189,7 +189,16 @@ export function readView(
   ) {
     undo = undefined;
   }
-  return { rows, pairs, active, undo, manual, groups, images, imageUndo };
+  return {
+    rows,
+    pairs,
+    active,
+    undo,
+    manual,
+    groups,
+    images,
+    imageUndo: checkImages(rows, images, imageUndo),
+  };
 }
 
 export function project(

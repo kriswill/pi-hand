@@ -1,8 +1,9 @@
-import { imageTarget } from "./image-edit.ts";
+import { liveImage } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import type { Pair } from "./inventory.ts";
 import { present } from "../values.ts";
 import { clientAttached } from "../client-channel.ts";
+import type { Account } from "./summary-draft.ts";
 import { pickContext } from "./picker.ts";
 import { saveEdit } from "./edit-display.ts";
 import type { setupRecall } from "./recall.ts";
@@ -222,7 +223,7 @@ function summary(
   text: string | undefined,
 ): Decision | string {
   if (!validSummary(text)) {
-    return "Supply a single-line summary (1–500 characters).";
+    return "Supply a single-line summary (1–500 UTF-16 units).";
   }
   return { v: 1, id, digest, action: "summary", text };
 }
@@ -263,7 +264,7 @@ async function execute(request: Request) {
       !(await confirm(
         request,
         "Reset working context?",
-        "Show all original pairs on this branch and retire earlier decisions, including undo.",
+        "Show all original pairs and images on this branch and retire earlier decisions, including undo.",
       ))
     ) {
       return;
@@ -304,6 +305,22 @@ async function executeEdit(request: Request, view: View) {
   }
   await edit(request, view, decision);
 }
+// Usage is a session entry, not a message. Only follow the exact child we
+// just appended: unrelated session or leaf changes still invalidate review.
+function recordUsage(request: Request, record: Parameters<Account>[0]) {
+  const { manager, session, leaf, pi } = request;
+  if (session !== manager.getSessionId() || leaf !== manager.getLeafId()) {
+    request.notify("Session changed; draft usage not recorded.");
+    return request;
+  }
+  pi.appendUsage(record);
+  const entry = manager.getLeafEntry();
+  return entry?.type === "usage" &&
+    entry.parentId === leaf &&
+    entry.kind === record.kind
+    ? { ...request, leaf: entry.id }
+    : request;
+}
 async function review(request: Request, view: View) {
   const { ctx, notify, state, session, manager, enabled } = request;
   const idle = () => ctx.isIdle() && !ctx.hasPendingMessages();
@@ -317,6 +334,9 @@ async function review(request: Request, view: View) {
   }
   const token = crypto.randomUUID();
   let current = request;
+  const account: Account = (record) => {
+    current = recordUsage(current, record);
+  };
   const valid = () =>
     enabled() &&
     idle() &&
@@ -328,7 +348,7 @@ async function review(request: Request, view: View) {
     state.reviewing = true;
     let selected;
     try {
-      selected = await pickContext(ctx, view, valid, token);
+      selected = await pickContext(ctx, view, valid, token, account);
     } finally {
       state.reviewing = false;
     }
@@ -476,9 +496,8 @@ async function editImage(request: Request, decision: ImageEdit) {
   ) {
     return;
   }
-  const row = readView(manager).rows.find((r) => r.id === id);
-  if (!row || !isDeepStrictEqual(imageTarget(row, index, omit), decision)) {
-    return;
+  if (!liveImage(readView(manager).rows, decision)) {
+    return request.notify("Session changed; preview again.");
   }
   saveEdit(pi, ctx, decision, "operator");
   state.revision++;

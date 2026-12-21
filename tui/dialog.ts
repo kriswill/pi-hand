@@ -1,5 +1,5 @@
 import { inspectorHost } from "./inspector.ts";
-import { inspectorTitle } from "../src/context/inspector.ts";
+import { draftProgress, inspectorTitle } from "../src/context/inspector.ts";
 import { reviewPrefix, response } from "../src/context/batch.ts";
 import type {
   RpcExtensionUIRequest,
@@ -20,6 +20,17 @@ type Question = Extract<
   { method: "select" | "input" | "confirm" | "editor" }
 >;
 
+function matchesProgress(
+  pending: Question | undefined,
+  token: string | undefined,
+) {
+  return (
+    token &&
+    pending?.method === "select" &&
+    pending.title === draftProgress &&
+    pending.options[0] === token
+  );
+}
 export function dialogs(
   ui: TUI,
   send: (reply: RpcExtensionUIResponse) => void,
@@ -52,6 +63,9 @@ export function dialogs(
       return;
     }
     pending = q;
+    if ("timeout" in q && q.timeout !== undefined) {
+      timer = setTimeout(close, q.timeout);
+    }
     focusQuestion(
       host,
       ui,
@@ -61,13 +75,15 @@ export function dialogs(
       send,
       close,
     );
-    if ("timeout" in q && q.timeout !== undefined) {
-      timer = setTimeout(close, q.timeout);
-    }
   }
   return {
     panel,
     ask,
+    finishDraft(token: string | undefined) {
+      if (matchesProgress(pending, token)) {
+        close();
+      }
+    },
     cancel,
     escape: host.escape,
     readable,
@@ -86,6 +102,12 @@ function focusQuestion(
   send: (reply: RpcExtensionUIResponse) => void,
   close: () => void,
 ) {
+  if (q.method === "select" && q.title === draftProgress) {
+    const progress = new Text("Drafting summary… Esc to cancel", 1, 0);
+    content.addChild(progress);
+    ui.setFocus(progress);
+    return;
+  }
   if (q.method === "select" && q.title === inspectorTitle) {
     const choose = (value: string) => {
       if (ready()) {

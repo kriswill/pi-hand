@@ -83,6 +83,9 @@ function fitScale(size: Cell, cell: Cell, cols: number, rows: number) {
     (rows * cell.heightPx) / size.heightPx,
   );
 }
+// Keep the converted bitmap only as long as its source is live. A resize
+// rebuilds layout, not the attachment. Cache failed conversions too.
+const conversions = new WeakMap<Picture, Picture>();
 function displayPicture(pic: Picture, size: Cell, demo: boolean): Picture {
   if (
     pic.mimeType === "image/png" ||
@@ -90,8 +93,16 @@ function displayPicture(pic: Picture, size: Cell, demo: boolean): Picture {
   ) {
     return pic;
   }
+  const cached = conversions.get(pic);
+  if (cached) {
+    return cached;
+  }
   const data = previewPng(pic.data, size.widthPx, size.heightPx);
-  return data ? { type: "image", mimeType: "image/png", data } : pic;
+  const display: Picture = data
+    ? { type: "image", mimeType: "image/png", data }
+    : pic;
+  conversions.set(pic, display);
+  return display;
 }
 type Cell = ReturnType<typeof getCellDimensions>;
 function nativeImage(

@@ -42,6 +42,29 @@ export function size(bytes: number) {
     ? `${(bytes / 1024).toFixed(1)} KiB`
     : `${(bytes / 1_048_576).toFixed(1)} MiB`;
 }
+// A Unicode lowercase mapping can expand a code point (İ → i + dot).
+// Keep the pre-folded list index fast; only remap offsets for preview hits.
+export function previewHit(text: string, query: string) {
+  const folded = text.toLowerCase();
+  const hit = findText(folded, query);
+  if (!hit || folded.length === text.length || !hit.length) {
+    return hit;
+  }
+  let original = 0,
+    offset = 0,
+    start = 0;
+  for (const point of text) {
+    if (offset <= hit.start) {
+      start = original;
+    }
+    offset += point.toLowerCase().length;
+    original += point.length;
+    if (offset >= hit.start + hit.length) {
+      break;
+    }
+  }
+  return { ...hit, start, length: original - start };
+}
 // Keep fuzzy matches near each other: a long build log shouldn't match every query.
 export function findText(text: string, query: string) {
   const needle = query.trim().toLowerCase();

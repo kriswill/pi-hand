@@ -108,6 +108,7 @@ assert.ok(JSON.stringify(requests.at(-1)?.messages).includes("ORIGINAL_MARK"));
 keys("!!printf '%s_%s' LOCAL ONLY_777", "Enter");
 await waitFor("LOCAL_ONLY_777");
 await waitFor("Running Bash", true);
+fixture.usage = true;
 fixture.reply = "Draft marker";
 await open();
 await find();
@@ -160,3 +161,26 @@ assert.match(
   JSON.stringify(requests.at(-1)?.messages),
   /Model summary of Bash output.*Revised marker edited/,
 );
+
+// All three drafts count, even the discarded first draft and regeneration.
+keys("/usage", "Enter");
+await waitFor("in 900 (70.0% cached) · out 108 · ~$0.00171");
+await open();
+keys("/", "ORIGINAL_MARK", "Enter");
+await waitFor("r Restore");
+keys("r");
+await waitFor("Context: restore");
+keys("yes", "Enter");
+await waitFor("s Summarize");
+fixture.summaryDelay = 3000;
+keys("s");
+await waitFor("Send this result for a summary?");
+keys("yes", "Enter");
+await waitFor("Drafting summary… Esc to cancel");
+keys("Escape");
+await waitFor("s Summarize");
+fixture.summaryDelay = undefined;
+keys("Escape");
+await waitFor("/ ORIGINAL_MARK", true);
+await close();
+await waitFor("Draft cancelled.");

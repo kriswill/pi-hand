@@ -7,11 +7,12 @@ import {
   visibleWidth,
   TuiAltScreen,
 } from "@earendil-works/pi-tui";
-import { centeredPicture } from "../tui/view-images.ts";
+import { transcriptImage, centeredPicture } from "../tui/view-images.ts";
 import { Inspector } from "../tui/inspector.ts";
 import { fakeTerminal } from "./fake-terminal.ts";
-import { expect, test } from "bun:test";
-import { state, user, stop } from "./context-fixture.ts";
+import { imageTarget } from "../src/context/image-edit.ts";
+import { spyOn, expect, test } from "bun:test";
+import { assistant, result, state, user, stop } from "./context-fixture.ts";
 import { context } from "./pi-fixture.ts";
 import { kind, readView, project } from "../src/context/projection.ts";
 import { pickContext, snapshot } from "../src/context/picker.ts";
@@ -34,7 +35,15 @@ test("individual image omission retains text, siblings and history; restore retu
   expect(new InspectorView().render(model, 110, 30).join("\n")).toContain(
     "PNG · 1×1",
   );
-  const decision = required(await pickContext(ctx, view, () => true, "t"));
+  const decision = required(
+    await pickContext(
+      ctx,
+      view,
+      () => true,
+      "t",
+      () => {},
+    ),
+  );
   s.append({ type: "custom", customType: kind, data: decision });
   const updated = readView(s);
   const messages = view.rows.map((r) => r.message);
@@ -130,6 +139,83 @@ test("portrait previews center horizontally and small images stay at native size
     expect(line.includes(",r=")).toBe(false);
   } finally {
     setCellDimensions(cell);
+    setCapabilities(caps);
+  }
+});
+
+test("restored images cannot invalidate other edits after a native replacement", () => {
+  const s = state([
+    { ...user, content: [pic] },
+    assistant,
+    result,
+    stop,
+    user,
+    stop,
+  ]);
+  const view = readView(s);
+  const image = required(imageTarget(required(view.rows[0]), 0, true));
+  const pair = required(view.pairs.get("id-1"));
+  const save = (data: object) =>
+    s.append({ type: "custom", customType: kind, data });
+  save({ v: 1, id: pair.id, digest: pair.digest, action: "exclude" });
+  save(image);
+  save({ ...image, omit: false });
+  s.append({
+    type: "context_edit",
+    targetId: image.id,
+    replacement: { content: "native" },
+  });
+  const after = readView(s);
+  expect(after.imageUndo).toBeUndefined();
+  expect(after.images.size).toBe(0);
+  expect(
+    project(after, s.buildSessionProjection().messages)?.messages.map(
+      (m) => m.role,
+    ),
+  ).toEqual(["user", "assistant", "user", "assistant"]);
+});
+test("active image edits require matching digests and older originals", () => {
+  for (const change of ["digest", "native", "latest", "invalid", "restore"]) {
+    const s = state([
+      { ...user, content: [pic] },
+      stop,
+      ...(change === "latest" ? [] : [user]),
+    ]);
+    const image = required(imageTarget(required(readView(s).rows[0]), 0, true));
+    const digest =
+      change === "digest"
+        ? "0".repeat(64)
+        : change === "invalid"
+          ? "no"
+          : image.digest;
+    s.append({
+      type: "custom",
+      customType: kind,
+      data: { ...image, digest, omit: change !== "restore" },
+    });
+    if (change === "native") {
+      s.append({
+        type: "context_edit",
+        targetId: image.id,
+        replacement: { content: "native" },
+      });
+    }
+    expect(() => readView(s)).toThrow(/image/);
+  }
+});
+test("transcript JPEG decoding is reused when editor height changes", () => {
+  const caps = getCapabilities();
+  const decode = spyOn(PhotonImage, "new_from_byteslice");
+  try {
+    setCapabilities({ ...caps, images: "kitty" });
+    let height = 14;
+    const preview = transcriptImage(screenshot(), false, () => height);
+    for (height of [14, 13, 14]) {
+      expect(preview.render(80).join("").includes(";iVBORw0KGgo")).toBe(true);
+    }
+    expect(decode).toHaveBeenCalledTimes(1);
+  } finally {
+    decode.mockRestore();
     setCapabilities(caps);
   }
 });

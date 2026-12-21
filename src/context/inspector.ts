@@ -1,6 +1,7 @@
 import { field, objectJSON } from "../values.ts";
 import { localText } from "./browser.ts";
 
+export const draftProgress = "pi-hand:drafting-v1";
 export const inspectorTitle = "pi-hand:inspector-v1";
 export interface Block {
   kind: "markdown" | "bash" | "json" | "note" | "argument";
