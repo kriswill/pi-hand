@@ -66,8 +66,6 @@ try {
     { key: "Clear" },
     { submit: "/quit" },
     { observe: true },
-    { observe: true },
-    { stop: true },
   ];
   fixture.sequence = steps.map((step) => ({
     command: `pi-hand:drive ${JSON.stringify(step)}`,
@@ -104,6 +102,10 @@ try {
   );
   assert.match(
     JSON.stringify(required(requests.at(-2)).messages.at(-1)),
+    /Guest exited\./,
+  );
+  assert.match(
+    JSON.stringify(required(requests.at(-1)).messages.at(-1)),
     /Start with pi-hand:drive/,
   );
   assert.doesNotMatch(JSON.stringify(requests), /discard this|PRESERVED_DRAFT/);
@@ -115,13 +117,25 @@ try {
       "missing screenshot on wire",
     );
   }
+  await assertClean();
+  requests.length = 0;
+  fixture.sequence = [{ start: true }, { stop: true }].map((step) => ({
+    command: `pi-hand:drive ${JSON.stringify(step)}`,
+    description: "Restart guest",
+  }));
+  fixture.repeat = 2;
+  fixture.reply = "Restart verified";
+  t.keys("C-c", "restart driver", "Enter");
+  await t.waitFor(fixture.reply);
   assert.match(
-    JSON.stringify(required(requests.at(-1)).messages.at(-1)),
+    JSON.stringify(required(requests[1]).messages.at(-1)),
+    /fixture · off/,
+  );
+  assert.match(
+    JSON.stringify(required(requests[2]).messages.at(-1)),
     /Driver stopped/,
   );
-  assert.ok(
-    !(await readdir(home)).some((name) => name.startsWith("hand-drive-")),
-  );
+  await assertClean();
   console.log(
     "Development driver: resize, draft isolation, clicks, restricted commands and teardown passed.",
   );
@@ -129,4 +143,14 @@ try {
   t.close();
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
+}
+
+async function assertClean() {
+  for (let i = 0; i < 40; i++) {
+    if (!(await readdir(home)).some((name) => name.startsWith("hand-drive-"))) {
+      return;
+    }
+    await Bun.sleep(50);
+  }
+  assert.fail("Guest directory not removed");
 }

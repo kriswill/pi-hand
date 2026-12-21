@@ -159,6 +159,33 @@ function requireGuest(guest: Awaited<ReturnType<typeof launch>> | undefined) {
   }
   return guest.terminal;
 }
+async function interact(
+  t: Terminal,
+  action: string,
+  arg: unknown,
+  signal?: AbortSignal,
+) {
+  const exited = t.exited;
+  if (action !== "start") {
+    await step(t, action, arg);
+  }
+  const quitting = action === "submit" && (arg === "/quit" || arg === "/exit");
+  const code = await Promise.race([
+    exited,
+    Bun.sleep(quitting ? 3000 : 120).then(() => undefined),
+  ]);
+  signal?.throwIfAborted();
+  if (code !== undefined) {
+    if (code !== 0) {
+      throw Error(`Guest exited with status ${code}`);
+    }
+    return { text: "Guest exited.", image: undefined };
+  }
+  return {
+    text: t.screen(),
+    image: action === "screenshot" ? screenshot(t.view) : undefined,
+  };
+}
 export function driver() {
   let active: Awaited<ReturnType<typeof launch>> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -192,17 +219,7 @@ export function driver() {
           }
         });
       }
-      const t = requireGuest(active);
-      if (action !== "start") {
-        await step(t, action, arg);
-      }
-      await Bun.sleep(120);
-      signal?.throwIfAborted();
-      requireGuest(active);
-      return {
-        text: t.screen(),
-        image: action === "screenshot" ? screenshot(t.view) : undefined,
-      };
+      return await interact(requireGuest(active), action, arg, signal);
     } finally {
       busy = false;
       if (signal?.aborted) {
