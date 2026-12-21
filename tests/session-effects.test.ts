@@ -200,4 +200,6 @@ test("closing the inspector keeps loading visible until the prompt is acknowledg
   expect(screen()).toContain("Loading session…");
   drafts.acknowledge("review", true);
   expect(screen()).not.toContain("Loading session…");
+  drafts.sent("prompt", { text: "Regular prompt" });
+  expect(screen()).not.toContain("Loading session…");
 });
