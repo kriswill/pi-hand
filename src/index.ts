@@ -1,5 +1,6 @@
 import { setupImageWindow } from "./context/image-window.ts";
 import { clientAttached, publish } from "./client-channel.ts";
+import { simpleAccess } from "./context/simple.ts";
 import { contextCapabilities } from "./context/capabilities.ts";
 import { setupTitles } from "./titles.ts";
 import { recallDestination, setupRecall } from "./context/recall.ts";
@@ -164,8 +165,8 @@ function contexts(
   pictx: () => boolean,
   allowed: (ctx: ExtensionContext) => boolean,
 ) {
-  const { proactive, automatic, writes, reads, batches, advertise, permitted } =
-    contextCapabilities(pi, standalone, enabled, pictx, allowed);
+  const caps = contextCapabilities(pi, standalone, enabled, pictx, allowed);
+  const { proactive, automatic, writes, reads, batches, permitted } = caps;
   const proposals = setupProposals(
     pi,
     (ctx) => writes() && permitted(ctx),
@@ -189,13 +190,7 @@ function contexts(
   setupRollover(pi, pictx);
   return {
     images,
-    proactive,
-    automatic,
-    writes,
-    reads,
-    batches,
-    advertise,
-    permitted,
+    ...caps,
     proposals,
     recall,
     monitor,
@@ -207,7 +202,7 @@ function reporting(
   standalone: boolean,
   enabled: () => boolean,
   state: ProfileState,
-  { monitor, advertise, proposals }: ReturnType<typeof contexts>,
+  { monitor, advertise, proposals, simple }: ReturnType<typeof contexts>,
 ) {
   const titles = standalone
     ? setupTitles(pi, () => state.installed && enabled())
@@ -228,6 +223,7 @@ function reporting(
             usage,
             calls,
             advertise(ctx).edit && !proposals.declined(),
+            simple(),
           )
         : "",
   );
@@ -288,7 +284,7 @@ function clientStatus(pi: ExtensionAPI, enabled: () => boolean) {
     mcpStatus(ctx);
   };
 }
-type Profile = ReturnType<typeof profileServices>;
+export type Profile = ReturnType<typeof profileServices>;
 function questions(
   { pi, standalone, state, enabled }: Profile,
   ctx: ExtensionContext,
@@ -359,6 +355,7 @@ function startSessions(profile: Profile) {
           proactive() ? monitor.reviewed : undefined,
           (current) => !writes() || !permitted(current) || proposals.declined(),
           profile.images,
+          (current) => simpleAccess(profile, current),
         ),
         dev ? canReload : undefined,
         profile.extra,
@@ -380,7 +377,6 @@ function configurePrompt(profile: Profile) {
     advertise,
     proactive,
     automatic,
-    batches,
     pictx,
     feedback,
     titles,
@@ -405,11 +401,12 @@ function configurePrompt(profile: Profile) {
         const available = advertise(ctx);
         return {
           ...available,
+          simple: profile.simple(),
           recall: available.recall && !!recallDestination(ctx),
           proactive: proactive(),
           automatic: automatic(),
           review: canReview(pi, ctx),
-          batches: batches(),
+          batches: profile.batches(),
           strategy:
             pictx() && feedback.active()
               ? pi.getFlag("hand-strategy")

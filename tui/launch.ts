@@ -23,6 +23,7 @@ const flags = new Map<string, Policy>([
   ["--no-tools", { resume: "always" }],
   ["--no-mcp", { resume: "always" }],
   ["--no-extensions", { resume: "always" }],
+  ["--hand-simple-context", { resume: "always" }],
   ["--hand-read-only", { resume: "always" }],
   ["--hand-confirm-edits", { resume: "always" }],
   ["--hand-feedback", { resume: "experiment" }],

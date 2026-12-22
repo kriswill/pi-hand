@@ -41,6 +41,9 @@ const fingerprint = (rows: View["rows"]) =>
   createHash("sha256").update(JSON.stringify(rows)).digest("hex");
 
 // readView already authenticates adjacency, source IDs, call uniqueness and output digest.
+export function canRecall(view: View, id: string) {
+  return source(view, id) !== undefined;
+}
 function source(view: View, id: string) {
   const decision = view.active.get(id),
     pair = view.pairs.get(id);
