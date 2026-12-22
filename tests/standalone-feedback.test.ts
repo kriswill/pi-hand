@@ -297,10 +297,8 @@ test("only the dev continuation following a marked reply gets a self-prompt labe
   }
 });
 
-test("history can redraw a live response without counting it or settling from an old error", () => {
-  const chat = new Conversation(() => {});
-  const run = new Run(chat);
-  const message = {
+function meteredMessage() {
+  return {
     role: "assistant",
     api: "openai-completions",
     model: "synthetic",
@@ -317,7 +315,26 @@ test("history can redraw a live response without counting it or settling from an
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
   } satisfies Parameters<Run["message"]>[0];
+}
+test("history can redraw a live response without counting it or settling from an old error", () => {
+  const chat = new Conversation(() => {});
+  const run = new Run(chat);
+  const message = meteredMessage();
   run.event({ type: "agent_start" });
+  const update = (input: number, output: number) =>
+    run.event({
+      type: "message_update",
+      usage: { ...message.usage, input, output },
+      assistantMessageEvent: { type: "start" },
+    });
+  update(24, 1);
+  update(29, 3);
+  expect(run.turnTokens).toEqual({
+    fresh: 29,
+    cached: 70,
+    written: 5,
+    output: 3,
+  });
   run.message(message);
   run.reconcile([message], true, () => chat.clear());
   expect(run.turnTokens).toEqual({
@@ -325,6 +342,13 @@ test("history can redraw a live response without counting it or settling from an
     cached: 70,
     written: 5,
     output: 13,
+  });
+  update(11, 2);
+  expect(run.turnTokens).toEqual({
+    fresh: 42,
+    cached: 140,
+    written: 10,
+    output: 15,
   });
   run.message(message);
   expect(run.turnTokens).toEqual({

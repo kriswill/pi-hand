@@ -75,7 +75,10 @@ export class Run {
   private cached = 0;
   private written = 0;
   private tokens = 0;
-  private partial = 0;
+  private partial?: Extract<
+    JsonAgentSessionEvent,
+    { type: "message_update" }
+  >["usage"];
   private tools = 0;
   private displayed: Array<string> = [];
   private afterHandoff = false;
@@ -97,14 +100,14 @@ export class Run {
   }
   get turnTokens() {
     return {
-      fresh: this.input,
-      cached: this.cached,
-      written: this.written,
+      fresh: this.input + (this.partial?.input ?? 0),
+      cached: this.cached + (this.partial?.cacheRead ?? 0),
+      written: this.written + (this.partial?.cacheWrite ?? 0),
       output: this.outputTokens,
     };
   }
   get outputTokens() {
-    return this.tokens + this.partial;
+    return this.tokens + (this.partial?.output ?? 0);
   }
 
   // A tree navigation can change the active messages without changing sessionId.
@@ -131,7 +134,7 @@ export class Run {
   message(m: Message) {
     if (m.role === "assistant") {
       this.outcome = m.stopReason;
-      this.partial = 0;
+      this.partial = undefined;
       this.input += m.usage.input;
       this.cached += m.usage.cacheRead;
       this.written += m.usage.cacheWrite;
@@ -218,17 +221,19 @@ export class Run {
       case "agent_start":
         if (!this.busy) {
           this.input = this.cached = this.written = 0;
-          this.tokens = this.partial = 0;
+          this.tokens = 0;
+          this.partial = undefined;
           this.outcome = "";
         }
         this.started ??= performance.now();
         this.phase = "Thinking";
         break;
       case "message_start":
+        this.partial = undefined;
         this.phase = "Thinking";
         break;
       case "message_update": {
-        this.partial = e.usage.output;
+        this.partial = e.usage;
         const delta = e.assistantMessageEvent;
         if (delta.type === "text_delta") {
           this.phase = "Writing";

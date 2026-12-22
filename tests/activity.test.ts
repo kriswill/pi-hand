@@ -91,5 +91,8 @@ test("turn totals keep cache hits and writes separate even with no fresh input",
   );
   expect(line({ ...usage, cached: 0 })).not.toContain("cached");
   expect(line(usage, 62)).toEndWith("↓ 32 · esc");
+  expect(
+    line({ fresh: 4200, cached: 712_482, written: 1500, output: 624 }, 79),
+  ).toContain("fresh cached 712.5k write 1.5k ↓ 624");
   expect(line(usage, 41)).not.toContain("turn");
 });

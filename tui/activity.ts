@@ -147,6 +147,11 @@ function usageSuffix(tokens: TurnTokens, room: number) {
     if (room >= visibleWidth(count + short)) {
       return count + (room >= visibleWidth(count + stop) ? stop : short);
     }
+    const brief =
+      count.replaceAll(" · ", " ").replace(" written ", " write ") + short;
+    if (room >= visibleWidth(brief)) {
+      return brief;
+    }
   }
   return room >= stop.length ? stop : room >= short.length ? short : "";
 }
