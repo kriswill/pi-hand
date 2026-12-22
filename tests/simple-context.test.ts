@@ -119,3 +119,20 @@ test("protected descriptions do not influence search, paging or errors", async (
     expect(value).not.toMatch(/SECRET|id-3/u);
   }
 });
+
+test("older takes precedence over target IDs in both profiles", async () => {
+  const { pi, ctx, run } = fixture("hidden");
+  const legacy = discovery(pi);
+  const plain = async (q: string) =>
+    required((await legacy(q, "call", ctx)).content[0]).text;
+  for (const send of [run, plain]) {
+    const first = await send("pictx review older");
+    expect(first).toContain("Older originals");
+    expect(await send("pictx review older 1")).toBe(first);
+  }
+  expect(await run("pictx review")).toContain("pictx impact ID for estimates");
+  expect(await run("pictx impact id-5")).toContain("tokens");
+  expect(await plain("pictx review")).toContain(
+    "pictx review ID for estimates",
+  );
+});

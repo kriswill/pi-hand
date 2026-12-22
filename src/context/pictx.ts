@@ -132,11 +132,10 @@ export function discovery(
     }
     const manager = ctx.sessionManager;
     const view = readView(manager);
-    const advice = (access ? /^review$/u : /^review(?: ([\w-]{1,64}))?$/u).exec(
-      args,
-    );
+    const advice = reviewRequest(args, access);
     if (advice) {
       const text = review(view, advice[1], {
+        simple: !!access,
         checkpoint: manager.getBranch().some((e) => e.type === "compaction"),
         proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
         recall: recall?.remaining(ctx) ?? 0,
@@ -146,6 +145,12 @@ export function discovery(
     }
     return browse(args, view, manager, access);
   }
+}
+function reviewRequest(args: string, access?: Access) {
+  if (args === "review older") {
+    return undefined;
+  }
+  return (access ? /^review$/u : /^review(?: ([\w-]{1,64}))?$/u).exec(args);
 }
 function browse(
   args: string,
