@@ -52,3 +52,50 @@ test("release extraction rejects missing, extra, duplicate, empty and oversized 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("the ZIP subprocess reports a concise rejection without a Bun stack trace", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "hand-zip-error-"));
+  try {
+    const archive = join(dir, "bad.zip");
+    await Bun.Archive.write(archive, { other: "missing" });
+    const result = helper(archive, dir, {});
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr.toString().trim()).toBe(
+      "Unexpected artifact ZIP inventory or size",
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+for (const key of ["ZIP", "ZIPOPT"]) {
+  test(`the ZIP subprocess ignores inherited ${key}=-q`, async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hand-zip-env-"));
+    try {
+      const archive = join(dir, "valid.zip");
+      await Bun.Archive.write(archive, { "pi-hand.tgz": "correct" });
+      const result = helper(archive, dir, { [key]: "-q" });
+      expect(result.exitCode).toBe(0);
+      expect(readFileSync(join(dir, "pi-hand.tgz"), "utf8")).toBe("correct");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+}
+function helper(archive: string, dir: string, env: Record<string, string>) {
+  return Bun.spawnSync(
+    [
+      process.execPath,
+      "--no-env-file",
+      join(import.meta.dir, "../scripts/release/extract.ts"),
+      "pi-hand-npm",
+      archive,
+      dir,
+    ],
+    {
+      env: { ...process.env, ZIP: "", ZIPOPT: "", ...env },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+}

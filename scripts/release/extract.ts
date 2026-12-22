@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { present } from "../../src/values.ts";
-import { requireThat, run } from "./io.ts";
+import { clean, requireThat, run } from "./io.ts";
 
 // Bun.Archive.files() coalesces duplicate names. Check the full central
 // directory with Info-ZIP before decompressing only the expected members.
@@ -10,7 +10,11 @@ export async function extract(name: string, archive: string, dir: string) {
     name === "pi-hand-npm"
       ? ["pi-hand.tgz"]
       : ["pi-hand-windows.zip", "pi-hand-windows.zip.sha256"];
-  const listing = run("zip", ["-sf", archive], { LC_ALL: "C", ZIPOPT: "" });
+  const listing = run("zip", ["-sf", archive], {
+    LC_ALL: "C",
+    ZIP: "",
+    ZIPOPT: "",
+  });
   const rows = listing.split("\n");
   const total = /^Total (\d+) entries \((\d+) bytes\)$/u.exec(rows.pop() ?? "");
   requireThat(
@@ -36,5 +40,16 @@ export async function extract(name: string, archive: string, dir: string) {
 }
 if (import.meta.main) {
   const [name, archive, dir] = process.argv.slice(2);
-  await extract(present(name), present(archive), present(dir));
+  try {
+    await extract(present(name), present(archive), present(dir));
+  } catch (error) {
+    process.stderr.write(
+      clean(
+        error instanceof Error
+          ? error.message
+          : "Artifact ZIP extraction failed",
+      ) + "\n",
+    );
+    process.exitCode = 1;
+  }
 }
