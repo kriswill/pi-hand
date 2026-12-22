@@ -1,5 +1,12 @@
 # pi-hand changelog
 
+## 0.4.1
+
+- Each Bash check now shows its purpose and outcome. Expand it to see the command and output together. The standalone terminal distinguishes running, successful, failed and interrupted checks and shows turn token counts. [#56](https://github.com/kriswill/pi-hand/pull/56)
+- The model can run `pictx` alone to browse eligible earlier Bash checks and see available actions. Purpose and status footers stay out of recalled output and summary drafts. [#56](https://github.com/kriswill/pi-hand/pull/56)
+- Compare up to three eligible earlier images in one model request, with a combined 2 MiB limit for groups. A locally displayed image still requires a separate request. [#55](https://github.com/kriswill/pi-hand/pull/55)
+- Development reloads now ask for outstanding tasks, acceptance criteria and verification gaps. [#56](https://github.com/kriswill/pi-hand/pull/56)
+
 ## 0.4.0
 
 - In trusted interactive sessions with the default prompt, Bash and an image-capable physical model, completed-turn images become references on later turns. `pictx image ID` lets the model reanalyze one visible reference for one request without a dialog. Manual omissions stay protected. Use `--hand-read-only` or `--hand-confirm-edits` to disable automatic image handling.
