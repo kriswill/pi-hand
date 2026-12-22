@@ -1,6 +1,10 @@
 # pi-hand changelog
 
-## Unreleased
+## 0.4.0
+
+- In trusted interactive sessions with the default prompt, Bash and an image-capable physical model, completed-turn images become references on later turns. `pictx image ID` lets the model reanalyze one visible reference for one request without a dialog. Manual omissions stay protected. Use `--hand-read-only` or `--hand-confirm-edits` to disable automatic image handling.
+- `pi-hand:show` displays local images inline. Display alone does not upload pixels. In automatic mode a later reanalysis can send the exact cached image to the same model. `/preview` remains local only. `/preview` and `/image` accept `~/` paths.
+- Trusted saved `bun start` sessions use experimental working checkpoints. Set `PI_HAND_DEV_CHECKPOINTS=0` for ordinary compaction. Installed clients keep ordinary compaction.
 
 - Use `bun start` from each checkout. The shared development launcher and its setup and removal commands have been retired.
 

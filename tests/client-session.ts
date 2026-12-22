@@ -80,7 +80,20 @@ keys("Escape");
 await waitFor("Declined fixture");
 await waitFor("Loading session", true);
 keys("  /question argument", "Enter");
-await waitFor("Synthetic confirmation");
+// The extension notification can precede the RPC acknowledgement. Only
+// resubmit if Pi explicitly refused and retained this exact draft.
+const confirmation = await terminal.until(
+  (text) =>
+    text.includes("Synthetic confirmation") ||
+    (text.includes("Pi is busy preparing the session") &&
+      text.includes("› /question argument")),
+  "confirmation or retained draft",
+);
+if (!confirmation.includes("Synthetic confirmation")) {
+  await terminal.ready();
+  keys("Enter");
+  await waitFor("Synthetic confirmation");
+}
 keys("Tab", "Enter");
 await waitFor("Accepted fixture");
 await waitFor("Loading session", true);
