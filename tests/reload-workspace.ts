@@ -12,19 +12,15 @@ const tail = () => required(required(requests.at(-1)).messages.at(-1));
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-reload-")));
 const cwd = join(home, "project"),
   agent = join(home, "agent");
-const copy = join(home, "checkout"),
-  modules = join(home, "dev/node_modules");
-const launcher = join(modules, ".bin/pi-hand"),
-  session = join(home, "my session.jsonl");
+const session = join(home, "my session.jsonl");
 const env = {
   HOME: home,
   TMPDIR: home,
-  PATH: `${home}/.local/bin:${process.env.PATH}`,
+  PATH: process.env.PATH,
   LANG: "C.UTF-8",
   PI_CODING_AGENT_DIR: agent,
   PI_OFFLINE: "1",
   SHELL: required(Bun.which("bash")),
-  CLIENT: launcher,
 };
 const terminal = terminalDriver(cwd, env, 10_800);
 const { screen, waitFor: wait } = terminal;
@@ -54,9 +50,7 @@ export {
   home,
   cwd,
   agent,
-  copy,
-  modules,
-  launcher,
+  cwd as copy,
   session,
   env,
   terminal,

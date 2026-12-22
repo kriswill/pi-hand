@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { configure, fixture, requests, server } from "./fixture.ts";
 import { terminalDriver } from "./terminal-driver.ts";
-import { devLauncher } from "../scripts/dev-launcher.ts";
 import { required } from "./required.ts";
 const root = resolve(import.meta.dir, "..");
 const home = await mkdtemp(join(tmpdir(), "drive-test-"));
@@ -26,10 +25,9 @@ try {
   await mkdir(agent);
   await configure(agent);
   await writeFile(join(agent, "trust.json"), JSON.stringify({ [root]: true }));
-  const launcher = devLauncher(join(home, "node_modules"), root);
   t.start([
     process.execPath,
-    launcher,
+    "start",
     "--no-extensions",
     "--no-mcp",
     "--session",

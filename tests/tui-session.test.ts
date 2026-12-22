@@ -437,6 +437,8 @@ test("launch policy preserves restrictions, not session selectors or arbitrary v
     "--no-hand-telemetry",
     "--hand-read-only",
     "--hand-confirm-edits",
+    "--tools",
+    "'read'",
   ]);
   expect(standaloneArgs(config)).toContain("--standalone-hand-read-only");
   expect(standaloneArgs(config)).not.toContain("--standalone-hand-telemetry");

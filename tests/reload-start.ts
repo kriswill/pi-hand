@@ -3,16 +3,12 @@ import { required, sessionId } from "./required.ts";
 import assert from "node:assert/strict";
 import { cp, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { devLauncher } from "../scripts/dev-launcher.ts";
 import { configure, fixture, requests } from "./fixture.ts";
 
 import {
-  home,
   cwd,
   agent,
   copy,
-  modules,
-  launcher,
   session,
   terminal,
   screen,
@@ -24,10 +20,11 @@ await mkdir(cwd);
 await mkdir(agent);
 await configure(agent);
 await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
-await mkdir(copy);
-await mkdir(join(modules, ".bin"), { recursive: true });
+
 for (const name of [
   "package.json",
+  "start.ts",
+  "bunfig.toml",
   "src",
   "tui",
   "scripts",
@@ -36,6 +33,7 @@ for (const name of [
   "tests/terminal-screen.ts",
   "tests/required.ts",
   "tests/fixture.ts",
+  "tests/native-rpc.ts",
   "tests/node-loopback.ts",
 ]) {
   await cp(join(import.meta.dir, "..", name), join(copy, name), {
@@ -71,7 +69,7 @@ await writeFile(
 );
 const devProfile = join(copy, "scripts/dev-profile.ts");
 const profileSource = await readFile(devProfile, "utf8");
-const startAnchor = "setupStandalone(pi, true);";
+const startAnchor = "let instance: ReturnType<typeof driver> | undefined;";
 assert.ok(profileSource.includes(startAnchor), "missing dev profile hook");
 await writeFile(
   devProfile,
@@ -111,12 +109,9 @@ await writeFile(
       "const full = ` ${label}${timing} [restart ${generation}]`;",
     ),
 );
-devLauncher(modules, copy);
-await mkdir(join(home, ".local/bin"), { recursive: true });
-await symlink(launcher, join(home, ".local/bin/pi-hand-dev"));
 await writeFile(join(cwd, "sample.txt"), "before");
 const cmd =
-  'bun "$CLIENT" --no-mcp --no-extensions --workspace --provider localtest --model fixture --session "$HOME/my session.jsonl"';
+  'bun start --no-mcp --no-extensions --workspace --provider localtest --model fixture --session "$HOME/my session.jsonl"';
 terminal.start(`${cmd}; echo EXIT=$?; exec bash --norc`, 115, 40);
 await terminal.ready();
 assert.ok(terminal.view.hasColor([255, 149, 0], "›"));
@@ -127,7 +122,7 @@ assert.match(
   JSON.stringify(required(requests[0]).messages[0]),
   /pi-hand:reload/,
 );
-assert.doesNotMatch(
+assert.match(
   JSON.stringify(required(requests[0]).messages[0]),
   /pi-hand:drive/,
 );

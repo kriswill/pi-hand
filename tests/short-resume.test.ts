@@ -1,7 +1,8 @@
+import { resumeFlags } from "../tui/launch.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { resolveShortSession, shortSession } from "../tui/resume.ts";
 import { options } from "../tui/options.ts";
@@ -97,43 +98,16 @@ test("short resume never accepts paths or conflicting session selectors", () => 
       false,
       true,
       "deadbeef",
-      "pi-hand-dev.cmd",
+      "bun start",
     ),
-  ).toBe("pi-hand-dev.cmd --resume deadbeef");
+  ).toBe("bun start --resume deadbeef");
 });
 
-test("resume launcher uses the exact dev shim and falls back when missing or shadowed", () => {
-  const home = mkdtempSync(join(tmpdir(), "hand launcher "));
-  try {
-    const bin = join(home, ".local/bin");
-    const other = join(home, "other");
-    const win = process.platform === "win32";
-    const name = win ? "pi-hand-dev.cmd" : "pi-hand-dev";
-    const path = [other, bin].join(delimiter);
-    const live = () => resumeLauncher("live", home, true, home, home, path);
-    expect(live()).toBeUndefined();
-    mkdirSync(bin, { recursive: true });
-    mkdirSync(other);
-    writeFileSync(join(bin, name), "", { mode: 0o755 });
-    for (const ext of [".exe", ".ps1"]) {
-      writeFileSync(join(other, "pi-hand-dev" + ext), "");
-    }
-    expect(live()).toBe(name);
-    const root = join(
-      home,
-      ".local/share/pi-hand-dev/node_modules/@kriswill/pi-hand",
-    );
-    expect(resumeLauncher("npm", home, true, root, home, path)).toBe(name);
-    writeFileSync(join(other, name), "", { mode: 0o755 });
-    expect(live()).toBe(
-      win
-        ? String.raw`& "$HOME\.local\bin\pi-hand-dev.cmd"`
-        : '"$HOME/.local/bin/pi-hand-dev"',
-    );
-    expect(resumeLauncher("source", home, true, home)).toBe(
-      win ? undefined : "./pi-hand",
-    );
-  } finally {
-    rmSync(home, { recursive: true, force: true });
-  }
+test("source resume stays in the active checkout", () => {
+  expect(resumeLauncher("source", "/checkout", true, "/checkout")).toBe(
+    process.platform === "win32" ? undefined : "./pi-hand",
+  );
+});
+test("unsafe tool values suppress the hint instead of widening access", () => {
+  expect(resumeFlags(options(["--tools", "bash;echo unsafe"]))).toBeUndefined();
 });

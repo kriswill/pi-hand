@@ -333,7 +333,7 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   terminal.start(
-    `pi-hand-dev --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
+    `bun start --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
   );
   await terminal.ready();
   fixture.reply = "SHORT RESUME ANSWER";
@@ -344,7 +344,10 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   const hint = required(terminal.view.text(true).trim().split("\n")[0]);
-  assert.match(hint, /^pi-hand-dev --resume [0-9a-f]{8}$/);
+  assert.match(
+    hint,
+    /^bun start --resume [0-9a-f]{8} --no-mcp --no-extensions$/,
+  );
   terminal.start(`${hint}; echo EXIT=$?; exec bash --norc`);
   await wait("SHORT RESUME ANSWER");
   await wait("Loading session", true);
@@ -378,11 +381,11 @@ try {
   await wait("EXIT=0");
   assert.equal(
     terminal.view.text(true).trim().split("\n")[0],
-    `${hint} --no-hand-telemetry --hand-read-only --hand-confirm-edits`,
+    `${hint.replace(" --no-mcp", " --no-hand-telemetry --no-mcp")} --hand-read-only --hand-confirm-edits`,
   );
   await rm(join(agent, "models.json"));
   terminal.start(
-    'bun "$CLIENT" --no-extensions --no-tools; echo EXIT=$?; exec bash --norc',
+    "bun start --no-extensions --no-tools; echo EXIT=$?; exec bash --norc",
   );
   await wait("No model selected");
   submit("/reload");

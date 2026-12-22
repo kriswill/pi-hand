@@ -9,13 +9,16 @@ if (import.meta.main) {
   let env = process.env;
   for (;;) {
     let restart: ReturnType<typeof decodeRestart>;
-    const child = Bun.spawn([process.execPath, import.meta.path, ...args], {
-      stdio: ["inherit", "inherit", "inherit"],
-      env,
-      ipc(message) {
-        restart = decodeRestart(message);
+    const child = Bun.spawn(
+      [process.execPath, "--no-env-file", import.meta.path, ...args],
+      {
+        stdio: ["inherit", "inherit", "inherit"],
+        env,
+        ipc(message) {
+          restart = decodeRestart(message);
+        },
       },
-    });
+    );
     const code = await child.exited;
     if (code || !restart) {
       process.exitCode = code;

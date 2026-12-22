@@ -152,8 +152,6 @@ jobs:
           tool: tmux
       - name: Install pinned stock Pi
         run: bash scripts/ci.sh stock
-      - name: Bun development installation
-        run: bash scripts/ci.sh task setup
       - name: Live reload and session restoration
         run: bash scripts/ci.sh task reload
 

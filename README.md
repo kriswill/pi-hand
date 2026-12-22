@@ -49,7 +49,7 @@ Run `pi-hand` in a trusted project. Bash can change files. See [running directly
 
 In trusted projects, `pi-hand` and `pi --hand` send [context, usage, cost and timing counters](docs/M2.md#m2c--per-call-telemetry) to compatible models with each request. Use `/hand telemetry off` for a temporary comparison or add `--no-hand-telemetry` at launch to disable counters from the first request.
 
-Developing pi-hand itself? See the Bun setup and live reload instructions for [Linux or macOS](docs/DEVELOPMENT.md#linux-or-macos) and [Windows PowerShell](docs/DEVELOPMENT.md#windows-powershell).
+Developing pi-hand itself? In a trusted source checkout, run `bun install --frozen-lockfile --ignore-scripts` and `bun start`. See [live reload and parallel worktrees](docs/DEVELOPMENT.md#live-checkout).
 
 ## Already using Pi?
 

@@ -8,14 +8,19 @@ import { usesBun, root } from "./layout.ts";
 const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 
 export const installed = import.meta.url.endsWith(".mjs");
-// Keep pi-hand-dev on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
+// Keep bun start on the checkout's pinned Pi, even if a Node-based pi shadows it on PATH.
 const launcher: unknown = Object.getOwnPropertyDescriptor(
   globalThis,
   Symbol.for("pi-hand.dev.source"),
 )?.value;
-export const devLauncher =
+const devLauncher =
   !installed && typeof launcher === "string" ? launcher : undefined;
-export const devPi = devLauncher
+export const checkoutLauncher =
+  devLauncher === join(root, "start.ts") ||
+  devLauncher === join(root, "scripts/dev-windows.ts")
+    ? devLauncher
+    : undefined;
+export const devPi = checkoutLauncher
   ? join(
       root,
       process.platform === "win32"

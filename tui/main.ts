@@ -7,7 +7,7 @@ import { doctor, resumeLauncher } from "./doctor.ts";
 import { signIn } from "./login.ts";
 
 import { selfUpdate } from "./self-update.ts";
-import { devLauncher, installed, resumeCommand } from "./platform.ts";
+import { checkoutLauncher, installed, resumeCommand } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import { resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
@@ -24,14 +24,11 @@ function resume(file: string, config: Options, id: string) {
   const session = resolve(cwd, file);
   const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const key = shortSession(cwd, session, id);
-  const mode = devLauncher
-    ? "live"
-    : npm
-      ? "npm"
-      : installed
-        ? "zip"
-        : "source";
-  const command = resumeLauncher(mode, cwd, !!key);
+  const mode = npm ? "npm" : installed ? "zip" : "source";
+  const command =
+    cwd === root && checkoutLauncher
+      ? "bun start"
+      : resumeLauncher(mode, cwd, !!key);
   const hint = resumeCommand(
     root,
     session,
@@ -52,7 +49,10 @@ function resume(file: string, config: Options, id: string) {
   } catch {
     return;
   }
-  console.log([hint, ...resumeFlags(config)].join(" "));
+  const flags = resumeFlags(config);
+  if (flags) {
+    console.log([hint, ...flags].join(" "));
+  }
 }
 
 function isPreview(value: unknown): value is {
@@ -126,7 +126,7 @@ async function start(
   } finally {
     await stop(app);
   }
-  if (restart.restarting && devLauncher) {
+  if (restart.restarting && checkoutLauncher) {
     return restart.finish();
   }
   if (restart.late.text.trim()) {

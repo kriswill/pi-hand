@@ -19,10 +19,10 @@ const flags = new Map<string, Policy>([
   ["--session", { value: true, reload: "replace" }],
   ["--continue", { reload: "replace" }],
   ["--no-session", {}],
-  ["--tools", { value: true }],
-  ["--no-tools", {}],
-  ["--no-mcp", {}],
-  ["--no-extensions", {}],
+  ["--tools", { value: true, resume: "always" }],
+  ["--no-tools", { resume: "always" }],
+  ["--no-mcp", { resume: "always" }],
+  ["--no-extensions", { resume: "always" }],
   ["--hand-read-only", { resume: "always" }],
   ["--hand-confirm-edits", { resume: "always" }],
   ["--hand-feedback", { resume: "experiment" }],
@@ -99,11 +99,25 @@ export function resumeFlags(config: Options) {
   const result = config.telemetry === false ? ["--no-hand-telemetry"] : [];
   for (const { policy, tokens } of forwarded(config.args)) {
     if (
-      policy.resume === "always" ||
-      (experiment && policy.resume === "experiment")
+      policy.resume !== "always" &&
+      !(experiment && policy.resume === "experiment")
     ) {
-      result.push(...tokens);
+      continue;
     }
+    if (tokens[0] !== "--tools") {
+      result.push(...tokens);
+      continue;
+    }
+    // Do not print arbitrary values or suggest a less restricted command.
+    const list = tokens[1] ?? "";
+    if (
+      !list
+        .split(",")
+        .every((name) => /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/u.test(name))
+    ) {
+      return undefined;
+    }
+    result.push("--tools", `'${list}'`);
   }
   return result;
 }

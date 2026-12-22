@@ -142,7 +142,12 @@ try {
   const id = sessionId(
     required((await readFile(first, "utf8")).split("\n")[0]),
   );
-  assert.ok(hint.endsWith(` --resume ${id.slice(-8)}`), hint);
+  assert.ok(
+    hint.endsWith(
+      ` --resume ${id.slice(-8)} --no-mcp --no-extensions --tools 'bash,read'`,
+    ),
+    hint,
+  );
   await mkdir(join(agent, "extensions"), { recursive: true });
   await writeFile(
     join(agent, "extensions", "ownership.ts"),
@@ -155,7 +160,10 @@ try {
     });
   }`,
   );
-  terminal.start(`${hint} --tools bash,read; echo EXIT=$?; exec bash --norc`);
+  // This next scenario explicitly opts into the synthetic ownership extension.
+  terminal.start(
+    `${hint.replace(" --no-extensions", "")}; echo EXIT=$?; exec bash --norc`,
+  );
   await wait("ORIGINAL ANSWER");
   await wait("Loading session", true);
   assert.equal(requests.length, 3, "resume command replayed work");

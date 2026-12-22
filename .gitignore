@@ -3,6 +3,7 @@ node_modules/
 .freehand/
 .env
 .env.*
+!.env.example
 *.log
 *.tsbuildinfo
 dist/
