@@ -2,6 +2,7 @@ import { present } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { olderPage } from "./older.ts";
 import { review } from "./review.ts";
+import type { setupImageWindow } from "./image-window.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
 import type {
@@ -94,7 +95,7 @@ export function discovery(
   recall?: Pick<ReturnType<typeof setupRecall>, "offer" | "remaining">,
   reviewed?: (ctx: ExtensionContext, hasLarge: boolean) => void,
   blocked?: (ctx: ExtensionContext) => boolean,
-  images?: Helper,
+  images?: ReturnType<typeof setupImageWindow>,
 ): Helper {
   return async (command, _id, ctx, signal) => {
     try {
@@ -104,7 +105,11 @@ export function discovery(
       }
       const args = command.slice(6);
       if (images && args.startsWith("image ")) {
-        return await images(command, _id, ctx, signal);
+        return await images.offer(command, _id, ctx, signal);
+      }
+      const correction = images?.correction(command, ctx);
+      if (correction) {
+        return correction;
       }
       if (recall && /^(read|search) /.test(args)) {
         return await recall.offer(command, _id, ctx, signal);
