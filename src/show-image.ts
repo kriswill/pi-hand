@@ -1,4 +1,4 @@
-import { rememberDisplay } from "./context/image-window.ts";
+import { displayText, rememberDisplay } from "./context/image-window.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getImageDimensions } from "@earendil-works/pi-tui";
 import {
@@ -22,11 +22,7 @@ function receipt(text: string, isError = true, displayId?: string) {
 }
 function displayed(ctx: ExtensionContext, pic: ReturnType<typeof imageBytes>) {
   const id = rememberDisplay(ctx, pic);
-  return receipt(
-    "Image sent to local display only." + (id ? ` Reference: ${id}` : ""),
-    false,
-    id,
-  );
+  return receipt(displayText(id), false, id);
 }
 function bounded(pic: ReturnType<typeof imageBytes>) {
   const size = getImageDimensions(pic.data, pic.mimeType);

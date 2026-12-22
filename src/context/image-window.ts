@@ -50,18 +50,32 @@ export function rememberDisplay(ctx: ExtensionContext, pic: Pic) {
   }
   return key;
 }
-function restored(ctx: ExtensionContext) {
+function restored(ctx: ExtensionContext, messages: Messages) {
   const pins = new Map<string, Set<number>>();
   const manager = ctx.sessionManager;
-  const restores = activeDecisions(manager).filter(
-    ({ data }) => field(data, "v") === 4 && field(data, "omit") === false,
+  const decisions = activeDecisions(manager).filter(
+    ({ data }) => field(data, "v") === 4,
   );
-  if (!restores.length) {
+  if (!decisions.length) {
     return pins;
   }
+  const { rows, images } = readView(manager);
+  // A previous hook may have prevented manual projection. Only a verified
+  // suffix may follow the working checkpoint's carried user prefix.
+  if (images.size) {
+    const expected = rows
+      .filter((row) => row.message.role === "user")
+      .map((row) => projectImages(row.id, row.message, images));
+    const users = messages.filter((m) => m.role === "user");
+    if (!isDeepStrictEqual(users.slice(-expected.length), expected)) {
+      throw Error("Unverified image omissions");
+    }
+  }
+  const restores = decisions.filter(
+    ({ data }) => field(data, "omit") === false,
+  );
   // Match a restore to the original source, then key the pin by what the
   // request actually contains after applying any sibling omissions.
-  const { rows, images } = readView(manager);
   const originals = new Map(
     rows.filter((row) => row.original).map((row) => [row.id, row.message]),
   );
@@ -120,21 +134,33 @@ export function foldImages(
     return { ...m, content };
   });
 }
-function activeDisplay(messages: Messages, key: string) {
-  return messages.some(
-    (m) =>
+export function displayText(id?: string) {
+  return "Image sent to local display only." + (id ? ` Reference: ${id}` : "");
+}
+export function activeDisplay(
+  messages: Messages,
+  key: string,
+  view: ReturnType<typeof readView>,
+) {
+  const source = view.rows.find(
+    ({ original, message: m }) =>
+      original &&
       m.role === "toolResult" &&
       !m.isError &&
+      m.toolName === "bash" &&
       field(m.details, "piHandShow") === 1 &&
-      field(m.details, "displayId") === key,
+      field(m.details, "displayId") === key &&
+      isDeepStrictEqual(m.content, [{ type: "text", text: displayText(key) }]),
   );
+  return !!source && messages.some((m) => isDeepStrictEqual(m, source.message));
 }
 function apply(messages: Messages, ctx: ExtensionContext, p?: Pending) {
-  const pins = restored(ctx);
+  const pins = restored(ctx, messages);
   if (!p) {
     return foldImages(messages, pins);
   }
   const manager = ctx.sessionManager;
+  const view = readView(manager);
   const result = bashReceipt(manager, p, receipt);
   const index = messages.findLastIndex((m) => m.role !== "system");
   const last = messages[index];
@@ -142,13 +168,16 @@ function apply(messages: Messages, ctx: ExtensionContext, p?: Pending) {
     !result ||
     last?.role !== "toolResult" ||
     !isDeepStrictEqual(result.result, last) ||
-    !uniqueCall(readView(manager), p)
+    !uniqueCall(view, p)
   ) {
     return foldImages(messages, pins);
   }
   const next = foldImages(messages, pins, p.key);
   const item = stores.get(manager)?.cache.get(p.key);
-  if (item?.destination === p.destination && activeDisplay(messages, p.key)) {
+  if (
+    item?.destination === p.destination &&
+    activeDisplay(messages, p.key, view)
+  ) {
     next[index] = { ...last, content: [...last.content, item.pic] };
   }
   return next;

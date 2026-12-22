@@ -3,7 +3,12 @@ import { api, context } from "./pi-fixture.ts";
 import { imageTarget } from "../src/context/image-edit.ts";
 import { kind, project, readView } from "../src/context/projection.ts";
 import { expect, test } from "bun:test";
-import { foldImages, setupImageWindow } from "../src/context/image-window.ts";
+import {
+  activeDisplay,
+  displayText,
+  foldImages,
+  setupImageWindow,
+} from "../src/context/image-window.ts";
 import { result, stop, user, state } from "./context-fixture.ts";
 import { required } from "./required.ts";
 const pixel = {
@@ -89,4 +94,59 @@ test("manual restore survives a sibling omission in the final request", () => {
       { type: "text", text: "[Image omitted by user]" },
     ],
   });
+});
+
+test("replaced display content cannot authorize cached pixels via retained details", () => {
+  const key = "show-1234";
+  const shown = {
+    ...result,
+    details: { piHandShow: 1, displayId: key },
+    content: [{ type: "text" as const, text: displayText(key) }],
+  };
+  const manager = state([user, shown, stop, user]);
+  const messages = manager.buildSessionProjection().messages;
+  expect(activeDisplay(messages, key, readView(manager))).toBe(true);
+  manager.append({
+    type: "context_edit",
+    targetId: "id-1",
+    replacement: { content: [{ type: "text", text: "removed" }] },
+  });
+  const view = readView(manager);
+  expect(activeDisplay(messages, key, view)).toBe(false);
+  expect(
+    activeDisplay(
+      view.rows.map((r) => r.message),
+      key,
+      view,
+    ),
+  ).toBe(false);
+});
+
+test("unprojected manual omission aborts rather than issuing a recoverable reference", () => {
+  const manager = state([withImage, stop, user]);
+  const image = required(
+    imageTarget(required(readView(manager).rows[0]), 1, true),
+  );
+  manager.append({ type: "custom", customType: kind, data: image });
+  const listeners = hooks();
+  let aborted = false;
+  setupImageWindow(
+    api({ on: listeners.on, getActiveTools: () => ["bash"] }),
+    () => true,
+  );
+  const ctx = context({
+    sessionManager: manager,
+    isProjectTrusted: () => true,
+    model: { input: ["image", "text"] },
+    abort: () => {
+      aborted = true;
+    },
+    ui: { notify() {} },
+  });
+  const wire = listeners.system(
+    [withImage, stop, { ...user, content: "changed" }],
+    ctx,
+  );
+  expect(aborted).toBe(true);
+  expect(wire).toBeUndefined();
 });
