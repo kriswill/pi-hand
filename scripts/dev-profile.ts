@@ -2,6 +2,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { driver } from "../dev/driver.ts";
 import { resolve } from "node:path";
+import { devCheckpoints } from "../dev/checkpoint-opt-in.ts";
 import { setupStandalone } from "../src/standalone.ts";
 
 export default function devProfile(pi: ExtensionAPI) {
@@ -18,28 +19,30 @@ export default function devProfile(pi: ExtensionAPI) {
   pi.on("session_shutdown", async () => {
     await instance?.stop();
   });
-  setupStandalone(pi, true, {
-    prefix: "pi-hand:drive",
-    hint: 'Development UI: Bash pi-hand:drive {"start":true} opens a disposable offline child. Use {"present":true} instead to show the user a live walkthrough. Use {"note":{"text":"Short explanation","target":"visible label"}} for a caption; add "at":"bottom-right" for a corner bubble. Clears on next action. During a presentation ask for explicit feedback via {"ask":{"text":"Which layout?","choices":["First","Second"]}} or omit choices for free text. Use {"screenshot":"presentation"} for the visible composed preview, or {"screenshot":"question"} for the last blank feedback form after ask, without user input. One JSON action per call: {"submit":"hello"}, {"type":"/"}, {"key":"Enter"}, {"wait":"text"}, {"click":"label"}, {"observe":true}, {"screenshot":true}, {"stop":true}. See docs/DEVELOPMENT.md. Synthetic data only.',
-    enabled: (ctx) =>
-      ctx.cwd === root &&
-      ctx.sessionManager.getCwd() === root &&
-      ctx.sessionManager.getHeader()?.cwd === root,
-    async run(input, ctx, signal) {
-      try {
-        instance ??= (await import("../dev/driver.ts")).driver();
-        const { text, image } = await instance.run(input, ctx.ui, signal);
-        return {
-          content: [{ type: "text", text }, ...(image ? [image] : [])],
-          details: undefined,
-        };
-      } catch (error) {
-        return {
-          content: [{ type: "text", text: String(error) }],
-          isError: true,
-          details: undefined,
-        };
-      }
-    },
-  });
+  devCheckpoints(pi, root, () =>
+    setupStandalone(pi, true, {
+      prefix: "pi-hand:drive",
+      hint: 'Development UI: Bash pi-hand:drive {"start":true} opens a disposable offline child. Use {"present":true} instead to show the user a live walkthrough. Use {"note":{"text":"Short explanation","target":"visible label"}} for a caption; add "at":"bottom-right" for a corner bubble. Clears on next action. During a presentation ask for explicit feedback via {"ask":{"text":"Which layout?","choices":["First","Second"]}} or omit choices for free text. Use {"screenshot":"presentation"} for the visible composed preview, or {"screenshot":"question"} for the last blank feedback form after ask, without user input. One JSON action per call: {"submit":"hello"}, {"type":"/"}, {"key":"Enter"}, {"wait":"text"}, {"click":"label"}, {"observe":true}, {"screenshot":true}, {"stop":true}. See docs/DEVELOPMENT.md. Synthetic data only.',
+      enabled: (ctx) =>
+        ctx.cwd === root &&
+        ctx.sessionManager.getCwd() === root &&
+        ctx.sessionManager.getHeader()?.cwd === root,
+      async run(input, ctx, signal) {
+        try {
+          instance ??= (await import("../dev/driver.ts")).driver();
+          const { text, image } = await instance.run(input, ctx.ui, signal);
+          return {
+            content: [{ type: "text", text }, ...(image ? [image] : [])],
+            details: undefined,
+          };
+        } catch (error) {
+          return {
+            content: [{ type: "text", text: String(error) }],
+            isError: true,
+            details: undefined,
+          };
+        }
+      },
+    }),
+  );
 }

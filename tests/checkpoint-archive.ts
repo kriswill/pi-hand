@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { kind, readView } from "../src/context/projection.ts";
 import { field, objectJSON } from "../src/values.ts";
-import { checkpointView } from "./checkpoint-replay.ts";
+import { checkpointView } from "../dev/checkpoint-replay.ts";
 import { pair, step } from "./checkpoint-seed.ts";
 import { fixture, requests } from "./fixture.ts";
 import { required } from "./required.ts";

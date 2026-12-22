@@ -1,7 +1,7 @@
 import { archiveCase } from "./checkpoint-archive.ts";
 import { guards, checkTail } from "./checkpoint-guards.ts";
 import { field } from "../src/values.ts";
-import { checkpointView } from "./checkpoint-replay.ts";
+import { checkpointView } from "../dev/checkpoint-replay.ts";
 // Real Pi 1.10 RPC. Every run forks the same typed synthetic session.
 import assert from "node:assert/strict";
 import {
