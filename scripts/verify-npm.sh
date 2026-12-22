@@ -38,6 +38,7 @@ check() {
 # Bound total wall time, including slow HTTP attempts, not just sleep time.
 deadline=$((SECONDS + 1200))
 while ! check; do
+  if [[ ${4:-} == --once ]]; then echo "Registry check incomplete. Reconcile or retry verification only." >&2; exit 1; fi
   if (( SECONDS >= deadline )); then
     echo "::error::npm $version not fully visible on $channel. Retry verification only; do not republish."
     exit 1

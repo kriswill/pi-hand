@@ -39,7 +39,8 @@ jobs:
             exit 1
           fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
-          echo "[Qualified artifacts]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run) for $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Qualified distribution" >> "$GITHUB_STEP_SUMMARY"
+          echo "[Run $run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run) · <code>$GITHUB_SHA</code>" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: pi-hand-npm
@@ -63,13 +64,29 @@ jobs:
           # An exact, version-scoped opt-in cannot promote a subsequent RC.
           channel=latest
           if [[ $version == *-* && "v$version" != "$LATEST_TAG" ]]; then channel=next; fi
-          echo "npm channel: **$channel**" >> "$GITHUB_STEP_SUMMARY"
           echo "channel=$channel" >> "$GITHUB_OUTPUT"
           digest=$(sha256sum pi-hand.tgz | cut -d' ' -f1)
           integrity=$(node -e 'console.log("sha512-" + require("node:crypto").createHash("sha512").update(require("node:fs").readFileSync("pi-hand.tgz")).digest("base64"))')
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "integrity=$integrity" >> "$GITHUB_OUTPUT"
-          echo "Version $version · SHA-256 $digest · $integrity" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo
+            echo "### @kriswill/pi-hand $version → $channel"
+            echo
+            if [[ $GITHUB_EVENT_NAME == push ]]; then
+              echo 'Tag validated. Check the deployment and channel before approval.'
+            else
+              echo 'Validation only. Nothing was published.'
+            fi
+            echo
+            echo '<details><summary>Package integrity</summary>'
+            echo
+            echo "SHA-256: <code>$digest</code>"
+            echo
+            echo "npm integrity: <code>$integrity</code>"
+            echo
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Publish ${{ github.ref_name }} to npm (${{ needs.validate.outputs.channel }})

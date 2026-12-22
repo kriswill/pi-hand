@@ -65,6 +65,7 @@
     "eval:maintenance": "bun run tests/maintenance.ts",
     "eval:compare": "bun run tests/maintenance.ts --compare",
     "product": "bun run tests/product.ts",
+    "release": "bun --no-env-file scripts/release/cli.ts",
     "release:windows": "bash scripts/windows.sh",
     "check:windows": "bash scripts/check-windows.sh",
     "release:local": "bash scripts/package.sh",

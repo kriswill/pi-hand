@@ -18,5 +18,5 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true
   },
-  "include": ["start.ts", "src/**/*.ts", "tui/**/*.ts", "tests/**/*.ts", "scripts/*.ts", "dev/*.ts"]
+  "include": ["start.ts", "src/**/*.ts", "tui/**/*.ts", "tests/**/*.ts", "scripts/**/*.ts", "dev/*.ts"]
 }

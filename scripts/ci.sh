@@ -78,6 +78,7 @@ case ${1:-all} in
     bash tests/lint.sh
     bun run format:check
     bash tests/release-ci.sh
+    python3 -I tests/release-simulation.py
     if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
     if [[ -f .github/workflows/ci.yml ]]; then bash tests/ci-workflow.sh; fi
     bun run check

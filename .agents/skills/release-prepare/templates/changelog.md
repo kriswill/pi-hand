@@ -1,0 +1,2 @@
+- {What changed for users, new default and opt-out if relevant.} [#{number}](https://github.com/kriswill/pi-hand/pull/{number})
+- {Fix observable in the previous shipped release. Omit if none.} [#{number}](https://github.com/kriswill/pi-hand/pull/{number})

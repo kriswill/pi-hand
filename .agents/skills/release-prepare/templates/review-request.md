@@ -1,0 +1,1 @@
+Review {version} at {worktree} commit {full SHA} against {base}. Check version pins, package boundaries, examples, notices and claims against {last shipped tag}. Report blockers and gaps. Read-only; no edits, remote actions or publication.
