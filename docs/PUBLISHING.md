@@ -10,7 +10,7 @@ Public [GitHub repository](https://github.com/kriswill/pi-hand) and [npm package
 
 ## Release operator toolkit
 
-In a trusted full checkout, start with `bun run release status` (main's version), or `bun run release plan VERSION`. Pi loads the eight project skills under `.agents/skills`; start with `release`. No global install or project settings are needed. The installed npm client does not include release tools. Use this repository’s current CLI from a clean checkout with the target commit and signed tag fetched. It targets **kriswill/pi-hand** on github.com, not a configurable upstream. It expects Linux, current Bun and GitHub CLI, authenticated read access to Actions and repository variables, Git with signing and verification configured, Node, Python 3, curl, tar, gzip, sha256sum, Bash and jq.
+In a trusted full checkout, start with `bun run release status` (main's version), or `bun run release plan VERSION`. Pi loads the eight project skills under `.agents/skills`; start with `release`. No global install or project settings are needed. The installed npm client does not include release tools. Use this repository’s current CLI from a clean checkout with the target commit and signed tag fetched. It targets **kriswill/pi-hand** on github.com, not a configurable upstream. It expects Linux, current Bun and GitHub CLI, authenticated read access to Actions and repository variables, Git with signing and verification configured, Node, Info-ZIP (zip), curl, tar, gzip, sha256sum, Bash and jq.
 
 ```sh
 bun run release --help
@@ -44,11 +44,11 @@ Run `inspect VERSION` to check the qualified archive, npm manifest, notices and 
 
 `--record` saves `release.json`, `events.jsonl`, `report.html` and, for artifact checks, `checksums.json` under `${XDG_STATE_HOME:-$HOME/.local/state}/pi-hand/releases/VERSION/` (private directory outside the checkout). Remote writes always journal their intent and create an exclusive local `pending.json` before calling external tools. A lost response leaves it in place. This fence coordinates the same state directory, **not** separate hosts. Use one release operator. Re-run `recover`, check active writers and the exact remote effect, and only with operator agreement archive that one pending file before continuing. Never replay an upload or delete a gate merely because a command timed out. A fresh machine without receipts can observe remote milestones; it cannot infer ownership or authorization. Older releases using different branch conventions, superseded channels or expired artifacts can require manual reconciliation.
 
-For the complete failure matrix see `.agents/skills/release-recover/references/compensation-matrix.md` in the development checkout. `python3 -I tests/release-simulation.py` exercises the real CLI with disposable stand-ins for Git, npm metadata and GitHub, injecting lost responses after writes. No live publisher is available to the simulation.
+For the complete failure matrix see `.agents/skills/release-recover/references/compensation-matrix.md` in the development checkout. `bun --no-env-file tests/release-simulation.ts` exercises the real CLI with disposable stand-ins for Git, npm metadata and GitHub, injecting lost responses after writes. No live publisher is available to the simulation.
 
 ## Run CI locally
 
-Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bash, jq, tmux, Python 3 and zip. Package installation fetches public dependencies; agent tests use synthetic data, explicit loopback providers and isolated projects. No model account, Nix setup or patched system `pi` is required.
+Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bash, jq, tmux and Info-ZIP (zip). Package installation fetches public dependencies; agent tests use synthetic data, explicit loopback providers and isolated projects. No model account, Nix setup or patched system `pi` is required.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts

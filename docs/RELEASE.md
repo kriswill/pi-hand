@@ -71,6 +71,6 @@ All configurations passed the same oracle. The pinned CLI repeated all 20 exerci
 
 ## Windows ZIP
 
-Run `bun run release:windows` and `bun run check:windows` from a trusted development checkout with Bun, the pinned dependencies, Node, zip, Python 3 and tmux. The `pi-hand-windows` CI artifact contains `pi-hand-windows.zip` and `pi-hand-windows.zip.sha256`.
+Run `bun run release:windows` and `bun run check:windows` from a trusted development checkout with Bun, the pinned dependencies, Node, zip and tmux. The `pi-hand-windows` CI artifact contains `pi-hand-windows.zip` and `pi-hand-windows.zip.sha256`.
 
 The [ZIP installer](WINDOWS.md#other-options) uses an existing Pi 1.10.x installation and Node. The host checks cover managed, npm and custom Pi layouts. Windows CI also extracts the ZIP, runs the PowerShell installer and tests Pi RPC.

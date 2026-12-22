@@ -9,7 +9,11 @@ mkdir "$page"
 cp site/index.html site/demo.png site/demo.webm site/demo.mp4 \
   media/pi-hand-icon.svg media/pi-hand-icon.png media/pi-hand-social.png "$page/"
 touch "$page/.nojekyll"
-python3 -m http.server 8736 --bind 127.0.0.1 --directory "$preview"
+bun -e 'Bun.serve({hostname:"127.0.0.1",port:8736,fetch(req){
+  const path = new URL(req.url).pathname;
+  if (!/^\/pi-hand\/[a-zA-Z0-9._-]*$/.test(path)) return new Response(null,{status:404});
+  return new Response(Bun.file(process.argv[1]+path+(path.endsWith("/")?"index.html":"")));
+}})' "$preview"
 ```
 
 Open <http://127.0.0.1:8736/pi-hand/>. Check keyboard navigation, narrow and wide layouts, the silent video and the social PNG. The poster, VP9 WebM and H.264 MP4 come from `media/demo.gif`; refresh all three when the recording changes. Keep asset paths relative; only the canonical and social URLs target the production site.

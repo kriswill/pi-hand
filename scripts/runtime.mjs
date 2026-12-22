@@ -162,7 +162,6 @@ const archiveExtras = [
   "scripts/lint.ts",
   "tests/*.ts",
   "tests/release-ci.sh",
-  "tests/release-simulation.py",
   "tests/lint.sh",
   "tests/installed-update.sh",
   "tests/installed-login.sh",
