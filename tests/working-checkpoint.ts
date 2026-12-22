@@ -93,11 +93,30 @@ function boundary(view: View, branch: Array<SessionEntry>, first: string) {
 }
 // Only IDs, omitted image indices and a digest are durable. Reconstitute the
 // protected prefix from verified user entries, not from the summary model.
+function retainedDigest(first: string, tail: Rows) {
+  return digest([first, tail]);
+}
+// Rebuild at the saved boundary, not the current leaf: later legitimate
+// edits and messages must not invalidate the original retention proof.
+function verifyRetention(branch: Array<SessionEntry>) {
+  const i = branch.findLastIndex((e) => e.type === "compaction");
+  const cp = branch[i];
+  if (cp?.type !== "compaction" || !workingCheckpoint(cp)) {
+    return;
+  }
+  const rows = working(checkpointView(branch.slice(0, i + 1)));
+  check(rows[0]?.id === cp.id && rows[0].message.role === "compactionSummary");
+  check(
+    retainedDigest(cp.firstKeptEntryId, rows.slice(1)) ===
+      field(cp.details, "retainedDigest"),
+  );
+}
 function carry(branch: Array<SessionEntry>) {
   const last = branch.findLast((e) => e.type === "compaction");
   if (!last || !workingCheckpoint(last)) {
     return [];
   }
+  verifyRetention(branch);
   const refs: unknown = field(last.details, "users");
   check(Array.isArray(refs));
   const sources = new Map(branch.map((e, i) => [e.id, { e, i }]));
@@ -204,7 +223,9 @@ function plan(ctx: ExtensionContext, event: SessionBeforeCompactEvent) {
   const evidence = prefix.flatMap((r) => (view.pairs.has(r.id) ? [r.id] : []));
   const details = {
     handWorking: 1,
+    retainedDigest: retainedDigest(firstKeptEntryId, tail),
     split: event.preparation.isSplitTurn,
+    proposedCut: event.preparation.firstKeptEntryId,
     evidence,
     ...userState(branch, prefix),
   };
@@ -316,7 +337,10 @@ export default function experiment(pi: ExtensionAPI) {
   pi.on("session_shutdown", () => dispose?.());
   profile(pi);
   pi.on("session_before_compact", async (event, ctx) => {
-    if (event.reason === "manual" || !pi.getFlag("hand")) {
+    if (event.reason === "manual") {
+      return { cancel: true };
+    }
+    if (!pi.getFlag("hand")) {
       return;
     }
     try {

@@ -1,3 +1,5 @@
+import { archiveCase } from "./checkpoint-archive.ts";
+import { guards, checkTail } from "./checkpoint-guards.ts";
 import { field } from "../src/values.ts";
 import { checkpointView } from "./checkpoint-replay.ts";
 // Real Pi 1.10 RPC. Every run forks the same typed synthetic session.
@@ -12,7 +14,10 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import {
+  estimateTokens,
+  SessionManager,
+} from "@earendil-works/pi-coding-agent";
 import { checkpointClient, modes } from "./checkpoint-client.ts";
 import type { Mode } from "./checkpoint-client.ts";
 import { kind } from "../src/context/projection.ts";
@@ -25,6 +30,7 @@ import { realUsers } from "./context-probe.ts";
 const home = await realpath(await mkdtemp(join(tmpdir(), "working-wire-"))),
   cwd = join(home, "project"),
   agent = join(home, "agent");
+let splitBudget: number;
 const client = checkpointClient(home, cwd, agent);
 const open = (path: string) => SessionManager.open(path, home, cwd);
 async function settings(keepRecentTokens: number) {
@@ -119,7 +125,7 @@ async function checkWire(
       assert.match(summary, /LATEST/);
       assert.doesNotMatch(after, /LATEST/);
     }
-    if (keep === 550 && mode === "hand") {
+    if (keep === splitBudget && mode === "hand") {
       assert.equal(summaries.length, 2);
       assert.equal(cp.firstKeptEntryId, base.tail.summary);
       assert.match(after, /TAIL_BRIEF_RAW/);
@@ -167,11 +173,12 @@ async function checkWorking(
   assert.doesNotMatch(encode(cp.details), /RAW|FACT|KEEP_TEXT|LATEST/);
   const users = realUsers(first);
   assert.deepEqual(realUsers(next).slice(0, users.length), users);
-  if (keep === 550) {
+  if (keep === splitBudget) {
     assert.equal(field(cp.details, "split"), true);
     assert.equal(cp.firstKeptEntryId, base.tail.image);
   }
   if (keep > 64) {
+    checkTail(next);
     assert.match(after, /TAIL_FACT/);
     assert.match(after, /TAIL_PROOF_RAW/);
     assert.doesNotMatch(summary, /TAIL_FACT/);
@@ -181,6 +188,9 @@ async function checkWorking(
     await prompt("RESUME");
   });
   const resume = required(primary().at(-1));
+  if (keep > 64) {
+    checkTail(resume);
+  }
   assert.deepEqual(realUsers(resume).slice(0, users.length), users);
   assert.doesNotMatch(encode(resume), /DROP_COMMAND|DROP_RAW|BRIEF_RAW/);
 }
@@ -194,7 +204,8 @@ try {
   fixture.summaryReply = "SUMMARY_FIXTURE";
   fixture.reply = "NORMAL_REPLY";
   const base = seed(cwd, home);
-  await client("hand", taggedFixture(base, home, cwd), async (prompt) => {
+  const probe = taggedFixture(base, home, cwd);
+  await client("hand", probe, async (prompt) => {
     await prompt("DEFAULT");
   });
   assert.equal(requests.length, 1);
@@ -208,7 +219,16 @@ try {
   console.log(
     "mode trigger keep calls summaryBytes nextBytes earlyDrop earlyBrief earlyFact tailDrop tailFact image latest (summary/next)",
   );
+  // Pi counts the system message (including paths) when choosing the cut.
+  const system = required(
+    open(probe)
+      .buildSessionProjection()
+      .messages.find((m) => m.role === "system"),
+  );
+  splitBudget = estimateTokens(system) + 150;
   await matrix(base);
+  await settings(1200);
+  await archiveCase(client, home, cwd);
   await repeats(base);
   await followUp(base);
   await action(base);
@@ -218,12 +238,14 @@ try {
   for (const mode of modes) {
     await singleTurn(mode);
   }
+  // Last: the cancelled server response must not consume another fixture’s input.
+  await guards(client, base, home, cwd, settings);
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
 }
 async function matrix(base: ReturnType<typeof seed>) {
-  for (const keep of [64, 550, 1550]) {
+  for (const keep of [64, splitBudget, 1550]) {
     for (const reason of ["threshold", "overflow"] as const) {
       for (const mode of modes) {
         await compare(base, mode, reason, keep);

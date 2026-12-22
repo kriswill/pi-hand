@@ -17,21 +17,12 @@ export function checkpointClient(home: string, cwd: string, agent: string) {
   return async function client(
     mode: Mode,
     path: string,
-    fn: (prompt: ReturnType<typeof promptFor>) => Promise<void>,
+    fn: (
+      prompt: ReturnType<typeof promptFor>,
+      abort: () => void,
+    ) => Promise<void>,
   ) {
     const events: Array<Event> = [];
-    const extension =
-      mode === "working" ? "tests/working-checkpoint.ts" : "src/index.ts";
-    const args =
-      mode === "stock"
-        ? []
-        : [
-            "-e",
-            join(root, extension),
-            "--hand",
-            "--hand-read-only",
-            "--no-hand-telemetry",
-          ];
     const rpc = rpcTransport(
       {
         bin: join(root, "scripts/bun-bin/pi"),
@@ -48,17 +39,33 @@ export function checkpointClient(home: string, cwd: string, agent: string) {
           "fixture",
           "--session",
           path,
-          ...args,
+          ...profile(mode, root),
         ],
       },
       (e) => events.push(e),
     );
     const running = rpc.run();
     try {
-      await fn(promptFor(rpc, events));
+      await fn(promptFor(rpc, events), () => {
+        rpc.send({ type: "abort" });
+      });
     } finally {
       rpc.close();
       await running;
     }
   };
+}
+
+function profile(mode: Mode, root: string) {
+  const extension =
+    mode === "working" ? "tests/working-checkpoint.ts" : "src/index.ts";
+  return mode === "stock"
+    ? []
+    : [
+        "-e",
+        join(root, extension),
+        "--hand",
+        "--hand-read-only",
+        "--no-hand-telemetry",
+      ];
 }

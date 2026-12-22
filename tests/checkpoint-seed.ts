@@ -7,8 +7,8 @@ import { assistantMessage } from "./messages.ts";
 import { required } from "./required.ts";
 import { png } from "./context-rpc.ts";
 const text = (text: string) => ({ type: "text" as const, text });
-const step = (t: string) => assistantMessage({ content: [text(t)] });
-function pair(sm: SessionManager, name: string) {
+export const step = (t: string) => assistantMessage({ content: [text(t)] });
+export function pair(sm: SessionManager, name: string) {
   const id = sm.appendMessage(
     assistantMessage({
       stopReason: "toolUse",
