@@ -11,19 +11,25 @@ function chart(data: string) {
     content: [{ type: "image" as const, mimeType: "image/png", data }],
   };
 }
-const a = chart("QUFB"), b = chart("QkJC");
+const a = chart("QUFB"),
+  b = chart("QkJC");
 const history = [a, b, stop, user];
 function references(messages: typeof history) {
-  return JSON.stringify(foldImages(messages, new Map())).match(
-    /img-[a-f0-9]{20}-\d+/gu,
-  ) ?? [];
+  return (
+    JSON.stringify(foldImages(messages, new Map())).match(
+      /img-[a-f0-9]{20}-\d+/gu,
+    ) ?? []
+  );
 }
 const keys = references(history);
 
 test("groups resolve every member once, at source positions or not at all", () => {
   expect(keys).toHaveLength(2);
   expect(foldImages(history, new Map(), [...keys].reverse())).toEqual(history);
-  for (const changed of [[a, stop, user], [a, a, b, stop, user]]) {
+  for (const changed of [
+    [a, stop, user],
+    [a, a, b, stop, user],
+  ]) {
     expect(foldImages(changed, new Map(), keys)).toEqual(
       foldImages(changed, new Map()),
     );
@@ -36,7 +42,9 @@ test("groups resolve every member once, at source positions or not at all", () =
 
 test("aggregate decoded bytes include every member, boundary inclusive", () => {
   for (const extra of [0, 1]) {
-    const big = chart(Buffer.alloc(2 * 1024 * 1024 - 3 + extra).toString("base64"));
+    const big = chart(
+      Buffer.alloc(2 * 1024 * 1024 - 3 + extra).toString("base64"),
+    );
     const messages = [big, b, stop, user];
     const actual = foldImages(messages, new Map(), references(messages));
     expect(actual).toEqual(extra ? foldImages(messages, new Map()) : messages);
@@ -51,32 +59,51 @@ async function pending() {
   };
   const manager = state([...history, request]);
   const listeners = hooks();
-  let enabled = true, aborted = false;
+  let enabled = true,
+    aborted = false;
   const images = setupImageWindow(
     api({ on: listeners.on, getActiveTools: () => ["bash"] }),
     () => enabled,
   );
-  const ctx = (id: string) => context({
-    sessionManager: manager,
-    hasUI: true,
-    isProjectTrusted: () => true,
-    hasPendingMessages: () => false,
-    model: { id, input: ["image", "text"] },
-    abort: () => { aborted = true; },
-    ui: { notify() {} },
-  });
+  const ctx = (id: string) =>
+    context({
+      sessionManager: manager,
+      hasUI: true,
+      isProjectTrusted: () => true,
+      hasPendingMessages: () => false,
+      model: { id, input: ["image", "text"] },
+      abort: () => {
+        aborted = true;
+      },
+      ui: { notify() {} },
+    });
   const controller = new AbortController();
-  const reply = await images.offer(command, call.id, ctx("one"), controller.signal);
+  const reply = await images.offer(
+    command,
+    call.id,
+    ctx("one"),
+    controller.signal,
+  );
   expect(reply.isError).toBe(false);
-  manager.append({ type: "message", message: {
-    role: "toolResult", toolCallId: call.id, toolName: "bash", timestamp: 3,
-    content: reply.content, isError: false,
-  } });
+  manager.append({
+    type: "message",
+    message: {
+      role: "toolResult",
+      toolCallId: call.id,
+      toolName: "bash",
+      timestamp: 3,
+      content: reply.content,
+      isError: false,
+    },
+  });
   return {
     cancel: () => controller.abort(),
-    revoke: () => { enabled = false; },
+    revoke: () => {
+      enabled = false;
+    },
     aborted: () => aborted,
-    send: (id = "one") => listeners.system(manager.buildSessionProjection().messages, ctx(id)),
+    send: (id = "one") =>
+      listeners.system(manager.buildSessionProjection().messages, ctx(id)),
   };
 }
 
@@ -88,7 +115,9 @@ test("pending groups expire on delivery, cancellation or destination change", as
   cancel.cancel();
   expect(JSON.stringify(required(cancel.send()))).not.toMatch(/QUFB|QkJC/u);
   const switched = await pending();
-  expect(JSON.stringify(required(switched.send("two")))).not.toMatch(/QUFB|QkJC/u);
+  expect(JSON.stringify(required(switched.send("two")))).not.toMatch(
+    /QUFB|QkJC/u,
+  );
   const revoked = await pending();
   revoked.revoke();
   expect(revoked.send()).toBeUndefined();

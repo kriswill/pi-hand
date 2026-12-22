@@ -268,7 +268,8 @@ export function setupImageWindow(
 // Syntax only: never resolve an ID or touch a pending offer for malformed input.
 function bareReference(command: string) {
   const parts = command.split(/; */u);
-  const bare = /^pictx (img-[0-9a-f]{20}-\d{1,10}|show-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4})$/u;
+  const bare =
+    /^pictx (img-[0-9a-f]{20}-\d{1,10}|show-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4})$/u;
   return parts.every((part) => bare.test(part))
     ? parts[0]?.slice(6)
     : undefined;
