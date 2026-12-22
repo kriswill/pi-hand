@@ -267,6 +267,8 @@ def simulate(tool, args):
     elif "/workflows/release.yml/" in p:
         manual = "event=workflow_dispatch" in p
         ok = s.get("validated" if manual else "remote")
+        if manual and os.environ.get("INTERRUPT") == "delayed":
+            ok = False
         data = {
             "workflow_runs": (
                 [
@@ -388,7 +390,9 @@ def rehearse(home):
     def crash(cmd, at):
         response = cli(cmd, at, True)
         before = read()["writes"]
-        assert before and before[-1] == at, response
+        assert before and before[-1] == (
+            "dispatch" if at == "delayed" else at
+        ), response
         assert cli("recover")["action"] == "reconcile"
         cli(cmd, fail=True)
         assert read()["writes"] == before
@@ -400,12 +404,25 @@ def rehearse(home):
     cli("pr", "outage", True)
     assert not read()["writes"]
     crash("pr", "branch")
+    receipt = json.loads((home / "branch.json").read_text())
+    assert (
+        receipt["commit"] == receipt["reviewedHead"] == TAG
+        and receipt["base"] == "c" * 40
+    )
+    events = (
+        (home / "pi-hand/releases" / VERSION / "events.jsonl").read_text().splitlines()
+    )
+    assert json.loads(events[0])["commit"] == TAG
     crash("pr", "pr")
     assert cli("recover")["action"] == "review"
     state.write_text(json.dumps(dict(read(), merged=True)))
     cli("validate", apply=False)
     assert read()["writes"] == ["branch", "pr"]
-    crash("validate", "dispatch")
+    crash("validate", "delayed")
+    assert (
+        "dispatched:72"
+        in (home / "pi-hand/releases" / VERSION / "events.jsonl").read_text()
+    )
     assert cli("status")["action"] == "tag"
     crash("tag", "push")
     assert cli("status")["action"] == "approval"

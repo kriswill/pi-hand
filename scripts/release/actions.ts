@@ -107,7 +107,19 @@ export function pin(e: Evidence, action: string, commit: string) {
   );
   requireThat(e.qualified, "Missing original qualification");
 }
-export function validateOrTag(e: Evidence, action: string, commit: string) {
+export function requireChannel(e: Evidence, expected?: string) {
+  requireThat(
+    (expected ?? (e.version.includes("-") ? undefined : "latest")) ===
+      e.channel,
+    "Confirm --channel latest or next explicitly for release candidates",
+  );
+}
+export function validateOrTag(
+  e: Evidence,
+  action: string,
+  commit: string,
+  dispatched: (id: number) => void,
+) {
   pin(e, action, commit);
   const info = temp((dir) => inspect(e, dir));
   const current = observe(e.version);
@@ -125,6 +137,12 @@ export function validateOrTag(e: Evidence, action: string, commit: string) {
         run,
       ),
       "Check workflow dispatch outcome before retrying.",
+    );
+    const id = Number(run.split("/").at(-1));
+    dispatched(id);
+    requireThat(
+      observe(e.version).validation?.id === id,
+      `Dispatched ${id} not yet confirmed; reconcile before retrying.`,
     );
     return { info, run };
   }

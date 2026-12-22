@@ -1,3 +1,4 @@
+import { verifyTag } from "./assets.ts";
 import { field, objectJSON, present } from "../../src/values.ts";
 import {
   api,
@@ -227,6 +228,10 @@ export function observe(requested?: string) {
       "Release merge version mismatch",
     );
     observeRuns(e, e.target);
+    if (e.publish === "waiting") {
+      verifyTag(e);
+      e.signed = true;
+    }
   }
   return e;
 }

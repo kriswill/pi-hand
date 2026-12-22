@@ -18,6 +18,7 @@ export type Evidence = {
   verify?: string;
   tag?: string;
   tagObject?: string;
+  signed?: boolean;
   integrity?: string;
   channelVersion?: string;
   gate?: string;
@@ -125,29 +126,11 @@ function publishing(e: Evidence) {
       "Tag exists; locate its release workflow. Never move the tag.",
     );
   }
-  if (e.publish === "waiting" && e.integrity) {
-    return step(
-      "CONFLICT",
-      "inspect",
-      "Already present on npm. Do not approve another deployment.",
-    );
-  }
   if (e.publish === "waiting") {
-    return step(
-      "WAITING",
-      "approval",
-      `Owner approval: v${e.version} to npm (${e.channel}).`,
-    );
-  }
-  if (e.verify === "success" && e.integrity && e.publish === "success") {
-    return published(e);
+    return approval(e);
   }
   if (e.publish === "success" || e.integrity) {
-    return step(
-      e.verify === "failure" ? "FAILED" : "WAITING",
-      "verify",
-      "Check npm propagation, bytes and provenance. Never republish.",
-    );
+    return verification(e, e.deployment);
   }
   if (["failure", "cancelled"].includes(e.deployment.state)) {
     return step(
@@ -291,4 +274,43 @@ export function guidance(e: Evidence) {
     return "Do not create another PR. Review the current head, not the last recorded head.";
   }
   return step.next;
+}
+
+function approval(e: Evidence) {
+  if (e.integrity) {
+    return step(
+      "CONFLICT",
+      "inspect",
+      "Already present on npm. Do not approve another deployment.",
+    );
+  }
+  if (!e.enabled || e.gate !== `v${e.version}` || !e.signed) {
+    return step(
+      "BLOCKED",
+      "inspect",
+      "Reconcile publication gate, enabled state and signed tag before approval.",
+    );
+  }
+  return step(
+    "WAITING",
+    "approval",
+    `Owner approval: v${e.version} to npm (${e.channel}).`,
+  );
+}
+function verification(e: Evidence, deployment: Job) {
+  if (e.verify === "success" && e.integrity && e.publish === "success") {
+    return published(e);
+  }
+  const active = [
+    "queued",
+    "in_progress",
+    "waiting",
+    "pending",
+    "requested",
+  ].includes(e.verify ?? deployment.state);
+  return step(
+    active ? "WAITING" : "FAILED",
+    "verify",
+    "Check npm propagation, bytes and provenance. Retry verification only. Never republish.",
+  );
 }

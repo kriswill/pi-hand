@@ -1,6 +1,13 @@
+import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { present } from "../../src/values.ts";
-import { cleanup, pin, releasePage, validateOrTag } from "./actions.ts";
+import {
+  cleanup,
+  pin,
+  releasePage,
+  validateOrTag,
+  requireChannel,
+} from "./actions.ts";
 import { inspect, stage, verify } from "./assets.ts";
 import { clean, git, requireThat, sha, temp, versionOf } from "./io.ts";
 import { directory, event, guarded, pending, save } from "./journal.ts";
@@ -39,6 +46,7 @@ Gated:   ${write.join(", ")}
 Default: status of main. --json | --summary | --html; --record writes private evidence.
 status|qualify --watch [--timeout 120]   diagnose --run ID   notes VERSION --previous VERSION
 prepare VERSION --file BULLETS   pr VERSION --file BODY --expect REVIEWED_SHA
+For RC validation and tagging specify --channel next or --channel latest.
 Remote commands require --expect FULL_SHA; draft, repair and publish-page require --file NOTES.
 Every gated command previews unless --apply. Use only with specific authorization.
 See docs/PUBLISHING.md for prerequisites, recovery and immutable boundaries.`;
@@ -59,6 +67,7 @@ export function options(args: Array<string>) {
       "dry-run": bool,
       apply: bool,
       expect: string,
+      channel: string,
       file: string,
       previous: string,
       run: string,
@@ -86,6 +95,9 @@ export function options(args: Array<string>) {
   );
   const timeout = watchSeconds(v.timeout);
   rejectDuplicates(args);
+  if (!v.help) {
+    preflight(command, v);
+  }
   return {
     ...v,
     timeout,
@@ -93,6 +105,23 @@ export function options(args: Array<string>) {
     version: versionOfOptional(version),
     format: formatOf(v),
   };
+}
+function preflight(
+  command: string,
+  v: { file?: string; summary?: boolean; html?: boolean },
+) {
+  if (v.html || v.summary) {
+    requireThat(
+      ["report", "status", "qualify", "recover", "plan"].includes(command),
+      "Select JSON or text for this operation",
+    );
+  }
+  if (["prepare", "pr", "draft", "repair", "publish-page"].includes(command)) {
+    requireThat(
+      v.file && readFileSync(v.file, "utf8").trim(),
+      "Expected --file with reviewed contents",
+    );
+  }
 }
 function rejectDuplicates(args: Array<string>) {
   const flags = args.flatMap((arg) =>
@@ -154,6 +183,9 @@ function mutate(e: Evidence, o: Options) {
     return prepare(e, present(o.file), !!o.apply);
   }
   const expected = sha(present(o.expect));
+  if (cmd === "tag" || cmd === "validate") {
+    requireChannel(e, o.channel);
+  }
   if (cmd !== "pr") {
     pin(e, cmd, expected);
   }
@@ -166,13 +198,16 @@ function mutate(e: Evidence, o: Options) {
       next: decide(e).next,
     };
   }
-  return guarded(directory(e.version), e, cmd, () => {
+  const intent = cmd === "pr" ? { ...e, prHead: expected } : e;
+  return guarded(directory(e.version), intent, cmd, () => {
     switch (cmd) {
       case "pr":
         return openPr(e, expected, present(o.file));
       case "validate":
       case "tag":
-        return validateOrTag(e, cmd, expected);
+        return validateOrTag(e, cmd, expected, (id) =>
+          event(directory(e.version), `dispatched:${id}`, intent),
+        );
       case "cleanup":
         return cleanup(e, expected);
       default:

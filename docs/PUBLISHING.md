@@ -25,14 +25,14 @@ bun run release report 0.4.1 --html > /tmp/your-private-directory/status.html
 
 ### One operation at a time
 
-Use a bare stable or `-rc.N` version. The following operations preview by default. Add `--apply` only for the specifically authorized step, **not** to the whole list. `--dry-run` rejects `--apply` and `--record`. `--expect` is a full 40-character commit ID. The operator and independent reviewer decide what to release. The toolkit does not infer consent, bypass required checks, merge a PR, approve a deployment, edit a channel override, or run `npm publish` directly.
+Use a bare stable or `-rc.N` version. Pin `--channel` to the reviewed `latest` or `next` on validation and tagging (required for RCs; stable defaults to `latest`). The following operations preview by default. Add `--apply` only for the specifically authorized step, **not** to the whole list. `--dry-run` rejects `--apply` and `--record`. `--expect` is a full 40-character commit ID. The operator and independent reviewer decide what to release. The toolkit does not infer consent, bypass required checks, merge a PR, approve a deployment, edit a channel override, or run `npm publish` directly.
 
 | Command after `bun run release` | Boundary |
 |---|---|
 | `prepare VERSION --file BULLETS` | On a clean `release/VERSION` branch based on current main, update only the five versioned files. Use an external Markdown file with bullets, not a heading. Review the diff, test, sign and seek independent review. Identical partial edits are safe to resume. |
 | `pr VERSION --expect REVIEWED_SHA --file BODY` | Push only the clean signed release commit and open its PR against main. Use a separate reviewed PR body. Require explicit merge scope and verify the actual merge SHA, not just the head. |
-| `validate VERSION --expect MERGE_SHA` | After `qualify` and `inspect`, dispatch the nonpublishing workflow on unchanged main. If the dispatch already exists, observe instead. |
-| `tag VERSION --expect MERGE_SHA` | Following validation and separate permission, verify or create the signed local tag, reserve an **absent** `NPM_JS_TAG` with a create-only request, then push exactly the signed object. Check the workflow and wait for the human. |
+| `validate VERSION --expect MERGE_SHA --channel CHANNEL` | After `qualify` and `inspect`, dispatch the nonpublishing workflow on unchanged main. If the dispatch already exists, observe instead. |
+| `tag VERSION --expect MERGE_SHA --channel CHANNEL` | Following validation and separate permission, verify or create the signed local tag, reserve an **absent** `NPM_JS_TAG` with a create-only request, then push exactly the signed object. Check the workflow and wait for the human. |
 | `draft VERSION --expect MERGE_SHA --file NOTES` | After registry verification, stage the six downloads and create or finish the matching **unpublished** draft. Only missing files can be uploaded. |
 | `publish-page VERSION --expect MERGE_SHA --file NOTES` | Recheck notes, tag, qualification, channel and all six digests. Publish the existing draft. Stable releases become latest; RCs stay prereleases. |
 | `repair VERSION --expect MERGE_SHA --file NOTES` | Separately authorized upload of missing public assets only. Conflicting bytes always stop. |

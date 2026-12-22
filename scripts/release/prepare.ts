@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, renameSync } from "node:fs";
 import { field, objectJSON } from "../../src/values.ts";
 import { git, requireThat, text, url, versionOf } from "./io.ts";
 import type { Evidence } from "./state.ts";
@@ -87,7 +87,9 @@ export function prepare(e: Evidence, input: string, apply: boolean) {
     );
   }
   for (const [path, next] of edits) {
-    writeFileSync(path, next);
+    const tmp = `${path}.${process.pid}.tmp`;
+    writeFileSync(tmp, next, { flag: "wx", flush: true });
+    renameSync(tmp, path);
   }
   git("diff", "--check");
   return {

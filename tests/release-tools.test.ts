@@ -6,6 +6,7 @@ import { options } from "../scripts/release/cli.ts";
 import { decide, names, guidance } from "../scripts/release/state.ts";
 import type { Evidence } from "../scripts/release/state.ts";
 import {
+  requireChannel,
   checkDraft,
   pin,
   pushTag,
@@ -43,6 +44,7 @@ const tagged = {
   ...validated,
   tag: commit,
   tagObject: other,
+  signed: true,
   gate: "v1.2.3",
   deployment: { id: 73, state: "in_progress" },
 };
@@ -347,4 +349,38 @@ test("only absent draft reads retry, with bounded waits and no writes", () => {
   waits.length = 0;
   expect(() => visibleDraft(() => undefined, wait)).toThrow("Reconcile");
   expect(waits).toEqual([1000, 2000, 4000, 8000]);
+});
+
+test("approval requires current controls and a verified tag; terminal jobs never wait", () => {
+  const waiting = { ...tagged, publish: "waiting" };
+  for (const changes of [
+    { enabled: false },
+    { gate: "other" },
+    { gate: undefined },
+    { signed: false },
+    { signed: undefined },
+  ]) {
+    expect(decide({ ...waiting, ...changes }).state).toBe("BLOCKED");
+  }
+  for (const verify of ["cancelled", "skipped", "timed_out", "failure"]) {
+    const next = decide({ ...published, publish: "failure", verify });
+    expect(next.state).toBe("FAILED");
+    expect(next.action).toBe("verify");
+  }
+  expect(
+    decide({ ...tagged, publish: "success", verify: "cancelled" }).state,
+  ).toBe("FAILED");
+});
+
+test("RC target channel is explicit and missing inputs cannot create a fence", () => {
+  const rc = { ...validated, version: "1.2.3-rc.1", channel: "next" };
+  expect(() => requireChannel(rc)).toThrow();
+  requireChannel(rc, "next");
+  expect(() => requireChannel({ ...rc, channel: "latest" }, "next")).toThrow();
+  for (const command of ["pr", "draft", "repair", "publish-page"]) {
+    expect(() =>
+      options([command, "1.2.3", "--apply", "--expect", commit]),
+    ).toThrow("--file");
+  }
+  expect(() => options(["assets", "1.2.3", "--html"])).toThrow();
 });
