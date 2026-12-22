@@ -5,7 +5,12 @@ import { join } from "node:path";
 import { options } from "../scripts/release/cli.ts";
 import { decide, names, guidance } from "../scripts/release/state.ts";
 import type { Evidence } from "../scripts/release/state.ts";
-import { checkDraft, pin, pushTag } from "../scripts/release/actions.ts";
+import {
+  checkDraft,
+  pin,
+  pushTag,
+  visibleDraft,
+} from "../scripts/release/actions.ts";
 import type { TagOps } from "../scripts/release/actions.ts";
 import {
   checkManifest,
@@ -309,3 +314,37 @@ if (existsSync(".git")) {
     ]);
   });
 }
+
+test("only absent draft reads retry, with bounded waits and no writes", () => {
+  const waits: Array<number> = [];
+  const wait = (ms: number) => {
+    waits.push(ms);
+  };
+  const page = {
+    draft: true,
+    name: "1.2.3",
+    tag_name: "v1.2.3",
+    prerelease: false,
+    body: "notes",
+  };
+  let calls = 0;
+  const result = visibleDraft(() => (++calls < 3 ? undefined : page), wait);
+  checkDraft(result, base, "notes");
+  expect(waits).toEqual([1000, 2000]);
+  expect(() =>
+    visibleDraft(() => {
+      throw Error("API unavailable");
+    }, wait),
+  ).toThrow("API unavailable");
+  expect(() =>
+    checkDraft(
+      visibleDraft(() => ({ ...page, draft: false }), wait),
+      base,
+      "notes",
+    ),
+  ).toThrow();
+  expect(waits).toHaveLength(2);
+  waits.length = 0;
+  expect(() => visibleDraft(() => undefined, wait)).toThrow("Reconcile");
+  expect(waits).toEqual([1000, 2000, 4000, 8000]);
+});

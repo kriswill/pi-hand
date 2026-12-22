@@ -164,8 +164,32 @@ function createDraft(e: Evidence, dir: string, body: string) {
     ...(e.version.includes("-") ? ["--prerelease"] : []),
   );
 }
+// A successful create can precede visibility in the releases list. Only
+// retry absence: an API error or conflicting draft must stop immediately.
+export function visibleDraft<T>(
+  read: () => T | undefined,
+  wait: (ms: number) => void,
+) {
+  for (const delay of [0, 1000, 2000, 4000, 8000]) {
+    if (delay) {
+      wait(delay);
+    }
+    const page = read();
+    if (page !== undefined) {
+      return page;
+    }
+  }
+  throw Error(
+    "Created draft not visible yet. Reconcile before any further writes.",
+  );
+}
 function verifyPage(e: Evidence, body: string) {
-  const page = pageFor(e.version);
+  const page = e.page
+    ? pageFor(e.version)
+    : visibleDraft(
+        () => pageFor(e.version),
+        (ms) => Bun.sleepSync(ms),
+      );
   if (e.page === "public") {
     requireThat(field(page, "draft") === false, "Visibility changed");
   } else {
