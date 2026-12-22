@@ -68,7 +68,7 @@ export function wordmark(
 export function activity(
   phase: string,
   seconds: number,
-  tokens: { input: number; output: number },
+  tokens: TurnTokens,
   width: number,
   animate = motion,
   plain = monochrome,
@@ -123,18 +123,35 @@ export function activityClock(redraw: () => void, animate = motion) {
   };
 }
 
-function usageSuffix(tokens: { input: number; output: number }, room: number) {
-  const count =
-    tokens.input || tokens.output
-      ? ` · turn ${tokens.input ? `↑ ${tokens.input} ` : ""}↓ ${tokens.output} tokens`
-      : "";
+type TurnTokens = {
+  fresh: number;
+  cached: number;
+  written: number;
+  output: number;
+};
+const compact = new Intl.NumberFormat("en-US", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+function amount(n: number) {
+  return compact.format(n).replace("K", "k");
+}
+function usageSuffix(tokens: TurnTokens, room: number) {
+  const { fresh, cached, written, output } = tokens;
   const stop = " · esc to interrupt";
-
-  return room >= (count + stop).length
-    ? count + stop
-    : room >= stop.length
-      ? stop
-      : room >= 6
-        ? " · esc"
-        : "";
+  const short = " · esc";
+  if (fresh || cached || written || output) {
+    const reads = cached ? ` · cached ${amount(cached)}` : "";
+    const writes = written ? ` · written ${amount(written)}` : "";
+    const count = ` · turn ↑ ${amount(fresh)} fresh${reads}${writes} · ↓ ${amount(output)}`;
+    if (room >= visibleWidth(count + short)) {
+      return count + (room >= visibleWidth(count + stop) ? stop : short);
+    }
+    const brief =
+      count.replaceAll(" · ", " ").replace(" written ", " write ") + short;
+    if (room >= visibleWidth(brief)) {
+      return brief;
+    }
+  }
+  return room >= stop.length ? stop : room >= short.length ? short : "";
 }

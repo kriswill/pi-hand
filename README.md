@@ -9,7 +9,7 @@
 
 pi-hand is a FreeHand-inspired coding terminal and extension for [Pi](https://pi.dev/). **Keep long build logs out of the model’s next request without losing them from your session history.**
 
-Each Bash check has a purpose and its own outcome. In the standalone client, `$` marks a pending command, `✓` a successful result, `⊘` a failure or rejection, and `■` an interruption. The spinner shows elapsed time and reported turn tokens (↑ input including cache, ↓ output), not shell token costs. Click a purpose to see the command and its output, or use **Ctrl+O** to expand all. The model can browse eligible earlier checks with `pictx` alone. Separate calls keep independent results distinct; a pipeline or script has one combined result. [Evidence and permissions](docs/M3.md#default-evidence-view-and-bash-results)
+Each Bash check has a purpose and its own outcome. In the standalone client, `$` marks a pending command, `✓` a successful result, `⊘` a failure or rejection, and `■` an interruption. The spinner shows elapsed time and reported turn tokens (↑ fresh input, cached reads, cache writes when present, ↓ output), not shell token costs. Click a purpose to see the command and its output, or use **Ctrl+O** to expand all. The model can browse eligible earlier checks with `pictx` alone. Separate calls keep independent results distinct; a pipeline or script has one combined result. [Evidence and permissions](docs/M3.md#default-evidence-view-and-bash-results)
 
 ![The standalone pi-hand terminal reproduces a footer failure, repairs it, trims 300 measurements from working context, compacts the session and passes all three layout checks.](https://raw.githubusercontent.com/kriswill/pi-hand/main/media/demo.gif)
 

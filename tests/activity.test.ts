@@ -5,8 +5,8 @@ import {
 } from "@earendil-works/pi-tui";
 import { activity, activityClock, wordmark } from "../tui/activity.ts";
 
-const usage = { input: 100, output: 32 };
-const empty = { input: 0, output: 0 };
+const usage = { fresh: 30, cached: 70, written: 0, output: 32 };
+const empty = { fresh: 0, cached: 0, written: 0, output: 0 };
 test("activity stays aligned and motion can be disabled", () => {
   for (const phase of [
     "Thinking",
@@ -26,7 +26,7 @@ test("activity stays aligned and motion can be disabled", () => {
     }
     expect(frame(0, false)).toBe(frame(0.7, false));
     expect(activity(phase, 0, usage, 80, false, true)).toBe(
-      `● ${phase}…  0s · turn ↑ 100 ↓ 32 tokens · esc to interrupt`,
+      `● ${phase}…  0s · turn ↑ 30 fresh · cached 70 · ↓ 32 · esc to interrupt`,
     );
     for (const width of [6, 16, 24, 36, 54]) {
       expect(
@@ -78,4 +78,21 @@ test("wordmark keeps its spacing and gradient, sweeping only while active", () =
   expect(active).toBe(wordmark(4.5, true, false));
   expect(wordmark(1.5, false, false)).toBe(idle);
   expect(wordmark(1.5, true, true)).toBe("π   pi-hand");
+});
+
+test("turn totals keep cache hits and writes separate even with no fresh input", () => {
+  const line = (tokens: typeof usage, width = 120) =>
+    activity("Running", 127, tokens, width, false, true);
+  expect(
+    line({ fresh: 4200, cached: 712_482, written: 0, output: 624 }),
+  ).toContain("turn ↑ 4.2k fresh · cached 712.5k · ↓ 624");
+  expect(line({ ...usage, fresh: 0, written: 1_200_000 })).toContain(
+    "↑ 0 fresh · cached 70 · written 1.2M · ↓ 32",
+  );
+  expect(line({ ...usage, cached: 0 })).not.toContain("cached");
+  expect(line(usage, 62)).toEndWith("↓ 32 · esc");
+  expect(
+    line({ fresh: 4200, cached: 712_482, written: 1500, output: 624 }, 79),
+  ).toContain("fresh cached 712.5k write 1.5k ↓ 624");
+  expect(line(usage, 41)).not.toContain("turn");
 });

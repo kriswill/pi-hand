@@ -297,10 +297,8 @@ test("only the dev continuation following a marked reply gets a self-prompt labe
   }
 });
 
-test("history can redraw a live response without counting it or settling from an old error", () => {
-  const chat = new Conversation(() => {});
-  const run = new Run(chat);
-  const message = {
+function meteredMessage() {
+  return {
     role: "assistant",
     api: "openai-completions",
     model: "synthetic",
@@ -309,18 +307,56 @@ test("history can redraw a live response without counting it or settling from an
     content: [{ type: "text", text: "previous response" }],
     stopReason: "stop",
     usage: {
-      input: 0,
+      input: 31,
       output: 13,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 13,
+      cacheRead: 70,
+      cacheWrite: 5,
+      totalTokens: 119,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
   } satisfies Parameters<Run["message"]>[0];
+}
+test("history can redraw a live response without counting it or settling from an old error", () => {
+  const chat = new Conversation(() => {});
+  const run = new Run(chat);
+  const message = meteredMessage();
   run.event({ type: "agent_start" });
+  const update = (input: number, output: number) =>
+    run.event({
+      type: "message_update",
+      usage: { ...message.usage, input, output },
+      assistantMessageEvent: { type: "start" },
+    });
+  update(24, 1);
+  update(29, 3);
+  expect(run.turnTokens).toEqual({
+    fresh: 29,
+    cached: 70,
+    written: 5,
+    output: 3,
+  });
   run.message(message);
   run.reconcile([message], true, () => chat.clear());
-  expect(run.outputTokens).toBe(13);
+  expect(run.turnTokens).toEqual({
+    fresh: 31,
+    cached: 70,
+    written: 5,
+    output: 13,
+  });
+  update(11, 2);
+  expect(run.turnTokens).toEqual({
+    fresh: 42,
+    cached: 140,
+    written: 10,
+    output: 15,
+  });
+  run.message(message);
+  expect(run.turnTokens).toEqual({
+    fresh: 62,
+    cached: 140,
+    written: 10,
+    output: 26,
+  });
   run.reconcile([{ ...message, stopReason: "error" }], false, () =>
     chat.clear(),
   );
@@ -328,6 +364,13 @@ test("history can redraw a live response without counting it or settling from an
   expect(run.event({ type: "agent_settled", aborted: false })).toBe(
     "completed",
   );
+  run.event({ type: "agent_start" });
+  expect(run.turnTokens).toEqual({
+    fresh: 0,
+    cached: 0,
+    written: 0,
+    output: 0,
+  });
 });
 
 test("model edits share one rail branch with the wrapped undo notice", () => {
