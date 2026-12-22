@@ -82,7 +82,7 @@ function contextHints(features: ContextHints) {
     features.recall
   ) {
     text +=
-      " Older images drop after the turn. For one-call reanalysis use pictx image ID alone with a visible img- or show- reference. Respect manual omissions.";
+      " Older images drop after the turn. For one-call reanalysis use pictx image ID [ID [ID]] alone with up to three distinct visible img- references (2 MiB total for groups) or one visible show- reference. Respect manual omissions.";
   }
   if (features.recall) {
     text += " " + recallHint;

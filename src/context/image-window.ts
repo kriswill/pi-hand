@@ -20,12 +20,17 @@ type Messages = ContextEvent["messages"];
 type Pic = ReturnType<typeof imageBytes>;
 type Manager = ExtensionContext["sessionManager"];
 type Pending = BashCall & {
-  key: string;
+  keys: Array<string>;
   destination: string;
   signal?: AbortSignal;
 };
 const receipt =
   "Image requested for this call only. No pixels stored in this receipt.";
+const groupReceipt =
+  "Images requested together for this call only. No pixels stored in this receipt.";
+const requestText = (keys: Array<string>) =>
+  keys.length > 1 ? groupReceipt : receipt;
+const groupLimit = 2 * 1024 * 1024;
 type Gate = (ctx: ExtensionContext) => string | false | undefined;
 const stores = new WeakMap<
   Manager,
@@ -105,14 +110,16 @@ const hash = (value: unknown) =>
 export function foldImages(
   messages: Messages,
   pins: Map<string, Set<number>>,
-  key?: string,
-) {
+  key?: string | ReadonlyArray<string>,
+): Messages {
   const latest = messages.findLastIndex((m) => m.role === "user");
   const end = messages.findLastIndex(
     (m, i) => i < latest && m.role === "assistant" && m.stopReason === "stop",
   );
-  let used = false;
-  return messages.map((m, i) => {
+  const keys = typeof key === "string" ? [key] : (key ?? []);
+  const matches = new Set<string>();
+  let bytes = 0;
+  const next = messages.map((m, i) => {
     if (
       i >= end ||
       (m.role !== "user" && m.role !== "toolResult") ||
@@ -127,14 +134,24 @@ export function foldImages(
         return part;
       }
       const ref = `img-${digest.slice(0, 20)}-${index}`;
-      if (!used && key === ref) {
-        used = true;
+      if (keys.includes(ref) && (keys.length > 1 || !matches.has(ref))) {
+        if (keys.length > 1) {
+          bytes += matches.has(ref)
+            ? Infinity
+            : Buffer.byteLength(part.data, "base64");
+        }
+        matches.add(ref);
         return part;
       }
       return { type: "text" as const, text: `[Image evicted: ${ref}]` };
     });
     return { ...m, content };
   });
+  // Never publish a partially resolved group. Re-fold without any request.
+  if (keys.length > 1 && (matches.size !== keys.length || bytes > groupLimit)) {
+    return foldImages(messages, pins);
+  }
+  return next;
 }
 export function displayText(id?: string) {
   return "Image sent to local display only." + (id ? ` Reference: ${id}` : "");
@@ -163,7 +180,7 @@ function apply(messages: Messages, ctx: ExtensionContext, p?: Pending) {
   }
   const manager = ctx.sessionManager;
   const view = readView(manager);
-  const result = bashReceipt(manager, p, receipt);
+  const result = bashReceipt(manager, p, requestText(p.keys));
   const index = messages.findLastIndex((m) => m.role !== "system");
   const last = messages[index];
   if (
@@ -174,11 +191,12 @@ function apply(messages: Messages, ctx: ExtensionContext, p?: Pending) {
   ) {
     return foldImages(messages, pins);
   }
-  const next = foldImages(messages, pins, p.key);
-  const item = stores.get(manager)?.cache.get(p.key);
+  const next = foldImages(messages, pins, p.keys);
+  const key = p.keys[0] ?? "";
+  const item = stores.get(manager)?.cache.get(key);
   if (
     item?.destination === p.destination &&
-    activeDisplay(messages, p.key, view)
+    activeDisplay(messages, key, view)
   ) {
     next[index] = { ...last, content: [...last.content, item.pic] };
   }
@@ -215,6 +233,10 @@ export function setupImageWindow(
     const p = work.take();
     const destination = available(ctx);
     if (!destination) {
+      if (p && p.keys.length > 1) {
+        ctx.abort();
+        ctx.ui.notify("Image request permission changed.", "error");
+      }
       return;
     }
     try {
@@ -236,7 +258,7 @@ export function setupImageWindow(
       const key = bareReference(command);
       if (key && available(ctx) && canPropose(pi, ctx)) {
         return reply(
-          `One image per request. Run this command alone, not in parallel:\npictx image ${key}`,
+          `Use pictx image ID [ID [ID]] for up to three distinct img- references or one show- reference. Run one command alone, not in parallel:\npictx image ${key}`,
         );
       }
       return undefined;
@@ -251,6 +273,17 @@ function bareReference(command: string) {
     ? parts[0]?.slice(6)
     : undefined;
 }
+function requested(command: string) {
+  const keys = command.split(" ").slice(2);
+  if (keys.length === 1 && /^show-[\da-f-]{18}$/u.test(keys[0] ?? "")) {
+    return keys;
+  }
+  return keys.length <= 3 &&
+    new Set(keys).size === keys.length &&
+    keys.every((key) => /^img-[0-9a-f]{20}-\d+$/u.test(key))
+    ? keys
+    : [];
+}
 function expired(manager: Manager, key: string, destination: string) {
   return (
     key.startsWith("show-") &&
@@ -264,9 +297,8 @@ function makeOffer(
 ) {
   const offer: Helper = async (command, call, ctx, signal) => {
     work.expire();
-    const key = /^pictx image (img-[0-9a-f]{20}-\d+|show-[\da-f-]{18})$/u.exec(
-      command,
-    )?.[1];
+    const keys = requested(command);
+    const [key] = keys;
     const destination = available(ctx),
       manager = ctx.sessionManager,
       leaf = manager.getLeafId();
@@ -280,7 +312,7 @@ function makeOffer(
       return reply("Image unavailable.");
     }
     const pending = {
-      key,
+      keys,
       command,
       call,
       leaf,
@@ -294,10 +326,10 @@ function makeOffer(
       );
     }
     if (!uniqueCall(readView(manager), pending)) {
-      return reply("Request one image alone.");
+      return reply("Run one pictx image command alone, not in parallel.");
     }
     work.store(pending);
-    return reply(receipt, false);
+    return reply(requestText(keys), false);
   };
   return offer;
 }

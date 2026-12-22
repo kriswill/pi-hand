@@ -46,7 +46,7 @@ const shared = defaults.findIndex((byte, i) => explicit[i] !== byte);
 assert.ok(shared > 0);
 assert.equal(
   defaults.length - explicit.length,
-  1155,
+  1232,
   "update docs/M3.md if the policy changes",
 );
 console.log(

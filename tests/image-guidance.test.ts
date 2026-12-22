@@ -28,7 +28,7 @@ function fixture(enabled = true) {
 test("bare image errors correct only submitted syntax, never resolve a target", async () => {
   const run = fixture();
   for (const id of [a, b]) {
-    const expected = `One image per request. Run this command alone, not in parallel:\npictx image ${id}`;
+    const expected = `Use pictx image ID [ID [ID]] for up to three distinct img- references or one show- reference. Run one command alone, not in parallel:\npictx image ${id}`;
     expect(await run(`pictx ${id}`)).toBe(expected);
     expect(await run(`pictx ${id}; pictx ${b};pictx ${a}`)).toBe(expected);
   }
