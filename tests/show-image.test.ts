@@ -36,6 +36,20 @@ test("local show requires a live grant and exactly one path", () => {
   ]) {
     expect(showImage(value, ctx, () => true).isError).toBe(true);
   }
+  for (const path of [
+    "//server/share/chart.png",
+    String.raw`\\server\share\chart.png`,
+    String.raw`/\server/share/chart.png`,
+    String.raw`\\?\UNC\server\share\chart.png`,
+    "https://example.invalid/chart.png",
+  ]) {
+    const result = showImage(
+      `pi-hand:show ${JSON.stringify({ path })}`,
+      ctx,
+      () => true,
+    );
+    expect(result.content[0]?.text).toContain("Use a local image path");
+  }
   expect(calls).toBe(0);
 });
 test("only validated image bytes reach a matching display; receipt contains no pixels", () => {

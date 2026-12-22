@@ -315,6 +315,31 @@ async function compact(
   };
 }
 
+// Feedback decorates only the final Bash result, after edit projection. Bind
+// both sides of that exact change; do not trust a matching text suffix.
+const feedback = new WeakMap<
+  object,
+  { before: Messages[number]; after: Messages[number] }
+>();
+function recordFeedback(
+  manager: object,
+  before?: Messages[number],
+  after?: Messages[number],
+) {
+  if (before && after) {
+    feedback.set(manager, structuredClone({ before, after }));
+  }
+}
+function undecorated(manager: object, messages: Messages) {
+  const change = feedback.get(manager);
+  feedback.delete(manager);
+  if (!change) {
+    return messages;
+  }
+  check(isDeepStrictEqual(messages.at(-1), change.after));
+  return [...messages.slice(0, -1), change.before];
+}
+
 type Gate = (ctx: ExtensionContext) => boolean;
 export function setupCheckpoints(
   pi: ExtensionAPI,
@@ -332,7 +357,10 @@ export function setupCheckpoints(
     active = undefined;
     if (select(ctx)) {
       active = ctx.sessionManager;
-      dispose = registerReplay(ctx.sessionManager, source);
+      dispose = registerReplay(ctx.sessionManager, {
+        ...source,
+        feedback: recordFeedback,
+      });
     }
   });
   pi.on("session_shutdown", () => {
@@ -380,7 +408,12 @@ function protectRequests(pi: ExtensionAPI, selected: Gate, allowed: Gate) {
       const branch = ctx.sessionManager.getBranch();
       const rows = working(readView(ctx.sessionManager));
       const receipt = takeReceipt(ctx.sessionManager);
-      check(isDeepStrictEqual(receipt ?? rows.map((r) => r.message), messages));
+      check(
+        isDeepStrictEqual(
+          receipt ?? rows.map((r) => r.message),
+          undecorated(ctx.sessionManager, messages),
+        ),
+      );
       const prefix = carry(branch);
       fits(ctx, [
         ...prefix.map((r) => r.message),

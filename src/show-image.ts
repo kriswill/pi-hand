@@ -42,6 +42,14 @@ function parse(command: string) {
   }
   return undefined;
 }
+function remoteName(path: string, file: string) {
+  // Check both the supplied and expanded name, including mixed Windows
+  // separators and device namespaces. Never stat a UNC target.
+  return (
+    [path, file].some((name) => /^[\\/]{2}/u.test(name)) ||
+    /^[a-z][\w+.-]*:\/\//iu.test(path)
+  );
+}
 export function showImage(
   command: string,
   ctx: ExtensionContext,
@@ -61,7 +69,11 @@ export function showImage(
     return receipt('Use pi-hand:show {"path":"chart.png"}.');
   }
   try {
-    const pic = attachment(imagePath(ctx.cwd, path));
+    const file = imagePath(ctx.cwd, path);
+    if (remoteName(path, file)) {
+      return receipt("Use a local image path, not a network path or URL.");
+    }
+    const pic = attachment(file);
     if (!bounded(pic)) {
       return receipt("Choose an image up to 16 megapixels.");
     }

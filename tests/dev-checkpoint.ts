@@ -23,7 +23,7 @@ const root = join(home, "checkout"),
 async function run(
   path: string,
   message: string,
-  mode: "default" | "off" | "protected" = "default",
+  mode: "default" | "off" | "protected" | "feedback" = "default",
 ) {
   const events: Array<Event> = [];
   const rpc = rpcTransport(
@@ -44,6 +44,7 @@ async function run(
         "--standalone-hand-client",
         "--standalone-hand-review-v1",
         ...(mode === "protected" ? ["--standalone-hand-pictx"] : []),
+        ...(mode === "feedback" ? ["--standalone-hand-feedback"] : []),
         "--no-extensions",
         "--no-mcp",
         "--provider",
@@ -112,6 +113,18 @@ try {
   await run(path, "RESUME");
   assert.match(JSON.stringify(requests.at(-1)), /SUMMARY_FIXTURE/);
   assert.doesNotMatch(JSON.stringify(requests), /DROP_RAW|BRIEF_RAW/);
+  requests.length = 0;
+  fixture.bashCall = {
+    command: "printf FEEDBACK_RESULT",
+    description: "Check feedback",
+  };
+  const notes = await run(path, "FEEDBACK", "feedback");
+  assert.doesNotMatch(notes, /Working projection blocked/);
+  assert.equal(requests.length, 2);
+  const wire = JSON.stringify(requests.at(-1));
+  assert.match(wire, /FEEDBACK_RESULT.*pi-hand: context ~/);
+  assert.doesNotMatch(wire, /DROP_RAW|BRIEF_RAW/);
+  fixture.bashCall = undefined;
   requests.length = 0;
   fixture.nextInput = 7800;
   await run(sibling, "CONTROL", "off");
