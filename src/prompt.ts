@@ -35,7 +35,7 @@ function base(
   }
   if (dev) {
     text +=
-      "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/ or tui/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
+      "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/, tui/ or dev/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
     if (reload) {
       text +=
         " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes. If work must continue after a pending dev reload, start your final reply with exactly `Handoff after reload:` and summarize the objective, completed steps, outstanding work and verification. This requests one automatic follow-up. Omit it when done or awaiting user input.";

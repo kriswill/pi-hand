@@ -19,6 +19,7 @@ const run = Bun.spawnSync(
     "bin",
     "windows",
     "dev",
+    "start.ts",
   ],
   { stderr: "inherit" },
 );

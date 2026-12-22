@@ -44,11 +44,12 @@
     ]
   },
   "scripts": {
+    "worktree": "bun --no-env-file scripts/worktree.ts",
     "test": "bun test",
     "typecheck": "bun check --no-script",
     "lint": "bun scripts/lint.ts",
     "lint:prune": "bun scripts/lint.ts --prune",
-    "lint:strict": "bun lint --no-script --config=oxlint.config.ts --max-warnings=0 --all src tui tests scripts bin windows dev",
+    "lint:strict": "bun lint --no-script --config=oxlint.config.ts --max-warnings=0 --all src tui tests scripts bin windows dev start.ts",
     "smoke": "bun run tests/smoke.ts",
     "telemetry": "bun run tests/telemetry.ts",
     "tui": "bun run tests/tui.ts",
@@ -68,7 +69,7 @@
     "check:windows": "bash scripts/check-windows.sh",
     "release:local": "bash scripts/package.sh",
     "release:check": "bash scripts/check-release.sh",
-    "format:check": "bun fmt --check oxlint.config.ts src tui tests scripts bin windows dev",
+    "format:check": "bun fmt --check oxlint.config.ts src tui tests scripts bin windows dev start.ts",
     "ci:pr": "bash scripts/ci.sh pr",
     "ci:build": "bash scripts/ci.sh build",
     "ci:terminal": "bash scripts/ci.sh terminal",

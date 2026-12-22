@@ -191,7 +191,7 @@ export class Restart {
       }
       process.execve(
         process.execPath,
-        [process.execPath, devLauncher, ...args],
+        [process.execPath, "--no-env-file", devLauncher, ...args],
         {
           ...process.env,
           PI_HAND_RELOAD_ID: id,

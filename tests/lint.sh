@@ -9,6 +9,7 @@ ln -s "$PWD/node_modules" "$work/node_modules"
 cp scripts/lint.ts "$work/"
 cd "$work"
 mkdir src tui tests scripts bin windows dev
+echo 'export {};' >start.ts
 for dir in tui tests scripts bin windows dev; do echo 'export {};' > "$dir/empty.ts"; done
 probe() {
   echo 'export function example() {'

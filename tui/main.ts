@@ -31,7 +31,12 @@ function resume(file: string, config: Options, id: string) {
       : installed
         ? "zip"
         : "source";
-  const command = resumeLauncher(mode, cwd, !!key);
+  const command =
+    cwd === root &&
+    (devLauncher === join(root, "start.ts") ||
+      devLauncher === join(root, "scripts/dev-windows.ts"))
+      ? "bun start"
+      : resumeLauncher(mode, cwd, !!key);
   const hint = resumeCommand(
     root,
     session,

@@ -34,7 +34,7 @@ task() {
     shell) bun run tests/shell.ts ;;
     product) bun run product ;;
     setup) bash tests/dev-bun.sh ;;
-    reload) bun tests/dev-reload.ts; bun tests/dev-drive.ts ;;
+    reload) bun tests/dev-reload.ts; bun tests/dev-drive.ts; bun tests/dev-worktrees.ts ;;
     npm) bun run pack:npm ;;
     zip) bun run release:windows ;;
     login) bash tests/installed-login.sh ;;

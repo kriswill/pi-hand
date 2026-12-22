@@ -1,0 +1,3 @@
+# Checkout commands must not implicitly export .env into the agent or its tools.
+# Only the worktree helper reads the primary checkout's local settings.
+env = false

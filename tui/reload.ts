@@ -175,7 +175,7 @@ function watchSources(
   request: (reason: string) => void,
 ) {
   const watchers: Array<FSWatcher> = [];
-  for (const dir of ["src", "tui"]) {
+  for (const dir of ["src", "tui", "dev"]) {
     const failed = () => client.warn(`Cannot watch ${dir}/. Use /reload.`);
     try {
       const watcher = watch(join(root, dir), { recursive: true }, (_, file) => {
@@ -203,6 +203,8 @@ async function builds(root: string) {
         entrypoints: [
           join(root, "tui/main.ts"),
           join(root, "scripts/dev-profile.ts"),
+          join(root, "dev/viewer.ts"),
+          join(root, "dev/guest.ts"),
         ],
         root,
         target: "bun",
