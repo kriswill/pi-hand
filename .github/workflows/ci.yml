@@ -24,6 +24,8 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: ./.github/actions/linux-setup
+        with:
+          tool: zip
       - name: Reject lint debt added by hand
         env:
           BASE: ${{ github.event.pull_request.base.sha }}

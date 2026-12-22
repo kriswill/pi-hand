@@ -7,7 +7,7 @@ cd -P -- "$(dirname -- "$0")/.."
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf -- "$work"' EXIT
 (cd dist; sha256sum -c pi-hand-windows.zip.sha256)
-python3 -m zipfile -e dist/pi-hand-windows.zip "$work"
+bun -e 'await new Bun.Archive(Bun.file("dist/pi-hand-windows.zip"), {format:"zip"}).extract(process.argv[1])' "$work"
 repo=$PWD
 app=$work/pi-hand
 pi=$PWD/node_modules/@earendil-works/pi-coding-agent

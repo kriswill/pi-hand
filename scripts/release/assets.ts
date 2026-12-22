@@ -75,40 +75,13 @@ export function download(e: Evidence, name: string, dir: string) {
     `sha256:${digest(archive)}` === expected,
     "Artifact archive digest mismatch",
   );
-  extract(name, archive, dir);
+  run(
+    process.execPath,
+    ["--no-env-file", join(import.meta.dir, "extract.ts"), name, archive, dir],
+    {},
+    30_000,
+  );
   return { id: number(artifact), digest: expected };
-}
-function extract(name: string, archive: string, dir: string) {
-  const files =
-    name === "pi-hand-npm"
-      ? ["pi-hand.tgz"]
-      : ["pi-hand-windows.zip", "pi-hand-windows.zip.sha256"];
-  for (const file of files) {
-    const data = Bun.spawnSync(
-      [
-        "python3",
-        "-I",
-        "-c",
-        `import sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as z:
-    f=sys.argv[2]
-    if z.namelist().count(f)!=1 or z.getinfo(f).file_size>64000000: sys.exit(1)
-    sys.stdout.buffer.write(z.read(f))`,
-        archive,
-        file,
-      ],
-      {
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: 30_000,
-      },
-    );
-    requireThat(
-      data.exitCode === 0 && data.stdout.length > 0,
-      `Missing ${file}`,
-    );
-    writeFileSync(join(dir, file), data.stdout, { flag: "wx" });
-  }
 }
 export function inspect(e: Evidence, dir: string) {
   const archive = download(e, "pi-hand-npm", dir);
