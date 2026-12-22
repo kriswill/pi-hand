@@ -82,7 +82,13 @@ function activityRows(
     rows.push(attached ? paint("dim", " ┆") : "");
   }
   rows.push(
-    " " + activity(run.activityPhase, run.elapsed, run.outputTokens, width - 1),
+    " " +
+      activity(
+        run.activityPhase,
+        run.elapsed,
+        { input: run.inputTokens, output: run.outputTokens },
+        width - 1,
+      ),
   );
   if (terminal.rows >= 14) {
     rows.push("");

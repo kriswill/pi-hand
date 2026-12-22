@@ -52,7 +52,7 @@ test("opposite result order stays paired live and on replay, not by position or 
   run.message(both);
   run.message(second);
   expect(screen()).toMatch(
-    /… Find primary revision[\s\S]*✗ Find replica revision/,
+    /\$ Find primary revision[\s\S]*⊘ Find replica revision/,
   );
   run.message(first);
   chat.toggle();
@@ -152,8 +152,47 @@ test("live non-execution uses Pi duration presence, not text or old session defa
   run.message(failure);
   run.message({ ...failure, toolCallId: "b" });
   expect(screen()).toMatch(
-    /primary revision[\s\S]*╰ Not executed[\s\S]*replica revision[\s\S]*╰ Failed/,
+    /primary revision[\s\S]*Not executed[\s\S]*replica revision[\s\S]*Failed/,
   );
   run.reconcile([both, failure, second], true, () => chat.clear());
   expect(screen()).not.toContain("Not executed");
+});
+
+test("only a paired result gets a check; verified aborts differ from shell errors", () => {
+  const { run, chat, screen } = client();
+  run.message(both);
+  run.event({
+    type: "tool_execution_end",
+    toolName: "bash",
+    toolCallId: "a",
+    isError: false,
+    durationMs: 50,
+    result: {},
+  });
+  expect(screen()).toContain("$ Find primary revision");
+  expect(screen()).toContain("awaiting result");
+  expect(screen()).not.toContain("✓");
+  const success = labeledReceipt(
+    "private\nsecond",
+    "primary",
+    "Exit code: 0 · 0.050s",
+    false,
+  );
+  chat.result("a", success.body, false, false, success.details);
+  const interrupted = labeledReceipt(
+    "",
+    "replica",
+    "Command aborted · 1.250s",
+    false,
+  );
+  chat.result("b", interrupted.body, true, false, interrupted.details);
+  expect(screen()).toContain("✓ Find primary revision");
+  expect(screen()).toContain("2 lines · 0.050s");
+  expect(screen()).not.toContain("private");
+  expect(screen()).toContain("■ Find replica revision");
+  expect(screen()).toContain("Interrupted · 1.250s");
+  chat.tool("c", "bash", replica.arguments);
+  chat.result("c", "Command aborted · 1.250s\nunrelated output", true);
+  expect(screen()).toContain("⊘ Find replica revision");
+  expect(screen()).not.toContain("unrelated output");
 });

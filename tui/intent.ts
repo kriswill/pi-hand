@@ -6,7 +6,12 @@ import { branch, indent, paint, rail } from "./view-style.ts";
 import { syntaxLines } from "./syntax.ts";
 import type { Call } from "./view-tools.ts";
 
-type Item = Call & { status?: string; done?: boolean; clipped?: boolean };
+type Item = Call & {
+  status?: string;
+  done?: boolean;
+  summary?: string;
+  interrupted?: boolean;
+};
 // A distinct component per input. The live completion event can arrive before
 // Pi publishes the ordered message; only the latter supplies durable output.
 export class IntentCalls {
@@ -52,13 +57,19 @@ export class IntentCalls {
     }
     this.pending.delete(id);
     const receipt = splitReceipt(text, details);
-    call.clipped = receipt?.clipped;
+
     call.output = localText(receipt?.output ?? text);
     call.failed = failed;
     call.status =
       failed && call.status
         ? call.status
         : outcome(failed, call.output, receipt);
+    call.interrupted =
+      failed && receipt?.status?.startsWith("Command aborted · ");
+    if (call.interrupted) {
+      call.status = receipt?.status?.replace("Command aborted", "Interrupted");
+    }
+    call.summary = summary(call);
     return true;
   }
   close(status = "No completed result") {
@@ -72,14 +83,17 @@ export class IntentCalls {
 function missing(call: Item, status: string) {
   call.failed = true;
   call.status = status;
+  call.interrupted = status.startsWith("Interrupted");
 }
 function render(call: Item, width: number, open: boolean) {
   const room = width - 4;
-  const icon = call.failed
-    ? paint("error", "✗")
-    : call.output !== undefined
-      ? paint("success", "✓")
-      : paint("accent", "…");
+  const icon = call.interrupted
+    ? paint("warning", "■")
+    : call.failed
+      ? paint("error", "⊘")
+      : call.output !== undefined
+        ? paint("success", "✓")
+        : paint("accent", "$");
   const title = `${icon} ${call.label}`;
   const rows = [rail];
   const lines = open
@@ -99,62 +113,60 @@ function appendDetails(
 ) {
   const state =
     call.status ?? (call.done ? "Finished · awaiting result" : "Running…");
-  if (!open && !call.failed) {
-    if (
-      (call.done && !call.status) ||
-      call.clipped ||
-      (!call.output && call.status)
-    ) {
-      rows.push(indent + truncateToWidth(state, room));
+  if (!open) {
+    if (call.done || call.status) {
+      rows.push(
+        indent +
+          truncateToWidth(
+            paint(color(call), `  ${call.summary ?? state}`),
+            room,
+          ),
+      );
     }
     return;
   }
-  appendInput(rows, call, room, open);
-  appendBody(rows, call, room, open);
-  const end = paint(call.failed ? "error" : "muted", `╰ ${state}`);
+  const input =
+    paint("accent", "$ ") +
+    syntaxLines(localText(call.command), "bash").join("\n");
+  for (const line of wrapTextWithAnsi(input, room)) {
+    rows.push(indent + line);
+  }
+  if (call.output) {
+    const body = wrapTextWithAnsi(call.output, Math.max(2, room - 2));
+    for (const line of body) {
+      rows.push(indent + paint("muted", (room >= 4 ? "│ " : "") + line));
+    }
+  }
+  const end = paint(color(call), `╰ ${state}`);
   for (const line of wrapTextWithAnsi(end, room)) {
     rows.push(indent + line);
   }
 }
-function appendInput(
-  rows: Array<string>,
-  call: Item,
-  room: number,
-  open: boolean,
-) {
-  const command = localText(call.command);
-  const input = open
-    ? wrapTextWithAnsi(
-        paint("accent", "$ ") + syntaxLines(command, "bash").join("\n"),
-        room,
-      )
-    : [truncateToWidth("$ " + command.replaceAll(/\s+/gu, " "), room)];
-  for (const line of input) {
-    rows.push(indent + line);
+
+// Do not infer a cause from the last line of a compound shell command.
+// Keep successful output folded: it can include sensitive or very long text.
+function summary(call: Item) {
+  const status = call.status ?? "";
+  if (call.interrupted || !call.output) {
+    return status;
   }
-}
-function appendBody(
-  rows: Array<string>,
-  call: Item,
-  room: number,
-  open: boolean,
-) {
-  if (call.output) {
-    const body = wrapTextWithAnsi(call.output, Math.max(2, room - 2));
-    if (!open && body.length > 3) {
-      rows.push(indent + truncateToWidth("… click for full output", room));
-    }
-    for (const line of open ? body : folded(body, call)) {
-      rows.push(indent + paint("muted", (room >= 4 ? "│ " : "") + line));
-    }
+  const lines = call.output.trimEnd().split("\n");
+  const size = `${lines.length} ${lines.length === 1 ? "line" : "lines"}`;
+  if (!call.failed) {
+    return `${size} · ${status.replace(/^OK · Exit code: 0 · /u, "")}`;
   }
+  if (status === "Not executed") {
+    const reason = lines
+      .find((line) => line.trimStart().startsWith("- "))
+      ?.trim()
+      .slice(2);
+    return reason ? `${status} · ${reason}` : status;
+  }
+  const detail =
+    lines.length === 1 ? `output: ${lines[0]}` : `${size} · click to expand`;
+  return `${status} · ${detail}`;
 }
 
-// Keep validation diagnostics ahead of Pi's potentially very large argument
-// dump. Preview selection never determines whether the command ran.
-function folded(body: Array<string>, call: Item) {
-  return call.status === "Not executed" ||
-    call.output?.startsWith("Validation failed for tool ")
-    ? body.slice(0, 3)
-    : body.slice(-3);
+function color(call: Item) {
+  return call.interrupted ? "warning" : call.failed ? "error" : "muted";
 }

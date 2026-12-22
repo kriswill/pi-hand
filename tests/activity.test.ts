@@ -5,7 +5,9 @@ import {
 } from "@earendil-works/pi-tui";
 import { activity, activityClock, wordmark } from "../tui/activity.ts";
 
-test("phase color changes without moving text, and motion can be disabled", () => {
+const usage = { input: 100, output: 32 };
+const empty = { input: 0, output: 0 };
+test("activity stays aligned and motion can be disabled", () => {
   for (const phase of [
     "Thinking",
     "Running",
@@ -14,30 +16,35 @@ test("phase color changes without moving text, and motion can be disabled", () =
     "Retrying 1/3",
   ]) {
     const frame = (time: number, animate: boolean) =>
-      activity(phase, time, 32, 80, animate, false);
+      activity(phase, time, usage, 80, animate, false);
     expect(frame(0, true)).not.toBe(frame(0.7, true));
-    expect(plain(frame(0, true))).toBe(plain(frame(0.7, true)));
+    expect(plain(frame(0, true)).slice(1)).toBe(
+      plain(frame(0.7, true)).slice(1),
+    );
+    if (phase === "Running") {
+      expect(plain(frame(0, true))[0]).not.toBe(plain(frame(0.7, true))[0]);
+    }
     expect(frame(0, false)).toBe(frame(0.7, false));
-    expect(activity(phase, 0, 32, 80, false, true)).toBe(
-      `● ${phase}…  0s · ↓ 32 tokens · esc to interrupt`,
+    expect(activity(phase, 0, usage, 80, false, true)).toBe(
+      `● ${phase}…  0s · turn ↑ 100 ↓ 32 tokens · esc to interrupt`,
     );
     for (const width of [6, 16, 24, 36, 54]) {
       expect(
-        visibleWidth(activity(phase, 61, 9999, width)),
+        visibleWidth(activity(phase, 61, usage, width)),
       ).toBeLessThanOrEqual(width);
     }
   }
-  expect(plain(activity("Running", 61, 0, 80))).toBe(
+  expect(plain(activity("Running", 61, empty, 80, false))).toBe(
     "● Running…  1m 01s · esc to interrupt",
   );
 });
 
 test("the tangerine activity pulse stays within truecolor range", () => {
-  expect(activity("Running", 0, 0, 80, true, false)).toContain(
-    "38;2;255;149;0m●",
+  expect(activity("Running", 0, empty, 80, true, false)).toContain(
+    "38;2;255;149;0m⠋",
   );
-  expect(activity("Running", 1, 0, 80, true, false)).toContain(
-    "38;2;255;191;42m●",
+  expect(activity("Running", 1, empty, 80, true, false)).toContain(
+    "38;2;255;191;42m⠋",
   );
 });
 

@@ -143,10 +143,7 @@ Only for fixture: SKILL_BODY_7913`,
   keys("/skill:fixture test instructions", "Enter");
   const folded = await waitFor("Worked for");
   assert.match(folded, /› \/skill:fixture test instructions/);
-  assert.match(
-    folded,
-    /\$ printf[\s\S]*Validation failed for tool [^\n]*bash[\s\S]*description:[^\n]*160[\s\S]*Not executed/,
-  );
+  assert.match(folded, /Not executed · description:[^\n]*160/);
   assert.doesNotMatch(folded, /SKILL_BODY_7913|TAIL_ARGS/);
   assert.equal(requests.length, 2);
   assert.match(
@@ -159,7 +156,7 @@ Only for fixture: SKILL_BODY_7913`,
   );
   await click("click for skill instructions");
   await waitFor("SKILL_BODY_7913");
-  await click("click for full output");
+  await click("Not executed");
   await waitFor("TAIL_ARGS");
   keys("C-d");
   await waitFor("EXIT=0");
