@@ -47,14 +47,17 @@ function check(ok: unknown): asserts ok {
     throw Error("Unsafe checkpoint");
   }
 }
-function eligible(ctx: ExtensionContext) {
+function eligible(ctx: ExtensionContext, ordinary = false) {
   const model = ctx.model;
   check(
     ctx.isProjectTrusted() &&
       ctx.sessionManager.getSessionFile() &&
       !ctx.signal?.aborted,
   );
-  check(model && recallDestination(ctx));
+  check(
+    model &&
+      ((ordinary && model.api === "pi-virtual") || recallDestination(ctx)),
+  );
   const registered = ctx.modelRegistry.find(model.provider, model.id);
   check(registered?.baseUrl === model.baseUrl && registered.api === model.api);
   return registered;
@@ -189,7 +192,12 @@ function transcript(rows: Rows) {
     .join("\n");
 }
 function fits(ctx: ExtensionContext, messages: Messages) {
-  const m = eligible(ctx);
+  const m = eligible(ctx, true);
+  // A virtual selection can have unknown limits until Pi routes the call.
+  // It never authorizes an independent summary request (see compact).
+  if (m.api === "pi-virtual" && !m.contextWindow) {
+    return;
+  }
   check(
     messages.reduce(
       (n, r) => n + estimateTokens(r),
@@ -404,7 +412,6 @@ function protectRequests(pi: ExtensionAPI, selected: Gate, allowed: Gate) {
     }
     try {
       check(allowed(ctx));
-      eligible(ctx);
       const branch = ctx.sessionManager.getBranch();
       const rows = working(readView(ctx.sessionManager));
       const receipt = takeReceipt(ctx.sessionManager);

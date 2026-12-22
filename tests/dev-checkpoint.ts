@@ -31,7 +31,7 @@ function settings(keepRecentTokens: number) {
 async function run(
   path: string,
   message: string,
-  mode: "default" | "off" | "protected" | "feedback" = "default",
+  mode: "default" | "off" | "protected" | "feedback" | "virtual" = "default",
 ) {
   const events: Array<Event> = [];
   const rpc = rpcTransport(
@@ -48,6 +48,9 @@ async function run(
       args: [
         "-e",
         join(root, "scripts/dev-profile.ts"),
+        ...(mode === "virtual"
+          ? ["-e", join(root, "tests/checkpoint-virtual.ts")]
+          : []),
         "--standalone-hand",
         "--standalone-hand-client",
         "--standalone-hand-review-v1",
@@ -58,7 +61,7 @@ async function run(
         "--provider",
         "localtest",
         "--model",
-        "fixture",
+        mode === "virtual" ? "router" : "fixture",
         "--session",
         path,
       ],
@@ -167,6 +170,12 @@ try {
     /cannot verify protected user history/,
   );
   assert.equal(requests.length, 0);
+  const virtual = join(home, "virtual.jsonl");
+  const routed = await run(virtual, "ROUTE", "virtual");
+  assert.doesNotMatch(routed, /Working projection blocked/);
+  assert.equal(requests.length, 1);
+  assert.ok(requests[0]?.tools?.length);
+  assert.match(JSON.stringify(requests[0]), /ROUTE/);
   console.log(
     "Dev default: working prompt, automatic checkpoint, fresh process resume, explicit opt-out and protected rollover passed.",
   );
