@@ -230,7 +230,26 @@ export function setupImageWindow(
       return undefined;
     }
   });
-  return makeOffer(pi, work, available);
+  return {
+    offer: makeOffer(pi, work, available),
+    correction(command: string, ctx: ExtensionContext) {
+      const key = bareReference(command);
+      if (key && available(ctx) && canPropose(pi, ctx)) {
+        return reply(
+          `One image per request. Run this command alone, not in parallel:\npictx image ${key}`,
+        );
+      }
+      return undefined;
+    },
+  };
+}
+// Syntax only: never resolve an ID or touch a pending offer for malformed input.
+function bareReference(command: string) {
+  const parts = command.split(/; */u);
+  const bare = /^pictx (img-[0-9a-f]{20}-\d{1,10}|show-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4})$/u;
+  return parts.every((part) => bare.test(part))
+    ? parts[0]?.slice(6)
+    : undefined;
 }
 function expired(manager: Manager, key: string, destination: string) {
   return (
