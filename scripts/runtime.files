@@ -54,12 +54,14 @@ src/feedback.ts
 src/head-tail.ts
 src/index.ts
 src/live.ts
+src/local-image.ts
 src/metrics.ts
 src/output.ts
 src/presentation.ts
 src/profile.ts
 src/prompt.ts
 src/question.ts
+src/show-image.ts
 src/standalone.ts
 src/telemetry.ts
 src/timeline.ts

@@ -1,3 +1,4 @@
+import { showHint } from "./show-image.ts";
 import { askHint } from "./question.ts";
 import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
 import { PREAMBLE, STANDALONE_PREAMBLE, shellOnly } from "./profile.ts";
@@ -31,7 +32,7 @@ function base(
 ) {
   let text = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
   if (ask) {
-    text += "\n" + askHint;
+    text += "\n" + askHint + "\n" + showHint;
   }
   if (dev) {
     text +=

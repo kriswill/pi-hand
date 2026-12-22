@@ -11,7 +11,7 @@ import {
   registerReplay,
 } from "../src/context/projection.ts";
 import { present, field } from "../src/values.ts";
-// Only the synthetic before-compact experiment creates these checkpoints.
+// Only the opt-in before-compact experiment creates these checkpoints.
 // Replay original records (not copies embedded in untrusted summary text).
 export function workingCheckpoint(entry: SessionEntry) {
   return (

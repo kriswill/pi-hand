@@ -12,6 +12,8 @@ bun start                     # live TypeScript, pinned local Pi
 
 `bun start --demo` uses a temporary profile and loopback provider. `bun start --resume ID` resumes a conversation in this checkout. Use the full printed hint to preserve tool and integration restrictions. A tool list that cannot be safely printed suppresses the hint. `/status` shows `TypeScript source`. Each checkout has its own dependencies, working directory, sessions by project, watchers and driver. Your normal Pi profile, credentials and [theme preference](CLIENT.md#theme-and-highlight) are shared unless you set `PI_CODING_AGENT_DIR`. For the packaged client, use `pi-hand`. See [Release](RELEASE.md) for the Linux source archive and [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout) for extension testing.
 
+Saved, trusted `bun start` sessions use [experimental working checkpoints](#working-checkpoints-in-development) by default. For ordinary Pi compaction, launch with `PI_HAND_DEV_CHECKPOINTS=0 bun start`.
+
 ### Linux or macOS
 
 Check `command -v bun`, `command -v bash` and `bun --version`. If Bun is missing, add its installation directory (usually `~/.bun/bin`) to your shell’s PATH.
@@ -176,3 +178,11 @@ This project was developed with substantial AI assistance. Coding agents wrote a
 `bash scripts/check-upstream.sh latest` packs the current extension, installs the npm stable Pi CLI in a temporary directory and tests actual loopback requests against that host. This checks extension loading, off/on behavior, prompts, tool restrictions and Bash output, not standalone UI or full upstream compatibility. `bash scripts/check-upstream.sh next` tests a published preview if available, otherwise prints a skip notice.
 
 The separate **Pi extension compatibility** workflow runs weekly and on manual dispatch. Investigate stable failures; the preview job is advisory. Neither changes dependency pins, publishes a package or gates the release. `bun run ci` still qualifies the packaged standalone runtime against pinned Pi 1.10.0.
+
+### Working checkpoints in development
+
+In trusted, saved `bun start` sessions rooted in this checkout, automatic threshold and overflow compaction use the [working-checkpoint experiment](M3.md#local-experiment-working-checkpoints-synthetic-only). New and resumed sessions use the same policy, including after source reloads. No per-session file or PID binding is needed. Installed clients, the extension and `--no-session` keep ordinary behavior. Explicit `--hand-pictx` selects protected rollover instead. No edit or recall permissions change.
+
+Pi still controls when to compact. The selected registered model receives the projected retired prefix in a separate tool-free request (up to 4,096 output tokens, 120 seconds). Virtual models still route ordinary requests through Pi, but cannot authorize a separate summary call. Select a physical model to compact. Manual compaction and tree summaries are disabled while this policy is active. An unsafe cut, including a first turn with no older whole turn to summarize, cancels without falling back to original history. `pictx evidence` lists archived metadata, not raw results.
+
+For a comparison, start a separate session with `PI_HAND_DEV_CHECKPOINTS=0 bun start` (PowerShell: set `$env:PI_HAND_DEV_CHECKPOINTS = '0'` before launching). Keep the same policy when resuming: without replay, retained originals may reappear and carried user inputs may disappear. This is not redaction. Run `bun tests/dev-checkpoint.ts` for the offline default, resume, opt-out and protected rollover checks.

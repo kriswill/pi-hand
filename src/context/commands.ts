@@ -17,6 +17,7 @@ import type {
 import type { setupProposals } from "./proposals.ts";
 import {
   activeDecisions,
+  recordReceipt,
   project,
   readView,
   resetDecision,
@@ -157,11 +158,10 @@ export function setupContext(
     const result = project(view, messages);
     state.warning = "";
     const projected = result?.messages ?? messages;
-    return (
-      recall?.report(view, projected, ctx) ??
-      proposals?.report(projected, ctx) ??
-      result
-    );
+    const receipt =
+      recall?.report(view, projected, ctx) ?? proposals?.report(projected, ctx);
+    recordReceipt(ctx.sessionManager, receipt?.messages);
+    return receipt ?? result;
   }
   return operator(pi, enabled, state, reset);
 }

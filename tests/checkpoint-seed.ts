@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkpointView } from "./checkpoint-replay.ts";
+import { checkpointView } from "../dev/checkpoint-replay.ts";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { imageTarget } from "../src/context/image-edit.ts";
 import { readView, kind } from "../src/context/projection.ts";

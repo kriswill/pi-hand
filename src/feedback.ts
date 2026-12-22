@@ -1,3 +1,4 @@
+import { replayFor } from "./context/projection.ts";
 import { candidates, reviewGate } from "./context/strategy.ts";
 import type { Dynamic } from "./context/strategy.ts";
 import type {
@@ -68,7 +69,7 @@ export function setupFeedback(
     if (!result || !active()) {
       return;
     }
-    return withFeedback(
+    const decorated = withFeedback(
       messages,
       result.id,
       () => ctx.getContextUsage(),
@@ -84,6 +85,8 @@ export function setupFeedback(
       },
       separateStats(ctx),
     );
+    trackFeedback(ctx.sessionManager, messages, decorated);
+    return decorated;
   });
   return {
     active,
@@ -95,6 +98,19 @@ export function setupFeedback(
   };
 }
 
+function trackFeedback(
+  manager: object,
+  messages: ContextEvent["messages"],
+  decorated: ReturnType<typeof withFeedback>,
+) {
+  if (decorated) {
+    replayFor(manager)?.feedback?.(
+      manager,
+      messages.at(-1),
+      decorated.messages.at(-1),
+    );
+  }
+}
 function usable(
   current?: ContextUsage,
 ): current is ContextUsage & { tokens: number } {

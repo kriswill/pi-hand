@@ -2,15 +2,19 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { driver } from "../dev/driver.ts";
 import { resolve } from "node:path";
+import { devCheckpoints } from "../dev/checkpoint-default.ts";
 import { setupStandalone } from "../src/standalone.ts";
 
 export default function devProfile(pi: ExtensionAPI) {
   const root = resolve(import.meta.dirname, "..");
-  if (
-    process.platform === "win32" ||
-    typeof Bun === "undefined" ||
-    process.cwd() !== root
-  ) {
+  if (typeof Bun === "undefined" || process.cwd() !== root) {
+    setupStandalone(pi, true);
+    return;
+  }
+  devCheckpoints(pi, root, () => installProfile(pi, root));
+}
+function installProfile(pi: ExtensionAPI, root: string) {
+  if (process.platform === "win32") {
     setupStandalone(pi, true);
     return;
   }

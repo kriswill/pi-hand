@@ -5,7 +5,7 @@ import { clipboardImage, pasteChoice } from "./paste.ts";
 import { attachment } from "./input.ts";
 import type { Picture } from "./view.ts";
 import { localImageLinks } from "./artifacts.ts";
-import { resolve } from "node:path";
+import { imagePath, imageProblem } from "../src/local-image.ts";
 type Draft = {
   uncertain?: boolean;
   text: string;
@@ -108,10 +108,20 @@ export class Drafts {
   }
   stagePath = (path: string) => {
     const { chat } = this.client;
+    let pic: Picture;
     try {
-      this.stage(attachment(path), path);
+      pic = attachment(imagePath(this.client.config.cwd, path));
     } catch (error) {
-      chat.note(String(error), true);
+      chat.note(imageProblem(error, path), true);
+      return;
+    }
+    try {
+      this.stage(pic, path);
+    } catch (error) {
+      chat.note(
+        error instanceof Error ? error.message : "Could not attach image.",
+        true,
+      );
     }
   };
 
@@ -125,7 +135,7 @@ export class Drafts {
           chat.picture(pic);
           ui.scrollToBottom();
         } catch (error) {
-          chat.note(String(error), true);
+          chat.note(imageProblem(error, path), true);
         }
       })
     ) {
@@ -205,7 +215,7 @@ export class Drafts {
   showPreview(path: string) {
     const { config, chat, menu } = this.client;
     if (path) {
-      this.preview(resolve(config.cwd, path));
+      this.preview(imagePath(config.cwd, path));
     } else {
       const links = localImageLinks(chat.lastImageReply, config.cwd);
       if (!links.length) {

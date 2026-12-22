@@ -1,3 +1,4 @@
+import { showCommand, showImage } from "./show-image.ts";
 import { askCommand, askUser } from "./question.ts";
 import { present } from "./values.ts";
 import { publish } from "./client-channel.ts";
@@ -46,7 +47,11 @@ type NativeCall = NonNullable<
 >;
 export type Bash = ToolDefinition<
   BashParameters,
-  | (BashToolDetails & { piHandSeparator?: number; piHandQuestion?: 1 })
+  | (BashToolDetails & {
+      piHandSeparator?: number;
+      piHandQuestion?: 1;
+      piHandShow?: 1;
+    })
   | undefined,
   Row & Parameters<NativeCall>[2]["state"]
 >;
@@ -155,6 +160,21 @@ function developmentCommand(
   }
   return undefined;
 }
+function interactive(
+  command: string,
+  ctx: ExtensionContext,
+  allowed: ((ctx: ExtensionContext) => boolean) | undefined,
+  timeout: number,
+  signal?: AbortSignal,
+) {
+  if (showCommand.test(command.trimStart())) {
+    return showImage(command, ctx, allowed, signal);
+  }
+  if (askCommand.test(command.trimStart())) {
+    return askUser(command, ctx, allowed, timeout, signal);
+  }
+  return undefined;
+}
 function executor(
   pi: BashHost,
   cwd: string,
@@ -171,10 +191,9 @@ function executor(
     update,
     ctx,
   ) => {
-    if (askCommand.test(command.trimStart())) {
-      return askUser(command, ctx, questions, timeout, signal);
-    }
-    const dev = developmentCommand(command, extra, ctx, canReload, signal);
+    const dev =
+      interactive(command, ctx, questions, timeout, signal) ??
+      developmentCommand(command, extra, ctx, canReload, signal);
     if (dev) {
       return dev;
     }

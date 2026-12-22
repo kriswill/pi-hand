@@ -56,16 +56,34 @@ export function decisions(branch: Array<SessionEntry>) {
 }
 
 // Session data cannot opt in; only a local registration can select replay.
+type LastMessage = ContextEvent["messages"][number] | undefined;
 type ReplaySource = {
+  feedback?: (manager: object, before: LastMessage, after: LastMessage) => void;
   decisions: typeof decisions;
   evidence: (args: string, branch: Array<SessionEntry>) => string | undefined;
 };
+// Only the already authorized request-time receipt can differ from replay.
+const receipts = new WeakMap<object, ContextEvent["messages"]>();
+export function takeReceipt(manager: object) {
+  const value = receipts.get(manager);
+  receipts.delete(manager);
+  return value;
+}
+export function recordReceipt(
+  manager: object,
+  messages?: ContextEvent["messages"],
+) {
+  if (messages && sources.has(manager)) {
+    receipts.set(manager, structuredClone(messages));
+  }
+}
 const sources = new WeakMap<object, ReplaySource>();
 export function registerReplay(manager: object, source: ReplaySource) {
   sources.set(manager, source);
   return () => {
     if (sources.get(manager) === source) {
       sources.delete(manager);
+      receipts.delete(manager);
     }
   };
 }
