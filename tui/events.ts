@@ -7,6 +7,7 @@ import type {
   JsonAgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
 import { clean } from "./view.ts";
+import { showKey, shownPicture } from "../src/show-image.ts";
 import { readStatus } from "../src/client-channel.ts";
 import { editLine, ModelReceipt } from "./edit-stage.ts";
 import type { Event } from "./rpc.ts";
@@ -127,6 +128,10 @@ export class Events {
       this.client.dialog.finishDraft(e.statusText, e.statusKey);
       return;
     }
+    if (e.statusKey === showKey) {
+      this.showPicture(e.statusText);
+      return;
+    }
     const signal = readStatus(e.statusKey, e.statusText);
     if (signal?.kind === "reload") {
       this.requestReload(signal.value);
@@ -145,6 +150,15 @@ export class Events {
     }
   }
 
+  private showPicture(data?: string) {
+    const { session, run, chat } = this.client;
+    if (run.busy && !session.closing) {
+      const pic = shownPicture(data, session.state?.sessionId);
+      if (pic) {
+        chat.picture(pic);
+      }
+    }
+  }
   private displayEdit(event?: Edit) {
     const { terminal, edit, chat, dialog, session } = this.client;
     if (!event || session.closing) {
