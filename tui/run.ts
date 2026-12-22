@@ -113,6 +113,7 @@ export class Run {
     for (const message of visible) {
       this.render(message);
     }
+    this.chat.intent?.close();
   }
 
   // Only live completions can settle a turn or change the token meter.
@@ -165,6 +166,8 @@ export class Run {
         displayResult(text, m),
         m.isError,
         questionResult(m.details),
+        m.details,
+        m.toolName,
       );
     }
     if (typeof m.content !== "string") {
@@ -181,6 +184,7 @@ export class Run {
     }
   }
   private assistant(m: Extract<Message, { role: "assistant" }>) {
+    this.chat.intent?.close();
     this.chat.endDelta();
     for (const part of m.content) {
       if (part.type === "text") {
@@ -250,6 +254,7 @@ export class Run {
         this.tools++;
         break;
       case "tool_execution_end":
+        this.chat.intent?.completed(e.toolCallId, e.isError);
         this.tools = Math.max(0, this.tools - 1);
         break;
       case "queue_update":

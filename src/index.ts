@@ -362,6 +362,7 @@ function startSessions(profile: Profile) {
         profile.standalone
           ? (current) => questions(profile, current)
           : undefined,
+        profile.simple(),
       );
     }
     pi.setActiveTools(tools);

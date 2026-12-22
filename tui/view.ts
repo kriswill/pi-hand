@@ -1,3 +1,4 @@
+import { IntentCalls } from "./intent.ts";
 import { ModelReceipt } from "./edit-stage.ts";
 import type { Outcome } from "./run.ts";
 
@@ -161,13 +162,18 @@ export class Conversation extends Container {
       : [],
   );
   private group?: { calls: Array<Call> };
+  readonly intent?: IntentCalls;
   private calls = new Map<string, Call>();
 
   constructor(
     private redraw: () => void,
     private demo = false,
+    simple = false,
   ) {
     super();
+    if (simple) {
+      this.intent = new IntentCalls();
+    }
   }
 
   override clear() {
@@ -176,6 +182,7 @@ export class Conversation extends Container {
     this.lastError = undefined;
     this.hasPictures = false;
     this.lastImageReply = "";
+    this.intent?.close();
     this.calls.clear();
     this.toggles.length = 0;
     this.group = undefined;
@@ -211,6 +218,7 @@ export class Conversation extends Container {
   }
 
   user(text: string, self = false) {
+    this.intent?.close();
     this.group = undefined;
     const spaced = this.children.at(-1)?.endsWithGap;
     const block = parseSkillBlock(text);
@@ -344,6 +352,9 @@ export class Conversation extends Container {
     args: { command?: unknown; description?: unknown },
   ) {
     const call = toolCall(name, args);
+    if (this.intent && call.name === "bash") {
+      return this.expandable(this.intent.add(id, call, args.description));
+    }
     this.calls.set(id, call);
     if (call.name !== "bash") {
       this.group = undefined;
@@ -359,9 +370,23 @@ export class Conversation extends Container {
     }
   }
 
-  result(id: string, text: string, failed: boolean, question = false) {
+  result(
+    id: string,
+    text: string,
+    failed: boolean,
+    question = false,
+    details?: unknown,
+    name = "bash",
+  ) {
+    if (name === "bash" && this.intent?.result(id, text, failed, details)) {
+      return;
+    }
     const call = this.calls.get(id);
     if (!call) {
+      if (this.intent) {
+        this.note("Unmatched tool result · input unavailable", true);
+        return;
+      }
       this.note(text || "Tool result", failed);
       return;
     }
@@ -471,6 +496,11 @@ export class Conversation extends Container {
 
   finish(outcome: Outcome, elapsed: number) {
     this.endDelta();
+    this.intent?.close(
+      outcome === "interrupted"
+        ? "Interrupted · no completed result"
+        : undefined,
+    );
     this.group = undefined;
     for (const call of this.calls.values()) {
       call.failed = true;

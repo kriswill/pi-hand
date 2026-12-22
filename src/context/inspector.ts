@@ -28,6 +28,8 @@ export function photo(value: unknown): Photo | undefined {
   return { type: "image", data, mimeType };
 }
 export interface Entry {
+  outcome?: string;
+  outputLength?: number;
   latest?: boolean;
   tokens?: number;
   originalTokens?: number;
@@ -100,6 +102,11 @@ function entry(raw: string): Entry {
   }
   return {
     id: text(obj, "id"),
+    outputLength: estimate(obj.outputLength),
+    outcome:
+      typeof obj.outcome === "string"
+        ? localText(obj.outcome).replaceAll(/\s+/gu, " ")
+        : undefined,
     latest: typeof obj.latest === "boolean" ? obj.latest : undefined,
     tokens: estimate(obj.tokens),
     originalTokens: estimate(obj.originalTokens),

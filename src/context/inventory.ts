@@ -1,6 +1,6 @@
 import { questionResult } from "../question.ts";
 import { field, present } from "../values.ts";
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { purpose } from "../intent.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -124,15 +124,7 @@ function eligiblePair(
   const digest = createHash("sha256")
     .update(JSON.stringify([a.id, call, b.id, output]))
     .digest("hex");
-  const raw = call.arguments?.description;
-  const label =
-    typeof raw === "string"
-      ? stripTerminalSequences(raw)
-          .replaceAll(/[\p{Cc}\p{Cf}\s]+/gu, " ")
-          .trim()
-      : "";
-  const description =
-    Array.from(label).slice(0, 160).join("") || "No Bash description";
+  const description = purpose(call.arguments?.description);
   return {
     id: a.id,
     result: b.id,

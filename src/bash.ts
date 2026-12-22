@@ -1,3 +1,4 @@
+import { labeledReceipt } from "./intent.ts";
 import { showCommand, showImage } from "./show-image.ts";
 import { askCommand, askUser } from "./question.ts";
 import { present } from "./values.ts";
@@ -49,6 +50,9 @@ export type Bash = ToolDefinition<
   BashParameters,
   | (BashToolDetails & {
       piHandSeparator?: number;
+      piHandReceipt?: ReturnType<
+        typeof labeledReceipt
+      >["details"]["piHandReceipt"];
       piHandQuestion?: 1;
       piHandShow?: 1;
     })
@@ -78,14 +82,17 @@ export function registerBash(
   canReload?: (ctx: ExtensionContext) => boolean,
   extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
+  simple = false,
 ) {
   const builtin = createBashToolDefinition(cwd);
+  const schema = bashSchema(simple);
   const tool: Bash = {
     name: "bash",
     label: "Bash",
-    parameters,
-    description:
-      "Run Bash in the working directory. Returns combined output, status and elapsed time. Long output shows both ends and a local file path when saved.",
+    parameters: schema,
+    description: simple
+      ? "Bash in the working directory. Independent checks can be separate calls in one turn, each with its own purpose. One script or pipeline gives one combined result and status. Run edits and recall alone."
+      : "Run Bash in the working directory. Returns combined output, status and elapsed time. Long output shows both ends and a local file path when saved.",
     promptSnippet: builtin.promptSnippet,
     promptGuidelines: builtin.promptGuidelines,
     renderCall(args, theme, ctx) {
@@ -101,10 +108,36 @@ export function registerBash(
       );
     },
     renderResult: builtin.renderResult,
-    ...(group ? compactBash(defaultTimeout, group) : null),
-    execute: executor(pi, cwd, completed, helper, canReload, extra, questions),
+    ...(group ? compactBash(defaultTimeout, group, simple) : null),
+    execute: executor(
+      pi,
+      cwd,
+      completed,
+      helper,
+      canReload,
+      extra,
+      questions,
+      simple,
+    ),
   };
   pi.registerTool(tool);
+  return configureTitle(pi, tool, schema);
+}
+function bashSchema(simple: boolean) {
+  return simple
+    ? Type.Object({
+        ...parameters.properties,
+        description: Type.String({
+          description:
+            "Short purpose or question in the person’s language, not the command or a predicted answer.",
+          minLength: 1,
+          maxLength: 160,
+          pattern: "\\S",
+        }),
+      })
+    : parameters;
+}
+function configureTitle(pi: BashHost, tool: Bash, schema: BashParameters) {
   let active = false;
   return (titles: boolean) => {
     if (active === titles) {
@@ -117,7 +150,7 @@ export function registerBash(
       ...tool,
       parameters: titles
         ? Type.Object({
-            ...parameters.properties,
+            ...schema.properties,
             sessionTitle: Type.Optional(
               Type.String({
                 description:
@@ -125,7 +158,7 @@ export function registerBash(
               }),
             ),
           })
-        : parameters,
+        : schema,
     });
     pi.setActiveTools(selected);
     active = titles;
@@ -183,10 +216,11 @@ function executor(
   canReload?: (ctx: ExtensionContext) => boolean,
   extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
+  simple = false,
 ): Bash["execute"] {
   return async (
     id,
-    { command, timeout = defaultTimeout },
+    { command, description, timeout = defaultTimeout },
     signal,
     update,
     ctx,
@@ -222,6 +256,7 @@ function executor(
       output.finish(signal?.aborted),
       start,
       status,
+      { simple, description },
     );
     if (!signal?.aborted) {
       completed?.(id);
@@ -292,6 +327,7 @@ function receipt(
   result: ReturnType<ShellOutput["finish"]>,
   start: number,
   status: string,
+  { simple, description }: { simple: boolean; description: string },
 ) {
   const { text, path, error } = result;
   const elapsed = ((performance.now() - start) / 1000).toFixed(3);
@@ -300,6 +336,14 @@ function receipt(
     : error
       ? `Could not save full output: ${error}`
       : "";
+  if (simple) {
+    return labeledReceipt(
+      [text, artifact].filter(Boolean).join("\n\n"),
+      description,
+      `${status} · ${elapsed}s`,
+      !!path || !!error,
+    );
+  }
   const body = [text, artifact, `${status} · ${elapsed}s`]
     .filter(Boolean)
     .join("\n\n");

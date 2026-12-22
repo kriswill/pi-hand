@@ -97,7 +97,11 @@ function formatted(e: Entry, width: number): ReadonlyArray<string> {
         "muted",
         e.summary || e.omitted ? "── Original output" : "── Output",
       ),
-      ...output(e),
+      ...output(
+        e.outputLength === undefined
+          ? e
+          : { ...e, body: e.body.slice(0, e.outputLength) },
+      ),
     ];
   }
   if (
@@ -122,6 +126,9 @@ function lines(e: Entry, width: number, raw: boolean, proposal: string) {
         `── Original · ${size(e.bytes)} → ${size(Buffer.byteLength(e.summary))} summary`,
       ),
     );
+  }
+  if (e.outcome) {
+    rows.push(paint("accent", `${e.outcome} · ${e.title}`), "");
   }
   const source = raw ? original(e).split("\n") : formatted(e, width);
   return [...rows, ...source];

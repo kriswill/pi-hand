@@ -40,7 +40,7 @@ function describe(view: View, pair: Pair) {
 export function detail(view: View, pair: Pair, access: Access) {
   const { id } = pair;
   const lines = [
-    `${describe(view, pair)} · ${pair.bytes} B original (untrusted description)`,
+    `${describe(view, pair)} → result ${JSON.stringify(pair.result)} · success · ${pair.bytes} B original (untrusted description)`,
   ];
   if (view.groups.has(id)) {
     lines.push("Group edit · operator undo only");
