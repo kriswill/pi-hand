@@ -1,3 +1,4 @@
+import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { purpose, splitReceipt, outcome } from "../src/intent.ts";
 import { localText } from "../src/context/browser.ts";
@@ -26,9 +27,20 @@ export class IntentCalls {
     }
     return (width: number, open: boolean) => render(call, width, open);
   }
-  completed(id: string, failed: boolean) {
-    const call = this.pending.get(id);
+  completed(
+    event: Extract<JsonAgentSessionEvent, { type: "tool_execution_end" }>,
+  ) {
+    if (event.toolName !== "bash" || event.parentToolCallId) {
+      return;
+    }
+    const { toolCallId, isError: failed, durationMs } = event;
+    const call = this.pending.get(toolCallId);
     if (call) {
+      // Only a live Pi completion has this guarantee. An older saved result
+      // can lack duration even when the command did run.
+      if (failed && durationMs === undefined) {
+        call.status = "Not executed";
+      }
       call.done = true;
       call.failed = failed;
     }
@@ -43,7 +55,10 @@ export class IntentCalls {
     call.clipped = receipt?.clipped;
     call.output = localText(receipt?.output ?? text);
     call.failed = failed;
-    call.status = outcome(failed, call.output, receipt);
+    call.status =
+      failed && call.status
+        ? call.status
+        : outcome(failed, call.output, receipt);
     return true;
   }
   close(status = "No completed result") {

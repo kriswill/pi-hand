@@ -254,7 +254,7 @@ export class Run {
         this.tools++;
         break;
       case "tool_execution_end":
-        this.chat.intent?.completed(e.toolCallId, e.isError);
+        this.chat.intent?.completed(e);
         this.tools = Math.max(0, this.tools - 1);
         break;
       case "queue_update":

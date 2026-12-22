@@ -131,3 +131,29 @@ test("labels, commands and output wrap at narrow widths without terminal escapes
   }
   expect(screen()).toContain("│ │ forged");
 });
+
+test("live non-execution uses Pi duration presence, not text or old session defaults", () => {
+  const { run, chat, screen } = client();
+  run.message(both);
+  const event = {
+    type: "tool_execution_end" as const,
+    toolName: "bash",
+    toolCallId: "a",
+    isError: true,
+    result: {},
+  };
+  run.event(event);
+  run.event({ ...event, toolCallId: "b", durationMs: 0 });
+  const failure = {
+    ...first,
+    isError: true,
+    content: [{ type: "text" as const, text: "Validation failed for tool" }],
+  };
+  run.message(failure);
+  run.message({ ...failure, toolCallId: "b" });
+  expect(screen()).toMatch(
+    /primary revision[\s\S]*╰ Not executed[\s\S]*replica revision[\s\S]*╰ Failed/,
+  );
+  run.reconcile([both, failure, second], true, () => chat.clear());
+  expect(screen()).not.toContain("Not executed");
+});
