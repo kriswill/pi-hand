@@ -94,6 +94,7 @@ export function discovery(
   recall?: Pick<ReturnType<typeof setupRecall>, "offer" | "remaining">,
   reviewed?: (ctx: ExtensionContext, hasLarge: boolean) => void,
   blocked?: (ctx: ExtensionContext) => boolean,
+  images?: Helper,
 ): Helper {
   return async (command, _id, ctx, signal) => {
     try {
@@ -102,6 +103,9 @@ export function discovery(
         return invalid;
       }
       const args = command.slice(6);
+      if (images && args.startsWith("image ")) {
+        return await images(command, _id, ctx, signal);
+      }
       if (recall && /^(read|search) /.test(args)) {
         return await recall.offer(command, _id, ctx, signal);
       }

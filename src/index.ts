@@ -1,3 +1,4 @@
+import { setupImageWindow } from "./context/image-window.ts";
 import { clientAttached, publish } from "./client-channel.ts";
 import { contextCapabilities } from "./context/capabilities.ts";
 import { setupTitles } from "./titles.ts";
@@ -179,10 +180,15 @@ function contexts(
       "With --hand-pictx, allow recall without per-request confirmation (including on resume)",
   });
   const recall = setupRecall(pi, (ctx) => reads() && permitted(ctx), proactive);
+  const images = setupImageWindow(
+    pi,
+    (ctx) => automatic() && writes() && permitted(ctx),
+  );
   const monitor = setupMonitor(pi);
   const context = setupContext(pi, enabled, proposals, recall);
   setupRollover(pi, pictx);
   return {
+    images,
     proactive,
     automatic,
     writes,
@@ -352,6 +358,7 @@ function startSessions(profile: Profile) {
           reads() ? recall : undefined,
           proactive() ? monitor.reviewed : undefined,
           (current) => !writes() || !permitted(current) || proposals.declined(),
+          profile.images,
         ),
         dev ? canReload : undefined,
         profile.extra,
@@ -397,7 +404,7 @@ function configurePrompt(profile: Profile) {
         }
         const available = advertise(ctx);
         return {
-          edit: available.edit,
+          ...available,
           recall: available.recall && !!recallDestination(ctx),
           proactive: proactive(),
           automatic: automatic(),
