@@ -29,7 +29,11 @@ export function contextCapabilities(
     pictx() || (interactive(ctx) && policy(ctx));
   function advertise(ctx: ExtensionContext) {
     const available = pictx() || interactive(ctx);
-    return { edit: available && writes(), recall: available && reads() };
+    return {
+      edit: available && writes(),
+      recall: available && reads(),
+      images: !!ctx.model?.input.includes("image"),
+    };
   }
   return { proactive, automatic, writes, reads, batches, advertise, permitted };
 }

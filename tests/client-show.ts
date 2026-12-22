@@ -49,6 +49,25 @@ try {
   const wire = JSON.stringify(requests);
   assert.match(wire, /Image sent to local display only/);
   assert.ok(!wire.includes(chart.toString("base64")));
+  const id = /show-[0-9a-f-]{18}/.exec(wire)?.[0];
+  assert.ok(id);
+  await writeFile(join(home, "local chart.png"), "replaced");
+  fixture.bashCall = {
+    command: `pictx image ${id}`,
+    description: "Recheck chart",
+  };
+  fixture.repeat = requests.length + 1;
+  fixture.reply = "Checked the chart";
+  keys("recheck", "Enter");
+  await waitFor(fixture.reply);
+  assert.ok(JSON.stringify(requests.at(-1)).includes(chart.toString("base64")));
+  fixture.bashCall = undefined;
+  fixture.reply = "No image";
+  keys("move on", "Enter");
+  await waitFor(fixture.reply);
+  assert.ok(
+    !JSON.stringify(requests.at(-1)).includes(chart.toString("base64")),
+  );
   keys("/quit", "Enter");
   await waitFor("EXIT=0");
   assert.ok(
@@ -56,8 +75,24 @@ try {
       chart.toString("base64"),
     ),
   );
+  restart(`${launch} --no-extensions`);
+  await terminal.ready();
+  fixture.bashCall = {
+    command: `pictx image ${id}`,
+    description: "Expired reference",
+  };
+  fixture.repeat = requests.length + 1;
+  fixture.reply = "Reference expired";
+  keys("check expired reference", "Enter");
+  await waitFor(fixture.reply);
+  assert.match(JSON.stringify(requests.at(-1)), /Displayed image expired/);
+  assert.ok(
+    !JSON.stringify(requests.at(-1)).includes(chart.toString("base64")),
+  );
+  keys("/quit", "Enter");
+  await waitFor("EXIT=0");
   console.log(
-    "Local ~/ preview, readable errors, inline display, no attachment or image in provider traffic or saved session passed.",
+    "Local display, one-request exact pixel recall, expiry and saved-session privacy passed.",
   );
 } finally {
   terminal.close();

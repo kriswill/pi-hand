@@ -33,6 +33,7 @@ src/context/edit-display.ts
 src/context/excerpt.ts
 src/context/grant.ts
 src/context/image-edit.ts
+src/context/image-window.ts
 src/context/impact.ts
 src/context/inspector.ts
 src/context/inventory.ts

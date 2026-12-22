@@ -14,6 +14,7 @@ type Options = Pick<
 >;
 type ContextHints = {
   edit: boolean;
+  images?: boolean;
   recall: boolean;
   proactive: boolean;
   automatic: boolean;
@@ -74,6 +75,15 @@ function editHints({
 }
 function contextHints(features: ContextHints) {
   let text = `\n${hint}` + editHints(features);
+  if (
+    features.images &&
+    features.automatic &&
+    features.edit &&
+    features.recall
+  ) {
+    text +=
+      " Older images drop after the turn. For one-call reanalysis use pictx image ID alone with a visible img- or show- reference. Respect manual omissions.";
+  }
   if (features.recall) {
     text += " " + recallHint;
     if (features.proactive) {

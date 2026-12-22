@@ -1,3 +1,4 @@
+import { displayText, rememberDisplay } from "./context/image-window.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { getImageDimensions } from "@earendil-works/pi-tui";
 import {
@@ -12,12 +13,16 @@ export const showKey = "pi-hand:show-v1";
 export const showCommand = /^pi-hand:show(?![\w-])/u;
 export const showHint =
   'To display a requested local image inline, use Bash pi-hand:show {"path":"chart.png"}. Local display only; no image bytes sent to you. Prefer PNG.';
-function receipt(text: string, isError = true) {
+function receipt(text: string, isError = true, displayId?: string) {
   return {
     content: [{ type: "text" as const, text }],
-    details: { piHandShow: 1 as const },
+    details: { piHandShow: 1 as const, ...(displayId ? { displayId } : null) },
     isError,
   };
+}
+function displayed(ctx: ExtensionContext, pic: ReturnType<typeof imageBytes>) {
+  const id = rememberDisplay(ctx, pic);
+  return receipt(displayText(id), false, id);
 }
 function bounded(pic: ReturnType<typeof imageBytes>) {
   const size = getImageDimensions(pic.data, pic.mimeType);
@@ -81,7 +86,7 @@ export function showImage(
       showKey,
       JSON.stringify({ id: ctx.sessionManager.getSessionId(), data: pic.data }),
     );
-    return receipt("Image sent to local display only.", false);
+    return displayed(ctx, pic);
   } catch (error) {
     return receipt(imageProblem(error, path));
   }

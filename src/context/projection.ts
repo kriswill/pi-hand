@@ -58,6 +58,7 @@ export function decisions(branch: Array<SessionEntry>) {
 // Session data cannot opt in; only a local registration can select replay.
 type LastMessage = ContextEvent["messages"][number] | undefined;
 type ReplaySource = {
+  carriedUsers?: (branch: Array<SessionEntry>) => ContextEvent["messages"];
   feedback?: (manager: object, before: LastMessage, after: LastMessage) => void;
   decisions: typeof decisions;
   evidence: (args: string, branch: Array<SessionEntry>) => string | undefined;

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { seed } from "./checkpoint-seed.ts";
-import { promptFor } from "./context-rpc.ts";
+import { png, promptFor } from "./context-rpc.ts";
 import { fixture, configure, server, requests } from "./fixture.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
@@ -108,6 +108,11 @@ try {
       required(sm.getBranch().findLast((e) => e.type === "message")).id,
     ),
   );
+  const imagePath = required(
+    sm.createBranchedSession(
+      required(sm.getBranch().findLast((e) => e.type === "message")).id,
+    ),
+  );
   fixture.usage = true;
   fixture.summaryReply = "SUMMARY_FIXTURE";
   fixture.reply = "NORMAL_REPLY";
@@ -170,6 +175,26 @@ try {
     /cannot verify protected user history/,
   );
   assert.equal(requests.length, 0);
+  fixture.nextInput = 7800;
+  assert.match(
+    await run(imagePath, "COMPACT IMAGES"),
+    /threshold retry=false ok=true/,
+  );
+  await run(imagePath, "RESUME IMAGES");
+  const resumed = JSON.stringify(requests.at(-1));
+  assert.ok(!resumed.includes(png));
+  const refs = resumed.match(/img-[a-f0-9]{20}-\d+/g) ?? [];
+  assert.equal(refs.length, 2);
+  fixture.bashCall = {
+    command: `pictx image ${required(refs[0])}`,
+    description: "Recall carried image",
+  };
+  fixture.repeat = requests.length + 1;
+  await run(imagePath, "RECHECK IMAGES");
+  assert.equal(JSON.stringify(requests.at(-1)).split(png).length, 2);
+  fixture.bashCall = undefined;
+  fixture.repeat = undefined;
+  requests.length = 0;
   const virtual = join(home, "virtual.jsonl");
   const routed = await run(virtual, "ROUTE", "virtual");
   assert.doesNotMatch(routed, /Working projection blocked/);

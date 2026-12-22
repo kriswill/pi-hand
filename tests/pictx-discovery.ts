@@ -46,13 +46,14 @@ const shared = defaults.findIndex((byte, i) => explicit[i] !== byte);
 assert.ok(shared > 0);
 assert.equal(
   defaults.length - explicit.length,
-  1006,
+  1155,
   "update docs/M3.md if the policy changes",
 );
 console.log(
   `Default vs --hand-pictx: +${defaults.length - explicit.length} JSON bytes; ${shared} shared prefix bytes`,
 );
 assert.match(prompt, /pictx status.*review.*impact ID/);
+assert.match(prompt, /pictx image ID/);
 assert.match(prompt, /Choose obsolete logs yourself/);
 assert.match(prompt, /Context policy:.*70%.*85%.*pictx review/);
 assert.match(prompt, /pictx exclude.*pictx read.*pictx search.*confirmation/);
