@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { projectImages } from "./image-edit.ts";
 import { field } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
-import { activeDecisions, readView } from "./projection.ts";
+import { activeDecisions, readView, replayFor } from "./projection.ts";
 import { recallDestination } from "./recall.ts";
 import { pendingWork } from "./pending.ts";
 import { bashReceipt, uniqueCall } from "./receipt.ts";
@@ -50,26 +50,28 @@ export function rememberDisplay(ctx: ExtensionContext, pic: Pic) {
   }
   return key;
 }
+function verifiedCarry(manager: Manager) {
+  return replayFor(manager)?.carriedUsers?.(manager.getBranch()) ?? [];
+}
 function restored(ctx: ExtensionContext, messages: Messages) {
   const pins = new Map<string, Set<number>>();
   const manager = ctx.sessionManager;
   const decisions = activeDecisions(manager).filter(
     ({ data }) => field(data, "v") === 4,
   );
-  if (!decisions.length) {
+  const carried = verifiedCarry(manager);
+  if (!decisions.length && !carried.length) {
     return pins;
   }
   const { rows, images } = readView(manager);
-  // A previous hook may have prevented manual projection. Only a verified
-  // suffix may follow the working checkpoint's carried user prefix.
-  if (images.size) {
-    const expected = rows
-      .filter((row) => row.message.role === "user")
-      .map((row) => projectImages(row.id, row.message, images));
-    const users = messages.filter((m) => m.role === "user");
-    if (!isDeepStrictEqual(users.slice(-expected.length), expected)) {
-      throw Error("Unverified image omissions");
-    }
+  // Accept only the checkpoint engine's verified carry. Never infer that an
+  // arbitrary prefix added by another hook is authorized user input.
+  const expected = rows
+    .filter((row) => row.message.role === "user")
+    .map((row) => projectImages(row.id, row.message, images));
+  const users = messages.filter((m) => m.role === "user");
+  if (!isDeepStrictEqual(users, [...carried, ...expected])) {
+    throw Error("Unverified image omissions");
   }
   const restores = decisions.filter(
     ({ data }) => field(data, "omit") === false,

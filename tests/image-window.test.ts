@@ -149,4 +149,10 @@ test("unprojected manual omission aborts rather than issuing a recoverable refer
   );
   expect(aborted).toBe(true);
   expect(wire).toBeUndefined();
+  aborted = false;
+  const projected = required(
+    project(readView(manager), [withImage, stop, user]),
+  ).messages;
+  listeners.system([withImage, ...projected], ctx);
+  expect(aborted).toBe(true);
 });

@@ -368,6 +368,7 @@ export function setupCheckpoints(
       dispose = registerReplay(ctx.sessionManager, {
         ...source,
         feedback: recordFeedback,
+        carriedUsers: (branch) => carry(branch).map((row) => row.message),
       });
     }
   });
