@@ -2,7 +2,13 @@ import { inspectResults } from "./inspect-results.ts";
 import { lockFor } from "./impact.ts";
 import { imageKey, imageTarget } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
-import { assistantBlocks, localText, pairSource, rowText } from "./browser.ts";
+import {
+  draftSource,
+  assistantBlocks,
+  localText,
+  pairSource,
+  rowText,
+} from "./browser.ts";
 import type { Account } from "./summary-draft.ts";
 import { draft, canDraft } from "./summary-draft.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
@@ -91,8 +97,7 @@ function commandEntry(
   const body = localText(rowText(result));
   const active = view.active.get(pair.id);
 
-  const offer =
-    ordinaryBash(m) && canDraft(ctx, `Command\n${command}\n\nOutput\n${body}`);
+  const offer = ordinaryBash(m) && canDraft(ctx, draftSource(command, result));
   return {
     id: pair.id,
     ...decisionInfo(view, pair.id),

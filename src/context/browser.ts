@@ -1,3 +1,4 @@
+import { splitReceipt } from "../intent.ts";
 import type { Block } from "./inspector.ts";
 import { isRecord } from "../values.ts";
 import type { Pair, Row } from "./inventory.ts";
@@ -61,9 +62,14 @@ export function pairSource(view: View, pair: Pair) {
   ) {
     return;
   }
-  return localText(
-    `Command\n${part.arguments.command}\n\nOutput\n${rowText(result)}`,
-  );
+  return draftSource(part.arguments.command, result);
+}
+export function draftSource(command: string, result: Row) {
+  const text = rowText(result);
+  const details =
+    result.message.role === "toolResult" ? result.message.details : undefined;
+  const output = splitReceipt(text, details)?.output ?? text;
+  return localText(`Command\n${command}\n\nOutput\n${output}`);
 }
 
 // Keep the original text representation for plain view and copy. Only genuine

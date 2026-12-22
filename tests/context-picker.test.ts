@@ -1,3 +1,4 @@
+import { labeledReceipt } from "../src/intent.ts";
 import {
   state,
   user,
@@ -206,3 +207,64 @@ for (const change of ["trust", "session", "model", "cancel"]) {
     expect(attempted).toBe(false);
   });
 }
+
+test("summary approval counts just the selected command and actual output, not its purpose receipt", async () => {
+  const description = "Check whether QZ791 was retired";
+  const command = "true";
+  const receipt = labeledReceipt(
+    "",
+    description,
+    "Exit code: 0 · 0.01s",
+    false,
+  );
+  function source(sample: { body: string; details?: typeof receipt.details }) {
+    const view = readView(
+      state([
+        user,
+        {
+          ...assistant,
+          content: [{ ...call, arguments: { command, description } }],
+        },
+        {
+          ...output,
+          details: sample.details,
+          content: [{ type: "text", text: sample.body }],
+        },
+        stop,
+        user,
+      ]),
+    );
+    return required(pairSource(view, required(view.pairs.get("id-1"))));
+  }
+  const silent = source(receipt);
+  expect(silent).toBe("Command\ntrue\n\nOutput\n");
+  expect(source({ body: receipt.body })).toBe(silent + receipt.body);
+  expect(
+    source(labeledReceipt(receipt.body, description, "Exit code: 0", false)),
+  ).toBe(silent + receipt.body);
+  const registry = context().modelRegistry;
+  const model = required(registry.getAll().find((m) => m.api !== "pi-virtual"));
+  let detail = "";
+  const ctx = context({
+    model,
+    modelRegistry: registry,
+    isProjectTrusted: () => true,
+    ui: {
+      confirm: async (_, message) => {
+        detail = message;
+        return false;
+      },
+    },
+  });
+  await draft(
+    ctx,
+    silent,
+    () => true,
+    async () => undefined,
+    () => {},
+  );
+  expect(detail).toContain(
+    `${Buffer.byteLength(silent)} bytes including headings`,
+  );
+  expect(detail).not.toContain("QZ791");
+});
