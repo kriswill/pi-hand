@@ -55,6 +55,29 @@ export function decisions(branch: Array<SessionEntry>) {
   return entries;
 }
 
+// Session data cannot opt in; only a local registration can select replay.
+type ReplaySource = {
+  decisions: typeof decisions;
+  evidence: (args: string, branch: Array<SessionEntry>) => string | undefined;
+};
+const sources = new WeakMap<object, ReplaySource>();
+export function registerReplay(manager: object, source: ReplaySource) {
+  sources.set(manager, source);
+  return () => {
+    if (sources.get(manager) === source) {
+      sources.delete(manager);
+    }
+  };
+}
+export function replayFor(manager: object) {
+  return sources.get(manager);
+}
+export function activeDecisions(
+  manager: Pick<ExtensionContext["sessionManager"], "getBranch">,
+) {
+  return (replayFor(manager)?.decisions ?? decisions)(manager.getBranch());
+}
+
 function authorized(d: object) {
   const origin = field(d, "origin"),
     auth = field(d, "authorization");
@@ -157,7 +180,7 @@ export function readView(
   const images = new Map<string, ImageEdit>();
   let imageUndo: ImageEdit | undefined;
   let undo: Decision | Batch | undefined;
-  for (const entry of decisions(manager.getBranch())) {
+  for (const entry of activeDecisions(manager)) {
     const version = field(entry.data, "v");
     if (version === 4) {
       imageUndo = replayImage(entry.data, images);

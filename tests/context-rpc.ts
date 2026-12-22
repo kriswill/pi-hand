@@ -59,7 +59,7 @@ function record(e: Event, notes: Array<string>, rpc: Rpc, confirm: boolean) {
     notes.push(`compacted ${e.reason} retry=${e.willRetry} ok=${!!e.result}`);
   }
 }
-function promptFor(rpc: Rpc, events: Array<Event>) {
+export function promptFor(rpc: Rpc, events: Array<Event>) {
   return async function prompt(input: string | Input, confirm = false) {
     const request = normalize(input);
     const { text } = request;

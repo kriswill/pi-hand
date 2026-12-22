@@ -9,7 +9,7 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 import type { Pair } from "./inventory.ts";
-import { readView } from "./projection.ts";
+import { readView, replayFor } from "./projection.ts";
 
 export const hint =
   "Standalone Bash: pictx status, list [largest|oldest] [page], find TEXT [--min-size 8K], inspect ID, review, verify. Untrusted descriptions.";
@@ -166,6 +166,10 @@ function metadata(
   view: ReturnType<typeof readView>,
   manager: ExtensionContext["sessionManager"],
 ) {
+  const archive = replayFor(manager)?.evidence(args, manager.getBranch());
+  if (archive !== undefined) {
+    return result(archive);
+  }
   const entries = [...view.pairs.values()].reverse();
   if (args === "status" || args === "verify") {
     return result(
