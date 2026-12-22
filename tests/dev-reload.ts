@@ -333,7 +333,7 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   terminal.start(
-    `pi-hand-dev --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
+    `bun start --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
   );
   await terminal.ready();
   fixture.reply = "SHORT RESUME ANSWER";
@@ -346,7 +346,7 @@ try {
   const hint = required(terminal.view.text(true).trim().split("\n")[0]);
   assert.match(
     hint,
-    /^pi-hand-dev --resume [0-9a-f]{8} --no-mcp --no-extensions$/,
+    /^bun start --resume [0-9a-f]{8} --no-mcp --no-extensions$/,
   );
   terminal.start(`${hint}; echo EXIT=$?; exec bash --norc`);
   await wait("SHORT RESUME ANSWER");
@@ -385,7 +385,7 @@ try {
   );
   await rm(join(agent, "models.json"));
   terminal.start(
-    'bun "$CLIENT" --no-extensions --no-tools; echo EXIT=$?; exec bash --norc',
+    "bun start --no-extensions --no-tools; echo EXIT=$?; exec bash --norc",
   );
   await wait("No model selected");
   submit("/reload");

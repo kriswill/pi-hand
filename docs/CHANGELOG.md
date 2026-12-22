@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use `bun start` from each checkout. The shared development launcher and its setup and removal commands have been retired.
+
 - Standalone model questions support numbered choices and short text replies. Enter submits; Esc skips and restores the previous draft.
 
 - `/context` opens a full-screen inspector with local fuzzy search, filters, keyboard and mouse controls, and syntax-highlighted previews. For eligible older Bash results, request a model draft with explicit send approval, write a summary yourself, exclude or restore. Saving requires separate confirmation.

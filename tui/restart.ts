@@ -7,7 +7,7 @@ import type { Drafts } from "./drafts.ts";
 import type { ModelControls } from "./model-controls.ts";
 import { continuation, handoffKey } from "./dev-handoff.ts";
 import { liveReload, ReloadDraft } from "./reload.ts";
-import { devLauncher } from "./platform.ts";
+import { checkoutLauncher } from "./platform.ts";
 import { root } from "./layout.ts";
 
 export function readBoot() {
@@ -164,7 +164,7 @@ export class Restart {
   finish() {
     const { config } = this.client;
     // Only replace this process after Pi and the terminal shut down successfully.
-    if (this.restarting && devLauncher) {
+    if (this.restarting && checkoutLauncher) {
       const { args, id } = reloadPlan(config, this.restarting);
       // Input raced the final idle check. Reconnect to the verified session
       // with this frontend, keeping the draft out of argv, env and disk. Retry
@@ -191,7 +191,7 @@ export class Restart {
       }
       process.execve(
         process.execPath,
-        [process.execPath, "--no-env-file", devLauncher, ...args],
+        [process.execPath, "--no-env-file", checkoutLauncher, ...args],
         {
           ...process.env,
           PI_HAND_RELOAD_ID: id,

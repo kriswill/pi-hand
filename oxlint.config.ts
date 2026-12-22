@@ -20,7 +20,6 @@ export default {
       files: [
         "bin/pi-hand.mjs",
         "windows/start.mjs",
-        "scripts/setup-dev.ts",
         "scripts/pack-npm.mjs",
         "scripts/check-lifecycle.mjs",
         "tests/*.ts",

@@ -7,12 +7,7 @@ import { doctor, resumeLauncher } from "./doctor.ts";
 import { signIn } from "./login.ts";
 
 import { selfUpdate } from "./self-update.ts";
-import {
-  checkoutLauncher,
-  devLauncher,
-  installed,
-  resumeCommand,
-} from "./platform.ts";
+import { checkoutLauncher, installed, resumeCommand } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import { resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
@@ -29,13 +24,7 @@ function resume(file: string, config: Options, id: string) {
   const session = resolve(cwd, file);
   const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const key = shortSession(cwd, session, id);
-  const mode = devLauncher
-    ? "live"
-    : npm
-      ? "npm"
-      : installed
-        ? "zip"
-        : "source";
+  const mode = npm ? "npm" : installed ? "zip" : "source";
   const command =
     cwd === root && checkoutLauncher
       ? "bun start"
@@ -137,7 +126,7 @@ async function start(
   } finally {
     await stop(app);
   }
-  if (restart.restarting && devLauncher) {
+  if (restart.restarting && checkoutLauncher) {
     return restart.finish();
   }
   if (restart.late.text.trim()) {

@@ -141,20 +141,12 @@ export function inventory(
 // Suggest only the launcher we checked. In PowerShell, a bare name can
 // select a .ps1 or .exe in preference to the .cmd shim we inspected.
 export function resumeLauncher(
-  mode: "live" | "npm" | "source" | "zip",
+  mode: "npm" | "source" | "zip",
   cwd: string,
   short: boolean,
   active = root,
-  home = homedir(),
   path = process.env.PATH ?? "",
 ) {
-  const devRoot = join(
-    home,
-    ".local/share/pi-hand-dev/node_modules/@kriswill/pi-hand",
-  );
-  if (mode === "live" || (mode === "npm" && active === devRoot)) {
-    return devCommand(home, path);
-  }
   return short ? shortCommand(mode, active, cwd, path) : undefined;
 }
 function shortCommand(mode: string, active: string, cwd: string, path: string) {
@@ -242,21 +234,6 @@ function launcher(file: string, outside: boolean) {
   }
   const canonical = realpathSync(home);
   return { canonical, info };
-}
-function devCommand(home: string, path: string) {
-  const name = windows ? "pi-hand-dev.cmd" : "pi-hand-dev";
-  const bin = join(home, ".local/bin");
-  if (!executable(join(bin, name))) {
-    return;
-  }
-  const first = path
-    .split(delimiter)
-    .find((dir) => !isAbsolute(dir) || existsSync(join(dir, name)));
-  return first === bin
-    ? name
-    : windows
-      ? String.raw`& "$HOME\.local\bin\pi-hand-dev.cmd"`
-      : '"$HOME/.local/bin/pi-hand-dev"';
 }
 function scanExtensions(dir: string, sources: Set<string>) {
   try {

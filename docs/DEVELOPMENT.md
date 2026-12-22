@@ -20,6 +20,12 @@ Check `command -v bun`, `command -v bash` and `bun --version`. If Bun is missing
 
 Install [Git for Windows](https://gitforwindows.org/) with Git Bash in its default location and the pinned Windows build of Bun. Open a new terminal, check `Get-Command bun.exe, git.exe` and run the same commands above. Windows uses a waiting Bun process to restart the frontend in the same terminal. `--workspace` remains unavailable.
 
+### Migrating from the shared launcher
+
+Quit all old development sessions first. From the trusted revision that installed the launcher, run `bun run remove-dev` **before updating**. If you already updated, use a temporary detached worktree of that earlier revision. The old removal script checks ownership and restores a saved `node_modules.manual` backup if present. If it refuses, inspect its diagnostic rather than deleting directories by hand. No cleanup is needed for a fresh checkout.
+
+`bun start` uses the checkout itself as the project. There is no off-checkout live mode. To resume an unrelated project’s short session ID, run the installed `pi-hand --resume ID` in that project with the same Pi profile.
+
 ### Parallel worktrees
 
 From a trusted checkout, create a **new branch from its current commit**. Commit changes you want included first. Git does not copy uncommitted changes. The helper installs frozen dependencies with lifecycle scripts disabled. It does not install a launcher, push, or change the primary checkout.
@@ -47,13 +53,9 @@ PI_HAND_WORKTREE_LAUNCH=herdr
 
 Run `bun tests/dev-worktrees.ts` to exercise two simultaneous checkout sessions, isolated automatic reload and request history with a loopback provider.
 
-### Daily development
-
-Use `bun start` inside each worktree. To run a particular checkout’s code in **another project**, the optional `bun run setup-dev` installs `pi-hand-dev` in `~/.local/bin` (`pi-hand-dev.cmd` on Windows). Put that directory on PATH only if you want this shared launcher. Rerunning setup redirects it for all checkouts; `bun start` does not use it.
-
 ### Live reload
 
-Both development launchers watch their own checkout’s `src/`, `tui/` and `dev/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and never replays the previous prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
+`bun start` watches its checkout’s `src/`, `tui/` and `dev/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and never replays the previous prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
 
 A message shown as queued (Enter for steering, Alt+Enter for follow-up) is already with Pi. The client waits for that queue to drain. A terminal paste alone is not an acknowledgment. If text arrives while Pi shuts down, the client reconnects to the session, keeps the text in memory as an **unsent draft**, and defers frontend replacement until you send or clear it. During that reconnect the current frontend talks to a fresh Pi process running the edited extension. A failed build leaves the old frontend running until a successful reload. If their protocols changed, clear the draft and let the full restart finish before continuing. Text received while the restarted client is synchronizing also becomes a draft. While collecting input, the client shows a holding notice and accepts Tab, Shift+Enter, Backspace and Ctrl+U, not full editor controls. Ctrl+C clears held text; Ctrl+D does not quit while text is held. If reconnection fails, the client warns that the unsent text must be re-entered. Whitespace alone does not delay the restart. A recovered draft cancels any automatic continuation with a visible notice. Review the draft and press Enter to submit, or Ctrl+C to clear. No commands or submit keys are replayed. Separate submissions during this interval are joined with newlines.
 
@@ -65,7 +67,7 @@ In a trusted, saved dev session with pi-hand Bash enabled, the default prompt te
 
 ### Drive an isolated terminal
 
-In a trusted, saved **`bun start` or `pi-hand-dev`** session started at the root of its own checkout on Linux or macOS, the model can use the existing Bash tool with exactly `pi-hand:drive` followed by one JSON object. This is an internal development action, not a command installed on PATH. It requires active pi-hand Bash. The driver is not shipped. Other projects, `--no-session`, ordinary `pi-hand` and Windows do not get it.
+In a trusted, saved `bun start` session started at the root of its own checkout on Linux or macOS, the model can use the existing Bash tool with exactly `pi-hand:drive` followed by one JSON object. This is an internal development action, not a command installed on PATH. It requires active pi-hand Bash. The driver is not shipped. Other projects, `--no-session`, ordinary `pi-hand` and Windows do not get it.
 
 ```text
 pi-hand:drive {"start":[108,44]}
@@ -104,16 +106,6 @@ Reload normally stops at the restored prompt. In a trusted saved dev session wit
 
 Every nonempty submission clears the previous handoff, even a local command such as `/status` or a rejected input. A plain message sent before a reload is pending can arm a new handoff, including when steering a run. Manual `/reload`, other slash commands, interrupted or truncated replies and automatic continuations cannot arm it. A failed reload check, session change or five-minute delay after settlement also cancels it. The client passes only a fingerprint across the restart and checks the restored session, message count, final response, model and project trust. If the checks fail, continue manually. No handoff is queued on disk or recovered on ordinary resume.
 
-### Updating and removing the dev launcher
-
-Quit open `pi-hand-dev` sessions before running setup again. Setup installs frozen checkout dependencies and runs an isolated Pi RPC check before replacing the launcher. Rerun setup when switching checkouts or updating dependencies, not after ordinary source edits. The separate [public packaging and release checks](PUBLISHING.md#run-ci-locally) still use Node and npm.
-
-This optional install is not needed for `bun start`. Check `/status` after switching.
-
-The launcher is `~/.local/bin/pi-hand-dev` (`pi-hand-dev.cmd` on Windows). The development install lives in `~/.local/share/pi-hand-dev`, shared across checkouts. The first upgrade from the manual two-tarball setup saves its previous `node_modules` as `node_modules.manual`. No shell configuration or global `pi-hand` is changed. Like `pi-hand`, the dev command uses your normal Pi profile unless you set `PI_CODING_AGENT_DIR`. Run `pi-hand-dev --self-test` for an isolated check without a model account.
-
-To undo the install, quit `pi-hand-dev` and run `bun run remove-dev`. This removes the generated launcher and marked launcher directory, restores `node_modules.manual` if present, and leaves unrelated files alone. Repeating it is harmless. It does not remove shell functions you added yourself, the global `pi-hand`, your Pi profile, or the checkout’s dependencies and build artifacts.
-
 ## Checks and evaluations
 
 Bun provides the checker, linter and formatter. `@types/bun` supplies declarations for the `Bun` global and `bun:test`. Use `bun check --no-script` to run just the checker: bare `bun check` runs the repository’s full `check` script.
@@ -135,7 +127,7 @@ bun fmt --check path/to/file.ts  # check formatting without rewriting files
 bun run check                    # types, lint, unit tests and loopback suites including M3e
 bun tests/dev-windows.ts         # Windows 11: ConPTY reload with a disposable checkout and local model fixture
 bun tests/dev-reload.ts          # source reload and session restoration (Ghostty VT)
-bash tests/dev-bun.sh            # dev lifecycle without Node, npm or host Pi (requires tmux)
+bun start --self-test
 bun run context                  # loopback branch, checkpoint and recovery checks
 bun run eval:m3e                 # local search, feedback and context-edit comparisons
 bun run eval:efficiency          # measure discovery paths and confirmed grouped proposals
@@ -154,7 +146,7 @@ bun run ci                       # main qualification only; excludes PR checks
 
 ### Terminal integration
 
-`bun run ci:terminal` uses Bun PTYs and the pinned, unofficial [`libghostty-vt`](https://www.npmjs.com/package/libghostty-vt) binding. The TypeScript terminal suites require Bash and a binding prebuild (Linux x64/arm64 or Apple Silicon macOS). No Ghostty desktop installation, Zig build or install hook is required. Only tests load the native library. The source installer fetches checkout development dependencies, including the binding; npm and Windows distributions do not ship its native files. Keep the separate native Windows ConPTY tests and the tmux checks for development setup and installed distributions.
+`bun run ci:terminal` uses Bun PTYs and the pinned, unofficial [`libghostty-vt`](https://www.npmjs.com/package/libghostty-vt) binding. The TypeScript terminal suites require Bash and a binding prebuild (Linux x64/arm64 or Apple Silicon macOS). No Ghostty desktop installation, Zig build or install hook is required. Only tests load the native library. The source installer fetches checkout development dependencies, including the binding; npm and Windows distributions do not ship its native files. Keep the separate native Windows ConPTY tests and the tmux checks for installed distributions.
 
 `tests/terminal-driver.ts` sends input through a real PTY. Screen assertions inspect the active Ghostty grid on output or fail with the last screen at the deadline. The standalone suite runs three processes with independent profiles and loopback fixtures. Run one with `bun tests/client-history.ts`, `bun tests/client-presentation.ts` or `bun tests/client-demo.ts`. The demo test sets `PI_HAND_FAST_DEMO=1` to run scripted streaming and edit animation at four times normal speed. This does not accelerate real sessions or change the default demo. Use `bun run client` to include shell privacy and replay.
 

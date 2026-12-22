@@ -12,7 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import { devLauncher } from "../scripts/dev-launcher.ts";
 import { isolatedEnv } from "../tui/platform.ts";
 
 assert.equal(process.platform, "win32");
@@ -21,17 +20,19 @@ const { configure, fixture, requests, server } = await import("./fixture.ts");
 const home = await mkdtemp(join(tmpdir(), "pi hand windows "));
 const cwd = join(home, "project"),
   agent = join(home, "agent"),
-  copy = join(home, "checkout");
+  copy = cwd;
 const session = join(home, "my session.jsonl");
-const modules = join(home, "dev/node_modules");
+
 try {
   await mkdir(cwd);
   await mkdir(agent);
   await configure(agent);
   await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
-  await mkdir(join(modules, ".bin"), { recursive: true });
+
   for (const name of [
     "package.json",
+    "start.ts",
+    "bunfig.toml",
     "src",
     "tui",
     "scripts",
@@ -40,6 +41,7 @@ try {
     "tests/terminal-screen.ts",
     "tests/required.ts",
     "tests/fixture.ts",
+    "tests/native-rpc.ts",
     "tests/node-loopback.ts",
   ]) {
     await cp(join(import.meta.dir, "..", name), join(copy, name), {
@@ -51,13 +53,12 @@ try {
     join(copy, "node_modules"),
     "junction",
   );
-  const launcher = devLauncher(modules, copy);
   let output = "";
   const decoder = new TextDecoder();
   const child = Bun.spawn(
     [
       process.execPath,
-      launcher,
+      "start",
       "--no-mcp",
       "--no-extensions",
       "--provider",
@@ -159,7 +160,7 @@ try {
     // watch debounce so an early restart would interrupt the turn.
     fixture.bashCall = {
       description: "Change the development accent",
-      command: `sed -i 's/255, 149, 0/255, 150, 0/' ../checkout/tui/highlight.ts && sleep 1 && echo EDIT_COMPLETE`,
+      command: `sed -i 's/255, 149, 0/255, 150, 0/' tui/highlight.ts && sleep 1 && echo EDIT_COMPLETE`,
     };
     fixture.repeat = 4;
     fixture.reply = "SELF EDIT FINISHED";

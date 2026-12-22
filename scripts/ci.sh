@@ -25,6 +25,17 @@ consumer() {
   )
 }
 
+# Exercise the checkout entry without Node, npm, host Pi or an existing profile.
+checkout_smoke() {
+  local tool
+  mkdir "$work/bin" "$work/home"
+  for tool in bun bash sh cat; do ln -s "$(command -v "$tool")" "$work/bin/$tool"; done
+  local -a isolated=(env -i HOME="$work/home" PATH="$work/bin" PI_OFFLINE=1 SHELL="$work/bin/bash" LANG=C.UTF-8)
+  "${isolated[@]}" bun start --version | grep -F 'pi-hand '
+  "${isolated[@]}" bun start --doctor | grep -F 'Checkout Pi (Bun)'
+  "${isolated[@]}" bun start --self-test | grep -F 'session resume without replay, no-tools passed.'
+}
+
 task() {
   echo "==> $1"
   case $1 in
@@ -33,8 +44,7 @@ task() {
     standalone) bun run tests/client.ts ;;
     shell) bun run tests/shell.ts ;;
     product) bun run product ;;
-    setup) bash tests/dev-bun.sh ;;
-    reload) bun tests/dev-reload.ts; bun tests/dev-drive.ts; bun tests/dev-worktrees.ts ;;
+    reload) checkout_smoke; bun tests/dev-reload.ts; bun tests/dev-drive.ts; bun tests/dev-worktrees.ts ;;
     npm) bun run pack:npm ;;
     zip) bun run release:windows ;;
     login) bash tests/installed-login.sh ;;
@@ -51,7 +61,7 @@ suite() {
   local step mode=${2:-run}
   case $1 in
     terminal) set -- lint native standalone shell product ;;
-    development) set -- setup reload ;;
+    development) set -- reload ;;
     build) set -- npm zip ;;
     installed) set -- login update ;;
     packages) set -- package windows ;;
