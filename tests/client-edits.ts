@@ -74,7 +74,10 @@ await waitFor("EXIT=0");
 const interruptedHint = required(
   terminal.view.text(true).trim().split("\n")[0],
 );
-assert.equal(interruptedHint, `'${client}' --session '${home}/first.jsonl'`);
+assert.equal(
+  interruptedHint,
+  `'${client}' --session '${home}/first.jsonl' --no-mcp`,
+);
 assert.equal(requests.length, 1);
 restart(interruptedHint);
 await waitFor("interrupt first turn");
