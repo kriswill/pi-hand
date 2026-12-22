@@ -229,6 +229,7 @@ export class Conversation extends Container {
           if (event.type !== "click" || event.button !== "left") {
             return;
           }
+          this.copy?.dismissPicker();
           open = !open;
           this.redraw();
           return { handled: true };
@@ -238,6 +239,7 @@ export class Conversation extends Container {
   }
 
   toggle() {
+    this.copy?.dismissPicker();
     this.expanded = !this.expanded;
     this.toggles.forEach((set) => set(this.expanded));
     this.redraw();
@@ -309,7 +311,7 @@ export class Conversation extends Container {
     this.streaming.setText("");
   }
 
-  prose(text: string, reply = text) {
+  prose(text: string, reply: string | null = text) {
     if (!text.trim()) {
       return;
     }

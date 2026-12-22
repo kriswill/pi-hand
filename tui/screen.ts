@@ -184,10 +184,10 @@ function footer(client: Client) {
     const name = footerName(session);
     const shell = editor.shellMode;
     const room = Math.max(1, width - 4);
-    const line = feedback
-      ? paint("muted", truncateToWidth(feedback, room))
-      : shell
-        ? shellFooter(room, name, session.usage, shell)
+    const line = shell
+      ? shellFooter(room, name, session.usage, shell)
+      : feedback
+        ? paint("muted", truncateToWidth(feedback, room))
         : paint("muted", standardFooter(client, room, name));
     const notice =
       update.available &&

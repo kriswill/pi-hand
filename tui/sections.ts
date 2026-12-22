@@ -49,13 +49,16 @@ function parts(text: string) {
   }
   return out;
 }
-export function sections(text: string, reply = text) {
+export function sections(text: string, reply: string | null) {
   const source = copyText(text);
   const all = parts(source);
-  const whole: Source = {
-    kind: "Markdown",
-    value: reply === text ? source : copyText(reply),
-  };
+  const whole: Source | undefined =
+    reply === null
+      ? undefined
+      : {
+          kind: "Markdown",
+          value: reply === text ? source : copyText(reply),
+        };
   return all.map(({ raw, block, foldable }, index) => {
     const markdown = new Reply(clean(raw.replaceAll("\t", "    ")));
     const draw = (width: number, open: boolean, mark: Mark) => {

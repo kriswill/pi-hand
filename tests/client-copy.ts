@@ -37,5 +37,11 @@ export async function checkCopies(markdown: string) {
     await readFile(join(home, "copy-type"), "utf8"),
     "--type image/png",
   );
+  // Transient copy feedback must not obscure either shell sharing policy.
+  keys("!");
+  await waitFor("shared with your next message");
+  keys("!");
+  await waitFor("not sent to the model");
+  keys("C-c");
   assert.equal(requests.length, count);
 }

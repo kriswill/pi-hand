@@ -77,7 +77,13 @@ export class CopyControls {
     private redraw: () => void,
     private write = writeClipboard,
   ) {}
+  private dismiss?: () => void;
+  dismissPicker() {
+    this.dismiss?.();
+    this.dismiss = undefined;
+  }
   clear() {
+    this.dismissPicker();
     this.generation++;
     this.groups = [];
     clearTimeout(this.leave);
@@ -94,7 +100,7 @@ export class CopyControls {
     }
     return this.hover ? `Copy ${this.hover.kind.toLowerCase()}` : undefined;
   }
-  choose(menu: CommandMenu) {
+  choose(menu: CommandMenu, clearFilter?: () => void) {
     const sources = this.groups
       .toReversed()
       .flatMap((group) => group.map((b) => b.source));
@@ -120,7 +126,7 @@ export class CopyControls {
     if (!items.length) {
       return false;
     }
-    menu.choose(
+    const current = menu.choose(
       "Copy · type to filter · expand tools for more",
       items,
       (name) => {
@@ -130,6 +136,12 @@ export class CopyControls {
         }
       },
     );
+    this.dismiss = () => {
+      if (current()) {
+        menu.dismiss();
+        clearFilter?.();
+      }
+    };
     return true;
   }
   private async copy(source: Source) {

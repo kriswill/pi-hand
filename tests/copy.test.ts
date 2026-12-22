@@ -1,3 +1,5 @@
+import { Run } from "../tui/run.ts";
+import { assistantMessage } from "./messages.ts";
 import { expect, test } from "bun:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import {
@@ -146,4 +148,47 @@ test("picker cancellation, stale session choices and failed writes never announc
   mouse("click", "md ⧉");
   await Promise.resolve();
   expect(chat.copy.hint).toBe("Copy failed · Markdown clipboard unavailable");
+});
+
+test("collapsing tools dismisses their copy choices and clears the filter", () => {
+  const { chat, screen, mouse, copy } = sample();
+  const menu = new CommandMenu(() => 20);
+  chat.tool("1", "bash", {
+    command: "echo hello",
+    description: "Read greeting",
+  });
+  chat.result("1", "hello", false);
+  chat.toggle();
+  screen();
+  let filter = "Output";
+  copy.choose(menu, () => {
+    filter = "";
+  });
+  menu.change(filter);
+  chat.toggle();
+  expect(menu.choosing).toBe(false);
+  expect(filter).toBe("");
+  chat.toggle();
+  screen();
+  copy.choose(menu);
+  mouse("click", "Read greeting");
+  expect(menu.choosing).toBe(false);
+});
+test("multipart assistant has one Markdown action and individual block actions", () => {
+  const { chat, screen, mouse, writes } = sample();
+  const block = "```sh\necho hi\n```";
+  new Run(chat).message(
+    assistantMessage({
+      content: [
+        { type: "text", text: "Intro" },
+        { type: "thinking", thinking: "not included" },
+        { type: "text", text: block },
+      ],
+    }),
+  );
+  const rows = screen();
+  expect(rows.filter((row) => row.includes("md ⧉"))).toHaveLength(1);
+  expect(rows.join(" ")).toContain("code ⧉");
+  mouse("click", "md ⧉");
+  expect(writes).toEqual(["Intro\n\n" + block]);
 });

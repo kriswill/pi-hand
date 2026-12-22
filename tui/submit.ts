@@ -126,7 +126,7 @@ export class Submission {
 
   private copy() {
     const { chat, menu } = this.client;
-    if (!chat.copy?.choose(menu)) {
+    if (!chat.copy?.choose(menu, () => this.client.editor.setText(""))) {
       chat.note(
         "Nothing to copy yet. Expand commands to include their output.",
       );
