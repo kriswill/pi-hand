@@ -16,7 +16,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import type { setupProposals } from "./proposals.ts";
 import {
-  decisions,
+  activeDecisions,
   project,
   readView,
   resetDecision,
@@ -118,8 +118,7 @@ export function setupContext(
   const reset = (ctx: ExtensionContext) => {
     state.revision++;
     state.warning = "";
-    state.pending =
-      enabled() && decisions(ctx.sessionManager.getBranch()).length > 0;
+    state.pending = enabled() && activeDecisions(ctx.sessionManager).length > 0;
   };
   pi.on("session_start", (_, ctx) => reset(ctx));
   pi.on("session_tree", (_, ctx) => reset(ctx));
@@ -257,7 +256,7 @@ async function confirm(
 async function execute(request: Request) {
   const { args, manager, pi, ctx, reset, notify, state } = request;
   if (args === "reset") {
-    if (!decisions(manager.getBranch()).length) {
+    if (!activeDecisions(manager).length) {
       return notify("No context decisions to reset");
     }
     if (
