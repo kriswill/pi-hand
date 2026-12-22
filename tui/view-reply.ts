@@ -15,7 +15,17 @@ export class Reply extends Markdown {
   private previous?: ReadonlyArray<string>;
   private styled: ReadonlyArray<string> = [];
   constructor(private source: string) {
-    super(source, 0, 0, { ...getMarkdownTheme(), highlightCode: syntaxLines });
+    const theme = getMarkdownTheme();
+    super(source, 0, 0, {
+      ...theme,
+      highlightCode: syntaxLines,
+      // Pi passes the synthetic heading marker as a separate styled fragment.
+      heading: (text) =>
+        /^#{3,6} $/u.test(stripTerminalSequences(text))
+          ? ""
+          : theme.heading(text),
+      codeBlockBorder: () => "",
+    });
   }
   override setText(text: string) {
     this.source = text;

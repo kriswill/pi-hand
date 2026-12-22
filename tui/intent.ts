@@ -1,3 +1,5 @@
+import { textSource } from "./copy.ts";
+import type { Mark } from "./copy.ts";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { purpose, splitReceipt, outcome } from "../src/intent.ts";
@@ -30,7 +32,8 @@ export class IntentCalls {
       this.seen.add(id);
       this.pending.set(id, call);
     }
-    return (width: number, open: boolean) => render(call, width, open);
+    return (width: number, open: boolean, mark: Mark) =>
+      render(call, width, open, mark);
   }
   completed(
     event: Extract<JsonAgentSessionEvent, { type: "tool_execution_end" }>,
@@ -58,7 +61,9 @@ export class IntentCalls {
     this.pending.delete(id);
     const receipt = splitReceipt(text, details);
 
-    call.output = localText(receipt?.output ?? text);
+    const body = receipt?.output ?? text;
+    call.output = localText(body);
+    call.outputCopy = textSource("Output", body);
     call.failed = failed;
     call.status =
       failed && call.status
@@ -85,7 +90,7 @@ function missing(call: Item, status: string) {
   call.status = status;
   call.interrupted = status.startsWith("Interrupted");
 }
-function render(call: Item, width: number, open: boolean) {
+function render(call: Item, width: number, open: boolean, mark: Mark) {
   const room = width - 4;
   const icon = call.interrupted
     ? paint("warning", "■")
@@ -102,7 +107,7 @@ function render(call: Item, width: number, open: boolean) {
   for (const [i, line] of lines.entries()) {
     rows.push((i ? indent : branch) + line);
   }
-  appendDetails(rows, call, room, open);
+  appendDetails(rows, call, room, open, mark);
   return rows;
 }
 function appendDetails(
@@ -110,6 +115,7 @@ function appendDetails(
   call: Item,
   room: number,
   open: boolean,
+  mark: Mark,
 ) {
   const state =
     call.status ?? (call.done ? "Finished · awaiting result" : "Running…");
@@ -125,6 +131,7 @@ function appendDetails(
     }
     return;
   }
+  mark(rows.length, call.commandCopy);
   const input =
     paint("accent", "$ ") +
     syntaxLines(localText(call.command), "bash").join("\n");
@@ -132,6 +139,7 @@ function appendDetails(
     rows.push(indent + line);
   }
   if (call.output) {
+    mark(rows.length, call.outputCopy);
     const body = wrapTextWithAnsi(call.output, Math.max(2, room - 2));
     for (const line of body) {
       rows.push(indent + paint("muted", (room >= 4 ? "│ " : "") + line));

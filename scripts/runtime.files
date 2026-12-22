@@ -86,6 +86,7 @@ tui/checkpoint.ts
 tui/client.ts
 tui/commands.ts
 tui/confirmation.ts
+tui/copy.ts
 tui/dev-handoff.ts
 tui/dialog.ts
 tui/doctor.ts
@@ -124,6 +125,7 @@ tui/rpc-frame.ts
 tui/rpc.ts
 tui/run.ts
 tui/screen.ts
+tui/sections.ts
 tui/self-update.ts
 tui/session-actions.ts
 tui/session-stats.ts

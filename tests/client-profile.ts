@@ -28,6 +28,13 @@ await writeFile(
 fixture.usage = true;
 await writeFile(join(cwd, "pixel.png"), Buffer.from(png, "base64"));
 await writeFile(
+  join(home, "wl-copy"),
+  `#!/usr/bin/env bash
+printf %s "$*" > "$HOME/copy-type"
+cat > "$HOME/copied"`,
+  { mode: 0o700 },
+);
+await writeFile(
   join(home, "wl-paste"),
   `#!/usr/bin/env bash
 [[ "$*" == '--no-newline --type image/png' ]] || exit 1

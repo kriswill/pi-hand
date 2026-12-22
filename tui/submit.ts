@@ -124,9 +124,16 @@ export class Submission {
     redraw();
   }
 
+  private copy() {
+    const { chat, menu } = this.client;
+    if (!chat.copy?.choose(menu)) {
+      chat.note(
+        "Nothing to copy yet. Expand commands to include their output.",
+      );
+    }
+  }
   private local(cmd: string, arg: string) {
     const { actions, stats } = this.controls;
-    const { chat, menu } = this.client;
     switch (cmd) {
       case "/checkpoint":
       case "/diff":
@@ -136,14 +143,14 @@ export class Submission {
       case "/status":
       case "/usage":
         return stats.show(cmd);
+      case "/copy":
+        return this.copy();
       case "/theme":
         return this.client.ui.themeCommand(this.client, arg);
       case "/update":
         return this.checkUpdate();
       case "/resume":
         return void actions.browse();
-      case "/help":
-        return chat.addChild(helpPanel(menu.items));
       case "/skills":
         return this.skillsList();
       default:
@@ -152,6 +159,8 @@ export class Submission {
   }
   private mutate(cmd: string, arg: string) {
     switch (cmd) {
+      case "/help":
+        return this.client.chat.addChild(helpPanel(this.client.menu.items));
       case "/model":
       case "/effort":
       case "/rename":

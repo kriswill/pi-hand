@@ -29,6 +29,11 @@ const local = [
     "browse messages, summarize Bash results or restore edits",
   ],
   ["Conversation", "image", "add a local image: /image PATH"],
+  [
+    "Conversation",
+    "copy",
+    "copy a reply, block, image or expanded tool detail",
+  ],
   ["Conversation", "preview", "view local images only: /preview [PATH]"],
   ["Conversation", "detach", "remove all or one: /detach [N]"],
   [

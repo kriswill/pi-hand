@@ -15,6 +15,10 @@ Each Bash check has a purpose and its own outcome. In the standalone client, `$`
 
 ## Standalone terminal
 
+**Copy without the rail.** Click `md ⧉` for a completed assistant message’s Markdown, `code ⧉` for a top-level code block (including folded lines), or `table ⧉` for its Markdown table. Expand a command to copy the input and output separately. Use `/copy` to filter and choose by keyboard, including at narrow widths. Hover highlights the controls where supported; ordinary selection is unchanged.
+
+Text uses Pi’s clipboard support. `image ⧉` copies the original displayed attachment (up to 10 MiB) on Wayland with `wl-copy` or X11 with `xclip`. Copy never opens a path or retrieves missing output. A check mark means the clipboard helper accepted the copy; remote terminal clipboard delivery cannot be confirmed.
+
 > pi-hand does not require installation scripts. Our installation, update and release tests run with dependency lifecycle scripts disabled.
 
 Choose **one** installer and keep `--ignore-scripts`. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)) and Node.js 24 for the shared launcher.

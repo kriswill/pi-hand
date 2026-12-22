@@ -19,6 +19,7 @@ import pkg from "../package.json" with { type: "json" };
 import { updates } from "./update.ts";
 import { activityClock, demoRate } from "./activity.ts";
 import { editStage } from "./edit-stage.ts";
+import { CopyControls } from "./copy.ts";
 import { Conversation } from "./view.ts";
 import { Run } from "./run.ts";
 import { makeEditor } from "./input.ts";
@@ -181,6 +182,7 @@ export function wire(
   const pending = () => restart.pending();
   const client = createClient(config, scripted, api, pending, theme);
   const { session, edit, clock } = client;
+  client.chat.copy = allowSubmit ? undefined : new CopyControls(client.redraw);
   const drafts = new Drafts(client);
   const stats = new SessionStats(client);
   const playback = new Playback(client);

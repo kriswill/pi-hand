@@ -1,3 +1,5 @@
+import { textSource } from "./copy.ts";
+import type { Mark, Source } from "./copy.ts";
 import { isQuestion, readQuestion } from "../src/question.ts";
 import { present } from "../src/values.ts";
 
@@ -15,6 +17,8 @@ import {
 export type Call = {
   name: string;
   command: string;
+  commandCopy?: Source;
+  outputCopy?: Source;
   syntax?: () => string;
   label: string;
   output?: string;
@@ -39,6 +43,7 @@ export function toolCall(
   return {
     name,
     command,
+    commandCopy: textSource("Command", raw),
     label: clean(
       typeof args?.description === "string" ? args.description : name,
     ),
@@ -64,7 +69,12 @@ function questionRows(call: Call, width: number) {
   }
   return rows;
 }
-export function renderCalls(calls: Array<Call>, width: number, open: boolean) {
+export function renderCalls(
+  calls: Array<Call>,
+  width: number,
+  open: boolean,
+  mark: Mark,
+) {
   const first = calls[0];
   if (first?.name === "question") {
     return questionRows(first, width);
@@ -84,7 +94,7 @@ export function renderCalls(calls: Array<Call>, width: number, open: boolean) {
     if (!open && !c.failed) {
       continue;
     }
-    appendCall(result, c, width - 4, open);
+    appendCall(result, c, width - 4, open, mark);
   }
   return result;
 }
@@ -119,6 +129,7 @@ function appendCall(
   c: Call,
   room: number,
   open: boolean,
+  mark: Mark,
 ) {
   const prefix = c.name === "bash" ? "$ " : `${c.name} `;
   const command = commandRows(c, prefix, room, open);
@@ -132,11 +143,17 @@ function appendCall(
       result.push(indent + paint("muted", line));
     }
   }
+  if (open) {
+    mark(result.length, c.commandCopy);
+  }
   for (const line of command) {
     result.push(indent + line);
   }
   if (open && c.output && c.syntax) {
     result.push(indent + outputDivider(room));
+  }
+  if (open) {
+    mark(result.length, c.outputCopy);
   }
   appendOutput(result, open, room, output, reason);
 }
