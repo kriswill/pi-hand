@@ -110,7 +110,7 @@ function createClient(
   const packaged = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const clock = activityClock(redraw);
   const edit = editStage(redraw, scripted ? demoRate : 1);
-  const chat = new Conversation(redraw, scripted);
+  const chat = new Conversation(redraw, scripted, simpleMode(config));
   const run = new Run(chat, config.devReload);
   const { editor, menu } = input(ui, terminal, run, config, pending);
   const checkpoint = config.workspace ? new Checkpoint(config.cwd) : undefined;
@@ -252,4 +252,8 @@ function input(
     new CombinedAutocompleteProvider([], config.cwd),
   );
   return { editor, menu };
+}
+
+function simpleMode(config: Options) {
+  return !config.args.includes("--hand-pictx");
 }

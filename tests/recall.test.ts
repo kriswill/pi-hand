@@ -1,3 +1,4 @@
+import { labeledReceipt } from "../src/intent.ts";
 import { required } from "./required.ts";
 import { hooks as listeners } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
@@ -43,7 +44,30 @@ test("recall is bounded literal evidence, not a shell or pattern search", () => 
 });
 
 type SampleCommand = string | null | Record<string, never>;
-function recallLog(command: SampleCommand, mode: string) {
+type SampleOutput = {
+  body: string;
+  details?: ReturnType<typeof labeledReceipt>["details"];
+};
+function writeResult(message: ReturnType<typeof conversation>) {
+  return (
+    toolCallId: string,
+    text: string,
+    details?: ReturnType<typeof labeledReceipt>["details"],
+  ) =>
+    message({
+      role: "toolResult",
+      toolName: "bash",
+      toolCallId,
+      details,
+      content: [{ type: "text", text }],
+      isError: false,
+    });
+}
+function recallLog(
+  command: SampleCommand,
+  mode: string,
+  output: SampleOutput = { body: "DATA" },
+) {
   const entries: Array<SessionEntry> = [];
   const append = appender(entries, "e");
   const message = conversation(append);
@@ -53,17 +77,10 @@ function recallLog(command: SampleCommand, mode: string) {
       stopReason: "toolUse",
       content: [{ type: "toolCall", id, name: "bash", arguments: { command } }],
     });
-  const result = (toolCallId: string, text: string) =>
-    message({
-      role: "toolResult",
-      toolName: "bash",
-      toolCallId,
-      content: [{ type: "text", text }],
-      isError: false,
-    });
+  const result = writeResult(message);
   message({ role: "user", content: "one" });
   assistant("old", command);
-  result("old", "DATA");
+  result("old", output.body, output.details);
   message({ role: "assistant", stopReason: "stop", content: [] });
   message({ role: "user", content: "two" });
   const manager = {
@@ -144,8 +161,16 @@ function recallSetup(
     prompts: () => prompts,
   };
 }
-function harness(command: SampleCommand = "echo DATA", mode = "exclude") {
-  const { manager, assistant, result, entries } = recallLog(command, mode);
+function harness(
+  command: SampleCommand = "echo DATA",
+  mode = "exclude",
+  output?: SampleOutput,
+) {
+  const { manager, assistant, result, entries } = recallLog(
+    command,
+    mode,
+    output,
+  );
   const { event, model, ctx, recall, handlers, prompts } = recallSetup(
     manager,
     mode,
@@ -258,4 +283,33 @@ test("recall timeout survives agent continuation until settlement", async () => 
   h.event("agent_settled");
   expect(await h.offer()).toBe(false);
   expect(h.prompts()).toBe(2);
+});
+
+test("recall selects actual output, not the labeled receipt; legacy text is literal", async () => {
+  const purpose = "Check whether QZ791 was retired";
+  const labeled = (text: string) =>
+    labeledReceipt(text, purpose, "Exit code: 0 · 0.001s", false);
+  const empty = labeled("");
+  const h = harness("true", "exclude", empty);
+  expect(await h.offer("search e1 QZ791")).toBe(true);
+  expect(await h.send()).toBe("0 matching lines.");
+  expect(await h.offer("read e1 1:8")).toBe(true);
+  expect(await h.send()).toBe("No lines in range.");
+  const real = harness(
+    "printf fixture",
+    "exclude",
+    labeled("first\nQZ791 active"),
+  );
+  expect(await real.offer("search e1 QZ791")).toBe(true);
+  expect(await real.send()).toEndWith('2: "QZ791 active"');
+  expect(await real.offer("read e1 1:8")).toBe(true);
+  expect(await real.send()).toEndWith('1: "first"\n2: "QZ791 active"');
+  for (const original of [{ body: empty.body }, labeled(empty.body)]) {
+    const lookalike = harness("printf fixture", "exclude", original);
+    expect(await lookalike.offer("search e1 QZ791")).toBe(true);
+    expect(await lookalike.send()).toEndWith(
+      `1: ${JSON.stringify(empty.body)}`,
+    );
+  }
+  expect(await harness("true", "manual", empty).offer()).toBe(false);
 });

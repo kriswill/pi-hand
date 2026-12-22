@@ -188,6 +188,7 @@ function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
     usage: ContextUsage | undefined,
     calls: number,
     actionable = true,
+    simple = false,
   ) {
     state.offering = undefined;
     state.turn = calls + 1;
@@ -211,15 +212,27 @@ function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
       const level = actionable ? state.gate(percent) : "";
       const review = reviewLabel(ctx, state.last, known ? tokens : undefined);
       updatePressure(state, count, largest, actionable, level, known, percent);
+      if (simple) {
+        return ` | until compact ${headroom(pi, ctx, usage)} | compactions ${compacts} | last review ${review}${simplePressure(state)}`;
+      }
       const action = pressureLabel(state, actionable, count);
       const hint = state.cached.older;
-      if (actionable && hint && state.announced !== hint.key) {
-        state.offering = hint.key;
-      }
+      offerOlder(state, actionable, hint);
       return ` | until compact ${headroom(pi, ctx, usage)} | eligible ${count}/${bytes}B max ${largest}B | edits ${edits} active ${active} projected removed ~${removed} tokens | compactions ${compacts} | last review ${review}${action}${state.offering ? hint?.text : ""}`;
     } catch {
       return " | context inventory unavailable";
     }
+  }
+}
+function simplePressure(state: Monitor) {
+  const alert =
+    state.pendingSignal ||
+    (state.due || state.reminder ? "pressure pending" : "");
+  return alert ? ` | ${alert}` : "";
+}
+function offerOlder(state: Monitor, actionable: boolean, hint: Cache["older"]) {
+  if (actionable && hint && state.announced !== hint.key) {
+    state.offering = hint.key;
   }
 }
 function reviewLabel(

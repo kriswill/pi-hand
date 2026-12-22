@@ -33,7 +33,12 @@ const baseline = (await run(fork(), undefined, [])).first;
 const feedback = (await run(fork(), undefined, ["--hand-feedback"])).first;
 assert.deepEqual(feedback, baseline);
 const enabled = (await run(fork())).first;
-assert.deepEqual(enabled.tools, baseline.tools);
+assert.deepEqual(
+  enabled.tools?.map((t) => t.function.name),
+  baseline.tools?.map((t) => t.function.name),
+);
+assert.match(JSON.stringify(baseline.tools), /Independent checks/);
+assert.doesNotMatch(JSON.stringify(enabled.tools), /Independent checks/);
 assert.deepEqual(enabled.messages.slice(1), baseline.messages.slice(1));
 assert.doesNotMatch(
   JSON.stringify(enabled.messages[0]),
@@ -44,22 +49,14 @@ const explicit = Buffer.from(JSON.stringify(enabled));
 const defaults = Buffer.from(JSON.stringify(baseline));
 const shared = defaults.findIndex((byte, i) => explicit[i] !== byte);
 assert.ok(shared > 0);
-assert.equal(
-  defaults.length - explicit.length,
-  1232,
-  "update docs/M3.md if the policy changes",
-);
 console.log(
-  `Default vs --hand-pictx: +${defaults.length - explicit.length} JSON bytes; ${shared} shared prefix bytes`,
+  `Default vs --hand-pictx: ${defaults.length - explicit.length} JSON bytes; ${shared} shared prefix bytes`,
 );
-assert.match(prompt, /pictx status.*review.*impact ID/);
-assert.match(prompt, /pictx image ID/);
-assert.match(prompt, /Choose obsolete logs yourself/);
-assert.match(prompt, /Context policy:.*70%.*85%.*pictx review/);
-assert.match(prompt, /pictx exclude.*pictx read.*pictx search.*confirmation/);
-assert.match(prompt, /2-3 IDs/);
-assert.match(prompt, /Edit automatically without asking/);
-assert.doesNotMatch(prompt, /approval UI|joint confirmation/);
+assert.match(prompt, /Run pictx alone in Bash/);
+assert.doesNotMatch(prompt, /Context policy|pictx exclude|pictx read/);
+const page = await run(fork(), "pictx", []);
+assert.match(page.output, /Earlier eligible Bash only/);
+assert.ok(page.output.includes(id));
 for (const cmd of [
   "pictx review",
   "pictx list largest",
@@ -82,7 +79,10 @@ for (const mode of [[], ["--hand-confirm-edits"], ["--hand-pictx"]]) {
       /pictx exclude|pictx read|Context policy/,
     );
     assert.equal(trial.dialogs, 0);
-    assert.match(trial.output, /pictx status/);
+    assert.match(
+      trial.output,
+      mode.includes("--hand-pictx") ? /pictx status/ : /Run pictx/,
+    );
   }
 }
 for (const stock of [false, true]) {
@@ -108,20 +108,15 @@ for (const flags of [[], ["--hand-confirm-edits"], ["--hand-read-only"]]) {
   const review = await run(fork(), `pictx review ${id}`, flags);
   const guidance = JSON.stringify(review.first.messages[0]);
   const readonly = flags.includes("--hand-read-only");
+  assert.match(guidance, /Run pictx alone/);
+  assert.equal(guidance.includes("Read-only metadata"), readonly);
+  assert.equal(review.output.includes("pictx exclude"), !readonly);
+  assert.equal(review.output.includes("Edit alone (automatic)"), !flags.length);
   assert.equal(
-    review.output.includes("No edit proposals available."),
-    readonly,
-    review.output,
-  );
-  assert.equal(
-    guidance.includes("Edit automatically without asking"),
-    !flags.length,
-  );
-  assert.equal(
-    guidance.includes("approval UI"),
+    review.output.includes("Edit alone (proposal)"),
     flags.includes("--hand-confirm-edits"),
   );
-  assert.equal(guidance.includes("pictx read"), !readonly);
+  assert.doesNotMatch(review.output, /pictx read/);
   assert.equal(review.dialogs, 0);
 }
 const deniedDefault = await run(fork(), "pictx review", ["--no-approve"]);

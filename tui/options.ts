@@ -18,6 +18,7 @@ export const usage = `pi-hand [--demo | Pi session options]
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
   Trusted UI with default prompt: automatic context edits and separately confirmed recall.
+  Evidence-first pictx and individual Bash results are on by default.
   --hand-read-only  Disable model context edits and selective recall
   --hand-confirm-edits  Ask before model context edits
   --hand-recall     With --hand-pictx, preauthorize recall including on resume

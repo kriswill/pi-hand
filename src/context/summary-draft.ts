@@ -81,7 +81,7 @@ async function requestDraft(
   }
   const approved = await ctx.ui.confirm(
     "Send this result for a summary?",
-    `Send only the selected Bash command and output (${Buffer.byteLength(source)} bytes) to ${model.provider}/${model.id}. A separate request may cost money. No tools or other messages. Review before saving.`,
+    `Send only the displayed Bash command and retained output (${Buffer.byteLength(source)} bytes including headings) to ${model.provider}/${model.id}. A separate request may cost money. No tools or other messages. Review before saving.`,
     { signal: ctx.signal },
   );
   const current = () =>

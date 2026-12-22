@@ -7,6 +7,7 @@ import {
   stripTerminalSequences,
   truncateToWidth,
 } from "@earendil-works/pi-tui";
+import { purpose, splitReceipt, outcome } from "./intent.ts";
 import { ink } from "./colors.ts";
 import type { BashParameters } from "./bash.ts";
 
@@ -40,14 +41,13 @@ export function activity() {
 export const compactBash = (
   defaultTimeout: number,
   group: ReturnType<typeof activity>,
+  simple = false,
 ): Renderers => ({
   renderShell: "self",
   renderCall(args, theme, ctx) {
-    const label =
-      typeof args?.description === "string" ? args.description : "Bash";
-    const title = stripTerminalSequences(label).replaceAll(/\s+/g, " ");
+    const title = callTitle(args?.description, simple);
     const rail = ink(theme, "dim", "├─ ");
-    if (ctx.executionStarted && !ctx.isPartial && !ctx.isError) {
+    if (!simple && ctx.executionStarted && !ctx.isPartial && !ctx.isError) {
       group.complete(ctx.state, ctx.invalidate);
     }
     if (!ctx.expanded && !ctx.isError) {
@@ -64,7 +64,7 @@ export const compactBash = (
     }
     return renderCommand(args, theme, ctx, defaultTimeout, title, rail);
   },
-  renderResult,
+  renderResult: simple ? intentResult : renderResult,
 });
 
 const renderResult: NonNullable<Renderers["renderResult"]> = (
@@ -123,4 +123,45 @@ function renderCommand(
     `\n│  $ ${preview}` +
     theme.fg("dim", ` · timeout ${timeout}s${timer}`);
   return new Text(text, ctx.outputPad, 0);
+}
+
+const intentResult: NonNullable<Renderers["renderResult"]> = (
+  result,
+  options,
+  theme,
+  ctx,
+) => {
+  if (options.isPartial) {
+    return new Text("", 0, 0);
+  }
+  const text = result.content
+    .map((p) => (p.type === "text" ? p.text : "[Image]"))
+    .join("\n");
+  const receipt = splitReceipt(text, result.details);
+  const output = stripTerminalSequences(receipt?.output ?? text);
+  const state = outcome(ctx.isError, output, receipt);
+  const rows = options.expanded || ctx.isError ? output.split("\n") : [];
+  const body = options.expanded ? rows : rows.slice(-5);
+  if (body.length < rows.length) {
+    body.unshift(
+      `… +${rows.length - body.length} earlier lines (${ctx.keyText("app.tools.expand")})`,
+    );
+  }
+  return new Text(
+    [
+      ...body.map((line) => theme.fg("toolOutput", `│    ${line}`)),
+      theme.fg(ctx.isError ? "error" : "dim", `╰─ ${state}`),
+    ].join("\n"),
+    ctx.outputPad,
+    0,
+  );
+};
+
+function callTitle(description: unknown, simple: boolean) {
+  if (simple) {
+    return purpose(description);
+  }
+  return stripTerminalSequences(
+    typeof description === "string" ? description : "Bash",
+  ).replaceAll(/\s+/gu, " ");
 }

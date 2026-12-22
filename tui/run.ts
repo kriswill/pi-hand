@@ -71,6 +71,7 @@ export class Run {
   queued = 0;
   compacting = false;
   private outcome = "";
+  private input = 0;
   private tokens = 0;
   private partial = 0;
   private tools = 0;
@@ -91,6 +92,9 @@ export class Run {
   }
   get activityPhase() {
     return this.tools ? "Running" : this.phase;
+  }
+  get inputTokens() {
+    return this.input;
   }
   get outputTokens() {
     return this.tokens + this.partial;
@@ -113,6 +117,7 @@ export class Run {
     for (const message of visible) {
       this.render(message);
     }
+    this.chat.intent?.close();
   }
 
   // Only live completions can settle a turn or change the token meter.
@@ -120,6 +125,7 @@ export class Run {
     if (m.role === "assistant") {
       this.outcome = m.stopReason;
       this.partial = 0;
+      this.input += m.usage.input + m.usage.cacheRead + m.usage.cacheWrite;
       this.tokens += m.usage.output;
     }
     this.render(m);
@@ -165,6 +171,8 @@ export class Run {
         displayResult(text, m),
         m.isError,
         questionResult(m.details),
+        m.details,
+        m.toolName,
       );
     }
     if (typeof m.content !== "string") {
@@ -181,6 +189,7 @@ export class Run {
     }
   }
   private assistant(m: Extract<Message, { role: "assistant" }>) {
+    this.chat.intent?.close();
     this.chat.endDelta();
     for (const part of m.content) {
       if (part.type === "text") {
@@ -199,7 +208,7 @@ export class Run {
     switch (e.type) {
       case "agent_start":
         if (!this.busy) {
-          this.tokens = this.partial = 0;
+          this.input = this.tokens = this.partial = 0;
           this.outcome = "";
         }
         this.started ??= performance.now();
@@ -250,6 +259,7 @@ export class Run {
         this.tools++;
         break;
       case "tool_execution_end":
+        this.chat.intent?.completed(e);
         this.tools = Math.max(0, this.tools - 1);
         break;
       case "queue_update":

@@ -1,3 +1,4 @@
+import { splitReceipt } from "../intent.ts";
 import { pendingWork } from "./pending.ts";
 import { liveContext } from "./capabilities.ts";
 import { createHash } from "node:crypto";
@@ -41,6 +42,9 @@ const fingerprint = (rows: View["rows"]) =>
   createHash("sha256").update(JSON.stringify(rows)).digest("hex");
 
 // readView already authenticates adjacency, source IDs, call uniqueness and output digest.
+export function canRecall(view: View, id: string) {
+  return source(view, id) !== undefined;
+}
 function source(view: View, id: string) {
   const decision = view.active.get(id),
     pair = view.pairs.get(id);
@@ -70,7 +74,10 @@ function readSource(
   if (!ordinaryBash(a) || output?.type !== "text") {
     return;
   }
-  return { pair, digest: pair.digest, text: output.text };
+  // Authenticate the complete original as before. Only excerpt selection uses
+  // the payload boundary; never guess from footer-like lines in legacy data.
+  const text = splitReceipt(output.text, b.details)?.output ?? output.text;
+  return { pair, digest: pair.digest, text };
 }
 
 export function setupRecall(

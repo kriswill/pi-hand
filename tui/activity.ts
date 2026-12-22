@@ -68,7 +68,7 @@ export function wordmark(
 export function activity(
   phase: string,
   seconds: number,
-  tokens: number,
+  tokens: { input: number; output: number },
   width: number,
   animate = motion,
   plain = monochrome,
@@ -81,7 +81,11 @@ export function activity(
   const [r, g, b] = accent;
   const shift = (v: number) =>
     lightMode ? Math.max(0, v - pulse) : Math.min(255, v + pulse);
-  const dot = tint("● ", shift(r), shift(g), shift(b));
+  const glyph =
+    phase === "Running" && animate && !plain
+      ? "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".charAt(Math.floor(seconds * 10) % 10)
+      : "●";
+  const dot = tint(glyph + " ", shift(r), shift(g), shift(b));
   const muted = lightMode ? 90 : 160;
   const label = `${phase}…`;
   const title =
@@ -102,17 +106,7 @@ export function activity(
       ? `${time}s`
       : `${Math.floor(time / 60)}m ${String(time % 60).padStart(2, "0")}s`;
   const base = dot + title + tint(`  ${elapsed}`, muted);
-  const count = tokens ? ` · ↓ ${tokens} tokens` : "";
-  const stop = " · esc to interrupt";
-  const room = width - visibleWidth(base);
-  const suffix =
-    room >= (count + stop).length
-      ? count + stop
-      : room >= stop.length
-        ? stop
-        : room >= 6
-          ? " · esc"
-          : "";
+  const suffix = usageSuffix(tokens, width - visibleWidth(base));
   return truncateToWidth(base + tint(suffix, muted), width);
 }
 
@@ -127,4 +121,20 @@ export function activityClock(redraw: () => void, animate = motion) {
       timer = undefined;
     }
   };
+}
+
+function usageSuffix(tokens: { input: number; output: number }, room: number) {
+  const count =
+    tokens.input || tokens.output
+      ? ` · turn ${tokens.input ? `↑ ${tokens.input} ` : ""}↓ ${tokens.output} tokens`
+      : "";
+  const stop = " · esc to interrupt";
+
+  return room >= (count + stop).length
+    ? count + stop
+    : room >= stop.length
+      ? stop
+      : room >= 6
+        ? " · esc"
+        : "";
 }

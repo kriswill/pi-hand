@@ -316,7 +316,10 @@ async function discover(path: string, base: ReturnType<typeof seed>) {
       !index.includes(base.early.omit) && !index.includes(base.tail.omit),
     );
     assert.doesNotMatch(encode(tools), /PROOF_RAW|BRIEF_RAW|DROP_RAW|_COMMAND/);
-    assert.match(encode(tools[1]), /Standalone Bash/);
+    assert.match(
+      encode(tools[1]),
+      /Run pictx for eligible evidence and controls/,
+    );
   });
   assert.equal(
     open(path)

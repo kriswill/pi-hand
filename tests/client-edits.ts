@@ -25,10 +25,10 @@ fixture.bashCall = {
 };
 keys("abort this", "Enter");
 assert.match(
-  await waitFor("● Running…"),
-  / ├─ Wait to be interrupted\n ┆\n ● Running…/,
+  await waitFor("Running…"),
+  / ├─ \$ Wait to be interrupted\n ┆\n . Running….*turn ↑ 100 ↓ 12 tokens/,
 );
-const colors = () => terminal.view.colors("●");
+const colors = () => terminal.view.colors("Running…");
 const initial = required(colors());
 assert.ok(initial.some(Boolean), "activity should have terminal colors");
 await Bun.sleep(350);

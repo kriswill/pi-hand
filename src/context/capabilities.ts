@@ -12,6 +12,12 @@ export function contextCapabilities(
   pictx: () => boolean,
   policy: (ctx: ExtensionContext) => boolean,
 ) {
+  pi.registerFlag("hand-simple-context", {
+    type: "boolean",
+    default: false,
+    description:
+      "Compatibility flag: evidence-first pictx is already the default",
+  });
   const reads = () =>
     writable() && (proactive() || pi.getFlag("hand-recall") === true);
   const proactive = () => enabled() && !pictx();
@@ -35,7 +41,16 @@ export function contextCapabilities(
       images: !!ctx.model?.input.includes("image"),
     };
   }
-  return { proactive, automatic, writes, reads, batches, advertise, permitted };
+  return {
+    simple: proactive,
+    proactive,
+    automatic,
+    writes,
+    reads,
+    batches,
+    advertise,
+    permitted,
+  };
 }
 
 // Re-evaluate at every offer and commit, including after an approval dialog.

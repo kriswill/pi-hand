@@ -1,11 +1,21 @@
+import { inspectResults } from "./inspect-results.ts";
 import { lockFor } from "./impact.ts";
 import { imageKey, imageTarget } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
-import { assistantBlocks, localText, pairSource, rowText } from "./browser.ts";
+import {
+  draftSource,
+  assistantBlocks,
+  localText,
+  pairSource,
+  rowText,
+} from "./browser.ts";
 import type { Account } from "./summary-draft.ts";
 import { draft, canDraft } from "./summary-draft.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ExtensionContext,
+  ExtensionAPI,
+} from "@earendil-works/pi-coding-agent";
 import { ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
 import {
@@ -87,8 +97,7 @@ function commandEntry(
   const body = localText(rowText(result));
   const active = view.active.get(pair.id);
 
-  const offer =
-    ordinaryBash(m) && canDraft(ctx, `Command\n${command}\n\nOutput\n${body}`);
+  const offer = ordinaryBash(m) && canDraft(ctx, draftSource(command, result));
   return {
     id: pair.id,
     ...decisionInfo(view, pair.id),
@@ -217,6 +226,7 @@ function inventoryEntries(
   ctx: ExtensionContext,
   view: View,
   targets: Map<string, ImageEdit>,
+  simple: boolean,
 ) {
   const latest = view.rows.findLastIndex((r) => r.message.role === "user");
   const projected = projectedRows(
@@ -227,6 +237,7 @@ function inventoryEntries(
     projected.map((r) => [r.id, estimateTokens(r.message)]),
   );
   const entries: Array<Entry> = [];
+  const annotate = simple ? inspectResults(view.rows) : undefined;
   for (let i = 0; i < view.rows.length; i++) {
     const row = present(view.rows[i]);
     const pair = view.pairs.get(row.id);
@@ -235,6 +246,7 @@ function inventoryEntries(
       ? commandEntry(ctx, view, pair, row, present(next))
       : protectedCall(row, next, i);
     const entry = grouped ?? plain(row, i);
+    annotate?.(entry, grouped ? next : row);
     entry.latest = latest >= 0 && i >= latest;
     const photos = attachments(row, entry, view, i < latest, targets);
     const original = estimateTokens(row.message);
@@ -262,8 +274,9 @@ export function snapshot(
   view: View,
   token: string,
   targets = new Map<string, ImageEdit>(),
+  simple = false,
 ): Snapshot {
-  const entries = inventoryEntries(ctx, view, targets);
+  const entries = inventoryEntries(ctx, view, targets, simple);
   const usage = ctx.getContextUsage();
   const label =
     usage && usage.tokens !== null
@@ -327,9 +340,11 @@ export async function pickContext(
   valid: () => boolean,
   token: string,
   account: Account,
+  pi?: ExtensionAPI,
 ): Promise<Selection | undefined> {
+  const simple = !!pi && pi.getFlag("hand-pictx") !== true;
   const targets = new Map<string, ImageEdit>();
-  const { entries, ...meta } = snapshot(ctx, view, token, targets);
+  const { entries, ...meta } = snapshot(ctx, view, token, targets, simple);
   const rows = entries.map((e) => JSON.stringify(e));
   const show = (proposal: string) =>
     ctx.ui.select(

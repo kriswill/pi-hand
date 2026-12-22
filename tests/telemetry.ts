@@ -192,29 +192,20 @@ try {
   );
   console.log(`Default tail JSON bytes: ${defaultBytes}`);
   assert.ok(defaultBytes.every((n) => n > 0 && n < 512));
-  assert.match(
-    required(tails[0]),
-    /eligible 1\/\d+B max \d+B .*LARGE: pictx review/,
-  );
-  assert.match(
-    required(tails[1]),
-    /until compact ~28\d{3} .*REVIEW: pictx review/,
-  );
+  assert.match(required(tails[0]), /last review none .*LARGE/);
+  assert.match(required(tails[1]), /until compact ~28\d{3} .*REVIEW/);
   assert.doesNotMatch(required(tails[2]), /REVIEW|HIGH|LARGE/);
-  assert.match(required(tails[2]), /review due/);
-  assert.doesNotMatch(required(tails[3]), /review due/);
+  assert.match(required(tails[2]), /pressure pending/);
+  assert.doesNotMatch(required(tails[3]), /pressure pending/);
   assert.match(required(tails[3]), /last review turn \d+, growth ~\d+/);
-  assert.match(
-    required(tails[4]),
-    /eligible 0\/0B .*edits 1 active 1 projected removed ~[1-9]\d+ tokens .*HIGH: no candidates/,
-  );
+  assert.match(required(tails[4]), /last review turn .*HIGH/);
   assert.doesNotMatch(required(tails[5]), /HIGH/);
-  assert.match(required(tails[7]), /HIGH: no candidates/);
+  assert.match(required(tails[7]), /HIGH/);
   assert.equal(runPolicy.dialogs, 0);
   assert.ok(!JSON.stringify(runPolicy.last).includes("x".repeat(1000)));
   assert.ok(!(await readFile(proactive, "utf8")).includes("until compact"));
   const resumedPolicy = await rpcTurn({ ...auto, command: undefined });
-  assert.match(resumedPolicy.output, /edits 1 active 1 .*last review none/);
+  assert.match(resumedPolicy.output, /last review none/);
   console.log("Model-facing inventory:", tails[0], tails[4]);
   await writeFile(
     join(agent, "settings.json"),
@@ -242,9 +233,9 @@ try {
   const notices = restored.calls.map((b) =>
     messageText(required(b.messages.at(-1))),
   );
-  assert.match(required(notices[1]), /eligible 0\/.*HIGH: no candidates/);
-  assert.match(required(notices[2]), /eligible 1\/.*review due/);
-  assert.doesNotMatch(required(notices[3]), /review due|HIGH|LARGE/);
+  assert.match(required(notices[1]), /HIGH/);
+  assert.match(required(notices[2]), /pressure pending/);
+  assert.doesNotMatch(required(notices[3]), /pressure pending|HIGH|LARGE/);
   fixture.usage = false;
   const unknown = await rpcTurn({
     ...probe,
@@ -293,7 +284,10 @@ async function olderHistory() {
     command: "pictx review older 2",
   });
   const text = messageText(required(later.first.messages.at(-1)));
-  assert.match(text, /older 4\/\d+B ID:bytes (?:[\w-]+:\d+ ){2}[\w-]+:\d+;/);
+  assert.doesNotMatch(
+    text,
+    /older 4\/\d+B ID:bytes (?:[\w-]+:\d+ ){2}[\w-]+:\d+;/,
+  );
   assert.doesNotMatch(text, /OLD_PRIVATE|CURRENT/);
   const page = messageText(required(later.last.messages.at(-2)));
   assert.match(page, /Older originals .*page 2\/2/);

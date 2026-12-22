@@ -321,9 +321,9 @@ function recordUsage(request: Request, record: Parameters<Account>[0]) {
     : request;
 }
 async function review(request: Request, view: View) {
-  const { ctx, notify, state, session, manager, enabled } = request;
+  const { ctx, notify, state, session, manager, enabled, pi } = request;
   const idle = () => ctx.isIdle() && !ctx.hasPendingMessages();
-  if (!clientAttached(request.pi, ctx)) {
+  if (!clientAttached(pi, ctx)) {
     return notify(
       "Use /context in the standalone client or /hand context list here.",
     );
@@ -347,7 +347,7 @@ async function review(request: Request, view: View) {
     state.reviewing = true;
     let selected;
     try {
-      selected = await pickContext(ctx, view, valid, token, account);
+      selected = await pickContext(ctx, view, valid, token, account, pi);
     } finally {
       state.reviewing = false;
     }

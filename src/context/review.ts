@@ -5,6 +5,7 @@ import type { readView } from "./projection.ts";
 
 type View = ReturnType<typeof readView>;
 type Options = {
+  simple?: boolean;
   checkpoint: boolean;
   proposals: boolean;
   recall: number;
@@ -82,7 +83,7 @@ function overview(
   }
   if (candidates.length) {
     rows.push(
-      "pictx review ID for estimates. Size and age do not establish relevance.",
+      `pictx ${opts.simple ? "impact" : "review"} ID for estimates. Size and age do not establish relevance.`,
     );
   }
   opts.onOverview?.(big.length > 0);

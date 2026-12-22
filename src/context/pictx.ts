@@ -1,3 +1,5 @@
+import { detail, evidence, page } from "./simple.ts";
+import type { Access, Simple } from "./simple.ts";
 import { present } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { olderPage } from "./older.ts";
@@ -96,6 +98,7 @@ export function discovery(
   reviewed?: (ctx: ExtensionContext, hasLarge: boolean) => void,
   blocked?: (ctx: ExtensionContext) => boolean,
   images?: ReturnType<typeof setupImageWindow>,
+  simple?: Simple,
 ): Helper {
   return async (command, _id, ctx, signal) => {
     try {
@@ -123,16 +126,16 @@ export function discovery(
     }
   };
   function inspectView(args: string, ctx: ExtensionContext) {
+    const access = simple?.(ctx);
+    if (!args && !access) {
+      return result(hint, true);
+    }
     const manager = ctx.sessionManager;
     const view = readView(manager);
-    const older = /^review older(?: ([1-9]\d{0,5}))?$/.exec(args);
-    if (older) {
-      const page = olderPage(view, Number(older[1] ?? 1));
-      return page ? result(page) : result("No such older page", true);
-    }
-    const advice = /^review(?: ([\w-]{1,64}))?$/.exec(args);
+    const advice = reviewRequest(args, access);
     if (advice) {
       const text = review(view, advice[1], {
+        simple: !!access,
         checkpoint: manager.getBranch().some((e) => e.type === "compaction"),
         proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
         recall: recall?.remaining(ctx) ?? 0,
@@ -140,8 +143,34 @@ export function discovery(
       });
       return text ? result(text) : result("Unknown or protected target", true);
     }
-    return metadata(args, view, manager);
+    return browse(args, view, manager, access);
   }
+}
+function reviewRequest(args: string, access?: Access) {
+  if (args === "review older") {
+    return undefined;
+  }
+  return (access ? /^review$/u : /^review(?: ([\w-]{1,64}))?$/u).exec(args);
+}
+function browse(
+  args: string,
+  view: ReturnType<typeof readView>,
+  manager: ExtensionContext["sessionManager"],
+  access?: Access,
+) {
+  const older = /^review older(?: ([1-9]\d{0,5}))?$/.exec(args);
+  if (older) {
+    const text = olderPage(view, Number(older[1] ?? 1));
+    return text ? result(text) : result("No such older page", true);
+  }
+  return access
+    ? simpleMetadata(
+        args.replace(/^review /u, "inspect "),
+        view,
+        manager,
+        access,
+      )
+    : metadata(args, view, manager);
 }
 function validate(
   pi: ExtensionAPI,
@@ -165,10 +194,47 @@ function validate(
   ) {
     return result("Invalid pictx input", true);
   }
-  if (!command.startsWith("pictx ")) {
+  if (command !== "pictx" && !command.startsWith("pictx ")) {
     return result(hint, true);
   }
   return undefined;
+}
+function simpleMetadata(
+  args: string,
+  view: ReturnType<typeof readView>,
+  manager: ExtensionContext["sessionManager"],
+  access: Access,
+) {
+  if (/^evidence(?: |$)/u.test(args)) {
+    const text = replayFor(manager)?.evidence(args, manager.getBranch());
+    return text ? result(text) : result("No archive page. Run pictx.", true);
+  }
+  const rows = evidence(view);
+  const entries = rows.toReversed();
+  if (args === "status" || args === "verify") {
+    const edits = rows.filter((p) => view.active.has(p.id)).length;
+    return result(
+      `${rows.length} eligible earlier Bash pairs · ${edits} edited. Run pictx to browse.`,
+    );
+  }
+  const selection = query(args || "list oldest", entries);
+  if (selection) {
+    if (selection.page > Math.max(1, Math.ceil(selection.entries.length / 6))) {
+      return result("No such page. Run pictx.", true);
+    }
+    return result(page(view, selection, manager, access));
+  }
+  const match = /^(inspect|impact) ([\w-]{1,64})$/u.exec(args);
+  if (!match) {
+    return result("Run pictx for eligible evidence and controls.", true);
+  }
+  const pair = rows.find((row) => row.id === match[2]);
+  if (!pair) {
+    return result("Unknown or protected target. Run pictx.", true);
+  }
+  return match[1] === "inspect"
+    ? result(detail(view, pair, access))
+    : metadata(args, view, manager);
 }
 function metadata(
   args: string,

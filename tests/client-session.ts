@@ -211,7 +211,7 @@ assert.match(
   messageText(
     required(required(requests[1]).messages.find((m) => m.role === "tool")),
   ),
-  /TOOL_OUTPUT\n\n\nExit code: 0/,
+  /TOOL_OUTPUT\n\n\n"Read a sample" · Exit code: 0/,
 );
 assert.doesNotMatch(JSON.stringify(requests), /piHandSeparator/);
 keys("/usage", "Enter");
@@ -229,7 +229,7 @@ await click("Read a sample");
 const expanded = await waitFor("TOOL_OUTPUT");
 assert.match(
   expanded,
-  /\$ printf TOOL_OUTPUT;\n +│ +echo\n +│ +─+\n +│ +TOOL_OUTPUT\n +│ *\n +│ +Exit code: 0/,
+  /\$ printf TOOL_OUTPUT; echo\n +│ +│ TOOL_OUTPUT\n +│ +│ *\n +│ +╰ OK · Exit code: 0/,
 );
 assert.ok(terminal.view.hasColor([255, 149, 0], "$", "$ printf TOOL_OUTPUT"));
 assert.notDeepEqual(
@@ -239,7 +239,7 @@ assert.notDeepEqual(
 assert.ok(
   !expanded.includes("END_SCRIPT") && !expanded.includes("[pi-hand: context"),
 );
-await click("Read a sample");
+await click("│ TOOL_OUTPUT");
 await waitFor("TOOL_OUTPUT", true);
 await click("click to expand");
 assert.ok(!(await waitFor("END_SCRIPT")).includes("TOOL_OUTPUT"));
