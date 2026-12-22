@@ -227,7 +227,9 @@ async function probeBash(
     `unexpected output: ${text.slice(0, 120)}`,
   );
   const footer = text.slice(output.length);
-  assert.match(footer, new RegExp(`Exit code: ${exit} · [0-9.]+s$`));
+  const end = output !== log ? " · truncated" : "";
+  const status = `"Print synthetic log" · Exit code: ${exit} · [0-9.]+s${end}$`;
+  assert.match(footer, new RegExp(status));
   const file = footer.match(/Full output: (.+)/)?.[1];
   if (output !== log) {
     assert.ok(file && file.startsWith(`${home}/`));
@@ -368,13 +370,19 @@ try {
     description: "Check shell settings",
     command: 'printf "%s:%s" "$FIXTURE_MARK" "$PI_MODEL" >&2',
   });
-  assert.match(short, /^prefix:fixture\n\nExit code: 0/);
+  assert.match(
+    short,
+    /^prefix:fixture\n\n"Check shell settings" · Exit code: 0/,
+  );
   const timeout = await handCall(root, {
     description: "Exercise timeout",
     command: "printf ready; sleep 5",
     timeout: 0.2,
   });
-  assert.match(timeout, /^ready\n\nCommand timed out after 0.2 seconds/);
+  assert.match(
+    timeout,
+    /^ready\n\n"Exercise timeout" · Command timed out after 0.2 seconds/,
+  );
   await handCall(root, { command: "printf invalid" });
   await handCall(root, {
     description: "Invalid timeout",

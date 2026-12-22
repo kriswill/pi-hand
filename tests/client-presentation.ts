@@ -145,7 +145,7 @@ Only for fixture: SKILL_BODY_7913`,
   assert.match(folded, /› \/skill:fixture test instructions/);
   assert.match(
     folded,
-    /Validation failed for tool [^\n]*bash[\s\S]*description:[^\n]*160[\s\S]*\$ printf/,
+    /\$ printf[\s\S]*Validation failed for tool [^\n]*bash[\s\S]*description:[^\n]*160[\s\S]*Not executed/,
   );
   assert.doesNotMatch(folded, /SKILL_BODY_7913|TAIL_ARGS/);
   assert.equal(requests.length, 2);

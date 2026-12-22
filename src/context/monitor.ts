@@ -225,7 +225,9 @@ function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
   }
 }
 function simplePressure(state: Monitor) {
-  const alert = state.pendingSignal || (state.due ? "pressure pending" : "");
+  const alert =
+    state.pendingSignal ||
+    (state.due || state.reminder ? "pressure pending" : "");
   return alert ? ` | ${alert}` : "";
 }
 function offerOlder(state: Monitor, actionable: boolean, hint: Cache["older"]) {

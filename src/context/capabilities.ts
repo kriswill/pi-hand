@@ -15,10 +15,9 @@ export function contextCapabilities(
   pi.registerFlag("hand-simple-context", {
     type: "boolean",
     default: false,
-    description: "Experimental evidence-first pictx in the default profile",
+    description:
+      "Compatibility flag: evidence-first pictx is already the default",
   });
-  const simple = () =>
-    proactive() && pi.getFlag("hand-simple-context") === true;
   const reads = () =>
     writable() && (proactive() || pi.getFlag("hand-recall") === true);
   const proactive = () => enabled() && !pictx();
@@ -43,7 +42,7 @@ export function contextCapabilities(
     };
   }
   return {
-    simple,
+    simple: proactive,
     proactive,
     automatic,
     writes,

@@ -142,6 +142,11 @@ const intentResult: NonNullable<Renderers["renderResult"]> = (
   const state = outcome(ctx.isError, output, receipt);
   const rows = options.expanded || ctx.isError ? output.split("\n") : [];
   const body = options.expanded ? rows : rows.slice(-5);
+  if (body.length < rows.length) {
+    body.unshift(
+      `… +${rows.length - body.length} earlier lines (${ctx.keyText("app.tools.expand")})`,
+    );
+  }
   return new Text(
     [
       ...body.map((line) => theme.fg("toolOutput", `│    ${line}`)),

@@ -345,8 +345,8 @@ try {
   fixture.repeat = 3;
   keys("test grouping", "Enter");
   const grouped = await waitFor("Worked for");
-  once(grouped, "Ran 3 shell commands");
-  assert.ok(!grouped.includes("Sample grouped action"));
+  assert.equal(grouped.split("Sample grouped action").length, 4);
+  assert.doesNotMatch(grouped, /Ran 3 shell commands/);
   keys("C-g");
   const details = await waitFor("Tool output: expanded");
   assert.equal(details.split("printf grouped_result").length, 4);

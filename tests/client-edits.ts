@@ -26,7 +26,7 @@ fixture.bashCall = {
 keys("abort this", "Enter");
 assert.match(
   await waitFor("● Running…"),
-  / ├─ Wait to be interrupted\n ┆\n ● Running…/,
+  / ├─ … Wait to be interrupted\n ┆\n ● Running…/,
 );
 const colors = () => terminal.view.colors("●");
 const initial = required(colors());

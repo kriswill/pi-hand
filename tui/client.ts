@@ -255,8 +255,5 @@ function input(
 }
 
 function simpleMode(config: Options) {
-  return (
-    config.args.includes("--hand-simple-context") &&
-    !config.args.includes("--hand-pictx")
-  );
+  return !config.args.includes("--hand-pictx");
 }

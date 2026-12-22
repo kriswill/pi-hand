@@ -342,9 +342,7 @@ export async function pickContext(
   account: Account,
   pi?: ExtensionAPI,
 ): Promise<Selection | undefined> {
-  const simple =
-    pi?.getFlag("hand-simple-context") === true &&
-    pi.getFlag("hand-pictx") !== true;
+  const simple = !!pi && pi.getFlag("hand-pictx") !== true;
   const targets = new Map<string, ImageEdit>();
   const { entries, ...meta } = snapshot(ctx, view, token, targets, simple);
   const rows = entries.map((e) => JSON.stringify(e));

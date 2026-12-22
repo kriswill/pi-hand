@@ -142,10 +142,19 @@ function appendBody(
   if (call.output) {
     const body = wrapTextWithAnsi(call.output, Math.max(2, room - 2));
     if (!open && body.length > 3) {
-      rows.push(indent + truncateToWidth("… expand for full output", room));
+      rows.push(indent + truncateToWidth("… click for full output", room));
     }
-    for (const line of open ? body : body.slice(-3)) {
+    for (const line of open ? body : folded(body, call)) {
       rows.push(indent + paint("muted", (room >= 4 ? "│ " : "") + line));
     }
   }
+}
+
+// Keep validation diagnostics ahead of Pi's potentially very large argument
+// dump. Preview selection never determines whether the command ran.
+function folded(body: Array<string>, call: Item) {
+  return call.status === "Not executed" ||
+    call.output?.startsWith("Validation failed for tool ")
+    ? body.slice(0, 3)
+    : body.slice(-3);
 }
