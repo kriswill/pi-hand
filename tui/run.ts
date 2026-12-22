@@ -72,6 +72,8 @@ export class Run {
   compacting = false;
   private outcome = "";
   private input = 0;
+  private cached = 0;
+  private written = 0;
   private tokens = 0;
   private partial = 0;
   private tools = 0;
@@ -93,8 +95,13 @@ export class Run {
   get activityPhase() {
     return this.tools ? "Running" : this.phase;
   }
-  get inputTokens() {
-    return this.input;
+  get turnTokens() {
+    return {
+      fresh: this.input,
+      cached: this.cached,
+      written: this.written,
+      output: this.outputTokens,
+    };
   }
   get outputTokens() {
     return this.tokens + this.partial;
@@ -125,7 +132,9 @@ export class Run {
     if (m.role === "assistant") {
       this.outcome = m.stopReason;
       this.partial = 0;
-      this.input += m.usage.input + m.usage.cacheRead + m.usage.cacheWrite;
+      this.input += m.usage.input;
+      this.cached += m.usage.cacheRead;
+      this.written += m.usage.cacheWrite;
       this.tokens += m.usage.output;
     }
     this.render(m);
@@ -208,7 +217,8 @@ export class Run {
     switch (e.type) {
       case "agent_start":
         if (!this.busy) {
-          this.input = this.tokens = this.partial = 0;
+          this.input = this.cached = this.written = 0;
+          this.tokens = this.partial = 0;
           this.outcome = "";
         }
         this.started ??= performance.now();

@@ -309,18 +309,30 @@ test("history can redraw a live response without counting it or settling from an
     content: [{ type: "text", text: "previous response" }],
     stopReason: "stop",
     usage: {
-      input: 0,
+      input: 31,
       output: 13,
-      cacheRead: 0,
-      cacheWrite: 0,
-      totalTokens: 13,
+      cacheRead: 70,
+      cacheWrite: 5,
+      totalTokens: 119,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
     },
   } satisfies Parameters<Run["message"]>[0];
   run.event({ type: "agent_start" });
   run.message(message);
   run.reconcile([message], true, () => chat.clear());
-  expect(run.outputTokens).toBe(13);
+  expect(run.turnTokens).toEqual({
+    fresh: 31,
+    cached: 70,
+    written: 5,
+    output: 13,
+  });
+  run.message(message);
+  expect(run.turnTokens).toEqual({
+    fresh: 62,
+    cached: 140,
+    written: 10,
+    output: 26,
+  });
   run.reconcile([{ ...message, stopReason: "error" }], false, () =>
     chat.clear(),
   );
@@ -328,6 +340,13 @@ test("history can redraw a live response without counting it or settling from an
   expect(run.event({ type: "agent_settled", aborted: false })).toBe(
     "completed",
   );
+  run.event({ type: "agent_start" });
+  expect(run.turnTokens).toEqual({
+    fresh: 0,
+    cached: 0,
+    written: 0,
+    output: 0,
+  });
 });
 
 test("model edits share one rail branch with the wrapped undo notice", () => {
