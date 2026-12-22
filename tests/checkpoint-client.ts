@@ -21,6 +21,7 @@ export function checkpointClient(home: string, cwd: string, agent: string) {
       prompt: ReturnType<typeof promptFor>,
       abort: () => void,
     ) => Promise<void>,
+    treeProbe = false,
   ) {
     const events: Array<Event> = [];
     const rpc = rpcTransport(
@@ -40,6 +41,9 @@ export function checkpointClient(home: string, cwd: string, agent: string) {
           "--session",
           path,
           ...profile(mode, root),
+          ...(treeProbe
+            ? ["-e", join(root, "tests/checkpoint-tree-probe.ts")]
+            : []),
         ],
       },
       (e) => events.push(e),

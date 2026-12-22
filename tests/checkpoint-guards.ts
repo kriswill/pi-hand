@@ -8,10 +8,42 @@ import type { seed } from "./checkpoint-seed.ts";
 import { required } from "./required.ts";
 type Client = ReturnType<typeof checkpointClient>;
 export function checkTail(body: RequestBody) {
-  const replies = body.messages
-    .filter((m) => m.role === "assistant" && !m.tool_calls?.length)
-    .map((m) => m.content);
-  assert.deepEqual(replies.slice(0, 2), ["TAIL_DONE", "PIVOT_DONE"]);
+  const start = body.messages.findIndex((m) =>
+    JSON.stringify(m.content)?.includes("TAIL_USER"),
+  );
+  assert.ok(start > 0);
+  assert.deepEqual(
+    body.messages
+      .slice(start, start + 9)
+      .map((m) => [
+        m.role,
+        m.tool_calls?.length
+          ? "call"
+          : m.role === "tool"
+            ? "result"
+            : m.content,
+      ]),
+    [
+      [
+        "user",
+        ["TAIL_USER", "[Image omitted by user]", "KEEP_TEXT"].map((text) => ({
+          type: "text",
+          text,
+        })),
+      ],
+      ["assistant", "call"],
+      ["tool", "result"],
+      ["assistant", "call"],
+      ["tool", "result"],
+      ["assistant", "TAIL_DONE"],
+      ["user", [{ type: "text", text: "PIVOT" }]],
+      ["assistant", "PIVOT_DONE"],
+      ["user", [{ type: "text", text: "LATEST short END" }]],
+    ],
+  );
+  checkPairs(body);
+}
+function checkPairs(body: RequestBody) {
   const tail = body.messages.filter(
     (m) => m.role === "tool" || m.tool_calls?.length,
   );
@@ -54,12 +86,21 @@ export async function guards(
   await settings(1550);
   const path = fork();
   requests.length = 0;
-  await client("working", path, async (prompt) => {
-    await assert.rejects(prompt("/compact"), /cancel/i);
-    assert.equal(requests.length, 0);
-    fixture.nextInput = 7800;
-    assert.match(await prompt("GUARD"), /ok=true/);
-  });
+  await client(
+    "working",
+    path,
+    async (prompt) => {
+      assert.match(
+        await prompt("/test-checkpoint-tree"),
+        /Tree summary cancelled/,
+      );
+      await assert.rejects(prompt("/compact"), /cancel/i);
+      assert.equal(requests.length, 0);
+      fixture.nextInput = 7800;
+      assert.match(await prompt("GUARD"), /ok=true/);
+    },
+    true,
+  );
   await corrupt(client, base, path, open);
   const interrupted = fork();
   requests.length = 0;
@@ -70,7 +111,7 @@ export async function guards(
       .some((e) => e.type === "compaction"),
   );
   console.log(
-    "Manual compaction denied; changed cut and corrupt carry/tail blocked; in-flight summary aborted.",
+    "Tree and manual summaries denied; changed cut and corrupt carry/tail blocked; in-flight summary aborted.",
   );
 }
 async function corrupt(

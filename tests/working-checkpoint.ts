@@ -336,6 +336,10 @@ export default function experiment(pi: ExtensionAPI) {
   });
   pi.on("session_shutdown", () => dispose?.());
   profile(pi);
+  // Pi can summarize the raw departing branch outside the compaction hook.
+  pi.on("session_before_tree", ({ preparation }) =>
+    preparation.userWantsSummary ? { cancel: true } : undefined,
+  );
   pi.on("session_before_compact", async (event, ctx) => {
     if (event.reason === "manual") {
       return { cancel: true };
