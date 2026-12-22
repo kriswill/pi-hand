@@ -1,5 +1,5 @@
 import { questionResult } from "../question.ts";
-import { present } from "../values.ts";
+import { field, present } from "../values.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -141,6 +141,9 @@ function eligiblePair(
     bytes: Buffer.byteLength(output.text),
   };
 }
+function protectedReceipt(details: unknown) {
+  return questionResult(details) || field(details, "piHandShow") === 1;
+}
 function matchingCall(m: Message, r: Message, counts: Map<string, number>) {
   if (
     m.role !== "assistant" ||
@@ -158,7 +161,7 @@ function matchingCall(m: Message, r: Message, counts: Map<string, number>) {
   if (!uniqueCall(call, r.toolCallId, counts) || output?.type !== "text") {
     return;
   }
-  if (questionResult(r.details)) {
+  if (protectedReceipt(r.details)) {
     return;
   }
   return { call, output };

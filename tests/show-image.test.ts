@@ -1,4 +1,13 @@
 import { test, expect } from "bun:test";
+import { inventory } from "../src/context/inventory.ts";
+import {
+  assistant,
+  call,
+  result,
+  state,
+  stop,
+  user,
+} from "./context-fixture.ts";
 import { context } from "./pi-fixture.ts";
 import { showImage, shownPicture, showKey } from "../src/show-image.ts";
 import { homedir } from "node:os";
@@ -64,6 +73,19 @@ test("only validated image bytes reach a matching display; receipt contains no p
   });
   const receipt = showImage(command, ctx, () => true);
   expect(receipt.isError).toBe(false);
+  const display = {
+    ...assistant,
+    content: [{ ...call, arguments: { command } }],
+  };
+  const history = state([
+    user,
+    display,
+    { ...result, ...receipt },
+    stop,
+    user,
+    stop,
+  ]);
+  expect(inventory(history.buildSessionProjection()).pairs.size).toBe(0);
   const id = ctx.sessionManager.getSessionId();
   expect(shownPicture(payload, id)?.mimeType).toBe("image/png");
   expect(shownPicture(payload, "other")).toBeUndefined();

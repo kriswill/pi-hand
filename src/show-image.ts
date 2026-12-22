@@ -15,7 +15,7 @@ export const showHint =
 function receipt(text: string, isError = true) {
   return {
     content: [{ type: "text" as const, text }],
-    details: undefined,
+    details: { piHandShow: 1 as const },
     isError,
   };
 }

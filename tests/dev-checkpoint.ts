@@ -20,6 +20,14 @@ import { required } from "./required.ts";
 const home = await realpath(await mkdtemp(join(tmpdir(), "dev-checkpoint-")));
 const root = join(home, "checkout"),
   agent = join(home, "agent");
+function settings(keepRecentTokens: number) {
+  return writeFile(
+    join(agent, "settings.json"),
+    JSON.stringify({
+      compaction: { enabled: true, keepRecentTokens, reserveTokens: 768 },
+    }),
+  );
+}
 async function run(
   path: string,
   message: string,
@@ -86,12 +94,7 @@ try {
   );
   await configure(agent, false, 8192);
   await writeFile(join(agent, "trust.json"), JSON.stringify({ [root]: true }));
-  await writeFile(
-    join(agent, "settings.json"),
-    JSON.stringify({
-      compaction: { enabled: true, keepRecentTokens: 1550, reserveTokens: 768 },
-    }),
-  );
+  await settings(1550);
   const { path } = seed(root, home);
   const sm = SessionManager.open(path, home, root);
   const sibling = required(sm.createBranchedSession(required(sm.getLeafId())));
@@ -126,6 +129,24 @@ try {
   assert.doesNotMatch(wire, /DROP_RAW|BRIEF_RAW/);
   fixture.bashCall = undefined;
   requests.length = 0;
+  // Let a completed turn grow past the old full-request guard. The next
+  // user input fills the keep budget so Pi can retire the entire turn.
+  fixture.reply = "LONG_REPLY " + "z".repeat(26_000);
+  await run(path, "GROW");
+  fixture.reply = "NORMAL_REPLY";
+  requests.length = 0;
+  await settings(64);
+  fixture.failOnce = "overflow";
+  const growth = await run(path, "RECOVER " + "x".repeat(512));
+  assert.match(growth, /overflow retry=true ok=true/, growth);
+  assert.equal(requests.filter((req) => req.tools?.length).length, 2);
+  assert.ok(JSON.stringify(requests[0]).includes("z".repeat(25_000)));
+  assert.doesNotMatch(
+    JSON.stringify(requests.at(-1)),
+    /LONG_REPLY|DROP_RAW|BRIEF_RAW/,
+  );
+  requests.length = 0;
+  await settings(1550);
   fixture.nextInput = 7800;
   await run(sibling, "CONTROL", "off");
   assert.match(JSON.stringify(requests.at(-1)), /EARLY_DROP_RAW/);

@@ -428,7 +428,9 @@ function protectRequests(pi: ExtensionAPI, selected: Gate, allowed: Gate) {
         ...prefix.map((r) => r.message),
         ...messages.slice(1),
       ];
-      fits(ctx, next);
+      // Protected input must fit, but the ordinary tail can grow until Pi
+      // triggers threshold or overflow compaction. Only check the complete
+      // retained request when validating a proposed cut in verify().
       return { messages: next };
     } catch {
       ctx.abort();
