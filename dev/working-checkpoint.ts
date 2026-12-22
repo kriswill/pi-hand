@@ -318,18 +318,27 @@ async function compact(
 type Gate = (ctx: ExtensionContext) => boolean;
 export function setupCheckpoints(
   pi: ExtensionAPI,
-  selected: Gate,
+  select: Gate,
   allowed: Gate,
   install: () => void,
 ) {
+  // Pin selection at session start. Losing trust mid-run must block the
+  // request, never switch a registered session back to raw history.
+  let active: ExtensionContext["sessionManager"] | undefined;
+  const selected: Gate = (ctx) => active === ctx.sessionManager;
   let dispose: (() => void) | undefined;
   pi.on("session_start", (_, ctx) => {
     dispose?.();
-    if (selected(ctx)) {
+    active = undefined;
+    if (select(ctx)) {
+      active = ctx.sessionManager;
       dispose = registerReplay(ctx.sessionManager, source);
     }
   });
-  pi.on("session_shutdown", () => dispose?.());
+  pi.on("session_shutdown", () => {
+    active = undefined;
+    dispose?.();
+  });
   install();
   pi.on("session_before_tree", ({ preparation }, ctx) =>
     selected(ctx) && preparation.userWantsSummary

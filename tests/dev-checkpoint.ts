@@ -11,7 +11,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { binding } from "../dev/checkpoint-opt-in.ts";
 import { seed } from "./checkpoint-seed.ts";
 import { promptFor } from "./context-rpc.ts";
 import { fixture, configure, server, requests } from "./fixture.ts";
@@ -21,7 +20,11 @@ import { required } from "./required.ts";
 const home = await realpath(await mkdtemp(join(tmpdir(), "dev-checkpoint-")));
 const root = join(home, "checkout"),
   agent = join(home, "agent");
-async function run(path: string, message: string) {
+async function run(
+  path: string,
+  message: string,
+  mode: "default" | "off" | "protected" = "default",
+) {
   const events: Array<Event> = [];
   const rpc = rpcTransport(
     {
@@ -32,6 +35,7 @@ async function run(path: string, message: string) {
         PATH: process.env.PATH,
         PI_CODING_AGENT_DIR: agent,
         PI_OFFLINE: "1",
+        ...(mode === "off" ? { PI_HAND_DEV_CHECKPOINTS: "0" } : null),
       },
       args: [
         "-e",
@@ -39,6 +43,7 @@ async function run(path: string, message: string) {
         "--standalone-hand",
         "--standalone-hand-client",
         "--standalone-hand-review-v1",
+        ...(mode === "protected" ? ["--standalone-hand-pictx"] : []),
         "--no-extensions",
         "--no-mcp",
         "--provider",
@@ -61,7 +66,7 @@ async function run(path: string, message: string) {
 }
 try {
   await mkdir(agent);
-  await mkdir(join(root, ".scratch"), { recursive: true });
+  await mkdir(root);
   for (const name of [
     "src",
     "dev",
@@ -89,35 +94,47 @@ try {
   const { path } = seed(root, home);
   const sm = SessionManager.open(path, home, root);
   const sibling = required(sm.createBranchedSession(required(sm.getLeafId())));
-  const opt = (model: string) =>
-    writeFile(
-      join(root, ".scratch/working-checkpoint.json"),
-      JSON.stringify({
-        session: binding(path),
-        frontend: process.pid,
-        provider: "localtest",
-        model,
-      }),
-      { mode: 0o600 },
-    );
+  // Protected rollover compares original user messages. Branch before the
+  // image edits for its successful control and check its refusal separately.
+  const protectedPath = required(
+    sm.createBranchedSession(
+      required(sm.getBranch().findLast((e) => e.type === "message")).id,
+    ),
+  );
   fixture.usage = true;
   fixture.summaryReply = "SUMMARY_FIXTURE";
   fixture.reply = "NORMAL_REPLY";
-  await opt("other");
-  assert.match(await run(path, "BLOCK"), /Working projection blocked/);
-  assert.equal(requests.length, 0);
-  await opt("fixture");
   fixture.nextInput = 7800;
   assert.match(await run(path, "EXPERIMENT"), /threshold retry=false ok=true/);
+  const summaries = requests.filter((req) => !req.tools?.length);
+  assert.equal(summaries.length, 1);
+  assert.match(JSON.stringify(summaries[0]), /Write a small factual handoff/);
   await run(path, "RESUME");
   assert.match(JSON.stringify(requests.at(-1)), /SUMMARY_FIXTURE/);
   assert.doesNotMatch(JSON.stringify(requests), /DROP_RAW|BRIEF_RAW/);
   requests.length = 0;
   fixture.nextInput = 7800;
-  await run(sibling, "CONTROL");
+  await run(sibling, "CONTROL", "off");
   assert.match(JSON.stringify(requests.at(-1)), /EARLY_DROP_RAW/);
+  requests.length = 0;
+  fixture.nextInput = 7800;
+  assert.match(
+    await run(protectedPath, "PROTECTED", "protected"),
+    /threshold retry=false ok=true/,
+  );
+  assert.equal(requests.filter((req) => !req.tools?.length).length, 1);
+  assert.doesNotMatch(
+    JSON.stringify(requests),
+    /Write a small factual handoff/,
+  );
+  requests.length = 0;
+  assert.match(
+    await run(seed(root, home).path, "GUARD", "protected"),
+    /cannot verify protected user history/,
+  );
+  assert.equal(requests.length, 0);
   console.log(
-    "Dev opt-in: model refusal, saved session, automatic checkpoint, restart and sibling isolation passed.",
+    "Dev default: working prompt, automatic checkpoint, fresh process resume, explicit opt-out and protected rollover passed.",
   );
 } finally {
   await server.stop(true);
