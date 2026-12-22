@@ -1,3 +1,4 @@
+import { resumeFlags } from "../tui/launch.ts";
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -136,4 +137,8 @@ test("resume launcher uses the exact dev shim and falls back when missing or sha
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+});
+
+test("unsafe tool values suppress the hint instead of widening access", () => {
+  expect(resumeFlags(options(["--tools", "bash;echo unsafe"]))).toBeUndefined();
 });

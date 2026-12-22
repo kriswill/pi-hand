@@ -254,7 +254,7 @@ keys("C-d");
 await waitFor("EXIT=0");
 const shell = terminal.view.text(true).trim().split("\n");
 assert.equal(shell[0], "BEFORE_CLIENT");
-assert.equal(shell[1], `'${client}' --session '${home}/test.jsonl'`);
+assert.equal(shell[1], `'${client}' --session '${home}/test.jsonl' --no-mcp`);
 assert.equal(shell[2], "EXIT=0");
 const history = await readFile(join(home, "test.jsonl"), "utf8");
 assert.match(history, /show the sample/);

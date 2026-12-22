@@ -15,6 +15,11 @@ const launcher: unknown = Object.getOwnPropertyDescriptor(
 )?.value;
 export const devLauncher =
   !installed && typeof launcher === "string" ? launcher : undefined;
+export const checkoutLauncher =
+  devLauncher === join(root, "start.ts") ||
+  devLauncher === join(root, "scripts/dev-windows.ts")
+    ? devLauncher
+    : undefined;
 export const devPi = devLauncher
   ? join(
       root,

@@ -6,6 +6,7 @@ import {
   stripTerminalSequences,
 } from "@earendil-works/pi-tui";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
+import { checkoutLauncher } from "./platform.ts";
 import { watch } from "node:fs";
 import type { FSWatcher } from "node:fs";
 import { sessionHeader } from "./resume.ts";
@@ -201,6 +202,7 @@ async function builds(root: string) {
     valid = (
       await Bun.build({
         entrypoints: [
+          ...(checkoutLauncher ? [checkoutLauncher] : []),
           join(root, "tui/main.ts"),
           join(root, "scripts/dev-profile.ts"),
           join(root, "dev/viewer.ts"),

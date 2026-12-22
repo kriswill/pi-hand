@@ -7,7 +7,12 @@ import { doctor, resumeLauncher } from "./doctor.ts";
 import { signIn } from "./login.ts";
 
 import { selfUpdate } from "./self-update.ts";
-import { devLauncher, installed, resumeCommand } from "./platform.ts";
+import {
+  checkoutLauncher,
+  devLauncher,
+  installed,
+  resumeCommand,
+} from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import { resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
@@ -32,9 +37,7 @@ function resume(file: string, config: Options, id: string) {
         ? "zip"
         : "source";
   const command =
-    cwd === root &&
-    (devLauncher === join(root, "start.ts") ||
-      devLauncher === join(root, "scripts/dev-windows.ts"))
+    cwd === root && checkoutLauncher
       ? "bun start"
       : resumeLauncher(mode, cwd, !!key);
   const hint = resumeCommand(
@@ -57,7 +60,10 @@ function resume(file: string, config: Options, id: string) {
   } catch {
     return;
   }
-  console.log([hint, ...resumeFlags(config)].join(" "));
+  const flags = resumeFlags(config);
+  if (flags) {
+    console.log([hint, ...flags].join(" "));
+  }
 }
 
 function isPreview(value: unknown): value is {

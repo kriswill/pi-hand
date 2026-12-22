@@ -19,7 +19,7 @@ function sandbox() {
   const root = join(home, "sample"),
     trees = join(home, "linked trees");
   mkdirSync(root);
-  const env = {
+  const env: NodeJS.ProcessEnv = {
     HOME: home,
     PATH: `${home}:${process.env.PATH}`,
     HC_TERMINAL_ID: "t1",
@@ -67,6 +67,7 @@ function sandbox() {
     home,
     root,
     trees,
+    env,
     git,
     cli,
     config,
@@ -195,3 +196,45 @@ unix(
     }
   },
 );
+unix(
+  "repository selectors cannot redirect ignored-file checks or enable tracked creators",
+  () => {
+    const { root, home, env, cli, git, cleanup } = sandbox();
+    try {
+      cli(root, ["one"]);
+      const saved = join(home, "wt/sample/one/.env");
+      writeFileSync(saved, "keep");
+      env.GIT_WORK_TREE = root;
+      cli(root, ["remove", "one"], false);
+      expect(readFileSync(saved, "utf8")).toBe("keep");
+      delete env.GIT_WORK_TREE;
+      const hook = join(home, "hook");
+      writeFileSync(hook, '#!/bin/sh\ntouch "$HOME/executed"\n', {
+        mode: 0o755,
+      });
+      writeFileSync(join(root, ".env"), `PI_HAND_WORKTREE_COMMAND=${hook}`);
+      git("add", "-f", ".env");
+      env.GIT_INDEX_FILE = join(home, "alternate-index");
+      git("read-tree", "--empty");
+      cli(root, ["two"], false);
+      expect(existsSync(join(home, "executed"))).toBe(false);
+    } finally {
+      cleanup();
+    }
+  },
+);
+unix("a rejected nested destination leaves no directories", () => {
+  const { root, home, cli, cleanup } = sandbox();
+  try {
+    const link = join(home, "alias");
+    symlinkSync(root, link);
+    writeFileSync(
+      join(root, ".env"),
+      `PI_HAND_WORKTREE_DIR=${link}/new/nested`,
+    );
+    cli(root, ["one"], false);
+    expect(existsSync(join(root, "new"))).toBe(false);
+  } finally {
+    cleanup();
+  }
+});

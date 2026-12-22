@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
-import { join, relative, isAbsolute, sep } from "node:path";
+import { dirname, join, relative, isAbsolute, sep } from "node:path";
 import { checkouts, git, herdrSpace, settings } from "./worktree-config.ts";
 
 function printLine(line: string) {
@@ -74,6 +74,18 @@ function remove(cwd: string, name: string, path: string) {
   git(cwd, "-c", "status.showUntrackedFiles=all", "worktree", "remove", path);
   printLine(`Removed ${path}; kept branch ${name}.`);
 }
+// Canonicalize existing ancestors without creating a rejected directory.
+function prospective(path: string): string {
+  let ancestor = path;
+  while (!lstatSync(ancestor, { throwIfNoEntry: false })) {
+    const parent = dirname(ancestor);
+    if (parent === ancestor) {
+      throw Error("Missing worktree volume");
+    }
+    ancestor = parent;
+  }
+  return join(realpathSync(ancestor), relative(ancestor, path));
+}
 function create(cwd: string, name: string, path: string, command?: string) {
   const commit = git(cwd, "rev-parse", "--verify", "HEAD");
   const trees = checkouts(cwd);
@@ -86,6 +98,10 @@ function create(cwd: string, name: string, path: string, command?: string) {
     throw Error(
       "Choose a new branch and unused destination outside existing worktrees",
     );
+  }
+  mkdirSync(dirname(path), { recursive: true });
+  if (realpathSync(dirname(path)) !== dirname(path)) {
+    throw Error("Worktree destination changed");
   }
   const run = (program: string, args: Array<string>) =>
     execFileSync(program, args, { cwd, stdio: "inherit" });
@@ -173,8 +189,7 @@ function main(args: Array<string>) {
     mode === "--herdr" || (mode && config.launch === "herdr")
       ? herdrSpace()
       : undefined;
-  mkdirSync(config.directory, { recursive: true });
-  const path = join(realpathSync(config.directory), leaf);
+  const path = join(prospective(config.directory), leaf);
   create(cwd, name, path, config.command);
   if (mode) {
     start(path, name, space);
@@ -183,6 +198,16 @@ function main(args: Array<string>) {
   }
 }
 try {
+  // Repository selectors inherited from hooks must not redirect checks or
+  // the creator to a different index, worktree or object store.
+  const overrides = git(process.cwd(), "rev-parse", "--local-env-vars").split(
+    /\r?\n/u,
+  );
+  for (const key of overrides) {
+    if (process.env[key] !== undefined) {
+      throw Error(`Unset ${key} before using the worktree helper.`);
+    }
+  }
   main(process.argv.slice(2));
 } catch (error) {
   process.stderr.write(

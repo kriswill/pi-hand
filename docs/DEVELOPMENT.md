@@ -10,7 +10,7 @@ bun start --self-test         # optional offline RPC check
 bun start                     # live TypeScript, pinned local Pi
 ```
 
-`bun start --demo` uses a temporary profile and loopback provider. `bun start --resume ID` resumes a conversation in this checkout. `/status` shows `TypeScript source`. Each checkout has its own dependencies, working directory, sessions by project, watchers and driver. Your normal Pi profile, credentials and [theme preference](CLIENT.md#theme-and-highlight) are shared unless you set `PI_CODING_AGENT_DIR`. For the packaged client, use `pi-hand`. See [Release](RELEASE.md) for the Linux source archive and [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout) for extension testing.
+`bun start --demo` uses a temporary profile and loopback provider. `bun start --resume ID` resumes a conversation in this checkout. Use the full printed hint to preserve tool and integration restrictions. A tool list that cannot be safely printed suppresses the hint. `/status` shows `TypeScript source`. Each checkout has its own dependencies, working directory, sessions by project, watchers and driver. Your normal Pi profile, credentials and [theme preference](CLIENT.md#theme-and-highlight) are shared unless you set `PI_CODING_AGENT_DIR`. For the packaged client, use `pi-hand`. See [Release](RELEASE.md) for the Linux source archive and [Run from a source checkout](EXTENSION.md#run-from-a-source-checkout) for extension testing.
 
 ### Linux or macOS
 
@@ -34,7 +34,7 @@ bun run worktree remove feat/search    # after quitting that session; keeps the 
 
 By default `feat/search` goes to `../wt/<primary-checkout-name>/feat-search` relative to the primary checkout. Branch slashes become dashes; collisions are rejected. `list` and `remove` are reserved names. Removal requires the matching branch at the configured path and refuses the primary or current checkout, locked or dirty worktrees, files marked assume-unchanged or skip-worktree, and ignored files outside the top-level `node_modules/`. It does not close tabs. If installation or launch fails, inspect `git worktree list` and retry the failed step in the new checkout; no automatic rollback deletes work.
 
-**Optional configuration:** copy `.env.example` from the Git repository to `.env` in the **primary checkout** (or use the example below). The helper reads only these settings from that regular, untracked file, even when invoked from a linked worktree. It does not source or copy `.env`. The checkout’s `bunfig.toml` disables Bun’s automatic dotenv loading. Export any environment variables you want the agent to inherit in your shell instead. Use absolute paths or `~/…` (no shell expansion).
+**Optional configuration:** copy `.env.example` from the Git repository to `.env` in the **primary checkout** (or use the example below). The helper reads only these settings from that regular, untracked file, even when invoked from a linked worktree. It does not source or copy `.env`. Run outside Git hooks: inherited repository selectors such as `GIT_INDEX_FILE` and `GIT_WORK_TREE` are rejected. The checkout’s `bunfig.toml` disables Bun’s automatic dotenv loading. Export any environment variables you want the agent to inherit in your shell instead. Use absolute paths or `~/…` (no shell expansion).
 
 ```dotenv
 PI_HAND_WORKTREE_DIR=~/src/wt/pi-hand
@@ -97,7 +97,6 @@ Screen actions return the active guest terminal; `ask` returns only the answer o
 For visual review, `{"screenshot":true}` captures only the guest. During `present`, use `{"screenshot":"presentation"}` instead to see the latest rendered stage with captions, dividers and the active model/effort/context footer. It preserves the displayed caption. After `ask` finishes, `{"screenshot":"question"}` shows a reconstruction of the most recent question at its last rendered size, with **blank input and the initial selection**, not what the operator typed or selected. Hiding or closing the presentation clears both frames. Captures are on demand, limited to 24,000 cells (up to 240 columns and 200 rows), and sent as PNG tool results. They render terminal cells, not native fonts, desktop pixels, other tabs, scrollback or the underlying conversation.
 
 Only use synthetic data: observations and screenshots are tool results in the parent conversation. The guest runs the checkout's UI with a temporary project, profile and session, a fixed loopback reply, no tools, no MCP and no automatic extension discovery. It accepts prompts and local commands such as `/`, `/context`, `/theme`, `/help`, `/status`, `/usage`, `/hand` and `/new`. Filesystem completion is disabled. Shell submissions, login, updates and external attachments are blocked. This is test isolation, not an OS sandbox. Run `bun tests/dev-drive.ts` for the loopback wire check. Use `/reload` for changes under `scripts/`; restart manually for changes to the launcher itself.
-
 
 ### One-shot dev handoff
 
