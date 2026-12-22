@@ -5,6 +5,7 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { projectImages } from "./image-edit.ts";
 import { field } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { activeDecisions, readView } from "./projection.ts";
@@ -51,17 +52,33 @@ export function rememberDisplay(ctx: ExtensionContext, pic: Pic) {
 }
 function restored(ctx: ExtensionContext) {
   const pins = new Map<string, Set<number>>();
-  for (const { data } of activeDecisions(ctx.sessionManager)) {
-    if (field(data, "v") !== 4 || field(data, "omit") !== false) {
+  const manager = ctx.sessionManager;
+  const restores = activeDecisions(manager).filter(
+    ({ data }) => field(data, "v") === 4 && field(data, "omit") === false,
+  );
+  if (!restores.length) {
+    return pins;
+  }
+  // Match a restore to the original source, then key the pin by what the
+  // request actually contains after applying any sibling omissions.
+  const { rows, images } = readView(manager);
+  const originals = new Map(
+    rows.filter((row) => row.original).map((row) => [row.id, row.message]),
+  );
+  for (const { data } of restores) {
+    const id = field(data, "id"),
+      index = field(data, "index");
+    if (typeof id !== "string" || typeof index !== "number") {
       continue;
     }
-    const digest = field(data, "digest"),
-      index = field(data, "index");
-    if (typeof digest === "string" && typeof index === "number") {
-      const indices = pins.get(digest) ?? new Set<number>();
-      indices.add(index);
-      pins.set(digest, indices);
+    const original = originals.get(id);
+    if (!original || hash(original) !== field(data, "digest")) {
+      continue;
     }
+    const digest = hash(projectImages(id, original, images));
+    const indices = pins.get(digest) ?? new Set<number>();
+    indices.add(index);
+    pins.set(digest, indices);
   }
   return pins;
 }
