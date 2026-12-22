@@ -8,6 +8,44 @@ Public [GitHub repository](https://github.com/kriswill/pi-hand) and [npm package
 2. Inspect the complete history to be shared (`git log --stat`, `git rev-list --objects HEAD`), not just the last diff. Never include local agent settings, sessions, exports, credentials, traces or recovery directories. Use an empty repository and review visibility before adding any remote. Only push the reviewed branch after explicit authorization, not all local refs or the old private RC tag. Keep `main` protected, require CI and review. Check actions are allowed by repository policy.
 3. Require explicit authorization for integration, remote changes and publication. Protect release tags (`v*`) and the GitHub **npm** environment. Require a reviewer and limit deployment to release tags. Leave the repository variable `NPM_PUBLISH_ENABLED` unset until the registry binding and publication approval are complete.
 
+## Release operator toolkit
+
+In a trusted full checkout, start with `bun run release status` (main's version), or `bun run release plan VERSION`. Pi loads the eight project skills under `.agents/skills`; start with `release`. No global install or project settings are needed. The installed npm client does not include release tools. Use this repository’s current CLI from a clean checkout with the target commit and signed tag fetched. It targets **kriswill/pi-hand** on github.com, not a configurable upstream. It expects Linux, current Bun and GitHub CLI, authenticated read access to Actions and repository variables, Git with signing and verification configured, Node, Python 3, curl, tar, gzip, sha256sum, Bash and jq.
+
+```sh
+bun run release --help
+bun run release status 0.4.1 --json
+bun run release qualify 0.4.1 --watch --timeout 120
+bun run release diagnose --run 51007779357
+bun run release recover 0.4.1 --explain
+bun run release report 0.4.1 --html > /tmp/your-private-directory/status.html
+```
+
+`status`, `plan`, `qualify`, `report` and `recover` observe live services. `plan` and `recover` include next-step guidance. `--json` returns structured observations (one object per poll); `--summary` emits GitHub Markdown. `diagnose` reports job and failed step names without dumping logs. `--watch` polls at 15-second intervals, stops at owner approval or a decision point and returns 2 on timeout (in-flight API calls have separate limits). It never cancels GitHub jobs. A successful **status** means the observation succeeded, not that the release passed. Check `state` and `action`. `qualify` needs the original passing job to return success. API failures stop the command, never count as absence.
+
+### One operation at a time
+
+Use a bare stable or `-rc.N` version. The following operations preview by default. Add `--apply` only for the specifically authorized step, **not** to the whole list. `--dry-run` rejects `--apply` and `--record`. `--expect` is a full 40-character commit ID. The operator and independent reviewer decide what to release. The toolkit does not infer consent, bypass required checks, merge a PR, approve a deployment, edit a channel override, or run `npm publish` directly.
+
+| Command after `bun run release` | Boundary |
+|---|---|
+| `prepare VERSION --file BULLETS` | On a clean `release/VERSION` branch based on current main, update only the five versioned files. Use an external Markdown file with bullets, not a heading. Review the diff, test, sign and seek independent review. Identical partial edits are safe to resume. |
+| `pr VERSION --expect REVIEWED_SHA --file BODY` | Push only the clean signed release commit and open its PR against main. Use a separate reviewed PR body. Require explicit merge scope and verify the actual merge SHA, not just the head. |
+| `validate VERSION --expect MERGE_SHA` | After `qualify` and `inspect`, dispatch the nonpublishing workflow on unchanged main. If the dispatch already exists, observe instead. |
+| `tag VERSION --expect MERGE_SHA` | Following validation and separate permission, verify or create the signed local tag, reserve an **absent** `NPM_JS_TAG` with a create-only request, then push exactly the signed object. Check the workflow and wait for the human. |
+| `draft VERSION --expect MERGE_SHA --file NOTES` | After registry verification, stage the six downloads and create or finish the matching **unpublished** draft. Only missing files can be uploaded. |
+| `publish-page VERSION --expect MERGE_SHA --file NOTES` | Recheck notes, tag, qualification, channel and all six digests. Publish the existing draft. Stable releases become latest; RCs stay prereleases. |
+| `repair VERSION --expect MERGE_SHA --file NOTES` | Separately authorized upload of missing public assets only. Conflicting bytes always stop. |
+| `cleanup VERSION --expect MERGE_SHA` | After the page is verified, clear only a matching `NPM_JS_TAG`. Require exclusive operator control: GitHub variables have no atomic compare-and-delete. Never clear another release’s gate. Recheck any manual override separately. |
+
+Run `inspect VERSION` to check the qualified archive, npm manifest, notices and inner hashes. `verify VERSION` checks the signed tag, public registry bytes, channel and provenance subject, source, ref and workflow. This compares published statements, not an independent verification of Sigstore signatures. `assets VERSION` also builds the source bundle in a disposable detached worktree, verifies the Windows ZIP and compares expected asset digests. Neither uploads nor retains the staged bytes. `notes VERSION --previous PREVIOUS` produces a starting point from the merged changelog. Review and edit privately; use a bare version title. `audit VERSION` checks the public page and all six digests. Only a successful audit with no outstanding gate for this version reports `COMPLETE`.
+
+### Recovery and receipts
+
+`--record` saves `release.json`, `events.jsonl`, `report.html` and, for artifact checks, `checksums.json` under `${XDG_STATE_HOME:-$HOME/.local/state}/pi-hand/releases/VERSION/` (private directory outside the checkout). Remote writes always journal their intent and create an exclusive local `pending.json` before calling external tools. A lost response leaves it in place. This fence coordinates the same state directory, **not** separate hosts. Use one release operator. Re-run `recover`, check active writers and the exact remote effect, and only with operator agreement archive that one pending file before continuing. Never replay an upload or delete a gate merely because a command timed out. A fresh machine without receipts can observe remote milestones; it cannot infer ownership or authorization. Older releases using different branch conventions, superseded channels or expired artifacts can require manual reconciliation.
+
+For the complete failure matrix see `.agents/skills/release-recover/references/compensation-matrix.md` in the development checkout. `python3 -I tests/release-simulation.py` exercises the real CLI with disposable stand-ins for Git, npm metadata and GitHub, injecting lost responses after writes. No live publisher is available to the simulation.
+
 ## Run CI locally
 
 Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bash, jq, tmux, Python 3 and zip. Package installation fetches public dependencies; agent tests use synthetic data, explicit loopback providers and isolated projects. No model account, Nix setup or patched system `pi` is required.
@@ -90,13 +128,13 @@ git fetch origin main
 git merge-base --is-ancestor "$sha" origin/main
 git tag -s "$tag" "$sha" -m "pi-hand $version"
 git verify-tag "$tag"
-gh variable set NPM_JS_TAG --body "$tag"
+gh api --method POST repos/kriswill/pi-hand/actions/variables -f name=NPM_JS_TAG -f "value=$tag"
 git push origin "refs/tags/$tag"
 ```
 
 4. Confirm the tag workflow selected the same qualification and digest. The owner approves the **npm** deployment only after checking `Publish v… to npm (latest)` or the intended prerelease channel. Only this job has OIDC write permission. It checks the SHA-256 again before upload.
 5. Wait for **verify**. npm can accept a package minutes before the public tarball is downloadable. The read-only check polls roughly every 20 seconds for up to about 20 minutes for the channel, SHA-512, SLSA provenance record and actual tarball bytes. A digest mismatch is a hard failure. A processing timeout is **not** evidence that upload failed. Re-run only **verify**, or run `bash scripts/verify-npm.sh "$version" "$channel" "$integrity"` with the recorded channel and `sha512-…` value. Do not republish. If an upload job itself failed, inspect its receipt and registry state first. A retry can still make the first upload after a failed validation, download or approval. If an earlier attempt reached the upload step and npm returns 404, the workflow refuses another upload. Investigate separately; never move the tag.
-6. Confirm `npm view @kriswill/pi-hand dist-tags --json`, check the provenance source, tag, workflow and subject against the release, and remove `NPM_JS_TAG` only if it still names this tag. Clean up any version-specific channel override you set. Continue to the GitHub Release below.
+6. Confirm `npm view @kriswill/pi-hand dist-tags --json`, check the provenance source, tag, workflow and subject against the release, then continue to the GitHub Release below. After auditing the page, remove `NPM_JS_TAG` only if it still names this tag. Clean up any version-specific channel override you set.
 
 ## Choose the npm channel before tagging
 
@@ -134,7 +172,7 @@ mv "$assets/npm/pi-hand.tgz" "$assets/pi-hand-$version-npm.tgz"
 curl -fsS "https://registry.npmjs.org/@kriswill/pi-hand/-/pi-hand-$version.tgz" | cmp - "$assets/pi-hand-$version-npm.tgz"
 (cd "$assets" && sha256sum "pi-hand-$version-npm.tgz" > "pi-hand-$version-npm.tgz.sha256" && sha256sum -c ./*.sha256)
 # Stable release only. For an RC replace --latest with --prerelease --latest=false.
-gh release create "$tag" --verify-tag --latest --title "pi-hand $version" --notes-file "$notes" \
+gh release create "$tag" --verify-tag --latest --title "$version" --notes-file "$notes" \
   "$assets"/*.tgz "$assets"/*.zip "$assets"/*.sha256
 ```
 

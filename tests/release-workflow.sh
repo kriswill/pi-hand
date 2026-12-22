@@ -35,6 +35,10 @@ manifest() {
 manifest 1.2.3-rc.1 next
 LATEST_TAG=v1.2.3-rc.1 manifest 1.2.3-rc.1 latest
 manifest 1.2.3 latest
+grep -q 'Tag validated' "$GITHUB_STEP_SUMMARY"
+GITHUB_EVENT_NAME=workflow_dispatch manifest 1.2.3 latest
+grep -q 'Validation only' "$GITHUB_STEP_SUMMARY"
+grep -q 'npm integrity: <code>sha512-' "$GITHUB_STEP_SUMMARY"
 if GITHUB_REF_NAME=v9.9.9 bash -eo pipefail validate >/dev/null; then exit 1; fi
 DIGEST=$(sed -n 's/^digest=//p' "$GITHUB_OUTPUT")
 export DIGEST
