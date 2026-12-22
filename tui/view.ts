@@ -1,3 +1,5 @@
+import { splitReceipt } from "../src/intent.ts";
+import { textSource } from "./copy.ts";
 import { IntentCalls } from "./intent.ts";
 import { ModelReceipt } from "./edit-stage.ts";
 import type { Outcome } from "./run.ts";
@@ -7,7 +9,6 @@ import { parseSkillBlock } from "@earendil-works/pi-coding-agent";
 import {
   Container,
   ScrollView,
-  Marked,
   MouseRegion,
   styleText,
   truncateToWidth,
@@ -27,12 +28,21 @@ import {
 } from "./view-style.ts";
 import { transcriptImage } from "./view-images.ts";
 import type { Picture } from "./view-images.ts";
+import type { CopyControls, Mark, Drawing, Source } from "./copy.ts";
+import { sections } from "./sections.ts";
 import { Reply } from "./view-reply.ts";
 import { toolCall, renderCalls } from "./view-tools.ts";
 import type { Call } from "./view-tools.ts";
 export { paint, clean, palette, lines } from "./view-style.ts";
 export { image, transcriptImage } from "./view-images.ts";
 export type { Picture } from "./view-images.ts";
+function outputSource(name: string, text: string, details: unknown) {
+  const receipt = name === "bash" ? splitReceipt(text, details) : undefined;
+  return textSource("Output", receipt?.output ?? text);
+}
+function detailWidth(width: number) {
+  return width >= 16 ? width - 3 : width;
+}
 class Block implements Component {
   rows = 0;
   previous = 0;
@@ -94,6 +104,7 @@ export class Conversation extends Container {
   private viewportRows?: number;
   private hasPictures = false;
   liveTail?: Component;
+  copy?: CopyControls;
 
   override render(width: number) {
     const rows = super.render(width);
@@ -178,6 +189,7 @@ export class Conversation extends Container {
 
   override clear() {
     super.clear();
+    this.copy?.clear();
     this.pendingReceipt = undefined;
     this.lastError = undefined;
     this.hasPictures = false;
@@ -191,18 +203,33 @@ export class Conversation extends Container {
     this.expanded = false;
   }
 
-  private expandable(body: (width: number, open: boolean) => Array<string>) {
+  private block(draw: Drawing) {
+    return (
+      this.copy?.block(draw) ?? lines((width) => draw(width, () => {}).slice())
+    );
+  }
+  private expandable(
+    body: (width: number, open: boolean, mark: Mark) => Array<string>,
+    tool = false,
+  ) {
     let open = this.expanded;
     this.toggles.push((value) => {
       open = value;
     });
     this.addChild(
       new MouseRegion(
-        lines((width) => body(width, open)),
+        this.block((width, mark) =>
+          body(
+            tool && open && this.copy ? detailWidth(width) : width,
+            open,
+            mark,
+          ),
+        ),
         (event) => {
           if (event.type !== "click" || event.button !== "left") {
             return;
           }
+          this.copy?.dismissPicker();
           open = !open;
           this.redraw();
           return { handled: true };
@@ -212,6 +239,7 @@ export class Conversation extends Container {
   }
 
   toggle() {
+    this.copy?.dismissPicker();
     this.expanded = !this.expanded;
     this.toggles.forEach((set) => set(this.expanded));
     this.redraw();
@@ -283,7 +311,7 @@ export class Conversation extends Container {
     this.streaming.setText("");
   }
 
-  prose(text: string) {
+  prose(text: string, reply: string | null = text) {
     if (!text.trim()) {
       return;
     }
@@ -292,57 +320,13 @@ export class Conversation extends Container {
     if (source.includes("![")) {
       this.lastImageReply = source;
     }
-    if (!/^ {0,3}(```|~~~)/m.test(source)) {
-      return this.markdown(source, false);
-    }
-    // Split only top-level long fences. Keep surrounding prose (including conclusions)
-    // visible, and let the native Markdown renderer lay out each section.
-    let prose = "";
-    for (const token of new Marked().lexer(source)) {
-      if (
-        token.type === "code" &&
-        typeof token.text === "string" &&
-        token.text.split("\n").length > 10
-      ) {
-        this.markdown(prose, false);
-        this.markdown(token.raw, true);
-        prose = "";
+    for (const section of sections(text, reply)) {
+      const { draw, foldable } = section;
+      if (foldable) {
+        this.expandable(draw);
       } else {
-        prose += token.raw;
+        this.addChild(this.block((width, mark) => draw(width, true, mark)));
       }
-    }
-    this.markdown(prose, false);
-  }
-
-  private markdown(text: string, foldable: boolean) {
-    if (!text.trim()) {
-      return;
-    }
-    const markdown = new Reply(text);
-    const render = (width: number, open: boolean) => {
-      const rendered = markdown.render(width - 4);
-      const fold = foldable && !open && rendered.length > 8;
-      const body = (fold ? rendered.slice(0, 8) : rendered).map(
-        (line, i) => (i ? indent : branch) + line,
-      );
-      if (fold) {
-        body.push(
-          indent +
-            paint(
-              "muted",
-              truncateToWidth(
-                `… ${rendered.length - 8} more lines · click to expand`,
-                width - 4,
-              ),
-            ),
-        );
-      }
-      return [rail, ...body];
-    };
-    if (foldable) {
-      this.expandable(render);
-    } else {
-      this.addChild(lines((width) => render(width, true)));
     }
   }
 
@@ -353,7 +337,7 @@ export class Conversation extends Container {
   ) {
     const call = toolCall(name, args);
     if (this.intent && call.name === "bash") {
-      return this.expandable(this.intent.add(id, call, args.description));
+      return this.expandable(this.intent.add(id, call, args.description), true);
     }
     this.calls.set(id, call);
     if (call.name !== "bash") {
@@ -362,7 +346,10 @@ export class Conversation extends Container {
     if (!this.group) {
       const calls: Array<Call> = [];
       this.group = { calls };
-      this.expandable((width, open) => renderCalls(calls, width, open));
+      this.expandable(
+        (width, open, mark) => renderCalls(calls, width, open, mark),
+        true,
+      );
     }
     this.group.calls.push(call);
     if (call.name !== "bash") {
@@ -395,6 +382,7 @@ export class Conversation extends Container {
       call.label = "bash";
     }
     call.output = clean(text);
+    call.outputCopy = outputSource(name, text, details);
     call.failed = failed;
     this.calls.delete(id);
   }
@@ -402,12 +390,23 @@ export class Conversation extends Container {
   picture(pic: Picture) {
     this.group = undefined;
     this.hasPictures = true;
-    this.addChild(transcriptImage(pic, this.demo, () => this.viewportRows));
+    const image = transcriptImage(pic, this.demo, () => this.viewportRows);
+    const source: Source = { kind: "Image", value: pic };
+    this.addChild(
+      this.copy?.block((width, mark) => {
+        mark(0, source);
+        return [rail, ...image.render(width)];
+      }) ?? image,
+    );
   }
 
-  edit(render: (width: number) => Array<string>) {
+  edit(render: Drawing, tool = false) {
     this.group = undefined;
-    this.addChild(lines(render));
+    this.addChild(
+      this.block((width, mark) =>
+        render(tool && this.copy ? detailWidth(width) : width, mark),
+      ),
+    );
   }
 
   modelEdit(receipt: ModelReceipt) {

@@ -175,6 +175,7 @@ function footer(client: Client) {
     if (menu.active) {
       return menu.render(width);
     }
+    const feedback = client.chat.copy?.hint;
     if (session.shell.running) {
       return [
         paint("accent", truncateToWidth("  " + session.shell.hint, width)),
@@ -185,7 +186,9 @@ function footer(client: Client) {
     const room = Math.max(1, width - 4);
     const line = shell
       ? shellFooter(room, name, session.usage, shell)
-      : paint("muted", standardFooter(client, room, name));
+      : feedback
+        ? paint("muted", truncateToWidth(feedback, room))
+        : paint("muted", standardFooter(client, room, name));
     const notice =
       update.available &&
       !run.busy &&

@@ -203,9 +203,14 @@ export class Run {
   private assistant(m: Extract<Message, { role: "assistant" }>) {
     this.chat.intent?.close();
     this.chat.endDelta();
+    const parts = m.content.filter((part) => part.type === "text");
+    const first = parts.find((part) => part.text.trim());
     for (const part of m.content) {
       if (part.type === "text") {
-        this.chat.prose(part.text);
+        this.chat.prose(
+          part.text,
+          part === first ? parts.map((p) => p.text).join("\n\n") : null,
+        );
       }
       if (part.type === "toolCall") {
         this.chat.tool(part.id, part.name, part.arguments);

@@ -69,7 +69,7 @@ try {
   enter("!bash: exit 7");
   const notice = "The model will see this output with your next message";
   const failed = await waitFor(notice);
-  assert.match(failed, /! bash: exit 7\s+exit 7/);
+  assert.match(failed, /! bash: exit 7 +⧉\s+exit 7/);
   assert.equal(requests.length, 0);
   enter("!sh: printf '%s_%s' PUBLIC SHELL");
   await waitFor("PUBLIC_SHELL");

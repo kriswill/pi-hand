@@ -1,3 +1,4 @@
+import type { Source } from "./copy.ts";
 import { exclusive } from "./interruption.ts";
 import { selectShell } from "./shell-selector.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
@@ -23,7 +24,12 @@ export function shellAction(input: string) {
 }
 export type Result = Reply<"bash">["data"] & Command;
 
-function receipt(result: Result, width: number, command: string) {
+function receipt(
+  result: Result,
+  width: number,
+  command: string,
+  outputRow: (row: number) => void,
+) {
   const {
     excludeFromContext,
     output,
@@ -44,6 +50,7 @@ function receipt(result: Result, width: number, command: string) {
     Math.max(1, width),
   );
   if (output) {
+    outputRow(rows.length + 1);
     rows.push(
       indent + outputDivider(width - indent.length),
       ...detail(output.replace(/\n$/, ""), "muted"),
@@ -80,7 +87,12 @@ export function shellResult(
 ) {
   const source = clean(result.command);
   const command = operatorInk(source, result.excludeFromContext ? 3 : 2);
-  chat.edit((width) => receipt(result, width, command()));
+  const input: Source = { kind: "Command", value: result.command };
+  const output: Source = { kind: "Output", value: result.output };
+  chat.edit((width, mark) => {
+    mark(0, input);
+    return receipt(result, width, command(), (row) => mark(row, output));
+  }, true);
   if (result.excludeFromContext) {
     chat.note(
       "Not sent to the model. Pi can still save this command and output locally.",

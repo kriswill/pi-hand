@@ -53,10 +53,15 @@ test("literal diagrams in prose and code retain their native colors", () => {
   const view = new Conversation(() => {});
   view.prose(text);
   const rows = new Markdown(text, 0, 0, getMarkdownTheme()).render(48);
-  expect(view.render(52).slice(1)).toEqual(
-    rows.map(
+  // The fence markers are hidden, but neither literal box is a GFM grid.
+  const expected = rows.filter(
+    (row) => plain(row).trim() && !plain(row).includes("```"),
+  );
+  const actual = view.render(52).filter((row) => plain(row).slice(4).trim());
+  expect(actual).toEqual(
+    expected.map(
       (row, i) =>
-        (i ? grid(" │") + "  " : grid(" ├─ ")) +
+        (i % 5 === 0 ? grid(" ├─ ") : grid(" │") + "  ") +
         (monochrome ? plain(row) : row),
     ),
   );

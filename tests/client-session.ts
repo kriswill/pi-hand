@@ -1,3 +1,4 @@
+import { checkCopies } from "./client-copy.ts";
 import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 // Drive the actual standalone executable and Pi through an isolated PTY.
@@ -192,6 +193,10 @@ const done = await waitFor("Worked for");
 assert.ok(!done.includes("TOOL_OUTPUT") && !done.includes("END_SCRIPT"));
 assert.ok(done.includes("Visible conclusion."));
 assert.ok(done.includes("image/png") && done.includes("click to expand"));
+// Pi prefers the native clipboard on macOS and Windows. Never touch it in tests.
+if (process.platform === "linux") {
+  await checkCopies(fixture.reply);
+}
 assert.equal(requests.length, 2);
 const instructions = required(requests[0]).messages.filter(
   (m) => m.role === "system" || m.role === "developer",
@@ -229,7 +234,7 @@ await click("Read a sample");
 const expanded = await waitFor("TOOL_OUTPUT");
 assert.match(
   expanded,
-  /\$ printf TOOL_OUTPUT; echo\n +│ +│ TOOL_OUTPUT\n +│ +│ *\n +│ +╰ OK · Exit code: 0/,
+  /\$ printf TOOL_OUTPUT; echo +⧉\n +│ +│ TOOL_OUTPUT +⧉\n +│ +│ *\n +│ +╰ OK · Exit code: 0/,
 );
 assert.ok(terminal.view.hasColor([255, 149, 0], "$", "$ printf TOOL_OUTPUT"));
 assert.notDeepEqual(
