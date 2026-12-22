@@ -73,7 +73,8 @@ try {
   // A marked assistant reply can continue exactly once after a source edit.
   // Make the follow-up request another reload with the same marker to test
   // loop prevention, not just successful launch.
-  const note = "Handoff after reload: CHANGE APPLIED; verify the result.";
+  const note =
+    "Handoff after reload: CHANGE APPLIED. Outstanding: verify the restored session ID. Keep the session saved.";
   fixture.reply = note;
   fixture.hold = new Promise<void>((resolve) => {
     release = resolve;
@@ -103,6 +104,27 @@ try {
   );
   assert.equal(requests.length, 7);
   const resumed = required(requests[5]).messages;
+  for (const messages of [required(requests[4]).messages, resumed]) {
+    const prompt = messageText(required(messages[0]));
+    assert.match(
+      prompt,
+      /Handoff after reload:.*completed work and constraints/,
+    );
+    assert.match(
+      prompt,
+      /outstanding tasks with observable acceptance criteria/,
+    );
+    assert.match(
+      prompt,
+      /Separate prior verification from checks required after restart/,
+    );
+  }
+  const followup = JSON.stringify(resumed.at(-1)?.content);
+  assert.match(
+    followup,
+    /Verify the restart first.*each outstanding task.*acceptance criteria/,
+  );
+  assert.match(followup, /directly verified.*verification gaps.*blockers/);
   assert.equal(resumed.at(-1)?.role, "user");
   assert.deepEqual(resumed.at(-1)?.content, [
     { type: "text", text: continuation },

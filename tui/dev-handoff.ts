@@ -12,7 +12,7 @@ type Message = Extract<
 // The assistant's note stays in its original role in the saved transcript. Never
 // copy it (or a previous user prompt, command or attachment) into a new prompt.
 export const continuationText =
-  "Continue the unfinished task from your preceding handoff. Verify the restart before proceeding. Do not repeat completed actions or request another automatic continuation.";
+  "Verify the restart first. Address each outstanding task in the preceding handoff against its acceptance criteria. Report what you directly verified, any verification gaps and any blockers. Do not repeat completed actions or request another automatic continuation.";
 
 export const continuation = `[pi-hand dev reload] ${continuationText}`;
 
