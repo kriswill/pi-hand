@@ -147,6 +147,6 @@ test("held drafts handle cancellation, graphemes and submit boundaries", () => {
   draft.capture("\u001b[13;2u");
   draft.capture("\t");
   expect(draft.text).toEndWith("!\n\t");
-  draft.capture("\u0003");
+  draft.capture("\u0003", false);
   expect(draft.text).toBe("");
 });

@@ -8,6 +8,7 @@ export class Keys {
     private readonly client: Client,
     private readonly controls: Omit<Controls, "stats">,
     private readonly submit: (text: string, followUp?: boolean) => void,
+    private readonly windows = process.platform === "win32",
   ) {}
   private readonly pairedPaste = windowsPaste();
   bind() {
@@ -30,7 +31,26 @@ export class Keys {
     ui.addInputListener((data) => this.handle(data));
   }
 
-  private handle(data: string) {
+  // A console interrupt can arrive instead of (or alongside) the raw key.
+  listenForInterrupt() {
+    const { exit } = this.controls;
+    const interrupt = this.windows ? () => this.handle("\u0003") : exit;
+    if (this.windows) {
+      process.on("SIGINT", interrupt);
+    } else {
+      process.once("SIGINT", interrupt);
+    }
+    return () => process.off("SIGINT", interrupt);
+  }
+
+  private quitKey(data: string) {
+    return (
+      !this.windows &&
+      (matchesKey(data, "ctrl+c") || matchesKey(data, "ctrl+d"))
+    );
+  }
+
+  handle(data: string) {
     const { restart } = this.controls;
     const { redraw, session } = this.client;
     const eligible = this.pasteEligible();
@@ -47,9 +67,8 @@ export class Keys {
       if (data.startsWith("\u001b[6;") && data.endsWith("t")) {
         return;
       }
-      const quit = matchesKey(data, "ctrl+c") || matchesKey(data, "ctrl+d");
-      if (!quit || holding.text) {
-        holding.capture(data);
+      if (!this.quitKey(data) || holding.text) {
+        holding.capture(data, this.windows);
         redraw();
         return { consume: true };
       }
@@ -140,6 +159,14 @@ export class Keys {
     if (matchesKey(data, "escape") && models.cancelPicker()) {
       return true;
     } else if (
+      this.windows &&
+      matchesKey(data, "ctrl+c") &&
+      menu.active &&
+      !menu.choosing
+    ) {
+      menu.dismiss();
+      redraw();
+    } else if (
       menu.handle(
         data,
         editor.getText(),
@@ -160,6 +187,19 @@ export class Keys {
     }
     return true;
   }
+  private interrupt() {
+    const { editor, api, run } = this.client;
+    this.controls.playback.cancel();
+    if (run.busy) {
+      api.send({ type: "abort" });
+    } else if (!this.windows) {
+      if (editor.getText()) {
+        editor.setText("");
+      } else {
+        this.controls.exit();
+      }
+    }
+  }
   private runShortcut(data: string) {
     const { exit, playback } = this.controls;
     const { editor, chat, api, run } = this.client;
@@ -168,16 +208,12 @@ export class Keys {
         chat.toggle();
       }
     } else if (matchesKey(data, "ctrl+d") && !editor.getText()) {
-      exit();
-    } else if (matchesKey(data, "ctrl+c")) {
-      playback.cancel();
-      if (run.busy) {
-        api.send({ type: "abort" });
-      } else if (editor.getText()) {
-        editor.setText("");
-      } else {
+      // Consume empty EOF even when it is not a quit shortcut.
+      if (!this.windows) {
         exit();
       }
+    } else if (matchesKey(data, "ctrl+c")) {
+      this.interrupt();
     } else if (
       matchesKey(data, "escape") &&
       run.busy &&
@@ -209,6 +245,13 @@ export class Keys {
   }
 
   private clipboardKey(data: string) {
+    if (
+      this.windows &&
+      matchesKey(data, "ctrl+d") &&
+      !this.client.editor.getText()
+    ) {
+      return true;
+    }
     const { drafts } = this.controls;
     const { redraw } = this.client;
     if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {

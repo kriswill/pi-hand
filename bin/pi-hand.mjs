@@ -5,8 +5,10 @@ import { fileURLToPath } from "node:url";
 import { existsSync, realpathSync } from "node:fs";
 import { bunPrefix, bunBinary } from "../tui/bun-prefix.mjs";
 import { join } from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 
+const waitForFrontend = () => {};
 const file = import.meta.filename;
 const prefix = bunPrefix(file);
 const globalBun =
@@ -33,6 +35,30 @@ if (binary) {
   ];
   if (!win && process.execve) {
     process.execve(bun, [bun, ...args], process.env);
+  }
+  // A Windows console interrupt can reach both processes. Only the
+  // interactive frontend should act on it; keep waiting for its exit code.
+  if (
+    win &&
+    process.stdin.isTTY &&
+    process.stdout.isTTY &&
+    !process.argv
+      .slice(2)
+      .some((arg) =>
+        ["--update", "--self-test", "--doctor", "--help", "--version"].includes(
+          arg,
+        ),
+      )
+  ) {
+    process.on("SIGINT", waitForFrontend);
+    try {
+      const child = spawn(bun, args, { stdio: "inherit" });
+      const [code] = await once(child, "exit");
+      process.exitCode = typeof code === "number" ? code : 1;
+    } finally {
+      process.off("SIGINT", waitForFrontend);
+    }
+    process.exit();
   }
   const child = spawnSync(bun, args, { stdio: "inherit" });
   if (child.error) {

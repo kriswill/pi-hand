@@ -96,7 +96,7 @@ export class ReloadDraft {
   cancelledHandoff = false;
   private submitted = false;
 
-  capture(data: string) {
+  capture(data: string, windows = process.platform === "win32") {
     if (isKeyRelease(data)) {
       return;
     }
@@ -104,7 +104,7 @@ export class ReloadDraft {
       this.submitted = !!this.text;
       return;
     }
-    if (matchesKey(data, "ctrl+c")) {
+    if (!windows && matchesKey(data, "ctrl+c")) {
       this.text = "";
       this.submitted = false;
       return;
@@ -128,9 +128,9 @@ export class ReloadDraft {
       }
       return;
     }
-    this.insert(data);
+    this.insert(data, windows);
   }
-  private insert(data: string) {
+  private insert(data: string, windows: boolean) {
     const paste =
       data.startsWith("\u001b[200~") && data.endsWith("\u001b[201~");
     if (
@@ -143,7 +143,7 @@ export class ReloadDraft {
         if (key === "\n") {
           this.append(key);
         } else {
-          this.capture(key);
+          this.capture(key, windows);
         }
       }
       return;

@@ -1,4 +1,5 @@
 import { field } from "../src/values.ts";
+const waitForFrontend = () => {};
 // Windows has no execve. Only the short-lived frontend reads the console;
 // the launcher waits for clean shutdown before handing it to a fresh Bun.
 if (import.meta.main) {
@@ -19,7 +20,17 @@ if (import.meta.main) {
         },
       },
     );
-    const code = await child.exited;
+    // The console broadcasts Ctrl+C. Leave cancellation to the frontend.
+    if (
+      process.stdin.isTTY &&
+      process.stdout.isTTY &&
+      !args.includes("--update")
+    ) {
+      process.on("SIGINT", waitForFrontend);
+    }
+    const code = await child.exited.finally(() =>
+      process.off("SIGINT", waitForFrontend),
+    );
     if (code || !restart) {
       process.exitCode = code;
       break;
