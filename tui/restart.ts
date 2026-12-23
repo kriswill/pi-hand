@@ -100,7 +100,7 @@ export class Restart {
       this.startup.text = "";
       if (restored) {
         chat.note(
-          "Input received during reload. Unsent draft: review or edit; Ctrl+C clears.",
+          "Input received during reload. Unsent draft: review or edit before sending.",
         );
       }
       this.boot.incoming = undefined;

@@ -67,3 +67,35 @@ for (const follow of [true, false]) {
     );
   });
 }
+for (const windows of [true, false]) {
+  for (const text of ["   ", "held text"]) {
+    test(`restored draft guidance and idle Ctrl+C: windows=${windows}, length=${text.length}`, () => {
+      const draft = new ReloadDraft();
+      draft.capture(text, windows);
+      const { client, session, restart, keys, editor, sent } = fixture(
+        "synthetic",
+        windows,
+        draft,
+      );
+      try {
+        session.state = state.data;
+        session.ready = true;
+        session.firstSync = false;
+        restart.restoreInput();
+        const screen = client.chat.render(140).join(" ");
+        expect(screen).toContain(
+          "Unsent draft: review or edit before sending.",
+        );
+        expect(screen).not.toContain("Ctrl+C");
+        expect(editor.getExpandedText()).toBe(text);
+        keys.handle("\u0003");
+        expect(editor.getExpandedText()).toBe(windows ? text : "");
+        expect(
+          sent.some((command) => field(command, "type") === "prompt"),
+        ).toBe(false);
+      } finally {
+        restart.reload?.close();
+      }
+    });
+  }
+}
