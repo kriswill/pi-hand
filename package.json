@@ -1,6 +1,6 @@
 {
   "name": "@kriswill/pi-hand",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "FreeHand-inspired Pi extension and standalone coding terminal with reversible context edits, image previews and live usage meters.",
   "license": "MIT",
@@ -37,7 +37,7 @@
     "README.md"
   ],
   "pi": {
-    "image": "https://raw.githubusercontent.com/kriswill/pi-hand/v0.4.1/media/demo.gif",
+    "image": "https://raw.githubusercontent.com/kriswill/pi-hand/v0.4.2/media/demo.gif",
     "changelogPath": "./docs/CHANGELOG.md",
     "extensions": [
       "./src/index.ts"

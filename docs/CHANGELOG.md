@@ -1,5 +1,12 @@
 # pi-hand changelog
 
+## 0.4.2
+
+- In the standalone terminal, click ⧉ or use `/copy` to copy a completed reply’s Markdown, a top-level code block or table, or an expanded command or its output without the transcript rail. Image copying requires `wl-copy` on Wayland or `xclip` on X11. These controls copy transcript content, not a Windows Terminal selection. [#60](https://github.com/kriswill/pi-hand/pull/60)
+- On Windows, `/quit` and `/exit` are the only in-app quit controls in the standalone client. Ctrl+C at an idle prompt preserves drafts and attachments. It can still cancel work or dismiss a dialog. Ctrl+D and Ctrl+X are not quit shortcuts on Windows. Other platforms keep their existing shortcuts. [#62](https://github.com/kriswill/pi-hand/pull/62)
+- The standalone turn counter now shows fresh input, cache reads and cache writes separately alongside output when space permits. [#58](https://github.com/kriswill/pi-hand/pull/58)
+- Maintainers can resume a release from live GitHub and npm status. Release rehearsals, artifact extraction and package checks no longer require Python. [#59](https://github.com/kriswill/pi-hand/pull/59) [#61](https://github.com/kriswill/pi-hand/pull/61)
+
 ## 0.4.1
 
 - Each Bash check now shows its purpose and outcome. Expand it to see the command and output together. The standalone terminal distinguishes running, successful, failed and interrupted checks and shows turn token counts. [#56](https://github.com/kriswill/pi-hand/pull/56)

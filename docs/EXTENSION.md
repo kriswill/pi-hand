@@ -5,7 +5,7 @@ The [Pi catalog](https://pi.dev/packages/@kriswill/pi-hand) installs the extensi
 To install for one trusted project only, use `-l` instead of the catalog command:
 
 ```sh
-pi install -l npm:@kriswill/pi-hand@0.4.1
+pi install -l npm:@kriswill/pi-hand@0.4.2
 pi --hand
 ```
 
