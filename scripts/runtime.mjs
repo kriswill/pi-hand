@@ -152,6 +152,7 @@ const archiveExtras = [
   "scripts/check-upstream.sh",
   "scripts/ci.sh",
   "scripts/qualified-run.sh",
+  "scripts/nightly.ts",
   "scripts/release/*.ts",
   "scripts/release/report.html.in",
   "scripts/verify-npm.sh",

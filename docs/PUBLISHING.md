@@ -96,6 +96,22 @@ Locally, `bun run ci` runs the same tasks sequentially with one temporary stock 
 
 Use **Re-run failed jobs** for a failed qualification. On retry, the build refuses to overwrite qualified artifacts, and the final job refuses to qualify a second run for the same commit. Keep successful artifacts for 90 days, subject to repository retention limits. If a qualifying run or its artifacts are gone, stop: neither rebuild that SHA nor substitute a PR or another commit’s files. Prepare a new reviewed commit on `main` if a new qualification is needed. Never move an existing tag. Hosted checks do not qualify native desktop behavior. Local checks do not confer hosted qualification.
 
+## Nightly and manual coverage
+
+[**Nightly coverage**](../.github/workflows/nightly.yml) runs at 04:23 UTC and from **Actions → Nightly coverage → Run workflow**. Choose `main`; other refs fail before checkout. These read-only checks never qualify, rebuild or publish a package. During rollout, keep the existing macOS and development gates until the reload repair passes main CI and the new workflow passes both scheduled and manual checks. Compare the exact candidate with the main consumer results before changing the gates.
+
+- **Development** tests the triggering `main` SHA on Ubuntu. It runs the full `reload` task (checkout smoke, checkpoints, reload, driver and worktrees) even if selection or macOS fails. A manual package selection does not change this source SHA.
+- **macOS** tests the newest qualified run by CI run number among the last 20 `main` runs of `ci.yml`. Leave both inputs blank for this search. Only same-repository pushes and manual runs with a successful `qualified` job count. A later skipped duplicate, overall run conclusion or commit status is not proof. The selector checks all attempts (at most 100 jobs and 100 artifacts per run; incomplete evidence fails). A failed-jobs retry can qualify an earlier successful build.
+- **Before shipping Apple-specific changes**, supply both `ci_run` (the original qualifying run ID, not the run number) and `ci_sha` (full lowercase main SHA). Check that macOS passed for that exact pair and compare the package hash in the summary with the candidate. Do not treat a different night's result as evidence for that package.
+
+The selector checks the run, repository, SHA and build time window for exactly one unexpired `pi-hand-npm` and `consumer-policy` each. The macOS job downloads by immutable ID, verifies each ZIP against its GitHub SHA-256 digest and extracts only the expected file. With Node 24 and no checkout it runs the same script-disabled npm install, lifecycle scan and RPC self-test as the main consumers. Missing, ambiguous or mismatched evidence stops the check; never switch to older artifacts to get a pass.
+
+Watch **Actions → Nightly coverage** for the last scheduled run and last successful SHA for each job. Enable Actions failure notifications and check the schedule daily: missing runs send no failure notification. If a run is missing, check whether scheduling is disabled or delayed, then dispatch on `main`. A queued job or runner-acquisition cancellation with no test steps is a coverage gap, not a package failure. Check the selection summary for run, SHA, job IDs and archive identities; distinguish a selection or download failure from a failed install, lifecycle scan or self-test. Preserve the failure link and use the exact inputs to investigate.
+
+Before relying on these checks, verify a scheduled run, a blank manual run and an exact run/SHA selection on hosted runners. Compare the downloaded archive hashes and member lists on macOS with the main CI artifacts. After a retry of an unrelated job, inspect the CI run ID and `run_attempt` alongside `jobs?filter=all`: compare each build and qualification job’s `id`, `run_id`, `run_attempt`, SHA and timestamps with the original records. Confirm that the same producer and artifact IDs still match. Stop on ambiguous evidence or a later successful build; do not substitute an older build.
+
+Offline contracts: `bash tests/ci-workflow.sh` (including synthetic archive downloads) and `bun test tests/nightly.test.ts` (synthetic GitHub responses). Neither needs a token.
+
 ## Dependency lifecycle policy
 
 1. **Publish no install hooks.** The private checkout has development commands. The generated npm manifest omits `scripts` entirely, and `release.yml` rejects a tarball that includes them.
