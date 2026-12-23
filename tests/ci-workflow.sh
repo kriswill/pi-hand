@@ -14,6 +14,10 @@ bun - <<'JS'
   const artifacts = (job, action) => steps(job).filter(s => s.uses?.startsWith(`actions/${action}-artifact@`)).map(s => s.with.name);
   assert.equal(jobs.linux.if, "github.event_name == 'pull_request'");
   const mandatory = step => step.if === undefined && !step["continue-on-error"];
+  assert(mandatory(steps("linux").at(-1)));
+  assert.equal(steps("linux").at(-1).run,"bun run ci:pr");
+  assert(!jobs.consumer["continue-on-error"]);
+  assert(!jobs.qualified["continue-on-error"]);
   const distribution = ["installed", "packages"];
   assert.equal(jobs.consumer.if, undefined);
   for (const id of ["qualification","build","qualified"]) {
@@ -56,6 +60,58 @@ bun - <<'JS'
   assert.deepEqual(jobs.consumer.strategy.matrix.os,["ubuntu-latest","windows-latest","macos-latest"]);
   assert.deepEqual(artifacts("consumer","download"),artifacts("build","upload"));
   assert(!steps("consumer").some(s => /checkout|setup-bun/.test(s.uses)));
+  const nightly = await read(".github/workflows/nightly.yml");
+  assert.deepEqual(Object.keys(nightly.on).sort(), ["schedule","workflow_dispatch"]);
+  assert.deepEqual(nightly.on.schedule, [{cron:"23 4 * * *"}]);
+  assert.deepEqual(Object.keys(nightly.on.workflow_dispatch.inputs).sort(),["ci_run","ci_sha"]);
+  assert.deepEqual(nightly.permissions,{});
+  assert.deepEqual(Object.keys(nightly.jobs).sort(),["development","macos","select"]);
+  const {development,select,macos} = nightly.jobs;
+  assert.deepEqual(development.permissions,{contents:"read"});
+  assert.deepEqual(select.permissions,{contents:"read",actions:"read"});
+  assert.deepEqual(macos.permissions,{actions:"read"});
+  for (const job of Object.values(nightly.jobs)) {
+    assert(mandatory(job));
+    assert(job.steps.slice(0,-1).every(mandatory));
+    assert(job.steps.at(-1).run.includes("GITHUB_STEP_SUMMARY"));
+    for (const step of job.steps) {
+      if (step.uses && step.uses !== "./.github/actions/linux-setup") {
+        assert.match(step.uses,/^(actions\/(checkout|setup-node)|oven-sh\/setup-bun)@[0-9a-f]{40}$/);
+      }
+    }
+  }
+  for (const [key,job] of Object.entries({development,select})) {
+    assert.equal(job.needs,undefined);
+    assert.equal(job["runs-on"],"ubuntu-latest");
+    assert.equal(job.steps[1].uses,steps("build")[0].uses);
+    assert.deepEqual(job.steps[1].with,{ref:"${{ github.sha }}","persist-credentials":false});
+    await Bun.write(`${process.env.FIXTURE}/${key}`,job.steps[0].run);
+  }
+  assert.equal(development.steps[2].uses,"./.github/actions/linux-setup");
+  assert.equal(development.steps[2].with.tool,"tmux");
+  assert.deepEqual(development.steps.slice(3,-1).map(s=>s.run),["bash scripts/ci.sh stock","bash scripts/ci.sh task reload"]);
+  assert.equal(select.steps[3].id,"pick");
+  assert.equal(select.steps[2].uses,setup.runs.steps[1].uses);
+  assert.deepEqual(select.steps[2].with,setup.runs.steps[1].with);
+  assert.equal(select.steps[3].run,"bun --no-install --no-env-file scripts/nightly.ts");
+  assert.equal(select.steps[3].env.CI_RUN,"${{ inputs.ci_run }}");
+  assert.equal(select.steps[3].env.CI_SHA,"${{ inputs.ci_sha }}");
+  for (const [key,variable] of Object.entries({source:"SOURCE",package:"PACKAGE_ARCHIVE",policy:"POLICY_ARCHIVE"})) {
+    assert.equal(select.outputs[key],"${{ steps.pick.outputs."+key+" }}");
+    assert.equal(macos.env[variable],"${{ needs.select.outputs."+key+" }}");
+  }
+  assert.equal(macos.needs,"select");
+  assert.equal(macos["runs-on"],"macos-latest");
+  assert.deepEqual(macos.steps.map(s=>s.uses).filter(Boolean),[steps("consumer")[0].uses]);
+  assert.deepEqual(macos.steps[0].with,{"node-version":24,"package-manager-cache":false});
+  assert.equal(macos.steps[1].shell,"bash");
+  assert.deepEqual(macos.steps.slice(2,-1).map(s=>s.run),["npm install --ignore-scripts --no-audit --no-fund ./pi-hand.tgz","node check-lifecycle.mjs"]);
+  assert.deepEqual(steps("consumer").slice(3,5),macos.steps.slice(2,-1));
+  assert(steps("consumer").slice(0,5).every(mandatory));
+  assert.equal(steps("consumer").length,7);
+  assert(steps("consumer").slice(5).every(s=>s.if==="runner.os == 'Windows'" && !s["continue-on-error"]));
+  assert.match(steps("consumer")[6].run,/install\.ps1[\s\S]*pi-hand\.ps1.*--self-test/);
+  await Bun.write(`${process.env.FIXTURE}/fetch`,macos.steps[1].run);
   const retry = steps("build").find(s=>s.if==="github.run_attempt > 1");
   const finish = steps("qualified").at(-2);
   assert.equal(finish.if, "github.run_attempt > 1");
@@ -74,6 +130,7 @@ printf 'echo update\n' > tests/installed-update.sh
 printf '#!/bin/sh\nexit 85\n' > bin/npm
 printf '#!/bin/sh\nexit 86\n' > bin/bun
 chmod +x bin/*
+original_path=$PATH
 (
   unset PI_HAND_TEST_BIN
   export PATH="$work/bin:$PATH"
@@ -110,3 +167,52 @@ ln -s "$shell" zip
 PATH=$work TOOL=zip "$shell" -e tool
 [[ $(wc -l <calls) == 2 ]]
 echo 'CI graph, shared tasks, retry protection and conditional host dependencies passed.'
+
+# Run the workflow guards and actual SHA-256 checks, never a live download.
+export GITHUB_SHA=fixture GITHUB_REPOSITORY=owner/project
+for guard in development select; do
+  GITHUB_REF=refs/heads/main bash -e "$guard"
+  for ref in refs/tags/main refs/heads/topic refs/heads/Main; do
+    if GITHUB_REF=$ref bash -e "$guard"; then exit 1; fi
+  done
+done
+cat >bin/gh <<'MOCK'
+#!/usr/bin/env bash
+case "$*" in
+  'api repos/owner/project/actions/artifacts/201/zip') printf 'pi-hand.tgz' ;;
+  'api repos/owner/project/actions/artifacts/202/zip') printf 'check-lifecycle.mjs' ;;
+  *) exit 1 ;;
+esac
+MOCK
+cat >bin/unzip <<'MOCK'
+#!/usr/bin/env bash
+case $1 in
+  -Z1) cat "$2"; if [[ ${EXTRA_MEMBER:-} == 1 ]]; then printf "\nextra.txt\n"; fi ;;
+  -p) echo "read $3" >> extracted; cat "$2" ;;
+  *) exit 1 ;;
+esac
+MOCK
+chmod +x bin/gh bin/unzip
+export PATH="$work/bin:$original_path"
+digest() { printf '%s' "$1" | shasum -a 256 | cut -d' ' -f1; }
+export PACKAGE_ARCHIVE POLICY_ARCHIVE
+PACKAGE_ARCHIVE=201:sha256:$(digest pi-hand.tgz)
+POLICY_ARCHIVE=202:sha256:$(digest check-lifecycle.mjs)
+bash -e fetch
+[[ $(cat extracted) == $'read pi-hand.tgz\nread check-lifecycle.mjs' ]]
+: > extracted
+# Run the real function in an if condition so errexit cannot enforce either
+# predicate. Both fixtures would pass the digest and single-file extraction.
+sed '/^fetch /,$d' fetch > guards
+cat >> guards <<'GUARDS'
+if fetch "$PACKAGE_ARCHIVE" pi-hand.tgz; then exit 1; fi
+GUARDS
+PACKAGE_ARCHIVE="201:invalid:${PACKAGE_ARCHIVE##*:}" bash guards
+EXTRA_MEMBER=1 bash guards
+[[ ! -s extracted ]]
+if PACKAGE_ARCHIVE=201:sha256:$(digest wrong) bash -e fetch >/dev/null 2>&1; then exit 1; fi
+if PACKAGE_ARCHIVE=$POLICY_ARCHIVE bash -e fetch >/dev/null 2>&1; then exit 1; fi
+[[ ! -s extracted ]]
+if POLICY_ARCHIVE=202:sha256:$(digest wrong) bash -e fetch >/dev/null 2>&1; then exit 1; fi
+[[ $(cat extracted) == 'read pi-hand.tgz' ]]
+echo 'Nightly main guards, independent jobs, archive ID downloads, digest and member checks passed.'

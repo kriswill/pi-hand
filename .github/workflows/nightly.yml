@@ -1,0 +1,112 @@
+name: Nightly coverage
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      ci_run:
+        description: Exact CI run ID for macOS (requires ci_sha; omit both for latest qualified)
+        type: string
+      ci_sha:
+        description: Full main commit SHA for that CI run
+        type: string
+
+permissions: {}
+
+jobs:
+  development:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Require main before checkout
+        run: |
+          [[ $GITHUB_REF == refs/heads/main ]] || { echo 'Select main.' >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+          echo "Development: main $GITHUB_SHA, nightly run $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/linux-setup
+        with:
+          tool: tmux
+      - name: Install pinned stock Pi
+        run: bash scripts/ci.sh stock
+      - name: Live reload and session restoration
+        run: bash scripts/ci.sh task reload
+      - if: failure()
+        run: echo 'Development failed. See the first failing setup or test step.' >> "$GITHUB_STEP_SUMMARY"
+
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      source: ${{ steps.pick.outputs.source }}
+      package: ${{ steps.pick.outputs.package }}
+      policy: ${{ steps.pick.outputs.policy }}
+    steps:
+      - name: Require main before checkout
+        run: |
+          [[ $GITHUB_REF == refs/heads/main ]] || { echo 'Select main.' >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_RUN: ${{ inputs.ci_run }}
+          CI_SHA: ${{ inputs.ci_sha }}
+        run: bun --no-install --no-env-file scripts/nightly.ts
+      - if: failure()
+        run: echo 'Selection failed. No macOS test; see setup or evidence error.' >> "$GITHUB_STEP_SUMMARY"
+
+  macos:
+    needs: select
+    runs-on: macos-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+    env:
+      SOURCE: ${{ needs.select.outputs.source }}
+      PACKAGE_ARCHIVE: ${{ needs.select.outputs.package }}
+      POLICY_ARCHIVE: ${{ needs.select.outputs.policy }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify immutable archives before extracting the two expected files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch() {
+            local identity=$1 file=$2 members
+            [[ $identity =~ ^[1-9][0-9]*:sha256:[0-9a-f]{64}$ ]] || return 1
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${identity%%:*}/zip" > archive.zip
+            printf '%s  archive.zip\n' "${identity##*:}" | shasum -a 256 -c -
+            members=$(unzip -Z1 archive.zip)
+            [[ $members == "$file" ]] || return 1
+            unzip -p archive.zip "$file" > "$file"
+            test -s "$file"
+          }
+          fetch "$PACKAGE_ARCHIVE" pi-hand.tgz
+          fetch "$POLICY_ARCHIVE" check-lifecycle.mjs
+          shasum -a 256 pi-hand.tgz check-lifecycle.mjs >> "$GITHUB_STEP_SUMMARY"
+      - run: npm install --ignore-scripts --no-audit --no-fund ./pi-hand.tgz
+      - name: Check install hooks and test the installed package without checkout or Bun
+        run: node check-lifecycle.mjs
+      - if: always()
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          echo "macOS $RESULT: $SOURCE; pi-hand-npm $PACKAGE_ARCHIVE; consumer-policy $POLICY_ARCHIVE" >> "$GITHUB_STEP_SUMMARY"

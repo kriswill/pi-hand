@@ -47,8 +47,11 @@ try {
   const thinking = / › wait for edit\n ┆\n ● Thinking…/;
   assert.match(await wait("● Thinking…"), thinking);
   terminal.resize(72, 14);
-  await wait("original user message", true);
-  assert.match(await wait("● Thinking…"), thinking);
+  // A resized screen can briefly show Thinking without the requested transcript.
+  await terminal.until(
+    (text) => !text.includes("original user message") && thinking.test(text),
+    "narrow transcript: wait for edit → rail → Thinking",
+  );
   terminal.write("\u001b[<64;5;3M");
   await wait("┆", true);
   assert.equal((await wait("● Thinking…")).split("● Thinking…").length, 2);
