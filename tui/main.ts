@@ -119,7 +119,7 @@ async function start(
     }
     await api.run();
   } catch (error) {
-    if (restart.late.text.trim()) {
+    if (restart.late.text) {
       throw new Error(`${error}\n${lostDraft}`, { cause: error });
     }
     throw error;
@@ -129,7 +129,7 @@ async function start(
   if (restart.restarting && checkoutLauncher) {
     return restart.finish();
   }
-  if (restart.late.text.trim()) {
+  if (restart.late.text) {
     console.error(lostDraft);
   }
   if (app.actions.login) {
@@ -244,7 +244,7 @@ async function interactive() {
     console.error(clean(String(error)));
     process.exitCode = 1;
   } finally {
-    if (pending.recovery?.text.trim()) {
+    if (pending.recovery?.text) {
       console.error(lostDraft);
     }
     await sandbox?.dispose();
@@ -299,7 +299,7 @@ async function runSessions(
       signedIn = undefined;
       continue;
     }
-    if (pending.recovery?.text.trim()) {
+    if (pending.recovery?.text) {
       break;
     } // Warn in finally on pre-sync exit.
     pending.recovery = undefined;

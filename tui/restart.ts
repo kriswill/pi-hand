@@ -92,7 +92,7 @@ export class Restart {
 
   restoreInput() {
     const { chat } = this.client;
-    if (this.startup?.text.trim()) {
+    if (this.startup?.text) {
       if (this.boot.incoming || this.startup.cancelledHandoff) {
         chat.note("Dev handoff cancelled by incoming text.");
       }
@@ -100,7 +100,7 @@ export class Restart {
       this.startup.text = "";
       if (restored) {
         chat.note(
-          "Input received during reload. Unsent draft: review and press Enter to send.",
+          "Input received during reload. Unsent draft: review or edit; Ctrl+C clears.",
         );
       }
       this.boot.incoming = undefined;
@@ -169,7 +169,7 @@ export class Restart {
       // Input raced the final idle check. Reconnect to the verified session
       // with this frontend, keeping the draft out of argv, env and disk. Retry
       // the actual frontend replacement only after the draft is resolved.
-      if (this.late.text.trim()) {
+      if (this.late.text) {
         this.late.cancelledHandoff = !!this.outgoing;
         return { reconnect: args, draft: this.late, id };
       }
