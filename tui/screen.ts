@@ -90,6 +90,9 @@ function activityRows(
   return rows;
 }
 
+const holdingHint =
+  process.platform === "win32" ? "Backspace edits" : "Ctrl+C clears";
+
 function progress(
   client: Client,
   drafts: Drafts,
@@ -104,7 +107,7 @@ function progress(
     }
     const collecting = heldDraft();
     if (collecting?.text) {
-      rows.push("Holding unsent draft during reload · Ctrl+C clears");
+      rows.push(`Holding unsent draft during reload · ${holdingHint}`);
     }
     if (drafts.readingClipboard) {
       rows.push("Reading clipboard image… Esc cancels");

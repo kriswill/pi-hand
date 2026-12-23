@@ -125,7 +125,9 @@ try {
     submit('!!cmd: echo "A&B WIN_%PI_HAND_CMD_TEST%"');
     await wait('"A&B WIN_EXPANDED"');
     fixture.reply = "ORIGINAL RESPONSE";
-    submit("original user message");
+    terminal.write("\u0003\u0004\u0018\u0003\u0004");
+    terminal.write("original user message");
+    terminal.write("\u0003\u0003\r");
     await wait("Worked for");
     const id = await header();
     assert.doesNotMatch(
@@ -133,6 +135,7 @@ try {
       /WIN_%PI_HAND_CMD_TEST%|WIN_EXPANDED/,
     );
     assert.match(JSON.stringify(request(0)[0]), /pi-hand:reload/);
+    assert.match(JSON.stringify(request(0)), /original user message/);
     submit("/reload");
     await wait("Session restored");
     assert.equal(requests.length, 1);

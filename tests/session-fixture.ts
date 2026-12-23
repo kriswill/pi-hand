@@ -1,8 +1,13 @@
+import type { ReloadDraft } from "../tui/reload.ts";
 import { wire } from "../tui/client.ts";
 import type { Reply } from "../tui/client.ts";
-export function fixture(reloadId?: string) {
+export function fixture(
+  reloadId?: string,
+  windows?: boolean,
+  startup?: ReloadDraft,
+) {
   const sent: Array<unknown> = [];
-  const { client, drafts, sync, submit, events, stats, restart } = wire(
+  const { client, drafts, sync, submit, events, stats, restart, keys } = wire(
     {
       args: ["--no-session"],
       cwd: process.cwd(),
@@ -19,6 +24,8 @@ export function fixture(reloadId?: string) {
     },
     {
       scripted: false,
+      windows,
+      startup,
       boot: { reloadStarted: 0, reloadId, incoming: undefined },
     },
   );
@@ -26,6 +33,7 @@ export function fixture(reloadId?: string) {
   client.status = () => {};
   return {
     sent,
+    keys,
     restart,
     sync,
     submit,

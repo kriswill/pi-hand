@@ -45,7 +45,13 @@ const local = [
   ["Session", "resume", "browse other saved sessions for this project"],
   ["Session", "rename", "give this session a title: /rename TITLE"],
   ["Session", "status", "model, context, credentials and session cost"],
-  ["Session", "quit", "leave pi-hand (also /exit or Ctrl+D)"],
+  [
+    "Session",
+    "quit",
+    process.platform === "win32"
+      ? "leave pi-hand (also /exit)"
+      : "leave pi-hand (also /exit or Ctrl+D)",
+  ],
   ["Model", "login", "connect a provider in a fresh session"],
   ["Model", "model", "choose an available Pi model"],
   ["Model", "effort", "choose a supported reasoning effort"],
@@ -183,7 +189,9 @@ const shortcuts = [
   ["ctrl+o", "tool details"],
   ["ctrl+v", "paste image"],
   ["pgup pgdn", "scroll"],
-  ["ctrl+d", "quit when empty"],
+  process.platform === "win32"
+    ? ["/quit", "exit (or /exit)"]
+    : ["ctrl+d", "quit when empty"],
   ["?", "shortcuts"],
 ] as const;
 function keys(width: number) {

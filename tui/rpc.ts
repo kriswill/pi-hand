@@ -99,6 +99,8 @@ function launch(options: Options) {
   return typeof Bun === "undefined"
     ? nativeChild(bin, args, options)
     : Bun.spawn([bin, ...args], {
+        // Piped RPC, not the interactive console: match nativeChild below.
+        windowsHide: true,
         cwd: options.cwd,
         env: options.env,
         stdin: "pipe",

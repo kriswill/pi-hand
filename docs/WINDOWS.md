@@ -35,7 +35,7 @@ Watch the self-playing demo without a model account:
 pi-hand.cmd --demo
 ```
 
-Click the tool row to expand its command and output. Press **Ctrl+D** with an empty prompt to quit.
+Click the tool row to expand its command and output. To quit on Windows, enter `/quit` or `/exit`. Ctrl+C, Ctrl+D and Ctrl+X are not quit shortcuts. Ctrl+C that reaches an idle prompt leaves your draft and attachments intact. During a run, Ctrl+C or Esc can cancel work. Windows Terminal controls native selection and copy; try Shift+drag if the app handles mouse input.
 
 ### Windows Terminal shortcuts and pictures
 
