@@ -191,6 +191,11 @@ export class Drafts {
     this.reading = undefined;
   }
 
+  releaseStaged(staged: Draft["pictures"]) {
+    if (staged && this.pictures.current === staged) {
+      this.pictures.show();
+    }
+  }
   restore(draft: Draft) {
     const { chat, editor } = this.client;
     if (

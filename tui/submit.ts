@@ -297,9 +297,10 @@ export class Submission {
     if (id) {
       this.resetHandoff(slash);
       drafts.sent(id, { text, pictures: staged });
-      if (staged) {
-        drafts.pictures.show();
-      }
+    }
+    drafts.releaseStaged(staged);
+    if (!id) {
+      drafts.restore({ text, pictures: staged, uncertain: true });
     }
   }
   private unsupportedImages() {
@@ -323,6 +324,8 @@ export class Submission {
     });
     if (id) {
       drafts.sent(id, { text });
+    } else {
+      this.controls.drafts.restore({ text, uncertain: true });
     }
   }
 }
