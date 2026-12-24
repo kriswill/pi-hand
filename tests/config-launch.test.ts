@@ -3,6 +3,7 @@ import { isolated, prepare } from "../src/config/launch.ts";
 import type { Start } from "../src/config/launch.ts";
 import { objectJSON } from "../src/values.ts";
 import { parseLaunch, resumeFlags } from "../tui/launch.ts";
+import { piCommand } from "../tui/platform.ts";
 import { tree } from "./config-fixture.ts";
 import { required } from "./required.ts";
 
@@ -120,6 +121,38 @@ const hinted = (file: string, windows: boolean) =>
     },
     windows,
   );
+test("the command for pi-hand's own Pi is complete and quoted for its shell", () => {
+  const bun = {
+    bin: "/opt/bun",
+    entry: "/o'pt/cli.js",
+    runtimeArgs: ["--no-env-file", "--config=/dev/null"],
+  };
+  expect(piCommand(bun, undefined, false)).toBe(
+    String.raw`'/opt/bun' --no-env-file --config=/dev/null '/o'\''pt/cli.js'`,
+  );
+  const node = { bin: "/opt/node", entry: "/pi/cli.js", runtimeArgs: [] };
+  expect(piCommand(node, "/my profile", false)).toBe(
+    "PI_CODING_AGENT_DIR='/my profile' '/opt/node' '/pi/cli.js'",
+  );
+  const windows = {
+    bin: String.raw`C:\Program Files\node.exe`,
+    entry: String.raw`C:\o'x\cli.js`,
+    runtimeArgs: [],
+  };
+  expect(piCommand(windows, undefined, true)).toBe(
+    String.raw`& 'C:\Program Files\node.exe' 'C:\o''x\cli.js'`,
+  );
+  expect(piCommand(windows, String.raw`D:\p`, true)).toBe(
+    String.raw`$env:PI_CODING_AGENT_DIR = 'D:\p'; & 'C:\Program Files\node.exe' 'C:\o''x\cli.js'`,
+  );
+  // Never print what a terminal or PowerShell could misread.
+  expect(piCommand({ ...node, entry: "/a\u001b[2J" }, "", false)).toBe(
+    undefined,
+  );
+  expect(piCommand(windows, "C:\\k\u2019s", true)).toBeUndefined();
+  // A checkout runs a pi command instead of a file it brought.
+  expect(piCommand({ bin: "pi" }, undefined, false)).toBeUndefined();
+});
 test("a resume command names the explicit file, quoted for its shell", () => {
   expect(hinted("/it's.toml", false)).toEqual([
     "--config",

@@ -19,22 +19,29 @@ export type Explicit = {
   explicit: string;
   via: "--config" | "PI_HAND_CONFIG";
 };
-export type Layered = { personal?: string; project?: string };
+// For npm installs, pi is the shell command that opens the Pi they brought.
+export type Layered = { personal?: string; project?: string; pi?: string };
 // Settings were not safe to read at launch. Holds the reason, for the user.
 export type Unread = { unread: string };
 export type Files = Explicit | Layered;
-// Paths only. A later run rereads these files but never selects others.
+// A later run rereads these files but never selects others.
 export type Pin = Files | Unread;
 
 // Drive-absolute or a real UNC share. Rooted (\x), drive-relative (C:x) and
 // device paths depend on process state, so they cannot identify a user folder.
 const windowsRoot = (path: string) =>
   /^[a-z]:[\\/]/iu.test(path) || /^\\\\[^\\/?.][^\\/]*\\[^\\/]+/u.test(path);
-function userDirectory(host: Host, windows: string, xdg: string, dir: string) {
+function userDirectory(
+  host: Host,
+  windows: string,
+  xdg: string,
+  dir: string,
+  name = "pi-hand",
+) {
   const { platform, home, env } = host;
   if (platform === "win32") {
     const root = env[windows];
-    return root && windowsRoot(root) ? win32.join(root, "pi-hand") : undefined;
+    return root && windowsRoot(root) ? win32.join(root, name) : undefined;
   }
   // The XDG specification says to ignore relative values.
   const root = env[xdg];
@@ -48,8 +55,16 @@ export function personalFile(host: Host) {
   const path = host.platform === "win32" ? win32 : posix;
   return dir && path.join(dir, "config.toml");
 }
+// %LOCALAPPDATA%\pi-hand is the Windows ZIP's install folder. State there would
+// block an installation and vanish with an uninstall.
 export const stateHome = (host: Host) =>
-  userDirectory(host, "LOCALAPPDATA", "XDG_STATE_HOME", ".local/state");
+  userDirectory(
+    host,
+    "LOCALAPPDATA",
+    "XDG_STATE_HOME",
+    ".local/state",
+    "pi-hand-state",
+  );
 
 function entry(path: string) {
   try {
@@ -96,6 +111,13 @@ export function layeredPin(folder: string, host = currentHost()): Layered {
 export const pinFlag = "--hand-settings";
 const isPath = (value: unknown): value is string =>
   typeof value === "string" && resolve(value) === value;
+function readLayers(value: object, layered: Layered): Layered {
+  const pi = field(value, "pi");
+  if (pi !== undefined && typeof pi !== "string") {
+    throw Error("Invalid pinned configuration.");
+  }
+  return { ...layered, pi };
+}
 export function readPin(text: string): Pin {
   const value = objectJSON(text);
   const get = (key: string) => {
@@ -114,7 +136,7 @@ export function readPin(text: string): Pin {
     return { unread };
   }
   if (unread === undefined && !explicit && via === undefined) {
-    return { personal, project };
+    return readLayers(value, { personal, project });
   }
   if (
     unread === undefined &&

@@ -34,7 +34,7 @@ function describe({ guide, introduction, reminders }: Settings) {
 }
 export const approvalTitle = "Use this project’s pi-hand settings?";
 export const approvalText = ({ path, settings }: Layer) =>
-  `${printable(path)}\n\n${describe(settings)}\n\nThis text guides the model. It does not grant tools or approvals. Any change to the file asks again.`;
+  `${printable(path)}\n\n${describe(settings)}\n\nThis text guides the model. It does not grant tools or approvals. Another version of the file asks again, unless you already decided on it.`;
 
 // Why this send stops although the settings themselves may be valid.
 type Held = { held: string; kind: "info" | "warning" };
@@ -157,7 +157,7 @@ export class ConfigSession {
     const layers = last.layers.filter((layer) => allowed(layer, this.store));
     if (layers.length < last.layers.length) {
       operator.note(
-        "Project pi-hand settings withdrawn: trust or approval was removed.",
+        "Project pi-hand settings withdrawn: trust was removed or another version was approved.",
         "warning",
       );
       last = this.accept(layers);

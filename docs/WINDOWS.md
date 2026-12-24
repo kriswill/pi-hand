@@ -77,7 +77,7 @@ Use `/status` to inspect the session, `/help` for commands, `/resume` to select 
 
 [Settings](CLIENT.md#settings) work as on other systems. On Windows:
 
-- Your personal file is `%APPDATA%\pi-hand\config.toml`. Approvals and reminder markers live in `%LOCALAPPDATA%\pi-hand`.
+- Your personal file is `%APPDATA%\pi-hand\config.toml`. Approvals and reminder markers live in `%LOCALAPPDATA%\pi-hand-state`, apart from a [ZIP installation](#other-options), so uninstalling keeps them.
 - pi-hand still refuses links, oversized files and files that change while being read. It does **not** check who owns or can write to a file or folder. Keep other accounts out of these folders yourself; the defaults inside your user profile normally do.
 - To select one file for a session, use `pi-hand.cmd --config .\trial.toml`, or set `$env:PI_HAND_CONFIG`.
 
@@ -142,7 +142,7 @@ $hand = "$env:LOCALAPPDATA\pi-hand\pi-hand.ps1"
 
 If PowerShell blocks scripts, use `node .\install.mjs` instead, then `node "$env:LOCALAPPDATA\pi-hand\windows\start.mjs" --self-test`. If needed, invoke the managed Node executable with `& "$env:LOCALAPPDATA\pi-node\current\node.exe"` in place of `node`.
 
-The ZIP installer detects Pi's managed and global npm layouts. For a custom installation, `-PiRoot` selects the Pi SDK package folder and `-NodePath` selects `node.exe`. Wrappers and standalone executables without the SDK aren't supported. The installer refuses to overwrite an existing directory. For upgrades choose a new `-Destination` (`--destination` with Node); uninstall by deleting only that installation folder. The default folder, `%LOCALAPPDATA%\pi-hand`, is also where [settings approvals](#settings) are kept: if they exist first, the installer refuses that folder, and deleting it deletes them too. Choose another `-Destination` to keep them apart. The ZIP includes `smol-toml`, which reads settings files.
+The ZIP installer detects Pi's managed and global npm layouts. For a custom installation, `-PiRoot` selects the Pi SDK package folder and `-NodePath` selects `node.exe`. Wrappers and standalone executables without the SDK aren't supported. The installer refuses to overwrite an existing directory. For upgrades choose a new `-Destination` (`--destination` with Node); uninstall by deleting only that installation folder. The ZIP includes `smol-toml`, which reads settings files.
 
 ## What the automated tests cover
 

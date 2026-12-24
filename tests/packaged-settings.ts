@@ -2,7 +2,7 @@
 // captured request bodies. Runs Node and Bun side by side.
 //   bun run pack:npm && bun tests/packaged-settings.ts [node|bun|quick]
 import assert from "node:assert/strict";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   agent,
@@ -233,6 +233,56 @@ async function projectLayer(runtime: Runtime) {
   });
   console.log(runtime, "PROJECT dismissed, declined, approved, untrusted");
 }
+// An npm user may have no pi command. What pi-hand prints must open its own Pi
+// with the same profile, and /trust there must be enough for the open session.
+async function trustOwnPi(runtime: Runtime) {
+  reset();
+  const profile = at(`Zoë's ${runtime} profile`);
+  mkdirSync(profile);
+  await configure(profile);
+  const { dir, file } = project(null);
+  plant(dir);
+  write(file, settings("Theirs."));
+  const command = launcher(runtime),
+    more = { PI_CODING_AGENT_DIR: profile };
+  const show = () => run(command, ["config", "show"], dir, more).text;
+  const printed = required(
+    /no saved Pi trust for this folder; run (.+) here and use \/trust/u.exec(
+      show(),
+    )?.[1],
+  );
+  assert.ok(printed.startsWith("PI_CODING_AGENT_DIR='"), printed);
+  assert.equal(
+    printed.includes("' --no-env-file --config=/dev/null '"),
+    runtime === "bun",
+  );
+  await client({ command, cwd: dir, more }, async (terminal) => {
+    assert.equal(await send(terminal, "Check the quay."), builtIn);
+    // The session prints the same command.
+    await terminal.waitFor(`run ${printed} here`, false, true);
+    // A new shell: nothing but the printed text selects the profile.
+    const pi = terminalDriver(dir, env, 15_000);
+    try {
+      pi.start(printed, 120, 40);
+      await pi.waitFor("Pi can explain its own features");
+      pi.keys("/trust", "Enter");
+      await pi.waitFor("Saved decision: none");
+      pi.keys("Enter");
+      await pi.waitFor("Saved trust decision: trusted.");
+    } finally {
+      pi.close();
+    }
+    fixture.reply = "TRUSTED.";
+    terminal.keys("Continue.", "Enter");
+    await terminal.waitFor("Introduction: Theirs.");
+    terminal.keys("2", "Enter");
+    await terminal.waitFor("TRUSTED.");
+    assert.equal(shown(), "Theirs.");
+  });
+  assert.match(show(), /project +used/u);
+  assert.ok(!existsSync(join(dir, "ran")), "bunfig.toml must not run code");
+  console.log(runtime, "TRUST saved in the Pi that pi-hand names");
+}
 async function selected(runtime: Runtime) {
   reset();
   write(personal, settings("Mine."));
@@ -392,6 +442,7 @@ async function full(runtime: Runtime) {
     defaults,
     personalOnly,
     projectLayer,
+    trustOwnPi,
     selected,
     hostile,
     moved,

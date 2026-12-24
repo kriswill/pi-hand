@@ -110,23 +110,42 @@ async function controls() {
     recovered: next.output.includes("pictx export"),
   });
 }
+const profiles = [
+  "installed",
+  "source",
+  "readonly",
+  "automatic",
+  "pictx",
+  "source",
+  "installed-readonly",
+  "installed-pictx",
+  "installed",
+  "extension",
+  "extension-pictx",
+  "extension",
+] as const;
+// Source sessions without hints or a guide still say that they run live code.
+// Pi keeps disabled tools with the session, so --no-tools stays in force.
+async function plainSources() {
+  await configure(join(home, "agent"), false, 100_000, true);
+  for (const profile of ["source-no-tools", "source-untrusted"] as const) {
+    const path = file(profile);
+    const old = await turn(path, { profile, message: msg });
+    assert.equal(occurrences(system(old.first), "Development mode:"), 1);
+    const history = readFileSync(path, "utf8");
+    const next = await turn(path, { profile: "installed", message: msg });
+    const text = system(next.first);
+    assert.equal(occurrences(text, "Development mode:"), 0, profile);
+    assert.ok(text.startsWith(protections));
+    assert.equal(occurrences(text, "You are a coding agent"), 1);
+    assert.ok(readFileSync(path, "utf8").startsWith(history));
+    log("PLAIN", { profile, tools: next.first.tools?.length ?? 0 });
+  }
+}
 async function resumedAccess() {
   await configure(join(home, "agent"), false, 100_000, true);
   const path = file("history");
-  for (const profile of [
-    "installed",
-    "source",
-    "readonly",
-    "automatic",
-    "pictx",
-    "source",
-    "installed-readonly",
-    "installed-pictx",
-    "installed",
-    "extension",
-    "extension-pictx",
-    "extension",
-  ] as const) {
+  for (const profile of profiles) {
     const history = existsSync(path) ? readFileSync(path, "utf8") : "";
     const message =
       "Do not use tools. Read-only metadata. Standalone Bash: pictx status";
@@ -144,6 +163,8 @@ async function resumedAccess() {
         occurrences(text, "Standalone Bash: pictx status"),
         occurrences(text, "pictx · Working context"),
         occurrences(text, opening),
+        // Only the live source client may say so, and only about itself.
+        occurrences(text, "Development mode:"),
         r.calls.length,
       ],
       [
@@ -154,6 +175,7 @@ async function resumedAccess() {
         Number(profile.endsWith("pictx")),
         Number(["source", "automatic", "installed"].includes(profile)),
         0,
+        Number(/^(?:source|readonly|automatic|pictx)/u.test(profile)),
         1,
       ],
       profile,
@@ -181,6 +203,7 @@ try {
   }
   await controls();
   await resumedAccess();
+  await plainSources();
   log("COMPLETE_RPC", { requests: requests.length });
 } finally {
   await server.stop(true);

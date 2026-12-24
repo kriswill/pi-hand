@@ -88,7 +88,7 @@ function result(rows: Array<Row>, layers: Array<Layer>): Resolution {
   };
 }
 async function project(
-  { project: path }: Layered,
+  { project: path, pi }: Layered,
   access: Access,
 ): Promise<{ value: Layer | Row; pending?: Layer }> {
   if (!path) {
@@ -112,7 +112,7 @@ async function project(
       value: blocked(
         trust === false
           ? "Pi does not trust this folder"
-          : "no saved Pi trust for this folder; run pi here and use /trust",
+          : `no saved Pi trust for this folder; run ${pi ?? "pi"} here and use /trust`,
       ),
     };
   }

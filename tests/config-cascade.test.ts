@@ -203,6 +203,55 @@ test("approval covers exact contents at one path and ends with trust", async () 
   expect(again.current?.config.introduction).toBe("Mine");
   expect(bad.notes.at(-1)).toContain("withdrawn");
 });
+test("missing trust names pi-hand's own Pi only when it brought one", async () => {
+  t.write(project, "");
+  const pi = "'/opt/node' '/opt/pi/cli.js'";
+  for (const [given, name] of [
+    [undefined, "pi"],
+    [pi, pi],
+  ]) {
+    const { rows } = await resolvePin({ ...pin(), pi: given }, memory(null));
+    expect(rows[1]?.note).toBe(
+      `no saved Pi trust for this folder; run ${name} here and use /trust`,
+    );
+  }
+});
+test("the dialog promises to ask only for versions not yet decided on", async () => {
+  t.write(project, 'pictx.introduction="One"');
+  const session = new ConfigSession(pin(), memory());
+  const op = operator(false, true);
+  await session.refresh(op);
+  expect(op.asked[0]).toEndWith(
+    "Another version of the file asks again, unless you already decided on it.",
+  );
+  t.write(project, 'pictx.introduction="Two"');
+  await session.refresh(op);
+  t.write(project, 'pictx.introduction="One"');
+  await session.refresh(op);
+  expect(op.asked).toHaveLength(2);
+});
+test("withdrawn settings name both causes, trust and a newer approval", async () => {
+  const text =
+    "Project pi-hand settings withdrawn: trust was removed or another version was approved.";
+  for (const cause of ["trust", "approval"]) {
+    t.write(project, 'pictx.introduction="One"');
+    const access = memory();
+    const session = new ConfigSession(pin(), access);
+    await session.refresh(operator(true));
+    t.write(personal, "bad=");
+    if (cause === "trust") {
+      access.trust = false;
+    } else {
+      // Another session approved a newer version of the same file.
+      access.approve(t.at(project), "b".repeat(64));
+    }
+    const op = operator();
+    expect(await session.refresh(op)).toBe(true);
+    expect(op.notes[0]).toBe(text);
+    expect(session.current?.layers).toEqual([]);
+    rmSync(t.at(personal));
+  }
+});
 test("closed and refused approvals stop this send and ask again", async () => {
   t.write(project, 'pictx.introduction="Shown"');
   const session = new ConfigSession(pin(), memory());

@@ -123,7 +123,7 @@ Run `pi-hand config show` to see which files are used or ignored and why, where 
 
 ### Project settings need two decisions
 
-Pi must have a saved trust decision for the folder; trust by default does not count. Run `pi` there and use `/trust`. npm installs pi-hand’s own Pi without a `pi` command, so this step needs a separate Pi. You must then approve the exact contents, shown before the first request:
+Pi must have a saved trust decision for the folder; trust by default does not count. Without one, `pi-hand config show` and the session print what to run in that folder. For an npm or Bun install, that is the full command for the Pi that pi-hand brought along, with the same runtime and Pi profile, so you need no separate `pi`. From a source checkout or the Windows ZIP, run your own `pi`. In Pi, use `/trust`, choose **Trust** and quit. It applies from your next message; pi-hand never saves trust itself. You must then approve the exact contents, shown before the first request:
 
 - **Yes** uses the file. If the approval cannot be saved, or the file changed while the dialog was open, pi-hand says why, sends nothing and returns your text and images.
 - **No** still sends your message with your other settings. Until a new session, the last version you declined is skipped without asking. Any other version asks, unless it is the one you last approved.
@@ -139,7 +139,7 @@ The chosen files stay fixed. pi-hand rereads them when you send a message to an 
 
 The reference follows current access. While a message is queued or after a declined edit, it drops your introduction and the edit commands. These changes, like changed settings, alter the system prompt and may cost cache reuse; this has not been measured.
 
-When you resume a session under a different profile, with a model that accepts system messages mid-conversation, pi-hand replaces each superseded preamble of its own that carries access hints or a guide. It does so in the request copy, with the fixed protections. Plain preambles, for example from a `--no-tools` session, stay. Saved history is unchanged. This may also cost cache reuse once. Sessions saved by 0.4.0 or earlier may keep their old hints.
+When you resume a session under a different profile, with a model that accepts system messages mid-conversation, pi-hand replaces each superseded preamble of its own that carries access hints or a guide. It does so in the request copy, with the fixed protections. Plain development preambles from `bun start` are replaced too. Plain installed ones, for example from a `--no-tools` session, stay. Saved history is unchanged. This may also cost cache reuse once. Sessions saved by 0.4.0 or earlier may keep their old hints.
 
 ### Reminders
 

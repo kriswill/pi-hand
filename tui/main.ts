@@ -7,7 +7,14 @@ import { doctor, resumeLauncher } from "./doctor.ts";
 import { signIn } from "./login.ts";
 
 import { selfUpdate } from "./self-update.ts";
-import { checkoutLauncher, installed, resumeCommand } from "./platform.ts";
+import {
+  backend,
+  checkoutLauncher,
+  installed,
+  piCommand,
+  resumeCommand,
+} from "./platform.ts";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import pkg from "../package.json" with { type: "json" };
 import { resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
@@ -20,10 +27,18 @@ import { wire } from "./client.ts";
 import { readBoot } from "./restart.ts";
 import { prepare } from "../src/config/launch.ts";
 
+const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
+// A profile chosen for this launch may be missing from the next one.
+const ownPi = () =>
+  npm
+    ? piCommand(
+        backend(),
+        process.env.PI_CODING_AGENT_DIR ? resolve(getAgentDir()) : undefined,
+      )
+    : undefined;
 function resume(file: string, config: Options, id: string) {
   const { cwd } = config;
   const session = resolve(cwd, file);
-  const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const key = shortSession(cwd, session, id);
   const mode = npm ? "npm" : installed ? "zip" : "source";
   const command =
@@ -239,7 +254,7 @@ async function settle() {
   try {
     const chosen = checkoutLauncher
       ? { args: [...args], pin: undefined }
-      : await prepare(args, { launch: process.cwd() });
+      : await prepare(args, { launch: process.cwd(), pi: ownPi() });
     if (chosen) {
       args.splice(0, args.length, ...chosen.args);
     }

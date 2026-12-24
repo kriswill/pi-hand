@@ -1,5 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
-import { chmodSync, linkSync, realpathSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  readdirSync,
+  realpathSync,
+  symlinkSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import { readConfig } from "../src/config/file.ts";
 import {
@@ -9,6 +15,7 @@ import {
   readPin,
   stateHome,
 } from "../src/config/source.ts";
+import { personalState } from "../src/config/state.ts";
 import { tree } from "./config-fixture.ts";
 
 const t = tree();
@@ -53,6 +60,22 @@ test("Windows path rules (synthetic; no native Windows run)", () => {
   ).toBeUndefined();
   expect(personalFile(host({ APPDATA: "C:\\x" }))).toStartWith("/home/user");
 });
+test("Windows state stays out of the ZIP's install folder (synthetic)", () => {
+  const LOCALAPPDATA = String.raw`C:\Users\k\AppData\Local`;
+  const windows = host({ LOCALAPPDATA }, "win32");
+  expect(stateHome(windows)).toBe(LOCALAPPDATA + String.raw`\pi-hand-state`);
+  // The records really go there. Here a Windows path is just one odd name.
+  const here = process.cwd();
+  process.chdir(t.dir("windows"));
+  try {
+    personalState(windows).approve("/a", "a".repeat(64));
+    expect(readdirSync(".")).toEqual([
+      LOCALAPPDATA + String.raw`\pi-hand-state`,
+    ]);
+  } finally {
+    process.chdir(here);
+  }
+});
 test("the checkout is the only project; ancestors and nested folders are not", () => {
   const config = ".pi-hand/config.toml";
   t.write(`outer/${config}`, "");
@@ -80,6 +103,8 @@ test("a pin round-trips and rejects anything but absolute paths", () => {
   expect(readPin(JSON.stringify(pin))).toEqual(pin);
   const chosen = { explicit: "/x.toml", via: "--config" as const };
   expect(readPin(JSON.stringify(chosen))).toEqual(chosen);
+  const named = { personal: "/y.toml", project: "/z.toml", pi: "'node' 'pi'" };
+  expect(readPin(JSON.stringify(named))).toEqual(named);
   for (const bad of [
     "[]",
     '{"explicit":"x.toml","via":"--config"}',
@@ -87,6 +112,7 @@ test("a pin round-trips and rejects anything but absolute paths", () => {
     '{"explicit":"/x.toml","via":"--config","personal":"/y.toml"}',
     '{"personal":"/a/../b"}',
     '{"project":1}',
+    '{"pi":1}',
   ]) {
     expect(() => readPin(bad)).toThrow();
   }

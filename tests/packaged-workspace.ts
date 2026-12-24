@@ -124,11 +124,14 @@ export const personal = at(".config/pi-hand/config.toml");
 export const settings = (text: string) => `[pictx]\nintroduction = "${text}"\n`;
 let projects = 0;
 const trusted: Record<string, boolean> = {};
-export function project(trust = true) {
+// Null leaves the folder without any saved decision, as a new user has it.
+export function project(trust: boolean | null = true) {
   const dir = at(`project-${projects++}`);
   mkdirSync(dir);
   cpSync(join(source, "tests/assets/checks.png"), join(dir, "checks.png"));
-  trusted[dir] = trust;
+  if (trust !== null) {
+    trusted[dir] = trust;
+  }
   write(join(agent, "trust.json"), JSON.stringify(trusted));
   return { dir, file: join(dir, ".pi-hand/config.toml") };
 }

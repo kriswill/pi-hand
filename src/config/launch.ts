@@ -28,13 +28,17 @@ function options(argv: ReadonlyArray<string>) {
   }
   return { rest, config };
 }
-function choose(config: string | undefined, folder: string): Files {
+function choose(
+  config: string | undefined,
+  { launch, checkout, pi }: Start,
+): Files {
+  const folder = checkout ?? launch;
   const selected = process.env.PI_HAND_CONFIG;
   if (config !== undefined) {
     return explicitPin(config, "--config", folder);
   }
   return selected === undefined
-    ? layeredPin(folder)
+    ? { ...layeredPin(folder), pi }
     : explicitPin(selected, "PI_HAND_CONFIG", folder);
 }
 function access() {
@@ -53,6 +57,8 @@ export type Start = {
   reload?: boolean;
   platform?: string;
   isolated?: boolean;
+  // npm installs only: the command that opens the Pi this package brought.
+  pi?: string;
 };
 export type Settled = { args: Array<string>; pin?: string };
 
@@ -163,7 +169,7 @@ async function settle(
     }
     return { args: rest, pin: skip.pin };
   }
-  const pin = choose(config, start.checkout ?? start.launch);
+  const pin = choose(config, start);
   if (show) {
     const { text, ok } = await report(pin, access());
     process.stdout.write(text + "\n");

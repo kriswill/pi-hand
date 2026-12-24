@@ -10,7 +10,7 @@ import {
   readFileSync,
   lstatSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { checkOwned, ConfigProblem, sha256 } from "./file.ts";
 import { currentHost, repository, stateHome } from "./source.ts";
@@ -31,7 +31,7 @@ export function personalState(host = currentHost()) {
     if (owner && owner !== realpathSync(host.home)) {
       throw new ConfigProblem("the personal state directory is in a project");
     }
-    const dir = join(base, "pi-hand", name);
+    const dir = join(base, basename(home), name);
     if (create) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
     }

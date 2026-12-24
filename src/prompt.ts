@@ -33,6 +33,7 @@ type ContextHints = {
 export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
   return options.forceSystemPrompt !== undefined;
 }
+const liveSource = "\nDevelopment mode: pi-hand is running live TypeScript.";
 function base(
   standalone: boolean,
   dev: boolean,
@@ -45,7 +46,8 @@ function base(
   }
   if (dev) {
     text +=
-      "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/, tui/ or dev/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
+      liveSource +
+      " Changes under src/, tui/ or dev/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
     if (reload) {
       text +=
         " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes. If work must continue after a pending dev reload, start your final reply with exactly `Handoff after reload:` and state the objective, completed work and constraints. List outstanding tasks with observable acceptance criteria. Separate prior verification from checks required after restart. This requests one automatic follow-up. Omit it when done or awaiting user input.";
@@ -226,7 +228,11 @@ function generatedPreambles() {
   const guided = new Map(
     clients.map((prefix) => [prefix + "\n" + protections, prefix]),
   );
-  const known = new Set(guided.keys());
+  // Without hints or a guide, only live source text is wrong elsewhere.
+  const known = new Set([
+    ...guided.keys(),
+    ...clients.filter((prefix) => prefix.includes(liveSource)),
+  ]);
   for (const suffix of accessHints()) {
     for (const prefix of [PREAMBLE, ...clients]) {
       known.add(prefix + suffix);

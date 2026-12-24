@@ -56,6 +56,29 @@ export function backend(host = "pi") {
   };
 }
 
+// What a user types to open the Pi an npm install brought along, exactly as we
+// start it. There may be no pi command. Undefined if a shell could misread it.
+export function piCommand(
+  { bin, entry, runtimeArgs = [] }: ReturnType<typeof backend>,
+  profile?: string,
+  windows = process.platform === "win32",
+) {
+  const paths = [bin, entry ?? "", profile ?? ""].join("");
+  if (!entry || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(paths)) {
+    return undefined;
+  }
+  if (!windows) {
+    const env = profile ? `PI_CODING_AGENT_DIR=${quotePosix(profile)} ` : "";
+    return env + [quotePosix(bin), ...runtimeArgs, quotePosix(entry)].join(" ");
+  }
+  // PowerShell also ends a string at a curly quote.
+  if (/[\u2018-\u201b]/u.test(paths)) {
+    return undefined;
+  }
+  const env = profile ? `$env:PI_CODING_AGENT_DIR = ${quote(profile)}; ` : "";
+  return env + ["&", quote(bin), ...runtimeArgs, quote(entry)].join(" ");
+}
+
 // No real provider, user settings or login environment in the demo/guest probe.
 export function isolatedEnv(
   home: string,

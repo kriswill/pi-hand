@@ -155,6 +155,33 @@ const guided = (dev: boolean, reload: boolean, extra?: string) => {
   });
   return system(required(options.customPrompt));
 };
+const plain = (dev: boolean, tools: Array<string>, reload = false) => {
+  const options: Parameters<typeof composePrompt>[0] = { selectedTools: tools };
+  composePrompt(options, {
+    standalone: true,
+    dev,
+    canReload: () => reload,
+    extra: driverHint,
+    questions: true,
+    context: () => undefined,
+  });
+  return system(required(options.customPrompt));
+};
+test("a plain development preamble is replaced once superseded; a plain installed one is kept", () => {
+  const dev = [
+    plain(true, []), // --no-tools
+    plain(true, ["bash"]), // untrusted
+    plain(true, ["bash"], true),
+  ];
+  const installed = plain(false, []);
+  expect(projectGuide([...dev, installed, guided(false, false)])).toEqual([
+    ...dev.map(() => system(protections)),
+    installed,
+    guided(false, false),
+  ]);
+  // The active one still describes this session.
+  expect(projectGuide([plain(true, [])])).toEqual([plain(true, [])]);
+});
 test("every client's guided preamble is replaced once superseded, and only then", () => {
   const all = [
     guided(false, false),
