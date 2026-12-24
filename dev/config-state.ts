@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { checkOwned, ConfigProblem, sha256 } from "./config-file.ts";
 import { currentHost, repository, stateHome } from "./config-source.ts";
+import { field } from "../src/values.ts";
 
 export function personalState(host = currentHost()) {
   function directory(name: string, create: boolean) {
@@ -60,13 +61,16 @@ export function personalState(host = currentHost()) {
       renameSync(next, path);
     },
     // Consume before use. Losing a cue is safer than repeating it.
-    claim(key: string) {
+    claim(key: string): "new" | "existing" | "failed" {
+      let path;
       try {
-        const path = join(directory("reminders", true), sha256(key));
+        path = join(directory("reminders", true), sha256(key));
         closeSync(openSync(path, "wx", 0o600));
-        return true;
-      } catch {
-        return false;
+        return "new";
+      } catch (error) {
+        return path && field(error, "code") === "EEXIST"
+          ? "existing"
+          : "failed";
       }
     },
   };

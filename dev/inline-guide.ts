@@ -75,7 +75,7 @@ export function projectGuide(
 export function installGuide(p: Profile) {
   const bases = guideBases(p.extra?.hint ?? ""),
     settings = new GuideSettings(p);
-  const remind = milestones(p, (key) => settings.claim(key));
+  const remind = milestones(p, (ctx, key) => settings.claim(ctx, key));
   p.state.settings = () => settings.label();
   p.state.cue = (ctx) => {
     const config = settings.current(ctx);
@@ -97,6 +97,7 @@ export function installGuide(p: Profile) {
     if (!p.enabled()) {
       return;
     }
+    settings.checkReminders(ctx);
     if (!p.telemetry.active(ctx)) {
       remind(ctx, undefined);
     }

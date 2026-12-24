@@ -18,15 +18,15 @@ test("highest crossing only; dips, retries, reload and table changes cannot rear
     [40, "B"],
     [60, "C"],
   ]);
-  let advance = crossings(claim);
+  let advance = crossings();
   const hit = (n: number, cycle = "start") =>
-    advance(cycle, levels, { tokens: n, contextWindow: 100, percent: n });
+    advance(cycle, levels, claim, { tokens: n, contextWindow: 100, percent: n });
   expect(hit(12)).toBeUndefined();
   expect(hit(49)).toEqual({ message: "B", percent: "49.0" });
   expect(hit(49)).toBeUndefined();
   expect(hit(5)).toBeUndefined();
   expect(hit(21)).toBeUndefined();
-  advance = crossings(claim);
+  advance = crossings();
   expect(hit(3)).toBeUndefined();
   expect(hit(47)).toBeUndefined();
   levels.set(50, "New");

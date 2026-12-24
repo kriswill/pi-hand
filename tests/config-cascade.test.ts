@@ -196,7 +196,9 @@ test("closed and refused approvals stop this send and ask again", async () => {
   const op = operator(true);
   for (const confirm of [
     async () => undefined,
-    async () => Promise.reject(Error("closed")),
+    async () => {
+      throw Error("closed");
+    },
   ]) {
     expect(await session.refresh({ ...op, confirm })).toBe(false);
     expect(op.notes.at(-1)).toContain("dismissed. Nothing was sent.");
@@ -292,19 +294,19 @@ test("personal state is private, one approval per path, and never in a project",
   expect(state.approved("/a")).toBe("b".repeat(64));
   expect(readdirSync(t.at("state/pi-hand/approvals"))).toHaveLength(1);
   expect([state.claim("x"), state.claim("x"), state.claim("y")]).toEqual([
-    true,
-    false,
-    true,
+    "new",
+    "existing",
+    "new",
   ]);
   const inside = personalState({
     ...host,
     env: { XDG_STATE_HOME: t.at("repo/state") },
   });
   expect(() => inside.approve("/a", digest)).toThrow("in a project");
-  expect(inside.claim("z")).toBe(false);
+  expect(inside.claim("z")).toBe("failed");
   expect(existsSync(t.at("repo/state/pi-hand"))).toBe(false);
   // Keeping the whole home directory in Git is not the same as a project.
   t.dir("home/.git");
   const dotfiles = personalState({ ...host, env: {} });
-  expect(dotfiles.claim("x")).toBe(true);
+  expect(dotfiles.claim("x")).toBe("new");
 });

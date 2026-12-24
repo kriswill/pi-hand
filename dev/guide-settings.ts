@@ -61,11 +61,13 @@ export class GuideSettings {
   private session?: ReturnType<typeof open>;
   private snapshot?: Guide;
   private inert = false;
+  private warned = false;
   constructor(private readonly p: Profile) {
     p.pi.on("session_start", () => {
       this.session = undefined;
       this.snapshot = undefined;
       this.inert = false;
+      this.warned = false;
     });
     p.pi.on("input", (event, ctx) => this.input(event, ctx));
     p.pi.on("before_agent_start", (event, ctx) => this.begin(event, ctx));
@@ -104,8 +106,28 @@ export class GuideSettings {
       this.snapshot = files.current?.config;
     }
   }
-  claim(key: string) {
-    return this.load().state.claim(key);
+  private warn(ctx: ExtensionContext, reason: string) {
+    if (!this.warned) {
+      this.warned = true;
+      ctx.ui.notify(`pictx reminders unavailable: ${reason}.`, "warning");
+    }
+  }
+  claim(ctx: ExtensionContext, key: string) {
+    const result = this.load().state.claim(key);
+    if (result === "failed") {
+      this.warn(ctx, "cannot write private state");
+    }
+    return result === "new";
+  }
+  checkReminders(ctx: ExtensionContext) {
+    if (!this.snapshot?.reminders.size || this.snapshot.guide === "off") {
+      return;
+    }
+    if (!this.p.telemetry.requested()) {
+      this.warn(ctx, "telemetry is off");
+    } else if (!this.p.telemetry.active(ctx) || !this.p.state.policy?.(ctx)) {
+      this.warn(ctx, "incompatible model or prompt");
+    }
   }
   current(ctx: ExtensionContext) {
     if (capable(this.p, ctx) && this.p.state.policy?.(ctx)) {

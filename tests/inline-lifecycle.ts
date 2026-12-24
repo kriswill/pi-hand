@@ -62,12 +62,13 @@ async function processTurns(
   path: string,
   steps: (send: ReturnType<typeof promptFor>) => Promise<void>,
   args = ["--hand-confirm-edits"],
+  more: Record<string, string> = {},
 ) {
   const events: Array<Event> = [];
   const rpc = rpcTransport(
     {
       cwd,
-      env,
+      env: { ...env, ...more },
       bin,
       args: [
         "--no-extensions",
@@ -189,7 +190,7 @@ async function usage() {
     plan([73_000]);
     await send("Check again.");
     plan([100]);
-    await send("Compare.");
+    assert.doesNotMatch(await send("Compare."), /reminders unavailable/u);
   });
   assert.ok(requests.slice(reopen).every((r) => !inspect(r).cue));
   log("REOPEN", {
@@ -209,6 +210,41 @@ async function usage() {
     [],
   );
   log("NO_TARGET", requests.slice(empty).map(inspect));
+}
+async function unavailableReminders() {
+  settings(config("Guide Alpha"));
+  const blocked = join(home, "project-state");
+  mkdirSync(join(blocked, ".git"), { recursive: true });
+  const observed: Array<string> = [];
+  for (const reason of ["off", "model", "state"]) {
+    await configure(agent, false, 100_000, reason !== "model");
+    const start = requests.length;
+    await processTurns(
+      file(reason),
+      async (send) => {
+        for (const input of [25_000, 65_000, 100]) {
+          plan([input]);
+          const notes = await send("Measure.");
+          observed.push(
+            ...notes
+              .split("\n")
+              .filter((n) => n.startsWith("pictx reminders unavailable")),
+          );
+        }
+      },
+      reason === "off" ? ["--no-hand-telemetry"] : [],
+      reason === "state" ? { XDG_STATE_HOME: blocked } : {},
+    );
+    const calls = requests.slice(start);
+    assert.equal(calls.length, 3);
+    assert.ok(calls.every((r) => !inspect(r).cue));
+    assert.doesNotMatch(JSON.stringify(calls), /pictx reminders unavailable/u);
+  }
+  assert.deepEqual(observed, [
+    "pictx reminders unavailable: telemetry is off.",
+    "pictx reminders unavailable: incompatible model or prompt.",
+    "pictx reminders unavailable: cannot write private state.",
+  ]);
 }
 async function restrictions() {
   settings('pictx.guide="first-call"');
@@ -280,6 +316,11 @@ async function freshLimits() {
       exported: out?.includes("pictx export"),
       dialogs: r.dialogs,
     });
+    if (flag === "--system-prompt") {
+      assert.deepEqual(r.notes, [
+        "pictx reminders unavailable: incompatible model or prompt.",
+      ]);
+    }
     assert.equal(text.includes("Guide Alpha"), active);
     assert.equal(!!out?.includes("Guide Alpha"), active);
     assert.equal(r.dialogs, 0);
@@ -314,6 +355,7 @@ try {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   fixture.usage = true;
   await configure(agent, false, 100_000, true);
+  await unavailableReminders();
   await reload();
   await usage();
   await restrictions();

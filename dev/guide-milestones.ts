@@ -21,12 +21,15 @@ function percent(usage?: ContextUsage) {
   return (100 * usage.tokens) / usage.contextWindow;
 }
 // Reserve each reached level before dispatch, including skipped ones.
-export function crossings(claim: (key: string) => boolean) {
-  const reserve = (cycle: string, level: number) =>
-    claim(JSON.stringify([cycle, level]));
+export function crossings() {
   let key = "",
     high = -1;
-  return (cycle: string, levels: Map<number, string>, usage?: ContextUsage) => {
+  return (
+    cycle: string,
+    levels: Map<number, string>,
+    claim: (key: string) => boolean,
+    usage?: ContextUsage,
+  ) => {
     const current = percent(usage);
     const next = JSON.stringify([
       cycle,
@@ -47,7 +50,7 @@ export function crossings(claim: (key: string) => boolean) {
       .sort((a, b) => a - b);
     let fresh = false;
     for (const n of passed) {
-      fresh = reserve(cycle, n);
+      fresh = claim(JSON.stringify([cycle, n]));
     }
     const top = passed.at(-1);
     if (before < 0 || !fresh || top === undefined) {
@@ -69,12 +72,15 @@ function opportunity(p: Profile, ctx: ExtensionContext, usage?: ContextUsage) {
   const view = readView(ctx.sessionManager);
   return evidence(view).some((pair) => !view.active.has(pair.id));
 }
-export function milestones(p: Profile, claim: (key: string) => boolean) {
-  let advance = crossings(claim);
+export function milestones(
+  p: Profile,
+  claim: (ctx: ExtensionContext, key: string) => boolean,
+) {
+  let advance = crossings();
   return (ctx: ExtensionContext, levels?: Map<number, string>) => {
     try {
       if (!levels?.size) {
-        advance = crossings(claim);
+        advance = crossings();
         return undefined;
       }
       const manager = ctx.sessionManager,
@@ -87,7 +93,7 @@ export function milestones(p: Profile, claim: (key: string) => boolean) {
         .findLast((e) => e.type === "compaction");
       const cycle = JSON.stringify([id, compact?.id]);
       const usage = ctx.getContextUsage(),
-        hit = advance(cycle, levels, usage);
+        hit = advance(cycle, levels, (key) => claim(ctx, key), usage);
       if (!hit) {
         return "";
       }
