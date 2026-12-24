@@ -6,12 +6,12 @@ import {
   ProjectTrustStore,
 } from "@earendil-works/pi-coding-agent";
 import { ConfigProblem, printable, readConfig, sha256 } from "./config-file.ts";
-export { printable } from "./config-file.ts";
 import type { Kind } from "./config-file.ts";
 import { parseSettings } from "./guide-config.ts";
 import type { Settings } from "./guide-config.ts";
 import type { Layered, Pin } from "./config-source.ts";
 
+export { printable };
 export type Layer = {
   origin: Kind;
   path: string;
@@ -53,7 +53,6 @@ export const allowed = (layer: Layer, access: Access) =>
   layer.origin !== "project" ||
   (access.trusted(projectFolder(layer.path)) === true &&
     access.approved(layer.path) === layer.digest);
-
 
 function load(path: string, origin: Kind): Layer | Row {
   try {
