@@ -2,8 +2,15 @@ import { test, expect } from "bun:test";
 import { merge, parseSettings } from "../dev/guide-config.ts";
 import { crossings } from "../dev/guide-milestones.ts";
 import { opening, renderGuide } from "../dev/inline-guide.ts";
-import { projectGuide, protections, simpleHint } from "../src/prompt.ts";
+import {
+  composePrompt,
+  projectGuide,
+  protections,
+  simpleHint,
+} from "../src/prompt.ts";
+import { instruction } from "../src/context/strategy.ts";
 import { STANDALONE_PREAMBLE } from "../src/profile.ts";
+import { required } from "./required.ts";
 
 const parseGuide = (text: string) =>
   merge([{ origin: "personal", settings: parseSettings(text) }]).config;
@@ -54,6 +61,35 @@ test("only old, complete owned system preambles change; other text and saved rec
   expect(next[0]).toEqual(system(protections));
   expect(next.slice(1)).toEqual(messages.slice(1));
   expect(messages).toEqual(before);
+});
+const compose = (strategy: string) => {
+  const options: Parameters<typeof composePrompt>[0] = {
+    selectedTools: ["bash"],
+  };
+  composePrompt(options, {
+    standalone: true,
+    dev: false,
+    canReload: () => false,
+    context: () => ({
+      edit: false,
+      recall: false,
+      proactive: false,
+      automatic: false,
+      review: true,
+      batches: false,
+      strategy,
+    }),
+  });
+  return required(options.customPrompt);
+};
+test("a superseded instructed preamble becomes the fixed protections", () => {
+  const instructed = compose("instructed");
+  expect(instructed).toEndWith(instruction);
+  const active = system(compose("passive"));
+  expect(projectGuide([system(instructed), active])).toEqual([
+    system(protections),
+    active,
+  ]);
 });
 test("no editable setting grants capabilities", () => {
   const basic = {

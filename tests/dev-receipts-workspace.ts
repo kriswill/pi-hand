@@ -48,6 +48,8 @@ const extra = {
   "installed-untrusted": ["--no-approve"],
   "installed-no-tools": ["--no-tools"],
   "installed-pictx": ["--standalone-hand-pictx"],
+  extension: [],
+  "extension-pictx": ["--hand-pictx"],
 };
 export type Profile = keyof typeof extra;
 const installed = (profile: Profile) =>
@@ -60,6 +62,10 @@ const env = {
   PI_OFFLINE: "1",
 };
 function launch(profile: Profile) {
+  // Ordinary Pi with the packaged extension: `pi --hand`.
+  if (profile === "extension" || profile === "extension-pictx") {
+    return ["-e", join(root, "src/index.ts"), "--hand", ...extra[profile]];
+  }
   const entry = installed(profile)
     ? "src/standalone.ts"
     : "scripts/dev-profile.ts";

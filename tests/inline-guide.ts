@@ -123,6 +123,9 @@ async function resumedAccess() {
     "installed-readonly",
     "installed-pictx",
     "installed",
+    "extension",
+    "extension-pictx",
+    "extension",
   ] as const) {
     const history = existsSync(path) ? readFileSync(path, "utf8") : "";
     const message =
@@ -145,7 +148,8 @@ async function resumedAccess() {
       ],
       [
         Number(profile === "installed"),
-        Number(profile.endsWith("readonly")),
+        // Plain Pi RPC has no client to confirm edits, so --hand is read-only.
+        Number(profile.endsWith("readonly") || profile === "extension"),
         Number(profile.endsWith("pictx")),
         Number(profile === "source" || profile === "automatic"),
         0,
