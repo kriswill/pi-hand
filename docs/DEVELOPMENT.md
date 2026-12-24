@@ -280,3 +280,89 @@ Milestones require compatible, enabled per-call telemetry. Pi’s estimate is no
 Results become eligible only after a later message from you. During one long task, a cue is therefore usually the narrow-read text, and its level is still used up. After switching branches in a session, a level reached on the other branch stays silent.
 
 Run `bun tests/inline-guide.ts`, `bun tests/inline-lifecycle.ts`, `bun tests/config-wire.ts` and `bun tests/config-terminal.ts` for the loopback checks. The responder scripts every call and reports synthetic usage, so these checks show delivery, not model behavior or cache use.
+
+### Local waiting-list component (unbound)
+
+`wire` can accept a `WaitingQueue` for one exclusively owned assignment.
+**No launcher supplies one, so users cannot open this list.** Without it,
+Pi's counts, submissions and history are unchanged. `tests/queue-fixture.ts`
+supplies the owner and a synthetic terminal; no real prompt is sent. This is
+an editor, not a delivery adapter. It cannot withdraw a prompt from Pi.
+
+- While busy, Enter stages plain text for steering. Alt+Enter, or Ctrl+Q on
+  Windows and WSL, stages it for later. Ctrl+Q does nothing when idle.
+  Templates and skills still go straight to Pi, which expands them.
+- The local count is separate from Pi's. Click it to open the list; your
+  draft stays. Empty-prompt Up uses history for zero, withdraws one unsent
+  item, or opens the list for several. Check the lane hint before requeueing.
+- The list opens directly above the prompt and takes only the rows it needs,
+  up to about half the screen (seven rows on short terminals). Inline editing
+  can use more. The conversation and busy line stay visible when there is
+  room. The prompt below becomes a read-only copy, so clicks cannot reach the
+  draft.
+- The heading separates paused delivery from the agent, which keeps working.
+  Text appears below the list only when a row cannot show it all; scroll it
+  with the wheel or press Enter. Below 32 columns or 10 rows, or when other
+  content leaves too little room, the list collapses to one line where only
+  Escape works. With an open edit, changes to the list, or an Escape just used
+  to cancel, it closes the list and keeps everything as it was. The queue stays
+  held; click its count to reopen, and use Save or Done once there is room.
+  Otherwise Escape is Done if its effect fits. If the count would be cut off,
+  Escape keeps the hold. Widen the terminal and reopen the count to review.
+- During a job, scrolling the conversation up moves the busy status next to the
+  prompt, which takes room from the list. On short terminals with a tall draft,
+  a list opened after scrolling up stays collapsed until you scroll back down or
+  enlarge the terminal. With the list already open, a wheel step can flash the
+  one-line view and return without scrolling. Edits are kept in both cases.
+- Buttons keep fixed columns, with Stop at the right edge. Save and Cancel sit
+  above the text, away from Done, so repeated clicks cannot resume delivery.
+  Repeating the click that opened the list presses nothing: the draft keeps its
+  height, so only key hints replace the count. If a tall draft leaves too little
+  room, it is summarized and the list opens below the count instead. If the
+  layout moves during a drag, the drag is cancelled. Transcript search is
+  unavailable while the list is open.
+- Opening synchronously holds both local lanes. Select with ↑/↓ or plain k/j,
+  edit with Enter, remove with Delete and undo with Ctrl+Z. During an inline
+  edit on native Windows, Ctrl+Z undoes typing, back to the original prompt,
+  instead of list changes. To reorder within a lane, drag the handle or use
+  Alt+↑/↓ or Alt+K/J. Letters stay literal while editing text. Arrivals during
+  editing keep their lane and follow the original group. Taken work is not
+  editable.
+- Prompts queued after the list opened are not in it. The last hint row counts
+  them and says whether Done sends them too or Stop keeps them held. An inline
+  editor is not that notice: after Save or Cancel, the current list must appear
+  before new arrivals can resume. If one arrives between the last frame and
+  Done, the queue stays held and the list asks you to check first.
+- One physical Escape acts on one surface. After Escape closes the list, a new
+  question ignores it until the key is released or another key is pressed, and
+  says so. While prompts wait here, the Escape that cancels a question does not
+  go on to stop the job either. Ctrl+C still stops it.
+- In the full list, Escape cancels an edit or drag first. After an ambiguous
+  legacy Escape, move first or click Done. Done or list Escape applies the full
+  batch once. Click Stop in the list, even after apparent completion. Busy
+  Ctrl+C still interrupts. Stopped or closed work stays held; return through its
+  count to review it. Loss of focus discards staged edits and holds originals,
+  not an implicit resume. No private queue on disk.
+
+The owner must revoke on scope or authority loss and explicitly signal Stop
+or permanent closure. `finish` means the assignment can still continue; it
+never starts work. `take` is an irreversible local transfer, not evidence of
+model delivery. No automatic retry, native queue control, background wake,
+permission change or recovery across process loss is provided. A future
+binding must qualify lifecycle, scope, images, pending input and restart
+safety before any launcher supplies this capability.
+
+On forced loss only, F6 returns input to the visible surface without answering
+or submitting. Reopen the count in the same owned session to recover an
+interrupted inline edit; save or cancel it deliberately. The original item
+remains held. Resolve waiting work by withdrawing it or removing it and
+choosing Done before changing sessions or quitting. Revocation fails closed;
+there is no cross-owner restore. Edited recalls keep their lane reminder until
+clear or submission; Enter still steers and the follow-up key still follows up.
+
+In the isolated owner fixture, if the queue is inaccessible, `/quit` or
+`/exit` warns about unsent work. Esc cancels. To leave anyway, type `discard`
+then Enter in the local warning. A changed queue or an arriving question
+invalidates that decision. This is not a recovery path for revoked work.
+Process termination does not ask: SIGTERM and external Unix SIGINT shut down
+immediately. Windows console Ctrl+C retains its interrupt-only behavior.

@@ -1,3 +1,4 @@
+import type { QueueControls } from "./queue-controls.ts";
 import { present } from "../src/values.ts";
 import type { Client, Controls } from "./client.ts";
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
@@ -11,6 +12,7 @@ export class Keys {
     private readonly controls: Omit<Controls, "stats">,
     private readonly submit: (text: string, followUp?: boolean) => void,
     private readonly windows = process.platform === "win32",
+    private readonly queue?: QueueControls,
   ) {}
   private readonly pairedPaste = windowsPaste();
   bind() {
@@ -20,6 +22,7 @@ export class Keys {
       enableCtrlZ(ui);
     }
     editor.onChange = (text) => {
+      this.queue?.changed();
       actions.cancelBrowse();
       drafts.justStaged = false;
       models.cancelPicker();
@@ -30,7 +33,7 @@ export class Keys {
         return;
       }
       menu.dismiss();
-      this.submit(text);
+      this.submit(this.queue?.submitted(text) ?? text);
     };
     ui.setFocus(editor);
     ui.addInputListener((data) => this.handle(data));
@@ -62,6 +65,12 @@ export class Keys {
   }
 
   handle(data: string) {
+    if (this.queue?.handle(data)) {
+      return { consume: true };
+    }
+    return this.ordinary(data);
+  }
+  private ordinary(data: string) {
     const { restart } = this.controls;
     const { redraw, session } = this.client;
     const eligible = this.pasteEligible();
@@ -217,6 +226,7 @@ export class Keys {
     const { editor, api, run } = this.client;
     this.controls.playback.cancel();
     if (run.busy) {
+      this.queue?.stop();
       api.send({ type: "abort" });
     } else if (!this.windows) {
       if (editor.getText()) {
@@ -246,6 +256,7 @@ export class Keys {
       !editor.isShowingAutocomplete()
     ) {
       playback.cancel();
+      this.queue?.stop();
       api.send({ type: "abort" });
     } else if (matchesKey(data, "alt+enter")) {
       const draft = editor.getExpandedText();

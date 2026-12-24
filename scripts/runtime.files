@@ -120,6 +120,11 @@ tui/platform.ts
 tui/playback.ts
 tui/preference.ts
 tui/pressure.ts
+tui/queue-controls.ts
+tui/queue-layout.ts
+tui/queue-panel.ts
+tui/queue-quit.ts
+tui/queue-seen.ts
 tui/reload.ts
 tui/restart.ts
 tui/resume.ts

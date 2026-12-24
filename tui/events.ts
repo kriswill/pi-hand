@@ -44,6 +44,9 @@ export class Events {
     } else {
       this.agent(e);
     }
+    this.controls.queue?.observe(
+      e.type === "agent_settled" ? e.aborted : undefined,
+    );
     clock(run.busy && !dialog.active && !session.closing);
     redraw();
   }

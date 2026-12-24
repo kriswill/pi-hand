@@ -1,3 +1,4 @@
+import type { QueueControls } from "./queue-controls.ts";
 import { exclusive } from "./interruption.ts";
 import type { Client, Controls } from "./client.ts";
 import type { SessionSync } from "./session-sync.ts";
@@ -10,6 +11,7 @@ export class Submission {
     private readonly controls: Controls,
     private readonly sync: SessionSync,
     private readonly allowSubmit: (text: string) => boolean = () => true,
+    private readonly queue?: QueueControls,
   ) {}
   submit = (text: string, followUp = false) => {
     const { actions, exit, restart } = this.controls;
@@ -103,6 +105,10 @@ export class Submission {
     const { editor, ui, chat, redraw } = this.client;
     if (action.kind === "shell") {
       this.client.session.shell.start(this.client, action, text);
+      redraw();
+      return;
+    }
+    if (action.kind === "text" && this.queue?.enqueue(text, followUp)) {
       redraw();
       return;
     }

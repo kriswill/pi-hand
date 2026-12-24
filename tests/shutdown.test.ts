@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { host } from "./keyboard-fixture.ts";
 import { fixture } from "./session-fixture.ts";
 
 const signals = ["SIGTERM", "SIGINT"] as const;
@@ -25,5 +26,17 @@ for (const windows of [false, true]) {
       remove();
     }
     expect(listeners()).toEqual(before);
+  });
+}
+for (const action of ["exit", "shutdown"] as const) {
+  test(`${action} without a waiting list aborts the job and closes once`, () => {
+    using h = host();
+    let closes = 0;
+    h.client.api.close = () => void closes++;
+    h[action]();
+    h[action]();
+    expect(h.session.closing).toBe(true);
+    expect(h.sent).toEqual([{ type: "abort" }]);
+    expect(closes).toBe(1);
   });
 }

@@ -101,9 +101,9 @@ async function start(
     api.close();
     throw error;
   }
-  const { client, exit, restart, sync } = app;
+  const { client, shutdown, restart, sync } = app;
   const { ui, redraw, update, packaged, session } = client;
-  const removeSignals = app.keys.listenForShutdown(exit);
+  const removeSignals = app.keys.listenForShutdown(shutdown);
   try {
     await mountPreview(client);
     ui.start();
@@ -123,7 +123,7 @@ async function start(
     }
     throw error;
   } finally {
-    process.off("SIGTERM", exit);
+    process.off("SIGTERM", shutdown);
     await stop(app).finally(removeSignals);
   }
   if (restart.restarting && checkoutLauncher) {

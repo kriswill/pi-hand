@@ -1,6 +1,8 @@
+import type { QueueControls } from "./queue-controls.ts";
 import { shellFooter } from "./shell-prompt.ts";
 import type { Client } from "./client.ts";
 import { VStack, truncateToWidth } from "@earendil-works/pi-tui";
+import type { Component } from "@earendil-works/pi-tui";
 import { ConversationViewport, lines, paint, clean } from "./view.ts";
 import { activity, wordmark } from "./activity.ts";
 import { footerLine } from "../src/presentation.ts";
@@ -9,6 +11,7 @@ import { updateLabel } from "./update.ts";
 import pkg from "../package.json" with { type: "json" };
 import type { Drafts } from "./drafts.ts";
 import type { ReloadDraft } from "./reload.ts";
+import { draftPreview, placement } from "./queue-layout.ts";
 
 export function header(client: Client) {
   const { config, scripted, chat, run } = client;
@@ -73,7 +76,7 @@ function widgetArea({ terminal, session }: Client, below: boolean) {
 // Keep the same height when the reader scrolls away from the live tail,
 // without drawing a connector to an unrelated historical message.
 function activityRows(
-  { terminal, run }: Pick<Client, "terminal" | "run">,
+  { terminal, run, session }: Pick<Client, "terminal" | "run" | "session">,
   width: number,
   attached: boolean,
 ) {
@@ -82,7 +85,13 @@ function activityRows(
     rows.push(attached ? paint("dim", " ┆") : "");
   }
   rows.push(
-    " " + activity(run.activityPhase, run.elapsed, run.turnTokens, width - 1),
+    " " +
+      activity(
+        run.activityPhase,
+        run.elapsed,
+        { ...run.turnTokens, escape: !session.queue?.holdsEscape },
+        width - 1,
+      ),
   );
   if (terminal.rows >= 14) {
     rows.push("");
@@ -140,7 +149,11 @@ function standardFooter(
   width: number,
   name: string,
 ) {
-  const hint = run.busy ? "enter queues a message" : "? for shortcuts";
+  const hint = session.queue?.open
+    ? ""
+    : run.busy
+      ? "enter queues a message"
+      : "? for shortcuts";
   return edit.showing()
     ? truncateToWidth(`${name}   ${hint}`, width)
     : footerLine(
@@ -210,12 +223,57 @@ function footer(client: Client) {
   });
 }
 
+type Slot = { component: Component; shrink?: number; visible?: () => boolean };
+// While the waiting list is open it sits directly above a read-only copy of
+// the draft. The live prompt is not laid out, so no click can focus it.
+function promptArea(
+  client: Client,
+  pictures: Drafts["pictures"],
+  status: Component,
+  queue?: QueueControls,
+): Array<Slot> {
+  const { editor, terminal } = client;
+  const above = widgetArea(client, false),
+    below = widgetArea(client, true),
+    foot = footer(client);
+  if (!queue) {
+    return [status, above, pictures.panel, editor, below, foot].map(
+      (component) => ({ component }),
+    );
+  }
+  queue.room = (width) => {
+    const size = (...parts: Array<Component>) =>
+      parts.reduce((sum, part) => sum + part.render(width).length, 0);
+    return placement(
+      { width, height: terminal.rows },
+      size(pictures.panel, editor),
+      { above: size(status), below: size(above, below, foot) },
+    );
+  };
+  const held = draftPreview(
+    editor,
+    pictures,
+    (width) => queue.room(width).slot !== undefined,
+  );
+  return [
+    { component: status },
+    { component: queue.badge, shrink: 0 },
+    { component: above },
+    { component: pictures.panel, visible: () => !queue.open },
+    { component: editor, visible: () => !queue.open },
+    { component: held, visible: () => queue.open },
+    { component: below },
+    { component: foot },
+  ];
+}
+
 export function mountScreen(
   client: Client,
   drafts: Drafts,
   heldDraft: () => ReloadDraft | undefined,
+  queue?: QueueControls,
 ) {
-  const { ui, chat, run, editor, dialog } = client;
+  const { ui, chat, run, dialog } = client;
   const { pictures, paste } = drafts;
   const viewport = new ConversationViewport(chat);
   const outsideDialog = () => !dialog.active && !paste.active;
@@ -233,14 +291,15 @@ export function mountScreen(
         shrink: 0,
       },
       { component: dialog.panel, visible: () => dialog.active, shrink: 0 },
-      ...[
+      ...promptArea(
+        client,
+        pictures,
         progress(client, drafts, viewport, heldDraft),
-        widgetArea(client, false),
-        pictures.panel,
-        editor,
-        widgetArea(client, true),
-        footer(client),
-      ].map((component) => ({ component, visible: outsideDialog })),
+        queue,
+      ).map(({ visible, ...entry }) => ({
+        ...entry,
+        visible: () => outsideDialog() && (visible?.() ?? true),
+      })),
     ]),
   );
   header(client);

@@ -41,7 +41,7 @@ export function interruption(
   if (drafts.pending) {
     return "wait for run";
   }
-  const reason = exclusive({ session, run });
+  const reason = replacementBlocker(session, run);
   if (reason) {
     return reason;
   }
@@ -83,6 +83,11 @@ function idleBlocker(
   return undefined;
 }
 
+function replacementBlocker(session: Client["session"], run: Client["run"]) {
+  return session.queue?.pending
+    ? "resolve queued here first"
+    : exclusive({ session, run });
+}
 // Session writes and replacement are exclusive. Read-only pickers may be
 // cancelled; steering and follow-ups intentionally bypass this policy.
 export function exclusive({ session, run }: Pick<Client, "session" | "run">) {
