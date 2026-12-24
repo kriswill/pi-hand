@@ -77,6 +77,8 @@ class Session {
   syncFailed = false;
   firstSync = true;
   ready = false;
+  checkingOwner = false;
+  commandPending = false;
   closing = false;
   usage: number | null = null;
   skills = 0;
@@ -122,7 +124,7 @@ function createClient(
   const edit = editStage(redraw, scripted ? demoRate : 1);
   const chat = new Conversation(redraw, scripted, simpleMode(config));
   const run = new Run(chat, config.devReload);
-  const { editor, menu } = input(ui, terminal, run, config, pending);
+  const { editor, menu } = input(ui, terminal, run, session, config, pending);
   const checkpoint = config.workspace ? new Checkpoint(config.cwd) : undefined;
   const canRecover = () =>
     checkpoint?.allows(session.trustedSession, session.state?.sessionId) ??
@@ -266,15 +268,18 @@ function input(
   ui: TuiAltScreen,
   terminal: ProcessTerminal,
   run: Run,
+  session: Session,
   config: Options,
   pending: () => { reason: string; hint?: string } | undefined,
 ) {
   const editor = makeEditor(
     ui,
     () =>
-      run.busy
-        ? "Write to the model; it reads this before its next step"
-        : "Ask anything · / commands · @ files",
+      !session.ready || session.commandPending
+        ? ""
+        : run.busy
+          ? "Write to the model; it reads this before its next step"
+          : "Ask anything · / commands · @ files",
     pending,
   );
   const menu = new CommandMenu(() => terminal.rows);

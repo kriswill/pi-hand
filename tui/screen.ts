@@ -102,6 +102,35 @@ function activityRows(
 const holdingHint =
   process.platform === "win32" ? "Backspace edits" : "Ctrl+C clears";
 
+function waiting(client: Client, drafts: Drafts, held: boolean) {
+  const { session } = client;
+  const rows: Array<string> = [];
+  if (!session.ready || drafts.pendingContext) {
+    rows.push(loading(client, held));
+  } else if (session.commandPending) {
+    rows.push("Command pending · Input paused");
+  }
+  if (!session.ready && drafts.hasParked) {
+    rows.push("Drafts held in memory · Recover after sync");
+  }
+  return rows;
+}
+function loading({ session, run }: Client, held: boolean) {
+  if (session.syncFailed) {
+    if (session.commandPending) {
+      return run.busy && !held
+        ? "Refresh failed · Esc stops run"
+        : "Refresh failed · Command pending";
+    }
+    return "Refresh failed · /sync to retry";
+  }
+  if (!session.ready && run.busy) {
+    return held
+      ? "Waiting for session history"
+      : "Esc stops run · Waiting for session history";
+  }
+  return session.state ? "Loading session…" : "Starting Pi…";
+}
 function progress(
   client: Client,
   drafts: Drafts,
@@ -109,12 +138,11 @@ function progress(
   heldDraft: () => ReloadDraft | undefined,
 ) {
   return lines((width) => {
-    const { session, run, terminal, edit } = client;
-    const rows = [];
-    if (!session.ready || drafts.pendingContext) {
-      rows.push(session.state ? "Loading session…" : "Starting Pi…");
-    }
+    const { run, terminal, edit } = client;
     const collecting = heldDraft();
+    // Never promise that Escape stops the run while something else takes it.
+    const held = !!collecting || !!client.session.queue?.holdsEscape;
+    const rows = waiting(client, drafts, held);
     if (collecting?.text) {
       rows.push(`Holding unsent draft during reload · ${holdingHint}`);
     }
@@ -129,7 +157,7 @@ function progress(
     }
     return [
       ...rows.map((s) => truncateToWidth(" " + s, width)),
-      ...(run.busy && !viewport.isFollowingEnd
+      ...(run.busy && !collecting && !viewport.isFollowingEnd
         ? activityRows(client, width, false)
         : []),
       ...edit.render(width),
@@ -149,11 +177,12 @@ function standardFooter(
   width: number,
   name: string,
 ) {
-  const hint = session.queue?.open
-    ? ""
-    : run.busy
-      ? "enter queues a message"
-      : "? for shortcuts";
+  const hint =
+    session.queue?.open || !session.ready || session.commandPending
+      ? ""
+      : run.busy
+        ? "enter queues a message"
+        : "? for shortcuts";
   return edit.showing()
     ? truncateToWidth(`${name}   ${hint}`, width)
     : footerLine(
@@ -278,13 +307,24 @@ export function mountScreen(
   const viewport = new ConversationViewport(chat);
   const outsideDialog = () => !dialog.active && !paste.active;
   chat.liveTail = lines((width) =>
-    run.busy && outsideDialog() && viewport.isFollowingEnd
+    run.busy && !heldDraft() && outsideDialog() && viewport.isFollowingEnd
       ? activityRows(client, width, true)
       : [],
   );
   ui.setLayoutRoot(
     new VStack([
-      { component: viewport, grow: 1, basis: 0 },
+      {
+        component: viewport,
+        visible: () => !client.session.checkingOwner,
+        grow: 1,
+        basis: 0,
+      },
+      {
+        component: lines(() => []),
+        visible: () => client.session.checkingOwner,
+        grow: 1,
+        basis: 0,
+      },
       {
         component: paste.panel,
         visible: () => paste.active && !dialog.active,

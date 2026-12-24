@@ -215,3 +215,17 @@ test("a question after closing cannot be approved or lose the edit", () => {
   expect(text(h)).toContain("alpha plus");
   expect(h.owner.paused).toBe(true);
 });
+test("a refresh never says Escape stops the run while the list takes it", () => {
+  using h = sized(92, 24);
+  h.key("one", enter, "two", enter, up);
+  h.session.ready = false;
+  for (const failed of [false, true]) {
+    h.session.syncFailed = h.session.commandPending = failed;
+    expect(h.queue?.holdsEscape).toBe(true);
+    expect(text(h)).not.toContain("Esc stops run");
+  }
+  h.key(esc, "x");
+  expect(h.queue?.holdsEscape).toBe(false);
+  expect(text(h)).toContain("Esc stops run");
+  expect(h.sent).toEqual([]);
+});

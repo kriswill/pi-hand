@@ -304,7 +304,7 @@ export class Submission {
     });
     if (id) {
       this.resetHandoff(slash);
-      drafts.sent(id, { text, pictures: staged });
+      drafts.sent(id, { text, pictures: staged }, extensionCommand(action));
       if (followUp) {
         this.forgetFollowUp(action);
       }
@@ -323,7 +323,7 @@ export class Submission {
   // Follow-up keys empty the editor with setText, which leaves the sent text in
   // undo. An extension command is not queued, so its text may still return.
   private forgetFollowUp(action: ReturnType<typeof resolveCommand>) {
-    if (action.kind !== "remote" || action.source !== "extension") {
+    if (!extensionCommand(action)) {
       this.client.editor.forgetSent();
     }
   }
@@ -341,9 +341,13 @@ export class Submission {
       streamingBehavior: "steer",
     });
     if (id) {
-      drafts.sent(id, { text });
+      drafts.sent(id, { text }, true);
     } else {
       this.controls.drafts.restore({ text, unsent: true });
     }
   }
+}
+// Only an extension command can switch sessions before Pi answers it.
+function extensionCommand(action: ReturnType<typeof resolveCommand>) {
+  return action.kind === "remote" && action.source === "extension";
 }

@@ -23,6 +23,7 @@ export type Call = {
   label: string;
   output?: string;
   failed?: boolean;
+  status?: string;
 };
 function questionCall(command: string): Call {
   try {
@@ -69,6 +70,19 @@ function questionRows(call: Call, width: number) {
   }
   return rows;
 }
+function disputedFallback(call: Call, width: number, open: boolean) {
+  const room = width - 4;
+  const rows = [
+    rail,
+    branch + truncateToWidth(paint("error", "⊘ Ambiguous ID"), room),
+  ];
+  if (open) {
+    rows.push(
+      ...commandRows(call, "$ ", room, true).map((line) => indent + line),
+    );
+  }
+  return rows;
+}
 export function renderCalls(
   calls: Array<Call>,
   width: number,
@@ -78,6 +92,11 @@ export function renderCalls(
   const first = calls[0];
   if (first?.name === "question") {
     return questionRows(first, width);
+  }
+  // An unmarked question falls back to a standalone Bash row. A later
+  // conflicting receipt withdraws its output, not its completed state.
+  if (first?.status === "Ambiguous ID") {
+    return disputedFallback(first, width, open);
   }
   const failed = calls.filter((c) => c.failed).length;
   const active = calls.find((c) => c.output === undefined);
