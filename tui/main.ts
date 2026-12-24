@@ -103,8 +103,7 @@ async function start(
   }
   const { client, exit, restart, sync } = app;
   const { ui, redraw, update, packaged, session } = client;
-  process.once("SIGTERM", exit);
-  const removeInterrupt = app.keys.listenForInterrupt();
+  const removeSignals = app.keys.listenForShutdown(exit);
   try {
     await mountPreview(client);
     ui.start();
@@ -124,7 +123,8 @@ async function start(
     }
     throw error;
   } finally {
-    await stop(app).finally(removeInterrupt);
+    process.off("SIGTERM", exit);
+    await stop(app).finally(removeSignals);
   }
   if (restart.restarting && checkoutLauncher) {
     return restart.finish();
@@ -159,11 +159,10 @@ function offerResume(
   }
 }
 
-async function stop({ client, restart, exit, stats }: ReturnType<typeof wire>) {
+async function stop({ client, restart, stats }: ReturnType<typeof wire>) {
   const { ui, terminal, update, clock, edit, api, status, session } = client;
   stats.cancel();
   restart.reload?.close();
-  process.off("SIGTERM", exit);
   session.closing = true;
   update.stop();
   edit.finish();

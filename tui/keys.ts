@@ -37,15 +37,18 @@ export class Keys {
   }
 
   // A console interrupt can arrive instead of (or alongside) the raw key.
-  listenForInterrupt() {
-    const { exit } = this.controls;
-    const interrupt = this.windows ? () => this.handle("\u0003") : exit;
+  listenForShutdown(shutdown: () => void) {
+    process.once("SIGTERM", shutdown);
+    const interrupt = this.windows ? () => this.handle("\u0003") : shutdown;
     if (this.windows) {
       process.on("SIGINT", interrupt);
     } else {
       process.once("SIGINT", interrupt);
     }
-    return () => process.off("SIGINT", interrupt);
+    return () => {
+      process.off("SIGTERM", shutdown);
+      process.off("SIGINT", interrupt);
+    };
   }
 
   private followUpKey(data: string) {
