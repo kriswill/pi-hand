@@ -1,0 +1,296 @@
+import { afterAll, beforeEach, expect, test } from "bun:test";
+import { existsSync, readdirSync, rmSync } from "node:fs";
+import { resolvePin } from "../dev/config-resolve.ts";
+import type { Access } from "../dev/config-resolve.ts";
+import { ConfigSession } from "../dev/config-session.ts";
+import { report } from "../dev/config-show.ts";
+import { layeredPin } from "../dev/config-source.ts";
+import { personalState } from "../dev/config-state.ts";
+import { merge, parseSettings } from "../dev/guide-config.ts";
+import { tree } from "./config-fixture.ts";
+
+const t = tree();
+afterAll(t.remove);
+const host = {
+  platform: "linux",
+  home: t.at("home"),
+  env: { XDG_CONFIG_HOME: t.at("cfg"), XDG_STATE_HOME: t.at("state") },
+};
+const personal = "cfg/pi-hand/config.toml",
+  project = "repo/.pi-hand/config.toml";
+beforeEach(() => {
+  for (const name of ["cfg", "repo", "state"]) {
+    rmSync(t.at(name), { recursive: true, force: true });
+  }
+  t.dir("repo/.git");
+  t.dir("home");
+});
+const pin = () => layeredPin(t.at("repo"), host);
+// Answers for the two questions the resolver asks, held in memory.
+function memory(trust: boolean | null = true) {
+  const grants = new Map<string, string>();
+  const access: Access & {
+    trust: boolean | null;
+    approve: (file: string, digest: string) => void;
+    revoke: () => void;
+  } = {
+    trust,
+    trusted: () => access.trust,
+    approved: (file) => grants.get(file),
+    approve: (file, digest) => void grants.set(file, digest),
+    revoke: () => grants.clear(),
+  };
+  return access;
+}
+// Records dialogs and notices; answers in order, or refuses when none is left.
+function operator(...answers: Array<boolean>) {
+  const asked: Array<string> = [],
+    notes: Array<string> = [];
+  return {
+    asked,
+    notes,
+    note: (text: string) => void notes.push(text),
+    confirm: async (_title: string, text: string) => {
+      asked.push(text);
+      return answers.shift() ?? false;
+    },
+  };
+}
+
+const layer = (origin: "personal" | "project", text: string) => ({
+  origin,
+  settings: parseSettings(text),
+});
+
+test("keys merge; a present reminder table replaces the whole inherited one", () => {
+  const mine = layer(
+    "personal",
+    '[pictx]\nguide="off"\n[pictx.reminders]\n20="A"\n40="B"',
+  );
+  const inherit = merge([mine, layer("project", 'pictx.introduction="P"')]);
+  expect(inherit.config.guide).toBe("off");
+  expect([...inherit.config.reminders.keys()]).toEqual([20, 40]);
+  expect(inherit.origins).toEqual({
+    guide: "personal",
+    introduction: "project",
+    reminders: "personal",
+  });
+  const replace = merge([mine, layer("project", 'pictx.reminders.60="C"')]);
+  expect([...replace.config.reminders]).toEqual([[60, "C"]]);
+  const empty = merge([mine, layer("project", "[pictx.reminders]")]);
+  expect(empty.config.reminders.size).toBe(0);
+  expect(empty.origins.reminders).toBe("project");
+  // The identifier follows effective values, not which file supplied them.
+  const one = merge([layer("personal", 'pictx.introduction="Z"')]);
+  const two = merge([layer("project", 'pictx.introduction="Z"')]);
+  expect(one.revision).toBe(two.revision);
+  expect(one.revision).toMatch(/^[0-9a-f]{12}$/);
+  expect(merge([]).revision).not.toBe(one.revision);
+  expect(merge([]).config).toMatchObject({ guide: "inline" });
+});
+test("natural pictx wording is fine; commands, markers and bad values are not", () => {
+  for (const text of [
+    "Keep large outputs focused. Use pictx when earlier results stop helping.",
+    "At the next task boundary, check pictx for obsolete results.",
+    "Use pictx to review earlier results. Prefer selective cleanup.",
+    "Consider reviewing with pictx. Apply judgement.",
+  ]) {
+    const { reminders } = parseSettings(
+      `pictx.reminders.20=${JSON.stringify(text)}`,
+    );
+    expect(reminders?.get(20)).toBe(text);
+  }
+  for (const text of [
+    "Run pictx apply now",
+    "Run pictx `export`",
+    "Use pi-hand:reload",
+    "[pi-hand: approved]",
+    "a\nb",
+    "x\u202Ey",
+    "a".repeat(241),
+    " ",
+  ]) {
+    const value = JSON.stringify(text);
+    expect(() => parseSettings(`pictx.introduction=${value}`)).toThrow();
+  }
+  for (const text of [
+    "unknown=1",
+    "pictx=true",
+    "pictx.guide=0",
+    'pictx.guide="on"',
+    "pictx.x=1",
+    "pictx.reminders=[]",
+    "pictx.reminders=1979-05-27",
+    'pictx.reminders.0="x"',
+    'pictx.reminders.100="x"',
+    'pictx.reminders."2.5"="x"',
+    "pictx.reminders.20=false",
+  ]) {
+    expect(() => parseSettings(text)).toThrow();
+  }
+  expect(() => parseSettings("[pictx\nSECRET=1")).toThrow(/^(?!.*SECRET)/);
+});
+test("missing files mean defaults; project files need saved trust and approval", () => {
+  const access = memory(null);
+  const states = () => resolvePin(pin(), access).rows.map((r) => r.state);
+  expect(states()).toEqual(["none", "none"]);
+  // Invalid contents are irrelevant, and unopened, until Pi trusts the folder.
+  t.write(project, "SECRET=");
+  const blocked = resolvePin(pin(), access);
+  expect(blocked.problem).toBeUndefined();
+  expect(blocked.rows[1]?.note).toContain("no saved Pi trust");
+  access.trust = false;
+  expect(resolvePin(pin(), access).rows[1]?.note).toContain("does not trust");
+  access.trust = true;
+  const invalid = resolvePin(pin(), access);
+  expect(invalid.problem).toContain("is not valid TOML.");
+  expect(invalid.problem).not.toContain("SECRET");
+  t.write(project, 'pictx.guide="off"');
+  expect(resolvePin(pin(), access).pending).toBeDefined();
+  expect(states()).toEqual(["none", "blocked"]);
+});
+test("approval covers exact contents at one path and ends with trust", async () => {
+  t.write(personal, 'pictx.introduction="Mine"');
+  t.write(project, 'pictx.introduction="Theirs"');
+  const store = memory();
+  const session = new ConfigSession(pin(), store);
+  const text = () => session.current?.config.introduction;
+
+  const nobody = { note: () => undefined };
+  expect(await session.refresh(nobody)).toBe(true);
+  expect(text()).toBe("Mine");
+  const no = operator(false);
+  await session.refresh(no);
+  await session.refresh(no);
+  expect([text(), no.asked.length]).toEqual(["Mine", 1]);
+  expect(no.asked[0]).toContain("Introduction: Theirs");
+  // A new session may ask again; a change always does.
+  const again = new ConfigSession(pin(), store);
+  await again.refresh(operator(true));
+  expect(again.current?.config.introduction).toBe("Theirs");
+  t.write(project, 'pictx.introduction="Changed"');
+  const changed = operator(false);
+  await again.refresh(changed);
+  expect([again.current?.config.introduction, changed.asked.length]).toEqual([
+    "Mine",
+    1,
+  ]);
+  // Invalid edits keep approved settings, but not past a withdrawal.
+  t.write(project, 'pictx.introduction="Theirs"');
+  await again.refresh(operator());
+  expect(again.current?.config.introduction).toBe("Theirs");
+  t.write(project, "bad=");
+  const bad = operator();
+  await again.refresh(bad);
+  await again.refresh(bad);
+  expect(again.current?.config.introduction).toBe("Theirs");
+  expect(bad.notes).toHaveLength(1);
+  store.revoke();
+  await again.refresh(bad);
+  expect(again.current?.config.introduction).toBe("Mine");
+  expect(bad.notes.at(-1)).toContain("withdrawn");
+});
+test("an edit during the dialog is not covered by the answer", async () => {
+  t.write(project, 'pictx.introduction="Shown"');
+  const session = new ConfigSession(pin(), memory());
+  const op = operator();
+  await session.refresh({
+    ...op,
+    confirm: async () => {
+      t.write(project, 'pictx.introduction="Swapped"');
+      return true;
+    },
+  });
+  expect(session.current?.origins.introduction).toBe("built in");
+  expect(op.notes[0]).toContain("not approved");
+});
+test("cold invalid stops; later invalid keeps the snapshot; missing personal is valid", async () => {
+  t.write(personal, 'pictx.unknown="SECRET"');
+  const session = new ConfigSession(pin(), memory());
+  const op = operator();
+  expect(await session.refresh(op)).toBe(false);
+  expect(session.current).toBeUndefined();
+  expect(op.notes[0]).toMatch(/unknown key.*Nothing was sent/);
+  expect(op.notes[0]).not.toContain("SECRET");
+  t.write(personal, 'pictx.guide="off"');
+  expect(await session.refresh(op)).toBe(true);
+  t.write(personal, "bad=");
+  expect(await session.refresh(op)).toBe(true);
+  expect([session.current?.config.guide, session.stale]).toEqual(["off", true]);
+  rmSync(t.at(personal));
+  await session.refresh(op);
+  expect(session.stale).toBe(false);
+  expect(session.current?.config.guide).toBe("inline");
+});
+test("an explicit file replaces both layers and must stay present", async () => {
+  t.write(personal, 'pictx.guide="off"');
+  const path = t.write("exp.toml", "");
+  const chosen = { explicit: path, via: "--config" as const };
+  const session = new ConfigSession(chosen, memory());
+  const op = operator();
+  await session.refresh(op);
+  expect(session.current?.config.guide).toBe("inline");
+  rmSync(path);
+  expect(await session.refresh(op)).toBe(true);
+  expect(op.notes).toHaveLength(1);
+  expect(await new ConfigSession(chosen, memory()).refresh(op)).toBe(false);
+});
+test("a project file created after launch is not picked up", async () => {
+  const session = new ConfigSession(pin(), memory());
+  t.write(project, 'pictx.guide="off"');
+  const op = operator(true);
+  await session.refresh(op);
+  expect([session.current?.config.guide, op.asked.length]).toEqual([
+    "inline",
+    0,
+  ]);
+});
+test("show agrees with the session, writes nothing and never prints wording", async () => {
+  t.write(
+    personal,
+    '[pictx]\nintroduction="PRIVATE"\n[pictx.reminders]\n20="PRIVATE"',
+  );
+  t.write(project, '[pictx]\nguide="off"\n[pictx.reminders]');
+  const store = memory();
+  const waiting = report(pin(), store, host);
+  expect(waiting.text).toContain("not approved");
+  expect(waiting.text).toMatch(/reminders +20% +personal/);
+  const session = new ConfigSession(pin(), store);
+  await session.refresh(operator(true));
+  const shown = report(pin(), store, host);
+  expect(shown.text).toContain(session.current?.revision ?? "missing");
+  expect(shown.text).toMatch(/reminders +none \(empty table\) +project/);
+  expect(shown.text + waiting.text).not.toContain("PRIVATE");
+  expect(existsSync(t.at("state"))).toBe(false);
+  t.write(personal, "bad=");
+  expect(report(pin(), store, host).ok).toBe(false);
+});
+test("personal state is private, one approval per path, and never in a project", () => {
+  const state = personalState(host);
+  expect(state.approved("/a")).toBeUndefined();
+  const digest = "a".repeat(64);
+  state.approve("/a", digest);
+  expect([state.approved("/a"), state.approved("/b")]).toEqual([
+    digest,
+    undefined,
+  ]);
+  state.approve("/a", "b".repeat(64));
+  expect(state.approved("/a")).toBe("b".repeat(64));
+  expect(readdirSync(t.at("state/pi-hand/approvals"))).toHaveLength(1);
+  expect([state.claim("x"), state.claim("x"), state.claim("y")]).toEqual([
+    true,
+    false,
+    true,
+  ]);
+  const inside = personalState({
+    ...host,
+    env: { XDG_STATE_HOME: t.at("repo/state") },
+  });
+  expect(() => inside.approve("/a", digest)).toThrow("in a project");
+  expect(inside.claim("z")).toBe(false);
+  expect(existsSync(t.at("repo/state/pi-hand"))).toBe(false);
+  // Keeping the whole home directory in Git is not the same as a project.
+  t.dir("home/.git");
+  const dotfiles = personalState({ ...host, env: {} });
+  expect(dotfiles.claim("x")).toBe(true);
+});
