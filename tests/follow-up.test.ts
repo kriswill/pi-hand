@@ -198,8 +198,16 @@ function drafting(open: Open) {
     });
   }
 }
+const neverRun = [
+  ["/quit", "Press Enter to run a command"],
+  ["/exit", "Press Enter to run a command"],
+  ["/new now", "Press Enter to run a command"],
+  ["/x y", "needs the exact name"],
+  ["/hand x", "Press Enter to run a command"],
+  ["!ls", "Press Enter to run a command"],
+] as const;
 function commands(open: Open) {
-  for (const text of ["/quit", "/exit", "/new now", "/x y", "/hand x", "!ls"]) {
+  for (const [text, cue] of neverRun) {
     test(`never runs ${text}`, () => {
       using h = open();
       h.client.menu.items.push({
@@ -214,7 +222,7 @@ function commands(open: Open) {
       expect(h.sent).toEqual([]);
       expect(h.session.closing).toBe(false);
       expect(h.editor.getText()).toBe(text);
-      expect(h.screen()).toContain("Press Enter to run a command");
+      expect(h.screen()).toContain(cue);
     });
   }
   test("a prompt template can follow up without the staged picture", () => {

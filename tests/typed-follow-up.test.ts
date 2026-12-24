@@ -132,7 +132,7 @@ function refusals(windows: boolean) {
       expect(h.client.menu.active).toBe(true);
     });
   }
-  for (const draft of ["/exit", "/quit ", "/hand x", "!ls", "/nope"]) {
+  for (const draft of ["/exit", "/quit ", "/new now", "/hand x", "!ls"]) {
     test(`${JSON.stringify(draft)} never runs`, () => {
       using h = open(windows);
       h.key(...Array.from(draft));
@@ -160,6 +160,65 @@ function refusals(windows: boolean) {
     type(h, "/rev");
     h.key(down, ctrlQ);
     kept(h, "/rev", partial);
+  });
+}
+
+// No command has this name, so Enter would only clear it and report an error.
+function unsupported(windows: boolean) {
+  for (const draft of [
+    "/revew",
+    "/REVIEW tests",
+    "/review-al now",
+    "/Quit now",
+    "/tmp/notes.md",
+    // Only a development checkout has this command.
+    "/reload",
+  ]) {
+    test(`${draft} stays with the exact-name cue and no suggestions`, () => {
+      using h = open(windows);
+      h.key(...Array.from(draft));
+      expect(h.client.menu.active).toBe(false);
+      h.key(ctrlQ, repeat, release);
+      kept(h, draft, partial);
+      h.key(enter);
+      expect([text(h), prompts(h).length]).toEqual(["", 0]);
+      expect(notes(h)).toContain("Unsupported command.");
+    });
+  }
+  test("a misspelling keeps the same cue with suggestions open or dismissed", () => {
+    using h = open(windows);
+    type(h, "/view");
+    h.key(ctrlQ);
+    kept(h, "/view", partial);
+    h.key(esc, ctrlQ);
+    expect(h.client.menu.active).toBe(false);
+    kept(h, "/view", partial);
+  });
+  test("a development checkout keeps the Enter cue for /reload", () => {
+    using h = open(windows);
+    h.client.config.devReload = true;
+    h.key(...Array.from("/reload"), ctrlQ);
+    kept(h, "/reload", command);
+  });
+  test("correcting the spelling queues the name once", () => {
+    using h = open(windows);
+    h.key(...Array.from("/revew"), ctrlQ);
+    kept(h, "/revew", partial);
+    h.key("\u007f", "\u007f", ...Array.from("iew"), ctrlQ);
+    expect(prompts(h)).toEqual([queued("/review")]);
+  });
+  test("an unsupported name stays silently when idle or under an overlay", () => {
+    using h = open(windows);
+    h.key(...Array.from("/revew"));
+    const overlay = h.client.ui.showOverlay({
+      render: () => ["overlay"],
+      invalidate() {},
+    });
+    h.key(ctrlQ);
+    overlay.hide();
+    idle(h);
+    h.key(ctrlQ);
+    kept(h, "/revew");
   });
 }
 
@@ -208,6 +267,7 @@ for (const windows of [true, false]) {
   describe(windows ? "native Windows" : "WSL", () => {
     exact(windows);
     refusals(windows);
+    unsupported(windows);
     owners(windows);
   });
 }

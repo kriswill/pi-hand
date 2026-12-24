@@ -18,6 +18,19 @@ function queueable(client: Client, text: string) {
   );
 }
 
+const exactName =
+  "Not queued. Ctrl+Q needs the exact name of a template or skill.";
+
+// Enter would clear an unsupported name and report an error, so never suggest it.
+// Arguments do not matter here: "/new now" still names a known command.
+function unsupportedName({ config, menu }: Client, text: string) {
+  const [name = ""] = text.trim().split(/\s/, 1);
+  return (
+    name.startsWith("/") &&
+    resolveCommand(name, menu.items, !!config.devReload).kind === "error"
+  );
+}
+
 function covered(client: Client, drafts: Drafts) {
   const { dialog, menu, ui, editor } = client;
   return (
@@ -37,7 +50,7 @@ function suggestionHint({ menu }: Client, text: string) {
     return;
   }
   if (!menu.items.some(({ name }) => "/" + name === text)) {
-    return "Not queued. Ctrl+Q needs the exact name of a template or skill.";
+    return exactName;
   }
   if (menu.selectedOther(text)) {
     return "Not queued. Another suggestion is selected. Tab uses it; Esc keeps your text.";
@@ -67,7 +80,11 @@ export function sendFollowUp(
   if (hint) {
     chat.note(hint);
   } else if (!queueable(client, text)) {
-    chat.note("Ctrl+Q queues prompts. Press Enter to run a command.");
+    chat.note(
+      unsupportedName(client, text)
+        ? exactName
+        : "Ctrl+Q queues prompts. Press Enter to run a command.",
+    );
   } else if (!session.ready || drafts.pending || session.shell.running) {
     chat.note("Not queued yet. Press Ctrl+Q again when ready.");
   } else {
