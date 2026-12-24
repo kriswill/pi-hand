@@ -287,8 +287,10 @@ function questionInput(ui: TUI, content: Container, q: Question) {
     !q.placeholder.startsWith(reviewPrefix)
       ? "Hint: " + clean(q.placeholder).replaceAll(/\s+/g, " ")
       : undefined;
-  const input = makeDialogEditor(ui, () =>
-    q.method === "select" ? "Enter a number" : hint || "Esc to cancel",
+  const input = makeDialogEditor(
+    ui,
+    () => (q.method === "select" ? "Enter a number" : hint || "Esc to cancel"),
+    false,
   );
   if (q.method === "editor") {
     input.setText(q.prefill ?? "");

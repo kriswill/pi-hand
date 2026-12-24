@@ -14,7 +14,8 @@ import type {
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "./layout.ts";
-import { installed } from "./platform.ts";
+import { followUpKey, installed } from "./platform.ts";
+import type { FollowUpKey } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import { updates } from "./update.ts";
 import { activityClock, demoRate } from "./activity.ts";
@@ -158,6 +159,16 @@ function createClient(
   };
 }
 
+type Wiring = {
+  theme?: ReturnType<typeof themePreference>;
+  scripted: boolean;
+  boot: ReturnType<typeof readBoot>;
+  signedIn?: boolean;
+  startup?: ReloadDraft;
+  allowSubmit?: (text: string) => boolean;
+  windows?: boolean;
+  followUp?: FollowUpKey;
+};
 // Each RPC connection gets its own controllers. Only boot metadata and an
 // explicitly held reload draft survive a frontend restart.
 export function wire(
@@ -171,19 +182,13 @@ export function wire(
     theme,
     allowSubmit,
     windows,
-  }: {
-    theme?: ReturnType<typeof themePreference>;
-    scripted: boolean;
-    boot: ReturnType<typeof readBoot>;
-    signedIn?: boolean;
-    startup?: ReloadDraft;
-    allowSubmit?: (text: string) => boolean;
-    windows?: boolean;
-  },
+    followUp = windows ? "Ctrl+Q" : followUpKey(),
+  }: Wiring,
 ) {
   const pending = () => restart.pending();
   const client = createClient(config, scripted, api, pending, theme);
   const { session, edit, clock } = client;
+  client.menu.followUpKey = followUp;
   client.chat.copy = allowSubmit ? undefined : new CopyControls(client.redraw);
   const drafts = new Drafts(client);
   const stats = new SessionStats(client);

@@ -231,7 +231,8 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Action | Control |
 | --- | --- |
 | Submit, or steer an active run | Enter |
-| Queue a follow-up | Alt+Enter (terminal support varies) |
+| Queue a follow-up | Alt+Enter (terminal support varies); [Ctrl+Q on Windows and WSL](WINDOWS.md#follow-ups-and-new-lines) |
+| Add a line | Ctrl+J, or Shift+Enter if your terminal distinguishes it from Enter (otherwise it submits) |
 | Copy original content | Click ⧉ or type `/copy` |
 | Expand a tool group or long script | Click its row; Ctrl+O toggles all |
 | Navigate | Mouse wheel, Page Up/Down, End |
@@ -240,7 +241,8 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Add PNG, JPEG, GIF or WebP images (four maximum, 10 MiB combined) | `/image PATH` (local path, including `~/`) |
 | Paste a clipboard image | Ctrl+V (Wayland PNG via `wl-paste`, otherwise Pi’s native clipboard if available) |
 | Review a pasted image path | Ctrl+A to stage, Ctrl+T for literal text, Esc to discard |
-| Discard staged images | `/detach N` removes image #N, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition |
+| Discard staged images | `/detach N` removes image #N, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition ([Ctrl+Z on native Windows](WINDOWS.md#undo)) |
+| Undo an edit in the prompt | Ctrl+_ or Ctrl+-; [Ctrl+Z on native Windows](WINDOWS.md#undo) |
 | Recover a draft held while you were typing | `/recover` with an empty editor and no staged image |
 | Start another session when idle | `/new` |
 | Session overview, including while busy | `/status` |

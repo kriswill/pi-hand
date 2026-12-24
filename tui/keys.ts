@@ -2,6 +2,8 @@ import { present } from "../src/values.ts";
 import type { Client, Controls } from "./client.ts";
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
 import { windowsPaste } from "./paste.ts";
+import { isCtrlQ, sendFollowUp } from "./follow-up.ts";
+import { enableCtrlZ, isCtrlZ } from "./input.ts";
 
 export class Keys {
   constructor(
@@ -14,6 +16,9 @@ export class Keys {
   bind() {
     const { actions, drafts, models } = this.controls;
     const { ui, editor, menu } = this.client;
+    if (this.windows) {
+      enableCtrlZ(ui);
+    }
     editor.onChange = (text) => {
       actions.cancelBrowse();
       drafts.justStaged = false;
@@ -43,6 +48,9 @@ export class Keys {
     return () => process.off("SIGINT", interrupt);
   }
 
+  private followUpKey(data: string) {
+    return isCtrlQ(data, this.client.menu.followUpKey);
+  }
   private quitKey(data: string) {
     return (
       !this.windows &&
@@ -68,7 +76,8 @@ export class Keys {
         return;
       }
       if (!this.quitKey(data) || holding.text) {
-        holding.capture(data, this.windows);
+        // Like Enter, it only marks where a held submission ended.
+        holding.capture(this.followUpKey(data) ? "\r" : data, this.windows);
         redraw();
         return { consume: true };
       }
@@ -84,7 +93,10 @@ export class Keys {
   private dispatch(data: string, eligible: boolean) {
     const { dialog } = this.client;
     const { drafts } = this.controls;
-    if (dialog.active) {
+    // Always ours on Windows and WSL, even when there is nothing to queue.
+    if (this.followUpKey(data)) {
+      sendFollowUp(this.client, drafts, this.submit, data);
+    } else if (dialog.active) {
       if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
         if (!matchesKey(data, "escape") || !dialog.escape()) {
           dialog.cancel();
@@ -139,7 +151,18 @@ export class Keys {
   }
 
   private route(data: string) {
+    // The filter shares the prompt editor. Undo there would reveal its draft.
+    if (this.client.menu.choosing && this.windows && isCtrlZ(data)) {
+      return true;
+    }
     return this.cancelShell(data) || this.shortcut(data);
+  }
+  private undoKey(data: string) {
+    return (
+      matchesKey(data, "ctrl+-") ||
+      data === "\u001f" ||
+      (this.windows && isCtrlZ(data) && !isKeyRepeat(data))
+    );
   }
   private cancelShell(data: string) {
     if (
@@ -170,7 +193,7 @@ export class Keys {
       menu.handle(
         data,
         editor.getText(),
-        (text) => editor.setText(text),
+        (text) => (text ? editor.complete(text) : editor.setText(text)),
         this.submit,
       )
     ) {
@@ -276,8 +299,7 @@ export class Keys {
       ((matchesKey(data, "backspace") &&
         !editor.getCursor().line &&
         !editor.getCursor().col) ||
-        (drafts.justStaged &&
-          (matchesKey(data, "ctrl+-") || data === "\u001f")))
+        (drafts.justStaged && this.undoKey(data)))
     );
   }
 }

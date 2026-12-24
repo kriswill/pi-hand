@@ -160,7 +160,9 @@ export class Submission {
   private mutate(cmd: string, arg: string) {
     switch (cmd) {
       case "/help":
-        return this.client.chat.addChild(helpPanel(this.client.menu.items));
+        return this.client.chat.addChild(
+          helpPanel(this.client.menu.items, this.client.menu.followUpKey),
+        );
       case "/model":
       case "/effort":
       case "/rename":
@@ -297,6 +299,7 @@ export class Submission {
     if (id) {
       this.resetHandoff(slash);
       drafts.sent(id, { text, pictures: staged });
+      this.forgetFollowUp(slash, followUp);
     }
     drafts.releaseStaged(staged);
     if (!id) {
@@ -308,6 +311,12 @@ export class Submission {
       this.controls.drafts.pictures.count &&
       !this.client.session.state?.model?.input.includes("image")
     );
+  }
+  // Enter already cleared undo. Follow-up keys clear the editor another way.
+  private forgetFollowUp(slash: boolean, followUp: boolean) {
+    if (followUp && !slash) {
+      this.client.editor.forgetSent();
+    }
   }
   private resetHandoff(slash: boolean) {
     this.client.devHandoff?.reset(

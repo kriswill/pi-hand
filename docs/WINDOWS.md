@@ -37,6 +37,39 @@ pi-hand.cmd --demo
 
 Click the tool row to expand its command and output. To quit on Windows, enter `/quit` or `/exit`. Ctrl+C, Ctrl+D and Ctrl+X are not quit shortcuts. Ctrl+C that reaches an idle prompt leaves your draft and attachments intact. During a run, Ctrl+C or Esc can cancel work. Windows Terminal controls native selection and copy; try Shift+drag if the app handles mouse input.
 
+### Follow-ups and new lines
+
+While the model works, **Enter** steers the current run and **Ctrl+Q** queues a follow-up for when it finishes. Pi uses the same key on Windows and WSL, because Windows Terminal uses Alt+Enter for fullscreen.
+
+Ctrl+Q does less here than in Pi:
+
+- **When no run is active, it does nothing** and shows no message, including during manual compaction. Your draft stays. When the model is idle, press Enter to send it. Pi would submit or queue it.
+- **It never runs commands or quits.** It queues prompts, prompt templates and skills. Pi would also run extension commands.
+
+Staged pictures go with an ordinary prompt. Templates and skills leave them staged for your next prompt, as Enter does.
+
+If Pi refuses a follow-up, its text and pictures return to the editor, or wait for `/recover` if you have started something else. Nothing marks the draft as a follow-up. During a run, press Ctrl+Q to queue it again; Enter would steer.
+
+A draft that comes back may carry one of these messages:
+
+- **Not sent:** the connection to Pi was closing and nothing was written. Copy the draft before pi-hand exits.
+- **Pi may already have accepted this submission:** the session changed before Pi replied. Check the original session before sending again, or the model may get it twice.
+
+If you forward Alt+Enter to the terminal app, it still queues follow-ups, but without these limits: it also submits when idle and can run commands, including `/quit`.
+
+To add a line, use **Ctrl+J**. **Shift+Enter** also works when the terminal reports it separately. If it doesn't, which can happen over SSH or in WSL, Shift+Enter submits like Enter.
+
+### Undo
+
+On native Windows, **Ctrl+Z** undoes one step in whatever you are editing:
+
+- in the prompt, your last edit;
+- right after you add a picture, that picture. Press it again to undo text.
+
+Undo stops at text pi-hand put there for you, such as a draft from `/recover` or a prompt that came back. It won't clear that text or bring back an earlier draft, a sent prompt or another session's text. It does not stop work or rewind the conversation, and does nothing in dialogs and pickers. There is no redo.
+
+Windows Terminal uses Ctrl+Minus to zoom out, so pi-hand's other undo key, Ctrl+-, only works if you forward it. WSL keeps Ctrl+- and does not use Ctrl+Z.
+
 ### Windows Terminal shortcuts and pictures
 
 **0.1.0-rc.2 and 0.1.0-rc.3:** Ctrl+O may toggle twice in Windows Terminal. Use the mouse instead. For screenshots, save a PNG and enter `/image C:\path\shot.png`. These builds may show an image label instead of a picture.

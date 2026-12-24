@@ -95,6 +95,7 @@ tui/drafts.ts
 tui/edit-stage.ts
 tui/events.ts
 tui/feedback.ts
+tui/follow-up.ts
 tui/highlight.ts
 tui/hive-view.ts
 tui/hive.ts

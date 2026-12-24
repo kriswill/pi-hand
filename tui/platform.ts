@@ -1,6 +1,6 @@
 import type { JsonObject } from "../src/values.ts";
 import { homedir } from "node:os";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, win32, posix } from "node:path";
 
 import { usesBun, root } from "./layout.ts";
@@ -54,6 +54,30 @@ export function backend(host = "pi") {
     entry: nativeEntry,
     runtimeArgs: usesBun ? bunFlags : [],
   };
+}
+
+export type FollowUpKey = "Ctrl+Q" | "Alt+Enter";
+
+function kernelVersion() {
+  try {
+    return readFileSync("/proc/version", "utf8");
+  } catch {
+    return "";
+  }
+}
+
+// Windows Terminal keeps Alt+Enter for fullscreen. Same Windows and WSL default
+// as Pi, which does not export its check. Nothing else here depends on WSL.
+export function followUpKey(
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  kernel = kernelVersion,
+): FollowUpKey {
+  const wsl =
+    platform === "linux" &&
+    (!!(env.WSL_DISTRO_NAME || env.WSL_INTEROP || env.WSLENV) ||
+      /microsoft|wsl/i.test(kernel()));
+  return platform === "win32" || wsl ? "Ctrl+Q" : "Alt+Enter";
 }
 
 // No real provider, user settings or login environment in the demo/guest probe.

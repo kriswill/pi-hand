@@ -94,6 +94,7 @@ export class Drafts {
       work.push({ text, pictures: this.pictures.current });
       editor.setText("");
     }
+    editor.forgetSurface();
     if (work.length) {
       this.parked.set(previous, work);
     }

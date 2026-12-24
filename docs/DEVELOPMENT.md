@@ -67,7 +67,7 @@ The client creates a submission ID before writing to Pi, so an ID is not an ackn
 
 If the connection closes after a prompt gets an ID but before Pi replies, the client does not recover that prompt.
 
-If newer work occupies the editor, the returned draft is held in memory. Finish the newer work, then use `/recover`. Staged images also block recovery. `/detach` removes them, so attach them again if needed. Nothing is resent automatically. If you send again during a run, choose Enter for steering or Alt+Enter for follow-up.
+If newer work occupies the editor, the returned draft is held in memory. Finish the newer work, then use `/recover`. Staged images also block recovery. `/detach` removes them, so attach them again if needed. Nothing is resent automatically. If you send again during a run, choose Enter for steering or Alt+Enter for follow-up (Ctrl+Q on Windows and WSL).
 
 A message shown as queued is already with Pi. The client waits for that queue to drain. A terminal paste alone is not an acknowledgment. Even spaces alone count as unsent text.
 

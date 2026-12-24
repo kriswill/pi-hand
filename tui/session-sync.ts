@@ -38,6 +38,7 @@ export class SessionSync {
       this.client.chat.note(switchHint(reason), true);
       return false;
     }
+    this.client.editor.forgetSurface();
     this.block();
     this.controls.stats.cancel();
     this.outstanding.clear();
