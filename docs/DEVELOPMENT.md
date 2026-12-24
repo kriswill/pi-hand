@@ -189,7 +189,7 @@ For a comparison, start a separate session with `PI_HAND_DEV_CHECKPOINTS=0 bun s
 
 ### Settled edit receipts and script edits (development candidate)
 
-These run only in a trusted saved `bun start --hand-confirm-edits` session at its own checkout root on Linux or macOS, with the default prompt and Bash enabled. Installed clients, the extension, `--hand-pictx` and the default automatic mode are unchanged.
+These run only in a trusted saved `bun start --hand-confirm-edits` session at its own checkout root on Linux or macOS, with the default prompt and Bash enabled. For installed clients, the extension, `--hand-pictx` and the default automatic mode, receipts and export are unchanged. Installed clients also get the shared evidence list from bare `pictx`.
 
 After you confirm `pictx summarize ID TEXT`, every later request shows the current state in place of that call’s saved “Proposal queued” text:
 
@@ -213,7 +213,7 @@ In these sessions, an empty `pictx` also lists export and apply. Run `bun tests/
 
 ### Context reference and settings (development candidate)
 
-In a trusted, saved `bun start` session on Linux or macOS, with Bash, the default prompt and context edits available, the model sees a short pictx reference in the request copy of its system prompt. It lists only the commands this session can use now. No tool call, message or history entry is added. Installed clients, the extension and Windows source sessions do not have it.
+In a trusted, saved `bun start` session on Linux or macOS, with Bash, the default prompt and context edits available, the model sees a short pictx reference in the request copy of its system prompt. It lists only the commands this session can use now. No tool call, message or history entry is added. Installed clients, the extension and Windows source sessions do not have it. When you resume under a different profile, pi-hand removes outdated access hints only from complete pi-hand preambles in the request copy. Saved history stays intact.
 
 `pictx system-prompt` in Bash prints **only** that block, never the rest of the prompt or your settings files. Like any command, it stays in history. The reference grants nothing: edits, export and recall keep their own approvals.
 
