@@ -7,7 +7,10 @@ import type { Picture } from "./view.ts";
 import { localImageLinks } from "./artifacts.ts";
 import { imagePath, imageProblem } from "../src/local-image.ts";
 type Draft = {
+  // Submitted, but the session changed before Pi replied.
   uncertain?: boolean;
+  // Submitted locally, but never written to Pi.
+  unsent?: boolean;
   text: string;
   pictures?: ReadonlyArray<Attachment>;
 };
@@ -15,9 +18,10 @@ type Draft = {
 export class Drafts {
   readonly pictures: Attachments;
   readonly paste: ReturnType<typeof pasteChoice>;
+  // Drafts waiting for /recover: returned with an error, unconfirmed or never sent.
   private readonly rejected: Array<Draft> = [];
   private reading?: AbortController;
-  private submitting?: Draft & { id: string; unsent?: boolean };
+  private submitting?: Draft & { id: string; blocked?: boolean };
   justStaged = false;
   constructor(private readonly client: Client) {
     this.pictures = new Attachments(client.editor);
@@ -48,7 +52,7 @@ export class Drafts {
   // as success for Pi, so remember to give the text and images back.
   returned() {
     if (this.submitting) {
-      this.submitting.unsent = true;
+      this.submitting.blocked = true;
     }
   }
 
@@ -56,7 +60,7 @@ export class Drafts {
     if (!this.submitting || this.submitting.id !== id) {
       return;
     }
-    if (!success || this.submitting.unsent) {
+    if (!success || this.submitting.blocked) {
       this.client.devHandoff?.reset();
       this.restore(this.submitting);
     }
@@ -82,7 +86,8 @@ export class Drafts {
     }
     const work = this.rejected.splice(0);
     if (this.submitting) {
-      work.push({ ...this.submitting, uncertain: true });
+      const { blocked, ...draft } = this.submitting;
+      work.push({ ...draft, uncertain: !blocked });
     }
     const text = editor.getExpandedText();
     if (!approved && (text || this.pictures.count)) {
@@ -100,7 +105,7 @@ export class Drafts {
     if (returning) {
       this.rejected.push(...returning);
       this.notice =
-        (this.notice ?? "") + " Use /recover for unsent work in this session.";
+        (this.notice ?? "") + " Use /recover for drafts held in this session.";
     }
     this.cancelPaste();
     this.submitting = undefined;
@@ -198,30 +203,41 @@ export class Drafts {
   }
   restore(draft: Draft) {
     const { chat, editor } = this.client;
-    if (
-      editor.getText() ||
-      this.pictures.count ||
-      this.reading ||
-      this.paste.active
-    ) {
+    const blocked =
+      !!editor.getText() ||
+      !!this.pictures.count ||
+      !!this.reading ||
+      this.paste.active;
+    if (blocked) {
       this.rejected.push(draft);
       chat.note(
-        "Rejected draft saved. Use /recover with an empty editor and no staged image.",
+        "Draft held in memory until you exit. Use /recover with an empty editor." +
+          (this.pictures.count
+            ? " Staged images block recovery. /detach removes them; attach them again if needed."
+            : ""),
       );
-      return false;
     } else {
       editor.setText(draft.text);
       this.pictures.show(draft.pictures);
       if (draft.pictures?.length) {
         chat.note("Draft: restored image attachments.");
       }
-      if (draft.uncertain) {
-        chat.note(
-          "Pi may already have accepted this submission. Check the original session before resending.",
-          true,
-        );
-      }
-      return true;
+    }
+    this.reportDelivery(draft);
+    return !blocked;
+  }
+  private reportDelivery({ unsent, uncertain }: Draft) {
+    const { chat } = this.client;
+    if (unsent) {
+      chat.note(
+        "Not sent: the connection to Pi was closing. Copy the draft before pi-hand exits.",
+        true,
+      );
+    } else if (uncertain) {
+      chat.note(
+        "Pi may already have accepted this submission. Check the original session before resending.",
+        true,
+      );
     }
   }
 
@@ -308,7 +324,7 @@ export class Drafts {
     if (draft) {
       this.restore(draft);
     } else {
-      chat.note("No rejected draft to recover.");
+      chat.note("No held draft to recover.");
     }
   }
 }

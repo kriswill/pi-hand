@@ -300,7 +300,7 @@ export class Submission {
     }
     drafts.releaseStaged(staged);
     if (!id) {
-      drafts.restore({ text, pictures: staged, uncertain: true });
+      drafts.restore({ text, pictures: staged, unsent: true });
     }
   }
   private unsupportedImages() {
@@ -325,7 +325,7 @@ export class Submission {
     if (id) {
       drafts.sent(id, { text });
     } else {
-      this.controls.drafts.restore({ text, uncertain: true });
+      this.controls.drafts.restore({ text, unsent: true });
     }
   }
 }

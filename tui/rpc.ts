@@ -133,6 +133,8 @@ export function channelForInput(child: InputProcess) {
       });
     }
   }
+  // The ID is created here, before the write. It does not mean Pi received the
+  // command. No ID means the channel was already closing and wrote nothing.
   function send(command: RpcCommand | RpcExtensionUIResponse) {
     if (closing) {
       return;

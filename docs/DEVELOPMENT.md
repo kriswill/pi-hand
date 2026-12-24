@@ -59,7 +59,15 @@ Run `bun tests/dev-worktrees.ts` to exercise two simultaneous checkout sessions,
 
 `bun start` watches its checkout’s `src/`, `tui/` and `dev/` TypeScript files automatically. Save a change or enter `/reload` to restart the frontend and Pi after the current turn. It waits for pending requests, queues, dialogs, drafts, attachments and checkpoints. Clear drafts or use `/recover`, `/detach` or `/discard` as appropriate. It reopens the active session file, not the most recent one, and never replays the previous prompt. A failed syntax or local import check leaves the current session running. Runtime errors in otherwise valid code may still require a manual restart.
 
-If Pi returns no submission ID, delivery is uncertain. Check the original session before resending. If newer work occupies the editor, finish it first, then use `/recover`. Recovery is in memory only. Nothing is resent automatically. If you send again during a run, choose Enter for steering or Alt+Enter for follow-up.
+The client creates a submission ID before writing to Pi, so an ID is not an acknowledgment. What happens to a draft depends on what is known:
+
+- **Not sent:** the connection was already closing, so there is no ID and nothing was written. This can happen briefly after an earlier write fails. Copy the draft; it is lost when the client exits.
+- **Error from Pi:** Pi replied with an error. The draft returns so you can review it.
+- **Uncertain:** the session changed before Pi replied. Check the original session before resending.
+
+If the connection closes after a prompt gets an ID but before Pi replies, the client does not recover that prompt.
+
+If newer work occupies the editor, the returned draft is held in memory. Finish the newer work, then use `/recover`. Staged images also block recovery. `/detach` removes them, so attach them again if needed. Nothing is resent automatically. If you send again during a run, choose Enter for steering or Alt+Enter for follow-up.
 
 A message shown as queued is already with Pi. The client waits for that queue to drain. A terminal paste alone is not an acknowledgment. Even spaces alone count as unsent text.
 

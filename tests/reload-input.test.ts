@@ -62,9 +62,9 @@ for (const follow of [true, false]) {
     expect(editor.getText() === "  original  ").toBe(true);
     expect(drafts.pictures.current === staged).toBe(true);
     expect(calls).toBe(1);
-    expect(client.chat.render(120).join(" ")).toContain(
-      "may already have accepted",
-    );
+    const screen = client.chat.render(120).join(" ");
+    expect(screen).toContain("Not sent: the connection to Pi was closing.");
+    expect(screen).not.toContain("may already have accepted");
   });
 }
 for (const windows of [true, false]) {
