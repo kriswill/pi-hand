@@ -23,12 +23,15 @@ import {
   version,
 } from "./release-fixture.ts";
 
+const published = {
+  ...meta,
+  private: false,
+  license: "MIT",
+  dependencies: { "smol-toml": "1.9.1" },
+};
 async function fixture(home: string) {
   const manifest = {
-    ...meta,
-    private: false,
-    license: "MIT",
-    dependencies: { "smol-toml": "1.9.1" },
+    ...published,
     repository: { url: `git+${url}.git` },
     pi: {
       image: `https://raw.githubusercontent.com/${repo}/v${version}/media/demo.gif`,
