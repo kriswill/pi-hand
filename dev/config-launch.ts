@@ -51,22 +51,28 @@ const standalone = new Set([
 ]);
 // Launches that never read settings. A live reload already carries its choice,
 // and local commands have none. Otherwise a selection must not go unnoticed.
-function skipped(rest: Array<string>, launch: string, root: string) {
+function skipped(
+  rest: Array<string>,
+  launch: string,
+  root: string,
+  platform: string,
+) {
   if (rest.includes(pinFlag)) {
     return { reason: "This session’s configuration is already selected." };
   }
   if (rest.length === 1 && standalone.has(rest[0] ?? "")) {
     return { reason: "This command does not read a configuration." };
   }
+  const inherited = process.env.PI_HAND_CONFIG !== undefined;
+  // Before the directory check: two spellings of one Windows path may differ.
+  if (platform === "win32") {
+    const reason = "Configuration files are not connected on Windows yet.";
+    return { reason, inherited };
+  }
   // Bun reads bunfig.toml and .env before our code runs, even for sessions
   // that do not read settings. Start where the session will work.
   if (launch !== root) {
     throw Error(`Start from the checkout itself: cd ${root}, then bun start`);
-  }
-  const inherited = process.env.PI_HAND_CONFIG !== undefined;
-  if (process.platform === "win32") {
-    const reason = "Configuration files are not connected on Windows yet.";
-    return { reason, inherited };
   }
   return rest.includes("--no-session")
     ? { reason: "A selected configuration needs a saved session.", inherited }
@@ -86,10 +92,11 @@ export function prepare(
   argv: ReadonlyArray<string>,
   launch: string,
   root: string,
+  platform: string = process.platform,
 ) {
   const { rest, config } = options(argv);
   const show = showing(rest);
-  const skip = skipped(rest, launch, root);
+  const skip = skipped(rest, launch, root, platform);
   if (skip) {
     if (show || config !== undefined || skip.inherited) {
       throw Error(skip.reason);

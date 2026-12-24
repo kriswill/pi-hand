@@ -150,6 +150,24 @@ test("unsaved sessions require the checkout; local commands and reload are exemp
     expect(elsewhere(args)).toEqual(args);
   }
 });
+const onWindows = (args: Array<string>) =>
+  prepare(
+    args,
+    String.raw`c:\Work\pi-hand`,
+    String.raw`C:\work\pi-hand`,
+    "win32",
+  );
+test("Windows sessions skip the starting-directory check (synthetic)", () => {
+  for (const args of [[], ["--no-session"], ["--hand-read-only"]]) {
+    expect(onWindows(args)).toEqual(args);
+  }
+  for (const args of [
+    ["config", "show"],
+    ["--config", "x.toml"],
+  ]) {
+    expect(() => onWindows(args)).toThrow("not connected on Windows");
+  }
+});
 test("clients other than the checkout launcher reject configuration options", () => {
   for (const args of [
     ["--config", "x.toml"],
