@@ -17,6 +17,7 @@ export class SessionSync {
   ) {}
   private readonly outstanding = new Map<string, string>();
   private changedSession = false;
+  private replayPending = false;
   private replacing?: string;
   private approved = false;
 
@@ -53,6 +54,16 @@ export class SessionSync {
     return true;
   }
 
+  // An awaited extension command can start a different session's run long
+  // before its handled reply. Reuse refresh ownership and stale-reply checks.
+  checkCommandOwner() {
+    const { session } = this.client;
+    if (session.commandPending) {
+      session.checkingOwner = true;
+      this.refresh(true);
+    }
+  }
+
   refresh(block = false) {
     if (this.replacing || (!block && this.client.session.syncFailed)) {
       return;
@@ -60,7 +71,7 @@ export class SessionSync {
     const { api, session } = this.client;
     this.controls.stats.cancel();
     this.outstanding.clear();
-    if (block) {
+    if (block || (this.replayPending && !this.client.run.busy)) {
       this.block();
     }
     session.syncing = api.send({ type: "get_state" });
@@ -113,6 +124,11 @@ export class SessionSync {
     }
     const changed = session.state?.sessionId !== e.data.sessionId;
     if (changed) {
+      // A busy replacement defers replay, but the prior transcript and its
+      // actions must retire as soon as the new owner is verified.
+      this.client.chat.clear();
+      header(this.client);
+      this.client.dialog.discardHistory();
       devHandoff?.reset();
       checkpoint?.clear();
       drafts.changeSession(e.data.sessionId, this.approved);
@@ -122,6 +138,7 @@ export class SessionSync {
       edit.finish();
       stats.pressure.reset();
     }
+    session.checkingOwner = false;
     this.approved = false;
     session.state = e.data;
     stats.pressure.link(e.data.sessionId, e.id, stats.requestUsage());
@@ -142,6 +159,14 @@ export class SessionSync {
   private messages(e: Reply<"get_messages">) {
     const { restart } = this.controls;
     const { edit, chat, run, session } = this.client;
+    // Pi state can already contain a result still awaiting an extension's
+    // message_end replacement. Never publish that snapshot over a live run.
+    // Settlement refreshes from current state; retain no message or ID credit.
+    if (run.busy) {
+      this.replayPending = true;
+      return;
+    }
+    this.replayPending = false;
     if (session.firstSync && restart.boot.incoming) {
       restart.restoredMark = handoffMark(e.data.messages.at(-1));
     }
@@ -157,6 +182,9 @@ export class SessionSync {
   private complete() {
     const { models, playback, restart } = this.controls;
     const { scripted, chat, run, status, session } = this.client;
+    if (this.changedSession) {
+      return;
+    }
     session.ready = true;
     status(run.busy ? "working" : "idle");
     if (session.firstSync && !scripted) {
@@ -248,6 +276,9 @@ export class SessionSync {
   private applyReply(e: RpcResponse, part: boolean) {
     const { session } = this.client;
     const { drafts } = this.controls;
+    if (e.command === "prompt") {
+      this.client.dialog.discardHistory();
+    }
     drafts.acknowledge(e.id, e.success);
     if (!e.success) {
       this.failure(e);

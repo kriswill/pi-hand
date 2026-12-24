@@ -1,4 +1,10 @@
-import { inspectResults } from "./inspect-results.ts";
+import type { Joins } from "./history.ts";
+import { historyAllowed, historyDialog } from "./history.ts";
+import {
+  annotateResult,
+  resultLinks,
+  protectedTitle,
+} from "./inspect-results.ts";
 import { lockFor } from "./impact.ts";
 import { imageKey, imageTarget } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
@@ -115,14 +121,13 @@ function commandEntry(
     omitted: active?.action === "exclude",
   };
 }
-function descriptionText(value: unknown, fallback: string) {
-  return typeof value === "string" ? localText(value) : fallback;
-}
 // Pair protected single calls for display only. They never acquire actions.
 function protectedCall(
   row: Row,
   next: Row | undefined,
   index: number,
+  links: ReturnType<typeof resultLinks>,
+  simple: boolean,
 ): Entry | undefined {
   const m = row.message;
   if (!next) {
@@ -147,15 +152,18 @@ function protectedCall(
     return;
   }
   const command = localText(call.arguments.command);
-  const description = call.arguments.description;
-  const title = descriptionText(description, command);
-  const entry = plain(next, index);
-  return {
-    ...entry,
-    role: "Bash",
-    command,
-    title: title.replaceAll(/\s+/g, " ").slice(0, 180),
-  };
+  const title = protectedTitle(call, command, simple);
+  if (!links.has(next)) {
+    // Preserve just the previously visible command and label, not extra arguments.
+    return {
+      ...plain(row, index),
+      title,
+      body: command,
+      bytes: Buffer.byteLength(command),
+      blocks: [{ kind: "bash", label: "Bash · Command", value: command }],
+    };
+  }
+  return { ...plain(next, index), role: "Bash", command, title };
 }
 function attachments(
   row: Row,
@@ -222,11 +230,15 @@ function allocateMarkers(photos: Array<Entry>, text: number, working: number) {
 }
 // Count each source once. A Bash cell owns its call and result; an image
 // owns its own bytes and token estimate, not the surrounding user text.
+function bind(joins: Joins | undefined, call: Row, result: Row, entry: Entry) {
+  joins?.set(call.id, { entry, result: result.id });
+}
 function inventoryEntries(
   ctx: ExtensionContext,
   view: View,
   targets: Map<string, ImageEdit>,
   simple: boolean,
+  joins?: Joins,
 ) {
   const latest = view.rows.findLastIndex((r) => r.message.role === "user");
   const projected = projectedRows(
@@ -237,16 +249,19 @@ function inventoryEntries(
     projected.map((r) => [r.id, estimateTokens(r.message)]),
   );
   const entries: Array<Entry> = [];
-  const annotate = simple ? inspectResults(view.rows) : undefined;
+  const links = resultLinks(view.rows);
   for (let i = 0; i < view.rows.length; i++) {
     const row = present(view.rows[i]);
     const pair = view.pairs.get(row.id);
     const next = view.rows[i + 1];
-    const grouped = pair
+    const cell = pair
       ? commandEntry(ctx, view, pair, row, present(next))
-      : protectedCall(row, next, i);
-    const entry = grouped ?? plain(row, i);
-    annotate?.(entry, grouped ? next : row);
+      : protectedCall(row, next, i, links, simple);
+    const grouped = cell?.role === "Bash";
+    const entry = cell ?? plain(row, i);
+    if (simple) {
+      annotateResult(links, entry, grouped ? next : row);
+    }
     entry.latest = latest >= 0 && i >= latest;
     const photos = attachments(row, entry, view, i < latest, targets);
     const original = estimateTokens(row.message);
@@ -261,6 +276,7 @@ function inventoryEntries(
       working - photos.reduce((n, p) => n + (p.tokens ?? 0), 0),
     );
     if (grouped && next) {
+      bind(joins, row, next, entry);
       entry.originalTokens += estimateTokens(next.message);
       entry.tokens += costs.get(next.id) ?? 0;
       i++;
@@ -334,6 +350,91 @@ async function summarize(
   return agent ? { args, author: "model" } : args;
 }
 
+function guard(
+  ctx: ExtensionContext,
+  current: () => boolean,
+  rows: Array<string>,
+  simple: boolean,
+) {
+  // Pi can invalidate a target without changing the handle. Compare to the
+  // immutable serialized inspector, not mutable references into the branch.
+  return function unchanged(joins?: Joins) {
+    if (!current()) {
+      return;
+    }
+    const fresh = inventoryEntries(
+      ctx,
+      readView(ctx.sessionManager),
+      new Map(),
+      simple,
+      joins,
+    );
+    return fresh.length === rows.length &&
+      fresh.every((e, i) => JSON.stringify(e) === rows[i]) &&
+      current()
+      ? fresh
+      : undefined;
+  };
+}
+function dialogs(
+  ctx: ExtensionContext,
+  view: View,
+  valid: () => boolean,
+  entries: Array<Entry>,
+  meta: Omit<Snapshot, "entries">,
+  history: () => boolean,
+  simple: boolean,
+  pi?: ExtensionAPI,
+) {
+  const rows = entries.map((e) => JSON.stringify(e));
+  const current = () => !!pi && history() && valid() && historyAllowed(ctx, pi);
+  const enabled = current(),
+    unchanged = guard(ctx, current, rows, simple);
+
+  function show(proposal: string) {
+    const header = {
+      ...meta,
+      proposal,
+      history: enabled && !proposal ? true : undefined,
+    };
+    return ctx.ui.select(inspectorTitle, [JSON.stringify(header), ...rows], {
+      signal: ctx.signal,
+    });
+  }
+  async function browse() {
+    let response = await show("");
+    const prefix = `history:${meta.token}:`;
+    while (enabled && response?.startsWith(prefix)) {
+      try {
+        const filter = response.slice(prefix.length);
+        const back = await historyDialog(
+          ctx,
+          view,
+          filter,
+          current,
+          unchanged,
+          meta.token,
+        );
+        if (!back || !current()) {
+          return;
+        }
+        response = await ctx.ui.select(
+          inspectorTitle,
+          [JSON.stringify({ page: "resume", token: meta.token })],
+          { signal: ctx.signal },
+        );
+        if (!unchanged()) {
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
+    return response;
+  }
+  return { show, browse };
+}
+
 export async function pickContext(
   ctx: ExtensionContext,
   view: View,
@@ -341,18 +442,22 @@ export async function pickContext(
   token: string,
   account: Account,
   pi?: ExtensionAPI,
+  history = () => false,
 ): Promise<Selection | undefined> {
   const simple = !!pi && pi.getFlag("hand-pictx") !== true;
   const targets = new Map<string, ImageEdit>();
   const { entries, ...meta } = snapshot(ctx, view, token, targets, simple);
-  const rows = entries.map((e) => JSON.stringify(e));
-  const show = (proposal: string) =>
-    ctx.ui.select(
-      inspectorTitle,
-      [JSON.stringify({ ...meta, proposal }), ...rows],
-      { signal: ctx.signal },
-    );
-  const response = await show("");
+  const { show, browse } = dialogs(
+    ctx,
+    view,
+    valid,
+    entries,
+    meta,
+    history,
+    simple,
+    pi,
+  );
+  const response = await browse();
   if (!response || !valid()) {
     return;
   }

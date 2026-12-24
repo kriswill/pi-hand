@@ -30,6 +30,7 @@ async function change(key: string, omitted: boolean) {
   await waitFor("[All]");
   keys("Tab", "Tab", "Tab");
   await waitFor("[Images]");
+  keys("g");
   await waitFor(omitted ? "d Omit" : "r Restore");
   keys(key);
   await waitFor(
@@ -43,7 +44,7 @@ async function change(key: string, omitted: boolean) {
   keys("\u001b[C");
   await waitFor("[ Yes ]");
   keys("Enter");
-  await waitFor(omitted ? "Omitted from context" : "Included in context");
+  await waitFor(omitted ? "Image omitted" : "Working: Original");
   keys("Escape");
   await waitFor("[Images]", true);
   await waitFor("Loading session", true);

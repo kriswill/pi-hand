@@ -1,3 +1,4 @@
+import { HistoryTrip, historyPage } from "./history-dialog.ts";
 import { hiveGrid, hiveKey, moveHive } from "./hive.ts";
 import { decodePrintableKey, parseKey } from "@earendil-works/pi-tui";
 import type { TUI, TuiMouseEvent, Component } from "@earendil-works/pi-tui";
@@ -5,16 +6,23 @@ import { copyToClipboard } from "@earendil-works/pi-coding-agent";
 import { localText } from "../src/context/browser.ts";
 import { readSnapshot } from "../src/context/inspector.ts";
 import type { Snapshot } from "../src/context/inspector.ts";
-import { bookmark, InspectorModel, original } from "./inspector-model.ts";
+import {
+  bookmark,
+  InspectorModel,
+  original,
+  scrollDelta,
+} from "./inspector-model.ts";
 import { InspectorView, layout } from "./inspector-view.ts";
 
 function search(m: InspectorModel, key: string, data: string) {
   if (key === "enter") {
     m.editing = false;
+    m.seek = !!m.entry && !!m.state.query;
     return;
   }
+  let query: string;
   if (key === "backspace") {
-    m.state.query = Array.from(m.state.query).slice(0, -1).join("");
+    query = Array.from(m.state.query).slice(0, -1).join("");
   } else {
     const paste =
       data.startsWith("\u001b[200~") && data.endsWith("\u001b[201~")
@@ -27,13 +35,15 @@ function search(m: InspectorModel, key: string, data: string) {
     if (!char || /^\p{Cc}$/u.test(char)) {
       return;
     }
-    m.state.query = Array.from(
-      m.state.query + localText(char).replaceAll("\n", " "),
-    )
+    query = Array.from(m.state.query + localText(char).replaceAll("\n", " "))
       .slice(0, 160)
       .join("");
   }
-  m.refresh();
+  if (query !== m.state.query) {
+    m.detour();
+    m.state.query = query;
+    m.refresh(true);
+  }
 }
 export class Inspector implements Component {
   readonly capturesViewportInput = true;
@@ -102,6 +112,11 @@ export class Inspector implements Component {
   }
   private searchInput(key: string, data: string) {
     const m = this.model;
+    if (!m.mapping && (key === "up" || key === "down")) {
+      m.editing = false;
+      this.move(key);
+      return;
+    }
     if (m.mapping && ["up", "down", "left", "right"].includes(key)) {
       m.editing = false;
       this.moveCell(key);
@@ -137,8 +152,20 @@ export class Inspector implements Component {
       this.scroll(key);
     }
   }
+  private historyKey(key: string) {
+    return (
+      (key === "H" || key === "shift+h") &&
+      this.model.snapshot.history &&
+      !this.model.state.expanded &&
+      this.shown
+    );
+  }
   private command(key: string) {
     const m = this.model;
+    if (this.historyKey(key)) {
+      this.choose(`history:${m.snapshot.token}:` + JSON.stringify(m.rows));
+      return;
+    }
     if (key === "enter" && m.entry) {
       m.state.expanded = !m.state.expanded;
       return;
@@ -164,6 +191,9 @@ export class Inspector implements Component {
     this.submit(key);
   }
   private submit(key: string) {
+    if (this.model.hidden) {
+      return;
+    }
     if (this.model.state.hive.marks.size && key !== "y") {
       if (["s", "e", "d", "r", "u"].includes(key)) {
         this.model.notice = "Clear marks to edit";
@@ -188,6 +218,10 @@ export class Inspector implements Component {
     ) {
       return true;
     }
+    if (key === "backspace" && m.canBack) {
+      m.back();
+      return true;
+    }
     if (key === "/") {
       m.editing = true;
       return true;
@@ -198,7 +232,7 @@ export class Inspector implements Component {
     }
     if (key === "z") {
       m.state.largest = !m.state.largest;
-      m.refresh(m.mapping && !m.state.largest);
+      m.refresh(true);
       return true;
     }
     return this.move(key);
@@ -245,27 +279,13 @@ export class Inspector implements Component {
   private scroll(key: string) {
     const m = this.model;
     const page = m.help ? this.ui.terminal.rows - 8 : this.grid.body;
-    const half = Math.max(1, Math.floor(page / 2));
-    const delta = new Map([
-      ["up", -1],
-      ["down", 1],
-      ["j", 1],
-      ["k", -1],
-      ["ctrl+n", 1],
-      ["ctrl+p", -1],
-      ["ctrl+d", half],
-      ["ctrl+u", -half],
-      ["pageDown", page],
-      ["pageUp", -page],
-      ["home", -Number.MAX_SAFE_INTEGER],
-      ["end", Number.MAX_SAFE_INTEGER],
-    ]).get(key);
+    const delta = scrollDelta(key, page);
     if (delta === undefined) {
       return false;
     }
     if (m.help) {
       m.helpOffset += delta;
-    } else {
+    } else if (m.entry) {
       m.state.offset += delta;
     }
     return true;
@@ -285,13 +305,14 @@ export class Inspector implements Component {
         }
       }
     } else if (type === "click" && y - 4 + this.view.start < m.rows.length) {
+      m.editing = false;
       m.select(this.view.start + y - 4);
     }
   }
   private track(event: TuiMouseEvent) {
     const { x, y, width, type, button } = event;
     const g = this.grid;
-    if (type === "release") {
+    if (!this.model.entry || type === "release") {
       this.dragging = false;
       return false;
     }
@@ -388,7 +409,7 @@ export class Inspector implements Component {
       this.command("enter");
     } else if (x <= g.list && y < 4 + g.count) {
       this.listMouse(event);
-    } else if (wheelDelta) {
+    } else if (wheelDelta && m.entry) {
       m.state.offset += wheelDelta;
     }
     this.redraw();
@@ -397,16 +418,24 @@ export class Inspector implements Component {
 }
 export function inspectorHost(ui: TUI, cancel: () => void) {
   let saved = bookmark("");
-  let active: Inspector | undefined;
-  function open(snapshot: Snapshot, choose: (value: string) => void) {
+  let active: Pick<Inspector, "escape"> | undefined;
+  let trip: HistoryTrip | undefined;
+  type Reply = (value: string) => void;
+  function open(snapshot: Snapshot, choose: Reply, resumed?: InspectorModel) {
     if (saved.token !== snapshot.token) {
       saved = bookmark(snapshot.token);
     }
     const state = snapshot.proposal ? { ...saved, offset: 0 } : saved;
+    const model = resumed ?? new InspectorModel(snapshot, state);
     const instance = new Inspector(
       ui,
-      new InspectorModel(snapshot, state),
-      choose,
+      model,
+      (value) => {
+        if (value.startsWith("history:")) {
+          trip = new HistoryTrip(model);
+        }
+        choose(value);
+      },
       () => {
         if (active === instance) {
           cancel();
@@ -417,9 +446,31 @@ export function inspectorHost(ui: TUI, cancel: () => void) {
     return instance;
   }
   return {
-    select(options: Array<string>, choose: (value: string) => void) {
+    select(options: Array<string>, choose: Reply, ready = () => true) {
+      const suspended = trip;
+      trip = undefined;
+      if (suspended && historyPage(options)) {
+        try {
+          const next = suspended.open(ui, options[0] ?? "", (value) => {
+            trip = suspended;
+            choose(value);
+          });
+          if (next && "snapshot" in next) {
+            return open(next.snapshot, choose, next);
+          }
+          // Esc bypasses the normal input gate. Consume it without popping or
+          // sending until the current dialog can actually accept the reply.
+          active = next && { escape: () => !ready() || next.escape() };
+          return next;
+        } catch {
+          return undefined;
+        }
+      }
       const snapshot = readSnapshot(options);
       return snapshot ? open(snapshot, choose) : undefined;
+    },
+    discard: () => {
+      trip = undefined;
     },
     clear() {
       active = undefined;

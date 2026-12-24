@@ -1,3 +1,4 @@
+import { editDetail } from "./impact.ts";
 import { liveImage } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import type { Pair } from "./inventory.ts";
@@ -115,8 +116,9 @@ export function setupContext(
   proposals?: ReturnType<typeof setupProposals>,
   recall?: ReturnType<typeof setupRecall>,
   settle: Settle = (_ctx, _view, messages) => messages,
+  history = () => false,
 ) {
-  const state = { pending: false, reviewing: false, warning: "", revision: 0 };
+  const state = operatorState(history);
   const reset = (ctx: ExtensionContext) => {
     state.revision++;
     state.warning = "";
@@ -198,12 +200,11 @@ function operator(
     }
   };
 }
-type OperatorState = {
-  pending: boolean;
-  reviewing: boolean;
-  warning: string;
-  revision: number;
-};
+type OperatorState = ReturnType<typeof operatorState>;
+function operatorState(history: () => boolean) {
+  const state = { pending: false, reviewing: false, warning: "", revision: 0 };
+  return { ...state, history };
+}
 type Request = {
   pi: ExtensionAPI;
   enabled: () => boolean;
@@ -332,7 +333,8 @@ async function review(request: Request, view: View) {
   if (!ctx.hasUI || !idle() || state.reviewing) {
     return notify("Review context when the current task is finished.");
   }
-  const token = crypto.randomUUID();
+  const token = crypto.randomUUID(),
+    gate = state.history;
   let current = request;
   const account: Account = (record) => {
     current = recordUsage(current, record);
@@ -348,7 +350,7 @@ async function review(request: Request, view: View) {
     state.reviewing = true;
     let selected;
     try {
-      selected = await pickContext(ctx, view, valid, token, account, pi);
+      selected = await pickContext(ctx, view, valid, token, account, pi, gate);
     } finally {
       state.reviewing = false;
     }
@@ -452,16 +454,10 @@ async function reverse(
 async function edit(request: Request, view: View, decision: Decision) {
   const { pi, manager, ctx, state, notify } = request;
   const pair = present(view.pairs.get(decision.id));
-  const detail =
-    decision.action === "summary"
-      ? `Replace output with: ${decision.text}`
-      : decision.action === "exclude"
-        ? "Omit both call and result from model requests."
-        : "Show the original call and output to the model.";
   const confirmed = await confirm(
     request,
     `Context: ${decision.action === "exclude" ? "omit" : decision.action} Bash pair ${pair.id} + ${pair.result}?`,
-    `Description: ${pair.description}\n${pair.bytes} output bytes. ${detail}\nOriginal history stays on this branch. The decision is saved.`,
+    editDetail(view, pair, decision, request.args === "undo"),
   );
   if (!confirmed) {
     return;

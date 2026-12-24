@@ -127,7 +127,7 @@ export class Run {
     for (const message of visible) {
       this.render(message);
     }
-    this.chat.intent?.close();
+    this.chat.intent?.endReplay();
   }
 
   // Only live completions can settle a turn or change the token meter.

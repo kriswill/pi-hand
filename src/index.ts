@@ -69,6 +69,7 @@ function profileServices(
     pictx,
     (ctx) => state.policy?.(ctx) === true,
     sourceSession(pi, dev && standalone, () => state.installed && enabled()),
+    () => standalone && state.installed,
     extra,
   );
   const counters = reporting(pi, standalone, enabled, state, services);
@@ -168,6 +169,7 @@ function contexts(
   pictx: () => boolean,
   allowed: (ctx: ExtensionContext) => boolean,
   source: (ctx: ExtensionContext) => boolean,
+  history: () => boolean,
   extra?: DevCommand,
 ) {
   const caps = contextCapabilities(pi, standalone, enabled, pictx, allowed);
@@ -193,7 +195,14 @@ function contexts(
     (ctx) => automatic() && writes() && permitted(ctx),
   );
   const monitor = setupMonitor(pi);
-  const context = setupContext(pi, enabled, proposals, recall, receipts.settle);
+  const context = setupContext(
+    pi,
+    enabled,
+    proposals,
+    recall,
+    receipts.settle,
+    history,
+  );
   setupRollover(pi, pictx);
   return {
     images,

@@ -220,6 +220,7 @@ export class Events {
     }
     if (e.type === "agent_start") {
       stats.pressure.cancel();
+      this.sync.checkCommandOwner();
       status("working");
     }
     if (e.type === "compaction_end" && !e.errorMessage && !e.aborted) {

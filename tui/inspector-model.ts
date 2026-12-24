@@ -72,6 +72,42 @@ function baseFilter(entry: Entry, filter: number) {
 export function original(e: Entry) {
   return e.command ? `Command\n${e.command}\n\nOutput\n${e.body}` : e.body;
 }
+// A note can accompany visible blocks. Use only the supplied entry total,
+// never a reconstruction from the blocks or from the protected placeholder.
+function placeholderOnly(e: Entry) {
+  const blocks = e.blocks;
+  if (blocks?.at(-1)?.kind !== "note") {
+    return false;
+  }
+  return (
+    e.role !== "assistant" ||
+    !blocks.some((block) => {
+      if (block.kind === "note") {
+        return false;
+      }
+      if (block.kind !== "markdown") {
+        return !!(block.label.trim() || block.value.trim());
+      }
+      const text = block.value.trim();
+      return !!text && text !== "[Protected reasoning]";
+    })
+  );
+}
+// Only rank costs represented in the List. A local receipt isn't a zero-cost request entry.
+export function working(e: Entry) {
+  if (
+    e.role === "Private !!" ||
+    (e.body === "Hidden extension message" && e.role === "custom") ||
+    (e.body === "Protected entry" &&
+      !["user", "assistant", "toolResult", "Bash", "custom"].includes(
+        e.role,
+      )) ||
+    placeholderOnly(e)
+  ) {
+    return undefined;
+  }
+  return e.tokens;
+}
 export function size(bytes: number) {
   if (bytes < 1024) {
     return `${bytes} B`;
@@ -152,6 +188,7 @@ export type Bookmark = ReturnType<typeof bookmark>;
 export class InspectorModel {
   readonly index;
   readonly edits;
+  largestMatch: Entry | undefined;
   rows: Array<number> = [];
   position = 0;
   editing = false;
@@ -176,7 +213,7 @@ export class InspectorModel {
       this.state.expanded ||
       !!this.snapshot.proposal ||
       this.help ||
-      (!this.entry && !this.mapping)
+      (!this.rows.length && !this.mapping)
     );
   }
   notice = "";
@@ -185,6 +222,9 @@ export class InspectorModel {
     readonly snapshot: Snapshot,
     readonly state: Bookmark,
   ) {
+    if (state.token !== snapshot.token) {
+      Object.assign(state, bookmark(snapshot.token));
+    }
     this.index = snapshot.entries.map((e) =>
       `${e.title}\n${e.summary}\n${original(e)}\n${e.blocks?.map((b) => b.value).join("\n") ?? ""}`.toLowerCase(),
     );
@@ -201,12 +241,91 @@ export class InspectorModel {
     }
     this.refresh(true);
   }
+  get hidden() {
+    return this.position < 0;
+  }
+  // Only display coordinates and already-rendered text, never actions or marks.
+  reading?: {
+    id: string;
+    offset: number;
+    rows: ReadonlyArray<string>;
+    top: number;
+    width: number;
+    lastWidth: number;
+    lastHeight: number;
+    raw: boolean;
+    query: string;
+  };
+  private returnTo?: Pick<
+    Bookmark,
+    "id" | "offset" | "filter" | "query" | "raw" | "largest"
+  > & {
+    mapping: boolean;
+    original: boolean;
+    reading: InspectorModel["reading"];
+  };
+  get hasDetour() {
+    return !!this.returnTo;
+  }
+  get canBack() {
+    return !!this.returnTo || (this.hidden && !!this.state.id);
+  }
+  detour() {
+    if (this.entry && !this.returnTo) {
+      const { id, offset, filter, query, raw, largest, hive } = this.state;
+      this.returnTo = {
+        id,
+        offset,
+        filter,
+        query,
+        raw,
+        largest,
+        reading: this.reading && { ...this.reading },
+        mapping: hive.active,
+        original: hive.original,
+      };
+    }
+  }
+  back() {
+    const saved = this.returnTo;
+    this.returnTo = undefined;
+    if (saved) {
+      const { mapping, original, reading, ...state } = saved;
+      this.reading = reading;
+      Object.assign(this.state, state);
+      const hive = this.state.hive;
+      if (hive.active !== mapping) {
+        hive.marks.clear();
+      }
+      hive.active = mapping;
+      hive.original = original;
+      if (this.tab === "Marked" && !hive.marks.has(state.id)) {
+        this.state.filter = 0;
+      }
+    } else {
+      this.state.filter = 0;
+      this.state.query = "";
+    }
+    this.seek = false;
+    this.refresh(true);
+  }
   get entry() {
     const index = this.rows[this.position];
     return index === undefined ? undefined : this.snapshot.entries[index];
   }
+  private considerMatch(e: Entry) {
+    if (
+      !this.state.hive.active &&
+      !e.omitted &&
+      (working(e) ?? 0) > (this.largestMatch?.tokens ?? 0)
+    ) {
+      this.largestMatch = e;
+    }
+  }
   refresh(restore = false) {
     const { query, hive } = this.state;
+    this.largestMatch = undefined;
+
     const exact: Array<number> = [],
       fuzzy: Array<number> = [];
     for (const [i, e] of this.snapshot.entries.entries()) {
@@ -216,17 +335,23 @@ export class InspectorModel {
       const hit = findText(present(this.index[i]), query);
       if (hit) {
         (hit.rank ? fuzzy : exact).push(i);
+        this.considerMatch(e);
       }
     }
     if (this.state.largest && !hive.active) {
-      const bytes = (i: number) => present(this.snapshot.entries[i]).bytes;
+      const cost = (i: number) =>
+        working(present(this.snapshot.entries[i])) ?? -1;
       for (const group of [exact, fuzzy]) {
-        group.sort((a, b) => bytes(b) - bytes(a));
+        group.sort((a, b) => cost(b) - cost(a));
       }
     }
     this.rows = hive.active
       ? hive.arrange(this, new Set([...exact, ...fuzzy]))
       : [...exact, ...fuzzy];
+    // A vanished ID leaves no selection. Sorting or filtering is not a selection.
+    if (this.hidden && !this.state.id) {
+      return;
+    }
     this.restorePosition(restore);
   }
   private restorePosition(restore: boolean) {
@@ -234,25 +359,65 @@ export class InspectorModel {
     const saved = restore
       ? this.rows.findIndex((i) => this.snapshot.entries[i]?.id === id)
       : -1;
+    // The detour ends on returning to the view, even after selecting a different row.
+    const point = this.returnTo;
+    if (
+      point &&
+      point.query === this.state.query &&
+      point.filter === this.state.filter &&
+      point.mapping === this.mapping
+    ) {
+      this.returnTo = undefined;
+    }
     if (saved >= 0) {
       this.position = saved;
       return;
     }
-    if (!this.rows.length) {
+    if (id && (restore || !this.rows.length)) {
       this.state.expanded = false;
+      this.position = -1;
+      if (!this.snapshot.entries.some((e) => e.id === id)) {
+        this.state.id = "";
+        this.state.offset = 0;
+        this.state.hive.marks.clear();
+        this.notice = "Selection unavailable";
+      }
+      return;
     }
     this.select(0);
   }
   select(position: number) {
+    if (!this.rows.length) {
+      return;
+    }
     this.position = Math.max(0, Math.min(position, this.rows.length - 1));
     this.state.id = this.entry?.id ?? "";
     this.state.offset = 0;
     this.seek = !!this.state.query;
   }
   filter(delta: number) {
+    this.detour();
     this.state.filter =
       (this.state.filter + delta + this.tabs.length) % this.tabs.length;
-    this.refresh(this.mapping);
+    this.refresh(true);
+  }
+  private clearSearch() {
+    this.editing = false;
+    const point = this.returnTo;
+    if (
+      this.hidden &&
+      point &&
+      !point.query &&
+      point.id === this.state.id &&
+      point.filter === this.state.filter &&
+      point.mapping === this.mapping
+    ) {
+      this.back();
+      return;
+    }
+    this.seek = false;
+    this.state.query = "";
+    this.refresh(true);
   }
   escape() {
     if (this.help) {
@@ -260,9 +425,7 @@ export class InspectorModel {
     } else if (this.state.expanded) {
       this.state.expanded = false;
     } else if (this.editing || this.state.query) {
-      this.state.query = "";
-      this.editing = false;
-      this.refresh(true);
+      this.clearSearch();
     } else if (this.state.hive.marks.size) {
       this.state.hive.clear(this);
     } else if (this.state.hive.active) {
@@ -272,4 +435,22 @@ export class InspectorModel {
     }
     return true;
   }
+}
+
+export function scrollDelta(key: string, page: number) {
+  const half = Math.max(1, Math.floor(page / 2));
+  return new Map([
+    ["up", -1],
+    ["down", 1],
+    ["j", 1],
+    ["k", -1],
+    ["ctrl+n", 1],
+    ["ctrl+p", -1],
+    ["ctrl+d", half],
+    ["ctrl+u", -half],
+    ["pageDown", page],
+    ["pageUp", -page],
+    ["home", -Number.MAX_SAFE_INTEGER],
+    ["end", Number.MAX_SAFE_INTEGER],
+  ]).get(key);
 }

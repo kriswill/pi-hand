@@ -105,7 +105,20 @@ export const prompts = (h: Host) =>
   h.sent.filter((x) => JSON.stringify(x).startsWith('{"type":"prompt"'));
 
 // The real ownership path: Pi's state reply, then its messages and commands.
+// History waits for a busy run, so settle it and answer the second refresh.
 export function finishSwitch(h: Host, sessionId: string) {
+  answerRefresh(h, sessionId);
+  if (h.client.run.busy) {
+    expect(h.session.ready).toBe(false);
+    h.events.receive({ type: "agent_settled", aborted: false });
+    answerRefresh(h, sessionId);
+  }
+  expect([h.session.state?.sessionId, h.session.ready]).toEqual([
+    sessionId,
+    true,
+  ]);
+}
+function answerRefresh(h: Host, sessionId: string) {
   h.sync.response({
     ...state,
     id: required(h.session.syncing),
@@ -130,8 +143,4 @@ export function finishSwitch(h: Host, sessionId: string) {
     success: true,
     data: { commands: [] },
   });
-  expect([h.session.state?.sessionId, h.session.ready]).toEqual([
-    sessionId,
-    true,
-  ]);
 }

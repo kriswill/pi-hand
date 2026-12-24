@@ -21,7 +21,11 @@ export class Drafts {
   // Drafts waiting for /recover: returned with an error, unconfirmed or never sent.
   private readonly rejected: Array<Draft> = [];
   private reading?: AbortController;
-  private submitting?: Draft & { id: string; blocked?: boolean };
+  private submitting?: Draft & {
+    id: string;
+    owner?: string;
+    blocked?: boolean;
+  };
   justStaged = false;
   constructor(private readonly client: Client) {
     this.pictures = new Attachments(client.editor);
@@ -44,8 +48,14 @@ export class Drafts {
     return !!this.reading;
   }
 
-  sent(id: string, draft: Draft) {
-    this.submitting = { id, ...draft };
+  sent(id: string, draft: Draft, command = false) {
+    const { session } = this.client;
+    session.commandPending = command;
+    this.submitting = {
+      id,
+      ...draft,
+      owner: command ? session.state?.sessionId : undefined,
+    };
   }
 
   // The profile stopped this prompt before any request. Its reply still counts
@@ -62,8 +72,20 @@ export class Drafts {
     }
     if (!success || this.submitting.blocked) {
       this.client.devHandoff?.reset();
-      this.restore(this.submitting);
+      const { owner } = this.submitting;
+      if (owner && owner !== this.client.session.state?.sessionId) {
+        this.parked.set(owner, [
+          ...(this.parked.get(owner) ?? []),
+          this.submitting,
+        ]);
+        this.client.chat.note(
+          "Rejected command held in memory. Use /recover parked.",
+        );
+      } else {
+        this.restore(this.submitting);
+      }
     }
+    this.client.session.commandPending = false;
     this.submitting = undefined;
   }
 
@@ -78,17 +100,24 @@ export class Drafts {
   get hasParked() {
     return this.parked.size > 0;
   }
+  private unsent() {
+    const work = this.rejected.splice(0);
+    // A pending command may itself have switched sessions. Keep its receipt
+    // bound to its original owner until Pi acknowledges it.
+    if (this.submitting && !this.client.session.commandPending) {
+      const { blocked, ...draft } = this.submitting;
+      work.push({ ...draft, uncertain: !blocked });
+      this.submitting = undefined;
+    }
+    return work;
+  }
   changeSession(next: string, approved: boolean) {
     const { editor, session } = this.client;
     const previous = session.state?.sessionId;
     if (previous === undefined) {
       return;
     }
-    const work = this.rejected.splice(0);
-    if (this.submitting) {
-      const { blocked, ...draft } = this.submitting;
-      work.push({ ...draft, uncertain: !blocked });
-    }
+    const work = this.unsent();
     const text = editor.getExpandedText();
     if (!approved && (text || this.pictures.count)) {
       work.push({ text, pictures: this.pictures.current });
@@ -109,7 +138,6 @@ export class Drafts {
         (this.notice ?? "") + " Use /recover for drafts held in this session.";
     }
     this.cancelPaste();
-    this.submitting = undefined;
     if (!approved) {
       this.justStaged = false;
       this.pictures.show();
