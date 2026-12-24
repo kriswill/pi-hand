@@ -20,6 +20,8 @@ import { repository } from "../src/config/source.ts";
 import { required } from "./required.ts";
 
 const source = join(import.meta.dir, "..");
+// The package brings its own Pi. The shared fixture only wants one to exist.
+process.env.PI_HAND_TEST_BIN ??= join(source, "scripts/bun-bin/pi");
 export type Runtime = "node" | "bun";
 
 export const home = realpathSync(mkdtempSync(join(tmpdir(), "packaged-")));
@@ -43,9 +45,9 @@ function unpack() {
   for (const name of readdirSync(join(source, "src"), { recursive: true })) {
     const file = join("src", String(name));
     if (file.endsWith(".ts")) {
-      assert.equal(
-        readFileSync(join(root, file), "utf8"),
-        readFileSync(join(source, file), "utf8"),
+      assert.ok(
+        readFileSync(join(root, file), "utf8") ===
+          readFileSync(join(source, file), "utf8"),
         `Stale package (${file}): run bun run pack:npm`,
       );
     }
@@ -67,7 +69,9 @@ function install() {
   }
   // The same parser, but each process that loads it leaves its ID.
   const parser = join(beside, "smol-toml");
-  cpSync(join(modules, "smol-toml"), parser, { recursive: true });
+  // Follow links: noting loads in a linked package would edit the original.
+  cpSync(realpathSync(join(modules, "smol-toml")), parser, { recursive: true });
+  assert.equal(realpathSync(parser), parser);
   const note = `appendFileSync(${JSON.stringify(loads)}, process.pid + "\\n");\n`;
   for (const [name, load] of [
     ["index.js", 'import { appendFileSync } from "node:fs";'],
