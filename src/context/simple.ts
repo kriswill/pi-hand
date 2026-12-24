@@ -112,7 +112,7 @@ function section(title: string, rows: Array<[string, string]>) {
     ...rows.map(([command, use]) => `  pictx ${command.padEnd(17)}  ${use}`),
   ];
 }
-function reference(access: Access, archive = false, image = false) {
+export function reference(access: Access, archive = false, image = false) {
   const { edit, exports } = access;
   const discover: Array<[string, string]> = [
     ["review", "Rank earlier results by size"],

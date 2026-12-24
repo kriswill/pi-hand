@@ -50,6 +50,7 @@ export function registerProfile(
   const profile = profileServices(pi, standalone, dev, extra);
   startSessions(profile);
   configurePrompt(profile);
+  extra?.guide?.(profile);
   registerHand(profile);
 }
 function profileServices(
@@ -352,6 +353,7 @@ function startSessions(profile: Profile) {
         (current) => !writes() || !permitted(current) || proposals.declined(),
         profile.images,
         (current) => simpleAccess(profile, current),
+        state.preview,
       );
       state.configureTitles = registerBash(
         pi,
@@ -382,6 +384,8 @@ function configurePrompt(profile: Profile) {
     state.policy = undefined;
     const prompt = composePrompt(event.systemPromptOptions, {
       standalone,
+      requestGuide:
+        !!profile.extra?.guide && canReload(ctx) && profile.extra.enabled(ctx),
       dev: profile.dev,
       canReload: () => canReload(ctx),
       questions: questions(profile, ctx),
@@ -442,7 +446,7 @@ function registerHand({
   function showStatus(ctx: ExtensionContext) {
     const tools = pi.getActiveTools().join(", ") || "none";
     ctx.ui.notify(
-      `pi-hand ${enabled() ? "on" : "off"} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? " · feedback requested" : ""}${telemetry.label(ctx)}`,
+      `pi-hand ${enabled() ? "on" : "off"} · tools: ${tools} · ${contextLabel(ctx.getContextUsage())} · ${ui.label}${feedback.active() ? " · feedback requested" : ""}${telemetry.label(ctx)}${state.settings?.() ?? ""}`,
       "info",
     );
   }
@@ -462,6 +466,9 @@ function showTelemetry(
   ctx.ui.notify(`pi-hand${telemetry.label(ctx) || " · telemetry off"}`, "info");
 }
 type ProfileState = {
+  // Set by the source-only guide. Installed clients leave both unset.
+  preview?: (ctx: ExtensionContext) => string | undefined;
+  settings?: () => string;
   installed: boolean;
   configureTitles?: ReturnType<typeof registerBash>;
   policy?: (ctx: ExtensionContext) => boolean;

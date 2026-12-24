@@ -210,3 +210,50 @@ For several summaries at once, the model can edit a file with an ordinary script
 Each export allows one apply. The copy is deleted after that attempt, when the run settles, or on a branch change, compaction or normal exit. A killed process can leave `pi-hand-context-*` in the temporary directory. The directory is private to your user, not a sandbox: other programs you run can read it. For a few short summaries, typed `pictx tidy` uses less context.
 
 In these sessions, an empty `pictx` also lists export and apply. Run `bun tests/dev-receipts.ts` for the loopback wire checks.
+
+### Context reference and settings (development candidate)
+
+In a trusted, saved `bun start` session on Linux or macOS, with Bash, the default prompt and context edits available, the model sees a short pictx reference in the request copy of its system prompt. It lists only the commands this session can use now. No tool call, message or history entry is added. Installed clients, the extension and Windows source sessions do not have it.
+
+`pictx system-prompt` in Bash prints **only** that block, never the rest of the prompt or your settings files. Like any command, it stays in history. The reference grants nothing: edits, export and recall keep their own approvals.
+
+```toml
+[pictx]
+guide = "inline" # inline | first-call | off
+introduction = "Retain the measurements you still need."
+
+# Omit this table to inherit. An empty table turns inherited reminders off.
+[pictx.reminders]
+"20" = "Keep new observations focused."
+"40" = "At a natural break, review earlier results with pictx."
+"80" = "Before more large reads, use pictx to review earlier results."
+```
+
+- `inline` is the default, without reminders. No file is needed.
+- `first-call` asks the model to run `pictx` first instead. It is a request, not an enforced call. If an edit is declined or input is queued, the instruction is withdrawn until edits are available again.
+- `off` keeps only the fixed protections, which appear in every mode.
+
+#### Settings files
+
+| Start | Settings |
+|---|---|
+| `bun start --config PATH` | Built-in values plus **only** this file |
+| `PI_HAND_CONFIG=PATH bun start` | The same, when `--config` is absent |
+| `bun start` | Built in, then your personal file, then this checkout’s approved `.pi-hand/config.toml` |
+
+Start from the checkout’s root, as for every `bun start` session. The session works there, so this is also the only project whose settings apply. pi-hand refuses other starting directories: Bun can load code and environment files from the directory it starts in before pi-hand runs. **Never run Bun from a directory you do not trust.**
+
+- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative.
+- **Safe files only:** personal and selected files must be regular files that other users cannot change. If your umask is 002, run `chmod go-w` on them. Links are refused, including those made by Home Manager; use `--config` with the link’s target.
+- **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders.
+- **Limits:** 8 KiB, known keys only, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. This does not judge meaning. Do not put secrets here.
+
+**Checkout settings need two decisions.** Pi must have a saved trust decision for the checkout (run `pi` there, then `/trust`; trust by default does not count). You must then approve the exact contents, shown before the first request with No selected. Any change asks again. A decline keeps your other settings and lasts for the session, until a live reload. Removing Pi’s trust applies from your next message.
+
+**While a session runs,** the chosen files stay fixed, including across live reloads. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. If a session has never had valid settings, nothing is sent and your text and images return to the editor. Changed settings can cost cache reuse.
+
+`bun start config show` lists the files used or ignored, each value’s source and a 12-character identifier. It never prints your wording, contacts a model or starts a session. It predicts from saved trust and approvals; compare its identifier with `/hand` in the session.
+
+Approvals and reminder markers live in `$XDG_STATE_HOME/pi-hand` (default `~/.local/state/pi-hand`), never beside a settings file. Delete a file under `approvals` there to withdraw that approval. Installed clients reject `--config` and ignore `PI_HAND_CONFIG`. Windows source sessions refuse both.
+
+Run `bun tests/inline-guide.ts`, `bun tests/config-wire.ts` and `bun tests/config-terminal.ts` for the loopback checks. The responder scripts every call and reports synthetic usage, so these checks show delivery, not model behavior or cache use.

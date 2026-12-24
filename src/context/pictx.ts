@@ -99,10 +99,13 @@ export function discovery(
   blocked?: (ctx: ExtensionContext) => boolean,
   images?: ReturnType<typeof setupImageWindow>,
   simple?: Simple,
+  preview?: (ctx: ExtensionContext) => string | undefined,
 ): Helper {
   return async (command, _id, ctx, signal) => {
     try {
-      const invalid = validate(pi, ctx, command, signal);
+      const invalid =
+        validate(pi, ctx, command, signal) ??
+        previewResult(command, ctx, preview);
       if (invalid) {
         return invalid;
       }
@@ -305,6 +308,17 @@ function pageResult(
   );
 }
 
+function previewResult(
+  command: string,
+  ctx: ExtensionContext,
+  preview?: (ctx: ExtensionContext) => string | undefined,
+) {
+  if (command !== "pictx system-prompt" || !preview) {
+    return undefined;
+  }
+  const text = preview(ctx);
+  return text ? result(text) : unavailable();
+}
 function hasCheckpoint(ctx: ExtensionContext) {
   return ctx.sessionManager.getBranch().some((e) => e.type === "compaction");
 }

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 
 const root = import.meta.dir;
+const launch = process.cwd();
 process.chdir(root);
 if (
   !existsSync(
@@ -21,8 +22,24 @@ if (
 Reflect.set(globalThis, Symbol.for("pi-hand.dev.source"), import.meta.path);
 if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   await import("./tests/native-rpc.ts");
-} else if (process.platform === "win32") {
-  await import("./scripts/dev-windows.ts");
 } else {
-  await import("./tui/main.ts");
+  const args = await configured();
+  if (args) {
+    process.argv.splice(2, process.argv.length, ...args);
+    await (process.platform === "win32"
+      ? import("./scripts/dev-windows.ts")
+      : import("./tui/main.ts"));
+  }
+}
+async function configured() {
+  const { prepare } = await import("./dev/config-launch.ts");
+  try {
+    return prepare(process.argv.slice(2), launch, root);
+  } catch (error) {
+    process.stderr.write(
+      `${error instanceof Error ? error.message : "Configuration failed."}\n`,
+    );
+    process.exitCode = 1;
+    return undefined;
+  }
 }

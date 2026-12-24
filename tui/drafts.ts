@@ -17,7 +17,7 @@ export class Drafts {
   readonly paste: ReturnType<typeof pasteChoice>;
   private readonly rejected: Array<Draft> = [];
   private reading?: AbortController;
-  private submitting?: Draft & { id: string };
+  private submitting?: Draft & { id: string; unsent?: boolean };
   justStaged = false;
   constructor(private readonly client: Client) {
     this.pictures = new Attachments(client.editor);
@@ -44,11 +44,19 @@ export class Drafts {
     this.submitting = { id, ...draft };
   }
 
+  // The profile stopped this prompt before any request. Its reply still counts
+  // as success for Pi, so remember to give the text and images back.
+  returned() {
+    if (this.submitting) {
+      this.submitting.unsent = true;
+    }
+  }
+
   acknowledge(id: string | undefined, success: boolean) {
     if (!this.submitting || this.submitting.id !== id) {
       return;
     }
-    if (!success) {
+    if (!success || this.submitting.unsent) {
       this.client.devHandoff?.reset();
       this.restore(this.submitting);
     }

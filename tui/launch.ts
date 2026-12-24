@@ -4,6 +4,12 @@ import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
 import { strategies } from "../src/context/strategy.ts";
 import type { Options } from "./rpc.ts";
 import { noModel } from "./login.ts";
+import { field, objectJSON } from "../src/values.ts";
+import { checkoutLauncher, quotePosix } from "./platform.ts";
+
+// Added by start.ts only: which configuration files this session may read.
+// Live reloads forward it; a printed resume command names just an explicit file.
+const pinned = "--hand-settings";
 
 // Forwarded flags. Reload replaces selectors from the live snapshot. Printed
 // resume commands only include policy flags, never arbitrary argument values.
@@ -32,6 +38,7 @@ const flags = new Map<string, Policy>([
   ["--hand-pictx", { resume: "experiment" }],
   ["--hand-proposals", { resume: "experiment" }],
   ["--hand-strategy", { value: true, resume: "experiment" }],
+  ...(checkoutLauncher ? [[pinned, { value: true }] as const] : []),
 ]);
 
 function option(arg: string, input: Iterator<string, undefined>, usage = "") {
@@ -95,9 +102,27 @@ export function parseLaunch(argv: Array<string>, usage: string) {
   };
 }
 
+// An explicit file is part of what makes a session reproducible. Print its
+// absolute path, or no hint at all if a terminal could misread it.
+function selectedFile(args: Array<string>) {
+  const at = args.indexOf(pinned);
+  const file =
+    at < 0 ? undefined : field(objectJSON(args[at + 1] ?? ""), "explicit");
+  if (typeof file !== "string") {
+    return [];
+  }
+  return /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(file)
+    ? undefined
+    : ["--config", quotePosix(file)];
+}
 export function resumeFlags(config: Options) {
   const experiment = config.args.includes("--hand-pictx");
+  const selected = selectedFile(config.args);
+  if (!selected) {
+    return undefined;
+  }
   const result = config.telemetry === false ? ["--no-hand-telemetry"] : [];
+  result.push(...selected);
   for (const { policy, tokens } of forwarded(config.args)) {
     if (
       policy.resume !== "always" &&
