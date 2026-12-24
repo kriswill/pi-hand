@@ -40,6 +40,9 @@ function within(parent: string, path: string) {
   const name = relative(parent, path);
   return name !== ".." && !name.startsWith(".." + sep) && !isAbsolute(name);
 }
+// Paths can contain anything a repository chooses to put in them.
+export const printable = (path: string) =>
+  path.replaceAll(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, "�");
 export type Kind = "selected" | "personal" | "project";
 const owner = BigInt(process.getuid?.() ?? -1);
 
@@ -68,11 +71,12 @@ export function checkOwned(dir: string) {
   for (const child of ["", ...relative(part, dir).split(sep)]) {
     part = join(part, child);
     const s = stat(part);
-    need(s.isDirectory(), "is inside a link or special directory");
-    need(s.uid === owner, "is inside a directory you do not own");
+    const name = `directory ${printable(part)}`;
+    need(s.isDirectory(), `${name} is a link or special file`);
+    need(s.uid === owner, `${name} is not owned by you`);
     need(
       (s.mode & 0o022n) === 0n,
-      "is inside a directory other users can change; remove group/other write access",
+      `${name} can be changed by other users; remove group/other write access`,
     );
   }
 }

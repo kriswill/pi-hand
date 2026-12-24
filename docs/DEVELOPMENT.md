@@ -244,7 +244,7 @@ introduction = "Retain the measurements you still need."
 Start from the checkout’s root, as for every `bun start` session. The session works there, so this is also the only project whose settings apply. pi-hand refuses other starting directories: Bun can load code and environment files from the directory it starts in before pi-hand runs. **Never run Bun from a directory you do not trust.**
 
 - **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative.
-- **Safe files only:** personal and selected files must be regular files that other users cannot change. If your umask is 002, run `chmod go-w` on them. Links are refused, including those made by Home Manager; use `--config` with the link’s target.
+- **Safe files only:** personal and selected files must be regular files that other users cannot change. For personal settings and private state, you must also own the directories from your home (or external configuration or state root) down, and other users must not be able to write to them. With umask 002, check both files and directories. Run `chmod go-w` on the affected file or named directory if it should be private; do not change shared directories. Links are refused, including those made by Home Manager; use `--config` with the link’s target.
 - **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders.
 - **Limits:** 8 KiB, known keys only, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. This does not judge meaning. Do not put secrets here.
 

@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { linkSync, realpathSync, symlinkSync } from "node:fs";
+import { chmodSync, linkSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readConfig } from "../dev/config-file.ts";
 import {
@@ -100,6 +100,15 @@ const reason = (path: string, kind: "selected" | "personal" | "project") => {
   }
 };
 
+test("personal refusal identifies the writable ancestor, not the safe file", () => {
+  const path = t.write("shared/pi-hand/config.toml", "ok");
+  for (const dir of [t.at("shared"), dirname(path)]) {
+    chmodSync(dir, 0o775);
+    expect(reason(path, "personal")).toContain(`directory ${dir} `);
+    chmodSync(dir, 0o755);
+  }
+  expect(readConfig(path, "personal")).toBe("ok");
+});
 test("reads are bounded to one safe regular file and never quote it", () => {
   const good = t.write("cfg/pi-hand/config.toml", "ok");
   expect(readConfig(good, "personal")).toBe("ok");
