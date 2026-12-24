@@ -8,6 +8,8 @@ import type {
   ContextEvent,
   ExtensionContext,
   SessionEntry,
+  CustomEntry,
+  SessionProjection,
 } from "@earendil-works/pi-coding-agent";
 import { inventory } from "./inventory.ts";
 
@@ -192,7 +194,13 @@ export function readView(
     "buildSessionProjection" | "getBranch"
   >,
 ) {
-  const { rows, pairs } = inventory(manager.buildSessionProjection());
+  return inspectProjection(manager, manager.buildSessionProjection());
+}
+export function inspectProjection(
+  manager: Pick<ExtensionContext["sessionManager"], "getBranch">,
+  projection: SessionProjection,
+) {
+  const { rows, pairs } = inventory(projection);
   const active = new Map<string, Decision>();
   const manual = new Set<string>();
   const groups = new Map<string, Batch>(); // exact inverse for each active member
@@ -207,14 +215,7 @@ export function readView(
       continue;
     }
     imageUndo = undefined;
-    if (version === 2 || version === 3) {
-      if (!isBatch(entry.data, version)) {
-        return bad();
-      }
-      undo = applyGroup(entry.data, entry.id, { active, groups, manual, undo });
-    } else {
-      undo = applyDecision(validate(entry.data), { active, groups, manual });
-    }
+    undo = replayBash(entry, { active, groups, manual, undo });
   }
   // Validate record shapes during replay, but only require targets that still
   // affect the projection. A restored target may since have been edited by Pi.
@@ -315,6 +316,18 @@ type Replay = {
   groups: Map<string, Batch>;
   undo?: Decision | Batch;
 };
+// Shared record validation and state transitions. Callers still verify target
+// membership and digests against their own retained inventory.
+export function replayBash(entry: CustomEntry, state: Replay) {
+  const version = field(entry.data, "v");
+  if (version === 2 || version === 3) {
+    if (!isBatch(entry.data, version)) {
+      return bad();
+    }
+    return applyGroup(entry.data, entry.id, state);
+  }
+  return applyDecision(validate(entry.data), state);
+}
 function applyGroup(
   batch: Batch,
   id: string,

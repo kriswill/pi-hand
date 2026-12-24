@@ -48,6 +48,8 @@ src/context/proposal-parser.ts
 src/context/proposals.ts
 src/context/recall.ts
 src/context/receipt.ts
+src/context/retained-edits.ts
+src/context/retained-series.ts
 src/context/review.ts
 src/context/rollover.ts
 src/context/settled.ts
