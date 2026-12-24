@@ -45,6 +45,8 @@ Ctrl+Q does less here than in Pi:
 
 - **When no run is active, it does nothing** and shows no message, including during manual compaction. Your draft stays. When the model is idle, press Enter to send it. Pi would submit or queue it.
 - **It never runs commands or quits.** It queues prompts, prompt templates and skills. Pi would also run extension commands.
+- **It queues what you typed, not the highlighted suggestion.** You can type `/review` and press Ctrl+Q while suggestions are open. If the name is not exact or you have moved to another suggestion, nothing is queued and a note says why.
+- **It does nothing while something else has the keyboard,** such as a picker, a dialog, a pasted image path or `@` file suggestions. Your draft stays.
 
 Staged pictures go with an ordinary prompt. Templates and skills leave them staged for your next prompt, as Enter does.
 
@@ -68,7 +70,13 @@ On native Windows, **Ctrl+Z** undoes one step in whatever you are editing:
 
 Undo stops at text pi-hand put there for you, such as a draft from `/recover` or a prompt that came back. It won't clear that text or bring back an earlier draft, a sent prompt or another session's text. It does not stop work or rewind the conversation, and does nothing in dialogs and pickers. There is no redo.
 
-Windows Terminal uses Ctrl+Minus to zoom out, so pi-hand's other undo key, Ctrl+-, only works if you forward it. WSL keeps Ctrl+- and does not use Ctrl+Z.
+Windows Terminal uses Ctrl+Minus to zoom out, so pi-hand's other undo key, Ctrl+-, only works if you forward it.
+
+WSL keeps Ctrl+- and does not use Ctrl+Z. Undo there has weaker limits:
+
+- It won't bring back a follow-up you sent, including a template or skill.
+- It can bring back a template, skill or command you sent by pressing Enter while its suggestions were open. Check before sending it again.
+- It can clear a draft pi-hand put back. Press ↑ in the empty editor to find a prompt you had submitted.
 
 ### Windows Terminal shortcuts and pictures
 

@@ -1,6 +1,6 @@
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { describe, expect, test } from "bun:test";
-import { helpPanel } from "../tui/commands.ts";
+import { catalog, helpPanel } from "../tui/commands.ts";
 import { followUpKey } from "../tui/platform.ts";
 import { ReloadDraft } from "../tui/reload.ts";
 import {
@@ -255,7 +255,11 @@ function commands(open: Open) {
   });
 }
 const covers: Record<string, (h: Host) => void> = {
-  "slash menu": (h) => h.key("/stat"),
+  "partial slash name": (h) => {
+    h.client.menu.items = catalog([]);
+    h.key(...Array.from("/stat"));
+    expect(h.client.menu.active).toBe(true);
+  },
   picker: (h) => {
     h.client.menu.choose("Pick", [], () => {});
     h.key("draft");

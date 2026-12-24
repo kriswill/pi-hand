@@ -22,12 +22,27 @@ function covered(client: Client, drafts: Drafts) {
   const { dialog, menu, ui, editor } = client;
   return (
     dialog.active ||
-    menu.active ||
+    (menu.active && !menu.suggesting) ||
     drafts.paste.active ||
     drafts.readingClipboard ||
     ui.hasOverlay() ||
     editor.isShowingAutocomplete()
   );
+}
+
+// Suggestions open while a slash name is typed. Queue only the exact name typed,
+// never the highlighted one.
+function suggestionHint({ menu }: Client, text: string) {
+  if (!menu.suggesting) {
+    return;
+  }
+  if (!menu.items.some(({ name }) => "/" + name === text)) {
+    return "Not queued. Ctrl+Q needs the exact name of a template or skill.";
+  }
+  if (menu.selectedOther(text)) {
+    return "Not queued. Another suggestion is selected. Tab uses it; Esc keeps your text.";
+  }
+  return;
 }
 
 // These checks run before touching the editor. A later refusal by the image
@@ -48,7 +63,10 @@ export function sendFollowUp(
   if (!text.trim()) {
     return;
   }
-  if (!queueable(client, text)) {
+  const hint = suggestionHint(client, text);
+  if (hint) {
+    chat.note(hint);
+  } else if (!queueable(client, text)) {
     chat.note("Ctrl+Q queues prompts. Press Enter to run a command.");
   } else if (!session.ready || drafts.pending || session.shell.running) {
     chat.note("Not queued yet. Press Ctrl+Q again when ready.");

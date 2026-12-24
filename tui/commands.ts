@@ -322,6 +322,14 @@ export class CommandMenu {
   get choosing() {
     return !!this.choices;
   }
+  // Suggestions for typed slash text. Pickers and the shortcut panel own input.
+  get suggesting() {
+    return !this.choices && !this.shortcuts && !!this.shown.length;
+  }
+  // The operator moved to a suggestion other than the text they typed.
+  selectedOther(text: string) {
+    return this.moved && "/" + this.shown[this.index]?.name !== text;
+  }
   render(width: number) {
     const limit = Math.max(1, this.height() - 7);
     if (this.shortcuts) {

@@ -299,7 +299,9 @@ export class Submission {
     if (id) {
       this.resetHandoff(slash);
       drafts.sent(id, { text, pictures: staged });
-      this.forgetFollowUp(slash, followUp);
+      if (followUp) {
+        this.forgetFollowUp(action);
+      }
     }
     drafts.releaseStaged(staged);
     if (!id) {
@@ -312,9 +314,10 @@ export class Submission {
       !this.client.session.state?.model?.input.includes("image")
     );
   }
-  // Enter already cleared undo. Follow-up keys clear the editor another way.
-  private forgetFollowUp(slash: boolean, followUp: boolean) {
-    if (followUp && !slash) {
+  // Follow-up keys empty the editor with setText, which leaves the sent text in
+  // undo. An extension command is not queued, so its text may still return.
+  private forgetFollowUp(action: ReturnType<typeof resolveCommand>) {
+    if (action.kind !== "remote" || action.source !== "extension") {
       this.client.editor.forgetSent();
     }
   }

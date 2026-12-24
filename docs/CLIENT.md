@@ -120,7 +120,7 @@ Check the installer, destination and exact version. Type `yes` to install or pre
 
 ## Command discovery
 
-Type `/` to browse up to eight commands at a time. Names match case-insensitively: exact, prefix, then substring. ↑/↓ move, Tab completes, Enter runs an exact or deliberately selected command. Unselected partial names complete first except for help and status. Esc dismisses the menu without dropping the draft. `?` on an empty line toggles shortcuts. `/help` groups the same catalog, including commands Pi reports; prompts and skills can invoke a model. `@` still uses Pi file completion.
+Type `/` to browse up to eight commands at a time. Names match case-insensitively: exact, prefix, then substring. ↑/↓ move, Tab completes, Enter runs an exact or deliberately selected command. Unselected partial names complete first except for help and status. On Windows and WSL, [Ctrl+Q](WINDOWS.md#follow-ups-and-new-lines) during a run queues a template or skill only if you typed its exact name. Esc dismisses the menu without dropping the draft. `?` on an empty line toggles shortcuts. `/help` groups the same catalog, including commands Pi reports; prompts and skills can invoke a model. `@` still uses Pi file completion.
 
 Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 
