@@ -23,7 +23,7 @@ import {
   resetDecision,
   validSummary,
 } from "./projection.ts";
-import type { Decision } from "./projection.ts";
+import type { ContextMessages, Decision, Settle } from "./projection.ts";
 
 const help =
   "/hand context [list [page] | inspect ID | exclude ID | summarize ID text | restore ID | undo | verify | reset]";
@@ -114,6 +114,7 @@ export function setupContext(
   enabled: () => boolean,
   proposals?: ReturnType<typeof setupProposals>,
   recall?: ReturnType<typeof setupRecall>,
+  settle: Settle = (_ctx, _view, messages) => messages,
 ) {
   const state = { pending: false, reviewing: false, warning: "", revision: 0 };
   const reset = (ctx: ExtensionContext) => {
@@ -150,16 +151,16 @@ export function setupContext(
   function hasWork() {
     return state.pending || proposals?.hasOutcome() || recall?.pending();
   }
-  function projection(
-    messages: Parameters<typeof project>[1],
-    ctx: ExtensionContext,
-  ) {
+  function projection(messages: ContextMessages, ctx: ExtensionContext) {
     const view = readView(ctx.sessionManager);
     const result = project(view, messages);
     state.warning = "";
-    const projected = result?.messages ?? messages;
+    const base = result?.messages ?? messages;
+    const projected = settle(ctx, view, base);
     const receipt =
-      recall?.report(view, projected, ctx) ?? proposals?.report(projected, ctx);
+      recall?.report(view, projected, ctx) ??
+      proposals?.report(projected, ctx) ??
+      (projected === base ? undefined : { messages: projected });
     recordReceipt(ctx.sessionManager, receipt?.messages);
     return receipt ?? result;
   }

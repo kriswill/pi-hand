@@ -50,6 +50,7 @@ src/context/recall.ts
 src/context/receipt.ts
 src/context/review.ts
 src/context/rollover.ts
+src/context/settled.ts
 src/context/simple.ts
 src/context/strategy.ts
 src/context/summary-draft.ts

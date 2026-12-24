@@ -1,3 +1,7 @@
+import type { Profile } from "./index.ts";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { canReview } from "./context/batch.ts";
+import { recallDestination } from "./context/recall.ts";
 import { showHint } from "./show-image.ts";
 import { askHint } from "./question.ts";
 import type { BeforeAgentStartEvent } from "@earendil-works/pi-coding-agent";
@@ -145,5 +149,24 @@ export function composePrompt(
       expected !== undefined &&
       prompt.startsWith(expected) &&
       tools.includes("bash"),
+  };
+}
+export function promptHints(profile: Profile, ctx: ExtensionContext) {
+  const { pi, state, advertise, proactive, automatic, pictx, feedback } =
+    profile;
+  if (!state.installed || !ctx.isProjectTrusted()) {
+    return;
+  }
+  const available = advertise(ctx);
+  return {
+    ...available,
+    simple: profile.simple(),
+    recall: available.recall && !!recallDestination(ctx),
+    proactive: proactive(),
+    automatic: automatic(),
+    review: canReview(pi, ctx),
+    batches: profile.batches(),
+    strategy:
+      pictx() && feedback.active() ? pi.getFlag("hand-strategy") : "passive",
   };
 }

@@ -155,6 +155,11 @@ test("the empty reference lists only commands this session accepts", () => {
       [...read, ...single],
       "Run edits alone. Each needs operator approval.",
     ],
+    [
+      { edit: true, exports: true, settled: true },
+      [...read, "export", "apply", ...single],
+      "Run edits alone. Export and edits need separate approvals.",
+    ],
   ];
   for (const [access, commands, rule] of cases) {
     const text = look([user], access);
@@ -163,6 +168,8 @@ test("the empty reference lists only commands this session accepts", () => {
     expect(text).toContain(rule);
     const listed = [...text.matchAll(/^ {2}pictx (.{17}) {2}\S/gmu)];
     expect(listed.map((m) => m[1]?.trimEnd())).toEqual(commands);
+    expect(text.includes("receipts")).toBe(access.settled === true);
+    expect(text.includes("JSON")).toBe(access.exports === true);
     expect(text).not.toMatch(/page \d|· 0 ·|id-\d/);
     for (const line of text.split("\n")) {
       expect(line.length).toBeLessThanOrEqual(68);
@@ -196,9 +203,10 @@ test("the stated eligibility matches the inventory, and a listed page stays shor
     );
   }
   expect(look([user, assistant, result], { edit: true })).toStartWith(heading);
-  const access = { edit: true };
+  const access = { edit: true, exports: true, settled: true };
   const text = look([user, assistant, result, stop, user], access);
   expect(text).toContain("pictx inspect id-1 · state and actions");
+  expect(text).toContain("pictx export alone");
   expect(text).not.toMatch(/Context Management|Discover|Manage|Eligible:/);
 });
 test("protected descriptions do not influence search, paging or errors", async () => {

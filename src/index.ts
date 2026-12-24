@@ -1,13 +1,13 @@
 import { setupImageWindow } from "./context/image-window.ts";
 import { clientAttached, publish } from "./client-channel.ts";
 import { simpleAccess } from "./context/simple.ts";
-import { contextCapabilities } from "./context/capabilities.ts";
+import { contextCapabilities, sourceSession } from "./context/capabilities.ts";
+import { settledReceipts } from "./context/settled.ts";
 import { setupTitles } from "./titles.ts";
-import { recallDestination, setupRecall } from "./context/recall.ts";
-import { composePrompt } from "./prompt.ts";
+import { setupRecall } from "./context/recall.ts";
+import { composePrompt, promptHints } from "./prompt.ts";
 import { setupMonitor } from "./context/monitor.ts";
 import { setupTelemetry } from "./telemetry.ts";
-import { canReview } from "./context/batch.ts";
 import { setupProposals } from "./context/proposals.ts";
 import { discovery } from "./context/pictx.ts";
 import { setupRollover } from "./context/rollover.ts";
@@ -67,6 +67,8 @@ function profileServices(
     enabled,
     pictx,
     (ctx) => state.policy?.(ctx) === true,
+    sourceSession(pi, dev && standalone, () => state.installed && enabled()),
+    extra,
   );
   const counters = reporting(pi, standalone, enabled, state, services);
   const profile = {
@@ -164,15 +166,19 @@ function contexts(
   enabled: () => boolean,
   pictx: () => boolean,
   allowed: (ctx: ExtensionContext) => boolean,
+  source: (ctx: ExtensionContext) => boolean,
+  extra?: DevCommand,
 ) {
   const caps = contextCapabilities(pi, standalone, enabled, pictx, allowed);
   const { proactive, automatic, writes, reads, batches, permitted } = caps;
+  const receipts = settledReceipts(pi, caps, source, extra);
   const proposals = setupProposals(
     pi,
     (ctx) => writes() && permitted(ctx),
     batches,
     proactive,
     automatic,
+    receipts.workspace?.compile,
   );
   pi.registerFlag("hand-recall", {
     type: "boolean",
@@ -186,10 +192,11 @@ function contexts(
     (ctx) => automatic() && writes() && permitted(ctx),
   );
   const monitor = setupMonitor(pi);
-  const context = setupContext(pi, enabled, proposals, recall);
+  const context = setupContext(pi, enabled, proposals, recall, receipts.settle);
   setupRollover(pi, pictx);
   return {
     images,
+    ...receipts,
     ...caps,
     proposals,
     recall,
@@ -300,16 +307,11 @@ function questions(
   );
 }
 function reloadGuard({ pi, state, dev, standalone, enabled }: Profile) {
-  const canReload = (ctx: ExtensionContext) =>
-    dev &&
-    standalone &&
-    state.installed &&
-    enabled() &&
-    clientAttached(pi, ctx) &&
-    ctx.isProjectTrusted() &&
-    !!ctx.sessionManager.getSessionFile() &&
-    pi.getActiveTools().includes("bash");
-  return canReload;
+  return sourceSession(
+    pi,
+    dev && standalone,
+    () => state.installed && enabled(),
+  );
 }
 function startSessions(profile: Profile) {
   const {
@@ -325,7 +327,6 @@ function startSessions(profile: Profile) {
     proactive,
     monitor,
     permitted,
-    dev,
   } = profile;
   const canReload = reloadGuard(profile);
   const notify = clientStatus(pi, enabled);
@@ -343,21 +344,22 @@ function startSessions(profile: Profile) {
     state.installed = !!bash && bash.sourceInfo.source === "builtin";
     state.configureTitles = undefined;
     if (state.installed) {
+      const helper = discovery(
+        pi,
+        writes() ? proposals.offer : undefined,
+        reads() ? recall : undefined,
+        proactive() ? monitor.reviewed : undefined,
+        (current) => !writes() || !permitted(current) || proposals.declined(),
+        profile.images,
+        (current) => simpleAccess(profile, current),
+      );
       state.configureTitles = registerBash(
         pi,
         ctx.cwd,
         compact,
         feedback.completed,
-        discovery(
-          pi,
-          writes() ? proposals.offer : undefined,
-          reads() ? recall : undefined,
-          proactive() ? monitor.reviewed : undefined,
-          (current) => !writes() || !permitted(current) || proposals.declined(),
-          profile.images,
-          (current) => simpleAccess(profile, current),
-        ),
-        dev ? canReload : undefined,
+        profile.workspace?.route(helper, proposals.offer) ?? helper,
+        profile.dev ? canReload : undefined,
         profile.extra,
         profile.standalone
           ? (current) => questions(profile, current)
@@ -370,18 +372,7 @@ function startSessions(profile: Profile) {
   });
 }
 function configurePrompt(profile: Profile) {
-  const {
-    pi,
-    enabled,
-    state,
-    standalone,
-    advertise,
-    proactive,
-    automatic,
-    pictx,
-    feedback,
-    titles,
-  } = profile;
+  const { pi, enabled, state, standalone, titles } = profile;
   const canReload = reloadGuard(profile);
   pi.on("before_agent_start", (event, ctx) => {
     if (!enabled()) {
@@ -395,25 +386,7 @@ function configurePrompt(profile: Profile) {
       canReload: () => canReload(ctx),
       questions: questions(profile, ctx),
       extra: profile.extra?.enabled(ctx) ? profile.extra.hint : undefined,
-      context: () => {
-        if (!state.installed || !ctx.isProjectTrusted()) {
-          return;
-        }
-        const available = advertise(ctx);
-        return {
-          ...available,
-          simple: profile.simple(),
-          recall: available.recall && !!recallDestination(ctx),
-          proactive: proactive(),
-          automatic: automatic(),
-          review: canReview(pi, ctx),
-          batches: profile.batches(),
-          strategy:
-            pictx() && feedback.active()
-              ? pi.getFlag("hand-strategy")
-              : "passive",
-        };
-      },
+      context: () => promptHints(profile, ctx),
     });
     const resolved = (current: ExtensionContext) =>
       prompt.resolved(current.getSystemPrompt(), pi.getActiveTools());

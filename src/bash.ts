@@ -68,6 +68,17 @@ export interface DevCommand {
     ctx: ExtensionContext,
     signal?: AbortSignal,
   ) => ReturnType<Bash["execute"]>;
+  workspace?: (
+    pi: ExtensionAPI,
+    allowed: (ctx: ExtensionContext) => boolean,
+  ) => Workspace;
+}
+// Compiles an edited copy to an ordinary proposal command, never an approval.
+export interface Workspace {
+  declined: () => boolean;
+  pending: () => boolean;
+  compile: (command: string, ctx: ExtensionContext) => string;
+  route: (next: Helper, propose: Helper) => Helper;
 }
 type BashHost = Pick<
   ExtensionAPI,

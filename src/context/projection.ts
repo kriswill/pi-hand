@@ -243,6 +243,13 @@ export function readView(
   };
 }
 
+export type ContextMessages = ContextEvent["messages"];
+// A last, request-only step after saved decisions have been projected.
+export type Settle = (
+  ctx: ExtensionContext,
+  view: ReturnType<typeof readView>,
+  messages: ContextMessages,
+) => ContextMessages;
 export function project(
   view: ReturnType<typeof readView>,
   messages: ContextEvent["messages"],

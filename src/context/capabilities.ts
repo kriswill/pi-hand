@@ -1,3 +1,4 @@
+import { clientAttached } from "../client-channel.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -51,6 +52,21 @@ export function contextCapabilities(
     advertise,
     permitted,
   };
+}
+
+// A saved session of the live source launcher. Installed clients never pass dev.
+export function sourceSession(
+  pi: ExtensionAPI,
+  source: boolean,
+  installed: () => boolean,
+) {
+  return (ctx: ExtensionContext) =>
+    source &&
+    installed() &&
+    clientAttached(pi, ctx) &&
+    ctx.isProjectTrusted() &&
+    !!ctx.sessionManager.getSessionFile() &&
+    pi.getActiveTools().includes("bash");
 }
 
 // Re-evaluate at every offer and commit, including after an approval dialog.
