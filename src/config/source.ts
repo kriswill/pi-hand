@@ -1,10 +1,9 @@
 // Choose configuration paths once per launch. Nothing here opens a config file.
-// A checkout session always works in its own checkout, so that folder is also
-// the only project whose settings it can use.
+// The project is the folder pi-hand was started in, never one of its parents.
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, resolve, win32 } from "node:path";
-import { field, objectJSON } from "../src/values.ts";
+import { field, objectJSON } from "../values.ts";
 
 export type Host = {
   platform: string;
@@ -21,8 +20,11 @@ export type Explicit = {
   via: "--config" | "PI_HAND_CONFIG";
 };
 export type Layered = { personal?: string; project?: string };
+// Settings were not safe to read at launch. Holds the reason, for the user.
+export type Unread = { unread: string };
+export type Files = Explicit | Layered;
 // Paths only. A later run rereads these files but never selects others.
-export type Pin = Explicit | Layered;
+export type Pin = Files | Unread;
 
 // Drive-absolute or a real UNC share. Rooted (\x), drive-relative (C:x) and
 // device paths depend on process state, so they cannot identify a user folder.
@@ -69,12 +71,12 @@ export function repository(dir: string): string | undefined {
 export function explicitPin(
   value: string,
   via: Explicit["via"],
-  checkout: string,
+  launch: string,
 ): Explicit {
   if (!value.trim() || value.includes("\0")) {
     throw Error(`${via} needs a file path.`);
   }
-  const path = resolve(checkout, value);
+  const path = resolve(launch, value);
   try {
     // A later directory link change must not redirect this session.
     return { explicit: join(realpathSync(dirname(path)), basename(path)), via };
@@ -82,8 +84,8 @@ export function explicitPin(
     return { explicit: path, via };
   }
 }
-export function layeredPin(checkout: string, host = currentHost()): Layered {
-  const project = join(checkout, ".pi-hand", "config.toml");
+export function layeredPin(folder: string, host = currentHost()): Layered {
+  const project = join(folder, ".pi-hand", "config.toml");
   return {
     personal: personalFile(host),
     // A file that appears later must not join a running session.
@@ -106,11 +108,16 @@ export function readPin(text: string): Pin {
   const explicit = get("explicit"),
     personal = get("personal"),
     project = get("project");
-  const via = field(value, "via");
-  if (!explicit && via === undefined) {
+  const via = field(value, "via"),
+    unread = field(value, "unread");
+  if (typeof unread === "string" && Object.keys(value).length === 1) {
+    return { unread };
+  }
+  if (unread === undefined && !explicit && via === undefined) {
     return { personal, project };
   }
   if (
+    unread === undefined &&
     explicit &&
     !personal &&
     !project &&

@@ -12,9 +12,9 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { checkOwned, ConfigProblem, sha256 } from "./config-file.ts";
-import { currentHost, repository, stateHome } from "./config-source.ts";
-import { field } from "../src/values.ts";
+import { checkOwned, ConfigProblem, sha256 } from "./file.ts";
+import { currentHost, repository, stateHome } from "./source.ts";
+import { field } from "../values.ts";
 
 export function personalState(host = currentHost()) {
   function directory(name: string, create: boolean) {
@@ -35,7 +35,7 @@ export function personalState(host = currentHost()) {
     if (create) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
-    checkOwned(dir, base);
+    checkOwned(dir, base, host.platform);
     return dir;
   }
   const record = (file: string, create = false) =>

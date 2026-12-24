@@ -1,7 +1,9 @@
 // One file's settings, then the merge. Unset keys inherit; a present reminder
 // table replaces the inherited one entirely, so an empty table disables cues.
-import { field, isRecord } from "../src/values.ts";
-import { ConfigProblem, sha256 } from "./config-file.ts";
+import { field, isRecord } from "../values.ts";
+import { ConfigProblem, sha256 } from "./file.ts";
+import { readToml } from "./toml.ts";
+import type { Parser } from "./toml.ts";
 
 export type Guide = {
   guide: "off" | "first-call" | "inline";
@@ -57,18 +59,10 @@ function line(value: unknown, name: string) {
   }
   return value.trim();
 }
-function toml(text: string) {
-  try {
-    const root: unknown = Bun.TOML.parse(text);
-    table(root, "the file", ["pictx"]);
-    return get(root, "pictx") ?? {};
-  } catch (error) {
-    if (ConfigProblem.is(error)) {
-      throw error;
-    }
-    // Bun's message can quote the file, and its line number is our own source.
-    throw new ConfigProblem("is not valid TOML");
-  }
+async function toml(text: string, parser?: Parser) {
+  const root = await readToml(text, parser);
+  table(root, "the file", ["pictx"]);
+  return get(root, "pictx") ?? {};
 }
 function reminders(value: unknown) {
   const names = table(value, "[pictx.reminders]");
@@ -86,8 +80,11 @@ function reminders(value: unknown) {
   }
   return levels;
 }
-export function parseSettings(text: string): Settings {
-  const pictx = toml(text);
+export async function parseSettings(
+  text: string,
+  parser?: Parser,
+): Promise<Settings> {
+  const pictx = await toml(text, parser);
   table(pictx, "[pictx]", ["guide", "introduction", "reminders"]);
   const settings: Settings = {};
   const guide = get(pictx, "guide"),

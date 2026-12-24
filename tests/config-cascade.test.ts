@@ -1,12 +1,12 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, existsSync, readdirSync, rmSync } from "node:fs";
-import { resolvePin } from "../dev/config-resolve.ts";
-import type { Access } from "../dev/config-resolve.ts";
-import { ConfigSession } from "../dev/config-session.ts";
-import { report } from "../dev/config-show.ts";
-import { layeredPin } from "../dev/config-source.ts";
-import { personalState } from "../dev/config-state.ts";
-import { merge, parseSettings } from "../dev/guide-config.ts";
+import { resolvePin } from "../src/config/resolve.ts";
+import type { Access } from "../src/config/resolve.ts";
+import { ConfigSession } from "../src/config/session.ts";
+import { report } from "../src/config/show.ts";
+import { layeredPin } from "../src/config/source.ts";
+import { personalState } from "../src/config/state.ts";
+import { merge, parseSettings } from "../src/config/schema.ts";
 import { tree } from "./config-fixture.ts";
 
 const t = tree();
@@ -57,17 +57,20 @@ function operator(...answers: Array<boolean>) {
   };
 }
 
-const layer = (origin: "personal" | "project", text: string) => ({
+const layer = async (origin: "personal" | "project", text: string) => ({
   origin,
-  settings: parseSettings(text),
+  settings: await parseSettings(text),
 });
 
-test("keys merge; a present reminder table replaces the whole inherited one", () => {
-  const mine = layer(
+test("keys merge; a present reminder table replaces the whole inherited one", async () => {
+  const mine = await layer(
     "personal",
     '[pictx]\nguide="off"\n[pictx.reminders]\n20="A"\n40="B"',
   );
-  const inherit = merge([mine, layer("project", 'pictx.introduction="P"')]);
+  const inherit = merge([
+    mine,
+    await layer("project", 'pictx.introduction="P"'),
+  ]);
   expect(inherit.config.guide).toBe("off");
   expect([...inherit.config.reminders.keys()]).toEqual([20, 40]);
   expect(inherit.origins).toEqual({
@@ -75,27 +78,30 @@ test("keys merge; a present reminder table replaces the whole inherited one", ()
     introduction: "project",
     reminders: "personal",
   });
-  const replace = merge([mine, layer("project", 'pictx.reminders.60="C"')]);
+  const replace = merge([
+    mine,
+    await layer("project", 'pictx.reminders.60="C"'),
+  ]);
   expect([...replace.config.reminders]).toEqual([[60, "C"]]);
-  const empty = merge([mine, layer("project", "[pictx.reminders]")]);
+  const empty = merge([mine, await layer("project", "[pictx.reminders]")]);
   expect(empty.config.reminders.size).toBe(0);
   expect(empty.origins.reminders).toBe("project");
   // The identifier follows effective values, not which file supplied them.
-  const one = merge([layer("personal", 'pictx.introduction="Z"')]);
-  const two = merge([layer("project", 'pictx.introduction="Z"')]);
+  const one = merge([await layer("personal", 'pictx.introduction="Z"')]);
+  const two = merge([await layer("project", 'pictx.introduction="Z"')]);
   expect(one.revision).toBe(two.revision);
   expect(one.revision).toMatch(/^[0-9a-f]{12}$/);
   expect(merge([]).revision).not.toBe(one.revision);
   expect(merge([]).config).toMatchObject({ guide: "inline" });
 });
-test("natural pictx wording is fine; commands, markers and bad values are not", () => {
+test("natural pictx wording is fine; commands, markers and bad values are not", async () => {
   for (const text of [
     "Keep large outputs focused. Use pictx when earlier results stop helping.",
     "At the next task boundary, check pictx for obsolete results.",
     "Use pictx to review earlier results. Prefer selective cleanup.",
     "Consider reviewing with pictx. Apply judgement.",
   ]) {
-    const { reminders } = parseSettings(
+    const { reminders } = await parseSettings(
       `pictx.reminders.20=${JSON.stringify(text)}`,
     );
     expect(reminders?.get(20)).toBe(text);
@@ -111,7 +117,9 @@ test("natural pictx wording is fine; commands, markers and bad values are not", 
     " ",
   ]) {
     const value = JSON.stringify(text);
-    expect(() => parseSettings(`pictx.introduction=${value}`)).toThrow();
+    await expect(
+      parseSettings(`pictx.introduction=${value}`),
+    ).rejects.toThrow();
   }
   for (const text of [
     "unknown=1",
@@ -126,28 +134,33 @@ test("natural pictx wording is fine; commands, markers and bad values are not", 
     'pictx.reminders."2.5"="x"',
     "pictx.reminders.20=false",
   ]) {
-    expect(() => parseSettings(text)).toThrow();
+    await expect(parseSettings(text)).rejects.toThrow();
   }
-  expect(() => parseSettings("[pictx\nSECRET=1")).toThrow(/^(?!.*SECRET)/);
+  await expect(parseSettings("[pictx\nSECRET=1")).rejects.toThrow(
+    /^(?!.*SECRET)/,
+  );
 });
-test("missing files mean defaults; project files need saved trust and approval", () => {
+test("missing files mean defaults; project files need saved trust and approval", async () => {
   const access = memory(null);
-  const states = () => resolvePin(pin(), access).rows.map((r) => r.state);
-  expect(states()).toEqual(["none", "none"]);
+  const states = async () =>
+    (await resolvePin(pin(), access)).rows.map((r) => r.state);
+  expect(await states()).toEqual(["none", "none"]);
   // Invalid contents are irrelevant, and unopened, until Pi trusts the folder.
   t.write(project, "SECRET=");
-  const blocked = resolvePin(pin(), access);
+  const blocked = await resolvePin(pin(), access);
   expect(blocked.problem).toBeUndefined();
   expect(blocked.rows[1]?.note).toContain("no saved Pi trust");
   access.trust = false;
-  expect(resolvePin(pin(), access).rows[1]?.note).toContain("does not trust");
+  expect((await resolvePin(pin(), access)).rows[1]?.note).toContain(
+    "does not trust",
+  );
   access.trust = true;
-  const invalid = resolvePin(pin(), access);
+  const invalid = await resolvePin(pin(), access);
   expect(invalid.problem).toContain("is not valid TOML.");
   expect(invalid.problem).not.toContain("SECRET");
   t.write(project, 'pictx.guide="off"');
-  expect(resolvePin(pin(), access).pending).toBeDefined();
-  expect(states()).toEqual(["none", "blocked"]);
+  expect((await resolvePin(pin(), access)).pending).toBeDefined();
+  expect(await states()).toEqual(["none", "blocked"]);
 });
 test("approval covers exact contents at one path and ends with trust", async () => {
   t.write(personal, 'pictx.introduction="Mine"');
@@ -326,18 +339,18 @@ test("show agrees with the session, writes nothing and never prints wording", as
   );
   t.write(project, '[pictx]\nguide="off"\n[pictx.reminders]');
   const store = memory();
-  const waiting = report(pin(), store, host);
+  const waiting = await report(pin(), store, host);
   expect(waiting.text).toContain("not approved");
   expect(waiting.text).toMatch(/reminders +20% +personal/);
   const session = new ConfigSession(pin(), store);
   await session.refresh(operator(true));
-  const shown = report(pin(), store, host);
+  const shown = await report(pin(), store, host);
   expect(shown.text).toContain(session.current?.revision ?? "missing");
   expect(shown.text).toMatch(/reminders +none \(empty table\) +project/);
   expect(shown.text + waiting.text).not.toContain("PRIVATE");
   expect(existsSync(t.at("state"))).toBe(false);
   t.write(personal, "bad=");
-  expect(report(pin(), store, host).ok).toBe(false);
+  expect((await report(pin(), store, host)).ok).toBe(false);
 });
 test("personal state is private, one approval per path, and never in a project", () => {
   const state = personalState(host);

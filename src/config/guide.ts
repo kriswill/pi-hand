@@ -1,11 +1,11 @@
-import { milestones } from "./guide-milestones.ts";
+import { milestones } from "./milestones.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { Profile } from "../src/index.ts";
-import { protections } from "../src/prompt.ts";
-import { reference, simpleAccess } from "../src/context/simple.ts";
-import type { Access } from "../src/context/simple.ts";
-import type { Guide } from "./guide-config.ts";
-import { GuideSettings } from "./guide-settings.ts";
+import type { Profile } from "../index.ts";
+import { protections } from "../prompt.ts";
+import { reference, simpleAccess } from "../context/simple.ts";
+import type { Access } from "../context/simple.ts";
+import type { Guide } from "./schema.ts";
+import { GuideSettings } from "./settings.ts";
 
 // The comparison arm: asks for a first look instead of showing the reference.
 export const opening =
@@ -41,6 +41,7 @@ export function installGuide(p: Profile) {
   const settings = new GuideSettings(p);
   const remind = milestones(p, (ctx, key) => settings.claim(ctx, key));
   p.state.settings = () => settings.label();
+  p.state.guided = (ctx) => settings.guided(ctx);
   p.state.cue = (ctx) => {
     const config = settings.current(ctx);
     return remind(

@@ -4,15 +4,15 @@ import type {
   ExtensionContext,
   InputEvent,
 } from "@earendil-works/pi-coding-agent";
-import { clientAttached, publish } from "../src/client-channel.ts";
-import type { Profile } from "../src/index.ts";
-import { savedTrust } from "./config-resolve.ts";
-import { ConfigSession } from "./config-session.ts";
-import type { Operator } from "./config-session.ts";
-import { layeredPin, readPin } from "./config-source.ts";
-import type { Pin } from "./config-source.ts";
-import { personalState } from "./config-state.ts";
-import type { Guide } from "./guide-config.ts";
+import { clientAttached, publish } from "../client-channel.ts";
+import type { Profile } from "../index.ts";
+import { savedTrust } from "./resolve.ts";
+import { ConfigSession } from "./session.ts";
+import type { Operator } from "./session.ts";
+import { layeredPin, pinFlag, readPin } from "./source.ts";
+import type { Pin } from "./source.ts";
+import { personalState } from "./state.ts";
+import type { Guide } from "./schema.ts";
 
 // Everything about this session that is known before its prompt is composed.
 function capable(p: Profile, ctx: ExtensionContext) {
@@ -23,19 +23,33 @@ function capable(p: Profile, ctx: ExtensionContext) {
     p.writes() &&
     ctx.isProjectTrusted() &&
     !!ctx.sessionManager.getSessionFile() &&
-    p.extra?.enabled(ctx) === true &&
     clientAttached(p.pi, ctx)
   );
 }
 function pinnedFiles(p: Profile): Pin {
-  const flag = p.pi.getFlag("hand-settings");
+  const flag = p.pi.getFlag(pinFlag.slice(2));
   // Without the launcher, apply its normal rule to this process's directory.
   return typeof flag === "string" ? readPin(flag) : layeredPin(process.cwd());
 }
-function open(p: Profile) {
+// A drive letter's case is not a different Windows folder.
+const folder = (path: unknown) =>
+  typeof path === "string" && process.platform === "win32"
+    ? path.replace(/^[a-z]:/u, (drive) => drive.toUpperCase())
+    : path;
+function open(p: Profile, ctx: ExtensionContext) {
   const pin = pinnedFiles(p),
     state = personalState();
-  const files = new ConfigSession(pin, { trusted: savedTrust, ...state });
+  if ("unread" in pin) {
+    return { pin, state };
+  }
+  const manager = ctx.sessionManager;
+  // Resuming or switching can move a session. Its project does not follow.
+  const places = [ctx.cwd, manager.getCwd(), manager.getHeader()?.cwd];
+  const files = new ConfigSession(pin, {
+    trusted: savedTrust,
+    here: (dir) => places.every((place) => folder(place) === folder(dir)),
+    ...state,
+  });
   return { pin, state, files };
 }
 const decline = "No — your message will still be sent without these settings.";
@@ -72,16 +86,21 @@ export class GuideSettings {
     p.pi.on("input", (event, ctx) => this.input(event, ctx));
     p.pi.on("before_agent_start", (event, ctx) => this.begin(event, ctx));
   }
-  private load() {
-    this.session ??= open(this.p);
+  private load(ctx: ExtensionContext) {
+    this.session ??= open(this.p, ctx);
     return this.session;
   }
+  // The settings of a session that can use them.
+  private files(ctx: ExtensionContext) {
+    return capable(this.p, ctx) ? this.load(ctx).files : undefined;
+  }
+  // Decides the saved preamble, before anything is read.
+  guided(ctx: ExtensionContext) {
+    return !!this.files(ctx);
+  }
   private async input(event: InputEvent, ctx: ExtensionContext) {
-    if (
-      event.streamingBehavior ||
-      !capable(this.p, ctx) ||
-      (await this.load().files.refresh(operator(ctx, true)))
-    ) {
+    const files = event.streamingBehavior ? undefined : this.files(ctx);
+    if (!files || (await files.refresh(operator(ctx, true)))) {
       return undefined;
     }
     // Pi reports a handled prompt as success. Tell the client it was not sent.
@@ -92,11 +111,11 @@ export class GuideSettings {
     { messageType }: BeforeAgentStartEvent,
     ctx: ExtensionContext,
   ) {
-    if (!capable(this.p, ctx)) {
+    const files = this.files(ctx);
+    if (!files) {
       this.snapshot = undefined;
       return;
     }
-    const { files } = this.load();
     // An extension message can start the first run without any user input.
     if (!files.current && !(await files.refresh(operator(ctx, false)))) {
       ctx.abort();
@@ -113,7 +132,7 @@ export class GuideSettings {
     }
   }
   claim(ctx: ExtensionContext, key: string) {
-    const result = this.load().state.claim(key);
+    const result = this.load(ctx).state.claim(key);
     if (result === "failed") {
       this.warn(ctx, "cannot write private state");
     }
@@ -130,7 +149,7 @@ export class GuideSettings {
     }
   }
   current(ctx: ExtensionContext) {
-    if (capable(this.p, ctx) && this.p.state.policy?.(ctx)) {
+    if (this.files(ctx) && this.p.state.policy?.(ctx)) {
       return this.snapshot;
     }
     this.explain(ctx);
@@ -138,22 +157,31 @@ export class GuideSettings {
   }
   // A chosen experiment that cannot apply must not look as if it did.
   private explain(ctx: ExtensionContext) {
-    if (this.inert || !this.p.enabled() || !("explicit" in this.load().pin)) {
+    if (this.inert || !this.p.enabled()) {
       return;
     }
-    this.inert = true;
-    ctx.ui.notify(
-      "The selected pi-hand configuration has no effect here. It needs a trusted, saved session with Bash, the default prompt and context edits.",
-      "warning",
-    );
+    const { pin } = this.load(ctx);
+    const text =
+      "unread" in pin
+        ? `pi-hand settings are off. ${pin.unread}`
+        : "explicit" in pin
+          ? "The selected pi-hand configuration has no effect here. It needs a trusted, saved session with Bash, the default prompt and context edits."
+          : undefined;
+    if (text) {
+      this.inert = true;
+      ctx.ui.notify(text, "warning");
+    }
   }
   label() {
-    const now = this.session?.files.current;
+    if (this.session && !this.session.files) {
+      return " · settings off";
+    }
+    const now = this.session?.files?.current;
     if (!now) {
       return "";
     }
     const names = now.layers.map((layer) => layer.origin).join(" + ");
-    const stale = this.session?.files.stale ? ", latest edit invalid" : "";
+    const stale = this.session?.files?.stale ? ", latest edit invalid" : "";
     return ` · settings ${now.revision} (${names || "built in"}${stale})`;
   }
 }

@@ -14,8 +14,8 @@ import {
 } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
-import { explicitPin, layeredPin } from "../dev/config-source.ts";
-import { opening } from "../dev/inline-guide.ts";
+import { explicitPin, layeredPin } from "../src/config/source.ts";
+import { opening } from "../src/config/guide.ts";
 import { protections } from "../src/prompt.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
@@ -175,7 +175,7 @@ async function untrusted() {
           : [
               "Personal text.",
               [
-                "Project pi-hand settings not used: no saved Pi trust for this checkout; run pi here and use /trust.",
+                "Project pi-hand settings not used: no saved Pi trust for this folder; run pi here and use /trust.",
               ],
             ],
       );
@@ -213,9 +213,7 @@ async function approval() {
         changed: ["Third version.", 1],
         revoked: [
           "Personal text.",
-          [
-            "Project pi-hand settings not used: Pi does not trust this checkout.",
-          ],
+          ["Project pi-hand settings not used: Pi does not trust this folder."],
         ],
         restored: ["Third version.", 0],
       },
@@ -415,15 +413,19 @@ async function installed(name: string, more = {}) {
   const { messages, tools } = required(calls[0]);
   return JSON.stringify({ messages, tools });
 }
-// The installed entry has no configuration support and must not notice any.
+// The installed entry reads the same files. Only the launcher may consult
+// PI_HAND_CONFIG, so the extension on its own must not notice it.
 async function production() {
-  const before = await installed("installed-a.jsonl", {
+  write(personal, intro("Installed text."));
+  rmSync(project);
+  const mine = await installed("installed-a.jsonl", {
     PI_HAND_CONFIG: selected,
   });
+  assert.match(mine, /pictx · Working context\\nInstalled text\./u);
   rmSync(personal);
-  assert.equal(await installed("installed-b.jsonl"), before);
-  assert.ok(before.includes("Run pictx alone in Bash for eligible evidence"));
-  assert.ok(!before.includes("make your first tool call"));
+  const plain = await installed("installed-b.jsonl");
+  assert.match(plain, /pictx · Working context\\nKeep the evidence/u);
+  assert.doesNotMatch(plain, /make your first tool call|Development mode/u);
 }
 function reports() {
   write(personal, intro("Personal text."));

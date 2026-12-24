@@ -46,8 +46,11 @@ printf '1.10.0\r\n' > "$root/current-version"
 run "$dest/windows/start.mjs" --version
 prefix=$work/bin
 run "$app/install.mjs" --destination "$work/custom" --pi-root "$pi"
-[[ ! -e "$dest/node_modules" && ! -e "$work/project/.pi" && ! -e "$work/home/.pi" ]]
-echo 'Host ZIP check passed: existing managed/npm/custom Pi; no global Pi, Bun or new dependencies.'
+# Only the TOML reader that Node lacks. Everything else comes from Pi.
+[[ $(ls -A "$dest/node_modules") == smol-toml ]]
+diff -r --exclude='*.d.ts' --exclude=README.md "$repo/node_modules/smol-toml" "$dest/node_modules/smol-toml"
+[[ ! -e "$work/project/.pi" && ! -e "$work/home/.pi" ]]
+echo 'Host ZIP check passed: existing managed/npm/custom Pi; no global Pi, Bun or dependencies beyond the bundled smol-toml.'
 # Ordinary (non-demo) launch: a disposable Pi profile and an extension confirm
 # inheritance, without relying on real credentials or sending a model prompt.
 agent="$work/custom agent"

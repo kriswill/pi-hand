@@ -17,7 +17,7 @@ import {
 } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
-import { opening } from "../dev/inline-guide.ts";
+import { opening } from "../src/config/guide.ts";
 const agent = join(home, "agent"),
   cwd = join(home, "checkout"),
   dir = join(home, ".config/pi-hand"),

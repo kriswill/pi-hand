@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { home, scratch } from "./dev-receipts-workspace.ts";
 import { fixture, requests } from "./fixture.ts";
 import { required } from "./required.ts";
-import type { Pin } from "../dev/config-source.ts";
+import type { Pin } from "../src/config/source.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
 
@@ -86,7 +86,7 @@ function dialog(
   } else if (e.method === "setStatus" && e.statusKey === "pi-hand:unsent") {
     seen.returned = true;
   } else if (e.method === "select") {
-    assert.match(e.title, /^Use this checkout’s pi-hand settings\?/u);
+    assert.match(e.title, /^Use this project’s pi-hand settings\?/u);
     assert.match(required(e.options[0]), /^No.*still be sent/u);
     assert.match(required(e.options[1]), /^Yes/u);
     seen.dialogs.push(e.title);

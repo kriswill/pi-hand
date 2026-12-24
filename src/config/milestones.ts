@@ -2,10 +2,10 @@ import type {
   ExtensionContext,
   ContextUsage,
 } from "@earendil-works/pi-coding-agent";
-import { distanceToCompact } from "../src/context/monitor.ts";
-import { readView } from "../src/context/projection.ts";
-import { evidence, simpleAccess } from "../src/context/simple.ts";
-import type { Profile } from "../src/index.ts";
+import { distanceToCompact } from "../context/monitor.ts";
+import { readView } from "../context/projection.ts";
+import { evidence, simpleAccess } from "../context/simple.ts";
+import type { Profile } from "../index.ts";
 
 function percent(usage?: ContextUsage) {
   if (

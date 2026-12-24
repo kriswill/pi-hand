@@ -212,20 +212,23 @@ function accessHints() {
   return hints;
 }
 function generatedPreambles() {
-  const bases = new Set([PREAMBLE]);
-  const guided = new Map<string, string>();
-  for (const ask of [true, false]) {
-    bases.add(base(true, false, false, ask));
-    bases.add(base(true, true, false, ask));
+  // Every standalone client can be guided: installed, or a checkout with or
+  // without its driver. pi --hand never is, but it must recognize the others.
+  const clients = [true, false].flatMap((ask) => {
     const live = base(true, true, true, ask);
-    bases.add(live);
-    const source = live + "\n" + driverHint;
-    bases.add(source);
-    guided.set(source + "\n" + protections, source);
-  }
+    return [
+      base(true, false, false, ask),
+      base(true, true, false, ask),
+      live,
+      live + "\n" + driverHint,
+    ];
+  });
+  const guided = new Map(
+    clients.map((prefix) => [prefix + "\n" + protections, prefix]),
+  );
   const known = new Set(guided.keys());
   for (const suffix of accessHints()) {
-    for (const prefix of bases) {
+    for (const prefix of [PREAMBLE, ...clients]) {
       known.add(prefix + suffix);
     }
   }

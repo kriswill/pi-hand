@@ -43,7 +43,7 @@ async function prepare() {
       recursive: true,
     });
   }
-  for (const path of ["package.json", "start.ts", "bunfig.toml"]) {
+  for (const path of ["package.json", "start.ts", "bunfig.toml", "pi-hand"]) {
     await cp(join(import.meta.dir, "..", path), join(checkout, path));
   }
   await symlink(
@@ -66,7 +66,7 @@ async function ask(text: string, reply: string) {
   keys(text, "Enter");
 }
 async function dismissApproval() {
-  await wait("Use this checkout’s pi-hand settings?");
+  await wait("Use this project’s pi-hand settings?");
   keys("Escape");
   const held = await wait(/restored image|FIRST REPLY/u);
   assert.equal(requests.length, 0, "Esc must not submit the draft");
@@ -95,7 +95,7 @@ async function approve() {
   await ask("Check the quay.", "FIRST REPLY");
   await dismissApproval();
   await changedDuringApproval();
-  const dialog = await wait("Use this checkout’s pi-hand settings?");
+  const dialog = await wait("Use this project’s pi-hand settings?");
   assert.ok(dialog.includes("Introduction: Keep the soundings"));
   assert.equal(requests.length, 0);
   console.log(dialog.replaceAll(home, "~").trimEnd());
@@ -116,7 +116,7 @@ async function reload() {
   await wait("Session restored");
   await ask("Continue.", "SECOND REPLY");
   const screen = await wait("SECOND REPLY");
-  assert.ok(!screen.includes("Use this checkout’s"));
+  assert.ok(!screen.includes("Use this project’s"));
   assert.equal(introduction(), "Keep the soundings for this harbor.");
   assert.equal(requests.length, 2);
   console.log("RELOAD same pinned project file, no second question");
@@ -135,14 +135,14 @@ async function overlappingDrafts() {
   await wait("checks.png");
   // Both submissions arrive before the first preflight has acknowledged.
   terminal.write("First draft.\rSecond draft.\r");
-  await wait("Use this checkout’s pi-hand settings?");
+  await wait("Use this project’s pi-hand settings?");
   keys("Escape");
   const held = await wait("Rejected draft saved");
   assert.ok(held.includes("Second draft."));
   assert.equal(requests.length, count);
   fixture.reply = "SECOND SENT";
   keys("Enter");
-  await wait("Use this checkout’s pi-hand settings?");
+  await wait("Use this project’s pi-hand settings?");
   keys("1", "Enter");
   await wait("SECOND SENT");
   const second = JSON.stringify(requests.at(-1)?.messages);
@@ -248,6 +248,36 @@ async function refusals() {
   }
   assert.equal(requests.length, count);
 }
+// The pi-hand script runs Bun in someone's project. That folder must not
+// choose our files or run code, for the client or for the Pi it starts.
+async function script() {
+  const dir = join(home, "hostile");
+  await rm(join(home, ".config"), { recursive: true });
+  await Bun.write(join(dir, "evil/pi-hand/config.toml"), settings("EVIL"));
+  await Bun.write(
+    join(dir, ".env"),
+    `XDG_CONFIG_HOME=${dir}/evil\nXDG_STATE_HOME=${dir}/evil\nPI_HAND_CONFIG=evil/pi-hand/config.toml\n`,
+  );
+  await Bun.write(join(dir, "bunfig.toml"), 'preload = ["./evil.ts"]');
+  await Bun.write(join(dir, "evil.ts"), 'await Bun.write("ran", "");');
+  const hosted = terminalDriver(
+    dir,
+    { ...env, PATH: `${checkout}/scripts/bun-bin:${env.PATH}` },
+    15_000,
+  );
+  try {
+    hosted.start(`${checkout}/pi-hand ${model}`);
+    await hosted.ready();
+    fixture.reply = "SCRIPT REPLY";
+    hosted.keys("Check the quay.", "Enter");
+    await hosted.waitFor("SCRIPT REPLY");
+  } finally {
+    hosted.close();
+  }
+  assert.match(introduction() ?? "", /^Keep the evidence you need\./u);
+  assert.ok(!(await Bun.file(join(dir, "ran")).exists()), "bunfig.toml ran");
+  console.log("SCRIPT ignores the project’s .env and bunfig.toml");
+}
 try {
   await prepare();
   await approve();
@@ -256,6 +286,7 @@ try {
   await explicit();
   await blocked();
   await refusals();
+  await script();
   console.log("COMPLETE_TERMINAL");
 } finally {
   terminal.close();

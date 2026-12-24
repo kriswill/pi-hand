@@ -1,16 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
 import { chmodSync, linkSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { readConfig } from "../dev/config-file.ts";
-import { prepare } from "../dev/config-launch.ts";
+import { readConfig } from "../src/config/file.ts";
 import {
   explicitPin,
   layeredPin,
   personalFile,
   readPin,
   stateHome,
-} from "../dev/config-source.ts";
-import { parseLaunch } from "../tui/launch.ts";
+} from "../src/config/source.ts";
 import { tree } from "./config-fixture.ts";
 
 const t = tree();
@@ -142,39 +140,38 @@ test("reads are bounded to one safe regular file and never quote it", () => {
   expect(readConfig(shared, "project")).toBe("ok");
   expect(dirname(realpathSync(shared))).toBe(join(t.at("team"), ".pi-hand"));
 });
-test("unsaved sessions require the checkout; local commands and reload are exempt", () => {
-  const checkout = t.at("checkout");
-  const elsewhere = (args: Array<string>) => prepare(args, t.at(), checkout);
-  expect(() => elsewhere(["--no-session"])).toThrow("Start from the checkout");
-  for (const args of [["--help"], ["--version"], ["--hand-settings", "{}"]]) {
-    expect(elsewhere(args)).toEqual(args);
+const onWindows = (path: string, kind: "personal" | "project") => {
+  try {
+    return readConfig(path, kind, "win32");
+  } catch (error) {
+    return error instanceof Error ? error.message : "";
   }
-});
-const onWindows = (args: Array<string>) =>
-  prepare(
-    args,
-    String.raw`c:\Work\pi-hand`,
-    String.raw`C:\work\pi-hand`,
-    "win32",
+};
+test("Windows keeps the link, size and type rules without owners or modes (synthetic)", () => {
+  const open = t.write("win/pi-hand/config.toml", "ok", 0o666);
+  chmodSync(dirname(open), 0o777);
+  expect(reason(open, "personal")).toContain("changed by other users");
+  expect(onWindows(open, "personal")).toBe("ok");
+  linkSync(open, t.at("win/second"));
+  expect(onWindows(open, "personal")).toContain("hard link");
+  const big = t.write("win-big/.pi-hand/config.toml", "x".repeat(8193));
+  expect(onWindows(big, "project")).toContain("larger than 8 KiB");
+  symlinkSync(big, t.at("win-big/pi-hand"));
+  expect(onWindows(t.at("win-big/pi-hand"), "personal")).toContain("is a link");
+  symlinkSync(t.at("cfg"), t.at("win-linked"));
+  const linked = t.at("win-linked/pi-hand/config.toml");
+  symlinkSync(t.at("cfg/pi-hand"), t.at("real/pi-hand"));
+  expect(onWindows(linked, "personal")).toBe("ok");
+  expect(onWindows(t.at("real/pi-hand/config.toml"), "personal")).toContain(
+    "is a link or special file",
   );
-test("Windows sessions skip the starting-directory check (synthetic)", () => {
-  for (const args of [[], ["--no-session"], ["--hand-read-only"]]) {
-    expect(onWindows(args)).toEqual(args);
-  }
-  for (const args of [
-    ["config", "show"],
-    ["--config", "x.toml"],
-  ]) {
-    expect(() => onWindows(args)).toThrow("not connected on Windows");
-  }
+  expect(onWindows(t.dir("win-dir/pi-hand/config.toml"), "personal")).toContain(
+    "not a regular file",
+  );
 });
-test("clients other than the checkout launcher reject configuration options", () => {
-  for (const args of [
-    ["--config", "x.toml"],
-    ["--config=x.toml"],
-    ["--hand-settings", "{}"],
-    ["config", "show"],
-  ]) {
-    expect(() => parseLaunch(args, "")).toThrow("Unsupported option");
+test("the settings reason in a pin is text and stands alone", () => {
+  expect(readPin('{"unread":"why"}')).toEqual({ unread: "why" });
+  for (const bad of ['{"unread":1}', '{"unread":"why","personal":"/x"}']) {
+    expect(() => readPin(bad)).toThrow();
   }
 });

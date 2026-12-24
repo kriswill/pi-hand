@@ -3,18 +3,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { driver } from "../dev/driver.ts";
 import { resolve } from "node:path";
 import { devCheckpoints } from "../dev/checkpoint-default.ts";
-import { installGuide } from "../dev/inline-guide.ts";
 import { contextWorkspace } from "../dev/context-workspace.ts";
 import { setupStandalone } from "../src/standalone.ts";
 import { driverHint } from "../src/prompt.ts";
 
 export default function devProfile(pi: ExtensionAPI) {
   const root = resolve(import.meta.dirname, "..");
-  // Registered in every branch: the client always sends it, applied or not.
-  pi.registerFlag("standalone-hand-settings", {
-    type: "string",
-    description: "Pinned configuration files, set by the checkout launcher",
-  });
   if (typeof Bun === "undefined" || process.cwd() !== root) {
     setupStandalone(pi, true);
     return;
@@ -33,7 +27,6 @@ function installProfile(pi: ExtensionAPI, root: string) {
   setupStandalone(pi, true, {
     prefix: "pi-hand:drive",
     hint: driverHint,
-    guide: installGuide,
     workspace: contextWorkspace,
     enabled: (ctx) =>
       ctx.cwd === root &&

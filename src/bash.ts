@@ -1,4 +1,3 @@
-import type { Profile } from "./index.ts";
 import { labeledReceipt } from "./intent.ts";
 import { showCommand, showImage } from "./show-image.ts";
 import { askCommand, askUser } from "./question.ts";
@@ -61,7 +60,6 @@ export type Bash = ToolDefinition<
   Row & Parameters<NativeCall>[2]["state"]
 >;
 export interface DevCommand {
-  guide?: (profile: Profile) => void;
   prefix: string;
   hint: string;
   enabled: (ctx: ExtensionContext) => boolean;

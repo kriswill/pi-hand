@@ -1,9 +1,10 @@
 import { test, expect } from "bun:test";
-import { merge, parseSettings } from "../dev/guide-config.ts";
-import { crossings } from "../dev/guide-milestones.ts";
-import { opening, renderGuide } from "../dev/inline-guide.ts";
+import { merge, parseSettings } from "../src/config/schema.ts";
+import { crossings } from "../src/config/milestones.ts";
+import { opening, renderGuide } from "../src/config/guide.ts";
 import {
   composePrompt,
+  driverHint,
   projectGuide,
   protections,
   simpleHint,
@@ -12,8 +13,8 @@ import { instruction } from "../src/context/strategy.ts";
 import { STANDALONE_PREAMBLE } from "../src/profile.ts";
 import { required } from "./required.ts";
 
-const parseGuide = (text: string) =>
-  merge([{ origin: "personal", settings: parseSettings(text) }]).config;
+const parseGuide = async (text: string) =>
+  merge([{ origin: "personal", settings: await parseSettings(text) }]).config;
 test("highest crossing only; dips, retries, reload and table changes cannot rearm; new compact cycle can", () => {
   const seen = new Set<string>();
   const claim = (key: string) => {
@@ -91,7 +92,7 @@ test("a superseded instructed preamble becomes the fixed protections", () => {
     active,
   ]);
 });
-test("no editable setting grants capabilities", () => {
+test("no editable setting grants capabilities", async () => {
   const basic = {
     automatic: false,
     edit: true,
@@ -99,13 +100,15 @@ test("no editable setting grants capabilities", () => {
     attempts: 0,
     images: false,
   };
-  const show = (access: typeof basic) => renderGuide(parseGuide(""), access);
+  const config = await parseGuide("");
+  const show = (access: typeof basic) => renderGuide(config, access);
   expect(show(basic)).not.toContain("pictx export");
   expect(show({ ...basic, edit: false })).not.toContain("Manage");
-  expect(renderGuide(parseGuide('pictx.guide="off"'), basic)).toBe(protections);
+  const off = await parseGuide('pictx.guide="off"');
+  expect(renderGuide(off, basic)).toBe(protections);
 });
-test("first-call never becomes inline when edits are declined or paused", () => {
-  const config = parseGuide('pictx.guide="first-call"');
+test("first-call never becomes inline when edits are declined or paused", async () => {
+  const config = await parseGuide('pictx.guide="first-call"');
   const access = {
     automatic: false,
     batches: false,
@@ -127,4 +130,45 @@ const system = (text: string) => ({
     preamble: text,
     projectContext: STANDALONE_PREAMBLE + simpleHint(true),
   },
+});
+const guided = (dev: boolean, reload: boolean, extra?: string) => {
+  const options: Parameters<typeof composePrompt>[0] = {
+    selectedTools: ["bash"],
+  };
+  composePrompt(options, {
+    standalone: true,
+    requestGuide: true,
+    dev,
+    canReload: () => reload,
+    extra,
+    questions: true,
+    context: () => ({
+      simple: true,
+      edit: true,
+      recall: true,
+      proactive: true,
+      automatic: true,
+      review: true,
+      batches: true,
+      strategy: "passive",
+    }),
+  });
+  return system(required(options.customPrompt));
+};
+test("every client's guided preamble is replaced once superseded, and only then", () => {
+  const all = [
+    guided(false, false),
+    guided(true, false),
+    guided(true, true),
+    guided(true, true, driverHint),
+  ];
+  expect(new Set(all.map((m) => m.sections.preamble)).size).toBe(4);
+  for (const [i, active] of all.entries()) {
+    const old = all.filter((_, n) => n !== i);
+    const next = projectGuide([...old, active], "BLOCK");
+    expect(next.slice(0, -1)).toEqual(old.map(() => system(protections)));
+    const last = required(next.at(-1));
+    expect(JSON.stringify(last)).toContain("BLOCK");
+    expect(JSON.stringify(last)).not.toContain(protections);
+  }
 });

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { branch, home, turn } from "./dev-receipts-workspace.ts";
 import { configure, messageText, server, requests } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
-import { opening } from "../dev/inline-guide.ts";
+import { opening } from "../src/config/guide.ts";
 import { protections } from "../src/prompt.ts";
 import { required } from "./required.ts";
 const cwd = join(home, "checkout"),
@@ -147,11 +147,12 @@ async function resumedAccess() {
         r.calls.length,
       ],
       [
-        Number(profile === "installed"),
+        // Only pi --hand still advertises pictx with this older line.
+        0,
         // Plain Pi RPC has no client to confirm edits, so --hand is read-only.
         Number(profile.endsWith("readonly") || profile === "extension"),
         Number(profile.endsWith("pictx")),
-        Number(profile === "source" || profile === "automatic"),
+        Number(["source", "automatic", "installed"].includes(profile)),
         0,
         1,
       ],

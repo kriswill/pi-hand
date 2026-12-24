@@ -1,0 +1,178 @@
+// Settle configuration before Pi starts, where a mistake costs no request.
+// Every client calls this: installed ones, the pi-hand script and bun start.
+import { realpathSync } from "node:fs";
+import { resolvePin, savedTrust } from "./resolve.ts";
+import { report } from "./show.ts";
+import { explicitPin, layeredPin, pinFlag } from "./source.ts";
+import type { Files } from "./source.ts";
+import { personalState } from "./state.ts";
+
+function options(argv: ReadonlyArray<string>) {
+  const rest: Array<string> = [];
+  let config: string | undefined;
+  const input = argv.values();
+  for (const arg of input) {
+    if (arg !== "--config" && !arg.startsWith("--config=")) {
+      rest.push(arg);
+      continue;
+    }
+    if (config !== undefined) {
+      throw Error("Use --config only once.");
+    }
+    const value =
+      arg === "--config" ? input.next().value : arg.slice("--config=".length);
+    if (value === undefined || (arg === "--config" && value.startsWith("-"))) {
+      throw Error("--config needs a file path.");
+    }
+    config = value;
+  }
+  return { rest, config };
+}
+function choose(config: string | undefined, folder: string): Files {
+  const selected = process.env.PI_HAND_CONFIG;
+  if (config !== undefined) {
+    return explicitPin(config, "--config", folder);
+  }
+  return selected === undefined
+    ? layeredPin(folder)
+    : explicitPin(selected, "PI_HAND_CONFIG", folder);
+}
+function access() {
+  const state = personalState();
+  return {
+    trusted: savedTrust,
+    approved: (file: string) => state.approved(file),
+  };
+}
+export type Start = {
+  // Where the user really started pi-hand. Relative paths begin here.
+  launch: string;
+  // bun start only: the checkout it works in and must be started from.
+  checkout?: string;
+  // bun start only: a live reload repeats this session's earlier choice.
+  reload?: boolean;
+  platform?: string;
+  isolated?: boolean;
+};
+export type Settled = { args: Array<string>; pin?: string };
+
+// Bun reads .env and bunfig.toml from the current folder before our code runs.
+// Our launchers pass both flags. Without them the folder may have chosen the
+// very paths we would read, and nothing here can tell.
+export const isolated = (
+  bun = typeof Bun !== "undefined",
+  flags: ReadonlyArray<string> = process.execArgv,
+) =>
+  !bun ||
+  (flags.includes("--no-env-file") &&
+    flags.some((flag) => /^--config=(?:\/dev\/null|nul)$/iu.test(flag)));
+
+function samePath(a: string, b: string, platform: string) {
+  if (a === b || platform !== "win32") {
+    return a === b;
+  }
+  try {
+    const [x, y] = [a, b].map((p) => realpathSync.native(p).toLowerCase());
+    return x === y;
+  } catch {
+    return false;
+  }
+}
+function unreadable({ launch, checkout, platform, ...start }: Start) {
+  if (checkout === undefined) {
+    return (start.isolated ?? isolated())
+      ? undefined
+      : "Bun ran this file without --no-env-file and --config=/dev/null, so this folder’s .env or bunfig.toml could have changed them. Start with the pi-hand command, or give Bun both flags.";
+  }
+  return samePath(launch, checkout, platform ?? process.platform)
+    ? undefined
+    : `Start from the checkout itself: cd ${checkout}, then bun start.`;
+}
+
+const standalone = new Set([
+  "--version",
+  "--doctor",
+  "--update",
+  "--demo",
+  "--help",
+]);
+const local = (rest: ReadonlyArray<string>) =>
+  rest.includes("--help") ||
+  (rest.length === 1 && standalone.has(rest[0] ?? ""));
+
+function showing(rest: ReadonlyArray<string>) {
+  if (rest[0] !== "config") {
+    return false;
+  }
+  if (rest.length !== 2 || rest[1] !== "show") {
+    throw Error("Usage: config show [--config PATH]");
+  }
+  return true;
+}
+// The pin is ours. Accepting one from a user would skip every check below.
+const internal = (arg: string) =>
+  arg === pinFlag || arg.startsWith(`${pinFlag}=`);
+
+// Launches that never read settings. A selection must not go unnoticed there.
+function skipped(rest: ReadonlyArray<string>, start: Start) {
+  const inherited = process.env.PI_HAND_CONFIG !== undefined;
+  const why = unreadable(start);
+  if (why && start.checkout && start.platform !== "win32") {
+    // The session would work in a folder other than the one Bun loaded.
+    throw Error(why);
+  }
+  if (why) {
+    const pin = JSON.stringify({ unread: why });
+    return { reason: `pi-hand settings are off. ${why}`, inherited, pin };
+  }
+  return rest.includes("--no-session")
+    ? { reason: "A selected configuration needs a saved session.", inherited }
+    : undefined;
+}
+// Arguments for the client and its pinned files, or undefined when there is
+// nothing to run.
+export async function prepare(
+  argv: ReadonlyArray<string>,
+  given: Start,
+): Promise<Settled | undefined> {
+  const { rest, config } = options(argv);
+  if (rest.some(internal)) {
+    if (given.reload && given.checkout) {
+      return { args: rest };
+    }
+    throw Error(`${pinFlag} is internal. Use --config PATH.`);
+  }
+  if (local(rest)) {
+    if (config !== undefined) {
+      throw Error("This command does not read a configuration.");
+    }
+    return { args: rest };
+  }
+  return settle(rest, config, { platform: process.platform, ...given });
+}
+async function settle(
+  rest: Array<string>,
+  config: string | undefined,
+  start: Start,
+): Promise<Settled | undefined> {
+  const show = showing(rest);
+  const skip = skipped(rest, start);
+  if (skip) {
+    if (show || config !== undefined || skip.inherited) {
+      throw Error(skip.reason);
+    }
+    return { args: rest, pin: skip.pin };
+  }
+  const pin = choose(config, start.checkout ?? start.launch);
+  if (show) {
+    const { text, ok } = await report(pin, access());
+    process.stdout.write(text + "\n");
+    process.exitCode = ok ? 0 : 1;
+    return undefined;
+  }
+  const { problem } = await resolvePin(pin, access());
+  if (problem) {
+    throw Error(`${problem} Nothing was started.`);
+  }
+  return { args: rest, pin: JSON.stringify(pin) };
+}
