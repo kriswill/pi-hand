@@ -1,8 +1,9 @@
 import { test, expect } from "bun:test";
 import { merge, parseSettings } from "../dev/guide-config.ts";
 import { crossings } from "../dev/guide-milestones.ts";
-import { opening, projectGuide, renderGuide } from "../dev/inline-guide.ts";
-import { protections, simpleHint } from "../src/prompt.ts";
+import { opening, renderGuide } from "../dev/inline-guide.ts";
+import { projectGuide, protections, simpleHint } from "../src/prompt.ts";
+import { STANDALONE_PREAMBLE } from "../src/profile.ts";
 
 const parseGuide = (text: string) =>
   merge([{ origin: "personal", settings: parseSettings(text) }]).config;
@@ -20,7 +21,11 @@ test("highest crossing only; dips, retries, reload and table changes cannot rear
   ]);
   let advance = crossings();
   const hit = (n: number, cycle = "start") =>
-    advance(cycle, levels, claim, { tokens: n, contextWindow: 100, percent: n });
+    advance(cycle, levels, claim, {
+      tokens: n,
+      contextWindow: 100,
+      percent: n,
+    });
   expect(hit(12)).toBeUndefined();
   expect(hit(49)).toEqual({ message: "B", percent: "49.0" });
   expect(hit(49)).toBeUndefined();
@@ -36,18 +41,18 @@ test("highest crossing only; dips, retries, reload and table changes cannot rear
   expect(hit(20, "after")?.message).toBe("A");
 });
 test("only old, complete owned system preambles change; other text and saved records stay intact", () => {
-  const preamble = "Known" + simpleHint(true);
+  const preamble = STANDALONE_PREAMBLE + simpleHint(true);
   const messages = [
     system(preamble),
     system("Custom " + preamble),
+    system(preamble + " extension"),
     { role: "user" as const, timestamp: 1, content: preamble },
-    system("Known\n" + protections),
+    system(STANDALONE_PREAMBLE + simpleHint(false)),
   ];
   const before = structuredClone(messages),
-    next = projectGuide(messages, new Set(["Known"]), "NEW");
-  expect(next[0]).toEqual(system("Known\n" + protections));
-  expect(next.slice(1, 3)).toEqual(messages.slice(1, 3));
-  expect(next[3]).toEqual(system("Known\nNEW"));
+    next = projectGuide(messages, "NEW");
+  expect(next[0]).toEqual(system(protections));
+  expect(next.slice(1)).toEqual(messages.slice(1));
   expect(messages).toEqual(before);
 });
 test("no editable setting grants capabilities", () => {
@@ -82,5 +87,8 @@ const system = (text: string) => ({
   role: "system" as const,
   timestamp: 0,
   content: "",
-  sections: { preamble: text },
+  sections: {
+    preamble: text,
+    projectContext: STANDALONE_PREAMBLE + simpleHint(true),
+  },
 });

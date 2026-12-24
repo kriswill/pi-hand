@@ -40,6 +40,7 @@ const extra = {
   source: ["--standalone-hand-confirm-edits"],
   ordinary: ["--standalone-hand-confirm-edits"],
   automatic: [],
+  pictx: ["--standalone-hand-pictx"],
   readonly: ["--standalone-hand-confirm-edits", "--standalone-hand-read-only"],
   installed: [],
   "installed-readonly": ["--standalone-hand-read-only"],

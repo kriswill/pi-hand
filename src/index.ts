@@ -5,7 +5,7 @@ import { contextCapabilities, sourceSession } from "./context/capabilities.ts";
 import { settledReceipts } from "./context/settled.ts";
 import { setupTitles } from "./titles.ts";
 import { setupRecall } from "./context/recall.ts";
-import { composePrompt, promptHints } from "./prompt.ts";
+import { composePrompt, projectGuide, promptHints } from "./prompt.ts";
 import { setupMonitor } from "./context/monitor.ts";
 import { setupTelemetry } from "./telemetry.ts";
 import { setupProposals } from "./context/proposals.ts";
@@ -51,6 +51,12 @@ export function registerProfile(
   startSessions(profile);
   configurePrompt(profile);
   extra?.guide?.(profile);
+  pi.on("context_with_system", ({ messages }, ctx) => {
+    if (!profile.enabled()) {
+      return;
+    }
+    return { messages: projectGuide(messages, profile.state.preview?.(ctx)) };
+  });
   registerHand(profile);
 }
 function profileServices(

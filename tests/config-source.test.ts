@@ -143,8 +143,8 @@ test("reads are bounded to one safe regular file and never quote it", () => {
   expect(dirname(realpathSync(shared))).toBe(join(t.at("team"), ".pi-hand"));
 });
 test("unsaved sessions require the checkout; local commands and reload are exempt", () => {
-  const elsewhere = (args: Array<string>) =>
-    prepare(args, t.at(), t.at("checkout"));
+  const checkout = t.at("checkout");
+  const elsewhere = (args: Array<string>) => prepare(args, t.at(), checkout);
   expect(() => elsewhere(["--no-session"])).toThrow("Start from the checkout");
   for (const args of [["--help"], ["--version"], ["--hand-settings", "{}"]]) {
     expect(elsewhere(args)).toEqual(args);

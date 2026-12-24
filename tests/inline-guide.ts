@@ -3,10 +3,11 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { branch, home, turn } from "./dev-receipts-workspace.ts";
-import { messageText, server, requests } from "./fixture.ts";
+import { configure, messageText, server, requests } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { opening } from "../dev/inline-guide.ts";
 import { protections } from "../src/prompt.ts";
+import { required } from "./required.ts";
 const cwd = join(home, "checkout"),
   dir = join(home, ".config/pi-hand");
 const file = (name: string) => join(home, name + ".jsonl");
@@ -108,16 +109,50 @@ async function controls() {
     advertised: refused.calls.map((r) => system(r).includes("pictx export")),
     recovered: next.output.includes("pictx export"),
   });
+}
+async function resumedAccess() {
+  await configure(join(home, "agent"), false, 100_000, true);
   const path = file("history");
   for (const profile of [
     "installed",
     "source",
     "readonly",
     "automatic",
+    "pictx",
     "source",
+    "installed-readonly",
+    "installed-pictx",
+    "installed",
   ] as const) {
-    const r = await turn(path, { profile, message: "Do not use tools." });
+    const history = existsSync(path) ? readFileSync(path, "utf8") : "";
+    const message =
+      "Do not use tools. Read-only metadata. Standalone Bash: pictx status";
+    const r = await turn(path, { profile, message });
+    assert.ok(readFileSync(path, "utf8").startsWith(history));
+    assert.deepEqual(
+      required(r.first.messages.findLast((m) => m.role === "user")).content,
+      [{ type: "text", text: message }],
+    );
     const text = system(r.first);
+    assert.deepEqual(
+      [
+        occurrences(text, "eligible evidence and controls."),
+        occurrences(text, "Read-only metadata."),
+        occurrences(text, "Standalone Bash: pictx status"),
+        occurrences(text, "pictx · Working context"),
+        occurrences(text, opening),
+        r.calls.length,
+      ],
+      [
+        Number(profile === "installed"),
+        Number(profile.endsWith("readonly")),
+        Number(profile.endsWith("pictx")),
+        Number(profile === "source" || profile === "automatic"),
+        0,
+        1,
+      ],
+      profile,
+    );
     log("SWITCH", {
       profile,
       open: occurrences(text, opening),
@@ -140,6 +175,7 @@ try {
     await compare(mode);
   }
   await controls();
+  await resumedAccess();
   log("COMPLETE_RPC", { requests: requests.length });
 } finally {
   await server.stop(true);
