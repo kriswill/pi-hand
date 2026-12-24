@@ -65,9 +65,9 @@ function stat(path: string) {
 }
 // From the user's home (or configured root) down. Others must not be able to
 // swap a directory. Contents are not secret, so ordinary 0755 is fine.
-export function checkOwned(dir: string) {
+export function checkOwned(dir: string, root = dirname(dir)) {
   const home = real(homedir());
-  let part = home && within(home, dir) ? home : dirname(dir);
+  let part = home && within(home, dir) ? home : root;
   for (const child of ["", ...relative(part, dir).split(sep)]) {
     part = join(part, child);
     const s = stat(part);

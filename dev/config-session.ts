@@ -36,6 +36,28 @@ export const approvalTitle = "Use this checkout’s pi-hand settings?";
 export const approvalText = ({ path, settings }: Layer) =>
   `${printable(path)}\n\n${describe(settings)}\n\nThis text guides the model. It does not grant tools or approvals. Any change to the file asks again.`;
 
+// Why this send stops although the settings themselves may be valid.
+type Held = { held: string; kind: "info" | "warning" };
+const dismissed: Held = {
+  held: "Checkout settings dialog dismissed.",
+  kind: "info",
+};
+// Yes means these exact contents. Never send with anything else instead.
+function honored(chosen: Layer, next: Resolution): Resolution | Held {
+  if (
+    next.layers.some(
+      (l) => l.path === chosen.path && l.digest === chosen.digest,
+    )
+  ) {
+    return next;
+  }
+  const note = next.rows.find((row) => row.name === "project")?.note;
+  const held = next.pending
+    ? "The checkout settings changed while the dialog was open."
+    : (next.problem ?? `Checkout settings not used: ${note}.`);
+  return { held, kind: "warning" };
+}
+
 export class ConfigSession {
   // The last valid settings. Undefined until this session has read some.
   current?: Snapshot;
@@ -61,11 +83,8 @@ export class ConfigSession {
   }
   private async read(operator: Operator) {
     const next = await this.decide(resolvePin(this.pin, this.store), operator);
-    if (!next) {
-      operator.note(
-        "Checkout settings dialog dismissed. Nothing was sent.",
-        "info",
-      );
+    if ("held" in next) {
+      operator.note(`${next.held} Nothing was sent.`, next.kind);
       return false;
     }
     if (!next.problem) {
@@ -81,7 +100,10 @@ export class ConfigSession {
     operator.note(`${next.problem} Nothing was sent.`, "error");
     return false;
   }
-  private async decide(next: Resolution, operator: Operator) {
+  private async decide(
+    next: Resolution,
+    operator: Operator,
+  ): Promise<Resolution | Held> {
     const { pending } = next;
     if (
       !pending ||
@@ -95,10 +117,10 @@ export class ConfigSession {
     try {
       answer = await operator.confirm(approvalTitle, approvalText(pending));
     } catch {
-      return undefined;
+      return dismissed;
     }
     if (answer === undefined) {
-      return undefined;
+      return dismissed;
     }
     if (!answer) {
       this.declined = pending.digest;
@@ -107,12 +129,16 @@ export class ConfigSession {
     try {
       this.store.approve(pending.path, pending.digest);
     } catch (error) {
-      const why = ConfigProblem.is(error) ? `: ${error.message}` : "";
-      operator.note(`Could not save the approval${why}.`, "warning");
-      return next;
+      const why = ConfigProblem.is(error)
+        ? error.message
+        : "cannot write private state";
+      return {
+        held: `Could not save the approval: ${why}.`,
+        kind: "warning",
+      };
     }
     // Read again. An edit made during the dialog was not what they approved.
-    return resolvePin(this.pin, this.store);
+    return honored(pending, resolvePin(this.pin, this.store));
   }
   private explain({ rows }: Resolution, operator: Operator) {
     const row = rows.find((r) => r.state === "blocked");

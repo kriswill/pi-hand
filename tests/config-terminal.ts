@@ -72,6 +72,19 @@ async function dismissApproval() {
   assert.equal(requests.length, 0, "Esc must not submit the draft");
   assert.match(held, /Check the quay\./u);
   assert.match(held, /dismissed.*Nothing was sent/u);
+}
+// A Yes to wording that has since changed returns the draft and image.
+async function changedDuringApproval() {
+  const file = join(checkout, ".pi-hand/config.toml");
+  const original = await Bun.file(file).text();
+  await Bun.write(file, settings("Earlier wording."));
+  keys("Enter");
+  await wait("Introduction: Earlier wording.");
+  await Bun.write(file, original);
+  keys("2", "Enter");
+  const held = await wait("changed while the dialog was open");
+  assert.match(held, /Check the quay\./u);
+  assert.equal(requests.length, 0, "Yes must not send without the settings");
   keys("Enter");
 }
 async function approve() {
@@ -81,6 +94,7 @@ async function approve() {
   await wait("checks.png");
   await ask("Check the quay.", "FIRST REPLY");
   await dismissApproval();
+  await changedDuringApproval();
   const dialog = await wait("Use this checkout’s pi-hand settings?");
   assert.ok(dialog.includes("Introduction: Keep the soundings"));
   assert.equal(requests.length, 0);

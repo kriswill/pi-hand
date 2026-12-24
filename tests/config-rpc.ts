@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { chmodSync } from "node:fs";
 import { join } from "node:path";
 import { home, scratch } from "./dev-receipts-workspace.ts";
 import { fixture, requests } from "./fixture.ts";
@@ -21,6 +22,8 @@ const call = (command: string) => ({ command, description: "Check the quay" });
 type Turn = {
   calls?: Array<string>;
   approve?: Array<boolean>;
+  // Runs while the approval is open, before it is answered.
+  asked?: () => void;
   during?: (steer: (text: string) => void) => void;
 };
 const finished = (e: Event, id?: string) =>
@@ -34,7 +37,7 @@ async function converse(
   events: Array<Event>,
   rpc: ReturnType<typeof rpcTransport>,
   text: string,
-  { calls = [], approve = [], during }: Turn,
+  { calls = [], approve = [], asked, during }: Turn,
 ) {
   const from = requests.length,
     limit = Date.now() + 10_000;
@@ -63,6 +66,9 @@ async function converse(
       during = undefined;
     }
     if (e.type === "extension_ui_request") {
+      if (e.method === "select") {
+        asked?.();
+      }
       dialog(e, rpc, approve, seen);
     }
     done = finished(e, id);
@@ -168,32 +174,73 @@ export async function until(
   }
   throw Error("Timed out waiting for configuration RPC events");
 }
+const question = (e: Event) =>
+  e.type === "extension_ui_request" &&
+  (e.method === "select" || e.method === "confirm")
+    ? e.id
+    : undefined;
+// Yes covers the shown contents. If they cannot be used, nothing may be sent.
+export async function unusableApproval(
+  pin: Pin,
+  state: string,
+  write: (introduction: string) => void,
+) {
+  await session(pin, async (send) => {
+    const refused = async (why: RegExp, asked: () => void) => {
+      const r = await send("Check the tide.", { approve: [true], asked });
+      assert.deepEqual(
+        [r.dialogs.length, r.calls.length, r.returned],
+        [1, 0, true],
+      );
+      assert.match(r.notes.join("\n"), why);
+    };
+    write("Unsaved approval.");
+    await refused(/Could not save the approval.*Nothing was sent/u, () =>
+      chmodSync(state, 0o777),
+    );
+    chmodSync(state, 0o700);
+    await refused(/changed while the dialog was open.*Nothing was sent/u, () =>
+      write("Changed wording."),
+    );
+    const sent = await send("Check the tide.", { approve: [true] });
+    assert.deepEqual([sent.dialogs.length, sent.calls.length], [1, 1]);
+    const text = JSON.stringify(sent.calls[0]?.messages);
+    assert.match(text, /Changed wording\./u);
+    assert.doesNotMatch(text, /Unsaved approval\./u);
+  });
+}
 // Submit a second RPC while the first answer is outstanding. A dismissed
 // prompt must be returned, not silently sent or folded into the next one.
 export async function overlappingApproval(pin: Pin) {
   await session(pin, async (send, _path, stream) => {
-    const { rpc } = stream,
+    const { events, rpc } = stream,
       start = requests.length;
     const first = rpc.send({ type: "prompt", message: "First draft." });
-    let second: string | undefined;
+    let open: string | undefined;
+    await until(stream, (e) => {
+      open = question(e);
+      return open !== undefined;
+    });
+    const second = rpc.send({ type: "prompt", message: "Second draft." });
+    // Leave the first dialog unanswered. A second one would open well within this.
+    await Bun.sleep(1000);
+    assert.deepEqual(events.map(question).filter(Boolean), []);
+    rpc.send({
+      type: "extension_ui_response",
+      id: required(open),
+      cancelled: true,
+    });
     const replies: Array<string> = [];
     let returned = 0,
-      questions = 0;
+      questions = 1;
     await until(stream, (e) => {
       if (e.type === "extension_ui_request") {
         if (e.method === "setStatus" && e.statusKey === "pi-hand:unsent") {
           returned++;
         }
-        if (e.method === "select" || e.method === "confirm") {
+        if (question(e)) {
           questions++;
-          if (!second) {
-            second = rpc.send({ type: "prompt", message: "Second draft." });
-            rpc.send({
-              type: "extension_ui_response",
-              id: e.id,
-              cancelled: true,
-            });
-          } else if (e.method === "select") {
+          if (e.method === "select") {
             rpc.send({
               type: "extension_ui_response",
               id: e.id,

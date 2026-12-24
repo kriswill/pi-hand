@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
-import { existsSync, readdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { resolvePin } from "../dev/config-resolve.ts";
 import type { Access } from "../dev/config-resolve.ts";
 import { ConfigSession } from "../dev/config-session.ts";
@@ -206,19 +206,77 @@ test("closed and refused approvals stop this send and ask again", async () => {
   expect(await session.refresh(op)).toBe(true);
   expect(session.current?.config.introduction).toBe("Shown");
 });
-test("an edit during the dialog is not covered by the answer", async () => {
+test("a Yes sends nothing when the file changed during the dialog", async () => {
+  const file = t.at(project);
+  const access = memory();
+  // The second session already has valid settings. It must not fall back to them.
+  for (const warm of [false, true]) {
+    for (const [change, why] of [
+      [() => t.write(project, 'pictx.introduction="Swapped"'), "changed while"],
+      [() => t.write(project, "bad="), "not valid TOML"],
+      [() => rmSync(file), "no file"],
+      [() => (access.trust = false), "does not trust"],
+    ] as const) {
+      access.trust = true;
+      access.revoke();
+      t.write(project, 'pictx.introduction="Before"');
+      const session = new ConfigSession(pin(), access);
+      if (warm) {
+        await session.refresh(operator(true));
+      }
+      const before = session.current;
+      t.write(project, 'pictx.introduction="Shown"');
+      const op = operator();
+      const confirm = async () => {
+        change();
+        return true;
+      };
+      expect(await session.refresh({ ...op, confirm })).toBe(false);
+      expect(session.current).toBe(before);
+      expect(op.notes).toHaveLength(1);
+      expect(op.notes[0]).toContain(why);
+      expect(op.notes[0]).toEndWith("Nothing was sent.");
+      access.trust = true;
+      t.write(project, 'pictx.introduction="Next"');
+      const again = operator(true);
+      expect(await session.refresh(again)).toBe(true);
+      expect(again.asked).toHaveLength(1);
+      expect(session.current?.config.introduction).toBe("Next");
+    }
+  }
+});
+test("a Yes that cannot be saved sends nothing and asks again", async () => {
   t.write(project, 'pictx.introduction="Shown"');
-  const session = new ConfigSession(pin(), memory());
-  const op = operator();
-  await session.refresh({
-    ...op,
-    confirm: async () => {
-      t.write(project, 'pictx.introduction="Swapped"');
-      return true;
-    },
-  });
-  expect(session.current?.origins.introduction).toBe("built in");
-  expect(op.notes[0]).toContain("not approved");
+  t.dir("state");
+  chmodSync(t.at("state"), 0o777);
+  const store = { trusted: () => true, ...personalState(host) };
+  const session = new ConfigSession(pin(), store);
+  const op = operator(true, true);
+  expect(await session.refresh(op)).toBe(false);
+  expect(session.current).toBeUndefined();
+  expect(op.notes).toEqual([
+    `Could not save the approval: directory ${t.at("state")} can be changed by other users; remove group/other write access. Nothing was sent.`,
+  ]);
+  chmodSync(t.at("state"), 0o700);
+  expect(await session.refresh(op)).toBe(true);
+  expect(op.asked).toHaveLength(2);
+  expect(session.current?.config.introduction).toBe("Shown");
+});
+test("an external state root other users can write to is refused", () => {
+  const state = personalState(host);
+  const digest = "a".repeat(64);
+  state.approve("/a", digest);
+  for (const mode of [0o775, 0o757]) {
+    chmodSync(t.at("state"), mode);
+    expect(() => state.approve("/a", digest)).toThrow(
+      `directory ${t.at("state")} can be changed by other users`,
+    );
+    expect(state.approved("/a")).toBeUndefined();
+    expect(state.claim("x")).toBe("failed");
+  }
+  chmodSync(t.at("state"), 0o755);
+  expect(state.approved("/a")).toBe(digest);
+  expect(state.claim("x")).toBe("new");
 });
 test("cold invalid stops; later invalid keeps the snapshot; missing personal is valid", async () => {
   t.write(personal, 'pictx.unknown="SECRET"');

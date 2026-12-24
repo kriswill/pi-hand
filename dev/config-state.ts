@@ -35,7 +35,7 @@ export function personalState(host = currentHost()) {
     if (create) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
-    checkOwned(dir);
+    checkOwned(dir, base);
     return dir;
   }
   const record = (file: string, create = false) =>

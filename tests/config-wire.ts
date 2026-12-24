@@ -28,6 +28,7 @@ import {
   session,
   until,
   overlappingApproval,
+  unusableApproval,
 } from "./config-rpc.ts";
 const personal = join(home, ".config/pi-hand/config.toml"),
   project = join(checkout, ".pi-hand/config.toml"),
@@ -470,6 +471,9 @@ try {
   await access();
   write(project, intro("Concurrent."));
   await overlappingApproval(layered());
+  await unusableApproval(layered(), join(home, ".local/state"), (text) =>
+    write(project, intro(text)),
+  );
   const bodies = JSON.stringify(requests);
   for (const private_ of [
     "SENTINEL",
@@ -484,7 +488,7 @@ try {
   }
   const saved = readFileSync(join(home, "session-0.jsonl"), "utf8");
   assert.ok(!saved.includes("hand-settings") && !saved.includes("config.toml"));
-  check("PRIVATE requests", requests.length, 52);
+  check("PRIVATE requests", requests.length, 53);
   await production();
   reports();
   console.log("\nCOMPLETE_CONFIG");
