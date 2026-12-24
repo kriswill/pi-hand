@@ -209,7 +209,8 @@ export class Preview {
     }
     const query = snapshot.proposal ? "" : state.query.trim();
     const key = JSON.stringify([entry.id, width, state.raw, snapshot.proposal]);
-    if (this.key !== key || this.search !== query) {
+    const changed = this.key !== key || this.search !== query;
+    if (changed) {
       if (this.key !== key) {
         this.base = lines(entry, width, state.raw, snapshot.proposal);
       }
@@ -220,14 +221,77 @@ export class Preview {
         this.display = wrap(lines(entry, width, true, ""), query, width);
       }
     }
+    return this.page(model, entry, width, height);
+  }
+  private page(
+    model: InspectorModel,
+    entry: Entry,
+    width: number,
+    height: number,
+  ) {
+    const { state } = model;
     const { rows, first, last } = this.display;
+    const old = model.reading;
+    const keep =
+      old?.id === entry.id &&
+      old.offset === state.offset &&
+      old.query === this.search &&
+      old.raw === state.raw &&
+      !model.seek;
     if (model.seek) {
       const lead = Math.min(2, Math.max(0, height - (last - first + 1)));
       state.offset = Math.max(0, first - lead);
       model.seek = false;
     }
     const total = rows.length;
+    // Reflow only when geometry changes. Keep the original row for an exact
+    // return, even if a taller pane temporarily clamps the scroll position.
+    if (keep && (old.lastWidth !== width || old.lastHeight !== height)) {
+      state.offset =
+        old.width === width
+          ? old.top
+          : locate(rows, distance(old.rows, old.top));
+    }
     state.offset = Math.max(0, Math.min(state.offset, total - height));
+    if (keep) {
+      old.offset = state.offset;
+      old.lastWidth = width;
+      old.lastHeight = height;
+    } else {
+      model.reading = {
+        id: entry.id,
+        offset: state.offset,
+        rows,
+        top: state.offset,
+        width,
+        lastWidth: width,
+        lastHeight: height,
+        raw: state.raw,
+        query: this.search,
+      };
+    }
     return { rows: rows.slice(state.offset, state.offset + height), total };
   }
+}
+function lengthOf(row: string) {
+  return stripTerminalSequences(row).replaceAll(/\s/gu, "").length;
+}
+function distance(rows: ReadonlyArray<string>, offset: number) {
+  let chars = 0;
+  for (let i = 0; i < offset; i++) {
+    chars += lengthOf(rows[i] ?? "");
+  }
+  return chars;
+}
+function locate(rows: Array<string>, chars: number) {
+  if (!chars) {
+    return 0;
+  }
+  for (const [i, row] of rows.entries()) {
+    chars -= lengthOf(row);
+    if (chars < 0) {
+      return i;
+    }
+  }
+  return rows.length;
 }

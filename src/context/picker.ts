@@ -1,4 +1,8 @@
-import { inspectResults } from "./inspect-results.ts";
+import {
+  annotateResult,
+  resultLinks,
+  protectedTitle,
+} from "./inspect-results.ts";
 import { lockFor } from "./impact.ts";
 import { imageKey, imageTarget } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
@@ -115,14 +119,13 @@ function commandEntry(
     omitted: active?.action === "exclude",
   };
 }
-function descriptionText(value: unknown, fallback: string) {
-  return typeof value === "string" ? localText(value) : fallback;
-}
 // Pair protected single calls for display only. They never acquire actions.
 function protectedCall(
   row: Row,
   next: Row | undefined,
   index: number,
+  links: ReturnType<typeof resultLinks>,
+  simple: boolean,
 ): Entry | undefined {
   const m = row.message;
   if (!next) {
@@ -147,15 +150,18 @@ function protectedCall(
     return;
   }
   const command = localText(call.arguments.command);
-  const description = call.arguments.description;
-  const title = descriptionText(description, command);
-  const entry = plain(next, index);
-  return {
-    ...entry,
-    role: "Bash",
-    command,
-    title: title.replaceAll(/\s+/g, " ").slice(0, 180),
-  };
+  const title = protectedTitle(call, command, simple);
+  if (!links.has(next)) {
+    // Preserve just the previously visible command and label, not extra arguments.
+    return {
+      ...plain(row, index),
+      title,
+      body: command,
+      bytes: Buffer.byteLength(command),
+      blocks: [{ kind: "bash", label: "Bash · Command", value: command }],
+    };
+  }
+  return { ...plain(next, index), role: "Bash", command, title };
 }
 function attachments(
   row: Row,
@@ -237,16 +243,19 @@ function inventoryEntries(
     projected.map((r) => [r.id, estimateTokens(r.message)]),
   );
   const entries: Array<Entry> = [];
-  const annotate = simple ? inspectResults(view.rows) : undefined;
+  const links = resultLinks(view.rows);
   for (let i = 0; i < view.rows.length; i++) {
     const row = present(view.rows[i]);
     const pair = view.pairs.get(row.id);
     const next = view.rows[i + 1];
-    const grouped = pair
+    const cell = pair
       ? commandEntry(ctx, view, pair, row, present(next))
-      : protectedCall(row, next, i);
-    const entry = grouped ?? plain(row, i);
-    annotate?.(entry, grouped ? next : row);
+      : protectedCall(row, next, i, links, simple);
+    const grouped = cell?.role === "Bash";
+    const entry = cell ?? plain(row, i);
+    if (simple) {
+      annotateResult(links, entry, grouped ? next : row);
+    }
     entry.latest = latest >= 0 && i >= latest;
     const photos = attachments(row, entry, view, i < latest, targets);
     const original = estimateTokens(row.message);

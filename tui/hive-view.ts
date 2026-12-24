@@ -176,7 +176,13 @@ function header(m: InspectorModel, width: number, range: string) {
     title,
     focus
       ? focused(focus, id, width)
-      : line(paint("warning", "No matches · try another filter"), width),
+      : line(
+          paint(
+            "warning",
+            m.rows.length ? "Select a cell" : "No matches · try another filter",
+          ),
+          width,
+        ),
   ];
 }
 // A proportional strip answers "where did the tokens go?" without
@@ -273,7 +279,9 @@ function hiveHeader(
     const e = m.entry;
     const label = e
       ? `#${m.snapshot.entries.length - (m.rows[m.position] ?? 0)} ${m.state.hive.original ? "Original" : "Working"} ~${weight(e, m.state.hive.original)} ${tag(e)}`
-      : "No matches";
+      : m.rows.length
+        ? "Select a cell"
+        : "No matches";
     return [
       split(
         truncateToWidth(label, Math.max(1, width - 3 - range.length)),

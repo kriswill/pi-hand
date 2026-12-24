@@ -1,0 +1,293 @@
+import { expect, test } from "bun:test";
+import {
+  stripTerminalSequences as plain,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
+import { readSnapshot } from "../src/context/inspector.ts";
+import type { Entry, Snapshot } from "../src/context/inspector.ts";
+import { Inspector } from "../tui/inspector.ts";
+import { InspectorModel, bookmark } from "../tui/inspector-model.ts";
+import { fixture } from "./session-fixture.ts";
+import { required } from "./required.ts";
+
+const note: Entry = {
+  id: "A",
+  role: "user",
+  title: "Gauge note",
+  body: "Gauge A",
+  time: 0,
+  bytes: 7,
+  summary: "",
+  command: "",
+  actions: "",
+  omitted: false,
+};
+const shell: Entry = {
+  ...note,
+  id: "X",
+  role: "Bash",
+  title: "Gauge echo",
+  command: "true",
+  body: "Zinc",
+  actions: "d",
+};
+const long: Entry = {
+  ...note,
+  id: "B",
+  title: "Gauge log",
+  body: Array.from(
+    { length: 60 },
+    (_, i) => `Station ${i}: ${"shore ".repeat(11)}`,
+  ).join("\n"),
+};
+const data: Snapshot = {
+  entries: [note, shell, long],
+  token: "t",
+  proposal: "",
+  usage: "",
+  percent: null,
+  undo: true,
+};
+function open(snapshot = data, state = bookmark("t")) {
+  const model = new InspectorModel(snapshot, state);
+  const answers: Array<string> = [];
+  const ui = new Inspector(fixture().client.ui, model, (v) => answers.push(v));
+  const draw = (width = 108) => ui.render(width).map(plain).join("\n");
+  function key(k: string, width = 108) {
+    if (k === "esc") {
+      ui.escape();
+    } else {
+      ui.handleInput(k);
+    }
+    return draw(width);
+  }
+  function click(label: string) {
+    const lines = draw().split("\n");
+    const y = lines.findIndex((l) => l.includes(label));
+    const line = required(lines[y]);
+    const x = visibleWidth(line.slice(0, line.indexOf(label))) + 1;
+    ui.handleMouse({
+      type: "click",
+      button: "left",
+      x,
+      y,
+      width: 108,
+      height: lines.length,
+      screenX: x,
+      screenY: y,
+      ctrl: false,
+      shift: false,
+      alt: false,
+    });
+    return draw();
+  }
+  draw();
+  return { model, draw, key, click, answers };
+}
+for (const mouse of [false, true]) {
+  test(`Back starts fresh after reaching All on another row (${mouse ? "mouse" : "keys"})`, () => {
+    const { model, key, click, draw } = open();
+    const commands = () => (mouse ? click("Commands") : key("\t"));
+    commands();
+    if (mouse) {
+      click("Gauge echo");
+      click("All");
+    } else {
+      key("j");
+      key("\u001b[Z");
+    }
+    expect(model.entry?.id).toBe("X");
+    expect(model.canBack).toBe(false);
+    if (mouse) {
+      click("Gauge log");
+    } else {
+      key("j");
+    }
+    key("\u001b[6~");
+    const before = draw();
+    expect(model.state.offset).toBeGreaterThan(0);
+    commands();
+    if (mouse) {
+      click("Backspace Back");
+    } else {
+      key("\u007f");
+    }
+    expect(model.entry?.id).toBe("B");
+    expect(draw()).toBe(before);
+  });
+  test(`search requires choosing the new target (${mouse ? "mouse" : "keys"})`, () => {
+    const { model, key, click, answers } = open();
+    key("/");
+    key("z");
+    expect(model.hidden).toBe(true);
+    key("\r");
+    for (const k of "sedru") {
+      key(k);
+    }
+    expect(answers).toEqual([]);
+    key("/");
+    if (mouse) {
+      click("Gauge echo");
+    } else {
+      key("\u001b[B");
+    }
+    expect(model.editing).toBe(false);
+    expect(model.entry?.id).toBe("X");
+    key("d");
+    expect(answers).toEqual(["d:1"]);
+  });
+}
+test("search keeps the selected shared match and never substitutes a newer editable hit", () => {
+  const { model, key, answers } = open({
+    ...data,
+    entries: [shell, { ...shell, id: "Y" }],
+  });
+  key("G");
+  for (const ch of "/gauge\r") {
+    key(ch);
+    expect(model.entry?.id).toBe("Y");
+  }
+  key("d");
+  expect(answers).toEqual(["d:1"]);
+});
+test("cancel a no-match search after matching prefixes without losing the reading position", () => {
+  const { model, key, draw } = open();
+  key("G");
+  key("\u001b[6~");
+  const before = draw();
+  for (const ch of "/zebra") {
+    key(ch);
+  }
+  expect(model.rows).toHaveLength(0);
+  key("esc");
+  expect(model.canBack).toBe(false);
+  expect(draw()).toBe(before);
+});
+test("Back after reading another entry at a new width reflows the saved passage", () => {
+  const { model, key, draw } = open();
+  key("G");
+  key("v");
+  key("\u001b[6~");
+  key("\u001b[6~");
+  const before = draw();
+  const station = required(before.match(/Station \d+:/)?.[0]);
+  key("\t");
+  key("j");
+  expect(model.entry?.id).toBe("X");
+  draw(56);
+  expect(key("\u007f", 56)).toContain(station);
+  expect(model.entry?.id).toBe("B");
+  expect(draw()).toBe(before);
+});
+test("post-edit hidden target offers Show selection, not an implicit undo or neighbor", () => {
+  const state = bookmark("t");
+  state.id = "X";
+  state.filter = 5;
+  const { model, key, draw, answers } = open(
+    {
+      ...data,
+      entries: [shell, { ...shell, id: "Y", omitted: true, actions: "r" }],
+    },
+    state,
+  );
+  expect(draw(56)).toContain("Backspace Show selection");
+  key("u");
+  key("r");
+  expect(answers).toEqual([]);
+  key("\u007f");
+  expect(model.entry?.id).toBe("X");
+  expect(draw()).toContain("u Undo");
+  key("u");
+  expect(answers).toEqual(["undo"]);
+});
+test("old snapshots distinguish checkpoint and branch summaries, with protection explained on expansion", () => {
+  const { entries, ...meta } = data;
+  for (const role of [
+    "compactionSummary",
+    "branchSummary",
+    "user",
+    "assistant",
+    "custom",
+  ]) {
+    const snapshot = required(
+      readSnapshot([
+        JSON.stringify(meta),
+        JSON.stringify({ ...entries[0], role }),
+      ]),
+    );
+    const { draw, key } = open(snapshot);
+    expect(draw()).toContain(
+      role.endsWith("Summary") ? "Working: Summary" : "Working: Included",
+    );
+    expect(draw()).not.toContain("~0 tokens");
+    expect(key("\r")).toContain("Only eligible older Bash");
+  }
+});
+test("a matching prefix followed by no results and a resize restores the old reading anchor", () => {
+  const { key, draw } = open();
+  key("G");
+  key("v");
+  key("\u001b[6~");
+  key("\u001b[6~");
+  const before = draw();
+  const station = required(before.match(/Station \d+:/)?.[0]);
+  for (const ch of "/sho") {
+    key(ch);
+  }
+  draw(56);
+  key("x", 56);
+  expect(key("esc", 56)).toContain(station);
+  expect(draw()).toBe(before);
+});
+test("Hive search hides editable neighbors until an arrow explicitly selects a cell", () => {
+  const { model, key, answers } = open();
+  key("b");
+  key("/");
+  key("z");
+  key("\r");
+  expect(model.hidden).toBe(true);
+  key("d");
+  expect(answers).toEqual([]);
+  key("\u001b[C");
+  expect(model.entry?.id).toBe("X");
+  key("d");
+  expect(answers).toEqual(["d:1"]);
+});
+
+test("ignored Tab in search does not capture a stale Back destination", () => {
+  const { model, key, draw } = open();
+  key("/");
+  key("\t");
+  key("\r");
+  expect(model.canBack).toBe(false);
+  key("G");
+  key("\u001b[6~");
+  const before = draw();
+  expect(model.state.offset).toBeGreaterThan(0);
+  key("\t");
+  expect(model.hidden).toBe(true);
+  expect(key("\u007f")).toBe(before);
+});
+
+test("Esc restores the reading anchor after resize when only a neighbor matches", () => {
+  const { model, key, draw } = open({
+    ...data,
+    entries: [note, { ...shell, body: "shore zinc" }, long],
+  });
+  key("G");
+  key("v");
+  key("\u001b[6~");
+  key("\u001b[6~");
+  const before = draw();
+  const station = required(before.match(/Station \d+:/)?.[0]);
+  for (const ch of "/sho") {
+    key(ch);
+  }
+  expect(model.entry?.id).toBe("B");
+  key("z");
+  expect(model.hidden).toBe(true);
+  expect(model.rows).toEqual([1]);
+  draw(160);
+  expect(key("esc", 160).match(/Station \d+:/)?.[0]).toBe(station);
+  expect(draw()).toBe(before);
+});

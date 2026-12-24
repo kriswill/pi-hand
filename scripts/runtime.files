@@ -102,6 +102,7 @@ tui/highlight.ts
 tui/hive-view.ts
 tui/hive.ts
 tui/input.ts
+tui/inspector-controls.ts
 tui/inspector-hints.ts
 tui/inspector-model.ts
 tui/inspector-preview.ts

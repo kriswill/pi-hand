@@ -69,7 +69,7 @@ test("boxed layouts fit the terminal exactly, including stacked and expanded pan
 });
 test("local full-text search jumps into output and keeps drafts and new snapshots separate", () => {
   const { ui, m, answers, screen } = sample();
-  for (const char of "/FIND_THIS_MARK\r") {
+  for (const char of "/FIND_THIS_MARK\rj") {
     ui.handleInput(char);
   }
   expect(screen()).toContain("FIND_THIS_MARK");
@@ -95,7 +95,10 @@ test("selection must be drawn before actions and protected entries stay inert", 
   ui.handleInput("z");
   ui.handleInput("d");
   expect(answers).toHaveLength(0);
-  expect(screen()).toContain("Size ↓");
+  expect(screen()).toContain("Working ↓");
+  expect(m.entry?.role).toBe("assistant");
+  ui.handleInput("g");
+  screen();
   expect(m.entry?.role).toBe("Bash");
   ui.handleInput("d");
   expect(answers).toEqual(["d:3"]);
@@ -154,7 +157,7 @@ test("invalid snapshot data fails closed and latest Bash is grouped without acti
 
 test("visibility and editing permission stay pinned when the original scrolls", () => {
   const { m, screen, ui } = sample();
-  expect(screen()).toContain("Included in context");
+  expect(screen()).toContain("Working: Included");
   expect(screen()).toContain("Protected");
   m.select(3);
   const entry = m.entry;
@@ -166,7 +169,7 @@ test("visibility and editing permission stay pinned when the original scrolls", 
   ui.handleInput("\u001b[F");
   const end = screen();
   expect(end).toContain("LAST");
-  expect(end).toContain("Omitted from context");
+  expect(end).toContain("Working: Omitted");
   expect(end).toContain("Restorable");
   Object.assign(entry, { omitted: false, actions: "", role: "Private !!" });
   expect(screen()).toContain("Local only");
@@ -175,7 +178,7 @@ test("visibility and editing permission stay pinned when the original scrolls", 
 
 test("expanded arrows scroll the selected entry; Esc restores the filtered list before clearing search", () => {
   const { m, ui, screen } = sample();
-  for (const key of "/HELLO\r\r") {
+  for (const key of "/HELLO\rj\r") {
     ui.handleInput(key);
   }
   const id = m.entry?.id;
@@ -273,8 +276,8 @@ test("search reveals wrapped hits, single-line hits and the typing caret at 34×
 
 test("tab and search hit areas follow the rendered labels, including narrow layouts", () => {
   const { m, ui, height } = sample();
-  const click = (label: string, width: number) => {
-    const row = plain(ui.render(width)[2] ?? "");
+  const click = (label: string, width: number, y = 2) => {
+    const row = plain(ui.render(width)[y] ?? "");
     const at = row.indexOf(label);
     expect(at).toBeGreaterThanOrEqual(0);
     const x = visibleWidth(row.slice(0, at + label.length)) - 1;
@@ -282,11 +285,11 @@ test("tab and search hit areas follow the rendered labels, including narrow layo
       type: "click",
       button: "left",
       x,
-      y: 2,
+      y,
       width,
       height,
       screenX: x,
-      screenY: 2,
+      screenY: y,
       ctrl: false,
       shift: false,
       alt: false,
@@ -294,6 +297,10 @@ test("tab and search hit areas follow the rendered labels, including narrow layo
   };
   click("Conversation", 136);
   expect(m.state.filter).toBe(2);
+  const oldID = m.state.id;
+  click("Commands", 136);
+  click("Backspace Back", 136, height - 3);
+  expect(m.entry?.id).toBe(oldID);
   click("Omitted", 136);
   expect(m.state.filter).toBe(5);
   expect(m.entry).toBeUndefined();
@@ -307,6 +314,8 @@ test("tab and search hit areas follow the rendered labels, including narrow layo
   click("Commands", 136);
   expect(m.editing).toBe(false);
   expect(m.state.query).toBe("HELLO");
+  expect(m.hidden).toBe(true);
+  ui.handleInput("j");
   expect(m.entry?.role).toBe("Bash");
   click("›", 34);
   expect(m.state.filter).toBe(2);
@@ -392,4 +401,96 @@ test("mixed assistant tool calls render scripts as code, not escaped JSON", () =
   model.refresh();
   model.state.raw = true;
   expect(render().map(plain).join("\n")).toContain(JSON.stringify(command));
+});
+
+test("37 cm survives an empty filter, no-color layout, sort and Hive reflow", () => {
+  const { m, answers } = sample();
+  const note = required(m.snapshot.entries[1]);
+  note.body = Array.from(
+    { length: 70 },
+    (_, i) => `Point ${i}: 37 cm ${"shore ".repeat(14)}`,
+  ).join("\n\n");
+  note.title = "Calibration";
+  m.snapshot.entries.splice(3, 1);
+  const model = new InspectorModel(m.snapshot, bookmark("test"));
+  const terminal = new Inspector(fixture().client.ui, model, (value) =>
+    answers.push(value),
+  );
+  const draw = (cols = 108) => terminal.render(cols).map(plain).join("\n");
+  draw();
+  terminal.handleInput("j");
+  draw();
+  terminal.handleInput("\u001b[6~");
+  const before = draw();
+  const offset = model.state.offset;
+  expect(offset).toBeGreaterThan(0);
+  expect(before).toContain("37 cm");
+  terminal.handleInput("\t");
+  expect(draw()).toContain("No commands yet");
+  terminal.handleInput("\u001b[Z");
+  expect(draw()).toBe(before);
+  terminal.handleInput("b");
+  draw();
+  draw(56);
+  terminal.handleInput("\r");
+  draw(56);
+  terminal.escape();
+  draw(56);
+  terminal.escape();
+  expect(draw()).toBe(before);
+  expect(model.state.offset).toBe(offset);
+  terminal.handleInput("z");
+  draw();
+  expect(model.entry?.id).toBe(note.id);
+  expect(answers).toEqual([]);
+});
+test("a hidden selection is inert until explicitly selecting a visible row; Back restores the old place", () => {
+  const { m, ui, screen, answers } = sample();
+  m.snapshot.undo = true;
+  ui.handleInput("j");
+  screen();
+  const id = m.entry?.id;
+  ui.handleInput("\t");
+  expect(screen()).toContain("Selection hidden");
+  expect(m.entry).toBeUndefined();
+  expect(m.rows).toHaveLength(1);
+  for (const key of "sedru") {
+    ui.handleInput(key);
+    screen();
+  }
+  expect(answers).toEqual([]);
+  ui.handleInput("j");
+  screen();
+  expect(m.entry?.role).toBe("Bash");
+  ui.handleInput("\u007f");
+  screen();
+  expect(m.entry?.id).toBe(id);
+  expect(m.tab).toBe("All");
+  ui.handleInput("d");
+  expect(answers).toEqual([]);
+});
+test("stale IDs cannot transfer actions or marks, and old snapshots need no estimates", () => {
+  const { m } = sample();
+  m.select(3);
+  m.state.hive.marks.add(m.state.id);
+  const entries = m.snapshot.entries
+    .filter((e) => e.id !== m.state.id)
+    .map((e) => ({ ...e, tokens: undefined, originalTokens: undefined }));
+  const stale = new InspectorModel({ ...m.snapshot, entries }, m.state);
+  expect(stale.entry).toBeUndefined();
+  expect(stale.state.hive.marks.size).toBe(0);
+  stale.state.hive.marks.add("old");
+  stale.state.offset = 20;
+  const changed = new InspectorModel(
+    { ...m.snapshot, entries, token: "new" },
+    stale.state,
+  );
+  expect(changed.state.hive.marks.size).toBe(0);
+  expect(changed.state.offset).toBe(0);
+  const screen = new InspectorView()
+    .render(changed, 56, 20)
+    .map(plain)
+    .join("\n");
+  expect(screen).toContain("Protected");
+  expect(screen).not.toContain("~0 tokens");
 });

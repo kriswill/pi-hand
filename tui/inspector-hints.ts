@@ -1,16 +1,41 @@
+import type { Entry } from "../src/context/inspector.ts";
 import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { working } from "./inspector-model.ts";
 import type { InspectorModel } from "./inspector-model.ts";
+import {
+  adjacent,
+  back,
+  escape,
+  expand,
+  filter,
+  fitRow,
+  guide,
+  moveCell,
+  note,
+  page,
+  press,
+  relabel,
+  rowWidth,
+  scroll,
+  scrollPreview,
+  search,
+  select,
+  sort,
+  undo,
+} from "./inspector-controls.ts";
+import type { Control, ControlRow } from "./inspector-controls.ts";
 
 import { paint } from "./view-style.ts";
 
 const help = [
   "Browse entries",
+  "Pi estimates its own context in tokens. The header can lag working edits and does not predict the next request.",
   "↑↓ or k/j   Select an entry",
   "g / G       First / last entry",
-  "Tab / Shift+Tab   Change filter",
-  "z   Sort by size or newest first",
+  "Tab / Shift+Tab   Filter · Backspace returns from a detour",
+  "z   List: working tokens ↓ or newest first within each search tier. Exact before fuzzy. ? = not shown or unavailable; Local = private. Largest match uses displayed whole-entry estimates, excluding omitted entries.",
   '/   Search locally. Use "quotes" for an exact phrase.',
-  "Enter keeps matches. Esc clears the search.",
+  "Enter keeps matches without selecting another entry. ↑↓ or click to select. Esc clears search.",
   "Preview",
   "Enter   Expand or return to list",
   "↑↓ or k/j   Scroll when expanded",
@@ -41,7 +66,7 @@ const help = [
 export function helpRows(m: InspectorModel, width: number, height: number) {
   const rows = help.flatMap((line, i) =>
     wrapTextWithAnsi(
-      [0, 7, 17, 24].includes(i) ? paint("accent", line) : line,
+      [0, 8, 18, 25].includes(i) ? paint("accent", line) : line,
       width,
     ),
   );
@@ -66,156 +91,252 @@ export function emptyState(m: InspectorModel) {
   ];
   return [labels[m.state.filter] ?? "No entries", "Tab to change filter"];
 }
-function hints(room: number, ...options: Array<string>) {
-  const line = options.find((text) => visibleWidth(text) <= room) ?? "";
-  return line
-    .split("  ")
-    .map((item) => item.replace(/^\S+/, (key) => paint("accent", key)))
-    .join("  ");
+function protection(e: Entry) {
+  if (e.role === "Private !!") {
+    return "Private command · local only";
+  }
+  if (e.latest) {
+    return "Latest turn · protected";
+  }
+  return "Only eligible older Bash results and user images can change";
 }
 function actions(m: InspectorModel, room: number) {
   if (m.state.hive.marks.size) {
-    return hints(room, "Clear marks to edit");
+    return fitRow(room, [note("Clear marks to edit")]);
   }
   const e = m.entry;
+  if (m.state.expanded && e?.actions === "") {
+    return fitRow(
+      room,
+      [note(protection(e))],
+      [note("Older eligible Bash results and images only")],
+      [note("Protected · ? Help")],
+    );
+  }
   if (e?.picture) {
     return imageActions(e.actions, m.state.expanded, room);
   }
-  const keys = e?.actions ?? "";
+  return editActions(m, room);
+}
+function editCommands(keys: string, edit: string) {
   const labels = new Map([
     ["s", "Summarize"],
-    ["e", e?.summary ? "Edit summary" : "Write summary"],
+    ["e", edit],
     ["d", "Omit"],
     ["r", "Restore"],
   ]);
-  const commands = Array.from(keys, (key) => `${key} ${labels.get(key)}`);
-  const undo = m.snapshot.undo ? ["u Undo last edit"] : [];
-  const all = [...commands, ...undo];
-  if (!all.length) {
-    return hints(
-      room,
-      e?.role === "Private !!"
-        ? "Private command · not sent to the model"
-        : "Only eligible older commands and images can be edited",
-      "y Copy original text",
-    );
-  }
-  return hints(
-    room,
-    all.join("  "),
-    commands.join("  "),
-    commands
-      .join("  ")
-      .replace("Write summary", "Write")
-      .replace("Edit summary", "Edit"),
-    "? Show actions",
-  );
+  return Array.from(keys).flatMap((key) => {
+    const label = labels.get(key);
+    return label ? [press(key, key, label)] : [];
+  });
 }
-function browse(m: InspectorModel, w: number) {
-  const esc = m.state.query ? "Esc Clear" : "Esc Close";
+function editActions(m: InspectorModel, room: number) {
+  const keys = m.entry?.actions ?? "";
+  const edit = m.entry?.summary ? "Edit" : "Write";
+  const commands = editCommands(keys, `${edit} summary`);
+  const all = m.snapshot.undo ? [...commands, undo] : commands;
+  if (!all.length) {
+    return fitRow(room, [press("y", "y", "Copy original text")]);
+  }
+  return fitRow(room, all, commands, editCommands(keys, edit), [
+    relabel(guide, "Show actions"),
+  ]);
+}
+function switchView(m: InspectorModel) {
+  return [press("b", "b", m.mapping ? "List" : "Hive")];
+}
+function browse(m: InspectorModel, w: number): [ControlRow, ControlRow] {
+  const view = switchView(m);
+  const esc = escape(m.state.query ? "Clear" : "Close");
   if (m.mapping) {
     return hiveHints(m, w);
   }
   if (!m.snapshot.entries.length) {
-    return [hints(w, "? Help  Esc Close"), ""];
+    return [fitRow(w, [guide, escape("Close")]), []];
   }
+  const tab = relabel(filter);
+  const slash = relabel(search);
+  const help = relabel(guide);
   if (!m.entry) {
     return [
-      hints(
+      fitRow(
         w,
-        "b Hive  Tab Filter  / Search  ? Help",
-        "b Hive  Tab Filter  / Search",
+        [...view, filter, search, guide],
+        [...view, filter, search],
+        [...view, slash, tab, help],
       ),
-      hints(w, esc),
+      fitRow(w, [esc]),
     ];
   }
-  const nav = hints(
+  const move = relabel(select, "Move");
+  const arrows = relabel(select);
+  const nav = fitRow(
     w,
-    `b Hive  ↑↓ Select  Tab Filter  / Search  z Sort  Enter Expand  ^N/^P Scroll  ? Help  ${esc}`,
-    `b Hive  ↑↓ Select  / Search  Tab Filter  Enter Expand  ? Help  ${esc}`,
-    `b Hive  ↑↓ Move  / Search  ? Help  ${esc}`,
-    `b Hive  /  Tab  ?  ${esc}`,
+    [...view, select, filter, search, sort, expand, scrollPreview, guide, esc],
+    [...view, select, search, filter, expand, guide, esc],
+    [...view, move, filter, search, expand, help, esc],
+    [...view, arrows, filter, search, expand, help, esc],
+    [...view, move, search, guide, esc],
+    [...view, slash, tab, help, esc],
+    [...view, slash, help, escape()],
   );
   return [actions(m, w), nav];
 }
-export function footer(m: InspectorModel, w: number) {
+function hiddenHint(m: InspectorModel, w: number) {
+  const recover = m.hasDetour ? back : relabel(back, "Show selection");
+  return fitRow(w, m.rows.length ? [select, recover] : [recover], [recover]);
+}
+function hiddenControls(mode: ControlRow, w: number, esc: Control) {
+  return fitRow(
+    w,
+    [...mode, filter, search, esc],
+    [...mode, filter, esc],
+    [...mode, relabel(filter), relabel(search), escape()],
+  );
+}
+function proposalControls(w: number) {
+  const edit = press("e", "e", "Edit");
+  const regenerate = press("g", "g", "Regenerate");
+  const accept = (label: string) => [press("a", "a", label), edit, regenerate];
+  const leave = [scroll, escape("Cancel")];
+  return [
+    fitRow(
+      w,
+      accept("Continue to confirmation"),
+      accept("Continue"),
+      accept("Review"),
+    ),
+    fitRow(
+      w,
+      [...leave, note("·"), note("Confirmation required to save")],
+      leave,
+    ),
+  ];
+}
+// The same rows supply the footer text and its hit areas.
+export function footer(m: InspectorModel, w: number): Array<ControlRow> {
   if (m.snapshot.proposal) {
-    return [
-      hints(
-        w,
-        "a Continue to confirmation  e Edit  g Regenerate",
-        "a Continue  e Edit  g Regenerate",
-        "a Review  e Edit  g Regenerate",
-      ),
-      hints(
-        w,
-        "↑↓ Scroll  Esc Cancel  ·  Confirmation required to save",
-        "↑↓ Scroll  Esc Cancel",
-      ),
-    ];
+    return proposalControls(w);
   }
   if (m.help) {
-    return [hints(w, "↑↓ Scroll  PgUp/PgDn Page"), hints(w, "Esc Back")];
+    return [fitRow(w, [scroll, page]), fitRow(w, [escape("Back")])];
   }
   if (m.editing) {
+    const keep = relabel(expand, "Keep matches");
     return [
-      hints(w, "Enter Keep matches  Esc Clear"),
-      paint("muted", 'Use "quotes" for exact text'),
+      fitRow(w, [keep, select, escape("Clear")], [keep, escape("Clear")]),
+      [
+        {
+          key: 'Use "quotes" for exact text',
+          label: "",
+          ink: "muted",
+          hits: [],
+        },
+      ],
     ];
   }
+  if (m.hidden && m.state.id) {
+    const esc = m.state.query
+      ? "Clear"
+      : m.state.hive.marks.size
+        ? "Unmark"
+        : m.mapping
+          ? "List"
+          : "Close";
+    const mode = switchView(m);
+    return [hiddenHint(m, w), hiddenControls(mode, w, escape(esc))];
+  }
   if (m.state.expanded) {
+    const list = escape("List");
+    const format = press("v", "v", "Plain / formatted");
     return [
       actions(m, w),
-      hints(
+      fitRow(
         w,
-        "↑↓ Scroll  [ ] Previous / next  v Plain / formatted  ? Help  Esc List",
-        "↑↓ Scroll  [ ] Entry  Esc List",
-        "↑↓ Scroll  ? Help  Esc List",
+        [scroll, adjacent, format, guide, list],
+        [scroll, relabel(adjacent, "] Entry"), list],
+        [scroll, guide, list],
       ),
     ];
   }
-  return browse(m, w);
+  return withBack(m, w);
+}
+function withBack(m: InspectorModel, w: number) {
+  const [primary, secondary] = browse(m, w);
+  if (m.canBack && !m.state.hive.marks.size) {
+    const extended = [...primary, back];
+    if (rowWidth(extended) <= w) {
+      return [extended, secondary];
+    }
+    if (!m.entry?.actions && !m.snapshot.undo) {
+      return [[back], secondary];
+    }
+  }
+  return [primary, secondary];
 }
 
 function imageActions(keys: string, expanded: boolean, room: number) {
-  const action = keys === "r" ? "r Restore" : keys === "d" ? "d Omit" : "";
-  const view = expanded ? "Enter Back" : "Enter Enlarge";
-  return hints(room, `${view}  ${action}`);
+  const action =
+    keys === "r"
+      ? press("r", "r", "Restore")
+      : keys === "d"
+        ? press("d", "d", "Omit")
+        : note("");
+  return fitRow(room, [relabel(expand, expanded ? "Back" : "Enlarge"), action]);
 }
 
-function hiveHints(m: InspectorModel, w: number) {
+function hiveControls(m: InspectorModel, w: number) {
   const h = m.state.hive;
-  const marked = h.marks.size;
-  const esc = m.state.query ? "Esc Clear" : marked ? "Esc Unmark" : "Esc List";
-  const heat = h.original ? "t Working" : "t Original";
-  const focus = m.tab === "Marked" ? "m All" : "m Marked";
-  const controls = hints(
-    w,
-    `b List  hjkl Move  Space Compare  ${focus}  ${heat}  z Sort  Enter Expand  ? Help  ${esc}`,
-    `b List  Space Compare  ${focus}  ${heat}  / Search  ? Help  ${esc}`,
-    `b List  Space Compare  ${focus}  ? Help`,
-    "b List  Space Compare  ?",
+  const esc = escape(
+    m.state.query ? "Clear" : h.marks.size ? "Unmark" : "List",
   );
-  const set = hints(
+  // Pad to the width of "Original" so toggling heat never moves its neighbors.
+  const heat = press("t", "t", h.original ? "Working " : "Original");
+  const focus = press("m", "m", m.tab === "Marked" ? "All" : "Marked");
+  const view = switchView(m);
+  const compare = press("Space", "space", "Compare");
+  const mark = relabel(compare, "Mark");
+  const space = relabel(compare);
+  const help = relabel(guide);
+  return fitRow(
     w,
-    `Compare only · totals for ${marked} marked  c Clear marks to edit  a Mark matches  y Copy focused`,
-    `${marked} marked  c Clear marks to edit`,
-    "c Clear marks to edit",
+    [...view, moveCell, compare, focus, heat, sort, expand, guide, esc],
+    [...view, compare, focus, heat, search, guide, esc],
+    [...view, compare, focus, heat, search, help, esc],
+    [...view, mark, focus, heat, search, help, esc],
+    [...view, space, focus, heat, search, help, esc],
+    [...view, compare, focus, guide],
+    [...view, compare, help],
+    [...view, space, help],
   );
-  if (!m.entry && !marked) {
-    return [hints(w, "Tab Filter  / Search  Esc Back"), controls];
-  }
+}
+function hiveHints(m: InspectorModel, w: number): [ControlRow, ControlRow] {
+  const marked = m.state.hive.marks.size;
+  const controls = hiveControls(m, w);
   if (marked) {
-    return [set, controls];
-  }
-  if (m.entry && !m.entry.actions) {
+    const clear = press("c", "c", "Clear marks to edit");
+    const markAll = press("a", "a", "Mark matches");
+    const copy = press("y", "y", "Copy focused");
+    const totals = note(`Compare only · totals for ${marked} marked`);
     return [
-      hints(
+      fitRow(
         w,
-        "f Find editable commands and images" +
-          (m.snapshot.undo ? "  u Undo last edit" : ""),
-        "f Find editable entries",
+        [totals, clear, markAll, copy],
+        [note(`${marked} marked`), clear],
+        [clear],
       ),
+      controls,
+    ];
+  }
+  if (!m.entry) {
+    return [fitRow(w, [filter, search, escape("Back")]), controls];
+  }
+  if (!m.entry.actions) {
+    const editable = press("f", "f", "Find editable commands and images");
+    return [
+      fitRow(w, m.snapshot.undo ? [editable, undo] : [editable], [
+        relabel(editable, "Find editable entries"),
+      ]),
       controls,
     ];
   }
@@ -223,8 +344,112 @@ function hiveHints(m: InspectorModel, w: number) {
 }
 function hiveActions(m: InspectorModel, w: number) {
   const primary = actions(m, w);
-  const filter = m.tab === "Editable" ? "f Show all" : "f Editable";
-  return visibleWidth(primary) + filter.length + 2 <= w
-    ? primary + "  " + hints(w, filter)
-    : primary;
+  const show = m.tab === "Editable" ? "Show all" : "Editable";
+  return fitRow(w, [...primary, press("f", "f", show)], primary);
+}
+
+export function form(e: Entry) {
+  if (e.role === "Private !!") {
+    return "Local only";
+  }
+  if (e.omitted) {
+    return e.picture ? "Image omitted · marker" : "Omitted · original below";
+  }
+  if (e.summary) {
+    return e.origin ? "Command + summary · " + e.origin : "Command + summary";
+  }
+  if (e.role === "compactionSummary" || e.role === "branchSummary") {
+    return "Summary";
+  }
+  return e.role === "Bash" || e.role === "Image" ? "Original" : "Included";
+}
+
+const dim = (s: string) => paint("dim", s);
+export function actor(e: Entry) {
+  switch (e.role) {
+    case "user":
+      return "You";
+    case "assistant":
+      return "Pi";
+    case "Bash":
+      return "Bash";
+    case "toolResult":
+      return "Tool";
+    case "Image":
+      return "Image";
+    case "Private !!":
+      return "!!";
+    default:
+      return "Other";
+  }
+}
+function weight(e: Entry) {
+  const value = working(e);
+  return value === undefined ? "?" : "~" + value.toLocaleString("en-US");
+}
+function stateCue(e: Entry) {
+  if (e.omitted) {
+    return "Omitted";
+  }
+  if (e.summary) {
+    return "Summary";
+  }
+  return e.actions ? "" : "Protected";
+}
+export function listRule(m: InspectorModel, width: number) {
+  const border = (s: string) =>
+    dim("╭─") + s + dim("─".repeat(width - 3 - visibleWidth(s)) + "╮");
+  if (m.full || m.mapping) {
+    return border("");
+  }
+  const lead = m.state.largest
+    ? " Working ↓ · tokens "
+    : " Newest · Working tokens ";
+  const peak = m.largestMatch;
+  if (peak && m.rows.length > 1 && !m.editing && !m.notice) {
+    const state = stateCue(peak);
+    const info = actor(peak) + " " + weight(peak);
+    const full =
+      " Largest match · " + info + (state ? " · " + state : "") + " ";
+    const compact = " Max match " + info + " ";
+    const cue = [full, compact].find(
+      (text) => visibleWidth(lead + text) + 5 <= width,
+    );
+    if (cue) {
+      return border(paint("muted", lead) + dim("──") + paint("muted", cue));
+    }
+  }
+  return border(paint("muted", lead));
+}
+const icons = new Map([
+  ["Bash", "❯_"],
+  ["Image", "▧"],
+  ["assistant", "✦"],
+  ["user", "●"],
+  ["Private !!", "◌"],
+  ["bashExecution", "!"],
+  ["toolResult", "↳"],
+  ["compactionSummary", "◆"],
+]);
+export function icon(e: Entry) {
+  if (e.omitted) {
+    return paint("muted", "⊘");
+  }
+  if (e.summary) {
+    return paint("success", "≋");
+  }
+  return paint("muted", icons.get(e.role) ?? "◇");
+}
+export function listCost(e: Entry, width: number) {
+  if (e.role === "Private !!") {
+    return "Local";
+  }
+  const cue = stateCue(e);
+  const cost = weight(e);
+  // Reserve the full title or twenty cells before repeating the permission.
+  const reserve =
+    cue === "Protected" ? 10 + Math.min(20, visibleWidth(e.title)) : 15;
+  return cue && cost.length + cue.length + reserve <= width
+    ? cue + " " + cost
+    : cost;
 }

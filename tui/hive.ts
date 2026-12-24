@@ -137,6 +137,7 @@ export function hiveKey(m: InspectorModel, key: string, columns: number) {
       return true;
     case "f":
     case "m": {
+      m.detour();
       const tab = key === "f" ? "Editable" : "Marked";
       m.state.filter = m.tab === tab ? 0 : m.tabs.indexOf(tab);
       m.refresh(true);
@@ -160,6 +161,10 @@ export function moveHive(m: InspectorModel, key: string, columns: number) {
   }
   if (key !== "up" && key !== "down") {
     return false;
+  }
+  if (m.hidden) {
+    m.select(0);
+    return true;
   }
   const delta = key === "up" ? -1 : 1;
   const at = hive.slots.indexOf(m.rows[m.position] ?? -1);
