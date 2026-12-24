@@ -44,7 +44,7 @@ task() {
     standalone) bun run tests/client.ts ;;
     shell) bun run tests/shell.ts ;;
     product) bun run product ;;
-    reload) checkout_smoke; bun tests/dev-checkpoint.ts; bun tests/dev-receipts.ts; bun tests/inline-guide.ts; bun tests/config-wire.ts; bun tests/config-terminal.ts; bun tests/dev-reload.ts; bun tests/dev-drive.ts; bun tests/dev-worktrees.ts ;;
+    reload) checkout_smoke; bun tests/dev-checkpoint.ts; bun tests/dev-receipts.ts; bun tests/inline-guide.ts; bun tests/inline-lifecycle.ts; bun tests/config-wire.ts; bun tests/config-terminal.ts; bun tests/dev-reload.ts; bun tests/dev-drive.ts; bun tests/dev-worktrees.ts ;;
     npm) bun run pack:npm ;;
     zip) bun run release:windows ;;
     login) bash tests/installed-login.sh ;;

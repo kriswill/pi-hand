@@ -92,6 +92,9 @@ export class GuideSettings {
       this.snapshot = files.current?.config;
     }
   }
+  claim(key: string) {
+    return this.load().state.claim(key);
+  }
   current(ctx: ExtensionContext) {
     if (capable(this.p, ctx) && this.p.state.policy?.(ctx)) {
       return this.snapshot;

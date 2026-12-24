@@ -224,7 +224,7 @@ function reporting(
     pi,
     enabled,
     !standalone,
-    (ctx, usage, calls) =>
+    (ctx, usage, calls, milestones) =>
       state.policy?.(ctx)
         ? monitor.signal(
             ctx,
@@ -232,8 +232,10 @@ function reporting(
             calls,
             advertise(ctx).edit && !proposals.declined(),
             simple(),
+            milestones,
           )
         : "",
+    (ctx) => state.cue?.(ctx),
   );
   const feedback = setupFeedback(
     pi,
@@ -466,7 +468,8 @@ function showTelemetry(
   ctx.ui.notify(`pi-hand${telemetry.label(ctx) || " · telemetry off"}`, "info");
 }
 type ProfileState = {
-  // Set by the source-only guide. Installed clients leave both unset.
+  // Set by the source-only guide. Installed clients leave all three unset.
+  cue?: (ctx: ExtensionContext) => string | undefined;
   preview?: (ctx: ExtensionContext) => string | undefined;
   settings?: () => string;
   installed: boolean;

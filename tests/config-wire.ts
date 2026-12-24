@@ -5,7 +5,13 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { home, scratch } from "./dev-receipts-workspace.ts";
-import { fixture, messageText, requests, server } from "./fixture.ts";
+import {
+  configure,
+  fixture,
+  messageText,
+  requests,
+  server,
+} from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
 import { explicitPin, layeredPin } from "../dev/config-source.ts";
@@ -307,6 +313,32 @@ async function cold() {
     });
   }
 }
+async function reminders() {
+  await configure(agent, false, 100_000, true);
+  fixture.usage = true;
+  write(personal, '[pictx.reminders]\n20 = "Personal cue."\n');
+  for (const [name, text] of [
+    ["absent", intro("Project text.")],
+    ["empty", intro("Project text.") + "[pictx.reminders]\n"],
+    ["present", '[pictx.reminders]\n20 = "Check pictx for old results."\n'],
+  ] as const) {
+    write(project, text);
+    await session(layered(), async (send) => {
+      fixture.inputSequence = [100, 25_000];
+      await send(neutral, { calls: ["echo Depth 37"], approve: [true] });
+      fixture.nextInput = 100;
+      const { calls } = await send("Continue.");
+      const signal = required(
+        calls[0]?.messages.findLast((m) => m.role === "system"),
+      );
+      log("REMINDER", {
+        projectTable: name,
+        cue: messageText(signal).split("\n")[1]?.split("] ")[1] ?? null,
+      });
+    });
+  }
+  fixture.usage = false;
+}
 async function access() {
   write(selected, '[pictx]\nguide = "first-call"');
   await session(explicit(), async (send) => {
@@ -425,6 +457,7 @@ try {
   await approval();
   await reload();
   await cold();
+  await reminders();
   await access();
   const bodies = JSON.stringify(requests);
   for (const private_ of [

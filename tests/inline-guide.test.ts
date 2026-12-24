@@ -1,10 +1,40 @@
 import { test, expect } from "bun:test";
 import { merge, parseSettings } from "../dev/guide-config.ts";
+import { crossings } from "../dev/guide-milestones.ts";
 import { opening, projectGuide, renderGuide } from "../dev/inline-guide.ts";
 import { protections, simpleHint } from "../src/prompt.ts";
 
 const parseGuide = (text: string) =>
   merge([{ origin: "personal", settings: parseSettings(text) }]).config;
+test("highest crossing only; dips, retries, reload and table changes cannot rearm; new compact cycle can", () => {
+  const seen = new Set<string>();
+  const claim = (key: string) => {
+    const old = seen.has(key);
+    seen.add(key);
+    return !old;
+  };
+  const levels = new Map([
+    [20, "A"],
+    [40, "B"],
+    [60, "C"],
+  ]);
+  let advance = crossings(claim);
+  const hit = (n: number, cycle = "start") =>
+    advance(cycle, levels, { tokens: n, contextWindow: 100, percent: n });
+  expect(hit(12)).toBeUndefined();
+  expect(hit(49)).toEqual({ message: "B", percent: "49.0" });
+  expect(hit(49)).toBeUndefined();
+  expect(hit(5)).toBeUndefined();
+  expect(hit(21)).toBeUndefined();
+  advance = crossings(claim);
+  expect(hit(3)).toBeUndefined();
+  expect(hit(47)).toBeUndefined();
+  levels.set(50, "New");
+  expect(hit(55)).toBeUndefined();
+  expect(hit(60)?.message).toBe("C");
+  expect(hit(8, "after")).toBeUndefined();
+  expect(hit(20, "after")?.message).toBe("A");
+});
 test("only old, complete owned system preambles change; other text and saved records stay intact", () => {
   const preamble = "Known" + simpleHint(true);
   const messages = [

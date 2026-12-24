@@ -1,3 +1,4 @@
+import { milestones } from "./guide-milestones.ts";
 import type {
   ContextWithSystemEvent,
   ExtensionContext,
@@ -74,7 +75,15 @@ export function projectGuide(
 export function installGuide(p: Profile) {
   const bases = guideBases(p.extra?.hint ?? ""),
     settings = new GuideSettings(p);
+  const remind = milestones(p, (key) => settings.claim(key));
   p.state.settings = () => settings.label();
+  p.state.cue = (ctx) => {
+    const config = settings.current(ctx);
+    return remind(
+      ctx,
+      config && config.guide !== "off" ? config.reminders : undefined,
+    );
+  };
   function block(ctx: ExtensionContext) {
     const config = settings.current(ctx);
     if (!config) {
@@ -87,6 +96,9 @@ export function installGuide(p: Profile) {
   p.pi.on("context_with_system", ({ messages }, ctx) => {
     if (!p.enabled()) {
       return;
+    }
+    if (!p.telemetry.active(ctx)) {
+      remind(ctx, undefined);
     }
     return { messages: projectGuide(messages, bases, block(ctx)) };
   });
