@@ -59,6 +59,16 @@ export function systemMode(
 }
 
 export class ThemeScreen extends TuiAltScreen {
+  // The viewport registers its mouse listener during super construction.
+  // Guard before that listener, not just before the focused keyboard handler.
+  inputGuard?: (data: string) => boolean;
+  override addInputListener(
+    listener: Parameters<TuiAltScreen["addInputListener"]>[0],
+  ) {
+    return super.addInputListener((data) =>
+      this.inputGuard?.(data) ? { consume: true } : listener(data),
+    );
+  }
   private system = systemMode({});
   private background?: TerminalColors["background"];
   private appearance: Mode = "system";

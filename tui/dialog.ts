@@ -43,18 +43,23 @@ function collision(q: Question): RpcExtensionUIResponse {
     ? { ...base, value: busyQuestion }
     : { ...base, cancelled: true };
 }
+type Extras = {
+  footer?: (width: number) => string;
+  // Shown with an open question while its keys are not what they seem.
+  note?: () => string | undefined;
+};
 export function dialogs(
   ui: TUI,
   send: (reply: RpcExtensionUIResponse) => void,
   restore: () => void,
-  footer: (width: number) => string = () => "",
+  { footer = () => "", note = () => undefined }: Extras = {},
 ) {
   const content = new Container();
   const host = inspectorHost(ui, cancel);
   let pending: Question | undefined;
   let backdrop: Backdrop | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const view = dialogPanel(ui, content, () => !!pending);
+  const view = dialogPanel(ui, content, () => pending, note);
   function close() {
     host.clear();
     clearTimeout(timer);
@@ -85,7 +90,7 @@ export function dialogs(
     const ready = () => pending === q && view.readable();
     const capture = () => (backdrop = view.capture());
     const base = { host, ui, content, ready, send, close };
-    focusQuestion({ ...base, previous, capture, footer, cancel }, q);
+    focusQuestion({ ...base, previous, capture, footer, cancel, note }, q);
   }
   return {
     panel: view.panel,
@@ -105,6 +110,7 @@ export function dialogs(
 }
 
 interface DialogContext {
+  note: () => string | undefined;
   footer: (width: number) => string;
   cancel: () => void;
   host: ReturnType<typeof inspectorHost>;
@@ -155,10 +161,10 @@ function focusQuestion(context: DialogContext, q: Question) {
         }
       },
       previous,
+      context.note,
     );
     content.addChild(modal);
-    ui.setFocus(modal);
-    return;
+    return ui.setFocus(modal);
   }
   if (q.method === "select" && q.title === draftProgress) {
     const progress = new Text("Drafting summary… Esc to cancel", 1, 0);
@@ -184,7 +190,7 @@ function focusQuestion(context: DialogContext, q: Question) {
     ui.setFocus(picker);
     return;
   }
-  const input = questionInput(ui, content, q);
+  const input = questionInput(ui, content, q, context.note);
   input.onSubmit = (value) => {
     if (ready() && answer(q, value, send)) {
       close();
@@ -218,7 +224,35 @@ function inspectorBackdrop({
     }),
   };
 }
-function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
+// Add a note without hiding any of the question: on a spare row, or in place of
+// a last row that is only blank or a border.
+function annotate(
+  rows: ReadonlyArray<string>,
+  height: number,
+  note: string | undefined,
+  width: number,
+  question: Question,
+): ReadonlyArray<string> {
+  if (!note || !rows.length || question.method === "confirm") {
+    return rows;
+  }
+  const line = paint("accent", truncateToWidth(` ${note}`, width));
+  const last = stripTerminalSequences(rows.at(-1) ?? "");
+  const kept = /[^\s─╰╯]/u.test(last) ? rows : rows.slice(0, -1);
+  return kept.length < height ? [...kept, line] : rows;
+}
+const unreadable = (note: string | undefined) => [
+  note
+    ? `${note} · Resize to review`
+    : "Resize to see the full prompt. Esc cancels.",
+  "Input blocked until the full prompt fits.",
+];
+function dialogPanel(
+  ui: TUI,
+  content: Container,
+  active: () => Question | undefined,
+  note: () => string | undefined,
+) {
   // Never clip off the top of a question while retaining its controls.
   let shown: Frame | undefined;
   const readable = () =>
@@ -241,11 +275,14 @@ function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
     },
     render(width) {
       shown = undefined;
-      if (!active()) {
+      const question = active();
+      if (!question) {
         return [];
       }
       const height = ui.terminal.rows;
-      const rows = width >= 8 ? content.render(width) : [];
+      const text = note();
+      const drawn = width >= 8 ? content.render(width) : [];
+      const rows = annotate(drawn, height, text, width, question);
       if (
         rows.length &&
         rows.length <= height &&
@@ -254,10 +291,7 @@ function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
         shown = { width, height, rows };
         return rows;
       }
-      return [
-        "Resize to see the full prompt. Esc cancels.",
-        "Input blocked until the full prompt fits.",
-      ]
+      return unreadable(text)
         .slice(0, height)
         .map((line) => paint("accent", truncateToWidth(line, width)));
     },
@@ -271,7 +305,12 @@ function dialogPanel(ui: TUI, content: Container, active: () => boolean) {
     },
   };
 }
-function questionInput(ui: TUI, content: Container, q: Question) {
+function questionInput(
+  ui: TUI,
+  content: Container,
+  q: Question,
+  note: DialogContext["note"],
+) {
   const detail =
     q.method === "select"
       ? q.options.map((v, i) => `${i + 1}. ${v}`).join("\n")
@@ -289,7 +328,10 @@ function questionInput(ui: TUI, content: Container, q: Question) {
       : undefined;
   const input = makeDialogEditor(
     ui,
-    () => (q.method === "select" ? "Enter a number" : hint || "Esc to cancel"),
+    () =>
+      q.method === "select"
+        ? "Enter a number"
+        : hint || (note() ? "" : "Esc to cancel"),
     false,
   );
   if (q.method === "editor") {

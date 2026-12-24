@@ -130,7 +130,7 @@ function createClient(
       status(run.busy ? "working" : "idle");
       redraw();
     },
-    (width) => presentationFooter({ session }, width, ""),
+    { footer: (width) => presentationFooter({ session }, width, "") },
   );
   const presentation = preview();
   const devHandoff = config.devReload ? new DevHandoff() : undefined;
