@@ -186,6 +186,14 @@ async function refusals() {
     "from the checkout",
     home,
   );
+  await Bun.write(join(home, ".config/pi-hand/config.toml"), "broken =");
+  for (const flag of ["--hand-read-only", "--hand-pictx", "--no-tools"]) {
+    refused(
+      `invalid personal file with ${flag}`,
+      `${bun} ${flag}`,
+      "personal configuration",
+    );
+  }
   assert.equal(requests.length, count);
 }
 try {
