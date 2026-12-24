@@ -216,7 +216,7 @@ test("missing trust says what the launcher knows about saving it", async () => {
 });
 test("text that draws nothing or an unusual blank is refused by code point", async () => {
   const hidden =
-    "\u00A0\u00AD\u034F\u115F\u1680\u17B4\u180B\u2003\u200B\u2028\u2800\u3000\u3164\uFE00\uFE0F\uFFA0\u{E0041}\u{E0100}";
+    "\u00A0\u00AD\u034F\u115F\u1680\u17B4\u180B\u2003\u200B\u2028\u2800\u3000\u3164\uFE00\uFE0F\uFFA0\u{13441}\u{13442}\u{16FE4}\u{1D159}\u{E0041}\u{E0100}";
   for (const char of hidden) {
     const code = required(char.codePointAt(0)).toString(16).toUpperCase();
     const value = JSON.stringify(`Keep${char}notes`);

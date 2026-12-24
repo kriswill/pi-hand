@@ -44,7 +44,10 @@ const commands =
   /\bpictx[\s`'"*_:=-]+(?:status|verify|list|find|review|impact|inspect|evidence|images?|export|apply|summarize|exclude|restore|read|search|tidy|system-prompt)\b/iu;
 // The approval dialog must show all that reaches the model. Characters that
 // draw nothing, or a blank other than a space, could carry a hidden message.
-const invisible = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{DI}\u2800]|(?! )\p{Zs}/u;
+// No Unicode property covers the last five: Braille, hieroglyph, Khitan and
+// musical characters that are blank by design.
+const invisible =
+  /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{DI}\u2800\u{13441}\u{13442}\u{16FE4}\u{1D159}]|(?! )\p{Zs}/u;
 function line(value: unknown, name: string) {
   if (typeof value !== "string" || !value.trim()) {
     throw new ConfigProblem(`${name} must be non-empty text`);
