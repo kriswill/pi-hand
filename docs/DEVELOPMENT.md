@@ -217,7 +217,7 @@ In a trusted, saved `bun start` session on Linux or macOS, with Bash, the defaul
 
 When you resume under a different profile, with a model that accepts system messages mid-conversation, pi-hand replaces each superseded pi-hand preamble it recognizes in the request copy with the fixed protections, not only its access hints. It recognizes complete preambles that carry access hints or a guide. A plain one without them, for example from a `--no-tools` or untrusted session, stays. Saved history is unchanged. Installed clients and the `pi --hand` extension do this too. It may cost cache reuse once; this has not been measured. Sessions saved by 0.4.0 or earlier may keep their old hints.
 
-The reference follows current access, so it can change during a run: while a message is queued, after you decline an edit or an export, and while an approved export is open. While a message is queued or after a declined edit, the inline reference drops your introduction as well as the edit commands. Each change, like changed settings, alters the start of the request and may cost cache reuse; this has not been measured.
+The reference follows current access, so it can change during a run: while a message is queued, after you decline an edit or an export, and while an approved export is open. While a message is queued or after a declined edit, the inline reference drops your introduction as well as the edit commands. Each change, like changed settings, alters the system prompt in the request and may cost cache reuse; this has not been measured.
 
 `pictx system-prompt` in Bash prints **only** that block, never the rest of the prompt or your settings files. Like any command, it stays in history. The reference grants nothing: edits, export and recall keep their own approvals.
 
@@ -256,7 +256,7 @@ Start from the checkout’s root, as for every `bun start` session. The session 
 
 An approval taller than the terminal cannot be answered until you enlarge the window. Esc still cancels and sends nothing.
 
-**While a session runs,** the chosen files stay fixed, including across live reloads. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. If a session has never had valid settings, nothing is sent and your text and images return to the editor. Changed settings can cost cache reuse, and so can [access changes during a run](#context-reference-and-settings-development-candidate).
+**While a session runs,** the chosen files stay fixed, including across live reloads. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. If a session has never had valid settings, nothing is sent and your text and images return to the editor. Changed settings may cost cache reuse, and so may [access changes during a run](#context-reference-and-settings-development-candidate).
 
 `bun start config show` lists the files used or ignored, each value’s source and a 12-character identifier. It never prints your wording, contacts a model or starts a session. It predicts from saved trust and approvals; compare its identifier with `/hand` in the session.
 
