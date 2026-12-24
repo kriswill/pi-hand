@@ -1,3 +1,4 @@
+import { editDetail } from "./impact.ts";
 import { liveImage } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import type { Pair } from "./inventory.ts";
@@ -452,16 +453,10 @@ async function reverse(
 async function edit(request: Request, view: View, decision: Decision) {
   const { pi, manager, ctx, state, notify } = request;
   const pair = present(view.pairs.get(decision.id));
-  const detail =
-    decision.action === "summary"
-      ? `Replace output with: ${decision.text}`
-      : decision.action === "exclude"
-        ? "Omit both call and result from model requests."
-        : "Show the original call and output to the model.";
   const confirmed = await confirm(
     request,
     `Context: ${decision.action === "exclude" ? "omit" : decision.action} Bash pair ${pair.id} + ${pair.result}?`,
-    `Description: ${pair.description}\n${pair.bytes} output bytes. ${detail}\nOriginal history stays on this branch. The decision is saved.`,
+    editDetail(view, pair, decision, request.args === "undo"),
   );
   if (!confirmed) {
     return;
