@@ -109,6 +109,44 @@ async function reload() {
   keys("/quit", "Enter");
   await terminal.exited;
 }
+async function overlappingDrafts() {
+  const count = requests.length;
+  await Bun.write(
+    join(checkout, ".pi-hand/config.toml"),
+    settings("New version."),
+  );
+  terminal.start(`${bun} ${model}`);
+  await terminal.ready();
+  keys("/image tests/assets/checks.png", "Enter");
+  await wait("checks.png");
+  // Both submissions arrive before the first preflight has acknowledged.
+  terminal.write("First draft.\rSecond draft.\r");
+  await wait("Use this checkout’s pi-hand settings?");
+  keys("Escape");
+  const held = await wait("Rejected draft saved");
+  assert.ok(held.includes("Second draft."));
+  assert.equal(requests.length, count);
+  fixture.reply = "SECOND SENT";
+  keys("Enter");
+  await wait("Use this checkout’s pi-hand settings?");
+  keys("1", "Enter");
+  await wait("SECOND SENT");
+  const second = JSON.stringify(requests.at(-1)?.messages);
+  assert.match(second, /Second draft\./u);
+  assert.doesNotMatch(second, /First draft\.|image_url|New version\./u);
+  keys("/recover", "Enter");
+  const recovered = await wait("restored image");
+  assert.ok(recovered.includes("First draft."));
+  await ask("", "FIRST RECOVERED");
+  await wait("FIRST RECOVERED");
+  assert.match(
+    JSON.stringify(requests.at(-1)?.messages),
+    /Second draft\..*First draft\..*image_url/u,
+  );
+  assert.equal(requests.length, count + 2);
+  keys("/quit", "Enter");
+  await terminal.exited;
+}
 async function explicit() {
   terminal.start(
     `PI_HAND_CONFIG=other.toml ${bun} ${model} --config=trial.toml; echo EXIT=$?; sleep 30`,
@@ -200,6 +238,7 @@ try {
   await prepare();
   await approve();
   await reload();
+  await overlappingDrafts();
   await explicit();
   await blocked();
   await refusals();

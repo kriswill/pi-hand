@@ -105,7 +105,7 @@ type Send = (text: string, turn?: Turn) => ReturnType<typeof converse>;
 let sessions = 0;
 async function session(
   pin: Pin,
-  steps: (send: Send, path: string) => Promise<void>,
+  steps: (send: Send, path: string, stream: Stream) => Promise<void>,
   extra: Array<string> = [],
 ) {
   const events: Array<Event> = [];
@@ -137,11 +137,88 @@ async function session(
   );
   const running = rpc.run();
   try {
-    await steps((text, turn = {}) => converse(events, rpc, text, turn), path);
+    await steps((text, turn = {}) => converse(events, rpc, text, turn), path, {
+      events,
+      rpc,
+    });
   } finally {
     fixture.sequence = undefined;
     rpc.close();
     await running;
   }
+}
+type Stream = { events: Array<Event>; rpc: ReturnType<typeof rpcTransport> };
+export async function until(
+  { events }: Stream,
+  done: (event: Event) => boolean,
+) {
+  const limit = Date.now() + 10_000;
+  while (Date.now() < limit) {
+    const event = events.shift();
+    if (!event) {
+      await Bun.sleep(5);
+    } else if (
+      event.type === "extension_error" ||
+      (event.type === "response" && !event.success)
+    ) {
+      throw Error(event.error);
+    } else if (done(event)) {
+      return;
+    }
+  }
+  throw Error("Timed out waiting for configuration RPC events");
+}
+// Submit a second RPC while the first answer is outstanding. A dismissed
+// prompt must be returned, not silently sent or folded into the next one.
+export async function overlappingApproval(pin: Pin) {
+  await session(pin, async (send, _path, stream) => {
+    const { rpc } = stream,
+      start = requests.length;
+    const first = rpc.send({ type: "prompt", message: "First draft." });
+    let second: string | undefined;
+    const replies: Array<string> = [];
+    let returned = 0,
+      questions = 0;
+    await until(stream, (e) => {
+      if (e.type === "extension_ui_request") {
+        if (e.method === "setStatus" && e.statusKey === "pi-hand:unsent") {
+          returned++;
+        }
+        if (e.method === "select" || e.method === "confirm") {
+          questions++;
+          if (!second) {
+            second = rpc.send({ type: "prompt", message: "Second draft." });
+            rpc.send({
+              type: "extension_ui_response",
+              id: e.id,
+              cancelled: true,
+            });
+          } else if (e.method === "select") {
+            rpc.send({
+              type: "extension_ui_response",
+              id: e.id,
+              value: required(e.options[1]),
+            });
+          }
+        }
+      }
+      if (e.type === "response" && e.success && e.command === "prompt") {
+        replies.push(`${e.id}:${e.data.disposition}`);
+      }
+      return e.type === "agent_settled";
+    });
+    assert.deepEqual([questions, returned], [2, 1]);
+    assert.deepEqual(replies, [`${first}:handled`, `${second}:started`]);
+    const messages = JSON.stringify(requests.slice(start));
+    assert.doesNotMatch(messages, /First draft/u);
+    assert.match(messages, /Second draft/u);
+    assert.equal(requests.length, start + 1);
+    const retry = await send("First draft.");
+    assert.equal(retry.calls.length, 1);
+    assert.match(
+      JSON.stringify(retry.calls[0]?.messages),
+      /Second draft.*First draft/u,
+    );
+  });
 }
 export { agent, checkout, converse, env, session };

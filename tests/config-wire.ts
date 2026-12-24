@@ -20,7 +20,15 @@ import { protections } from "../src/prompt.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
 
-import { agent, checkout, converse, env, session } from "./config-rpc.ts";
+import {
+  agent,
+  checkout,
+  converse,
+  env,
+  session,
+  until,
+  overlappingApproval,
+} from "./config-rpc.ts";
 const personal = join(home, ".config/pi-hand/config.toml"),
   project = join(checkout, ".pi-hand/config.toml"),
   selected = join(checkout, "trial.toml");
@@ -82,6 +90,39 @@ const sources = {
   project: ["Project text.", 1, 1132, "7adb1988d785 (personal + project)"],
   "--config": ["Trial text.", 0, 1130, "ddfe1d7b5cc2 (selected)"],
 } as const;
+async function coldExtension() {
+  const count = requests.length;
+  for (const valid of [false, true]) {
+    write(selected, valid ? intro("Trial text.") : "broken =");
+    await session(
+      explicit(),
+      async (_send, _path, stream) => {
+        const notes: Array<string> = [];
+        stream.rpc.send({ type: "prompt", message: "/fixture-trigger" });
+        await until(stream, (e) => {
+          if (e.type === "extension_ui_request" && e.method === "notify") {
+            notes.push(e.message);
+          }
+          return e.type === "agent_settled";
+        });
+        if (valid) {
+          assert.equal(requests.length, count + 1);
+          const call = required(requests.at(-1));
+          assert.equal(shown(call), "Trial text.");
+          assert.match(JSON.stringify(call.messages), /Check the tide\./u);
+          return;
+        }
+        assert.match(notes.join("\n"), /not valid TOML.*Nothing was sent/u);
+        assert.equal(
+          requests.length,
+          count,
+          "cold extension message must not reach the provider",
+        );
+      },
+      ["-e", join(checkout, "tests/config-trigger.ts")],
+    );
+  }
+}
 async function precedence() {
   const cases = [
     ["defaults", layered, () => undefined],
@@ -421,11 +462,14 @@ try {
   trust(true);
   await Bun.write(join(checkout, "start.ts"), Bun.file("start.ts"));
   await precedence();
+  await coldExtension();
   await approval();
   await reload();
   await cold();
   await reminders();
   await access();
+  write(project, intro("Concurrent."));
+  await overlappingApproval(layered());
   const bodies = JSON.stringify(requests);
   for (const private_ of [
     "SENTINEL",
@@ -440,7 +484,7 @@ try {
   }
   const saved = readFileSync(join(home, "session-0.jsonl"), "utf8");
   assert.ok(!saved.includes("hand-settings") && !saved.includes("config.toml"));
-  check("PRIVATE requests", requests.length, 49);
+  check("PRIVATE requests", requests.length, 52);
   await production();
   reports();
   console.log("\nCOMPLETE_CONFIG");
