@@ -193,13 +193,13 @@ test("Windows keeps the link, size and type rules without owners or modes (synth
   expect(onWindows(big, "project")).toContain("larger than 8 KiB");
   symlinkSync(big, t.at("win-big/pi-hand"));
   expect(onWindows(t.at("win-big/pi-hand"), "personal")).toContain("is a link");
-  symlinkSync(t.at("cfg"), t.at("win-linked"));
+  t.write("win-cfg/pi-hand/config.toml", "ok");
+  symlinkSync(t.at("win-cfg"), t.at("win-linked"));
   const linked = t.at("win-linked/pi-hand/config.toml");
-  symlinkSync(t.at("cfg/pi-hand"), t.at("real/pi-hand"));
+  symlinkSync(t.at("win-cfg/pi-hand"), join(t.dir("win-real"), "pi-hand"));
   expect(onWindows(linked, "personal")).toBe("ok");
-  expect(onWindows(t.at("real/pi-hand/config.toml"), "personal")).toContain(
-    "is a link or special file",
-  );
+  const inside = t.at("win-real/pi-hand/config.toml");
+  expect(onWindows(inside, "personal")).toContain("is a link or special file");
   expect(onWindows(t.dir("win-dir/pi-hand/config.toml"), "personal")).toContain(
     "not a regular file",
   );

@@ -115,7 +115,7 @@ Run `pi-hand config show` to see which files are used or ignored and why, where 
 | `PI_HAND_CONFIG=PATH pi-hand` | The same, when `--config` is absent |
 | `pi-hand` | Built in, then your personal file, then the project’s approved `.pi-hand/config.toml` |
 
-- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`). So does a `~/.config` that pi-hand cannot read. Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
+- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`), but not one with a selected file or `--no-session`. So does a `~/.config` that pi-hand cannot read. Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
 - **Project file:** only in the folder where you start pi-hand. Parent folders are not searched. It applies only while the session works in that folder: a session resumed or switched to from another folder runs without it.
 - **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file. `PI_HAND_CONFIG` set to nothing stops the launch; unset it instead. A selected file needs a saved session, so `--no-session` refuses it. `--no-session` and the demo read no settings.
 - **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders. An empty table turns them off.
@@ -135,9 +135,9 @@ Approvals and reminder markers live in `$XDG_STATE_HOME/pi-hand` (default `~/.lo
 
 ### While a session runs
 
-The chosen files stay fixed. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. If a session has never had valid settings, nothing is sent and your text and images return to the editor.
+The chosen files stay fixed. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. A project file whose trust or approval is gone is dropped even then. If a session has never had valid settings, nothing is sent and your text and images return to the editor.
 
-The reference follows current access. While a message is queued or after a declined edit, it drops your introduction and the edit commands. These changes, like changed settings, alter the system prompt and may cost cache reuse; this has not been measured.
+The reference follows current access. While a message is queued or after a declined edit, it drops your introduction and the edit commands. These changes, like a changed guide or introduction, alter the system prompt and may cost cache reuse; this has not been measured.
 
 When you resume a session under a different profile, with a model that accepts system messages mid-conversation, pi-hand replaces each superseded preamble of its own that carries access hints or a guide. It does so in the request copy, with the fixed protections. Plain development preambles from `bun start` are replaced too. Plain installed ones, for example from a `--no-tools` session, stay. Saved history is unchanged. This may also cost cache reuse once. Sessions saved by 0.4.0 or earlier may keep their old hints.
 
@@ -149,7 +149,7 @@ Milestones require compatible, enabled per-call telemetry. Pi’s estimate is no
 
 ### Launchers and the project folder
 
-Bun reads `.env` and `bunfig.toml` from the current folder before a program starts. The `pi-hand` command and script turn that off for themselves and for the Pi process they start, so a project cannot redirect your settings, state or Pi profile. If you run Bun on the installed file directly, pass `--no-env-file --config=/dev/null` as in the [update command](#updates). Without them the session starts with settings off and no reference, and tells you why; `--config`, `PI_HAND_CONFIG` and `config show` are refused. pi-hand cannot undo environment changes Bun has already made in such a start.
+Bun reads `.env` and `bunfig.toml` from the current folder before a program starts. The installed `pi-hand` command turns that off for itself and for the Pi process it starts, so a project cannot redirect your settings, state or Pi profile. The `./pi-hand` script turns it off only for itself. If you run Bun on the installed file directly, pass `--no-env-file --config=/dev/null` as in the [update command](#updates). Without them the session starts with settings off and no reference, and tells you why; `--config`, `PI_HAND_CONFIG` and `config show` are refused. pi-hand cannot undo environment changes Bun has already made in such a start.
 
 From a source checkout, `./pi-hand` starts the `pi` on your PATH. If that is a Bun program that reads the project’s `.env`, the project still cannot supply approvals or saved trust: pi-hand decides both locations before Pi starts, and leaves the project file out if that Pi uses another profile folder. It cannot stop such a `pi` from obeying the project in other ways. A `bunfig.toml` can run code inside it before pi-hand loads, and an `.env` can point it to another Pi profile. In folders you do not trust, use the npm client or a `pi` that runs on Node.
 

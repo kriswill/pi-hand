@@ -124,10 +124,11 @@ test("bun start must begin in its checkout; local commands and reload are exempt
   }
 });
 test("a Windows checkout starts either way, with settings only from its own folder (synthetic)", async () => {
-  const windows = { checkout: project, platform: "win32" };
-  expect(await pinned([], { ...windows, launch: project })).toHaveProperty(
-    "project",
-  );
+  const file = t.write("windows/.pi-hand/config.toml", ""),
+    checkout = t.at("windows");
+  const windows = { checkout, platform: "win32" };
+  const own = await pinned([], { ...windows, launch: checkout });
+  expect(own.project).toBe(file);
   const other = await pinned([], { ...windows, launch: t.at() });
   expect(other.unread).toContain("Start from the checkout");
 });
