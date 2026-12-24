@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { home, scratch } from "./dev-receipts-workspace.ts";
+import { home } from "./dev-receipts-workspace.ts";
 import {
   configure,
   fixture,
@@ -15,24 +15,15 @@ import {
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
 import { explicitPin, layeredPin } from "../dev/config-source.ts";
-import type { Pin } from "../dev/config-source.ts";
 import { opening } from "../dev/inline-guide.ts";
 import { protections } from "../src/prompt.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
 
-const checkout = join(home, "checkout"),
-  agent = join(home, "agent");
+import { agent, checkout, converse, env, session } from "./config-rpc.ts";
 const personal = join(home, ".config/pi-hand/config.toml"),
   project = join(checkout, ".pi-hand/config.toml"),
   selected = join(checkout, "trial.toml");
-const env = {
-  HOME: home,
-  PATH: process.env.PATH,
-  TMPDIR: scratch,
-  PI_CODING_AGENT_DIR: agent,
-  PI_OFFLINE: "1",
-};
 const host = { platform: process.platform, home, env };
 const layered = () => layeredPin(checkout, host);
 const explicit = () => explicitPin("trial.toml", "--config", checkout);
@@ -46,8 +37,10 @@ const trust = (value?: boolean) =>
     JSON.stringify(value === undefined ? {} : { [checkout]: value }),
   );
 const intro = (text: string) => `[pictx]\nintroduction = "${text}"\n`;
-const log = (label: string, value: unknown) =>
+function check(label: string, value: unknown, expected: unknown) {
+  assert.deepEqual(value, expected, label);
   console.log(label.padEnd(10), JSON.stringify(value));
+}
 
 const system = (r: RequestBody) =>
   messageText(required(r.messages.find((m) => m.role === "system")));
@@ -55,134 +48,6 @@ const outputs = (r: RequestBody) =>
   r.messages.filter((m) => m.role === "tool").map(messageText);
 const shown = (r: RequestBody) =>
   /pictx · Working context\n(.*)\n/u.exec(system(r))?.[1] ?? "none";
-const call = (command: string) => ({ command, description: "Check the quay" });
-
-type Turn = {
-  calls?: Array<string>;
-  approve?: Array<boolean>;
-  during?: (steer: (text: string) => void) => void;
-};
-const finished = (e: Event, id?: string) =>
-  e.type === "agent_settled" ||
-  (e.type === "response" &&
-    e.id === id &&
-    (!e.success ||
-      (e.command === "prompt" && e.data.disposition === "handled")));
-// Collects one prompt's dialogs and notices until Pi settles or refuses it.
-async function converse(
-  events: Array<Event>,
-  rpc: ReturnType<typeof rpcTransport>,
-  text: string,
-  { calls = [], approve = [], during }: Turn,
-) {
-  const from = requests.length,
-    limit = Date.now() + 10_000;
-  const seen = {
-    dialogs: new Array<string>(),
-    notes: new Array<string>(),
-    returned: false,
-  };
-  fixture.sequence = calls.map(call);
-  fixture.repeat = from + calls.length;
-  const id = rpc.send({ type: "prompt", message: text });
-  for (let done = false; !done;) {
-    assert.ok(Date.now() < limit, `Timed out: ${text}`);
-    const e = events.shift();
-    if (!e) {
-      await Bun.sleep(5);
-      continue;
-    }
-    if (e.type === "extension_error") {
-      throw Error(e.error);
-    }
-    if (e.type === "tool_execution_start") {
-      during?.((message) =>
-        rpc.send({ type: "prompt", message, streamingBehavior: "steer" }),
-      );
-      during = undefined;
-    }
-    if (e.type === "extension_ui_request") {
-      dialog(e, rpc, approve, seen);
-    }
-    done = finished(e, id);
-  }
-  return { ...seen, calls: requests.slice(from) };
-}
-function dialog(
-  e: Extract<Event, { type: "extension_ui_request" }>,
-  rpc: ReturnType<typeof rpcTransport>,
-  approve: Array<boolean>,
-  seen: { dialogs: Array<string>; notes: Array<string>; returned: boolean },
-) {
-  if (e.method === "notify") {
-    seen.notes.push(e.message);
-  } else if (e.method === "setStatus" && e.statusKey === "pi-hand:unsent") {
-    seen.returned = true;
-  } else if (e.method === "select") {
-    assert.match(e.title, /^Use this checkout’s pi-hand settings\?/u);
-    assert.match(required(e.options[0]), /^No.*still be sent/u);
-    assert.match(required(e.options[1]), /^Yes/u);
-    seen.dialogs.push(e.title);
-    rpc.send({
-      type: "extension_ui_response",
-      id: e.id,
-      value: required(e.options[approve.shift() ? 1 : 0]),
-    });
-  } else if (e.method === "confirm" || e.method === "input") {
-    seen.dialogs.push(e.method === "confirm" ? e.message : e.title);
-    const yes = approve.shift() === true;
-    rpc.send({
-      type: "extension_ui_response",
-      id: e.id,
-      ...(e.method === "confirm"
-        ? { confirmed: yes }
-        : { value: yes ? "yes" : "" }),
-    });
-  }
-}
-type Send = (text: string, turn?: Turn) => ReturnType<typeof converse>;
-let sessions = 0;
-async function session(
-  pin: Pin,
-  steps: (send: Send, path: string) => Promise<void>,
-  extra: Array<string> = [],
-) {
-  const events: Array<Event> = [];
-  const path = join(home, `session-${sessions++}.jsonl`);
-  const flags = ["", "-client", "-review-v1", "-confirm-edits", "-telemetry"];
-  const rpc = rpcTransport(
-    {
-      cwd: checkout,
-      env,
-      bin: join(checkout, "scripts/bun-bin/pi"),
-      args: [
-        "--no-extensions",
-        "--no-mcp",
-        "--session",
-        path,
-        "--provider",
-        "localtest",
-        "--model",
-        "fixture",
-        "-e",
-        join(checkout, "scripts/dev-profile.ts"),
-        ...flags.map((name) => `--standalone-hand${name}`),
-        "--standalone-hand-settings",
-        JSON.stringify(pin),
-        ...extra,
-      ],
-    },
-    (e) => events.push(e),
-  );
-  const running = rpc.run();
-  try {
-    await steps((text, turn = {}) => converse(events, rpc, text, turn), path);
-  } finally {
-    fixture.sequence = undefined;
-    rpc.close();
-    await running;
-  }
-}
 // The report a person would read.
 function show(args: Array<string> = [], cwd = checkout, more = {}) {
   const run = Bun.spawnSync(
@@ -206,6 +71,17 @@ function show(args: Array<string> = [], cwd = checkout, more = {}) {
 }
 const neutral = "Check the quay.";
 
+const sources = {
+  defaults: [
+    "Keep the evidence you need. Set aside output that no longer helps.",
+    0,
+    1185,
+    "570d83264e57 (built in)",
+  ],
+  personal: ["Personal text.", 0, 1133, "ac8f426421ca (personal)"],
+  project: ["Project text.", 1, 1132, "7adb1988d785 (personal + project)"],
+  "--config": ["Trial text.", 0, 1130, "ddfe1d7b5cc2 (selected)"],
+} as const;
 async function precedence() {
   const cases = [
     ["defaults", layered, () => undefined],
@@ -228,21 +104,18 @@ async function precedence() {
       );
       const revision = /settings (\w+ \(.*?\))/u.exec(status.notes.join())?.[1];
       assert.equal(system(head).split(block).length, 2);
+      assert.equal(report.code, 0);
       assert.equal(revision?.split(" ")[0], report.revision);
       assert.deepEqual([first.calls.length, outputs(head).length], [1, 0]);
-      log("SOURCE", {
-        name,
-        introduction: shown(head),
-        approvals: first.dialogs.length,
-        previewBytes: Buffer.byteLength(block),
-        previewMatches: true,
-        session: revision,
-        show: report.revision,
-      });
+      check(
+        `SOURCE ${name}`,
+        [shown(head), first.dialogs.length, Buffer.byteLength(block), revision],
+        sources[name],
+      );
     });
   }
 }
-async function approval() {
+async function untrusted() {
   write(project, intro("Second version."));
   for (const [name, saved] of [
     ["no decision", undefined],
@@ -252,9 +125,23 @@ async function approval() {
     await session(layered(), async (send) => {
       const r = await send(neutral, { approve: [true] });
       assert.deepEqual(r.dialogs, []);
-      log("TRUST", { name, used: shown(required(r.calls[0])), notes: r.notes });
+      check(
+        `TRUST ${name}`,
+        [shown(required(r.calls[0])), r.notes],
+        saved === false
+          ? ["none", []]
+          : [
+              "Personal text.",
+              [
+                "Project pi-hand settings not used: no saved Pi trust for this checkout; run pi here and use /trust.",
+              ],
+            ],
+      );
     });
   }
+}
+async function approval() {
+  await untrusted();
   trust(true);
   await session(layered(), async (send) => {
     const declined = await send(neutral, { approve: [false] });
@@ -265,14 +152,37 @@ async function approval() {
     const revoked = await send("Continue.");
     trust(true);
     const back = await send("Continue.");
-    log("APPROVAL", {
-      declined: [shown(required(declined.calls[0])), declined.dialogs.length],
-      askedAgain: quiet.dialogs.length,
-      changed: [shown(required(changed.calls[0])), changed.dialogs.length],
-      revoked: [shown(required(revoked.calls[0])), revoked.notes],
-      restored: [shown(required(back.calls[0])), back.dialogs.length],
-    });
-    log("DIALOG", required(changed.dialogs[0]).replace(home, "~"));
+    check(
+      "APPROVAL",
+      {
+        declined: [shown(required(declined.calls[0])), declined.dialogs.length],
+        quiet: [
+          shown(required(quiet.calls[0])),
+          quiet.dialogs.length,
+          quiet.notes,
+        ],
+        changed: [shown(required(changed.calls[0])), changed.dialogs.length],
+        revoked: [shown(required(revoked.calls[0])), revoked.notes],
+        restored: [shown(required(back.calls[0])), back.dialogs.length],
+      },
+      {
+        declined: ["Personal text.", 1],
+        quiet: ["Personal text.", 0, []],
+        changed: ["Third version.", 1],
+        revoked: [
+          "Personal text.",
+          [
+            "Project pi-hand settings not used: Pi does not trust this checkout.",
+          ],
+        ],
+        restored: ["Third version.", 0],
+      },
+    );
+    assert.ok(
+      required(changed.dialogs[0]).includes(
+        `${project}\n\nIntroduction: Third version.\n`,
+      ),
+    );
   });
 }
 async function reload() {
@@ -292,13 +202,28 @@ async function reload() {
     const still = await send("Continue.");
     rmSync(project);
     const gone = await send("Continue.");
-    log("FREEZE", {
-      sameRun: run.calls.map(shown),
-      nextTurn: shown(required(next.calls[0])),
-      badEdit: [shown(required(bad.calls[0])), bad.notes],
-      repeatWarnings: still.notes.length,
-      removed: shown(required(gone.calls[0])),
-    });
+    check(
+      "FREEZE",
+      {
+        sameRun: run.calls.map(shown),
+        nextTurn: shown(required(next.calls[0])),
+        badEdit: [shown(required(bad.calls[0])), bad.notes],
+        repeat: [shown(required(still.calls[0])), still.notes.length],
+        removed: shown(required(gone.calls[0])),
+      },
+      {
+        sameRun: ["Third version.", "Third version.", "Third version."],
+        nextTurn: "Edited project.",
+        badEdit: [
+          "Edited project.",
+          [
+            `The project configuration ${project}: guide must be "inline", "first-call" or "off". Keeping the last valid settings (9603e3e9c33f).`,
+          ],
+        ],
+        repeat: ["Edited project.", 0],
+        removed: "Edited personal.",
+      },
+    );
   });
 }
 async function cold() {
@@ -313,13 +238,17 @@ async function cold() {
       write(path, intro("Repaired."));
       assert.ok(stopped.returned);
       const fixed = await send(neutral);
-      log("COLD", {
-        name,
-        requests: 0,
-        notes: stopped.notes.map((n) => n.replace(home, "~")),
-        returned: stopped.returned,
-        afterFix: shown(required(fixed.calls[0])),
-      });
+      const origin = name === "explicit" ? "selected" : "personal";
+      check(
+        `COLD ${name}`,
+        [stopped.notes, shown(required(fixed.calls[0]))],
+        [
+          [
+            `The ${origin} configuration ${path}: unknown key in [pictx]; expected guide, introduction, reminders. Nothing was sent.`,
+          ],
+          "Repaired.",
+        ],
+      );
     });
   }
 }
@@ -341,10 +270,17 @@ async function reminders() {
       const signal = required(
         calls[0]?.messages.findLast((m) => m.role === "system"),
       );
-      log("REMINDER", {
-        projectTable: name,
-        cue: messageText(signal).split("\n")[1]?.split("] ")[1] ?? null,
-      });
+      const expected = {
+        absent: "Personal cue.",
+        empty: null,
+        present: "Check pictx for old results.",
+      };
+      assert.match(messageText(signal), /^\[pi-hand: turn/u);
+      check(
+        `REMINDER ${name}`,
+        messageText(signal).split("\n")[1]?.split("] ")[1] ?? null,
+        expected[name],
+      );
     });
   }
   fixture.usage = false;
@@ -366,11 +302,8 @@ async function access() {
     assert.equal(run.dialogs.length, 1);
     assert.deepEqual(count(opening), [1, 0, 0]);
     assert.deepEqual(count("pictx · Working context"), [0, 0, 0]);
-    log("DECLINED", {
-      firstCall: count(opening),
-      inline: count("pictx · Working context"),
-      previewIsProtections: outputs(last).at(-1) === protections,
-    });
+    assert.equal(outputs(last).at(-1), protections);
+    assert.deepEqual(count("make your first tool call"), [1, 0, 0]);
   });
   write(selected, '[pictx]\nguide = "inline"\nintroduction = "Trial text."');
   for (const extra of [
@@ -385,13 +318,25 @@ async function access() {
       async (send) => {
         const { calls, notes, dialogs } = await send(neutral);
         const r = required(calls[0]);
-        log("ACCESS", {
-          extra,
-          tools: r.tools?.map((tool) => tool.function.name) ?? [],
-          guide: shown(r),
-          notice: notes.some((n) => n.includes("has no effect")),
-          dialogs: dialogs.length,
-        });
+        check(
+          `ACCESS ${extra.join(" ")}`,
+          {
+            tools: r.tools?.map((tool) => tool.function.name) ?? [],
+            guide: shown(r),
+            notice: notes.filter((n) => n.includes("has no effect")).length,
+            dialogs: dialogs.length,
+          },
+          {
+            tools: extra.includes("--no-tools") ? [] : ["bash"],
+            guide: extra.length ? "none" : "Trial text.",
+            notice: extra.length ? 1 : 0,
+            dialogs: 0,
+          },
+        );
+        assert.equal(
+          system(r).includes("pictx · Working context"),
+          !extra.length,
+        );
       },
       extra,
     );
@@ -437,27 +382,39 @@ async function production() {
   assert.equal(await installed("installed-b.jsonl"), before);
   assert.ok(before.includes("Run pictx alone in Bash for eligible evidence"));
   assert.ok(!before.includes("make your first tool call"));
-  log("INSTALLED", { sameRequestWithAndWithoutFiles: true });
 }
 function reports() {
-  const text = (args: Array<string>, cwd?: string, more?: object) => {
-    const r = show(args, cwd, more);
-    return [r.code, r.text.replaceAll(home, "~").trimEnd()];
-  };
   write(personal, intro("Personal text."));
   write(project, intro("Unapproved SENTINEL."));
-  assert.ok(!show().text.includes("SENTINEL"));
-  const relative = { PI_HAND_CONFIG: "trial.toml", XDG_CONFIG_HOME: "cfg" };
-  for (const [name, value] of [
-    ["unapproved project", text([])],
-    ["environment, relative path", text([], checkout, relative)],
-    ["missing file", text(["--config=none.toml"])],
-    ["empty environment", text([], checkout, { PI_HAND_CONFIG: "" })],
-    ["another directory", text([], home)],
-  ]) {
-    console.log(
-      `\n--- show · ${String(name)} · exit ${value?.[0]}\n${value?.[1]}`,
-    );
+  const local = show();
+  assert.equal(local.code, 0);
+  assert.doesNotMatch(local.text, /SENTINEL/u);
+  assert.match(
+    local.text,
+    /personal +used.*\n +project +blocked.*\n +these contents are not approved/u,
+  );
+  assert.equal(local.revision, "ac8f426421ca");
+  const relative = show([], checkout, {
+    PI_HAND_CONFIG: "trial.toml",
+    XDG_CONFIG_HOME: "cfg",
+  });
+  assert.equal(relative.code, 0);
+  assert.equal(relative.revision, "ddfe1d7b5cc2");
+  assert.match(
+    relative.text,
+    /selected +used.*trial\.toml\n +personal +ignored +PI_HAND_CONFIG.*\n +project +ignored +PI_HAND_CONFIG/u,
+  );
+  assert.match(relative.text, /XDG_CONFIG_HOME is relative/u);
+  for (const [result, reason] of [
+    [show(["--config=none.toml"]), "file not found"],
+    [
+      show([], checkout, { PI_HAND_CONFIG: "" }),
+      "PI_HAND_CONFIG needs a file path",
+    ],
+    [show([], home), "Start from the checkout"],
+  ] as const) {
+    assert.equal(result.code, 1);
+    assert.ok(result.text.includes(reason));
   }
 }
 try {
@@ -475,12 +432,15 @@ try {
     "config.toml",
     ".pi-hand",
     "trial.toml",
+    "has no effect",
+    "Nothing was sent",
+    "pictx reminders unavailable",
   ]) {
     assert.ok(!bodies.includes(private_), private_);
   }
   const saved = readFileSync(join(home, "session-0.jsonl"), "utf8");
   assert.ok(!saved.includes("hand-settings") && !saved.includes("config.toml"));
-  log("PRIVATE", { requests: requests.length, pathsOrInvalidTextSent: false });
+  check("PRIVATE requests", requests.length, 49);
   await production();
   reports();
   console.log("\nCOMPLETE_CONFIG");

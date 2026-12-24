@@ -48,8 +48,13 @@ const levelText = `[pictx.reminders]
 "70"="Seventy cue."`;
 const config = (label: string) =>
   `[pictx]\nintroduction="${label}"\n${levelText}`;
-const log = (label: string, data: unknown) =>
+function check(label: string, data: unknown, expected: unknown) {
+  assert.deepEqual(data, expected, label);
   console.log(label, JSON.stringify(data));
+}
+function reading(occupancy: string, cue: string | null = null, label = "A") {
+  return { label, inline: true, cue, occupancy, legacy: false, reserve: true };
+}
 const systems = (r: RequestBody) =>
   r.messages
     .filter((m) => m.role === "system" || m.role === "developer")
@@ -132,37 +137,50 @@ async function midRun(send: ReturnType<typeof promptFor>) {
   const a = required(requests[start]),
     b = required(requests[start + 1]),
     out = required(results(b).at(-1));
-  log("FROZEN", {
-    first: inspect(a),
-    second: inspect(b),
-    preview:
-      out.includes("Guide Alpha") && required(systems(a)[0]).includes(out),
-    notes: notes.length,
-  });
+  check(
+    "FROZEN",
+    {
+      first: inspect(a),
+      second: inspect(b),
+      preview:
+        out.includes("Guide Alpha") && required(systems(a)[0]).includes(out),
+      notes: notes.length,
+    },
+    {
+      first: reading("0.9%"),
+      second: reading("0.4%"),
+      preview: true,
+      notes: 0,
+    },
+  );
 }
 async function reload() {
   settings(config("Guide Alpha"));
   const path = file("reload");
   await processTurns(path, async (send) => {
     await midRun(send);
-    for (const value of [
-      undefined,
-      'pictx.unknown="INVALID_SENTINEL"',
-      "bad=",
-      config("Guide Alpha"),
-    ]) {
+    for (const [value, label, diagnostic] of [
+      [undefined, "B", false],
+      ['pictx.unknown="INVALID_SENTINEL"', "B", true],
+      ["bad=", "B", false],
+      [config("Guide Alpha"), "A", false],
+    ] as const) {
       if (value !== undefined) {
         settings(value);
       }
       plan([100]);
       const notes = await send("Next reading.");
-      log("RELOAD", {
-        ...inspect(required(requests.at(-1))),
-        diagnostic: notes.includes("Keeping the last valid settings"),
-        leak:
-          notes.includes("INVALID_SENTINEL") ||
-          JSON.stringify(requests.at(-1)).includes("INVALID_SENTINEL"),
-      });
+      check(
+        "RELOAD",
+        {
+          ...inspect(required(requests.at(-1))),
+          diagnostic: notes.includes("Keeping the last valid settings"),
+          leak:
+            notes.includes("INVALID_SENTINEL") ||
+            JSON.stringify(requests.at(-1)).includes("INVALID_SENTINEL"),
+        },
+        { ...reading("0.1%", null, label), diagnostic, leak: false },
+      );
     }
   });
 }
@@ -179,12 +197,17 @@ async function usage() {
     }
   });
   const rows = requests.slice(start).map(inspect);
-  log("CROSSINGS", rows);
-  assert.deepEqual(
-    rows.filter((r) => r.cue).map((r) => r.cue?.split("] ")[1]),
-    ["Twenty cue.", "Sixty cue.", "Seventy cue."],
-  );
-  assert.ok(rows.every((r) => !r.legacy && r.reserve));
+  check("CROSSINGS", rows, [
+    reading("0.9%"),
+    reading("0.1%"),
+    reading("25.0%", "[pi-hand: estimated context 25.0%] Twenty cue."),
+    reading("65.0%", "[pi-hand: estimated context 65.0%] Sixty cue."),
+    reading("65.0%"),
+    reading("5.0%"),
+    reading("64.0%"),
+    reading("73.0%", "[pi-hand: estimated context 73.0%] Seventy cue."),
+    reading("5.0%"),
+  ]);
   const reopen = requests.length;
   await processTurns(path, async (send) => {
     plan([73_000]);
@@ -192,12 +215,15 @@ async function usage() {
     plan([100]);
     assert.doesNotMatch(await send("Compare."), /reminders unavailable/u);
   });
-  assert.ok(requests.slice(reopen).every((r) => !inspect(r).cue));
-  log("REOPEN", {
-    rows: requests.slice(reopen).map(inspect),
-    claims: readdirSync(claims).length,
-    durableCue: readFileSync(path, "utf8").includes("cue."),
-  });
+  check(
+    "REOPEN",
+    {
+      rows: requests.slice(reopen).map(inspect),
+      claims: readdirSync(claims).length,
+      durableCue: readFileSync(path, "utf8").includes("cue."),
+    },
+    { rows: [reading("5.0%"), reading("73.0%")], claims: 4, durableCue: false },
+  );
   const empty = requests.length;
   await processTurns(
     file("empty"),
@@ -209,7 +235,13 @@ async function usage() {
     },
     [],
   );
-  log("NO_TARGET", requests.slice(empty).map(inspect));
+  check("NO_TARGET", requests.slice(empty).map(inspect), [
+    reading("0.9%"),
+    reading(
+      "25.0%",
+      "[pi-hand: estimated context 25.0%] Keep future reads narrow. Preserve needed evidence.",
+    ),
+  ]);
 }
 async function unavailableReminders() {
   settings(config("Guide Alpha"));
@@ -269,14 +301,30 @@ async function restrictions() {
       message: "Do not use tools.",
     });
     const text = systems(r.first).join("\n");
-    log("RESTRICTED", {
-      args,
-      opening: text.split(opening).length - 1,
-      inline: text.includes("pictx · Working context"),
-      requests: r.calls.length,
-      tools: r.first.tools?.length ?? 0,
-    });
+    const allowed = !args.length;
+    assert.equal(text.includes("make your first tool call"), allowed);
+    check(
+      `RESTRICTED ${args.join(" ")}`,
+      {
+        opening: text.split(opening).length - 1,
+        inline: text.includes("pictx · Working context"),
+        requests: r.calls.length,
+        tools: r.first.tools?.map((t) => t.function.name) ?? [],
+      },
+      {
+        opening: allowed ? 1 : 0,
+        inline: false,
+        requests: 1,
+        tools: allowed || args.includes("--hand-read-only") ? ["bash"] : [],
+      },
+    );
   }
+}
+function profileFlags(flag: string) {
+  if (flag === "--system-prompt") {
+    return [...flags([]), flag, "CUSTOM"];
+  }
+  return flag === "--no-approve" ? [...flags([]), flag] : flags([flag]);
 }
 async function freshLimits() {
   settings(config("Guide Alpha"));
@@ -288,12 +336,7 @@ async function freshLimits() {
     "--no-tools",
     "--no-hand-telemetry",
   ]) {
-    const args =
-      flag === "--system-prompt"
-        ? [...flags([]), flag, "CUSTOM"]
-        : flag === "--no-approve"
-          ? [...flags([]), flag]
-          : flags([flag]);
+    const args = profileFlags(flag);
     const r = await rpcTurn({
       cwd,
       env,
@@ -306,24 +349,34 @@ async function freshLimits() {
     const text = systems(r.first).join("\n"),
       out = results(r.last).at(-1);
     const active = flag === "--no-hand-telemetry";
-    log("FRESH_LIMIT", {
-      flag,
-      tools: r.first.tools?.length ?? 0,
-      inline: text.includes("Guide Alpha"),
-      legacy: text.includes("Standalone Bash: pictx status"),
-      telemetry: text.includes("[pi-hand:"),
-      preview: out?.includes("Guide Alpha"),
-      exported: out?.includes("pictx export"),
-      dialogs: r.dialogs,
-    });
+    const disabled = flag === "--no-tools";
+    check(
+      `FRESH_LIMIT ${flag}`,
+      {
+        tools: r.first.tools?.map((t) => t.function.name) ?? [],
+        inline: text.includes("Guide Alpha"),
+        legacy: text.includes("Standalone Bash: pictx status"),
+        telemetry: text.includes("[pi-hand:"),
+        preview: out?.includes("Guide Alpha"),
+        exported: out?.includes("pictx export"),
+        dialogs: r.dialogs,
+      },
+      {
+        tools: disabled ? [] : ["bash"],
+        inline: active,
+        legacy: flag === "--hand-pictx",
+        telemetry: !active && flag !== "--no-approve",
+        preview: disabled ? undefined : active,
+        exported: disabled ? undefined : false,
+        dialogs: 0,
+      },
+    );
     if (flag === "--system-prompt") {
       assert.deepEqual(r.notes, [
         "pictx reminders unavailable: incompatible model or prompt.",
       ]);
     }
-    assert.equal(text.includes("Guide Alpha"), active);
-    assert.equal(!!out?.includes("Guide Alpha"), active);
-    assert.equal(r.dialogs, 0);
+    assert.equal(text.includes("pictx · Working context"), active);
   }
 }
 async function lease() {
@@ -337,19 +390,26 @@ async function lease() {
     calls: [call("pictx export"), preview, script, call("pictx apply")],
   });
   const active = required(results(r.last).at(-3));
-  assert.ok(
-    !active.includes("pictx export") &&
-      active.includes("pictx apply") &&
-      r.dialogs === 2 &&
-      r.output.startsWith("[Model edit, confirmed]"),
+  assert.match(active, /Fill only summary in the approved JSON/u);
+  assert.ok(systems(r.first).join("\n").includes("pictx export"));
+  assert.match(required(results(r.last).at(-1)), /^\[Model edit, confirmed\]/u);
+  check(
+    "LEASE",
+    {
+      dialogs: r.dialogs,
+      previewMatches: systems(required(r.calls[1])).join("\n").includes(active),
+      export: active.includes("pictx export"),
+      apply: active.includes("pictx apply"),
+      receipt: r.output.startsWith("[Model edit, confirmed]"),
+    },
+    {
+      dialogs: 2,
+      previewMatches: true,
+      export: false,
+      apply: true,
+      receipt: true,
+    },
   );
-  log("LEASE", {
-    dialogs: r.dialogs,
-    previewMatches: systems(required(r.calls[1])).join("\n").includes(active),
-    export: active.includes("pictx export"),
-    apply: active.includes("pictx apply"),
-    receipt: r.output.startsWith("[Model edit, confirmed]"),
-  });
 }
 try {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -361,7 +421,7 @@ try {
   await restrictions();
   await freshLimits();
   await lease();
-  log("COMPLETE_LIFECYCLE", { requests: requests.length });
+  check("COMPLETE_LIFECYCLE", requests.length, 54);
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });
