@@ -70,6 +70,16 @@ export function helpRows(m: InspectorModel, width: number, height: number) {
       width,
     ),
   );
+  if (m.snapshot.history) {
+    rows.splice(
+      1,
+      0,
+      ...wrapTextWithAnsi(
+        "H   Retained input history from List or Hive",
+        width,
+      ),
+    );
+  }
   m.helpOffset = Math.max(0, Math.min(m.helpOffset, rows.length - height));
   return rows.slice(m.helpOffset, m.helpOffset + height);
 }
@@ -143,7 +153,8 @@ function editActions(m: InspectorModel, room: number) {
   ]);
 }
 function switchView(m: InspectorModel) {
-  return [press("b", "b", m.mapping ? "List" : "Hive")];
+  const view = press("b", "b", m.mapping ? "List" : "Hive");
+  return m.snapshot.history ? [view, press("H History", "H")] : [view];
 }
 function browse(m: InspectorModel, w: number): [ControlRow, ControlRow] {
   const view = switchView(m);

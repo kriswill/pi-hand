@@ -116,8 +116,9 @@ export function setupContext(
   proposals?: ReturnType<typeof setupProposals>,
   recall?: ReturnType<typeof setupRecall>,
   settle: Settle = (_ctx, _view, messages) => messages,
+  history = () => false,
 ) {
-  const state = { pending: false, reviewing: false, warning: "", revision: 0 };
+  const state = operatorState(history);
   const reset = (ctx: ExtensionContext) => {
     state.revision++;
     state.warning = "";
@@ -199,12 +200,11 @@ function operator(
     }
   };
 }
-type OperatorState = {
-  pending: boolean;
-  reviewing: boolean;
-  warning: string;
-  revision: number;
-};
+type OperatorState = ReturnType<typeof operatorState>;
+function operatorState(history: () => boolean) {
+  const state = { pending: false, reviewing: false, warning: "", revision: 0 };
+  return { ...state, history };
+}
 type Request = {
   pi: ExtensionAPI;
   enabled: () => boolean;
@@ -333,7 +333,8 @@ async function review(request: Request, view: View) {
   if (!ctx.hasUI || !idle() || state.reviewing) {
     return notify("Review context when the current task is finished.");
   }
-  const token = crypto.randomUUID();
+  const token = crypto.randomUUID(),
+    gate = state.history;
   let current = request;
   const account: Account = (record) => {
     current = recordUsage(current, record);
@@ -349,7 +350,7 @@ async function review(request: Request, view: View) {
     state.reviewing = true;
     let selected;
     try {
-      selected = await pickContext(ctx, view, valid, token, account, pi);
+      selected = await pickContext(ctx, view, valid, token, account, pi, gate);
     } finally {
       state.reviewing = false;
     }

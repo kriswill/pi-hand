@@ -5,7 +5,7 @@ import {
 } from "@earendil-works/pi-tui";
 import { readSnapshot } from "../src/context/inspector.ts";
 import type { Entry, Snapshot } from "../src/context/inspector.ts";
-import { Inspector } from "../tui/inspector.ts";
+import { Inspector, inspectorHost } from "../tui/inspector.ts";
 import { InspectorModel, bookmark } from "../tui/inspector-model.ts";
 import { fixture } from "./session-fixture.ts";
 import { required } from "./required.ts";
@@ -290,4 +290,143 @@ test("Esc restores the reading anchor after resize when only a neighbor matches"
   draw(160);
   expect(key("esc", 160).match(/Station \d+:/)?.[0]).toBe(station);
   expect(draw()).toBe(before);
+});
+
+function trip(hive: boolean) {
+  const { client } = fixture();
+  const host = inspectorHost(client.ui, () => {});
+  const sent: Array<string> = [];
+  function select(...options: Array<object>) {
+    return host.select(
+      options.map((o) => JSON.stringify(o)),
+      (reply) => sent.push(reply),
+    );
+  }
+  const { entries, ...meta } = data;
+  const first = required(select({ ...meta, history: true }, ...entries));
+  if (!("model" in first)) {
+    throw Error("Expected inspector");
+  }
+  const draw = (width = 108) => first.render(width).map(plain).join("\n");
+  const key = (s: string) => {
+    first.handleInput(s);
+    return draw();
+  };
+  draw();
+  key("G");
+  key("v");
+  key("\u001b[6~");
+  const initial = key("\u001b[6~");
+  if (hive) {
+    key("b");
+    key(" ");
+    key("z");
+  }
+  for (const k of "/gauge\r") {
+    key(k);
+  }
+  if (hive) {
+    key("m");
+  } else {
+    key("\t");
+    key("j");
+  }
+  const before = draw();
+  key("H");
+  host.clear();
+  const packet = {
+    page: "history",
+    parent: "t",
+    token: "chart",
+    series: {
+      samples: [
+        { input: 42, change: null, edit: false, checkpoint: false, link: null },
+      ],
+      pending: { edit: false, checkpoint: false },
+    },
+  };
+  return { sent, host, select, first, initial, before, packet };
+}
+for (const hive of [true, false]) {
+  test(`History restores ${hive ? "Hive marks and query" : "List detour and reading"} through resize with fresh action callback`, () => {
+    const { sent, host, select, first, initial, before, packet } = trip(hive);
+    expect(sent).toEqual([`history:t:${JSON.stringify(first.model.rows)}`]);
+    expect(first.model.rows).toHaveLength(1);
+    const page = required(select(packet));
+    const text = page.render(56).join("\n");
+    expect(text).toContain("search");
+    expect(text).not.toContain("gauge");
+    for (const key of ["y", "d", "s", "e", "u", "r", "v", "\r"]) {
+      page.handleInput(key);
+      page.render(56);
+    }
+    expect(sent).toHaveLength(1);
+    expect(host.escape()).toBe(true);
+    expect(sent[1]).toBe("back:chart");
+    host.clear();
+    const resumed = required(select({ page: "resume", token: "t" }));
+    if (!("model" in resumed)) {
+      throw Error("Expected resume");
+    }
+    expect(resumed.model).toBe(first.model);
+    resumed.render(56);
+    expect(resumed.render(108).map(plain).join("\n")).toBe(before);
+    if (hive) {
+      expect(resumed.model.state.hive.marks.size).toBe(1);
+      expect(resumed.model.tab).toBe("Marked");
+    } else {
+      resumed.handleInput("\u007f");
+      const station = required(initial.match(/Station \d+:/)?.[0]);
+      expect(resumed.render(56).join("\n")).toContain(station);
+      expect(resumed.render(108).map(plain).join("\n")).toBe(initial);
+    }
+  });
+}
+test("wrong resume identity and reordered pages discard the suspended selection", () => {
+  const a = trip(false);
+  expect(a.select({ page: "resume", token: "t" })).toBeUndefined();
+  expect(a.select(a.packet)).toBeUndefined();
+  const b = trip(false);
+  required(b.select(b.packet)).render(108);
+  b.host.escape();
+  b.host.clear();
+  expect(b.select({ page: "resume", token: "bad" })).toBeUndefined();
+  expect(b.select({ page: "resume", token: "t" })).toBeUndefined();
+});
+for (const hive of [false, true]) {
+  test(`History is a gated view control in ${hive ? "Hive" : "List"}`, () => {
+    for (const history of [false, true]) {
+      const { key, draw, click, answers, model } = open({ ...data, history });
+      if (hive) {
+        key("b");
+      }
+      for (const w of [34, 56, 64, 108, 115]) {
+        const rows = draw(w).split("\n");
+        const line = required(rows.at(-2));
+        expect(line.includes("H History")).toBe(history);
+        expect(line).toContain(hive ? "b List" : "b Hive");
+        expect(required(rows.at(-1))).not.toContain("H History");
+      }
+      if (history) {
+        click("H History");
+        expect(answers).toEqual([`history:t:${JSON.stringify(model.rows)}`]);
+      } else {
+        key("H");
+        expect(answers).toEqual([]);
+      }
+    }
+  });
+}
+test("view shortcuts stay exposed around 80 columns", () => {
+  for (const w of [79, 80, 81]) {
+    const { draw, key } = open({ ...data, history: true });
+    const nav = () => required(draw(w).split("\n").at(-2));
+    expect(nav()).toMatch(
+      /b Hive.*H History.*Tab Filter.*Search.*Enter Expand.*Esc Close/,
+    );
+    key("b", w);
+    expect(nav()).toMatch(/b List.*H History.*t Original.*Search.*Esc List/);
+    key(" ", w);
+    expect(nav()).toMatch(/t Original.*Search.*Esc Unmark/);
+  }
 });

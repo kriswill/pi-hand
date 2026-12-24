@@ -1,3 +1,4 @@
+import { historyPage } from "./history-dialog.ts";
 import { busyQuestion, questionTitle } from "../src/question.ts";
 import { questionPanel } from "./feedback.ts";
 import { Confirmation } from "./confirmation.ts";
@@ -102,6 +103,7 @@ export function dialogs(
     },
     cancel,
     escape: host.escape,
+    discardHistory: host.discard,
     readable: view.readable,
     get active() {
       return !!pending;
@@ -146,6 +148,9 @@ function focusFeedback(
 }
 function focusQuestion(context: DialogContext, q: Question) {
   const { host, ui, content, ready, send, close, previous, capture } = context;
+  if (q.method !== "select" || q.title !== inspectorTitle) {
+    host.discard();
+  }
   if (q.method === "select" && q.title === questionTitle) {
     return focusFeedback(context, q);
   }
@@ -175,12 +180,14 @@ function focusQuestion(context: DialogContext, q: Question) {
   if (q.method === "select" && q.title === inspectorTitle) {
     const choose = (value: string) => {
       if (ready()) {
-        capture();
+        if (!historyPage(q.options) || !value.match(/^(?:back|preview):/)) {
+          capture();
+        }
         send({ type: "extension_ui_response", id: q.id, value });
         close();
       }
     };
-    const picker = host.select(q.options, choose);
+    const picker = host.select(q.options, choose, ready);
     if (!picker) {
       send({ type: "extension_ui_response", id: q.id, cancelled: true });
       close();

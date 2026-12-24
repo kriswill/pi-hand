@@ -128,6 +128,7 @@ export class SessionSync {
       // actions must retire as soon as the new owner is verified.
       this.client.chat.clear();
       header(this.client);
+      this.client.dialog.discardHistory();
       devHandoff?.reset();
       checkpoint?.clear();
       drafts.changeSession(e.data.sessionId, this.approved);
@@ -275,6 +276,9 @@ export class SessionSync {
   private applyReply(e: RpcResponse, part: boolean) {
     const { session } = this.client;
     const { drafts } = this.controls;
+    if (e.command === "prompt") {
+      this.client.dialog.discardHistory();
+    }
     drafts.acknowledge(e.id, e.success);
     if (!e.success) {
       this.failure(e);

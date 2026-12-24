@@ -191,7 +191,7 @@ test("List keeps earlier target through summary, cancellation and restore, never
 test("same-cell clicks toggle heat twice without changing filter or marks", () => {
   for (const marked of [false, true]) {
     for (const width of [79, 80, 81, 82, 83, 84]) {
-      const m = new InspectorModel(data, bookmark("t"));
+      const m = new InspectorModel({ ...data, history: true }, bookmark("t"));
       const ui = new Inspector(fixture().client.ui, m, () => {
         throw Error("unexpected action");
       });

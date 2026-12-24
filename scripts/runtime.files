@@ -32,6 +32,7 @@ src/context/commands.ts
 src/context/edit-display.ts
 src/context/excerpt.ts
 src/context/grant.ts
+src/context/history.ts
 src/context/image-edit.ts
 src/context/image-window.ts
 src/context/impact.ts
@@ -99,6 +100,9 @@ tui/events.ts
 tui/feedback.ts
 tui/follow-up.ts
 tui/highlight.ts
+tui/history-dialog.ts
+tui/history-plot.ts
+tui/history.ts
 tui/hive-view.ts
 tui/hive.ts
 tui/input.ts

@@ -51,6 +51,7 @@ export interface Entry {
   omitted: boolean;
 }
 export interface Snapshot {
+  history?: boolean;
   token: string;
   usage: string;
   percent: number | null;
@@ -135,6 +136,7 @@ export function readSnapshot(options: Array<string>): Snapshot | undefined {
     const meta = objectJSON(header ?? "");
     return {
       token: text(meta, "token"),
+      ...(meta.history === true ? { history: true } : null),
       usage: text(meta, "usage").replaceAll("\n", " "),
       percent:
         typeof meta.percent === "number" && Number.isFinite(meta.percent)
