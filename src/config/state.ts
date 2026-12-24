@@ -13,12 +13,11 @@ import {
 import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { checkOwned, ConfigProblem, sha256 } from "./file.ts";
-import { currentHost, repository, stateHome } from "./source.ts";
+import { currentHost, repository } from "./source.ts";
 import { field } from "../values.ts";
 
-export function personalState(host = currentHost()) {
+export function personalState(home: string | undefined, host = currentHost()) {
   function directory(name: string, create: boolean) {
-    const home = stateHome(host);
     if (!home) {
       throw new ConfigProblem("no personal state directory");
     }

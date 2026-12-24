@@ -5,6 +5,8 @@ import { copyFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { pinFor } from "./pins.ts";
+import type { Files } from "../src/config/source.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
 import { required } from "./required.ts";
@@ -63,6 +65,8 @@ const env = {
   PI_CODING_AGENT_DIR: agent,
   PI_OFFLINE: "1",
 };
+export const pinned = (files?: Files, more: NodeJS.ProcessEnv = {}) =>
+  pinFor(root, { ...env, ...more }, files);
 function launch(profile: Profile) {
   // Ordinary Pi with the packaged extension: `pi --hand`.
   if (profile === "extension" || profile === "extension-pictx") {
@@ -77,6 +81,8 @@ function launch(profile: Profile) {
     "--standalone-hand",
     "--standalone-hand-client",
     "--standalone-hand-review-v1",
+    "--standalone-hand-settings",
+    pinned(),
     ...extra[profile],
   ];
 }

@@ -216,7 +216,7 @@ In these sessions, an empty `pictx` also lists export and apply. Run `bun tests/
 `bun start` reads the same [settings files](CLIENT.md#settings) as an installed client, with the same code in `src/config/`. Only these points differ:
 
 - **The project is the checkout.** Its `.pi-hand/config.toml` is the project file. On Linux and macOS, start new sessions and `bun start config show` from the checkout’s root. pi-hand refuses other starting directories: Bun can load code and environment files from the directory it starts in before pi-hand runs. `--help`, `--version` and a live reload are exempt. On Windows, a start from elsewhere runs with settings off instead, and says so. **Never run Bun from a directory you do not trust.**
-- **Isolation.** The checkout’s own `bunfig.toml` turns automatic `.env` loading off for `bun start`. `./pi-hand` works in any project, so it passes `--no-env-file --config=/dev/null` to Bun, like the npm launcher. `./pi-hand` starts the `pi` on your PATH: if that is itself a Bun program without those flags, Bun may read the project’s `.env` for it.
+- **Isolation.** The checkout’s own `bunfig.toml` turns automatic `.env` loading off for `bun start`. `./pi-hand` works in any project, so it passes `--no-env-file --config=/dev/null` to Bun, like the npm launcher. `./pi-hand` starts the `pi` on your PATH: if that is itself a Bun program without those flags, Bun reads the project’s files for it. Approvals and saved trust stay out of the project’s reach, but [other effects do not](CLIENT.md#launchers-and-the-project-folder).
 - **Live reloads** keep the session’s chosen files. A project version you declined may be offered again after one.
 - **Export and settled receipts** stay in `bun start --hand-confirm-edits` sessions.
 

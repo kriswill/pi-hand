@@ -1,10 +1,18 @@
 // Settle configuration before Pi starts, where a mistake costs no request.
 // Every client calls this: installed ones, the pi-hand script and bun start.
 import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { resolvePin, savedTrust } from "./resolve.ts";
 import { report } from "./show.ts";
-import { explicitPin, layeredPin, pinFlag } from "./source.ts";
-import type { Files } from "./source.ts";
+import {
+  currentHost,
+  explicitPin,
+  layeredPin,
+  pinFlag,
+  stateHome,
+} from "./source.ts";
+import type { Files, Pin, Places } from "./source.ts";
 import { personalState } from "./state.ts";
 
 function options(argv: ReadonlyArray<string>) {
@@ -30,7 +38,7 @@ function options(argv: ReadonlyArray<string>) {
 }
 function choose(
   config: string | undefined,
-  { launch, checkout, pi }: Start,
+  { launch, checkout }: Start,
 ): Files {
   const folder = checkout ?? launch;
   const selected = process.env.PI_HAND_CONFIG;
@@ -38,13 +46,17 @@ function choose(
     return explicitPin(config, "--config", folder);
   }
   return selected === undefined
-    ? { ...layeredPin(folder), pi }
+    ? layeredPin(folder)
     : explicitPin(selected, "PI_HAND_CONFIG", folder);
 }
-function access() {
-  const state = personalState();
+const places = (): Places => ({
+  state: stateHome(currentHost()),
+  agent: resolve(getAgentDir()),
+});
+function access({ state: home, agent }: Places) {
+  const state = personalState(home);
   return {
-    trusted: savedTrust,
+    trusted: (dir: string) => savedTrust(dir, agent),
     approved: (file: string) => state.approved(file),
   };
 }
@@ -57,8 +69,9 @@ export type Start = {
   reload?: boolean;
   platform?: string;
   isolated?: boolean;
-  // npm installs only: the command that opens the Pi this package brought.
-  pi?: string;
+  // npm installs only: how to save trust with the Pi this package brought. The
+  // full command goes to config show; a session would wrap and break it.
+  trust?: { show: string; session: string };
 };
 export type Settled = { args: Array<string>; pin?: string };
 
@@ -169,16 +182,26 @@ async function settle(
     }
     return { args: rest, pin: skip.pin };
   }
-  const pin = choose(config, start);
+  const files = choose(config, start),
+    where = places();
   if (show) {
-    const { text, ok } = await report(pin, access());
+    const { text, ok } = await report(
+      "explicit" in files ? files : { ...files, trust: start.trust?.show },
+      access(where),
+    );
     process.stdout.write(text + "\n");
     process.exitCode = ok ? 0 : 1;
     return undefined;
   }
-  const { problem } = await resolvePin(pin, access());
+  const { problem } = await resolvePin(files, access(where));
   if (problem) {
     throw Error(`${problem} Nothing was started.`);
   }
+  const pin: Pin = {
+    ...("explicit" in files
+      ? files
+      : { ...files, trust: start.trust?.session }),
+    ...where,
+  };
   return { args: rest, pin: JSON.stringify(pin) };
 }

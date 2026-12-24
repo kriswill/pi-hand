@@ -103,7 +103,7 @@ introduction = "Retain the measurements you still need."
 
 - `inline` is the default. `first-call` asks the model to run `pictx` first instead; it is a request, not an enforced call. `off` keeps only the fixed protections, which appear in every mode.
 - Every key is optional. Settings change no tool, edit mode, recall or approval.
-- **Limits:** 8 KiB, known keys only, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. Do not put secrets here: your wording is sent to the model.
+- **Limits:** 8 KiB, known keys only, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. It must be fully visible: control characters, characters that draw nothing and blanks other than an ordinary space are refused, and the error names the code point. Some emoji contain one, usually `U+FE0F`; use an emoji without it. Do not put secrets here: your wording is sent to the model.
 
 Run `pi-hand config show` to see which files are used or ignored and why, where each value comes from and a 12-character identifier. It never prints your wording, contacts a model or starts a session. It predicts from saved trust and approvals; compare its identifier with `/hand` in the session.
 
@@ -115,15 +115,15 @@ Run `pi-hand config show` to see which files are used or ignored and why, where 
 | `PI_HAND_CONFIG=PATH pi-hand` | The same, when `--config` is absent |
 | `pi-hand` | Built in, then your personal file, then the project’s approved `.pi-hand/config.toml` |
 
-- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`). Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
+- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`). So does a `~/.config` that pi-hand cannot read. Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
 - **Project file:** only in the folder where you start pi-hand. Parent folders are not searched. It applies only while the session works in that folder: a session resumed or switched to from another folder runs without it.
-- **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file. A selected file needs a saved session, so `--no-session` refuses it. `--no-session` and the demo read no settings.
+- **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file. `PI_HAND_CONFIG` set to nothing stops the launch; unset it instead. A selected file needs a saved session, so `--no-session` refuses it. `--no-session` and the demo read no settings.
 - **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders. An empty table turns them off.
 - **Safe files only:** personal and selected files must be regular files, not links, that other users cannot change. For personal settings and private state, you must also own the directories from your home (or external configuration or state root) down, and other users must not be able to write to them. With umask 002, check both files and directories. Run `chmod go-w` on the affected file or named directory if it should be private; do not change shared directories. Home Manager makes links; use `--config` with the link’s target. [Windows](WINDOWS.md#settings) has different rules.
 
 ### Project settings need two decisions
 
-Pi must have a saved trust decision for the folder; trust by default does not count. Without one, `pi-hand config show` and the session print what to run in that folder. For an npm or Bun install, that is the full command for the Pi that pi-hand brought along, with the same runtime and Pi profile, so you need no separate `pi`. From a source checkout or the Windows ZIP, run your own `pi`. In Pi, use `/trust`, choose **Trust** and quit. It applies from your next message; pi-hand never saves trust itself. You must then approve the exact contents, shown before the first request:
+Pi must have a saved trust decision for the folder or one of its parent folders; the nearest one counts. Trust by default does not. Without a decision, the session tells you, and `pi-hand config show` prints what to run in that folder. For an npm or Bun install, that is the full command for the Pi that pi-hand brought along, with the same runtime and Pi profile, so you need no separate `pi`. If a path in it contains a character that a terminal could misread, `config show` says so instead of printing it: install pi-hand, or keep the Pi profile, under a plain path. From a source checkout or the Windows ZIP, run your own `pi`. In Pi, use `/trust`, choose **Trust** and quit. It applies from your next message; pi-hand never saves trust itself. You must then approve the exact contents, shown before the first request:
 
 - **Yes** uses the file. If the approval cannot be saved, or the file changed while the dialog was open, pi-hand says why, sends nothing and returns your text and images.
 - **No** still sends your message with your other settings. Until a new session, the last version you declined is skipped without asking. Any other version asks, unless it is the one you last approved.
@@ -150,6 +150,8 @@ Milestones require compatible, enabled per-call telemetry. Pi’s estimate is no
 ### Launchers and the project folder
 
 Bun reads `.env` and `bunfig.toml` from the current folder before a program starts. The `pi-hand` command and script turn that off for themselves and for the Pi process they start, so a project cannot redirect your settings, state or Pi profile. If you run Bun on the installed file directly, pass `--no-env-file --config=/dev/null` as in the [update command](#updates). Without them the session starts with settings off and no reference, and tells you why; `--config`, `PI_HAND_CONFIG` and `config show` are refused. pi-hand cannot undo environment changes Bun has already made in such a start.
+
+From a source checkout, `./pi-hand` starts the `pi` on your PATH. If that is a Bun program that reads the project’s `.env`, the project still cannot supply approvals or saved trust: pi-hand decides both locations before Pi starts, and leaves the project file out if that Pi uses another profile folder. It cannot stop such a `pi` from obeying the project in other ways. A `bunfig.toml` can run code inside it before pi-hand loads, and an `.env` can point it to another Pi profile. In folders you do not trust, use the npm client or a `pi` that runs on Node.
 
 ## Updates
 

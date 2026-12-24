@@ -42,6 +42,9 @@ function get(value: unknown, key: string) {
 // belong to the renderer, which knows what this session can actually do.
 const commands =
   /\bpictx[\s`'"*_:=-]+(?:status|verify|list|find|review|impact|inspect|evidence|images?|export|apply|summarize|exclude|restore|read|search|tidy|system-prompt)\b/iu;
+// The approval dialog must show all that reaches the model. Characters that
+// draw nothing, or a blank other than a space, could carry a hidden message.
+const invisible = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{DI}\u2800]|(?! )\p{Zs}/u;
 function line(value: unknown, name: string) {
   if (typeof value !== "string" || !value.trim()) {
     throw new ConfigProblem(`${name} must be non-empty text`);
@@ -49,8 +52,12 @@ function line(value: unknown, name: string) {
   if (value.length > 240) {
     throw new ConfigProblem(`${name} is longer than 240 characters`);
   }
-  if (/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value)) {
-    throw new ConfigProblem(`${name} must be one line of visible text`);
+  const hidden = invisible.exec(value)?.[0].codePointAt(0);
+  if (hidden !== undefined) {
+    const code = hidden.toString(16).toUpperCase().padStart(4, "0");
+    throw new ConfigProblem(
+      `${name} must be one line of visible text, without U+${code}`,
+    );
   }
   if (commands.test(value) || /pi-hand\s*:/iu.test(value)) {
     throw new ConfigProblem(

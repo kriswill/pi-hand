@@ -13,6 +13,7 @@ import {
   installed,
   piCommand,
   resumeCommand,
+  trustHelp,
 } from "./platform.ts";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import pkg from "../package.json" with { type: "json" };
@@ -29,13 +30,20 @@ import { prepare } from "../src/config/launch.ts";
 
 const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
 // A profile chosen for this launch may be missing from the next one.
-const ownPi = () =>
-  npm
-    ? piCommand(
-        backend(),
-        process.env.PI_CODING_AGENT_DIR ? resolve(getAgentDir()) : undefined,
-      )
+function ownTrust() {
+  const { bin, entry, runtimeArgs = [] } = npm ? backend() : {};
+  if (!bin || !entry) {
+    return undefined;
+  }
+  const profile = process.env.PI_CODING_AGENT_DIR
+    ? resolve(getAgentDir())
     : undefined;
+  return trustHelp(
+    piCommand({ bin, entry, runtimeArgs }, profile),
+    resumeLauncher("npm", process.cwd(), true),
+    profile,
+  );
+}
 function resume(file: string, config: Options, id: string) {
   const { cwd } = config;
   const session = resolve(cwd, file);
@@ -254,7 +262,7 @@ async function settle() {
   try {
     const chosen = checkoutLauncher
       ? { args: [...args], pin: undefined }
-      : await prepare(args, { launch: process.cwd(), pi: ownPi() });
+      : await prepare(args, { launch: process.cwd(), trust: ownTrust() });
     if (chosen) {
       args.splice(0, args.length, ...chosen.args);
     }

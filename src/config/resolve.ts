@@ -29,6 +29,8 @@ export type Access = {
   approved: (file: string) => string | undefined;
   // Whether this session works in that folder. Absent before one exists.
   here?: (dir: string) => boolean;
+  // Why no project file can be used, whatever is saved.
+  barred?: string;
 };
 export type Resolution = {
   rows: Array<Row>;
@@ -40,8 +42,7 @@ export type Resolution = {
 };
 // Pi trusts folders without its own project resources by default. That default
 // says nothing about our file, so require a decision someone actually saved.
-export function savedTrust(dir: string) {
-  const agent = getAgentDir();
+export function savedTrust(dir: string, agent = getAgentDir()) {
   try {
     return existsSync(join(agent, "trust.json"))
       ? new ProjectTrustStore(agent).get(dir)
@@ -51,12 +52,16 @@ export function savedTrust(dir: string) {
   }
 }
 export const projectFolder = (file: string) => dirname(dirname(file));
-const elsewhere = (dir: string, access: Access) => access.here?.(dir) === false;
+const barred = (dir: string, access: Access) =>
+  access.barred ??
+  (access.here?.(dir) === false
+    ? "this session works in another folder"
+    : undefined);
 export function allowed(layer: Layer, access: Access) {
   const dir = projectFolder(layer.path);
   return (
     layer.origin !== "project" ||
-    (!elsewhere(dir, access) &&
+    (!barred(dir, access) &&
       access.trusted(dir) === true &&
       access.approved(layer.path) === layer.digest)
   );
@@ -88,7 +93,7 @@ function result(rows: Array<Row>, layers: Array<Layer>): Resolution {
   };
 }
 async function project(
-  { project: path, pi }: Layered,
+  { project: path, trust: how }: Layered,
   access: Access,
 ): Promise<{ value: Layer | Row; pending?: Layer }> {
   if (!path) {
@@ -102,8 +107,9 @@ async function project(
     note,
   });
   const dir = projectFolder(path);
-  if (elsewhere(dir, access)) {
-    return { value: blocked("this session works in another folder") };
+  const why = barred(dir, access);
+  if (why) {
+    return { value: blocked(why) };
   }
   // Decide trust before opening the file.
   const trust = access.trusted(dir);
@@ -112,7 +118,7 @@ async function project(
       value: blocked(
         trust === false
           ? "Pi does not trust this folder"
-          : `no saved Pi trust for this folder; run ${pi ?? "pi"} here and use /trust`,
+          : `no saved Pi trust for this folder; ${how ?? "run pi here and use /trust"}`,
       ),
     };
   }

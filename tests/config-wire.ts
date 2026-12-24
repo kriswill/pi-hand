@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { home } from "./dev-receipts-workspace.ts";
+import { home, pinned } from "./dev-receipts-workspace.ts";
 import {
   configure,
   fixture,
@@ -382,7 +382,7 @@ async function access() {
     );
   }
 }
-async function installed(name: string, more = {}) {
+async function installed(name: string, pin?: string, more = {}) {
   const events: Array<Event> = [];
   const rpc = rpcTransport(
     {
@@ -402,30 +402,35 @@ async function installed(name: string, more = {}) {
         join(checkout, "src/standalone.ts"),
         "--standalone-hand",
         "--standalone-hand-client",
+        ...(pin ? ["--standalone-hand-settings", pin] : []),
       ],
     },
     (e) => events.push(e),
   );
   const running = rpc.run();
-  const { calls } = await converse(events, rpc, neutral, {});
+  const { calls, notes } = await converse(events, rpc, neutral, {});
   rpc.close();
   await running;
   const { messages, tools } = required(calls[0]);
-  return JSON.stringify({ messages, tools });
+  return { sent: JSON.stringify({ messages, tools }), notes };
 }
 // The installed entry reads the same files. Only the launcher may consult
 // PI_HAND_CONFIG, so the extension on its own must not notice it.
 async function production() {
   write(personal, intro("Installed text."));
   rmSync(project);
-  const mine = await installed("installed-a.jsonl", {
+  const mine = await installed("installed-a.jsonl", pinned(), {
     PI_HAND_CONFIG: selected,
   });
-  assert.match(mine, /pictx · Working context\\nInstalled text\./u);
+  assert.match(mine.sent, /pictx · Working context\\nInstalled text\./u);
+  // Without the files our launchers always pass, choose none and say so.
+  const none = await installed("installed-none.jsonl");
+  assert.doesNotMatch(none.sent, /Working context\\n|Installed text/u);
+  assert.match(none.notes.join("\n"), /^pi-hand settings are off\. .*them\.$/u);
   rmSync(personal);
-  const plain = await installed("installed-b.jsonl");
-  assert.match(plain, /pictx · Working context\\nKeep the evidence/u);
-  assert.doesNotMatch(plain, /make your first tool call|Development mode/u);
+  const { sent } = await installed("installed-b.jsonl", pinned());
+  assert.match(sent, /pictx · Working context\\nKeep the evidence/u);
+  assert.doesNotMatch(sent, /make your first tool call|Development mode/u);
 }
 function reports() {
   write(personal, intro("Personal text."));

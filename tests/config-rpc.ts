@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { chmodSync } from "node:fs";
 import { join } from "node:path";
-import { home, scratch } from "./dev-receipts-workspace.ts";
+import { home, pinned, scratch } from "./dev-receipts-workspace.ts";
 import { fixture, requests } from "./fixture.ts";
 import { required } from "./required.ts";
-import type { Pin } from "../src/config/source.ts";
+import type { Files } from "../src/config/source.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
 
@@ -110,7 +110,7 @@ function dialog(
 type Send = (text: string, turn?: Turn) => ReturnType<typeof converse>;
 let sessions = 0;
 async function session(
-  pin: Pin,
+  files: Files,
   steps: (send: Send, path: string, stream: Stream) => Promise<void>,
   extra: Array<string> = [],
 ) {
@@ -135,7 +135,7 @@ async function session(
         join(checkout, "scripts/dev-profile.ts"),
         ...flags.map((name) => `--standalone-hand${name}`),
         "--standalone-hand-settings",
-        JSON.stringify(pin),
+        pinned(files),
         ...extra,
       ],
     },
@@ -181,7 +181,7 @@ const question = (e: Event) =>
     : undefined;
 // Yes covers the shown contents. If they cannot be used, nothing may be sent.
 export async function unusableApproval(
-  pin: Pin,
+  pin: Files,
   state: string,
   write: (introduction: string) => void,
 ) {
@@ -211,7 +211,7 @@ export async function unusableApproval(
 }
 // Submit a second RPC while the first answer is outstanding. A dismissed
 // prompt must be returned, not silently sent or folded into the next one.
-export async function overlappingApproval(pin: Pin) {
+export async function overlappingApproval(pin: Files) {
   await session(pin, async (send, _path, stream) => {
     const { events, rpc } = stream,
       start = requests.length;

@@ -119,7 +119,7 @@ Offline contracts: `bash tests/ci-workflow.sh` (including synthetic archive down
 3. **Keep scripts disabled.** CI, worktree provisioning and both self-updaters pass `--ignore-scripts` explicitly. The update tests check the actual package-manager arguments.
 4. **Review dependency hooks before release.** Block new or changed install hooks in the fresh consumer graph. Reviewing a hook does not enable it.
 
-To check a public release independently, run `npm view @kriswill/pi-hand@latest scripts --json` (or substitute `@next`). Expect no scripts. The only dependency is `smol-toml`, at an exact version; the release check refuses any other. This checks pi-hand’s own manifest, not its dependencies. To verify operation, follow the [installation instructions](../README.md#standalone-terminal) with `--ignore-scripts` and run `pi-hand --self-test`.
+To check a public release independently, run `npm view @kriswill/pi-hand@latest scripts --json` (or substitute `@next`). Expect no scripts. The only dependency is `smol-toml`, at an exact version; the release check refuses any other entry in `dependencies`. This checks pi-hand’s own manifest, not its dependencies. To verify operation, follow the [installation instructions](../README.md#standalone-terminal) with `--ignore-scripts` and run `pi-hand --self-test`.
 
 `bun run check:npm` and the Linux, macOS and Windows consumer jobs inspect the **fresh npm installation of the tested tarball**, not the checkout lockfile. They install with `--ignore-scripts` and scan the installed packages, including nested and scoped copies, before starting the client. The table appears in the log and GitHub job summary. No extra install or scanner dependency is required.
 

@@ -140,26 +140,47 @@ export function resumeCommand(
 }
 
 // What a user types to open the Pi an npm install brought along, exactly as we
-// start it. There may be no pi command. Undefined if a shell could misread it.
+// start it. There may be no pi command. Refused if a shell could misread it.
+type OwnPi = { command: string } | { unsafe: string };
 export function piCommand(
-  { bin, entry, runtimeArgs = [] }: ReturnType<typeof backend>,
+  {
+    bin,
+    entry,
+    runtimeArgs,
+  }: { bin: string; entry: string; runtimeArgs: Array<string> },
   profile?: string,
   windows = process.platform === "win32",
-) {
-  const paths = [bin, entry ?? "", profile ?? ""].join("");
-  if (!entry || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(paths)) {
-    return undefined;
+): OwnPi {
+  const paths = [bin, entry, profile ?? ""].join("");
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(paths)) {
+    return { unsafe: "a control or invisible character" };
   }
   if (!windows) {
     const env = profile ? `PI_CODING_AGENT_DIR=${quotePosix(profile)} ` : "";
-    return env + [quotePosix(bin), ...runtimeArgs, quotePosix(entry)].join(" ");
+    const words = [quotePosix(bin), ...runtimeArgs, quotePosix(entry)];
+    return { command: env + words.join(" ") };
   }
   // PowerShell also ends a string at a curly quote.
   if (/[\u2018-\u201b]/u.test(paths)) {
-    return undefined;
+    return { unsafe: "a curly quote" };
   }
   const env = profile ? `$env:PI_CODING_AGENT_DIR = ${quote(profile)}; ` : "";
-  return env + ["&", quote(bin), ...runtimeArgs, quote(entry)].join(" ");
+  const words = ["&", quote(bin), ...runtimeArgs, quote(entry)];
+  return { command: env + words.join(" ") };
+}
+// How to save trust with that Pi. A session wraps long lines, which breaks a
+// pasted command, so it only names the report that prints the whole line.
+export function trustHelp(pi: OwnPi, launcher?: string, profile?: string) {
+  const same = profile ? ", with the same PI_CODING_AGENT_DIR," : "";
+  return {
+    show:
+      "command" in pi
+        ? `run ${pi.command} here and use /trust`
+        : `the command that opens pi-hand’s own Pi cannot be shown safely, because its path or the Pi profile’s contains ${pi.unsafe}`,
+    session: launcher
+      ? `run ${launcher} config show here${same} to see how to save it`
+      : `add config show to the command that starts pi-hand here${same} to see how to save it`,
+  };
 }
 
 // Pi's official installer optionally provisions Portable Git outside PATH.

@@ -107,7 +107,9 @@ function quick(runtime: Runtime) {
   assert.match(layered.text, /Effective settings · [0-9a-f]{12}/u);
   assert.doesNotMatch(layered.text, /PRIVATE/u);
   assert.equal(new Set(parserLoads()).size, runtime === "node" ? 1 : 0);
-  // The project is the launch folder. Its parent's file is never found.
+  // The project is the launch folder. Its parent's file is never found, not
+  // even at the root of the repository around it.
+  mkdirSync(join(dir, ".git"));
   assert.match(show([], nested).text, /project +none/u);
   const chosen = show(["--config", "../trial.toml"], nested, {
     PI_HAND_CONFIG: "other.toml",
@@ -141,6 +143,7 @@ function hostileReport(runtime: Runtime) {
   assert.doesNotMatch(text, /evil/u);
   assert.ok(text.includes(personal));
   assert.ok(!existsSync(join(dir, "ran")), "bunfig.toml must not run code");
+  unprintable(runtime);
   if (runtime === "bun") {
     // Run directly, Bun has already obeyed the folder. Read nothing.
     const direct = run(unisolated, ["config", "show"], dir);
@@ -148,6 +151,19 @@ function hostileReport(runtime: Runtime) {
     assert.match(direct.text, /settings are off\. Bun ran .*--no-env-file/u);
     assert.doesNotMatch(direct.text, /evil/u);
   }
+}
+
+// A command that a terminal could misread is not shown, and the report says so.
+function unprintable(runtime: Runtime) {
+  const { dir, file } = project(null);
+  write(file, settings("Theirs."));
+  const more = { PI_CODING_AGENT_DIR: at("pro\u001bfile") };
+  const { text } = run(launcher(runtime), ["config", "show"], dir, more);
+  assert.match(
+    text,
+    /cannot be shown safely, because its path or the Pi profile’s contains a control/u,
+  );
+  assert.doesNotMatch(text, /cli\.js|run pi here/u);
 }
 
 async function defaults(runtime: Runtime) {
@@ -258,8 +274,13 @@ async function trustOwnPi(runtime: Runtime) {
   );
   await client({ command, cwd: dir, more }, async (terminal) => {
     assert.equal(await send(terminal, "Check the quay."), builtIn);
-    // The session prints the same command.
-    await terminal.waitFor(`run ${printed} here`, false, true);
+    // Wrapped lines break a pasted command, so the session names the report.
+    const notice = await terminal.waitFor("config show", false, true);
+    assert.ok(!notice.includes("cli.js"), notice);
+    assert.match(
+      notice.replaceAll(/\s+/gu, " "),
+      /add config show to the command that starts pi-hand here, with the same PI_CODING_AGENT_DIR, to see how to save it/u,
+    );
     // A new shell: nothing but the printed text selects the profile.
     const pi = terminalDriver(dir, env, 15_000);
     try {

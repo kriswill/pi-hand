@@ -11,6 +11,7 @@ import {
   requests,
   server,
 } from "./fixture.ts";
+import { forged } from "./config-forged.ts";
 import { required } from "./required.ts";
 import { terminalDriver } from "./terminal-driver.ts";
 
@@ -287,6 +288,7 @@ try {
   await blocked();
   await refusals();
   await script();
+  await forged(checkout, home, model);
   console.log("COMPLETE_TERMINAL");
 } finally {
   terminal.close();

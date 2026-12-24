@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { home, scratch, turn, copy } from "./dev-receipts-workspace.ts";
+import { copy, home, pinned, scratch, turn } from "./dev-receipts-workspace.ts";
 import { promptFor } from "./context-rpc.ts";
 import { rpcTurn } from "./pictx-rpc.ts";
 import { rpcTransport } from "../tui/rpc.ts";
@@ -32,11 +32,13 @@ const env = {
 };
 const bin = join(cwd, "scripts/bun-bin/pi");
 const file = (name: string) => join(home, name + ".jsonl");
-function flags(args: Array<string>) {
+function flags(args: Array<string>, more: Record<string, string> = {}) {
   return [
     "-e",
     join(cwd, "scripts/dev-profile.ts"),
     ...standaloneArgs({ ...parseLaunch(args, ""), cwd, env, bin }),
+    "--standalone-hand-settings",
+    pinned(undefined, more),
   ];
 }
 const settings = (text: string) =>
@@ -84,7 +86,7 @@ async function processTurns(
         "fixture",
         "--session",
         path,
-        ...flags(args),
+        ...flags(args, more),
       ],
     },
     (e) => events.push(e),

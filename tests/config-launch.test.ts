@@ -1,9 +1,12 @@
 import { afterAll, afterEach, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { isolated, prepare } from "../src/config/launch.ts";
 import type { Start } from "../src/config/launch.ts";
+import { currentHost, stateHome } from "../src/config/source.ts";
 import { objectJSON } from "../src/values.ts";
 import { parseLaunch, resumeFlags } from "../tui/launch.ts";
-import { piCommand } from "../tui/platform.ts";
+import { piCommand, trustHelp } from "../tui/platform.ts";
 import { tree } from "./config-fixture.ts";
 import { required } from "./required.ts";
 
@@ -24,15 +27,22 @@ async function pinned(args: Array<string>, more?: Partial<Start>) {
   return objectJSON(required((await run(args, more))?.pin));
 }
 
+// Settled here once, never again in the Pi process that a project may mislead.
+const places = {
+  state: stateHome(currentHost()),
+  agent: resolve(getAgentDir()),
+};
 test("--config wins over PI_HAND_CONFIG; both start at the launch folder", async () => {
   t.write("project/a.toml", "");
   t.write("b.toml", "");
   process.env.PI_HAND_CONFIG = "../b.toml";
   expect(await pinned([])).toEqual({
+    ...places,
     explicit: t.at("b.toml"),
     via: "PI_HAND_CONFIG",
   });
   expect(await pinned(["--config", "a.toml"])).toEqual({
+    ...places,
     explicit: t.at("project/a.toml"),
     via: "--config",
   });
@@ -47,6 +57,16 @@ test("an installed client's project is the launch folder, never a parent", async
   t.dir("project/nested");
   expect(await projectAt(project)).toBe(t.at("project/.pi-hand/config.toml"));
   expect(await projectAt(t.at("project/nested"))).toBeUndefined();
+});
+test("in a repository's subfolder, the settings at its root are not used", async () => {
+  t.dir("repo/.git");
+  t.write("repo/.pi-hand/config.toml", 'pictx.introduction="Root."');
+  const sub = t.dir("repo/packages/app");
+  expect(await projectAt(sub)).toBeUndefined();
+  t.write("repo/packages/app/.pi-hand/config.toml", "");
+  expect(await projectAt(sub)).toBe(
+    t.at("repo/packages/app/.pi-hand/config.toml"),
+  );
 });
 test("users cannot supply the internal pin, except through a dev reload", async () => {
   const args = ["--hand-settings", "{}"];
@@ -127,31 +147,45 @@ test("the command for pi-hand's own Pi is complete and quoted for its shell", ()
     entry: "/o'pt/cli.js",
     runtimeArgs: ["--no-env-file", "--config=/dev/null"],
   };
-  expect(piCommand(bun, undefined, false)).toBe(
-    String.raw`'/opt/bun' --no-env-file --config=/dev/null '/o'\''pt/cli.js'`,
-  );
+  expect(piCommand(bun, undefined, false)).toEqual({
+    command: String.raw`'/opt/bun' --no-env-file --config=/dev/null '/o'\''pt/cli.js'`,
+  });
   const node = { bin: "/opt/node", entry: "/pi/cli.js", runtimeArgs: [] };
-  expect(piCommand(node, "/my profile", false)).toBe(
-    "PI_CODING_AGENT_DIR='/my profile' '/opt/node' '/pi/cli.js'",
-  );
+  expect(piCommand(node, "/my profile", false)).toEqual({
+    command: "PI_CODING_AGENT_DIR='/my profile' '/opt/node' '/pi/cli.js'",
+  });
   const windows = {
     bin: String.raw`C:\Program Files\node.exe`,
     entry: String.raw`C:\o'x\cli.js`,
     runtimeArgs: [],
   };
-  expect(piCommand(windows, undefined, true)).toBe(
-    String.raw`& 'C:\Program Files\node.exe' 'C:\o''x\cli.js'`,
+  expect(piCommand(windows, undefined, true)).toEqual({
+    command: String.raw`& 'C:\Program Files\node.exe' 'C:\o''x\cli.js'`,
+  });
+  expect(piCommand(windows, String.raw`D:\p`, true)).toEqual({
+    command: String.raw`$env:PI_CODING_AGENT_DIR = 'D:\p'; & 'C:\Program Files\node.exe' 'C:\o''x\cli.js'`,
+  });
+  // Never print what a terminal or PowerShell could misread. Say why instead.
+  const unsafe = piCommand({ ...node, entry: "/a\u001b[2J" }, "", false);
+  expect(trustHelp(unsafe).show).toBe(
+    "the command that opens pi-hand’s own Pi cannot be shown safely, because its path or the Pi profile’s contains a control or invisible character",
   );
-  expect(piCommand(windows, String.raw`D:\p`, true)).toBe(
-    String.raw`$env:PI_CODING_AGENT_DIR = 'D:\p'; & 'C:\Program Files\node.exe' 'C:\o''x\cli.js'`,
+  const curly = piCommand(windows, "C:\\k\u2019s", true);
+  expect(trustHelp(curly).show).toEndWith("contains a curly quote");
+});
+test("a session names the report to run, never the long command", () => {
+  const pi = { command: "'/long/node' '/long/cli.js'" };
+  expect(trustHelp(pi, "pi-hand")).toEqual({
+    show: "run '/long/node' '/long/cli.js' here and use /trust",
+    session: "run pi-hand config show here to see how to save it",
+  });
+  expect(trustHelp(pi, "pi-hand", "/profile").session).toBe(
+    "run pi-hand config show here, with the same PI_CODING_AGENT_DIR, to see how to save it",
   );
-  // Never print what a terminal or PowerShell could misread.
-  expect(piCommand({ ...node, entry: "/a\u001b[2J" }, "", false)).toBe(
-    undefined,
+  // Not the first pi-hand on PATH: do not name one that may be another.
+  expect(trustHelp(pi).session).toBe(
+    "add config show to the command that starts pi-hand here to see how to save it",
   );
-  expect(piCommand(windows, "C:\\k\u2019s", true)).toBeUndefined();
-  // A checkout runs a pi command instead of a file it brought.
-  expect(piCommand({ bin: "pi" }, undefined, false)).toBeUndefined();
 });
 test("a resume command names the explicit file, quoted for its shell", () => {
   expect(hinted("/it's.toml", false)).toEqual([

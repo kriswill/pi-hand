@@ -19,13 +19,16 @@ export type Explicit = {
   explicit: string;
   via: "--config" | "PI_HAND_CONFIG";
 };
-// For npm installs, pi is the shell command that opens the Pi they brought.
-export type Layered = { personal?: string; project?: string; pi?: string };
+// trust says how to save Pi trust, where that is not just a pi command.
+export type Layered = { personal?: string; project?: string; trust?: string };
 // Settings were not safe to read at launch. Holds the reason, for the user.
 export type Unread = { unread: string };
 export type Files = Explicit | Layered;
+// Where the launcher keeps approvals and finds Pi's profile. Pi must not work
+// these out again: Bun may have read a project's .env for the pi on PATH.
+export type Places = { state?: string; agent: string };
 // A later run rereads these files but never selects others.
-export type Pin = Files | Unread;
+export type Pin = (Files & Places) | Unread;
 
 // Drive-absolute or a real UNC share. Rooted (\x), drive-relative (C:x) and
 // device paths depend on process state, so they cannot identify a user folder.
@@ -111,15 +114,24 @@ export function layeredPin(folder: string, host = currentHost()): Layered {
 export const pinFlag = "--hand-settings";
 const isPath = (value: unknown): value is string =>
   typeof value === "string" && resolve(value) === value;
-function readLayers(value: object, layered: Layered): Layered {
-  const pi = field(value, "pi");
-  if (pi !== undefined && typeof pi !== "string") {
-    throw Error("Invalid pinned configuration.");
-  }
-  return { ...layered, pi };
-}
 export function readPin(text: string): Pin {
   const value = objectJSON(text);
+  const unread = field(value, "unread");
+  if (typeof unread === "string" && Object.keys(value).length === 1) {
+    return { unread };
+  }
+  const state = field(value, "state"),
+    agent = field(value, "agent");
+  if (
+    unread !== undefined ||
+    !isPath(agent) ||
+    (state !== undefined && !isPath(state))
+  ) {
+    throw Error("Invalid pinned configuration.");
+  }
+  return { ...readFiles(value), state, agent };
+}
+function readFiles(value: object): Files {
   const get = (key: string) => {
     const path = field(value, key);
     if (path !== undefined && !isPath(path)) {
@@ -131,15 +143,15 @@ export function readPin(text: string): Pin {
     personal = get("personal"),
     project = get("project");
   const via = field(value, "via"),
-    unread = field(value, "unread");
-  if (typeof unread === "string" && Object.keys(value).length === 1) {
-    return { unread };
-  }
-  if (unread === undefined && !explicit && via === undefined) {
-    return readLayers(value, { personal, project });
+    trust = field(value, "trust");
+  if (
+    !explicit &&
+    via === undefined &&
+    (trust === undefined || typeof trust === "string")
+  ) {
+    return { personal, project, trust };
   }
   if (
-    unread === undefined &&
     explicit &&
     !personal &&
     !project &&

@@ -1,4 +1,6 @@
 // Connects resolved settings to one Pi session: when to read, when to stop.
+import { resolve } from "node:path";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import type {
   BeforeAgentStartEvent,
   ExtensionContext,
@@ -6,11 +8,11 @@ import type {
 } from "@earendil-works/pi-coding-agent";
 import { clientAttached, publish } from "../client-channel.ts";
 import type { Profile } from "../index.ts";
-import { savedTrust } from "./resolve.ts";
+import { printable, savedTrust } from "./resolve.ts";
 import { ConfigSession } from "./session.ts";
 import type { Operator } from "./session.ts";
-import { layeredPin, pinFlag, readPin } from "./source.ts";
-import type { Pin } from "./source.ts";
+import { pinFlag, readPin } from "./source.ts";
+import type { Pin, Places } from "./source.ts";
 import { personalState } from "./state.ts";
 import type { Guide } from "./schema.ts";
 
@@ -26,10 +28,22 @@ function capable(p: Profile, ctx: ExtensionContext) {
     clientAttached(p.pi, ctx)
   );
 }
+// Our launchers pass the files with every session that can use them. Choosing
+// some here instead could follow a project's .env.
+const unpinned: Pin = {
+  unread:
+    "This session was started without them, for example with --no-session. Start pi-hand again to use them.",
+};
 function pinnedFiles(p: Profile): Pin {
   const flag = p.pi.getFlag(pinFlag.slice(2));
-  // Without the launcher, apply its normal rule to this process's directory.
-  return typeof flag === "string" ? readPin(flag) : layeredPin(process.cwd());
+  return typeof flag === "string" ? readPin(flag) : unpinned;
+}
+// Another profile has its own trust decisions, and may not be the user's.
+function otherProfile({ agent }: Places) {
+  const own = resolve(getAgentDir());
+  return own === agent
+    ? undefined
+    : `the pi on PATH uses another profile folder, ${printable(own)}, than pi-hand, ${printable(agent)}`;
 }
 // A drive letter's case is not a different Windows folder.
 const folder = (path: unknown) =>
@@ -37,16 +51,17 @@ const folder = (path: unknown) =>
     ? path.replace(/^[a-z]:/u, (drive) => drive.toUpperCase())
     : path;
 function open(p: Profile, ctx: ExtensionContext) {
-  const pin = pinnedFiles(p),
-    state = personalState();
+  const pin = pinnedFiles(p);
   if ("unread" in pin) {
-    return { pin, state };
+    return { pin, state: personalState(undefined) };
   }
+  const state = personalState(pin.state);
   const manager = ctx.sessionManager;
   // Resuming or switching can move a session. Its project does not follow.
   const places = [ctx.cwd, manager.getCwd(), manager.getHeader()?.cwd];
   const files = new ConfigSession(pin, {
-    trusted: savedTrust,
+    trusted: (dir) => savedTrust(dir, pin.agent),
+    barred: otherProfile(pin),
     here: (dir) => places.every((place) => folder(place) === folder(dir)),
     ...state,
   });
@@ -161,6 +176,9 @@ export class GuideSettings {
       return;
     }
     const { pin } = this.load(ctx);
+    if (pin === unpinned && !capable(this.p, ctx)) {
+      return;
+    }
     const text =
       "unread" in pin
         ? `pi-hand settings are off. ${pin.unread}`

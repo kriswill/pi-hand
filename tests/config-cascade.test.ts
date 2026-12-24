@@ -4,10 +4,11 @@ import { resolvePin } from "../src/config/resolve.ts";
 import type { Access } from "../src/config/resolve.ts";
 import { ConfigSession } from "../src/config/session.ts";
 import { report } from "../src/config/show.ts";
-import { layeredPin } from "../src/config/source.ts";
+import { layeredPin, stateHome } from "../src/config/source.ts";
 import { personalState } from "../src/config/state.ts";
 import { merge, parseSettings } from "../src/config/schema.ts";
 import { tree } from "./config-fixture.ts";
+import { required } from "./required.ts";
 
 const t = tree();
 afterAll(t.remove);
@@ -203,18 +204,38 @@ test("approval covers exact contents at one path and ends with trust", async () 
   expect(again.current?.config.introduction).toBe("Mine");
   expect(bad.notes.at(-1)).toContain("withdrawn");
 });
-test("missing trust names pi-hand's own Pi only when it brought one", async () => {
+test("missing trust says what the launcher knows about saving it", async () => {
   t.write(project, "");
-  const pi = "'/opt/node' '/opt/pi/cli.js'";
-  for (const [given, name] of [
-    [undefined, "pi"],
-    [pi, pi],
+  for (const [trust, how] of [
+    [undefined, "run pi here and use /trust"],
+    ["run pi-hand config show", "run pi-hand config show"],
   ]) {
-    const { rows } = await resolvePin({ ...pin(), pi: given }, memory(null));
-    expect(rows[1]?.note).toBe(
-      `no saved Pi trust for this folder; run ${name} here and use /trust`,
-    );
+    const { rows } = await resolvePin({ ...pin(), trust }, memory(null));
+    expect(rows[1]?.note).toBe(`no saved Pi trust for this folder; ${how}`);
   }
+});
+test("text that draws nothing or an unusual blank is refused by code point", async () => {
+  const hidden =
+    "\u00A0\u00AD\u034F\u115F\u1680\u17B4\u180B\u2003\u200B\u2028\u2800\u3000\u3164\uFE00\uFE0F\uFFA0\u{E0041}\u{E0100}";
+  for (const char of hidden) {
+    const code = required(char.codePointAt(0)).toString(16).toUpperCase();
+    const value = JSON.stringify(`Keep${char}notes`);
+    for (const key of ["introduction", "reminders.20"]) {
+      await expect(parseSettings(`pictx.${key}=${value}`)).rejects.toThrow(
+        new RegExp(`without U\\+0{0,2}${code}$`, "u"),
+      );
+    }
+  }
+  await expect(
+    parseSettings('pictx.introduction="Mind the gap ❤\uFE0F"'),
+  ).rejects.toThrow(
+    "introduction must be one line of visible text, without U+FE0F",
+  );
+  const plain = "Garde les réponses — 保留 证据 🚀";
+  const { introduction } = await parseSettings(
+    `pictx.introduction=${JSON.stringify(plain)}`,
+  );
+  expect(introduction).toBe(plain);
 });
 test("the dialog promises to ask only for versions not yet decided on", async () => {
   t.write(project, 'pictx.introduction="One"');
@@ -311,7 +332,10 @@ test("a Yes that cannot be saved sends nothing and asks again", async () => {
   t.write(project, 'pictx.introduction="Shown"');
   t.dir("state");
   chmodSync(t.at("state"), 0o777);
-  const store = { trusted: () => true, ...personalState(host) };
+  const store = {
+    trusted: () => true,
+    ...personalState(stateHome(host), host),
+  };
   const session = new ConfigSession(pin(), store);
   const op = operator(true, true);
   expect(await session.refresh(op)).toBe(false);
@@ -325,7 +349,7 @@ test("a Yes that cannot be saved sends nothing and asks again", async () => {
   expect(session.current?.config.introduction).toBe("Shown");
 });
 test("an external state root other users can write to is refused", () => {
-  const state = personalState(host);
+  const state = personalState(stateHome(host), host);
   const digest = "a".repeat(64);
   state.approve("/a", digest);
   for (const mode of [0o775, 0o757]) {
@@ -402,7 +426,7 @@ test("show agrees with the session, writes nothing and never prints wording", as
   expect((await report(pin(), store, host)).ok).toBe(false);
 });
 test("personal state is private, one approval per path, and never in a project", () => {
-  const state = personalState(host);
+  const state = personalState(stateHome(host), host);
   expect(state.approved("/a")).toBeUndefined();
   const digest = "a".repeat(64);
   state.approve("/a", digest);
@@ -418,15 +442,12 @@ test("personal state is private, one approval per path, and never in a project",
     "existing",
     "new",
   ]);
-  const inside = personalState({
-    ...host,
-    env: { XDG_STATE_HOME: t.at("repo/state") },
-  });
+  const inside = personalState(t.at("repo/state/pi-hand"), host);
   expect(() => inside.approve("/a", digest)).toThrow("in a project");
   expect(inside.claim("z")).toBe("failed");
   expect(existsSync(t.at("repo/state/pi-hand"))).toBe(false);
   // Keeping the whole home directory in Git is not the same as a project.
   t.dir("home/.git");
-  const dotfiles = personalState({ ...host, env: {} });
+  const dotfiles = personalState(t.at("home/.local/state/pi-hand"), host);
   expect(dotfiles.claim("x")).toBe("new");
 });

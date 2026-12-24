@@ -68,7 +68,7 @@ test("Windows state stays out of the ZIP's install folder (synthetic)", () => {
   const here = process.cwd();
   process.chdir(t.dir("windows"));
   try {
-    personalState(windows).approve("/a", "a".repeat(64));
+    personalState(stateHome(windows), windows).approve("/a", "a".repeat(64));
     expect(readdirSync(".")).toEqual([
       LOCALAPPDATA + String.raw`\pi-hand-state`,
     ]);
@@ -99,23 +99,32 @@ test("explicit paths start at the checkout and survive a link change", () => {
   }
 });
 test("a pin round-trips and rejects anything but absolute paths", () => {
-  const pin = layeredPin(t.at("outer/checkout"));
+  const places = { state: "/state", agent: "/agent" };
+  const pin = { ...layeredPin(t.at("outer/checkout")), ...places };
   expect(readPin(JSON.stringify(pin))).toEqual(pin);
-  const chosen = { explicit: "/x.toml", via: "--config" as const };
-  expect(readPin(JSON.stringify(chosen))).toEqual(chosen);
-  const named = { personal: "/y.toml", project: "/z.toml", pi: "'node' 'pi'" };
-  expect(readPin(JSON.stringify(named))).toEqual(named);
-  for (const bad of [
-    "[]",
-    '{"explicit":"x.toml","via":"--config"}',
-    '{"explicit":"/x.toml"}',
-    '{"explicit":"/x.toml","via":"--config","personal":"/y.toml"}',
-    '{"personal":"/a/../b"}',
-    '{"project":1}',
-    '{"pi":1}',
+  for (const good of [
+    { explicit: "/x.toml", via: "--config" as const, ...places },
+    { personal: "/y.toml", project: "/z.toml", trust: "how", ...places },
+    { agent: "/agent" },
   ]) {
-    expect(() => readPin(bad)).toThrow();
+    expect(readPin(JSON.stringify(good))).toEqual(good);
   }
+  for (const bad of [
+    { explicit: "x.toml", via: "--config" },
+    { explicit: "/x.toml" },
+    { explicit: "/x.toml", via: "--config", personal: "/y.toml" },
+    { personal: "/a/../b" },
+    { project: 1 },
+    { trust: 1 },
+    { unread: "why" },
+    { state: "state" },
+    { agent: "agent" },
+    { agent: undefined },
+  ]) {
+    const text = JSON.stringify({ ...places, ...bad });
+    expect(() => readPin(text)).toThrow("Invalid pinned configuration");
+  }
+  expect(() => readPin("[]")).toThrow();
 });
 const reason = (path: string, kind: "selected" | "personal" | "project") => {
   try {
