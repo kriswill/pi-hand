@@ -148,3 +148,4 @@ tui/view-reply.ts
 tui/view-style.ts
 tui/view-tools.ts
 tui/view.ts
+tui/waiting.ts

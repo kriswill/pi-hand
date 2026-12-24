@@ -1,0 +1,190 @@
+import type { Attachment } from "./attachments.ts";
+
+export type Lane = "steer" | "followUp";
+export type WaitingInput = {
+  readonly text: string;
+  readonly lane: Lane;
+  readonly pictures: ReadonlyArray<Attachment>;
+};
+export type WaitingItem = WaitingInput & { readonly id: number };
+export type RunState = "active" | "finishing" | "stopped" | "closed";
+
+// Only literal, editor-round-trippable prompts. Reclassification as a command
+// or shell invocation after editing/withdrawal would change the user's intent.
+function eligible(text: string) {
+  return !!text.trim() && !/^\s*[!/]/u.test(text) && !/[\r\t]/u.test(text);
+}
+
+// One instance for one exclusively owned assignment. No RPC submissions,
+// native queue mirrors, wake-ups or automatic migration between runs.
+export class WaitingQueue {
+  private items: Array<WaitingItem> = [];
+  private next = 1;
+  private revision = 0;
+  get version() {
+    return this.revision;
+  }
+  private transaction?: QueueEdit;
+  private state: RunState = "active";
+  private lost = false;
+  private held = false;
+  constructor(readonly sessionId: string) {}
+  get count() {
+    return this.items.length;
+  }
+  get available() {
+    return !this.lost;
+  }
+  get paused() {
+    return this.held || this.blocked;
+  }
+  get status() {
+    return this.state;
+  }
+  get blocked() {
+    return this.state === "stopped" || this.state === "closed";
+  }
+  finish() {
+    if (this.state === "active") {
+      this.state = "finishing";
+    }
+  }
+  stop() {
+    this.state = "stopped";
+  }
+  close() {
+    this.state = "closed";
+  }
+  revoke() {
+    this.lost = true;
+    this.held = true;
+    this.transaction = undefined;
+  }
+  append(input: WaitingInput) {
+    if (!this.available || this.blocked || !eligible(input.text)) {
+      return false;
+    }
+    this.revision++;
+    this.items.push({
+      ...input,
+      id: this.next++,
+      pictures: [...input.pictures],
+    });
+    return true;
+  }
+  // A poll can take only a still-owned item. Once taken it is absent from
+  // snapshots. The caller must supply the actual lane opportunity, not a timer.
+  take(lane: Lane) {
+    if (this.paused || !this.available) {
+      return;
+    }
+    const i = this.items.findIndex((row) => row.lane === lane);
+    if (i >= 0) {
+      this.revision++;
+      return this.items.splice(i, 1)[0];
+    }
+    return;
+  }
+  withdraw() {
+    if (this.available && !this.transaction && this.count === 1) {
+      this.held = false;
+      this.revision++;
+      return this.items.pop();
+    }
+    return;
+  }
+  begin() {
+    if (!this.available || !this.count || this.transaction) {
+      return;
+    }
+    this.revision++;
+    this.held = true;
+    const size = this.count;
+    const edit: QueueEdit = new QueueEdit(this.items.slice(), (rows) => {
+      if (this.transaction !== edit || !this.available) {
+        return false;
+      }
+      // Arrivals during the hold are a locked suffix within their own lane.
+      if (rows) {
+        this.items = [...rows, ...this.items.slice(size)];
+        this.held = false;
+      }
+      this.revision++;
+      this.transaction = undefined;
+      return true;
+    });
+    this.transaction = edit;
+    return edit;
+  }
+}
+
+export class QueueEdit {
+  private staged: Array<WaitingItem>;
+  private previous: Array<Array<WaitingItem>> = [];
+  private ended = false;
+  constructor(
+    rows: Array<WaitingItem>,
+    private readonly finish: (rows?: Array<WaitingItem>) => boolean,
+  ) {
+    this.staged = [
+      ...rows.filter((x) => x.lane === "steer"),
+      ...rows.filter((x) => x.lane === "followUp"),
+    ];
+  }
+  get rows(): ReadonlyArray<WaitingItem> {
+    return this.staged;
+  }
+  get changes() {
+    return this.previous.length;
+  }
+  private replace(next: Array<WaitingItem>) {
+    if (this.ended) {
+      return false;
+    }
+    this.previous.push(this.staged);
+    this.staged = next;
+    return true;
+  }
+  undo() {
+    if (this.ended) {
+      return;
+    }
+    this.staged = this.previous.pop() ?? this.staged;
+  }
+  edit(id: number, text: string) {
+    if (!eligible(text) || !this.staged.some((x) => x.id === id)) {
+      return false;
+    }
+    return this.replace(
+      this.staged.map((x) => (x.id === id ? { ...x, text } : x)),
+    );
+  }
+  remove(id: number) {
+    const next = this.staged.filter((x) => x.id !== id);
+    return next.length < this.staged.length && this.replace(next);
+  }
+  move(id: number, index: number) {
+    const from = this.staged.findIndex((x) => x.id === id),
+      row = this.staged[from];
+    if (!row || from === index || row.lane !== this.staged[index]?.lane) {
+      return false;
+    }
+    const next = this.staged.slice();
+    next.splice(from, 1);
+    next.splice(index, 0, row);
+    return this.replace(next);
+  }
+  commit() {
+    if (this.ended) {
+      return false;
+    }
+    this.ended = true;
+    return this.finish(this.staged);
+  }
+  abandon() {
+    if (!this.ended) {
+      this.ended = true;
+      this.finish();
+    }
+  }
+}
