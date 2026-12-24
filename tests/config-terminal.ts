@@ -180,6 +180,12 @@ async function refusals() {
   const other = `bun --no-env-file --config=/dev/null ${checkout}/start.ts`;
   refused("another directory", other, "Start from the checkout", home);
   refused("show elsewhere", `${other} config show`, "from the checkout", home);
+  refused(
+    "unsaved elsewhere",
+    `${other} --no-session`,
+    "from the checkout",
+    home,
+  );
   assert.equal(requests.length, count);
 }
 try {

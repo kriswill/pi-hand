@@ -51,12 +51,17 @@ const standalone = new Set([
 ]);
 // Launches that never read settings. A live reload already carries its choice,
 // and local commands have none. Otherwise a selection must not go unnoticed.
-function skipped(rest: Array<string>) {
+function skipped(rest: Array<string>, launch: string, root: string) {
   if (rest.includes(pinFlag)) {
     return { reason: "This session’s configuration is already selected." };
   }
   if (rest.length === 1 && standalone.has(rest[0] ?? "")) {
     return { reason: "This command does not read a configuration." };
+  }
+  // Bun reads bunfig.toml and .env before our code runs, even for sessions
+  // that do not read settings. Start where the session will work.
+  if (launch !== root) {
+    throw Error(`Start from the checkout itself: cd ${root}, then bun start`);
   }
   const inherited = process.env.PI_HAND_CONFIG !== undefined;
   if (process.platform === "win32") {
@@ -84,18 +89,12 @@ export function prepare(
 ) {
   const { rest, config } = options(argv);
   const show = showing(rest);
-  const skip = skipped(rest);
+  const skip = skipped(rest, launch, root);
   if (skip) {
     if (show || config !== undefined || skip.inherited) {
       throw Error(skip.reason);
     }
     return rest;
-  }
-  // Bun reads bunfig.toml and .env from the directory it starts in, before any
-  // of our code. Only the checkout's own directory gives a known environment,
-  // and it is where the session works.
-  if (launch !== root) {
-    throw Error(`Start from the checkout itself: cd ${root}, then bun start`);
   }
   const pin = choose(config, root);
   if (show) {

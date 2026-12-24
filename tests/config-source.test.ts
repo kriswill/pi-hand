@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { chmodSync, linkSync, realpathSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { readConfig } from "../dev/config-file.ts";
+import { prepare } from "../dev/config-launch.ts";
 import {
   explicitPin,
   layeredPin,
@@ -140,6 +141,14 @@ test("reads are bounded to one safe regular file and never quote it", () => {
   const shared = t.write("team/.pi-hand/config.toml", "ok", 0o664);
   expect(readConfig(shared, "project")).toBe("ok");
   expect(dirname(realpathSync(shared))).toBe(join(t.at("team"), ".pi-hand"));
+});
+test("unsaved sessions require the checkout; local commands and reload are exempt", () => {
+  const elsewhere = (args: Array<string>) =>
+    prepare(args, t.at(), t.at("checkout"));
+  expect(() => elsewhere(["--no-session"])).toThrow("Start from the checkout");
+  for (const args of [["--help"], ["--version"], ["--hand-settings", "{}"]]) {
+    expect(elsewhere(args)).toEqual(args);
+  }
 });
 test("clients other than the checkout launcher reject configuration options", () => {
   for (const args of [
