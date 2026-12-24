@@ -65,19 +65,33 @@ async function ask(text: string, reply: string) {
   fixture.reply = reply;
   keys(text, "Enter");
 }
+async function dismissApproval() {
+  await wait("Use this checkout’s pi-hand settings?");
+  keys("Escape");
+  const held = await wait(/restored image|FIRST REPLY/u);
+  assert.equal(requests.length, 0, "Esc must not submit the draft");
+  assert.match(held, /Check the quay\./u);
+  assert.match(held, /dismissed.*Nothing was sent/u);
+  keys("Enter");
+}
 async function approve() {
   terminal.start(`${bun} ${model}`, 100, 34);
   await terminal.ready();
+  keys("/image tests/assets/checks.png", "Enter");
+  await wait("checks.png");
   await ask("Check the quay.", "FIRST REPLY");
+  await dismissApproval();
   const dialog = await wait("Use this checkout’s pi-hand settings?");
   assert.ok(dialog.includes("Introduction: Keep the soundings"));
   assert.equal(requests.length, 0);
   console.log(dialog.replaceAll(home, "~").trimEnd());
-  // No is selected first. Choose Yes explicitly.
-  terminal.write("\u001b[C");
-  await wait("[ Yes ]");
-  keys("Enter");
+  assert.match(dialog, /1\. No.*still be sent/u);
+  keys("2", "Enter");
   await wait("FIRST REPLY");
+  assert.match(
+    JSON.stringify(requests[0]?.messages),
+    /Check the quay\..*image_url/u,
+  );
   assert.equal(introduction(), "Keep the soundings for this harbor.");
   await ask("/hand", "");
   const status = await wait(/settings [0-9a-f]{12} \(project\)/u);

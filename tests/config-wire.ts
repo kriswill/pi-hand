@@ -118,6 +118,16 @@ function dialog(
     seen.notes.push(e.message);
   } else if (e.method === "setStatus" && e.statusKey === "pi-hand:unsent") {
     seen.returned = true;
+  } else if (e.method === "select") {
+    assert.match(e.title, /^Use this checkout’s pi-hand settings\?/u);
+    assert.match(required(e.options[0]), /^No.*still be sent/u);
+    assert.match(required(e.options[1]), /^Yes/u);
+    seen.dialogs.push(e.title);
+    rpc.send({
+      type: "extension_ui_response",
+      id: e.id,
+      value: required(e.options[approve.shift() ? 1 : 0]),
+    });
   } else if (e.method === "confirm" || e.method === "input") {
     seen.dialogs.push(e.method === "confirm" ? e.message : e.title);
     const yes = approve.shift() === true;

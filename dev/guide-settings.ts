@@ -38,10 +38,22 @@ function open(p: Profile) {
   const files = new ConfigSession(pin, { trusted: savedTrust, ...state });
   return { pin, state, files };
 }
-const operator = (ctx: ExtensionContext, ask: boolean): Operator => ({
-  note: (text, kind) => ctx.ui.notify(text, kind),
-  confirm: ask ? (title, text) => ctx.ui.confirm(title, text) : undefined,
-});
+const decline = "No — your message will still be sent without these settings.";
+const approve = "Yes — use these settings and send.";
+function operator(ctx: ExtensionContext, ask: boolean): Operator {
+  async function confirm(title: string, text: string) {
+    const answer = await ctx.ui.select(
+      `${title}\n${text}\nEsc cancels sending.`,
+      [decline, approve],
+      { timeout: 120_000 },
+    );
+    return answer === decline ? false : answer === approve ? true : undefined;
+  }
+  return {
+    note: (text, kind) => ctx.ui.notify(text, kind),
+    confirm: ask && ctx.hasUI ? confirm : undefined,
+  };
+}
 
 // Reading happens in the input hook, the last point that can stop a prompt.
 // The run then keeps one snapshot through steering, retries and follow-ups.

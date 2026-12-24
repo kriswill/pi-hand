@@ -190,6 +190,20 @@ test("approval covers exact contents at one path and ends with trust", async () 
   expect(again.current?.config.introduction).toBe("Mine");
   expect(bad.notes.at(-1)).toContain("withdrawn");
 });
+test("closed and refused approvals stop this send and ask again", async () => {
+  t.write(project, 'pictx.introduction="Shown"');
+  const session = new ConfigSession(pin(), memory());
+  const op = operator(true);
+  for (const confirm of [
+    async () => undefined,
+    async () => Promise.reject(Error("closed")),
+  ]) {
+    expect(await session.refresh({ ...op, confirm })).toBe(false);
+    expect(op.notes.at(-1)).toContain("dismissed. Nothing was sent.");
+  }
+  expect(await session.refresh(op)).toBe(true);
+  expect(session.current?.config.introduction).toBe("Shown");
+});
 test("an edit during the dialog is not covered by the answer", async () => {
   t.write(project, 'pictx.introduction="Shown"');
   const session = new ConfigSession(pin(), memory());

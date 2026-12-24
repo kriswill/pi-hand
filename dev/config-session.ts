@@ -8,7 +8,7 @@ import type { Settings } from "./guide-config.ts";
 
 export type Operator = {
   // Absent when nobody can answer. Never treated as consent.
-  confirm?: (title: string, message: string) => Promise<boolean>;
+  confirm?: (title: string, message: string) => Promise<boolean | undefined>;
   note: (text: string, kind: "info" | "warning" | "error") => void;
 };
 type Store = Access & { approve: (file: string, digest: string) => void };
@@ -49,7 +49,7 @@ export class ConfigSession {
     private readonly store: Store,
   ) {}
   // One at a time: overlapping prompts must not overlap approval dialogs.
-  // Resolves to false when this session has never had valid settings.
+  // False stops this send, including when the operator dismissed approval.
   refresh(operator: Operator) {
     const turn = this.queue.then(() => this.read(operator));
     this.queue = turn.catch(() => undefined);
@@ -61,6 +61,13 @@ export class ConfigSession {
   }
   private async read(operator: Operator) {
     const next = await this.decide(resolvePin(this.pin, this.store), operator);
+    if (!next) {
+      operator.note(
+        "Checkout settings dialog dismissed. Nothing was sent.",
+        "info",
+      );
+      return false;
+    }
     if (!next.problem) {
       this.stale = false;
       this.accept(next.layers);
@@ -84,7 +91,16 @@ export class ConfigSession {
     ) {
       return next;
     }
-    if (!(await operator.confirm(approvalTitle, approvalText(pending)))) {
+    let answer;
+    try {
+      answer = await operator.confirm(approvalTitle, approvalText(pending));
+    } catch {
+      return undefined;
+    }
+    if (answer === undefined) {
+      return undefined;
+    }
+    if (!answer) {
       this.declined = pending.digest;
       return next;
     }
