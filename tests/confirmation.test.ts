@@ -147,3 +147,43 @@ test("a long preview uses the available width before blocking a short terminal",
   );
   expect(rows.join("\n")).toMatch(/\[ No \].+Yes/);
 });
+
+test("blocked confirmation puts cancellation first only from eight columns", () => {
+  const { client, keys, sent } = fixture();
+  const { ui, dialog } = client;
+  let width = 80,
+    height = 24;
+  Object.defineProperty(ui.terminal, "columns", { get: () => width });
+  Object.defineProperty(ui.terminal, "rows", { get: () => height });
+  dialog.ask(question);
+  const draw = () => dialog.panel.render(width).map(plain);
+  const full = draw();
+  expect(full.join("\n")).toContain("[ No ]");
+  ui.getFocusedComponent()?.handleInput?.("\t");
+  expect(draw().join("\n")).toContain("[ Yes ]");
+  width = 32;
+  height = 12;
+  const hint = "Esc cancels · Resize to review";
+  expect(draw()).toEqual([hint, "Input blocked."]);
+  height = 1;
+  expect(draw()).toEqual([hint]);
+  width = 7;
+  expect(draw()).toEqual(["Resize"]);
+  width = 8;
+  expect(required(draw()[0])).toStartWith("Esc");
+  expect(dialog.readable()).toBe(false);
+  for (const key of ["\t", "\r"]) {
+    expect(keys.handle(key)?.consume).toBe(true);
+  }
+  expect(sent).toEqual([]);
+  width = 80;
+  height = 24;
+  expect(draw()).toEqual(full);
+  width = 32;
+  height = 12;
+  draw();
+  keys.handle("\u001b");
+  expect(sent).toEqual([
+    { type: "extension_ui_response", id: "image", cancelled: true },
+  ]);
+});

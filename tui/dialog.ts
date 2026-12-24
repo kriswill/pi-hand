@@ -241,12 +241,10 @@ function annotate(
   const kept = /[^\s─╰╯]/u.test(last) ? rows : rows.slice(0, -1);
   return kept.length < height ? [...kept, line] : rows;
 }
-const unreadable = (note: string | undefined) => [
-  note
-    ? `${note} · Resize to review`
-    : "Resize to see the full prompt. Esc cancels.",
-  "Input blocked until the full prompt fits.",
-];
+const unreadable = (note: string | undefined, width: number) =>
+  width < 8
+    ? ["Resize", ""]
+    : [`${note ?? "Esc cancels"} · Resize to review`, "Input blocked."];
 function dialogPanel(
   ui: TUI,
   content: Container,
@@ -291,7 +289,7 @@ function dialogPanel(
         shown = { width, height, rows };
         return rows;
       }
-      return unreadable(text)
+      return unreadable(text, width)
         .slice(0, height)
         .map((line) => paint("accent", truncateToWidth(line, width)));
     },
