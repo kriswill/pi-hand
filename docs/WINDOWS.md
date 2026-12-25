@@ -52,7 +52,7 @@ Staged pictures go with an ordinary prompt. Templates and skills leave them stag
 
 If Pi refuses a follow-up, its text and pictures return to the editor, or wait for `/recover` if you have started something else. Nothing marks the draft as a follow-up. During a run, press Ctrl+Q to queue it again; Enter would steer.
 
-Holding Ctrl+Q makes one attempt. Some terminals do not report that a key is still down, so after a refusal Ctrl+Q does nothing until you press another key, and a note says so. After any edit it works at once. Enter and Alt+Enter follow the same rule.
+Holding Ctrl+Q makes one attempt. Some terminals do not report that a key is still down, so after a refusal Ctrl+Q does nothing until you press another key, and a note says so. After any edit it works at once. Enter and Alt+Enter can try again without another key.
 
 A draft that comes back may carry one of these messages:
 

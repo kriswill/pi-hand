@@ -61,6 +61,35 @@ export const cancelling: Record<string, Scene> = {
       lab.got(["START", "GAP", "B"]);
     },
   },
+  "taken before a slow extension lets the run start": {
+    async run(lab) {
+      await lab.begin();
+      lab.block("ending");
+      lab.block("starting");
+      lab.last.end();
+      await lab.sees("END-1");
+      await Bun.sleep(pause);
+      // Pi's loop is over, so these wait for the next run.
+      await lab.queue(later, "A", "B", "C");
+      lab.allow("ending");
+      await Bun.sleep(pause);
+      lab.keys("Up");
+      await Bun.sleep(pause);
+      lab.allow("starting");
+      await lab.sees("Queue paused");
+      // Cancel all that the list offers. None of it may reach the model.
+      const { listed } = lab;
+      lab.keys(...listed.map(() => keys.del));
+      await lab.sees("No prompts left");
+      await lab.close();
+      await lab.settled();
+      for (const text of listed) {
+        lab.never(`"${text}"`);
+      }
+      assert.deepEqual(listed, ["B", "C"]);
+      lab.got(["START", "A"]);
+    },
+  },
   "already handed off": {
     async run(lab) {
       await lab.begin();

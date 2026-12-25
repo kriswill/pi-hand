@@ -358,8 +358,6 @@ If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cance
 
 `held` in the count gives the reason that prompts have not gone back: Pi is compacting, Pi refused one, or the selected model takes no images. Pi-hand tries again after a compaction, when you send another prompt, or when you select a model that takes the pictures. Prompts held here must be sent or removed before `/new`, `/fork`, `/resume`, `/login` or `/quit`.
 
-If a refused prompt returns to the editor while its key may still be down, that key does nothing until you press another one. A note says so. This applies to Enter, Alt+Enter and Ctrl+Q.
-
 Limits:
 
 - Prompts taken back exist only in memory. They are lost if pi-hand or Pi is killed.

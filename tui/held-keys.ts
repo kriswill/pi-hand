@@ -1,57 +1,49 @@
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
 import { pressed } from "./queue-layout.ts";
 
-const sends = ["ctrl+q", "alt+enter", "enter"] as const;
-type Send = (typeof sends)[number];
-const names = {
-  "ctrl+q": "Ctrl+Q",
-  "alt+enter": "Alt+Enter",
-  enter: "Enter",
-} as const;
-const sendKey = (data: string) => sends.find((key) => matchesKey(data, key));
-
-// A key that sent a prompt may still be down when the prompt comes back, and
-// some terminals do not mark its repeats. So it sends again only after another
-// key or its own release, never after a delay.
+// Ctrl+Q may still be down when Pi refuses its prompt and the prompt comes
+// back, and some terminals do not mark repeats. So it queues again only after
+// another key or its own release, never after a delay. Enter may always try
+// again: each try is refused, and once one is accepted the editor is empty.
 export class HeldKeys {
-  private last?: Send;
-  private refused?: Send;
+  private down = false;
+  private refused = false;
   private told = false;
   constructor(
     private readonly note: (text: string) => void,
-    // The composer has the keyboard, so a send key would send.
-    private readonly composing: () => boolean,
+    // The composer has the keyboard, and Ctrl+Q queues.
+    private readonly queues: () => boolean,
   ) {}
   // The draft is back in the composer.
   returned() {
-    this.refused = this.last;
+    this.refused = this.down;
     this.told = false;
   }
   // Sees every key first. True if this one must do nothing.
   blocks(data: string) {
-    const key = sendKey(data);
+    const key = matchesKey(data, "ctrl+q");
     if (isKeyRelease(data)) {
-      const letter = this.last === "ctrl+q" && matchesKey(data, "q");
-      if (key === this.last || letter) {
-        this.last = this.refused = undefined;
+      // Ctrl may go up first.
+      if (key || matchesKey(data, "q")) {
+        this.down = this.refused = false;
       }
       return false;
     }
-    if (key && key === this.refused && this.composing()) {
-      this.tell(names[key]);
+    if (key && this.refused && this.queues()) {
+      this.tell();
       return true;
     }
     if (pressed(data) && !(key && isKeyRepeat(data))) {
-      this.last = key;
-      this.refused = undefined;
+      this.down = key;
+      this.refused = false;
     }
     return false;
   }
-  private tell(name: string) {
+  private tell() {
     if (!this.told) {
       this.told = true;
       this.note(
-        `${name} ignored while it may still be down. Press another key first, then ${name}.`,
+        "Ctrl+Q ignored while it may still be down. Press another key first, then Ctrl+Q.",
       );
     }
   }

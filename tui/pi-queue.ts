@@ -74,14 +74,22 @@ function withoutAnnounced(rows: Array<Listed>, announced: Array<string>) {
   return left;
 }
 
+// The bundled extension reports this from Pi's context hook: after every
+// announcement of the turn, before its request.
+const saysAnnounced = (e: Extract<Event, { type: "extension_ui_request" }>) =>
+  e.method === "setStatus" &&
+  readStatus(e.statusKey, e.statusText)?.kind === "announced";
+
 // What Pi holds, read from its one ordered stream of events, and which moments
-// are safe. Pi takes prompts out of its queue right after turn_end and as a run
-// starts, but lists each until it announces it. In that stretch a prompt that
-// clear_queue returns may be sent anyway.
+// are safe. Pi takes prompts out of its queue right after turn_end, after
+// agent_end and as a run starts, but lists each until it announces it. In that
+// stretch a prompt that clear_queue returns may be sent anyway.
 export class PiQueue {
   private listed: Array<Listed> = [];
   private certain = true;
   private idle = true;
+  // Between agent_end and either the next agent_start or agent_settled.
+  private between = false;
   // The first message of a run started from idle was never on the list.
   private opening = false;
   private delisted = false;
@@ -152,17 +160,24 @@ export class PiQueue {
     switch (e.type) {
       case "agent_start":
         this.opening = this.idle;
-        this.idle = this.certain = false;
+        this.idle = this.certain = this.between = false;
         break;
       case "turn_end":
         this.certain = false;
         break;
-      // The loop announced all it took. Compaction may follow, and take long.
+      // Pi may go on with a waiting prompt. It takes that one before the next
+      // agent_start, which a slow extension can delay.
       case "agent_end":
-        this.settle();
+        this.between = true;
+        this.certain = false;
+        break;
+      case "compaction_start":
+      case "compaction_end":
+        this.compaction(e.type === "compaction_start");
         break;
       case "agent_settled":
         this.idle = true;
+        this.between = false;
         this.settle();
         break;
       case "message_start":
@@ -172,12 +187,7 @@ export class PiQueue {
         this.update(e);
         break;
       case "extension_ui_request":
-        // The bundled extension reports this from Pi's context hook: after
-        // every announcement of the turn, before its request.
-        if (
-          e.method === "setStatus" &&
-          readStatus(e.statusKey, e.statusText)?.kind === "announced"
-        ) {
+        if (saysAnnounced(e)) {
           this.settle();
         }
         break;
@@ -186,6 +196,15 @@ export class PiQueue {
         break;
       default:
         break;
+    }
+  }
+  // Between runs, Pi takes nothing until the compaction is over. In mid-run it
+  // may hold a prompt that it has not announced.
+  private compaction(starts: boolean) {
+    if (this.between && starts) {
+      this.settle();
+    } else if (this.between) {
+      this.certain = false;
     }
   }
   private settle() {

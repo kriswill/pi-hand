@@ -33,7 +33,11 @@ export class Drafts {
     this.pictures = new Attachments(editor);
     this.held = new HeldKeys(
       (text) => chat.note(text),
-      () => editor.focused && !dialog.active && !menu.choosing,
+      () =>
+        menu.followUpKey === "Ctrl+Q" &&
+        editor.focused &&
+        !dialog.active &&
+        !menu.choosing,
     );
     this.paste = pasteChoice(() => client.terminal);
   }

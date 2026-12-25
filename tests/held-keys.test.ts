@@ -16,40 +16,33 @@ import { connected } from "./queue-pi.ts";
 
 const marked = {
   "Ctrl+Q": "\u001b[113;5:2u",
-  "Alt+Enter": "\u001b[13;3:2u",
   Enter: "\u001b[13;1:2u",
   Up: "\u001b[1;1:2A",
   Escape: "\u001b[27;1:2u",
 };
 const f = (key: string, count = 5) => Array.from({ length: count }, () => key);
 
-describe("one attempt while a send key stays down through a refusal", () => {
+describe("one attempt while Ctrl+Q stays down through a refusal", () => {
   for (const windows of [true, false]) {
-    for (const [name, key] of [
-      ["Ctrl+Q", ctrlQ],
-      ["Alt+Enter", altEnter],
-      ["Enter", enter],
-    ] as const) {
-      for (const repeat of [key, marked[name]]) {
-        test(`${name} windows=${windows} ${JSON.stringify(repeat)}`, () => {
-          using h = host(windows, "Ctrl+Q");
-          acceptImages(h);
-          h.drafts.pictures.add(pixel, "one");
-          h.key("check", key, ...f(repeat));
-          reply(h, false);
-          h.key(...f(repeat));
-          expect(prompts(h)).toHaveLength(1);
-          expect(h.editor.getText()).toBe("check");
-          expect(h.drafts.pictures.count).toBe(1);
-          if (repeat === key) {
-            const said = `Press another key first, then ${name}.`;
-            expect(notes(h).split(said)).toHaveLength(2);
-          }
-          // Any edit makes the next press a new one.
-          h.key("!", key);
-          expect(prompts(h)).toHaveLength(2);
-        });
-      }
+    for (const repeat of [ctrlQ, marked["Ctrl+Q"]]) {
+      test(`windows=${windows} ${JSON.stringify(repeat)}`, () => {
+        using h = host(windows, "Ctrl+Q");
+        acceptImages(h);
+        h.drafts.pictures.add(pixel, "one");
+        h.key("check", ctrlQ, ...f(repeat));
+        reply(h, false);
+        h.key(...f(repeat));
+        expect(prompts(h)).toHaveLength(1);
+        expect(h.editor.getText()).toBe("check");
+        expect(h.drafts.pictures.count).toBe(1);
+        if (repeat === ctrlQ) {
+          const said = "Press another key first, then Ctrl+Q.";
+          expect(notes(h).split(said)).toHaveLength(2);
+        }
+        // Any edit makes the next press a new one.
+        h.key("!", ctrlQ);
+        expect(prompts(h)).toHaveLength(2);
+      });
     }
   }
   test("releasing Ctrl+Q ends it, whichever key goes up first", () => {
@@ -68,6 +61,29 @@ describe("one attempt while a send key stays down through a refusal", () => {
     expect(prompts(h)).toEqual([]);
     expect(notes(h).split("does not accept images")).toHaveLength(2);
     expect(h.editor.getText()).toBe("check");
+  });
+});
+describe("the Ctrl+Q rule leaves other keys alone", () => {
+  for (const [name, key] of [
+    ["Enter", enter],
+    ["Alt+Enter", altEnter],
+  ] as const) {
+    test(`${name} may try again at once`, () => {
+      using h = host(true);
+      h.key("check", key);
+      reply(h, false);
+      h.key(key);
+      expect(prompts(h)).toHaveLength(2);
+      expect(h.editor.getText()).toBe("");
+      expect(notes(h)).not.toContain("Press another key first");
+    });
+  }
+  test("where Ctrl+Q queues nothing, it is left alone", () => {
+    using h = host(false, "Alt+Enter");
+    h.key("check", enter, ctrlQ);
+    reply(h, false);
+    h.key(ctrlQ);
+    expect(notes(h)).not.toContain("Press another key first");
   });
   test("a dialog still takes Enter after a refusal", () => {
     using h = host(true);

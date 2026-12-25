@@ -106,19 +106,80 @@ test("a note about a resized picture still matches the prompt", () => {
     1,
   ]);
 });
-test("after the loop ends, a long compaction is a safe moment", () => {
+const ended: Event = { type: "agent_end", messages: [], willRetry: false };
+const compacting = { type: "compaction_start", reason: "threshold" } as const;
+const compacted = {
+  type: "compaction_end",
+  reason: "threshold",
+  result: undefined,
+  aborted: false,
+  willRetry: false,
+} as const;
+function safe(pi: PiQueue, ...events: Array<Event>) {
+  return events.map((event) => {
+    pi.receive(event);
+    return pi.safe;
+  });
+}
+test("after agent_end Pi may already have taken the next prompt", () => {
+  const pi = queue(started, signal, listed("A", "B"));
+  expect(safe(pi, ended, started, listed("B"), user("A"), signal)).toEqual([
+    false,
+    false,
+    false,
+    false,
+    true,
+  ]);
+});
+test("a compaction between runs is safe until it ends", () => {
+  const pi = queue(started, signal, listed("A"));
+  expect(safe(pi, ended, compacting, compacted, started)).toEqual([
+    false,
+    true,
+    false,
+    false,
+  ]);
+  // Before a run that starts from idle, nothing can be taken either way.
+  const idle = queue(listed("A"), settled);
+  expect(safe(idle, compacting, compacted)).toEqual([true, true]);
+});
+test("a compaction in the middle of a run is not safe", () => {
   const pi = queue(started, signal, listed("A"));
   pi.receive({
     type: "turn_end",
     message: user("").message,
     toolResults: [],
   });
-  expect(pi.safe).toBe(false);
-  // In mid-run Pi may compact with a prompt taken and not yet announced.
-  pi.receive({ type: "compaction_start", reason: "threshold" });
-  expect(pi.safe).toBe(false);
-  pi.receive({ type: "agent_end", messages: [], willRetry: false });
-  expect(pi.safe).toBe(true);
-  pi.receive(started);
-  expect(pi.safe).toBe(false);
+  expect(safe(pi, compacting, compacted)).toEqual([false, false]);
+  // Nor when an earlier run of the same job had ended.
+  const again = queue(started, ended, started);
+  expect(safe(again, compacting)).toEqual([false]);
+});
+test("a wait before a retry is not safe, because nothing marks its end", () => {
+  const pi = queue(started, signal, listed("A"), ended);
+  const retry = {
+    type: "auto_retry_start",
+    attempt: 1,
+    maxAttempts: 3,
+    delayMs: 2000,
+    errorMessage: "overloaded",
+  } as const;
+  expect(safe(pi, retry)).toEqual([false]);
+});
+test("a reply that lands after the compaction is judged by what follows", () => {
+  const compaction = () => {
+    const pi = queue(started, signal, listed("A", "B"), ended, compacting);
+    expect(pi.safe).toBe(true);
+    pi.ask("ask");
+    return pi;
+  };
+  const landed = [compacted, listed(), cleared("A", "B")];
+  // Pi went on with A before it read the command.
+  const taken = [...landed, started, user("A"), signal];
+  expect(rest(compaction(), ...taken)).toEqual([["B"], 1]);
+  // Or it had taken nothing, and stopped.
+  expect(rest(compaction(), ...landed, settled)).toEqual([["A", "B"], 0]);
+  // Emptied while Pi was still compacting: all of it is back.
+  const during = [listed(), cleared("A", "B")];
+  expect(rest(compaction(), ...during)).toEqual([["A", "B"], 0]);
 });

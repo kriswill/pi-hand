@@ -26,6 +26,8 @@ export const keys = {
   ctrlQ: "\u0011",
   ctrlZ: "\u001a",
 };
+const gates = ["gap", "ending", "starting", "locked"] as const;
+type Gate = (typeof gates)[number];
 type End = { tool?: string; tokens?: number };
 type Turn = {
   body: RequestBody;
@@ -35,8 +37,12 @@ type Turn = {
 };
 
 // While its file exists, the extension holds Pi between taking a prompt and
-// announcing it, or withdraws the key that Pi needs to start a run.
+// announcing it, at the end of a run or at the start of one, or withdraws the
+// key that Pi needs to start a run.
 const extension = `import { existsSync } from "node:fs";
+const held = async (file) => {
+  while (existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 20));
+};
 const gap = ${JSON.stringify(at("gap"))}, locked = ${JSON.stringify(at("locked"))};
 export default function (pi) {
   let known = false;
@@ -48,9 +54,9 @@ export default function (pi) {
   };
   unlock();
   setInterval(unlock, 10).unref();
-  pi.on("turn_start", async () => {
-    while (existsSync(gap)) await new Promise((resolve) => setTimeout(resolve, 20));
-  });
+  pi.on("turn_start", () => held(gap));
+  pi.on("agent_end", () => held(${JSON.stringify(at("ending"))}));
+  pi.on("agent_start", () => held(${JSON.stringify(at("starting"))}));
   pi.registerCommand("elsewhere", {
     description: "Queue a prompt",
     handler: async () => pi.sendUserMessage("From elsewhere", { deliverAs: "followUp" }),
@@ -304,8 +310,13 @@ export class Lab {
     );
     assert.equal(prompts(this.last.body).length, expected.length);
   }
-  block = (name: "gap" | "locked") => writeFileSync(at(name), "");
-  allow = (name: "gap" | "locked") => rmSync(at(name), { force: true });
+  block = (name: Gate) => writeFileSync(at(name), "");
+  allow = (name: Gate) => rmSync(at(name), { force: true });
+  // The prompts in the open list, from the top.
+  get listed() {
+    const rows = this.terminal.screen().matchAll(/⠿ #\d+ \w+ {2}(\S+)/gu);
+    return Array.from(rows, ([, text = ""]) => text);
+  }
   // Drag one row onto another by their handles.
   drag(from: string, to: string) {
     const lines = this.terminal.screen().split("\n");
@@ -321,8 +332,9 @@ export class Lab {
     await this.terminal.exited;
   }
   stop() {
-    this.allow("gap");
-    this.allow("locked");
+    for (const gate of gates) {
+      this.allow(gate);
+    }
     this.run();
     this.terminal.close();
   }
