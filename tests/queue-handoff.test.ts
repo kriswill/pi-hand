@@ -258,34 +258,6 @@ describe("giving back", () => {
     expect(h.screen()).toContain("stopped before it was sent");
   });
 });
-describe("after a stop or a session change", () => {
-  test("after Stop they stay here and follow the next prompt", () => {
-    using h = queued("A", "B");
-    h.type(up, "\u0003");
-    expect(h.sent.at(-1)).toEqual({ type: "abort" });
-    h.pi.settle(true);
-    h.type(esc);
-    expect(h.pi.delivered).toEqual([]);
-    expect(h.owner.count).toBe(2);
-    h.type("next", enter);
-    h.pi.finish();
-    expect(h.pi.delivered).toEqual(["next", "A", "B"]);
-  });
-  test("a prompt whose fate is unknown is never sent again", () => {
-    using h = queued("A", "B");
-    h.type(up);
-    h.key(esc);
-    const written = h.sent.length;
-    h.session.state = h.session.state && {
-      ...h.session.state,
-      sessionId: "other",
-    };
-    h.pi.emit({ type: "queue_update", steering: [], followUp: [] });
-    expect(h.screen()).toContain("may already have accepted");
-    expect(h.sent.length).toBe(written);
-    expect([h.owner.count, h.owner.available]).toEqual([1, false]);
-  });
-});
 describe("prompts from an extension", () => {
   test("they show their origin, can move, and return unchanged", () => {
     using h = queued("A");

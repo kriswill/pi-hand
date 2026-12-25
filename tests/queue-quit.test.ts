@@ -5,17 +5,13 @@ function settled(h: ReturnType<typeof host>) {
 }
 const confirm = Array.from("discard").concat(enter);
 for (const windows of [false, true]) {
-  for (const mode of ["revoked", "switch", "not ready", "pending"]) {
+  for (const mode of ["revoked", "not ready", "pending"]) {
     test(`quit ${mode} windows=${windows}`, () => {
       using h = host(36, true, windows);
       h.key("secret", enter);
       settled(h);
       if (mode === "revoked") {
         h.owner.revoke();
-      }
-      if (mode === "switch" && h.session.state) {
-        h.session.state = { ...h.session.state, sessionId: "elsewhere" };
-        h.events.receive({ type: "queue_update", steering: [], followUp: [] });
       }
       if (mode === "not ready") {
         h.session.ready = false;

@@ -106,3 +106,19 @@ test("a note about a resized picture still matches the prompt", () => {
     1,
   ]);
 });
+test("after the loop ends, a long compaction is a safe moment", () => {
+  const pi = queue(started, signal, listed("A"));
+  pi.receive({
+    type: "turn_end",
+    message: user("").message,
+    toolResults: [],
+  });
+  expect(pi.safe).toBe(false);
+  // In mid-run Pi may compact with a prompt taken and not yet announced.
+  pi.receive({ type: "compaction_start", reason: "threshold" });
+  expect(pi.safe).toBe(false);
+  pi.receive({ type: "agent_end", messages: [], willRetry: false });
+  expect(pi.safe).toBe(true);
+  pi.receive(started);
+  expect(pi.safe).toBe(false);
+});

@@ -101,14 +101,18 @@ function exact(windows: boolean) {
       expect(prompts(h)).toEqual([queued(name)]);
     });
   }
-  test("a refused name comes back with suggestions open and can be queued again", () => {
+  test("a refused name comes back with suggestions open and queues again after another key", () => {
     using h = open(windows);
     h.drafts.pictures.show();
     type(h, "/review");
     h.key(ctrlQ);
     reply(h, false);
     expect([text(h), h.client.menu.active]).toEqual(["/review", true]);
-    h.key(ctrlQ);
+    // It may still be held down.
+    h.key(ctrlQ, ctrlQ);
+    expect(prompts(h)).toHaveLength(1);
+    expect(notes(h)).toContain("Press another key first, then Ctrl+Q.");
+    h.key("x", "\u007f", ctrlQ);
     expect(prompts(h)).toEqual([queued("/review"), queued("/review")]);
   });
 }
@@ -349,16 +353,14 @@ for (const [name, start, key] of systems) {
     staysRecoverable(start, key);
   });
 }
-test("WSL undo can clear a returned template; history still has it", () => {
+test("WSL undo stops at a returned template", () => {
   using h = open(false);
   h.drafts.pictures.show();
   type(h, "/review tests");
   h.key(ctrlQ);
   reply(h, false);
   expect(text(h)).toBe("/review tests");
-  h.key(undo);
-  expect(text(h)).toBe("");
-  h.key(up);
+  h.key(undo, undo);
   expect(text(h)).toBe("/review tests");
 });
 test("unsent edits still undo in WSL when nothing was queued", () => {

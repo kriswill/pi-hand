@@ -22,6 +22,7 @@ export class Submission {
       return;
     }
     if (!this.allowSubmit(text)) {
+      this.client.editor.setText(text);
       chat.note("Command unavailable in this isolated session.", true);
       return;
     }

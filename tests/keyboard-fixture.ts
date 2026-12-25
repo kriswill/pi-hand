@@ -22,6 +22,7 @@ export const pixel = {
 export function host(
   windows = false,
   followUp: FollowUpKey = windows ? "Ctrl+Q" : "Alt+Enter",
+  allowSubmit?: (text: string) => boolean,
 ) {
   const sent: Array<unknown> = [];
   const app = wire(
@@ -32,6 +33,7 @@ export function host(
       scripted: false,
       windows,
       followUp,
+      allowSubmit,
     },
   );
   const { ui, editor, terminal, session, run, clock } = app.client;
@@ -106,7 +108,7 @@ export const prompts = (h: Host) =>
 
 // The real ownership path: Pi's state reply, then its messages and commands.
 export function finishSwitch(h: Host, sessionId: string) {
-  h.sync.response({
+  h.events.receive({
     ...state,
     id: required(h.session.syncing),
     data: { ...state.data, sessionId },
@@ -116,14 +118,14 @@ export function finishSwitch(h: Host, sessionId: string) {
       h.sent.findLastIndex((x) => JSON.stringify(x) === `{"type":"${type}"}`) +
         1,
     );
-  h.sync.response({
+  h.events.receive({
     type: "response",
     command: "get_messages",
     id: id("get_messages"),
     success: true,
     data: { messages: [] },
   });
-  h.sync.response({
+  h.events.receive({
     type: "response",
     command: "get_commands",
     id: id("get_commands"),

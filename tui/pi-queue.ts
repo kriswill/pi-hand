@@ -14,6 +14,9 @@ type Lists = {
 // One prompt on Pi's own list. Without an input, an extension queued it.
 type Listed = { readonly text: string; readonly lane: Lane; input?: Queued };
 export type Queued = WaitingInput & { readonly id?: number };
+// Nobody knows whether the model has seen it.
+export type Left = WaitingInput & { readonly uncertain?: boolean };
+const doubtful = (input: WaitingInput): Left => ({ ...input, uncertain: true });
 type Cleared = {
   rows: Array<Listed>;
   // Announced after the list was emptied, so Pi had already taken them.
@@ -98,10 +101,7 @@ export class PiQueue {
   get asking() {
     return !!this.asked;
   }
-  forget() {
-    this.listed = [];
-    this.sending = undefined;
-  }
+
   sent(id: string, input: Queued) {
     this.sending = { id, input, fresh: [] };
   }
@@ -121,12 +121,19 @@ export class PiQueue {
     }
     return this.release(reply, cleared);
   }
-  // The connection to that queue ended. Keep whatever Pi had returned.
-  surrender() {
+  // That queue is gone. Pi had returned some prompts for certain. The model may
+  // have seen any other, and an extension's text is not the user's to keep.
+  leave() {
     const { reply, cleared } = this.asked ?? {};
-    const taken = reply && this.release(reply, cleared);
-    this.asked = undefined;
-    return taken?.rows ?? [];
+    const sure = cleared?.sure ?? this.certain;
+    const back = reply ? this.release(reply, cleared).rows : [];
+    const lost = [...(reply ? [] : (cleared?.rows ?? [])), ...this.listed];
+    this.asked = this.sending = undefined;
+    this.listed = [];
+    return [
+      ...lost.flatMap(({ input }) => input ?? []).map(doubtful),
+      ...back.map((row) => (sure ? row : doubtful(row))),
+    ];
   }
   private release(reply: Lists, cleared?: Cleared) {
     this.asked = undefined;
@@ -149,6 +156,10 @@ export class PiQueue {
         break;
       case "turn_end":
         this.certain = false;
+        break;
+      // The loop announced all it took. Compaction may follow, and take long.
+      case "agent_end":
+        this.settle();
         break;
       case "agent_settled":
         this.idle = true;

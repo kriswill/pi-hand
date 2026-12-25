@@ -176,6 +176,18 @@ bun run ci                       # main qualification only; excludes PR checks
 - [M3e local evaluations](M3e.md) — measurements, controls and limitations.
 - [Release checks and publication](PUBLISHING.md) — stock Pi baseline, npm artifacts and release gates.
 
+### Waiting prompts
+
+Prompts go straight to Pi's queue. Only when the user asks does the client send `clear_queue`, keep the rows and return what is left, one `prompt` at a time, each after the reply to the one before. `tui/pi-queue.ts` mirrors Pi's lists, `tui/queue-handoff.ts` moves prompts in and out, `tui/waiting.ts` holds them and `tui/queue-controls.ts` owns the keys and the list.
+
+**The unknown stretch.** Pi takes prompts out of its queue right after `turn_end` and as a run starts, but lists each until its `message_start`. In between, `clear_queue` can return a prompt that the model gets anyway. So the client asks only when nothing is in that state, and removes from the reply whatever Pi announces after its queue was emptied. The stretch ends with an assistant `message_start`, `agent_end`, `agent_settled` or the status `pi-hand:announced`. The bundled extension publishes that status from its context hook, which Pi runs after all announcements of a turn and before the request. Without it, the user would wait for the provider's first response. `compaction_start` does not end the stretch: Pi can compact in mid-run with a prompt in hand.
+
+**After a Stop** Pi keeps its queue and sends it along with the next prompt. Prompts held by the client do the same: `QueueHandoff` releases them only when a prompt of the user's own has started or joined a run. A prompt without a reply when the session changes becomes an uncertain draft and is never sent again.
+
+`bun run pack:npm && bun tests/packaged-queue.ts` plays every scene on Node and Bun, with the npm package in a terminal, real Pi and captured request bodies. Add `node` or `bun` and a scene name to run one. `bun run release:windows && bun tests/packaged-queue.ts zip` starts the installed Windows ZIP with Node on this system.
+
+**When Pi is upgraded,** run those two commands. Also read Pi's `agent-loop.js` for each `getSteeringMessages` and `getFollowUpMessages` call: every one must come after `turn_end` or `agent_start`, with every taken message announced before `transformContext`. Check that `clearQueue` in `agent-session.js` still emits an empty `queue_update` before its reply.
+
 The root package is private to prevent accidental publication. `bun run pack:npm` prepares the isolated distribution.
 
 ## Standalone stream experiment

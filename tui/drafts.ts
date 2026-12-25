@@ -1,5 +1,6 @@
 import type { Client } from "./client.ts";
 import { Attachments } from "./attachments.ts";
+import { HeldKeys } from "./held-keys.ts";
 import type { Attachment } from "./attachments.ts";
 import { clipboardImage, pasteChoice } from "./paste.ts";
 import { attachment } from "./input.ts";
@@ -15,8 +16,12 @@ type Draft = {
   pictures?: ReadonlyArray<Attachment>;
 };
 
+const parkedNote =
+  "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting.";
+
 export class Drafts {
   readonly pictures: Attachments;
+  readonly held: HeldKeys;
   readonly paste: ReturnType<typeof pasteChoice>;
   // Drafts waiting for /recover: returned with an error, unconfirmed or never sent.
   private readonly rejected: Array<Draft> = [];
@@ -24,7 +29,12 @@ export class Drafts {
   private submitting?: Draft & { id: string; blocked?: boolean };
   justStaged = false;
   constructor(private readonly client: Client) {
-    this.pictures = new Attachments(client.editor);
+    const { editor, dialog, menu, chat } = client;
+    this.pictures = new Attachments(editor);
+    this.held = new HeldKeys(
+      (text) => chat.note(text),
+      () => editor.focused && !dialog.active && !menu.choosing,
+    );
     this.paste = pasteChoice(() => client.terminal);
   }
 
@@ -62,7 +72,9 @@ export class Drafts {
     }
     if (!success || this.submitting.blocked) {
       this.client.devHandoff?.reset();
-      this.restore(this.submitting);
+      if (this.restore(this.submitting)) {
+        this.held.returned();
+      }
     }
     this.submitting = undefined;
   }
@@ -100,9 +112,7 @@ export class Drafts {
     }
     const returning = this.parked.get(next);
     this.parked.delete(next);
-    this.notice = work.length
-      ? "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting."
-      : undefined;
+    this.notice = work.length ? parkedNote : undefined;
     if (returning) {
       this.rejected.push(...returning);
       this.notice =
@@ -113,6 +123,16 @@ export class Drafts {
     if (!approved) {
       this.justStaged = false;
       this.pictures.show();
+    }
+  }
+
+  // Prompts that waited in a session the client has left, first one first. The
+  // draft that was in the composer still comes back before them.
+  park(session: string, waiting: ReadonlyArray<Draft>) {
+    const work = this.parked.get(session) ?? [];
+    this.parked.set(session, [...waiting.toReversed(), ...work]);
+    if (!this.notice?.startsWith(parkedNote)) {
+      this.notice = parkedNote + (this.notice ?? "");
     }
   }
 

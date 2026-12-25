@@ -71,7 +71,7 @@ function host(
 // its queue, and nothing goes back. queue-handoff.test.ts covers Pi's side.
 function listOnly({ queue }: ReturnType<typeof wire>, isolated: boolean) {
   const owner = queue?.owner ?? new WaitingQueue();
-  owner.adopt(state.data.sessionId);
+  owner.leave(state.data.sessionId);
   if (queue && isolated) {
     Object.defineProperty(queue.handoff, "holding", { get: () => true });
     queue.handoff.advance = () => undefined;

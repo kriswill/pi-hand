@@ -9,6 +9,7 @@ import {
   aroundCursor,
   arrivals,
   buttonRow,
+  closing,
   details,
   detailView,
   dragHint,
@@ -16,23 +17,15 @@ import {
   listRow,
   minimumRows,
   motion,
+  paused,
   phrases,
   shortcuts,
   title,
 } from "./queue-layout.ts";
-import type { Action, Hit, Room } from "./queue-layout.ts";
+import type { Action, Hit, PanelHost as Host } from "./queue-layout.ts";
 import { Seen } from "./queue-seen.ts";
 import { paint } from "./view.ts";
 import type { QueueEdit, WaitingItem, WaitingQueue } from "./waiting.ts";
-
-type Host = {
-  valid: () => boolean;
-  done: () => void;
-  // Close without applying anything. The same list returns when reopened.
-  keep: () => void;
-  stop: () => void;
-  room: (width: number) => Room;
-};
 
 export class QueuePanel {
   focused = false;
@@ -45,6 +38,8 @@ export class QueuePanel {
   private inline?: ReturnType<typeof makeDialogEditor>;
   private hint = "";
   private escapeArmed = true;
+  // Enter opened or saved an edit, and may still be down.
+  private enterArmed = true;
   private hits: Array<Hit> = [];
   // What the last frame drew. Mouse input is only meaningful against this.
   private shown = { key: "", width: 0, rows: 0, height: 0 };
@@ -130,7 +125,7 @@ export class QueuePanel {
     this.drag = undefined;
   };
   get edited() {
-    return !!this.inline || !!this.edit.changes;
+    return !!(this.inline ?? this.edit.changes);
   }
   // One line shows neither an edit nor whether this Escape repeats the last.
   get unseen() {
@@ -140,7 +135,7 @@ export class QueuePanel {
   reopen() {
     this.seen.hide();
     this.changed();
-    this.escapeArmed = true;
+    this.escapeArmed = this.enterArmed = true;
     this.hint = this.inline ? "Recovered · Enter save · Esc cancel" : "";
   }
   private done = (click?: TuiMouseEvent) => {
@@ -188,13 +183,17 @@ export class QueuePanel {
       return;
     }
     this.escapeArmed = true;
+    const held = data === "\r" && !this.enterArmed;
+    this.enterArmed = data !== "\r";
     if (this.drag || this.tiny()) {
       return;
     }
     // Without enhanced keys, Ctrl+J is a bare line feed that also matches
     // Enter. While editing text it must add a line, not save.
     if (matchesKey(data, "enter") && !(this.inline && data === "\n")) {
-      this.change();
+      if (!held) {
+        this.change();
+      }
       return;
     }
     if (this.inline) {
@@ -281,21 +280,17 @@ export class QueuePanel {
     const item = this.current ? ["Enter edit", "Del remove"] : [];
     const position = width < 40 ? this.position() : "";
     const place = position ? [position] : [];
-    return phrases(["Esc done", ...place, ...item], width);
+    const left = this.edit.rows.length + this.seen.late;
+    const close = closing(left, this.queue.blocked, width);
+    return phrases([close, ...place, ...item], width);
   }
-  // Delivery is paused here even though the agent itself may carry on.
   private header(width: number) {
     const { blocked, status } = this.queue;
-    const working = width < 40 ? "working" : "still working";
-    const agent = status === "finishing" ? "finished" : working;
-    const state = blocked
-      ? ["Stopped", "no resume", "queue held"]
-      : ["Queue paused", `agent ${agent}`];
     if (this.inline && this.current) {
       return heading(
         [
           `Editing ${width < 40 ? `#${this.current.id}` : title(this.current)}`,
-          blocked ? "no resume" : "queue paused",
+          blocked ? "queue held" : "queue paused",
         ],
         "",
         width,
@@ -305,7 +300,7 @@ export class QueuePanel {
       { changes } = this.edit;
     return heading(
       [
-        ...state,
+        ...paused(blocked, status === "finishing", width),
         ...(changes ? [`${changes} edit${changes === 1 ? "" : "s"}`] : []),
         ...(late ? [`+${late} held`] : []),
       ],
@@ -455,7 +450,7 @@ export class QueuePanel {
   private mouse(e: TuiMouseEvent) {
     this.hint = "";
     if (e.type === "press") {
-      this.escapeArmed = true;
+      this.escapeArmed = this.enterArmed = true;
       this.seen.press();
     }
     if (e.type === "click") {

@@ -31,7 +31,7 @@ for (const [cols, rows] of [
       "Thinking…",
       "Queue paused · agent still working",
       "Close the queue to write",
-      "Esc done · Enter edit · Del remove",
+      "Esc done, resumes · Enter edit · Del remove",
     ]) {
       expect(view).toContain(part);
     }
@@ -128,7 +128,7 @@ test("no burst or drift near Save or Cancel finishes the list or drops a prompt"
   for (const { cols, label, dx, dy } of nearby) {
     using h = sized(cols, 14);
     // An earlier saved edit gives narrow lists their second row of buttons.
-    h.key("one", enter, "two", enter, up, down, enter, "!", enter, enter);
+    h.key("one", enter, "two", enter, up, down, enter, "!", enter, down, enter);
     const x = column(h, label),
       y = h.row(label);
     burst(h, x + 1, y, 1);
@@ -281,20 +281,20 @@ test("hints separate selecting from reordering and keep whole phrases", () => {
   for (const [cols, first, second] of [
     [
       94,
-      "Esc done · Enter edit · Del remove",
+      "Esc done, resumes · Enter edit · Del remove",
       "↑↓ select · Alt+↑↓ reorder · drag ⠿",
     ],
     [
       56,
-      "Esc done · Enter edit · Del remove",
+      "Esc done, resumes · Enter edit · Del remove",
       "↑↓ select · Alt+↑↓ reorder · drag ⠿",
     ],
     [
       36,
-      "Esc done · Enter edit · Del remove",
+      "Esc done, resumes · Enter edit",
       "↑↓ select · Alt+↑↓ reorder · drag ⠿",
     ],
-    [32, "Esc done · Enter edit", "↑↓ select · Alt+↑↓ reorder"],
+    [32, "Esc done, resumes · Enter edit", "↑↓ select · Alt+↑↓ reorder"],
   ] as const) {
     using h = sized(cols, 14);
     h.key("one", enter, "two", enter, up);
@@ -471,6 +471,6 @@ test("the conversation still scrolls while the list keeps the keyboard", () => {
   expect(text(h)).toContain("› ⠿ #2");
   h.click("[Stop]");
   expect(h.sent).toEqual([{ type: "abort" }]);
-  expect(text(h)).toContain("Stopped · no resume · queue held");
+  expect(text(h)).toContain("Queue held · waits for your next prompt");
   expect(text(h)).not.toContain("[Stop]");
 });

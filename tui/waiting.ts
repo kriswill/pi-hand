@@ -36,11 +36,15 @@ export class WaitingQueue {
   get sessionId() {
     return this.session;
   }
-  // An empty list may follow the client into another session.
-  adopt(session: string) {
-    if (this.available && !this.count && !this.transaction) {
-      this.session = session;
-    }
+  // The client is in another session now. What waited belongs to the old one.
+  leave(session: string) {
+    const left = this.items;
+    this.items = [];
+    this.transaction = undefined;
+    this.held = false;
+    this.session = session;
+    this.revision++;
+    return left;
   }
   get count() {
     return this.items.length;
@@ -50,6 +54,10 @@ export class WaitingQueue {
   }
   get paused() {
     return this.held || this.blocked;
+  }
+  // An open list, or one closed without its edits.
+  get editing() {
+    return this.held;
   }
   get status() {
     return this.state;

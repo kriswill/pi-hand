@@ -1,4 +1,5 @@
 import { host } from "./queue-fixture.ts";
+import type { FollowUpKey } from "../tui/platform.ts";
 import type { Event } from "../tui/rpc.ts";
 import { isRecord } from "../src/values.ts";
 
@@ -103,6 +104,12 @@ class StandIn {
       message: { role: "user", content: text, timestamp: 0 },
     });
   }
+  // A run nobody typed for, as an extension can start one.
+  begin() {
+    this.busy = true;
+    this.emit({ type: "agent_start" });
+    this.signal();
+  }
   settle(aborted = false) {
     this.busy = false;
     this.emit({ type: "agent_settled", aborted });
@@ -165,8 +172,8 @@ class StandIn {
 }
 
 // The client with Pi's queue behind it, during a reply.
-export function connected(cols = 92) {
-  const h = host(cols, true, false, "Alt+Enter", false);
+export function connected(cols = 92, followUp: FollowUpKey = "Alt+Enter") {
+  const h = host(cols, true, false, followUp, false);
   const pi = new StandIn(h.sent, (event) => {
     h.events.receive(event);
     h.frame();

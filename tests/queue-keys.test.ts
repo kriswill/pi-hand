@@ -67,12 +67,12 @@ function waiting(open: Open) {
   }
   test("a stopped list refuses every press and keeps the text and picture", () => {
     using h = open();
-    h.owner.stop();
+    h.queue?.stop();
     h.drafts.pictures.add(pixel, "one");
-    h.key("held", ctrlQ, ctrlQ, ctrlQ);
+    h.key("held", ctrlQ, ctrlQ, " ", "\u007f", ctrlQ);
     expect([h.owner.count, h.sent.length]).toEqual([0, 0]);
     expect([text(h), h.drafts.pictures.count]).toEqual(["held", 1]);
-    expect(screen(h)).toContain("Not queued · review prompt");
+    expect(screen(h)).toContain("Not queued · Pi is stopping");
   });
 }
 function commands(open: Open) {
@@ -217,11 +217,11 @@ for (const key of ["\u001a", "\u001b[122;5u"]) {
   });
 }
 for (const followUp of ["Alt+Enter", "Ctrl+Q"] as const) {
-  test(`${followUp === "Ctrl+Q" ? "WSL" : "Linux and macOS"} prompt undo is unchanged by the list`, () => {
+  test(`${followUp === "Ctrl+Q" ? "WSL" : "Linux and macOS"} undo and a prompt taken back`, () => {
     using h = host(92, true, false, followUp);
     h.key("waiting", enter, up, "\u001a");
     expect(text(h)).toBe("waiting");
     h.key(undo);
-    expect(text(h)).toBe("");
+    expect(text(h)).toBe(followUp === "Ctrl+Q" ? "waiting" : "");
   });
 }

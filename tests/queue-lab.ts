@@ -1,0 +1,378 @@
+// One terminal, one real Pi and a model that answers only when told to. Each
+// scene has a process of its own, so scenes can run side by side.
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
+import {
+  agent,
+  at,
+  env,
+  launcher,
+  project,
+  write,
+} from "./packaged-workspace.ts";
+import { configure, fixture } from "./fixture.ts";
+import type { RequestBody } from "./fixture.ts";
+import { required } from "./required.ts";
+import { terminalDriver } from "./terminal-driver.ts";
+import { isRecord } from "../src/values.ts";
+
+export type Launch = "node" | "bun" | "zip";
+export const pause = 500;
+export const keys = {
+  del: "\u001b[3~",
+  altUp: "\u001b[1;3A",
+  ctrlQ: "\u0011",
+  ctrlZ: "\u001a",
+};
+type End = { tool?: string; tokens?: number };
+type Turn = {
+  body: RequestBody;
+  // Pi asks for a summary without offering tools.
+  summary: boolean;
+  end: (how?: End) => void;
+};
+
+// While its file exists, the extension holds Pi between taking a prompt and
+// announcing it, or withdraws the key that Pi needs to start a run.
+const extension = `import { existsSync } from "node:fs";
+const gap = ${JSON.stringify(at("gap"))}, locked = ${JSON.stringify(at("locked"))};
+export default function (pi) {
+  let known = false;
+  const unlock = () => {
+    if (known === !existsSync(locked)) return;
+    known = !known;
+    if (known) pi.registerProvider("localtest", { apiKey: "fixture-only" });
+    else pi.unregisterProvider("localtest");
+  };
+  unlock();
+  setInterval(unlock, 10).unref();
+  pi.on("turn_start", async () => {
+    while (existsSync(gap)) await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+  pi.registerCommand("elsewhere", {
+    description: "Queue a prompt",
+    handler: async () => pi.sendUserMessage("From elsewhere", { deliverAs: "followUp" }),
+  });
+  pi.registerCommand("leave", {
+    description: "Open a new session",
+    handler: async (_, ctx) => { await ctx.newSession(); },
+  });
+}
+`;
+async function profile() {
+  write(join(agent, "extensions/lab.ts"), extension);
+  write(
+    join(agent, "prompts/review.md"),
+    "---\ndescription: Review\n---\nRead every changed file. $ARGUMENTS",
+  );
+  write(
+    join(agent, "settings.json"),
+    JSON.stringify({ compaction: { enabled: true, keepRecentTokens: 1 } }),
+  );
+  await configure(agent);
+  const models = join(agent, "models.json");
+  const text = readFileSync(models, "utf8");
+  writeFileSync(models, text.replace('"apiKey":"fixture-only",', ""));
+}
+
+const chunk = (type: string, data: Buffer) => {
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const size = Buffer.alloc(4);
+  const sum = Buffer.alloc(4);
+  size.writeUInt32BE(data.length);
+  sum.writeUInt32BE(crc32(body));
+  return Buffer.concat([size, body, sum]);
+};
+// A small picture of one colour, so that every picture has its own bytes.
+function png(shade: number) {
+  const head = Buffer.from([0, 0, 0, 8, 0, 0, 0, 8, 8, 2, 0, 0, 0]);
+  const row = Buffer.from([0, ...Array.from({ length: 24 }, () => shade)]);
+  const rows = Buffer.concat(Array.from({ length: 8 }, () => row));
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", head),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+// A user message as the model gets it: its text, then its pictures.
+export function prompts(body: RequestBody) {
+  return body.messages.flatMap((message) => {
+    if (message.role !== "user") {
+      return [];
+    }
+    const { content } = message;
+    if (typeof content === "string") {
+      return [{ text: content, pictures: new Array<string>() }];
+    }
+    const text = content
+      .map((part) =>
+        "text" in part && typeof part.text === "string" ? part.text : "",
+      )
+      .join("");
+    const pictures = content.flatMap((part) => {
+      const image = "image_url" in part ? part.image_url : undefined;
+      return isRecord(image) && "url" in image ? [String(image.url)] : [];
+    });
+    return [{ text, pictures }];
+  });
+}
+
+export class Lab {
+  readonly turns: Array<Turn> = [];
+  // Hold back even the headers of a reply.
+  silent = false;
+  private free = false;
+  private pictures = 0;
+  readonly dir = project().dir;
+  readonly terminal;
+  constructor(
+    private readonly runtime: Launch,
+    extra: NodeJS.ProcessEnv = {},
+  ) {
+    this.terminal = terminalDriver(this.dir, { ...env, ...extra }, 15_000);
+    fixture.demo = (body) => this.respond(body);
+  }
+  static async open(runtime: Launch, size = [120, 40], extra = {}) {
+    await profile();
+    if (runtime === "zip") {
+      await installZip();
+    }
+    const lab = new Lab(runtime, extra);
+    lab.launch(size);
+    await lab.terminal.ready();
+    return lab;
+  }
+  private launch([cols = 120, rows = 40]: Array<number>) {
+    const start =
+      this.runtime === "zip"
+        ? [required(Bun.which("node")), join(installed, "windows/start.mjs")]
+        : launcher(this.runtime);
+    const model = ["--provider", "localtest", "--model", "fixture", "--no-mcp"];
+    this.terminal.start([...start, ...model], cols, rows);
+  }
+  private async respond(body: RequestBody) {
+    const { promise, resolve } = Promise.withResolvers<End>();
+    const n = this.turns.length + 1;
+    this.turns.push({
+      body,
+      summary: !body.tools?.length,
+      end: (how = {}) => resolve(how),
+    });
+    if (this.free) {
+      resolve({});
+    }
+    if (this.silent) {
+      await promise;
+    }
+    const chunk = (delta: object, finish_reason: string | null = null) =>
+      `data: ${JSON.stringify({
+        id: `r${n}`,
+        object: "chat.completion.chunk",
+        model: "fixture",
+        created: 1,
+        choices: [{ index: 0, delta, finish_reason }],
+      })}\n\n`;
+    const encoder = new TextEncoder();
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        const send = (text: string) => controller.enqueue(encoder.encode(text));
+        send(chunk({ role: "assistant", content: `REPLY-${n} ` }));
+        const { tool, tokens = 100 } = await promise;
+        send(chunk(tool ? call(n, tool) : { content: `END-${n}` }));
+        send(chunk({}, tool ? "tool_calls" : "stop"));
+        send(`data: ${JSON.stringify(usage(n, tokens))}\n\n`);
+        send("data: [DONE]\n\n");
+        controller.close();
+      },
+    });
+    return new Response(stream, {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  }
+  // Every reply from here on ends by itself.
+  run() {
+    this.free = true;
+    for (const turn of this.turns) {
+      turn.end();
+    }
+  }
+  hold() {
+    this.free = false;
+  }
+  get last() {
+    return required(this.turns.at(-1));
+  }
+  async until(done: () => boolean, label: string) {
+    const end = Date.now() + 15_000;
+    while (!done()) {
+      assert.ok(
+        Date.now() < end,
+        `Timed out: ${label}\n${this.terminal.screen()}`,
+      );
+      await Bun.sleep(20);
+    }
+  }
+  async turn(n: number) {
+    await this.until(() => this.turns.length >= n, `request ${n}`);
+    return required(this.turns[n - 1]);
+  }
+  sees = (mark: string | RegExp) => this.terminal.waitFor(mark);
+  gone = (mark: string | RegExp) => this.terminal.waitFor(mark, true);
+  keys = (...input: Array<string>) => this.terminal.keys(...input);
+  // The first prompt, with its reply under way.
+  async begin() {
+    this.keys("START", "Enter");
+    await this.turn(1);
+    if (!this.silent) {
+      await this.sees("REPLY-1");
+    }
+  }
+  async queue(key: string, ...prompt: Array<string>) {
+    for (const text of prompt) {
+      const count = Number(
+        /\[(\d+) queued\]/u.exec(this.terminal.screen())?.[1] ?? 0,
+      );
+      this.keys(text, key);
+      await this.sees(`[${count + 1} queued]`);
+    }
+  }
+  async review(...rows: Array<string>) {
+    this.keys("Up");
+    await this.sees(/Queue (?:paused|held)/u);
+    for (const row of rows) {
+      await this.sees(new RegExp(`⠿ #\\d+ [^\\n]*${row}`, "u"));
+    }
+  }
+  async close() {
+    this.keys("Escape");
+    await this.gone(/Esc done/u);
+  }
+  // Stage a new picture and return what the model should get for it.
+  async picture() {
+    const n = ++this.pictures;
+    const file = `picture-${n}.png`;
+    const bytes = png(n * 20);
+    writeFileSync(join(this.dir, file), bytes);
+    this.keys(`/image ${file}`, "Enter");
+    await this.sees(file);
+    return `data:image/png;base64,${bytes.toString("base64")}`;
+  }
+  // Nothing more goes out by itself.
+  async quiet(why: string) {
+    const count = this.turns.length;
+    await Bun.sleep(pause);
+    assert.equal(this.turns.length, count, `a request left: ${why}`);
+  }
+  async settled() {
+    this.run();
+    await this.gone(/queued(?: here)?\]/u);
+    await this.gone(/(?:Thinking|Writing|Running|Compacting)…/u);
+    await this.quiet("after the end");
+  }
+  texts = (body: RequestBody) =>
+    prompts(body).map(({ text }) =>
+      text.replaceAll(/\[Image evicted: [^\]]*\]/gu, ""),
+    );
+  // Everything the model got, in order and once.
+  got(expected: Array<string>) {
+    const requests = this.turns.filter(({ summary }) => !summary);
+    assert.deepEqual(this.texts(required(requests.at(-1)).body), expected);
+  }
+  // The prompts that arrived after a summary, which hides the earlier ones.
+  after(summary: number, expected: Array<string>) {
+    const got = this.turns
+      .slice(summary)
+      .map(({ body }) => this.texts(body).at(-1));
+    assert.deepEqual(got, expected);
+  }
+  never(text: string) {
+    for (const { body } of this.turns) {
+      assert.ok(!JSON.stringify(body).includes(text), `${text} was sent`);
+    }
+  }
+  // One request each, and the bytes that came with it. Later requests replace
+  // older pictures with a note.
+  pictured(expected: Array<[string, Array<string>]>, from = 0) {
+    const got = this.turns.slice(from).map(({ body }) => prompts(body).at(-1));
+    assert.deepEqual(
+      got.map((prompt) => [prompt?.text, prompt?.pictures]),
+      expected,
+    );
+    assert.equal(prompts(this.last.body).length, expected.length);
+  }
+  block = (name: "gap" | "locked") => writeFileSync(at(name), "");
+  allow = (name: "gap" | "locked") => rmSync(at(name), { force: true });
+  // Drag one row onto another by their handles.
+  drag(from: string, to: string) {
+    const lines = this.terminal.screen().split("\n");
+    const row = (text: string) =>
+      lines.findIndex((line) => line.includes("⠿") && line.includes(text)) + 1;
+    const x = required(lines[row(from) - 1]).indexOf("⠿") + 1;
+    this.terminal.write(
+      `\u001b[<0;${x};${row(from)}M\u001b[<32;${x};${row(to)}M\u001b[<0;${x};${row(to)}m`,
+    );
+  }
+  async quit() {
+    this.keys("/quit", "Enter");
+    await this.terminal.exited;
+  }
+  stop() {
+    this.allow("gap");
+    this.allow("locked");
+    this.run();
+    this.terminal.close();
+  }
+}
+const call = (n: number, command: string) => ({
+  tool_calls: [
+    {
+      index: 0,
+      id: `call_${n}`,
+      type: "function",
+      function: {
+        name: "bash",
+        arguments: JSON.stringify({ command, description: "Hold the run" }),
+      },
+    },
+  ],
+});
+const usage = (n: number, tokens: number) => ({
+  id: `r${n}`,
+  object: "chat.completion.chunk",
+  model: "fixture",
+  created: 1,
+  choices: [],
+  usage: {
+    prompt_tokens: tokens,
+    completion_tokens: 1,
+    total_tokens: tokens + 1,
+  },
+});
+
+// What install.mjs leaves on Windows, made from the ZIP itself.
+const installed = at("installed client");
+async function installZip() {
+  const checkout = join(import.meta.dir, "..");
+  const archive = Bun.file(join(checkout, "dist/pi-hand-windows.zip"));
+  assert.ok(await archive.exists(), "Run bun run release:windows first");
+  const work = at("zip");
+  mkdirSync(work);
+  await new Bun.Archive(archive, { format: "zip" }).extract(work);
+  const pi = "node_modules/@earendil-works/pi-coding-agent";
+  const install = Bun.spawnSync(
+    [
+      required(Bun.which("node")),
+      join(work, "pi-hand/install.mjs"),
+      "--destination",
+      installed,
+      "--pi-root",
+      join(checkout, pi),
+    ],
+    { env },
+  );
+  assert.equal(install.exitCode, 0, install.stderr.toString());
+}

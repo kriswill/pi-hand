@@ -167,7 +167,7 @@ for (const when of ["during", "finishing", "after", "closed"]) {
       key(esc);
     }
     expect(owner.take("steer")).toBeUndefined();
-    expect(h.capture("held")).toContain("held");
+    expect(h.capture("held")).toContain("wait for your next prompt");
     key(up, del, esc, up);
     expect(h.editor.getText()).toBe("two");
     expect(h.sent).toEqual([]);
@@ -301,18 +301,17 @@ test("busy Stop in list sends only abort; Ctrl+C after dismissal still works", (
   expect(h.owner.take("steer")).toBeUndefined();
   expect(h.owner.count).toBe(2);
 });
-test("explicit stop after completion wins; ordinary Windows idle Ctrl+C is not a Stop", () => {
+test("idle Ctrl+C is not a Stop on Windows, but a list opened while idle waits", () => {
   using h = host(40, true, true);
   append(h.owner);
   h.client.run.event({ type: "agent_settled", aborted: false });
   h.owner.finish();
   h.key("\u0003");
   expect(h.owner.blocked).toBe(false);
+  h.key("draft");
   h.click("queued");
-  h.key("\u0003");
-  expect(h.owner.blocked).toBe(false);
-  h.click("[Stop]");
-  h.key(esc);
+  h.key("\u0003", esc);
+  expect(h.owner.blocked).toBe(true);
   expect(h.owner.take("steer")).toBeUndefined();
   expect(h.sent).toEqual([]);
 });

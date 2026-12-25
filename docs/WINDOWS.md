@@ -52,6 +52,8 @@ Staged pictures go with an ordinary prompt. Templates and skills leave them stag
 
 If Pi refuses a follow-up, its text and pictures return to the editor, or wait for `/recover` if you have started something else. Nothing marks the draft as a follow-up. During a run, press Ctrl+Q to queue it again; Enter would steer.
 
+Holding Ctrl+Q makes one attempt. Some terminals do not report that a key is still down, so after a refusal Ctrl+Q does nothing until you press another key, and a note says so. After any edit it works at once. Enter and Alt+Enter follow the same rule.
+
 A draft that comes back may carry one of these messages:
 
 - **Not sent:** the connection to Pi was closing and nothing was written. Copy the draft before pi-hand exits.
@@ -60,6 +62,12 @@ A draft that comes back may carry one of these messages:
 If you forward Alt+Enter to the terminal app, it still queues follow-ups, but without these limits: it also submits when idle and can run commands, including `/quit`.
 
 To add a line, use **Ctrl+J**. **Shift+Enter** also works when the terminal reports it separately. If it doesn't, which can happen over SSH or in WSL, Shift+Enter submits like Enter.
+
+### Waiting prompts
+
+Press ↑ with an empty editor, or click the count above it, to review, cancel, edit or reorder prompts that wait. The keys are the same as [on other systems](CLIENT.md#waiting-prompts), including Ctrl+Z for undo **inside the list**, also in WSL. A single prompt returns to the editor and says whether Ctrl+Q or Enter would send it as before.
+
+After Esc or Ctrl+C stops a run, waiting prompts stay until you send your next one.
 
 ### Undo
 
@@ -72,11 +80,9 @@ Undo stops at text pi-hand put there for you, such as a draft from `/recover` or
 
 Windows Terminal uses Ctrl+Minus to zoom out, so pi-hand's other undo key, Ctrl+-, only works if you forward it.
 
-WSL keeps Ctrl+- and does not use Ctrl+Z. Undo there has weaker limits:
+WSL keeps Ctrl+- and does not use Ctrl+Z in the prompt. Undo stops at the same places as on native Windows.
 
-- It won't bring back a follow-up you sent, including a template or skill.
-- It can bring back a template, skill or command you sent by pressing Enter while its suggestions were open. Check before sending it again.
-- It can clear a draft pi-hand put back. Press ↑ in the empty editor to find a prompt you had submitted.
+The key rules in these three sections are tested on Linux with the Windows and WSL settings selected, not on a Windows desktop or in WSL.
 
 ### Windows Terminal shortcuts and pictures
 

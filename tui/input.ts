@@ -22,6 +22,11 @@ const ctrlZ = new WeakSet<TUI>();
 export function enableCtrlZ(ui: TUI) {
   ctrlZ.add(ui);
 }
+// Windows and WSL screens, where undo stops at text pi-hand put in the editor.
+const floors = new WeakSet<TUI>();
+export function enableUndoFloor(ui: TUI) {
+  floors.add(ui);
+}
 export function isCtrlZ(data: string) {
   return matchesKey(data, "ctrl+z");
 }
@@ -55,6 +60,9 @@ class HandEditor extends Editor {
   private get undoesCtrlZ() {
     return this.undoKey && ctrlZ.has(this.tui);
   }
+  private get hasFloor() {
+    return this.undoKey && floors.has(this.tui);
+  }
   // Only the focused editor gets keys. One press is one undo: a held key could
   // otherwise run on from removing a picture into the text.
   override handleInput(data: string) {
@@ -68,12 +76,12 @@ class HandEditor extends Editor {
   override getText() {
     return this.loading ?? super.getText();
   }
-  // On native Windows, undo starts at text pi-hand puts here: a returned prompt,
+  // On Windows and WSL, undo starts at text pi-hand puts here: a returned prompt,
   // a recovered draft or an emptied picker is not the operator's edit. pi-tui
   // records a step only when setText changes the text, so clear undo first, then
   // report the text as already present while it loads. Listeners hear one change.
   override setText(text: string) {
-    if (!this.undoesCtrlZ) {
+    if (!this.hasFloor) {
       super.setText(text);
       return;
     }
@@ -99,7 +107,7 @@ class HandEditor extends Editor {
   // An empty editor passing to another session starts without old undo steps.
   // Newer text typed during the switch keeps its own.
   forgetSurface() {
-    if (this.undoesCtrlZ) {
+    if (this.hasFloor) {
       this.forgetSent();
     }
   }

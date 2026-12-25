@@ -1,0 +1,51 @@
+import type { Client } from "./client.ts";
+import type { Drafts } from "./drafts.ts";
+import type { WaitingQueue } from "./waiting.ts";
+
+// What the waiting prompts may do now, checked again at every step.
+export class QueueReady {
+  constructor(
+    private readonly client: Client,
+    private readonly drafts: Drafts,
+    private readonly owner: WaitingQueue,
+  ) {}
+  // They belong to the session on screen.
+  get valid() {
+    const { session } = this.client;
+    return (
+      this.owner.available &&
+      session.state?.sessionId === this.owner.sessionId &&
+      !session.switching &&
+      !session.closing
+    );
+  }
+  // Pi can take one.
+  get reachable() {
+    const { session } = this.client;
+    return (
+      this.valid &&
+      session.ready &&
+      !session.shell.running &&
+      !this.drafts.pending
+    );
+  }
+  // The list, or the composer, may take the keyboard.
+  get available() {
+    const { editor, ui, menu, dialog } = this.client;
+    return (
+      this.reachable &&
+      !dialog.active &&
+      !menu.active &&
+      editor.focused &&
+      !ui.hasOverlay() &&
+      !ui.hasActiveSelection() &&
+      !editor.isShowingAutocomplete() &&
+      !this.drafts.readingClipboard &&
+      !this.drafts.paste.active
+    );
+  }
+  // Whatever is in the composer stays there.
+  get drafted() {
+    return !!(this.client.editor.getText() || this.drafts.pictures.count);
+  }
+}

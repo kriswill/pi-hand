@@ -1,7 +1,7 @@
 import { readStatus } from "../src/client-channel.ts";
 import type { Client } from "./client.ts";
 import { PiQueue } from "./pi-queue.ts";
-import type { Queued } from "./pi-queue.ts";
+import type { Left, Queued } from "./pi-queue.ts";
 import type { Event } from "./rpc.ts";
 import type { WaitingItem, WaitingQueue } from "./waiting.ts";
 
@@ -11,6 +11,10 @@ type Host = {
   // Show what Pi returned. The rest of the message says what it had sent.
   open: (sent: number) => void;
   notice: (text: string) => void;
+  // The session changed. Close the list and return what was being typed in it.
+  leave: () => { id: number; text: string } | undefined;
+  // First one first.
+  park: (session: string, left: ReadonlyArray<Left>) => void;
 };
 const runsCommand = (row: { text: string; foreign?: boolean }) =>
   !!row.foreign && row.text.startsWith("/");
@@ -24,8 +28,14 @@ export class QueueHandoff {
   private wanted = false;
   // Escape after asking Pi: everything goes straight back.
   private abandoned = false;
-  // Stopped while Pi's reply was on its way.
+  // After a Stop, or once reviewed while Pi is idle, nothing goes back until a
+  // prompt of the user's own starts a run.
   private halted = false;
+  // The run being stopped has not ended yet.
+  private aborting = false;
+  // The last prompt the user sent, and whether Pi has begun a run with it.
+  private own?: string;
+  private began = false;
   private returning?: { id: string; item: WaitingItem; refused?: string };
   private retried?: WaitingItem;
   private refusal = "";
@@ -52,7 +62,23 @@ export class QueueHandoff {
     if (!this.owner.count || this.returning) {
       return "";
     }
-    return this.client.run.compacting ? "Pi is compacting" : this.refusal;
+    if (this.client.run.compacting) {
+      return "Pi is compacting";
+    }
+    const { model } = this.client.session.state ?? {};
+    return this.owner.first?.pictures.length &&
+      model &&
+      !model.input.includes("image")
+      ? "this model takes no images"
+      : this.refusal;
+  }
+
+  // A new prompt goes behind these, or nowhere while Pi is stopping: Pi would
+  // put it behind those that a Stop leaves in its queue. After that it leads.
+  get queues() {
+    const early = this.aborting && this.pi.count > 0;
+    const here = this.holding || early;
+    return here && (this.aborting || !this.owner.blocked);
   }
 
   request() {
@@ -77,46 +103,66 @@ export class QueueHandoff {
     this.host.notice("Queue unchanged");
   }
   stop() {
-    this.halted ||= this.pi.asking;
+    this.halted = true;
+    this.aborting = this.client.run.busy;
+    this.owner.stop();
   }
-  // What was taken from one session may not go to another, and a prompt without
-  // a reply may have been sent already.
+  private release() {
+    this.halted = this.began = false;
+    this.owner.resume();
+    this.retry();
+  }
+  // What waited in one session may not go to another, and a prompt without a
+  // reply may have been sent already. The user decides, from that session's
+  // drafts.
   follow() {
-    const { owner, client, pi } = this;
+    const { owner, client, pi, returning } = this;
     const id = client.session.state?.sessionId;
-    if (!id || id === owner.sessionId) {
+    const from = owner.sessionId;
+    if (!id || id === from) {
       return;
     }
     // Before the first session there was nothing to leave behind.
-    if (owner.sessionId) {
-      if (this.returning) {
-        client.chat.note(
-          "Pi may already have accepted a queued prompt. Check the original session before resending.",
-          true,
-        );
-      }
-      const taken = pi.surrender();
-      if (taken.length) {
-        owner.load(taken, false);
-      }
-      this.wanted = this.abandoned = this.halted = false;
-      this.returning = undefined;
-      pi.forget();
+    if (!from) {
+      owner.leave(id);
+      return;
     }
-    if (owner.count) {
-      owner.revoke();
-    } else {
-      owner.adopt(id);
+    const typed = this.host.leave();
+    const left = [
+      ...pi.leave(),
+      ...(returning ? [{ ...returning.item, uncertain: true }] : []),
+      ...owner
+        .leave(id)
+        .map((row) =>
+          row.id === typed?.id ? { ...row, text: typed.text } : row,
+        ),
+    ];
+    this.wanted = this.abandoned = this.aborting = false;
+    this.returning = this.own = undefined;
+    this.release();
+    if (left.length) {
+      this.host.park(from, left);
     }
   }
-  // Held prompts say so. The rest will go, or already wait in Pi.
+  // Say what the prompts wait for: the user, a reason, or only their turn.
   label(free: boolean) {
-    const { owner, reason, total } = this;
-    if (owner.count && (owner.paused || reason)) {
-      return ` [${owner.count} queued here] · held · ${owner.paused ? "Recover" : reason}`;
+    const { owner, pi, reason, total } = this;
+    const { count } = owner;
+    if (count && owner.editing) {
+      return ` [${count} queued here] · held · Recover`;
     }
-    const hint = free ? " ↑ review" : "";
-    return total ? ` [${total} queued]${hint}` : "";
+    if (count ? owner.blocked : this.stranded) {
+      const queued = count ? `[${count} queued here]` : `[${pi.count} queued]`;
+      return ` ${queued} · wait for your next prompt${free ? " · ↑ review" : ""}`;
+    }
+    if (reason) {
+      return ` [${count} queued here] · held · ${reason}`;
+    }
+    return total ? ` [${total} queued]${free ? " ↑ review" : ""}` : "";
+  }
+  // Pi keeps its queue after a Stop, and sends it along with the next prompt.
+  private get stranded() {
+    return this.pi.count > 0 && !this.client.run.busy && !this.moving;
   }
   // Deliberately opening or closing the list, or sending more, tries again.
   retry() {
@@ -124,25 +170,57 @@ export class QueueHandoff {
     this.retried = undefined;
   }
   sent(id: string, input: Queued) {
+    this.own = id;
     this.pi.sent(id, input);
   }
 
   receive(e: Event) {
     this.pi.receive(e);
-    if (e.type === "agent_start") {
-      this.owner.resume();
-    } else if (e.type === "compaction_end") {
-      this.retry();
-    } else if (e.type === "response" && e.id === this.returning?.id) {
+    switch (e.type) {
+      case "agent_start":
+        if (this.began || !this.halted) {
+          this.release();
+        }
+        break;
+      case "agent_settled":
+        this.aborting = this.began = false;
+        break;
+      case "compaction_end":
+        this.retry();
+        break;
+      case "response":
+        this.answered(e);
+        break;
+      case "extension_ui_request":
+        // The profile stopped it before any request, yet Pi reports success.
+        if (
+          this.returning &&
+          e.method === "setStatus" &&
+          readStatus(e.statusKey, e.statusText)?.kind === "unsent"
+        ) {
+          this.returning.refused = "stopped before it was sent";
+        }
+        break;
+      default:
+        break;
+    }
+  }
+  // What a Stop left here follows the user's next prompt, never leads it.
+  private answered(e: Extract<Event, { type: "response" }>) {
+    if (e.id && e.id === this.returning?.id) {
       this.returned(e.success ? undefined : e.error);
-    } else if (
-      this.returning &&
-      e.type === "extension_ui_request" &&
-      e.method === "setStatus" &&
-      readStatus(e.statusKey, e.statusText)?.kind === "unsent"
-    ) {
-      // The profile stopped it before any request, yet Pi reports success.
-      this.returning.refused = "stopped before it was sent";
+      return;
+    }
+    if (!e.id || e.id !== this.own) {
+      return;
+    }
+    this.own = undefined;
+    const how =
+      e.success && e.command === "prompt" ? e.data.disposition : undefined;
+    this.began = how === "started";
+    // It joined a run that an extension had started.
+    if (how === "queued" && !this.aborting) {
+      this.release();
     }
   }
   private returned(error?: string) {
@@ -199,14 +277,14 @@ export class QueueHandoff {
     if (!taken) {
       return;
     }
-    const { abandoned, halted } = this;
-    this.abandoned = this.halted = false;
+    const { abandoned } = this;
+    this.abandoned = false;
     if (taken.refused !== undefined) {
       this.host.notice(`Queue unchanged · ${taken.refused}`);
       return;
     }
     this.owner.load(taken.rows, this.client.run.busy);
-    if (halted) {
+    if (this.halted) {
       this.owner.stop();
     }
     if (!this.owner.count) {

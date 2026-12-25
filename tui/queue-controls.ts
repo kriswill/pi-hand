@@ -10,6 +10,7 @@ import type { Client } from "./client.ts";
 import type { Drafts } from "./drafts.ts";
 import { queueBadge } from "./queue-badge.ts";
 import { QueuePanel } from "./queue-panel.ts";
+import { QueueReady } from "./queue-ready.ts";
 import { pressed } from "./queue-layout.ts";
 import type { Room } from "./queue-layout.ts";
 import { QueueHandoff } from "./queue-handoff.ts";
@@ -24,6 +25,9 @@ export class QueueControls {
   room = (_width: number): Room => ({ height: 0, below: 0 });
   private recovered?: Lane;
   private holdUp = false;
+  // Up asked for the queue and may still be down. It must not also reach the
+  // history, or a prompt already sent.
+  private upDown = false;
   private fence = false;
   // The Escape used here may still be down. Older terminals never report its
   // release, so only that release or another key ends it, never a delay.
@@ -35,6 +39,7 @@ export class QueueControls {
   private returning?: OverlayHandle;
   private interrupted?: { id: number; text: string };
   readonly handoff: QueueHandoff;
+  private readonly now: QueueReady;
   // Prompts that only this client has. What Pi still holds is not at risk.
   get pending() {
     return !!(
@@ -64,7 +69,7 @@ export class QueueControls {
     ) {
       return true;
     }
-    if (this.reachable()) {
+    if (this.now.reachable) {
       this.client.chat.note(
         "Open queued here · remove or withdraw waiting prompts first",
       );
@@ -74,16 +79,20 @@ export class QueueControls {
     return true;
   }
   // Runs before every input listener, including for releases.
-  private followEscape(data: string) {
+  private followHeld(data: string) {
     const escape = matchesKey(data, "escape");
     const over = isKeyRelease(data) ? escape : !escape && pressed(data);
     if (over && this.escapeDown) {
       this.escapeDown = false;
       this.client.redraw();
     }
+    const up = matchesKey(data, "up");
+    if (isKeyRelease(data) ? up : !up && pressed(data)) {
+      this.upDown = false;
+    }
   }
   private guard = (data: string) => {
-    this.followEscape(data);
+    this.followHeld(data);
     if (this.quit) {
       this.escapeDown ||= matchesKey(data, "escape") && !isKeyRelease(data);
       this.quitKey(data);
@@ -136,8 +145,7 @@ export class QueueControls {
       : text;
   }
   stop() {
-    if (this.valid()) {
-      this.owner.stop();
+    if (this.now.valid) {
       this.handoff.stop();
     }
   }
@@ -147,8 +155,11 @@ export class QueueControls {
     readonly owner: WaitingQueue,
     private readonly shutdown: () => void,
   ) {
+    this.now = new QueueReady(client, drafts, owner);
     this.handoff = new QueueHandoff(client, owner, {
-      ready: () => this.reachable(),
+      leave: () => this.left(),
+      park: (session, rows) => drafts.park(session, rows),
+      ready: () => this.now.reachable,
       open: (sent) => this.returned(sent),
       notice: (text) => {
         this.notice = ` ${text}`;
@@ -157,65 +168,31 @@ export class QueueControls {
     client.ui.inputGuard = this.guard;
     client.session.queue = this;
   }
-  private valid = () => {
-    const { session } = this.client;
-    return (
-      this.owner.available &&
-      session.state?.sessionId === this.owner.sessionId &&
-      !session.switching &&
-      !session.closing
-    );
-  };
-  private reachable() {
-    const { session } = this.client;
-    return (
-      this.valid() &&
-      session.ready &&
-      !session.shell.running &&
-      !this.drafts.pending
-    );
-  }
-  private ready() {
-    const { editor, ui, menu, dialog } = this.client;
-    return (
-      this.reachable() &&
-      !dialog.active &&
-      !menu.active &&
-      editor.focused &&
-      !ui.hasOverlay() &&
-      !ui.hasActiveSelection() &&
-      !editor.isShowingAutocomplete()
-    );
-  }
-  private available() {
-    return (
-      this.ready() && !this.drafts.readingClipboard && !this.drafts.paste.active
-    );
-  }
   // No awaits between eligibility, withdrawal and installation into an empty editor.
   private up(data: string) {
     const { editor } = this.client;
     if (
       !matchesKey(data, "up") ||
       !getKeybindings().matches(data, "tui.editor.cursorUp") ||
-      !this.available()
+      !this.now.available
     ) {
       return false;
+    }
+    if (this.upDown) {
+      return true;
     }
     const { line, col } = editor.getCursor();
     if (this.holdUp && line === 0 && col === 0) {
       return true;
     }
-    if (this.drafted || !this.handoff.total) {
+    if (this.now.drafted || !this.handoff.total) {
       return false;
     }
     if (!isKeyRepeat(data)) {
+      this.upDown = true;
       this.review();
     }
     return true;
-  }
-  private get drafted() {
-    return !!(this.client.editor.getText() || this.drafts.pictures.count);
   }
   // A list that was open already has everything. Otherwise some may be in Pi
   // or on the way there, and must come back first.
@@ -224,8 +201,15 @@ export class QueueControls {
     const elsewhere = handoff.moving || handoff.pi.count > 0;
     return owner.count > 0 && !!(kept || interrupted || !elsewhere);
   }
+  // Opened while Pi is idle, the prompts wait for the user's next one.
+  private rest() {
+    if (!this.client.run.busy) {
+      this.handoff.stop();
+    }
+  }
   private review() {
     const { handoff } = this;
+    this.rest();
     if (this.here) {
       this.recall();
     } else {
@@ -235,20 +219,24 @@ export class QueueControls {
     this.client.redraw();
   }
   private clicked() {
+    if (!this.now.available) {
+      return;
+    }
     if (this.here) {
+      this.rest();
       this.show();
-    } else if (this.available()) {
+    } else {
       this.review();
     }
   }
   // Pi returned its queue and nothing it lists is still on its way.
   private returned(sent: number) {
     const already = sent ? `${sent} already sent to the model` : "";
-    if (!this.available()) {
+    if (!this.now.available) {
       this.notice = " Queue unchanged · open it again when ready";
       return;
     }
-    if (this.drafted) {
+    if (this.now.drafted) {
       this.show();
     } else {
       this.recall();
@@ -282,12 +270,8 @@ export class QueueControls {
   }
   // Pi's queue takes every prompt, except while earlier ones wait here.
   enqueue(text: string, followUp: boolean, message?: string) {
-    const { handoff, owner, client } = this;
-    if (
-      !this.valid() ||
-      !handoff.holding ||
-      (owner.blocked && !client.run.busy)
-    ) {
+    const { handoff, owner } = this;
+    if (!this.now.valid || !handoff.queues) {
       return false;
     }
     handoff.retry();
@@ -308,7 +292,9 @@ export class QueueControls {
       }
     } else {
       this.client.editor.setText(text);
-      this.notice = "Not queued · review prompt";
+      this.notice = owner.blocked
+        ? " Not queued · Pi is stopping"
+        : " Not queued · review prompt";
     }
     handoff.advance();
     return true;
@@ -327,7 +313,7 @@ export class QueueControls {
     );
   }
   private show() {
-    if (!this.available()) {
+    if (!this.now.available) {
       return;
     }
     const panel = this.kept ?? this.begin();
@@ -348,7 +334,7 @@ export class QueueControls {
     this.client.ui.renderNow();
   }
   private live = () =>
-    this.valid() && !this.client.dialog.active && !!this.panel?.focused;
+    this.now.valid && !this.client.dialog.active && !!this.panel?.focused;
   private close(apply = false) {
     const panel = this.panel;
     if (!panel) {
@@ -391,10 +377,20 @@ export class QueueControls {
   receive(e: Event) {
     this.handoff.receive(e);
   }
+  // The panel's rows went to the drafts of the session they came from.
+  private left() {
+    const typed = this.interrupted ?? (this.panel ?? this.kept)?.interrupted();
+    this.kept = this.interrupted = this.recovered = undefined;
+    if (this.panel) {
+      this.leave();
+      this.protect();
+    }
+    return typed;
+  }
   observe(aborted: boolean | undefined) {
     this.handoff.follow();
     if (aborted) {
-      this.owner.stop();
+      this.handoff.stop();
     } else if (aborted === false) {
       this.owner.finish();
     }
@@ -464,7 +460,7 @@ export class QueueControls {
   }
   private promptKey(data: string) {
     this.raw =
-      this.handoff.holding && this.valid() && matchesKey(data, "enter")
+      this.handoff.holding && this.now.valid && matchesKey(data, "enter")
         ? this.client.editor.getExpandedText()
         : undefined;
     return this.up(data);
@@ -473,7 +469,7 @@ export class QueueControls {
     if (!this.live() || this.owner.blocked) {
       return;
     }
-    this.owner.stop();
+    this.handoff.stop();
     if (this.client.run.busy) {
       this.client.api.send({ type: "abort" });
     }
@@ -485,7 +481,7 @@ export class QueueControls {
     }
     if (matchesKey(data, "ctrl+c")) {
       if (!isKeyRepeat(data) && this.client.run.busy) {
-        this.owner.stop();
+        this.handoff.stop();
         this.client.api.send({ type: "abort" });
       }
     } else if (
@@ -499,7 +495,7 @@ export class QueueControls {
   }
   private text() {
     const { handoff, notice, recovered, client } = this;
-    if (!this.valid()) {
+    if (!this.now.valid) {
       return;
     }
     const lane =
@@ -507,7 +503,7 @@ export class QueueControls {
         ? `${client.menu.followUpKey} later`
         : "Enter steers";
     return {
-      count: handoff.label(!this.drafted),
+      count: handoff.label(!this.now.drafted),
       notice: handoff.waiting
         ? " Waiting for Pi to finish this step · Esc cancels"
         : notice || (recovered ? ` Unsent · ${lane}` : ""),

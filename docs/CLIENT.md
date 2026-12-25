@@ -184,7 +184,7 @@ Check the installer, destination and exact version. Type `yes` to install or pre
 - `--hand-strategy passive|instructed|pressure-aware|size-aware|adaptive|actionable` selects [review guidance](M3e.md#review-guidance). Add `--hand-feedback --hand-pictx` to activate it. Proposals remain a separate choice.
 - `pi-hand` and `bun start` send [per-call branch counters](M2.md#m2c--per-call-telemetry) to compatible models by default in trusted projects. Start with `--no-hand-telemetry` to disable them, including across dev reloads. `/hand telemetry` checks availability. `/hand telemetry on` and `/hand telemetry off` override the launch setting only until session replacement or reload. On a default launch, that means **off resets to on**.
 - `./pi-hand --hand-feedback` enables [Bash feedback](M2.md#m2b--optional-model-feedback). When per-call telemetry is active, the estimate appears only in telemetry; strategy guidance can still appear on Bash results. Use `--hand-feedback --no-hand-telemetry` to test the Bash estimate alone. Neither flag changes `/status` or `/hand stats`.
-- Enter `/quit` or `/exit` to restore the previous shell screen without printing the transcript. These are the only quit controls on Windows. On other platforms, Ctrl+D on empty input also quits. For a saved project conversation, a clean exit prints a command like `pi-hand --resume deadbeef` or `bun start --resume deadbeef`. Run it in the same project and Pi profile. The short ID is the last eight hex digits of Pi’s session UUID, extended as needed for uniqueness. You can also pass the full dashed UUID to `--resume`. In PowerShell, installed launcher hints name the `.cmd` launcher explicitly. Missing or ambiguous IDs are rejected rather than opening another project or guessing. Custom files and sessions without a unique short ID keep the quoted `--session PATH` form. The hint preserves live source mode and explicit `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` flags. With `--hand-pictx`, it also preserves that mode and its experiment flags. It retains `--no-tools`, `--no-mcp`, `--no-extensions` and safe `--tools` lists. Unsafe tool lists suppress the hint. Reapply your model and any other options not shown. No hint is printed for the demo, `--no-session`, empty or missing files, unsafe path characters, failed shutdown or an unresolved session change.
+- Enter `/quit` or `/exit` to restore the previous shell screen without printing the transcript. These are the only quit controls on Windows. While [prompts are held here](#waiting-prompts), pi-hand asks you to deal with them first. On other platforms, Ctrl+D on empty input also quits. For a saved project conversation, a clean exit prints a command like `pi-hand --resume deadbeef` or `bun start --resume deadbeef`. Run it in the same project and Pi profile. The short ID is the last eight hex digits of Pi’s session UUID, extended as needed for uniqueness. You can also pass the full dashed UUID to `--resume`. In PowerShell, installed launcher hints name the `.cmd` launcher explicitly. Missing or ambiguous IDs are rejected rather than opening another project or guessing. Custom files and sessions without a unique short ID keep the quoted `--session PATH` form. The hint preserves live source mode and explicit `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` flags. With `--hand-pictx`, it also preserves that mode and its experiment flags. It retains `--no-tools`, `--no-mcp`, `--no-extensions` and safe `--tools` lists. Unsafe tool lists suppress the hint. Reapply your model and any other options not shown. No hint is printed for the demo, `--no-session`, empty or missing files, unsafe path characters, failed shutdown or an unresolved session change.
 - Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
 
 ## Command discovery
@@ -301,6 +301,7 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | --- | --- |
 | Submit, or steer an active run | Enter |
 | Queue a follow-up | Alt+Enter (terminal support varies); [Ctrl+Q on Windows and WSL](WINDOWS.md#follow-ups-and-new-lines) |
+| Review, cancel, edit or reorder waiting prompts | ↑ with an empty editor, or click the count ([details](#waiting-prompts)) |
 | Add a line | Ctrl+J, or Shift+Enter if your terminal distinguishes it from Enter (otherwise it submits) |
 | Copy original content | Click ⧉ or type `/copy` |
 | Expand a tool group or long script | Click its row; Ctrl+O toggles all |
@@ -312,7 +313,7 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Review a pasted image path | Ctrl+A to stage, Ctrl+T for literal text, Esc to discard |
 | Discard staged images | `/detach N` removes image #N, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition ([Ctrl+Z on native Windows](WINDOWS.md#undo)) |
 | Undo an edit in the prompt | Ctrl+_ or Ctrl+-; [Ctrl+Z on native Windows](WINDOWS.md#undo) |
-| Recover a draft held while you were typing | `/recover` with an empty editor and no staged image |
+| Recover a draft held while you were typing | `/recover` with an empty editor and no staged image; `/recover parked` for one from another session |
 | Start another session when idle | `/new` |
 | Session overview, including while busy | `/status` |
 | Last call, run and branch accounting | `/hand stats` |
@@ -334,6 +335,37 @@ Collapsed Bash failures show the final status first. When later output would hid
 After handled commands the client reconciles Pi’s active messages, even for branch changes within one session. If that refresh fails, submission stays blocked. Use `/sync` to retry.
 
 Pi extension commands returned by `get_commands` are available. Input hints are not prefilled text. The client keeps Pi’s above/below-editor widget rows separate from status entries and limits each area to six rows or a sixth of terminal height, whichever is smaller. Pi RPC exposes string widgets, not component factories or custom panels. Confirmation requires typing `yes`; Esc cancels a dialog. While a dialog is open, the normal editor, progress, staged previews and footer give it room. If the whole prompt and its input cannot fit, the client shows a resize notice and ignores typing, including Enter. Enlarge the terminal to review the full prompt or press Esc to cancel. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant, Bash and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
+
+### Waiting prompts
+
+Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review` appears above the editor. Press ↑ with an empty editor, or click the count, to take them back. One prompt returns to the editor with its pictures, unsent. Several open as a list, and nothing in the list reaches the model while it is open.
+
+| In the list | Control |
+| --- | --- |
+| Select | ↑/↓ or click |
+| Cancel a prompt | Delete, or **Remove** |
+| Edit a prompt | Enter, then Enter to save or Esc to leave it as it was |
+| Reorder | Alt+↑/↓, or drag ⠿. Steering prompts always go before follow-ups |
+| Undo a change | Ctrl+Z, or **Undo** |
+| Close and keep the changes | Esc, or **Done** |
+
+The Esc hint says what closing does:
+
+- **Esc done, resumes:** the rest go back to Pi in order, with their pictures. This also applies if the reply ended while the list was open, so closing the list can start the next prompt.
+- **Esc done, waits for your next prompt:** nothing starts. The prompts follow behind the next one you send. This applies after a Stop (Esc, Ctrl+C or **Stop**), and whenever you open the list while Pi is idle. The count then says `wait for your next prompt`.
+
+If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cancels the wait. *Already sent* means that the model has that prompt or is about to get it, so it cannot be cancelled. Press Esc to stop the run instead.
+
+`held` in the count gives the reason that prompts have not gone back: Pi is compacting, Pi refused one, or the selected model takes no images. Pi-hand tries again after a compaction, when you send another prompt, or when you select a model that takes the pictures. Prompts held here must be sent or removed before `/new`, `/fork`, `/resume`, `/login` or `/quit`.
+
+If a refused prompt returns to the editor while its key may still be down, that key does nothing until you press another one. A note says so. This applies to Enter, Alt+Enter and Ctrl+Q.
+
+Limits:
+
+- Prompts taken back exist only in memory. They are lost if pi-hand or Pi is killed.
+- If the session changes, prompts that had not gone out become drafts of the session they came from. Use `/recover parked` for each. If Pi may already have accepted one, a note says so and pi-hand never sends it again by itself.
+- Opening the list drops messages that another extension queued without showing them, as Pi's own Alt+↑ does. A prompt that an extension queued can be moved or removed, not edited, and loses its pictures. If one starts with `/`, the list stays closed because returning it would run a command.
+- A template or skill is expanded again when it goes back.
 
 ## Client structure
 

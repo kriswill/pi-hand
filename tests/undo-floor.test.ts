@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { catalog } from "../tui/commands.ts";
 import {
   acceptImages,
   ctrlQ,
@@ -15,7 +16,7 @@ import {
 import type { Host } from "./keyboard-fixture.ts";
 
 const back = "\u007f";
-const open = () => host(true);
+const open = (windows = true) => host(windows, "Ctrl+Q");
 const text = (h: Host) => h.editor.getText();
 
 // Check every press: a later one can hide text that an earlier one returned.
@@ -42,10 +43,10 @@ function holds(h: Host, key: string, loaded: string) {
   expect(text(h)).toBe(loaded);
 }
 
-function deliveryLabels(key: string) {
+function deliveryLabels(key: string, windows: boolean) {
   for (const send of [enter, ctrlQ]) {
     test(`no submission ID: ${JSON.stringify(send)}`, () => {
-      using h = open();
+      using h = open(windows);
       let calls = 0;
       h.client.api.send = () => {
         calls++;
@@ -59,7 +60,7 @@ function deliveryLabels(key: string) {
       expect(notes(h)).not.toContain(uncertain);
     });
     test(`unanswered prompt and picture stay after a session change: ${JSON.stringify(send)}`, () => {
-      using h = open();
+      using h = open(windows);
       acceptImages(h);
       h.drafts.pictures.add(pixel, "one");
       const pictures = h.drafts.pictures.current;
@@ -75,11 +76,11 @@ function deliveryLabels(key: string) {
     });
   }
 }
-function recoveries(key: string) {
+function recoveries(key: string, windows: boolean) {
   for (const send of [enter, ctrlQ]) {
     for (const newer of ["", "newer"]) {
       test(`refused prompt and picture stay: ${JSON.stringify([send, newer])}`, () => {
-        using h = open();
+        using h = open(windows);
         acceptImages(h);
         h.drafts.pictures.add(pixel, "one");
         const pictures = h.drafts.pictures.current;
@@ -97,7 +98,7 @@ function recoveries(key: string) {
     }
   }
   test("draft parked by a real session change, then /recover parked", () => {
-    using h = open();
+    using h = open(windows);
     idle(h);
     h.key("parked", " draft");
     h.drafts.pictures.add(pixel, "one");
@@ -112,7 +113,7 @@ function recoveries(key: string) {
     expect(h.drafts.hasParked).toBe(false);
   });
   test("prompt held locally because the session is not ready", () => {
-    using h = open();
+    using h = open(windows);
     h.session.ready = false;
     h.key("early", enter);
     expect(h.sent).toEqual([]);
@@ -120,9 +121,9 @@ function recoveries(key: string) {
   });
 }
 
-function surfaces(key: string) {
+function surfaces(key: string, windows: boolean) {
   test("typing from empty still undoes to empty, through a full deletion", () => {
-    using h = open();
+    using h = open(windows);
     h.key("ab", back, back, "c");
     const seen = Array.from({ length: 5 }, () => {
       h.key(key);
@@ -132,7 +133,7 @@ function surfaces(key: string) {
     expect(seen).toContain("ab");
   });
   test("a picker closed without a key leaves no filter behind", () => {
-    using h = open();
+    using h = open(windows);
     h.client.menu.choose("Pick", [], () => {});
     h.key("filter");
     // Same calls as a failed provider load or a retired copy source.
@@ -141,7 +142,7 @@ function surfaces(key: string) {
     staysEmpty(h, key);
   });
   test("a deleted draft does not follow an extension's session change", () => {
-    using h = open();
+    using h = open(windows);
     idle(h);
     h.key("old", back, back, back);
     h.sync.refresh(true);
@@ -150,7 +151,7 @@ function surfaces(key: string) {
     expect(h.drafts.hasParked).toBe(false);
   });
   test("an approved switch keeps newer text and only its own undo", () => {
-    using h = open();
+    using h = open(windows);
     idle(h);
     h.key("old", back, back, back);
     expect(h.sync.replace("new_session")).toBe(true);
@@ -170,11 +171,17 @@ function surfaces(key: string) {
   });
 }
 
-for (const key of ["\u001a", "\u001b[122;5u", "\u001f"]) {
-  describe(`native Windows ${JSON.stringify(key)}`, () => {
-    recoveries(key);
-    deliveryLabels(key);
-    surfaces(key);
+for (const [name, key, windows] of [
+  ["native Windows", "\u001a", true],
+  ["native Windows", "\u001b[122;5u", true],
+  ["native Windows", "\u001f", true],
+  ["WSL", "\u001f", false],
+  ["WSL", "\u001b[45;5u", false],
+] as const) {
+  describe(`${name} ${JSON.stringify(key)}`, () => {
+    recoveries(key, windows);
+    deliveryLabels(key, windows);
+    surfaces(key, windows);
   });
 }
 
@@ -195,14 +202,26 @@ test("loading text reports one change; Tab completion stays undoable", () => {
   expect(text(h)).toBe("/rev");
 });
 
-for (const followUp of ["Alt+Enter", "Ctrl+Q"] as const) {
-  test(`${followUp === "Ctrl+Q" ? "WSL" : "Linux and macOS"} undo is unchanged`, () => {
-    using h = host(false, followUp);
-    h.key("refused", enter);
-    reply(h, false);
-    h.key("\u001a");
-    expect(text(h)).toBe("refused");
-    h.key("\u001f");
-    expect(text(h)).toBe("");
-  });
-}
+test("Linux and macOS undo is unchanged", () => {
+  using h = host(false, "Alt+Enter");
+  h.key("refused", enter);
+  reply(h, false);
+  h.key("\u001a");
+  expect(text(h)).toBe("refused");
+  h.key("\u001f");
+  expect(text(h)).toBe("");
+});
+test("WSL does not undo with Ctrl+Z", () => {
+  using h = open(false);
+  h.key("typed", " text", "\u001a", "\u001b[122;5u");
+  expect(text(h)).toBe("typed text");
+});
+test("a command sent from open suggestions does not come back in WSL", () => {
+  using h = open(false);
+  h.client.menu.items = catalog([{ name: "review", source: "prompt" }]);
+  h.key(...Array.from("/review"));
+  expect(h.client.menu.active).toBe(true);
+  h.key(enter);
+  expect([h.sent.length, text(h)]).toEqual([1, ""]);
+  staysEmpty(h, "\u001f");
+});
