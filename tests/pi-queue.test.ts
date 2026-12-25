@@ -139,8 +139,8 @@ test("a compaction between runs is safe until it ends", () => {
     false,
     false,
   ]);
-  // Before a run that starts from idle, nothing can be taken either way.
-  const idle = queue(listed("A"), settled);
+  // Once Pi has settled, nothing can be taken either way.
+  const idle = queue(started, signal, listed("A"), ended, settled);
   expect(safe(idle, compacting, compacted)).toEqual([true, true]);
 });
 test("a compaction in the middle of a run is not safe", () => {
