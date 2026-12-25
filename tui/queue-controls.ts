@@ -1,28 +1,20 @@
-import { QueueQuit } from "./queue-quit.ts";
+import { interruptedNotice, QueueQuit } from "./queue-quit.ts";
 import {
   getKeybindings,
   isKeyRelease,
   isKeyRepeat,
   matchesKey,
-  parseKey,
-  truncateToWidth,
 } from "@earendil-works/pi-tui";
-import type { OverlayHandle, TuiMouseEvent } from "@earendil-works/pi-tui";
+import type { OverlayHandle } from "@earendil-works/pi-tui";
 import type { Client } from "./client.ts";
 import type { Drafts } from "./drafts.ts";
+import { queueBadge } from "./queue-badge.ts";
 import { QueuePanel } from "./queue-panel.ts";
+import { pressed } from "./queue-layout.ts";
 import type { Room } from "./queue-layout.ts";
+import { QueueHandoff } from "./queue-handoff.ts";
+import type { Event } from "./rpc.ts";
 import type { WaitingQueue, Lane } from "./waiting.ts";
-import { paint } from "./view.ts";
-
-// Something the operator pressed, not a pointer move or a terminal's report.
-function pressed(data: string) {
-  return (
-    parseKey(data) !== undefined ||
-    /^[^\p{Cc}]/u.test(data) ||
-    data.startsWith("\u001b[200~")
-  );
-}
 
 export class QueueControls {
   private panel?: QueuePanel;
@@ -30,8 +22,6 @@ export class QueueControls {
   private kept?: QueuePanel;
   // Set by the screen that places the badge above the prompt.
   room = (_width: number): Room => ({ height: 0, below: 0 });
-  // Blank rows drawn above a list that has a fixed slot.
-  private gap = 0;
   private recovered?: Lane;
   private holdUp = false;
   private fence = false;
@@ -44,8 +34,15 @@ export class QueueControls {
   }
   private returning?: OverlayHandle;
   private interrupted?: { id: number; text: string };
+  readonly handoff: QueueHandoff;
+  // Prompts that only this client has. What Pi still holds is not at risk.
   get pending() {
-    return !!(this.owner.count || this.interrupted || this.returning);
+    return !!(
+      this.owner.count ||
+      this.handoff.moving ||
+      this.interrupted ||
+      this.returning
+    );
   }
   private quit?: QueueQuit;
   get open() {
@@ -53,7 +50,7 @@ export class QueueControls {
   }
   // Escape closes the list, then stays inert until another key is pressed.
   get holdsEscape() {
-    return this.open || this.fence;
+    return this.open || this.fence || this.handoff.waiting;
   }
   blockExit() {
     if (!this.pending || this.client.session.closing) {
@@ -125,18 +122,7 @@ export class QueueControls {
     this.client.redraw();
   }
   private protect() {
-    this.returning = this.client.ui.showOverlay(
-      {
-        invalidate() {},
-        render: (width) => [
-          paint(
-            "accent",
-            truncateToWidth(" F6 return · Queue interrupted", width),
-          ),
-        ],
-      },
-      { width: "100%", anchor: "top-center", nonCapturing: true },
-    );
+    this.returning = interruptedNotice(this.client.ui);
   }
   private notice = "";
   private raw?: string;
@@ -152,14 +138,22 @@ export class QueueControls {
   stop() {
     if (this.valid()) {
       this.owner.stop();
+      this.handoff.stop();
     }
   }
   constructor(
     private readonly client: Client,
     private readonly drafts: Drafts,
-    private readonly owner: WaitingQueue,
+    readonly owner: WaitingQueue,
     private readonly shutdown: () => void,
   ) {
+    this.handoff = new QueueHandoff(client, owner, {
+      ready: () => this.reachable(),
+      open: (sent) => this.returned(sent),
+      notice: (text) => {
+        this.notice = ` ${text}`;
+      },
+    });
     client.ui.inputGuard = this.guard;
     client.session.queue = this;
   }
@@ -212,27 +206,72 @@ export class QueueControls {
     if (this.holdUp && line === 0 && col === 0) {
       return true;
     }
-    if (editor.getText() || this.drafts.pictures.count || !this.owner.count) {
+    if (this.drafted || !this.handoff.total) {
       return false;
     }
-    if (isKeyRepeat(data)) {
-      return true;
+    if (!isKeyRepeat(data)) {
+      this.review();
     }
-    return this.recall();
+    return true;
+  }
+  private get drafted() {
+    return !!(this.client.editor.getText() || this.drafts.pictures.count);
+  }
+  // A list that was open already has everything. Otherwise some may be in Pi
+  // or on the way there, and must come back first.
+  private get here() {
+    const { handoff, owner, kept, interrupted } = this;
+    const elsewhere = handoff.moving || handoff.pi.count > 0;
+    return owner.count > 0 && !!(kept || interrupted || !elsewhere);
+  }
+  private review() {
+    const { handoff } = this;
+    if (this.here) {
+      this.recall();
+    } else {
+      this.notice = "";
+      handoff.request();
+    }
+    this.client.redraw();
+  }
+  private clicked() {
+    if (this.here) {
+      this.show();
+    } else if (this.available()) {
+      this.review();
+    }
+  }
+  // Pi returned its queue and nothing it lists is still on its way.
+  private returned(sent: number) {
+    const already = sent ? `${sent} already sent to the model` : "";
+    if (!this.available()) {
+      this.notice = " Queue unchanged · open it again when ready";
+      return;
+    }
+    if (this.drafted) {
+      this.show();
+    } else {
+      this.recall();
+    }
+    if (this.panel && already) {
+      this.panel.explain(already);
+    } else {
+      this.notice = already && ` ${already}`;
+    }
+    this.client.redraw();
   }
   private recall() {
     const { editor } = this.client;
     const item = this.interrupted ? undefined : this.owner.withdraw();
     if (!item) {
       this.show();
-      return true;
+      return;
     }
     editor.setText(item.text);
     this.drafts.pictures.show(item.pictures);
     this.holdUp = true;
     this.recovered = item.lane;
     this.client.redraw();
-    return true;
   }
   changed() {
     this.holdUp = false;
@@ -241,19 +280,29 @@ export class QueueControls {
     }
     this.notice = "";
   }
-  enqueue(text: string, followUp: boolean) {
-    if (!this.valid() || !this.client.run.busy) {
+  // Pi's queue takes every prompt, except while earlier ones wait here.
+  enqueue(text: string, followUp: boolean, message?: string) {
+    const { handoff, owner, client } = this;
+    if (
+      !this.valid() ||
+      !handoff.holding ||
+      (owner.blocked && !client.run.busy)
+    ) {
       return false;
     }
+    handoff.retry();
     const { pictures } = this.drafts;
     if (
       this.owner.append({
         lane: followUp ? "followUp" : "steer",
         text,
-        pictures: pictures.current,
+        message,
+        pictures: message === undefined ? pictures.current : [],
       })
     ) {
-      pictures.show();
+      if (message === undefined) {
+        pictures.show();
+      }
       if (followUp) {
         this.client.editor.forgetSent();
       }
@@ -261,6 +310,7 @@ export class QueueControls {
       this.client.editor.setText(text);
       this.notice = "Not queued · review prompt";
     }
+    handoff.advance();
     return true;
   }
   private begin() {
@@ -316,6 +366,8 @@ export class QueueControls {
         : "Queue held · staged edits discarded";
     }
     this.leave();
+    this.handoff.retry();
+    this.handoff.advance();
   }
   private keep = () => {
     if (this.live()) {
@@ -335,17 +387,19 @@ export class QueueControls {
     this.fence = true;
     this.client.redraw();
   }
+  // Before anything else sees the event. Its order carries the meaning.
+  receive(e: Event) {
+    this.handoff.receive(e);
+  }
   observe(aborted: boolean | undefined) {
-    const id = this.client.session.state?.sessionId;
-    if (id && id !== this.owner.sessionId) {
-      this.owner.revoke();
-    }
+    this.handoff.follow();
     if (aborted) {
       this.owner.stop();
     } else if (aborted === false) {
       this.owner.finish();
     }
     this.check();
+    this.handoff.advance();
   }
   check() {
     if (this.quit && !this.quit.current()) {
@@ -370,6 +424,12 @@ export class QueueControls {
     if (this.panel) {
       this.escapeDown ||= escape;
       return this.panelKey(data);
+    }
+    if (escape && this.handoff.waiting && !this.client.dialog.active) {
+      this.handoff.cancel();
+      this.fence = this.escapeDown = true;
+      this.client.redraw();
+      return true;
     }
     if (escape) {
       return this.escape(data);
@@ -404,7 +464,7 @@ export class QueueControls {
   }
   private promptKey(data: string) {
     this.raw =
-      this.client.run.busy && this.valid() && matchesKey(data, "enter")
+      this.handoff.holding && this.valid() && matchesKey(data, "enter")
         ? this.client.editor.getExpandedText()
         : undefined;
     return this.up(data);
@@ -437,57 +497,26 @@ export class QueueControls {
     this.client.redraw();
     return true;
   }
-  readonly badge = {
-    invalidate: () => this.panel?.invalidate(),
-    render: (width: number) => {
-      if (this.panel) {
-        const rows = this.panel.render(width);
-        this.gap = Math.max(0, (this.room(width).slot ?? 0) - rows.length);
-        return [...Array.from({ length: this.gap }, () => ""), ...rows];
-      }
-      if (!this.valid()) {
-        return [];
-      }
-      const count = this.owner.count,
-        held = this.owner.paused;
-      const rows = count
-        ? [
-            paint(
-              "accent",
-              ` [${count} queued here]${held ? " · held · Recover" : ""}`,
-            ),
-          ]
-        : [];
-      const lane =
-        this.recovered === "followUp"
-          ? `${this.client.menu.followUpKey} later`
-          : "Enter steers";
-      // Keep the count on the last row. The open list has only its key hints
-      // there, so a double-click cannot reach one of its buttons.
-      if (this.notice || this.recovered) {
-        rows.unshift(this.notice || ` Unsent · ${lane}`);
-      }
-      return rows.map((s) => truncateToWidth(s, width));
-    },
-    handleMouse: (e: TuiMouseEvent) => {
-      if (this.panel) {
-        const { gap } = this;
-        return this.panel.handleMouse({
-          ...e,
-          y: e.y - gap,
-          height: e.height - gap,
-        });
-      }
-      if (
-        e.type === "click" &&
-        e.button === "left" &&
-        e.y === e.height - 1 &&
-        this.owner.count &&
-        e.x <= String(this.owner.count).length + (this.owner.paused ? 31 : 14)
-      ) {
-        this.show();
-      }
-      return { handled: true };
-    },
-  };
+  private text() {
+    const { handoff, notice, recovered, client } = this;
+    if (!this.valid()) {
+      return;
+    }
+    const lane =
+      recovered === "followUp"
+        ? `${client.menu.followUpKey} later`
+        : "Enter steers";
+    return {
+      count: handoff.label(!this.drafted),
+      notice: handoff.waiting
+        ? " Waiting for Pi to finish this step · Esc cancels"
+        : notice || (recovered ? ` Unsent · ${lane}` : ""),
+    };
+  }
+  readonly badge = queueBadge({
+    panel: () => this.panel,
+    room: (width) => this.room(width),
+    text: () => this.text(),
+    click: () => this.clicked(),
+  });
 }

@@ -55,7 +55,7 @@ for (const move of [
     const { owner, key, capture, editor, click, sent } = h;
     key("same", enter, "same", enter, "later", altEnter, "draft", "\u001b[D");
     const cursor = editor.getCursor();
-    click("queued here");
+    click("queued");
     expect(owner.paused).toBe(true);
     key(down, move);
     expect(capture("moved")).toContain("› ⠿ #2 Steer");
@@ -145,7 +145,7 @@ test("no owner: real Enter and Alt+Enter remain native; queued count cannot clai
   h.drafts.acknowledge("1", true);
   key("more", altEnter);
   expect(field(sent[1], "streamingBehavior")).toBe("followUp");
-  expect(h.frame().join("\n")).not.toContain("queued here");
+  expect(h.frame().join("\n")).not.toContain("↑ review");
 });
 for (const when of ["during", "finishing", "after", "closed"]) {
   test(`stop fences offer ${when}`, () => {
@@ -271,7 +271,7 @@ test("single private count click and undo keep occupied editor and images indepe
   h.editor.setText("  ");
   h.drafts.pictures.add(pixel, "draft");
   const images = h.drafts.pictures.current;
-  h.click("queued here");
+  h.click("queued");
   h.click("Remove");
   expect(h.frame().join(" ")).toContain("No prompts");
   h.click("[Undo]");
@@ -286,7 +286,7 @@ test("single private count click and undo keep occupied editor and images indepe
 test("rejected inline editing stays local and retryable", () => {
   using h = host();
   append(h.owner, "A");
-  h.click("queued here");
+  h.click("queued");
   h.key(enter, "\u007f", enter);
   expect(h.frame().join(" ")).toContain("Use plain prompt");
   expect(h.owner.paused).toBe(true);
@@ -308,7 +308,7 @@ test("explicit stop after completion wins; ordinary Windows idle Ctrl+C is not a
   h.owner.finish();
   h.key("\u0003");
   expect(h.owner.blocked).toBe(false);
-  h.click("queued here");
+  h.click("queued");
   h.key("\u0003");
   expect(h.owner.blocked).toBe(false);
   h.click("[Stop]");
@@ -344,6 +344,6 @@ test("session replacement cannot publish an old transaction", () => {
   h.key(esc);
   expect(h.owner.count).toBe(2);
   expect(h.owner.paused).toBe(true);
-  expect(h.frame().join(" ")).not.toContain("queued here");
+  expect(h.frame().join(" ")).not.toContain(" queued");
   expect(h.sent).toEqual([]);
 });

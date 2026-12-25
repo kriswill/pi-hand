@@ -8,7 +8,20 @@ import {
 import type { OverlayHandle } from "@earendil-works/pi-tui";
 import type { Client } from "./client.ts";
 import type { Drafts } from "./drafts.ts";
+import { paint } from "./view.ts";
 import type { WaitingQueue } from "./waiting.ts";
+
+// Shown until F6, so keys meant for the closed list reach nothing else.
+export function interruptedNotice(ui: Client["ui"]) {
+  const text = " F6 return · Queue interrupted";
+  return ui.showOverlay(
+    {
+      invalidate() {},
+      render: (width) => [paint("accent", truncateToWidth(text, width))],
+    },
+    { width: "100%", anchor: "top-center", nonCapturing: true },
+  );
+}
 
 // Local only: never use an extension dialog, the prompt editor or RPC for consent.
 export class QueueQuit {

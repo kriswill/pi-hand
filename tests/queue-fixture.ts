@@ -20,18 +20,17 @@ function host(
   owned = true,
   windows = false,
   followUp: FollowUpKey = windows ? "Ctrl+Q" : "Alt+Enter",
+  isolated = true,
 ) {
-  const owner = new WaitingQueue("synthetic");
   const sent: Array<unknown> = [];
   const app = wire(
     { cwd: process.cwd(), bin: "unused", args: ["--no-session"], env: {} },
     { send: (v) => String(sent.push(v)), close() {}, async run() {} },
     {
       boot: { reloadStarted: 0, reloadId: undefined, incoming: undefined },
-      scripted: false,
+      scripted: !owned,
       windows,
       followUp,
-      waiting: owned ? owner : undefined,
     },
   );
   const { client, drafts } = app,
@@ -50,6 +49,7 @@ function host(
   });
   Object.defineProperty(terminal, "rows", { value: 18, configurable: true });
   session.state = state.data;
+  const owner = listOnly(app, isolated);
   session.ready = true;
   client.run.event({ type: "agent_start" });
   ui.start();
@@ -66,6 +66,17 @@ function host(
       ui.stop();
     },
   };
+}
+// The list by itself: every prompt is held here, as it is once Pi has returned
+// its queue, and nothing goes back. queue-handoff.test.ts covers Pi's side.
+function listOnly({ queue }: ReturnType<typeof wire>, isolated: boolean) {
+  const owner = queue?.owner ?? new WaitingQueue();
+  owner.adopt(state.data.sessionId);
+  if (queue && isolated) {
+    Object.defineProperty(queue.handoff, "holding", { get: () => true });
+    queue.handoff.advance = () => undefined;
+  }
+  return owner;
 }
 function gestures(
   ui: ReturnType<typeof wire>["client"]["ui"],

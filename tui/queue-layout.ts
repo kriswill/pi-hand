@@ -1,6 +1,7 @@
 import {
   CURSOR_MARKER,
   matchesKey,
+  parseKey,
   stripTerminalSequences,
   truncateToWidth,
   visibleWidth,
@@ -90,6 +91,14 @@ export function aroundCursor(rows: ReadonlyArray<string>, room: number) {
   };
 }
 
+// Something the operator pressed, not a pointer move or a terminal's report.
+export function pressed(data: string) {
+  return (
+    parseKey(data) !== undefined ||
+    /^[^\p{Cc}]/u.test(data) ||
+    data.startsWith("\u001b[200~")
+  );
+}
 export function motion(key: string) {
   if (matchesKey(key, "alt+up") || matchesKey(key, "alt+k")) {
     return -1;
@@ -101,7 +110,8 @@ export function motion(key: string) {
 }
 export function title(item: WaitingItem) {
   const lane = item.lane === "steer" ? "Steer" : "Later";
-  return `#${item.id} ${lane}${item.pictures.length ? ` +${item.pictures.length} img` : ""}`;
+  const source = item.foreign ? " (extension)" : "";
+  return `#${item.id} ${lane}${source}${item.pictures.length ? ` +${item.pictures.length} img` : ""}`;
 }
 const label = (item: WaitingItem) =>
   `⠿ ${title(item)}  ${clean(item.text).trim().replaceAll(/\s+/gu, " ")}`;

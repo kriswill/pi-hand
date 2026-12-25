@@ -76,9 +76,9 @@ function waiting(open: Open) {
   });
 }
 function commands(open: Open) {
-  // The list holds plain prompts only. Pi expands templates and skills.
+  // Pi expands templates and skills, but not ahead of the prompts held here.
   for (const name of ["/review", "/review tests", "/skill:tidy"]) {
-    test(`${name} goes to Pi once and leaves the list alone`, () => {
+    test(`${name} waits behind held prompts as typed`, () => {
       using h = open();
       h.client.menu.items = catalog([
         { name: "review", source: "prompt" },
@@ -86,15 +86,18 @@ function commands(open: Open) {
         { name: "skill:tidy", source: "skill" },
       ]);
       h.key("first", ctrlQ, ...Array.from(name), ctrlQ, repeat, ctrlQ);
-      expect(h.sent).toMatchObject([
-        { type: "prompt", message: name, streamingBehavior: "followUp" },
-      ]);
+      expect(h.sent).toEqual([]);
       for (let press = 0; press < 3; press++) {
         h.key(undo);
         expect(text(h)).toBe("");
       }
-      expect(h.owner.count).toBe(1);
+      expect(h.owner.count).toBe(2);
       expect(h.owner.take("followUp")?.text).toBe("first");
+      expect(h.owner.take("followUp")).toMatchObject({
+        text: name,
+        message: name,
+        pictures: [],
+      });
     });
   }
   for (const [draft, cue] of [
@@ -131,7 +134,7 @@ function editing(open: Open) {
     h.key("first", ctrlQ, "second", ctrlQ, "draft");
     h.drafts.pictures.add(pixel, "mine");
     const pictures = h.drafts.pictures.current;
-    h.click("queued here");
+    h.click("queued");
     h.key(enter, " edited", enter, down, del);
     expect(h.owner.take("followUp")).toBeUndefined();
     h.click("[Done]");
@@ -204,7 +207,7 @@ for (const key of ["\u001a", "\u001b[122;5u"]) {
   test(`list undo restores a removal, not the draft: ${JSON.stringify(key)}`, () => {
     using h = host(92, true, true);
     h.key("one", enter, "two", enter, "draft");
-    h.click("queued here");
+    h.click("queued");
     h.key(down, del);
     expect(screen(h)).not.toContain("#2 Steer");
     h.key(key);

@@ -20,6 +20,10 @@ export class Events {
     private readonly sync: SessionSync,
   ) {}
   receive(e: Event) {
+    this.controls.queue?.receive(e);
+    this.dispatch(e);
+  }
+  private dispatch(e: Event) {
     const { playback } = this.controls;
     if (this.previewEvent(e)) {
       return;
@@ -51,7 +55,7 @@ export class Events {
     redraw();
   }
 
-  private previewEvent(e: Parameters<Events["receive"]>[0]) {
+  private previewEvent(e: Event) {
     if (e.type === "agent_settled") {
       this.client.presentation.show?.();
     }
@@ -150,6 +154,8 @@ export class Events {
   private signal(signal: NonNullable<ReturnType<typeof readStatus>>) {
     const { session } = this.client;
     switch (signal.kind) {
+      case "announced":
+        return;
       case "unsent":
         return this.controls.drafts.returned();
       case "reload":

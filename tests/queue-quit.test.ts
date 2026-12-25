@@ -61,7 +61,7 @@ test("interrupted single edit and both attachment sets survive cancelling unavai
   h.key("original", enter);
   h.drafts.pictures.add(pixel, "private");
   const draft = h.drafts.pictures.current;
-  h.click("queued here");
+  h.click("queued");
   h.key(enter, " unfinished");
   question(h);
   h.key(f6, enter);
@@ -75,7 +75,7 @@ test("interrupted single edit and both attachment sets survive cancelling unavai
   expect(h.drafts.pictures.current).toBe(draft);
   expect(h.owner.paused).toBe(true);
   h.session.ready = true;
-  h.click("queued here");
+  h.click("queued");
   expect(h.capture("recovered")).toContain("original unfinished");
   h.key(esc);
   h.click("Done");
@@ -161,7 +161,7 @@ test("Unix EOF, repeated keys and clicks do not discard; cancel preserves editor
 test("revoked during one inline edit: no disclosure, cancel then deliberate enhanced quit", () => {
   using h = host(36, true, true);
   h.key("private", enter);
-  h.click("queued here");
+  h.click("queued");
   h.key(enter, " typing");
   h.owner.revoke();
   h.events.receive({ type: "agent_settled", aborted: false });

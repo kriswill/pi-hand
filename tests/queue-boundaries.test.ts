@@ -158,7 +158,7 @@ function countedArrivals() {
           late(h, "new later", "followUp");
           resize(h, width, 14);
           if (removed) {
-            h.click("queued here");
+            h.click("queued");
           }
           expect(text(h)).toContain("+2 new · Done sends them too");
           expect(text(h)).not.toContain("No prompts left");

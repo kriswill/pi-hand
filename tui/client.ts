@@ -1,4 +1,4 @@
-import type { WaitingQueue } from "./waiting.ts";
+import { WaitingQueue } from "./waiting.ts";
 import { QueueControls } from "./queue-controls.ts";
 import { Shell } from "./shell.ts";
 import type { Workspace } from "../src/client-channel.ts";
@@ -176,7 +176,6 @@ type Wiring = {
   allowSubmit?: (text: string) => boolean;
   windows?: boolean;
   followUp?: FollowUpKey;
-  waiting?: WaitingQueue;
 };
 // Each RPC connection gets its own controllers. Only boot metadata and an
 // explicitly held reload draft survive a frontend restart.
@@ -192,7 +191,6 @@ export function wire(
     allowSubmit,
     windows,
     followUp = windows ? "Ctrl+Q" : followUpKey(),
-    waiting,
   }: Wiring,
 ) {
   const pending = () => restart.pending();
@@ -205,9 +203,10 @@ export function wire(
   const playback = new Playback(client);
   const models = new ModelControls(client);
   const restart = new Restart(client, drafts, models, boot, startup, exit);
-  const queue = waiting
-    ? new QueueControls(client, drafts, waiting, shutdown)
-    : undefined;
+  // The scripted demo submits its own prompts, so there is nothing to review.
+  const queue = scripted
+    ? undefined
+    : new QueueControls(client, drafts, new WaitingQueue(), shutdown);
   const shared = { drafts, models, stats, restart, playback };
   const sync = new SessionSync(client, shared, signedIn);
   const actions = new SessionActions(client, drafts, sync, exit);

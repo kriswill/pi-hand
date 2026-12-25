@@ -102,6 +102,10 @@ function activityRows(
 const holdingHint =
   process.platform === "win32" ? "Backspace edits" : "Ctrl+C clears";
 
+// Without a list to open. Otherwise its own count sits above the prompt.
+const plainCount = ({ session, run }: Client) =>
+  run.queued && !session.queue ? [`${run.queued} queued`] : [];
+
 function progress(
   client: Client,
   drafts: Drafts,
@@ -121,9 +125,7 @@ function progress(
     if (drafts.readingClipboard) {
       rows.push("Reading clipboard image… Esc cancels");
     }
-    if (run.queued) {
-      rows.push(`${run.queued} queued`);
-    }
+    rows.push(...plainCount(client));
     if (terminal.rows < 14 || width < 26) {
       edit.finish();
     }

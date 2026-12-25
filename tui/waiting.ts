@@ -5,6 +5,10 @@ export type WaitingInput = {
   readonly text: string;
   readonly lane: Lane;
   readonly pictures: ReadonlyArray<Attachment>;
+  // What Pi receives for a template or skill. Other prompts send their text.
+  readonly message?: string;
+  // Queued by an extension. Pi returned only its text, already expanded.
+  readonly foreign?: boolean;
 };
 export type WaitingItem = WaitingInput & { readonly id: number };
 export type RunState = "active" | "finishing" | "stopped" | "closed";
@@ -15,8 +19,8 @@ function eligible(text: string) {
   return !!text.trim() && !/^\s*[!/]/u.test(text) && !/[\r\t]/u.test(text);
 }
 
-// One instance for one exclusively owned assignment. No RPC submissions,
-// native queue mirrors, wake-ups or automatic migration between runs.
+// Prompts taken back from Pi, and any typed while those wait. Pi's own queue
+// holds everything else. No RPC submissions or wake-ups here.
 export class WaitingQueue {
   private items: Array<WaitingItem> = [];
   private next = 1;
@@ -28,7 +32,16 @@ export class WaitingQueue {
   private state: RunState = "active";
   private lost = false;
   private held = false;
-  constructor(readonly sessionId: string) {}
+  constructor(private session = "") {}
+  get sessionId() {
+    return this.session;
+  }
+  // An empty list may follow the client into another session.
+  adopt(session: string) {
+    if (this.available && !this.count && !this.transaction) {
+      this.session = session;
+    }
+  }
   get count() {
     return this.items.length;
   }
@@ -52,6 +65,12 @@ export class WaitingQueue {
   stop() {
     this.state = "stopped";
   }
+  // A new run releases what an earlier Stop held.
+  resume() {
+    if (this.state !== "closed") {
+      this.state = "active";
+    }
+  }
   close() {
     this.state = "closed";
   }
@@ -61,7 +80,11 @@ export class WaitingQueue {
     this.transaction = undefined;
   }
   append(input: WaitingInput) {
-    if (!this.available || this.blocked || !eligible(input.text)) {
+    if (
+      !this.available ||
+      this.blocked ||
+      (input.message === undefined && !eligible(input.text))
+    ) {
       return false;
     }
     this.revision++;
@@ -72,13 +95,38 @@ export class WaitingQueue {
     });
     return true;
   }
-  // A poll can take only a still-owned item. Once taken it is absent from
-  // snapshots. The caller must supply the actual lane opportunity, not a timer.
-  take(lane: Lane) {
+  // What Pi returned goes ahead of anything typed since. Keep it verbatim: it
+  // was already accepted once.
+  load(inputs: ReadonlyArray<WaitingInput & { id?: number }>, busy: boolean) {
+    if (!this.count) {
+      this.state = busy ? "active" : "finishing";
+      this.held = false;
+    }
+    if (!this.count && inputs.every(({ id }) => id === undefined)) {
+      this.next = 1;
+    }
+    const rows = inputs.map((input) => ({
+      ...input,
+      id: input.id ?? this.next++,
+    }));
+    this.items.unshift(...rows);
+    this.revision++;
+  }
+  get first() {
+    return this.items[0];
+  }
+  // Pi refused it, so it is first in line again.
+  putBack(item: WaitingItem) {
+    this.items.unshift(item);
+    this.revision++;
+  }
+  // Only a still-owned item can be taken. Once taken it is absent from
+  // snapshots. Without a lane, the next one in order.
+  take(lane?: Lane) {
     if (this.paused || !this.available) {
       return;
     }
-    const i = this.items.findIndex((row) => row.lane === lane);
+    const i = this.items.findIndex((row) => !lane || row.lane === lane);
     if (i >= 0) {
       this.revision++;
       return this.items.splice(i, 1)[0];
@@ -86,7 +134,12 @@ export class WaitingQueue {
     return;
   }
   withdraw() {
-    if (this.available && !this.transaction && this.count === 1) {
+    if (
+      this.available &&
+      !this.transaction &&
+      this.count === 1 &&
+      !this.first?.foreign
+    ) {
       this.held = false;
       this.revision++;
       return this.items.pop();
@@ -152,11 +205,20 @@ export class QueueEdit {
     this.staged = this.previous.pop() ?? this.staged;
   }
   edit(id: number, text: string) {
-    if (!eligible(text) || !this.staged.some((x) => x.id === id)) {
+    const row = this.staged.find((x) => x.id === id);
+    if (!row || row.foreign) {
       return false;
     }
+    // Saving without a change keeps a template or skill as it was.
+    if (row.message !== undefined && text === row.text) {
+      return true;
+    }
+    if (!eligible(text)) {
+      return false;
+    }
+    const { message: _sent, ...plain } = row;
     return this.replace(
-      this.staged.map((x) => (x.id === id ? { ...x, text } : x)),
+      this.staged.map((x) => (x.id === id ? { ...plain, text } : x)),
     );
   }
   remove(id: number) {

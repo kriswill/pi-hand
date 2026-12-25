@@ -1,6 +1,7 @@
 import type { QueueControls } from "./queue-controls.ts";
 import { exclusive } from "./interruption.ts";
 import type { Client, Controls } from "./client.ts";
+import type { Attachments } from "./attachments.ts";
 import type { SessionSync } from "./session-sync.ts";
 import { helpPanel, resolveCommand } from "./commands.ts";
 import { updateWarnings } from "./doctor.ts";
@@ -108,7 +109,7 @@ export class Submission {
       redraw();
       return;
     }
-    if (action.kind === "text" && this.queue?.enqueue(text, followUp)) {
+    if (this.behind(action, text, followUp)) {
       redraw();
       return;
     }
@@ -130,6 +131,26 @@ export class Submission {
     redraw();
   }
 
+  // While earlier prompts wait here, a new one must not overtake them.
+  // Extension commands never queue, so they still run at once.
+  private behind(
+    action: ReturnType<typeof resolveCommand>,
+    text: string,
+    followUp: boolean,
+  ) {
+    if (action.kind === "text") {
+      const known = !!this.client.session.state?.model;
+      return (
+        !(known && this.unsupportedImages()) &&
+        this.queue?.enqueue(text, followUp)
+      );
+    }
+    return (
+      action.kind === "remote" &&
+      action.source !== "extension" &&
+      this.queue?.enqueue(text, followUp, action.message)
+    );
+  }
   private copy() {
     const { chat, menu } = this.client;
     if (!chat.copy?.choose(menu, () => this.client.editor.setText(""))) {
@@ -305,6 +326,7 @@ export class Submission {
     if (id) {
       this.resetHandoff(slash);
       drafts.sent(id, { text, pictures: staged });
+      this.record(id, { text, pictures: staged }, action, followUp);
       if (followUp) {
         this.forgetFollowUp(action);
       }
@@ -313,6 +335,23 @@ export class Submission {
     if (!id) {
       drafts.restore({ text, pictures: staged, unsent: true });
     }
+  }
+  // Pi keeps only the final text. Remember what was typed and attached.
+  private record(
+    id: string,
+    {
+      text,
+      pictures = [],
+    }: { text: string; pictures?: Attachments["current"] },
+    action: ReturnType<typeof resolveCommand>,
+    followUp: boolean,
+  ) {
+    this.queue?.handoff.sent(id, {
+      text,
+      pictures,
+      lane: followUp ? "followUp" : "steer",
+      message: action.kind === "remote" ? action.message : undefined,
+    });
   }
   private unsupportedImages() {
     return (

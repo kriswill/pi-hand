@@ -63,7 +63,7 @@ function recovered(key: string) {
       const before = draftState(h);
       // Reopening while still collapsed must not wear the edit away.
       for (let round = 0; round < 2; round++) {
-        h.click("queued here");
+        h.click("queued");
         expect(text(h)).toContain(keep);
         expect(h.editor.focused).toBe(false);
         h.key(key);
@@ -71,7 +71,7 @@ function recovered(key: string) {
         pressesAfterClose(h, key);
       }
       resize(h, cols, 30);
-      h.click("queued here");
+      h.click("queued");
       expect(text(h)).toContain("alpha plus");
       h.click("[Save]");
       expect(h.owner.paused).toBe(true);
@@ -96,7 +96,7 @@ function resized(key: string) {
     h.key("late", enter);
     expect(h.sent).toEqual([]);
     resize(h, 56, 24);
-    h.click("queued here");
+    h.click("queued");
     h.key("X", enter);
     expect(text(h)).toContain("one morXe");
     expect(text(h)).not.toContain("#3 Steer");
@@ -117,7 +117,7 @@ function resized(key: string) {
     pressesAfterClose(h, key);
     expect(h.owner.count).toBe(2);
     resize(h, 56, 24);
-    h.click("queued here");
+    h.click("queued");
     expect(text(h)).toContain("1 edit");
     h.key("\u001a");
     expect(text(h)).toContain("#2 Steer");
@@ -133,12 +133,12 @@ function scrolled(key: string) {
     interrupt(h);
     h.editor.setText("a\nb\nc");
     h.key(wheelUp, wheelUp);
-    h.click("queued here");
+    h.click("queued");
     expect(text(h)).toContain(keep);
     h.key(key);
     pressesAfterClose(h, key);
     h.key(...Array.from({ length: 12 }, () => wheelDown));
-    h.click("queued here");
+    h.click("queued");
     expect(text(h)).toContain("one more");
     expect(h.editor.getText()).toBe("a\nb\nc");
   });
@@ -146,7 +146,7 @@ function scrolled(key: string) {
     using h = chatty();
     h.key("one", enter, "two", enter);
     h.editor.setText("a\nb\nc");
-    h.click("queued here");
+    h.click("queued");
     h.key(enter, " more", wheelUp);
     expect(h.client.ui.getScreenLines().join("\n")).toContain(keep);
     h.key(key);
@@ -171,7 +171,7 @@ test("a bare repeat across a resize closes held, never finishes", () => {
   h.key(esc, esc);
   expect([h.owner.paused, h.sent.length]).toEqual([true, 0]);
   resize(h, 56, 24);
-  h.click("queued here");
+  h.click("queued");
   h.key(esc);
   expect(h.owner.take("steer")?.text).toBe("one");
 });
@@ -196,7 +196,7 @@ test("an unchanged collapsed list still finishes on one Escape", () => {
 });
 test("a question after closing cannot be approved or lose the edit", () => {
   using h = interrupted(56, 11, 3);
-  h.click("queued here");
+  h.click("queued");
   h.key(esc);
   h.events.receive({
     type: "extension_ui_request",
@@ -211,7 +211,7 @@ test("a question after closing cannot be approved or lose the edit", () => {
   h.key(esc);
   h.sent.length = 0;
   resize(h, 56, 30);
-  h.click("queued here");
+  h.click("queued");
   expect(text(h)).toContain("alpha plus");
   expect(h.owner.paused).toBe(true);
 });

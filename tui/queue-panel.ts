@@ -106,6 +106,10 @@ export class QueuePanel {
     if (!row) {
       return;
     }
+    if (row.foreign) {
+      this.hint = "Queued by an extension · move or remove only";
+      return;
+    }
     if (this.inline) {
       const text = this.inline.getExpandedText();
       if (!this.edit.edit(row.id, text)) {

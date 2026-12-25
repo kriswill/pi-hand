@@ -58,7 +58,17 @@ export function registerProfile(
     }
     return { messages: projectGuide(messages, profile.state.preview?.(ctx)) };
   });
+  announceTurns(pi);
   registerHand(profile);
+}
+// Pi announces every prompt it took from its queue before it builds a request,
+// and takes no more until that turn ends. Tell the client when that is done.
+function announceTurns(pi: ExtensionAPI) {
+  pi.on("context_with_system", (_event, ctx) => {
+    if (clientAttached(pi, ctx)) {
+      publish(ctx.ui, { kind: "announced", value: "1" });
+    }
+  });
 }
 function profileServices(
   pi: ExtensionAPI,
