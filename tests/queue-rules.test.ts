@@ -67,8 +67,10 @@ describe("what ends a Stop", () => {
     h.type(esc);
     h.pi.handles.add("only handled");
     h.type("only handled", enter);
+    expect(h.pi.commands.at(-1)).toEqual(["only handled", "steering", 0]);
     h.pi.begin();
     h.pi.read();
+    expect(h.screen()).toContain("[2 queued here] · wait for your next prompt");
     expect([h.owner.count, h.pi.waiting]).toEqual([2, []]);
   });
   test("a run that ended by itself just before it takes a prompt again", () => {

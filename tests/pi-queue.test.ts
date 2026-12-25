@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { PiQueue } from "../tui/pi-queue.ts";
 import type { Event } from "../tui/rpc.ts";
 
@@ -7,6 +7,11 @@ const user = (content: string) =>
     type: "message_start",
     message: { role: "user", content, timestamp: 0 },
   }) as const;
+const picture = {
+  id: 1,
+  name: "a.png",
+  picture: { type: "image" as const, mimeType: "image/png", data: "" },
+};
 const listed = (...followUp: Array<string>) =>
   ({ type: "queue_update", steering: [], followUp }) as const;
 const cleared = (...followUp: Array<string>): Event => ({
@@ -78,13 +83,7 @@ test("a note about a resized picture still matches the prompt", () => {
   pi.sent("p", {
     text: "look",
     lane: "followUp",
-    pictures: [
-      {
-        id: 1,
-        name: "a.png",
-        picture: { type: "image", mimeType: "image/png", data: "" },
-      },
-    ],
+    pictures: [picture],
   });
   pi.receive(listed("look"));
   pi.receive({
@@ -106,31 +105,59 @@ test("a note about a resized picture still matches the prompt", () => {
     1,
   ]);
 });
-test("a prompt without pictures never matches one with a note", () => {
-  const pi = queue(started, signal, listed("look"), {
+describe("a taken prompt with a picture is not the plain one beside it", () => {
+  for (const note of ["", "\n\n[Image: resized]"]) {
+    test(note ? "with a note about its size" : "of the same text", () => {
+      const pi = queue(started, signal, listed("look"), {
+        type: "turn_end",
+        message: user("").message,
+        toolResults: [],
+      });
+      // Pi has taken "look" with its picture. A plain "look" now steers.
+      pi.sent("p", { text: "look", lane: "steer", pictures: [] });
+      const followUp = ["look"];
+      pi.receive({ type: "queue_update", steering: ["look"], followUp });
+      pi.receive({
+        type: "response",
+        command: "prompt",
+        id: "p",
+        success: true,
+        data: { disposition: "queued" },
+      });
+      pi.entries
+        .filter((row) => row.lane === "followUp")
+        .forEach((row) => {
+          row.input = { text: "look", lane: "followUp", pictures: [picture] };
+        });
+      pi.ask("ask");
+      const content = [
+        { type: "text" as const, text: `look${note}` },
+        picture.picture,
+      ];
+      const message = { role: "user" as const, content, timestamp: 0 };
+      const taken = { type: "message_start", message } as const;
+      for (const event of [listed(), cleared("look"), taken, signal]) {
+        pi.receive(event);
+      }
+      expect(pi.collect()).toEqual({
+        rows: [{ text: "look", lane: "steer", pictures: [] }],
+        sent: 1,
+      });
+    });
+  }
+});
+test("what Pi returned for certain is not lost to a later equal prompt", () => {
+  const pi = queue(started, signal, listed("same"));
+  pi.ask("ask");
+  // Between our clear and its reply, an extension queues the same text.
+  const turn = {
     type: "turn_end",
     message: user("").message,
     toolResults: [],
-  });
-  // Pi has taken "look" with its picture. A plain "look" now steers.
-  pi.sent("p", { text: "look", lane: "steer", pictures: [] });
-  pi.receive({ type: "queue_update", steering: ["look"], followUp: ["look"] });
-  pi.receive({
-    type: "response",
-    command: "prompt",
-    id: "p",
-    success: true,
-    data: { disposition: "queued" },
-  });
-  pi.ask("ask");
-  const events = [listed(), cleared("look"), user("look\n\n[Image: resized]")];
-  for (const event of [...events, signal]) {
-    pi.receive(event);
-  }
-  expect(pi.collect()).toEqual({
-    rows: [{ text: "look", lane: "steer", pictures: [] }],
-    sent: 1,
-  });
+  } satisfies Event;
+  const later = [listed("same", "B"), turn, listed("B"), user("same")];
+  expect(rest(pi, listed(), ...later, cleared("same"))).toEqual([["same"], 0]);
+  expect(pi.count).toBe(1);
 });
 test("a list emptied by its last prompt is not taken for the clear", () => {
   const turn = {
