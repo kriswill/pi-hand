@@ -1,14 +1,14 @@
 // Per-session state: last valid settings, project approval and local notices.
-import { ConfigProblem } from "./config-file.ts";
-import { allowed, printable, resolvePin } from "./config-resolve.ts";
-import type { Access, Layer, Resolution } from "./config-resolve.ts";
-import type { Pin } from "./config-source.ts";
-import { merge } from "./guide-config.ts";
-import type { Settings } from "./guide-config.ts";
+import { ConfigProblem } from "./file.ts";
+import { allowed, printable, resolvePin } from "./resolve.ts";
+import type { Access, Layer, Resolution } from "./resolve.ts";
+import type { Files } from "./source.ts";
+import { merge } from "./schema.ts";
+import type { Settings } from "./schema.ts";
 
 export type Operator = {
   // Absent when nobody can answer. Never treated as consent.
-  confirm?: (title: string, message: string) => Promise<boolean>;
+  confirm?: (title: string, message: string) => Promise<boolean | undefined>;
   note: (text: string, kind: "info" | "warning" | "error") => void;
 };
 type Store = Access & { approve: (file: string, digest: string) => void };
@@ -32,9 +32,31 @@ function describe({ guide, introduction, reminders }: Settings) {
   }
   return rows.length ? rows.join("\n") : "No settings.";
 }
-export const approvalTitle = "Use this checkout’s pi-hand settings?";
+export const approvalTitle = "Use this project’s pi-hand settings?";
 export const approvalText = ({ path, settings }: Layer) =>
-  `${printable(path)}\n\n${describe(settings)}\n\nThis text guides the model. It does not grant tools or approvals. Any change to the file asks again.`;
+  `${printable(path)}\n\n${describe(settings)}\n\nThis text guides the model. It does not grant tools or approvals. Another version of the file asks again, unless you already decided on it.`;
+
+// Why this send stops although the settings themselves may be valid.
+type Held = { held: string; kind: "info" | "warning" };
+const dismissed: Held = {
+  held: "Project settings dialog dismissed.",
+  kind: "info",
+};
+// Yes means these exact contents. Never send with anything else instead.
+function honored(chosen: Layer, next: Resolution): Resolution | Held {
+  if (
+    next.layers.some(
+      (l) => l.path === chosen.path && l.digest === chosen.digest,
+    )
+  ) {
+    return next;
+  }
+  const note = next.rows.find((row) => row.name === "project")?.note;
+  const held = next.pending
+    ? "The project settings changed while the dialog was open."
+    : (next.problem ?? `Project settings not used: ${note}.`);
+  return { held, kind: "warning" };
+}
 
 export class ConfigSession {
   // The last valid settings. Undefined until this session has read some.
@@ -45,11 +67,11 @@ export class ConfigSession {
   private told?: string;
   private queue: Promise<unknown> = Promise.resolve();
   constructor(
-    private readonly pin: Pin,
+    private readonly pin: Files,
     private readonly store: Store,
   ) {}
   // One at a time: overlapping prompts must not overlap approval dialogs.
-  // Resolves to false when this session has never had valid settings.
+  // False stops this send, including when the operator dismissed approval.
   refresh(operator: Operator) {
     const turn = this.queue.then(() => this.read(operator));
     this.queue = turn.catch(() => undefined);
@@ -60,7 +82,14 @@ export class ConfigSession {
     return this.current;
   }
   private async read(operator: Operator) {
-    const next = await this.decide(resolvePin(this.pin, this.store), operator);
+    const next = await this.decide(
+      await resolvePin(this.pin, this.store),
+      operator,
+    );
+    if ("held" in next) {
+      operator.note(`${next.held} Nothing was sent.`, next.kind);
+      return false;
+    }
     if (!next.problem) {
       this.stale = false;
       this.accept(next.layers);
@@ -74,7 +103,10 @@ export class ConfigSession {
     operator.note(`${next.problem} Nothing was sent.`, "error");
     return false;
   }
-  private async decide(next: Resolution, operator: Operator) {
+  private async decide(
+    next: Resolution,
+    operator: Operator,
+  ): Promise<Resolution | Held> {
     const { pending } = next;
     if (
       !pending ||
@@ -84,19 +116,32 @@ export class ConfigSession {
     ) {
       return next;
     }
-    if (!(await operator.confirm(approvalTitle, approvalText(pending)))) {
+    let answer;
+    try {
+      answer = await operator.confirm(approvalTitle, approvalText(pending));
+    } catch {
+      return dismissed;
+    }
+    if (answer === undefined) {
+      return dismissed;
+    }
+    if (!answer) {
       this.declined = pending.digest;
       return next;
     }
     try {
       this.store.approve(pending.path, pending.digest);
     } catch (error) {
-      const why = ConfigProblem.is(error) ? `: ${error.message}` : "";
-      operator.note(`Could not save the approval${why}.`, "warning");
-      return next;
+      const why = ConfigProblem.is(error)
+        ? error.message
+        : "cannot write private state";
+      return {
+        held: `Could not save the approval: ${why}.`,
+        kind: "warning",
+      };
     }
     // Read again. An edit made during the dialog was not what they approved.
-    return resolvePin(this.pin, this.store);
+    return honored(pending, await resolvePin(this.pin, this.store));
   }
   private explain({ rows }: Resolution, operator: Operator) {
     const row = rows.find((r) => r.state === "blocked");
@@ -112,7 +157,7 @@ export class ConfigSession {
     const layers = last.layers.filter((layer) => allowed(layer, this.store));
     if (layers.length < last.layers.length) {
       operator.note(
-        "Project pi-hand settings withdrawn: trust or approval was removed.",
+        "Project pi-hand settings withdrawn: trust was removed or another version was approved.",
         "warning",
       );
       last = this.accept(layers);

@@ -1,3 +1,4 @@
+import manifest from "../package.json" with { type: "json" };
 import { expect, test } from "bun:test";
 import { loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -253,8 +254,21 @@ test("package and provenance must identify the workflow, commit, version and byt
       image:
         "https://raw.githubusercontent.com/kriswill/pi-hand/v1.2.3/media/demo.gif",
     },
+    dependencies: manifest.dependencies,
   };
   checkManifest(pkg, base.version);
+  for (const dependencies of [
+    undefined,
+    {},
+    { "smol-toml": "^1.9.1" },
+    { "smol-toml": "1.9.2" },
+    { "smol-toml": "1.9.1", other: "1.0.0" },
+    { other: "1.9.1" },
+  ]) {
+    expect(() => checkManifest({ ...pkg, dependencies }, base.version)).toThrow(
+      "Unexpected npm dependencies",
+    );
+  }
   expect(() => checkManifest({ ...pkg, scripts: {} }, base.version)).toThrow();
   const workflow = {
     repository: url,

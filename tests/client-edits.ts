@@ -184,6 +184,8 @@ assert.doesNotMatch(JSON.stringify(requests[0]?.tools), /sessionTitle/);
 fixture.reply = "Second task finished";
 keys("second task", "Enter");
 await waitFor("Second task finished");
+// An unsaved session never uses settings, so their absence is no news.
+assert.doesNotMatch(terminal.view.text(true), /settings\s+are\s+off/u);
 keys("/hand context", "Enter");
 const inventory = await waitFor("1 eligible");
 const pair = inventory.match(/(\w+) +assistant +Bash pair/)?.[1];

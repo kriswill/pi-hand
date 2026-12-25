@@ -5,7 +5,7 @@ import { contextCapabilities, sourceSession } from "./context/capabilities.ts";
 import { settledReceipts } from "./context/settled.ts";
 import { setupTitles } from "./titles.ts";
 import { setupRecall } from "./context/recall.ts";
-import { composePrompt, promptHints } from "./prompt.ts";
+import { composePrompt, projectGuide, promptHints } from "./prompt.ts";
 import { setupMonitor } from "./context/monitor.ts";
 import { setupTelemetry } from "./telemetry.ts";
 import { setupProposals } from "./context/proposals.ts";
@@ -46,11 +46,18 @@ export function registerProfile(
   standalone: boolean,
   dev = false,
   extra?: DevCommand,
+  guide?: (profile: Profile) => void,
 ) {
   const profile = profileServices(pi, standalone, dev, extra);
   startSessions(profile);
   configurePrompt(profile);
-  extra?.guide?.(profile);
+  guide?.(profile);
+  pi.on("context_with_system", ({ messages }, ctx) => {
+    if (!profile.enabled()) {
+      return;
+    }
+    return { messages: projectGuide(messages, profile.state.preview?.(ctx)) };
+  });
   registerHand(profile);
 }
 function profileServices(
@@ -386,8 +393,7 @@ function configurePrompt(profile: Profile) {
     state.policy = undefined;
     const prompt = composePrompt(event.systemPromptOptions, {
       standalone,
-      requestGuide:
-        !!profile.extra?.guide && canReload(ctx) && profile.extra.enabled(ctx),
+      requestGuide: state.guided?.(ctx) === true,
       dev: profile.dev,
       canReload: () => canReload(ctx),
       questions: questions(profile, ctx),
@@ -468,10 +474,11 @@ function showTelemetry(
   ctx.ui.notify(`pi-hand${telemetry.label(ctx) || " · telemetry off"}`, "info");
 }
 type ProfileState = {
-  // Set by the source-only guide. Installed clients leave all three unset.
+  // Set by the standalone clients' guide. pi --hand leaves all four unset.
   cue?: (ctx: ExtensionContext) => string | undefined;
   preview?: (ctx: ExtensionContext) => string | undefined;
   settings?: () => string;
+  guided?: (ctx: ExtensionContext) => boolean;
   installed: boolean;
   configureTitles?: ReturnType<typeof registerBash>;
   policy?: (ctx: ExtensionContext) => boolean;

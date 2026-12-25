@@ -55,7 +55,7 @@ bun - <<'JS'
   assert.deepEqual(artifacts("build","upload"),["pi-hand-npm","consumer-policy","pi-hand-windows"]);
   const all = Bun.spawnSync(["bash","scripts/ci.sh","list","distribution"]);
   assert.equal(all.exitCode,0);
-  assert.deepEqual(all.stdout.toString().trim().split("\n"),["login","update","package","windows"]);
+  assert.deepEqual(all.stdout.toString().trim().split("\n"),["login","update","settings","package","windows"]);
   assert.equal(jobs.consumer.needs,"build");
   assert.deepEqual(jobs.consumer.strategy.matrix.os,["ubuntu-latest","windows-latest","macos-latest"]);
   assert.deepEqual(artifacts("consumer","download"),artifacts("build","upload"));
@@ -128,14 +128,14 @@ cd "$work"
 printf 'echo login\n' > tests/installed-login.sh
 printf 'echo update\n' > tests/installed-update.sh
 printf '#!/bin/sh\nexit 85\n' > bin/npm
-printf '#!/bin/sh\nexit 86\n' > bin/bun
+printf '#!/bin/sh\n[ "$1" = tests/packaged-settings.ts ] || exit 86\n' > bin/bun
 chmod +x bin/*
 original_path=$PATH
 (
   unset PI_HAND_TEST_BIN
   export PATH="$work/bin:$PATH"
   result=$(bash scripts/ci.sh installed)
-  [[ $result == $'==> login\nlogin\n==> update\nupdate' ]]
+  [[ $result == $'==> login\nlogin\n==> update\nupdate\n==> settings' ]]
   status=0
   bash scripts/ci.sh packages || status=$?
   [[ $status == 85 ]]

@@ -68,7 +68,7 @@ try {
   const refused = await run(proactive, `pictx exclude ${id}`, [
     "--hand-confirm-edits",
   ]);
-  assert.match(JSON.stringify(refused.first.messages[0]), /Run pictx alone/);
+  assert.match(JSON.stringify(refused.first.messages[0]), /Bare pictx in Bash/);
   assert.equal(refused.dialogs, 1);
   assert.ok(originalPresent(refused));
   assert.match(refused.output, /Not approved/);

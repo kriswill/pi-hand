@@ -206,7 +206,7 @@ For a comparison, start a separate session with `PI_HAND_DEV_CHECKPOINTS=0 bun s
 
 ### Settled edit receipts and script edits (development candidate)
 
-These run only in a trusted saved `bun start --hand-confirm-edits` session at its own checkout root on Linux or macOS, with the default prompt and Bash enabled. Installed clients, the extension, `--hand-pictx` and the default automatic mode are unchanged.
+These run only in a trusted saved `bun start --hand-confirm-edits` session at its own checkout root on Linux or macOS, with the default prompt and Bash enabled. For installed clients, the extension, `--hand-pictx` and the default automatic mode, receipts and export are unchanged. Installed clients and the `pi --hand` extension also get the shared evidence list from bare `pictx`.
 
 After you confirm `pictx summarize ID TEXT`, every later request shows the current state in place of that call’s saved “Proposal queued” text:
 
@@ -228,56 +228,18 @@ Each export allows one apply. The copy is deleted after that attempt, when the r
 
 In these sessions, an empty `pictx` also lists export and apply. Run `bun tests/dev-receipts.ts` for the loopback wire checks.
 
-### Context reference and settings (development candidate)
+### Context reference and settings
 
-In a trusted, saved `bun start` session on Linux or macOS, with Bash, the default prompt and context edits available, the model sees a short pictx reference in the request copy of its system prompt. It lists only the commands this session can use now. No tool call, message or history entry is added. Installed clients, the extension and Windows source sessions do not have it.
+`bun start` reads the same [settings files](CLIENT.md#settings) as an installed client, with the same code in `src/config/`. Only these points differ:
 
-`pictx system-prompt` in Bash prints **only** that block, never the rest of the prompt or your settings files. Like any command, it stays in history. The reference grants nothing: edits, export and recall keep their own approvals.
+- **The project is the checkout.** Its `.pi-hand/config.toml` is the project file. On Linux and macOS, start new sessions and `bun start config show` from the checkout’s root. pi-hand refuses other starting directories: Bun can load code and environment files from the directory it starts in before pi-hand runs. `--help`, `--version` and a live reload are exempt. On Windows, a start from elsewhere runs with settings off instead, and says so. **Never run Bun from a directory you do not trust.**
+- **Isolation.** The checkout’s own `bunfig.toml` turns automatic `.env` loading off for `bun start`. `./pi-hand` works in any project, so it passes `--no-env-file --config=/dev/null` to Bun, like the npm launcher. `./pi-hand` starts the `pi` on your PATH: if that is itself a Bun program without those flags, Bun reads the project’s files for it. Approvals and saved trust stay out of the project’s reach, but [other effects do not](CLIENT.md#launchers-and-the-project-folder).
+- **Live reloads** keep the session’s chosen files. A project version you declined may be offered again after one.
+- **Export and settled receipts** stay in `bun start --hand-confirm-edits` sessions.
 
-```toml
-[pictx]
-guide = "inline" # inline | first-call | off
-introduction = "Retain the measurements you still need."
+The `pi --hand` extension reads no settings files. Every client replaces superseded pi-hand preambles when a session is resumed under another profile.
 
-# Omit this table to inherit. An empty table turns inherited reminders off.
-[pictx.reminders]
-"20" = "Keep new observations focused."
-"40" = "At a natural break, review earlier results with pictx."
-"80" = "Before more large reads, use pictx to review earlier results."
-```
-
-- `inline` is the default, without reminders. No file is needed.
-- `first-call` asks the model to run `pictx` first instead. It is a request, not an enforced call. If an edit is declined or input is queued, the instruction is withdrawn until edits are available again.
-- `off` keeps only the fixed protections, which appear in every mode.
-
-#### Settings files
-
-| Start | Settings |
-|---|---|
-| `bun start --config PATH` | Built-in values plus **only** this file |
-| `PI_HAND_CONFIG=PATH bun start` | The same, when `--config` is absent |
-| `bun start` | Built in, then your personal file, then this checkout’s approved `.pi-hand/config.toml` |
-
-Start from the checkout’s root, as for every `bun start` session. The session works there, so this is also the only project whose settings apply. pi-hand refuses other starting directories: Bun can load code and environment files from the directory it starts in before pi-hand runs. **Never run Bun from a directory you do not trust.**
-
-- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative.
-- **Safe files only:** personal and selected files must be regular files that other users cannot change. If your umask is 002, run `chmod go-w` on them. Links are refused, including those made by Home Manager; use `--config` with the link’s target.
-- **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders.
-- **Limits:** 8 KiB, known keys only, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. This does not judge meaning. Do not put secrets here.
-
-**Checkout settings need two decisions.** Pi must have a saved trust decision for the checkout (run `pi` there, then `/trust`; trust by default does not count). You must then approve the exact contents, shown before the first request with No selected. Any change asks again. A decline keeps your other settings and lasts for the session, until a live reload. Removing Pi’s trust applies from your next message.
-
-**While a session runs,** the chosen files stay fixed, including across live reloads. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. If a session has never had valid settings, nothing is sent and your text and images return to the editor. Changed settings can cost cache reuse.
-
-`bun start config show` lists the files used or ignored, each value’s source and a 12-character identifier. It never prints your wording, contacts a model or starts a session. It predicts from saved trust and approvals; compare its identifier with `/hand` in the session.
-
-Approvals and reminder markers live in `$XDG_STATE_HOME/pi-hand` (default `~/.local/state/pi-hand`), never beside a settings file. Delete a file under `approvals` there to withdraw that approval. Installed clients reject `--config` and ignore `PI_HAND_CONFIG`. Windows source sessions refuse both.
-
-#### Reminders
-
-Milestones require compatible, enabled per-call telemetry. Pi’s estimate is not an edit target. The first reading establishes a baseline. A jump uses the highest new level, not a backlog. Insufficient headroom, disabled compaction, no eligible originals or a paused edit path substitutes a narrow-read cue. While configured, cues replace overlapping simple pressure prompts, not reserve checks. Each reached configured level (including skipped levels) claims a private empty file in the personal state directory before dispatch. The hash scopes it to session, latest compaction entry and level. Branches sharing a session and compaction share claims conservatively. Reopening, dips and retries cannot replay a claimed level while these files remain. They persist until removed; no automatic cleanup. A failed claim skips the cue. This is at-most-once scheduling, not proof the provider received anything.
-
-Results become eligible only after a later message from you. During one long task, a cue is therefore usually the narrow-read text, and its level is still used up. After switching branches in a session, a level reached on the other branch stays silent.
+`Bun.TOML.parse` reads the file where it exists. Node loads [`smol-toml`](https://github.com/squirrelchat/smol-toml) when it first has a file to parse, and never otherwise. An error from either is final. pi-hand checks the parsed values itself, so both give the same settings and identifier.
 
 Run `bun tests/inline-guide.ts`, `bun tests/inline-lifecycle.ts`, `bun tests/config-wire.ts` and `bun tests/config-terminal.ts` for the loopback checks. The responder scripts every call and reports synthetic usage, so these checks show delivery, not model behavior or cache use.
 

@@ -59,7 +59,7 @@ bun run ci
 bun run ci:build          # npm tarball, Windows ZIP and checksum
 bun run ci:terminal       # lint fixtures, native and standalone TUI, shell, product
 bun run ci:development    # Bun setup and live reload
-bun run ci:installed      # login, project trust and updates (requires npm tarball)
+bun run ci:installed      # login, project trust, updates and settings (requires npm tarball)
 bun run ci:packages       # npm lifecycle and ZIP checks (requires both distributions)
 bun run ci:distribution   # both of the above in sequence; does not rebuild
 bun run ci:consumer       # fresh npm install of that tarball on this host
@@ -76,15 +76,15 @@ A **PR check** tests the proposed change. A **qualification** tests a specific `
 
 | Event | What runs |
 | --- | --- |
-| Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test and version check. No release artifacts. |
-| Push to `main` | Build distributions in parallel with terminal and development tests. Check lint, login, update, installed-package and Windows ZIP behavior. Do not repeat PR formatting, typecheck, unit tests or source loopback suites. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
+| Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test, version check and settings launch rules. No release artifacts. |
+| Push to `main` | Build distributions in parallel with terminal and development tests. Check lint, login, update, settings, installed-package and Windows ZIP behavior. Do not repeat PR formatting, typecheck, unit tests or source loopback suites. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
 | Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
 | Signed version tag | Validate the qualified artifact, request protected npm approval if enabled, upload, then independently verify registry availability. |
 
 On a cache miss, `build`, `terminal` and `development` start independently. After `build` succeeds, three groups run in parallel:
 
-- `installed` downloads the npm tarball and tests login, project trust and updates against the frozen checkout dependencies. It needs neither a separate stock Pi installation nor the ZIP.
+- `installed` downloads the npm tarball and tests login, project trust, updates and settings (on Node and Bun) against the frozen checkout dependencies. It needs neither a separate stock Pi installation nor the ZIP.
 - `packages` downloads the same tarball and the Windows ZIP with its checksum. It installs pinned stock Pi for npm integration and checks the Windows installer on Linux.
 - The checkout-free `consumer` matrix tests fresh installs on Ubuntu, macOS and Windows.
 
@@ -119,7 +119,7 @@ Offline contracts: `bash tests/ci-workflow.sh` (including synthetic archive down
 3. **Keep scripts disabled.** CI, worktree provisioning and both self-updaters pass `--ignore-scripts` explicitly. The update tests check the actual package-manager arguments.
 4. **Review dependency hooks before release.** Block new or changed install hooks in the fresh consumer graph. Reviewing a hook does not enable it.
 
-To check a public release independently, run `npm view @kriswill/pi-hand@latest scripts --json` (or substitute `@next`). Expect no scripts. This checks pi-hand’s own manifest, not its dependencies. To verify operation, follow the [installation instructions](../README.md#standalone-terminal) with `--ignore-scripts` and run `pi-hand --self-test`.
+To check a public release independently, run `npm view @kriswill/pi-hand@latest scripts --json` (or substitute `@next`). Expect no scripts. The only dependency is `smol-toml`, at an exact version; the release check refuses any other entry in `dependencies`. This checks pi-hand’s own manifest, not its dependencies. To verify operation, follow the [installation instructions](../README.md#standalone-terminal) with `--ignore-scripts` and run `pi-hand --self-test`.
 
 `bun run check:npm` and the Linux, macOS and Windows consumer jobs inspect the **fresh npm installation of the tested tarball**, not the checkout lockfile. They install with `--ignore-scripts` and scan the installed packages, including nested and scoped copies, before starting the client. The table appears in the log and GitHub job summary. No extra install or scanner dependency is required.
 

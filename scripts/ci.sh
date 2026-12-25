@@ -49,6 +49,7 @@ task() {
     zip) bun run release:windows ;;
     login) bash tests/installed-login.sh ;;
     update) bash tests/installed-update.sh ;;
+    settings) bun tests/packaged-settings.ts ;;
     package)
       : "${PI_HAND_TEST_BIN:?Install pinned stock Pi before the package task}"
       bun run check:npm ;;
@@ -63,7 +64,7 @@ suite() {
     terminal) set -- lint native standalone shell product ;;
     development) set -- reload ;;
     build) set -- npm zip ;;
-    installed) set -- login update ;;
+    installed) set -- login update settings ;;
     packages) set -- package windows ;;
     distribution) suite installed "$mode"; suite packages "$mode"; return ;;
     *) echo "Unknown CI suite: $1" >&2; exit 2 ;;

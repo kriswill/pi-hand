@@ -55,6 +55,24 @@ export function runtimeFiles(root = process.cwd()) {
 
 const commonBundles = ["tui/main", "tests/native-rpc"];
 const licenses = ["LICENSE.md", "THIRD_PARTY_NOTICES.md"];
+// npm installs this dependency. The Windows ZIP has no installer for it and
+// takes only Pi's libraries from Pi, so it carries the package's runtime files.
+export const vendored = [
+  "LICENSE",
+  "package.json",
+  ...[
+    "date.js",
+    "error.js",
+    "extract.js",
+    "index.cjs",
+    "index.js",
+    "parse.js",
+    "primitive.js",
+    "stringify.js",
+    "struct.js",
+    "util.js",
+  ].map((file) => `dist/${file}`),
+].map((file) => `node_modules/smol-toml/${file}`);
 /** @param {string[]} files */
 export function layout(target, files) {
   if (target === "source") {
@@ -72,6 +90,7 @@ export function layout(target, files) {
         "windows/locate.mjs",
         "windows/start.mjs",
         "pi-hand.ps1",
+        ...vendored,
       ],
       aliases: [["docs/WINDOWS.md", "README.md"]],
       bundles: commonBundles,

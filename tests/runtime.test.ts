@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import {
   readFileSync,
+  readdirSync,
   mkdtempSync,
   rmSync,
   mkdirSync,
@@ -62,4 +63,19 @@ test("all runtime layouts stage nested extension modules and only source ships r
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the Windows ZIP carries smol-toml's runtime files and license, npm only depends on it", () => {
+  const packaged = "node_modules/smol-toml/";
+  const shipped = layout("windows", []).files.filter((file) =>
+    file.startsWith(packaged),
+  );
+  const runtime = readdirSync("node_modules/smol-toml", { recursive: true })
+    .map(String)
+    .filter((file) =>
+      /^(?:LICENSE|package\.json|dist.*(?<!\.d)\.c?[jt]s)$/u.test(file),
+    )
+    .map((file) => packaged + file.replaceAll("\\", "/"));
+  expect(shipped.toSorted()).toEqual(runtime.toSorted());
+  expect(layout("npm", []).files.join()).not.toContain("node_modules");
 });

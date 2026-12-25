@@ -5,12 +5,13 @@ import {
   getAgentDir,
   ProjectTrustStore,
 } from "@earendil-works/pi-coding-agent";
-import { ConfigProblem, readConfig, sha256 } from "./config-file.ts";
-import type { Kind } from "./config-file.ts";
-import { parseSettings } from "./guide-config.ts";
-import type { Settings } from "./guide-config.ts";
-import type { Layered, Pin } from "./config-source.ts";
+import { ConfigProblem, printable, readConfig, sha256 } from "./file.ts";
+import type { Kind } from "./file.ts";
+import { parseSettings } from "./schema.ts";
+import type { Settings } from "./schema.ts";
+import type { Files, Layered } from "./source.ts";
 
+export { printable };
 export type Layer = {
   origin: Kind;
   path: string;
@@ -26,6 +27,10 @@ export type Row = {
 export type Access = {
   trusted: (dir: string) => boolean | null;
   approved: (file: string) => string | undefined;
+  // Whether this session works in that folder. Absent before one exists.
+  here?: (dir: string) => boolean;
+  // Why no project file can be used, whatever is saved.
+  barred?: string;
 };
 export type Resolution = {
   rows: Array<Row>;
@@ -37,8 +42,7 @@ export type Resolution = {
 };
 // Pi trusts folders without its own project resources by default. That default
 // says nothing about our file, so require a decision someone actually saved.
-export function savedTrust(dir: string) {
-  const agent = getAgentDir();
+export function savedTrust(dir: string, agent = getAgentDir()) {
   try {
     return existsSync(join(agent, "trust.json"))
       ? new ProjectTrustStore(agent).get(dir)
@@ -48,19 +52,25 @@ export function savedTrust(dir: string) {
   }
 }
 export const projectFolder = (file: string) => dirname(dirname(file));
-export const allowed = (layer: Layer, access: Access) =>
-  layer.origin !== "project" ||
-  (access.trusted(projectFolder(layer.path)) === true &&
-    access.approved(layer.path) === layer.digest);
+const barred = (dir: string, access: Access) =>
+  access.barred ??
+  (access.here?.(dir) === false
+    ? "this session works in another folder"
+    : undefined);
+export function allowed(layer: Layer, access: Access) {
+  const dir = projectFolder(layer.path);
+  return (
+    layer.origin !== "project" ||
+    (!barred(dir, access) &&
+      access.trusted(dir) === true &&
+      access.approved(layer.path) === layer.digest)
+  );
+}
 
-// Paths can contain anything a repository chooses to put in them.
-export const printable = (path: string) =>
-  path.replaceAll(/[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, "�");
-
-function load(path: string, origin: Kind): Layer | Row {
+async function load(path: string, origin: Kind): Promise<Layer | Row> {
   try {
     const text = readConfig(path, origin);
-    const settings = parseSettings(text);
+    const settings = await parseSettings(text);
     return { origin, path, digest: sha256(text), settings };
   } catch (error) {
     if (!ConfigProblem.is(error)) {
@@ -82,12 +92,12 @@ function result(rows: Array<Row>, layers: Array<Layer>): Resolution {
       `The ${bad.name} configuration ${printable(bad.path ?? "")}: ${bad.note}.`,
   };
 }
-function project(
-  { project: path }: Layered,
+async function project(
+  { project: path, trust: how }: Layered,
   access: Access,
-): { value: Layer | Row; pending?: Layer } {
+): Promise<{ value: Layer | Row; pending?: Layer }> {
   if (!path) {
-    const note = "no .pi-hand/config.toml in this checkout";
+    const note = "no .pi-hand/config.toml in this folder";
     return { value: { name: "project", state: "none", note } };
   }
   const blocked = (note: string): Row => ({
@@ -96,18 +106,23 @@ function project(
     path,
     note,
   });
+  const dir = projectFolder(path);
+  const why = barred(dir, access);
+  if (why) {
+    return { value: blocked(why) };
+  }
   // Decide trust before opening the file.
-  const trust = access.trusted(projectFolder(path));
+  const trust = access.trusted(dir);
   if (trust !== true) {
     return {
       value: blocked(
         trust === false
-          ? "Pi does not trust this checkout"
-          : "no saved Pi trust for this checkout; run pi here and use /trust",
+          ? "Pi does not trust this folder"
+          : `no saved Pi trust for this folder; ${how ?? "run pi here and use /trust"}`,
       ),
     };
   }
-  const value = load(path, "project");
+  const value = await load(path, "project");
   if (isLayer(value) && !allowed(value, access)) {
     return {
       value: blocked("these contents are not approved"),
@@ -116,9 +131,12 @@ function project(
   }
   return { value };
 }
-export function resolvePin(pin: Pin, access: Access): Resolution {
+export async function resolvePin(
+  pin: Files,
+  access: Access,
+): Promise<Resolution> {
   if ("explicit" in pin) {
-    const value = load(pin.explicit, "selected");
+    const value = await load(pin.explicit, "selected");
     const note = `${pin.via} selects one complete file`;
     const others = (["personal", "project"] as const).map((name) => ({
       name,
@@ -130,9 +148,9 @@ export function resolvePin(pin: Pin, access: Access): Resolution {
       : result([value, ...others], []);
   }
   const personal: Layer | Row = pin.personal
-    ? load(pin.personal, "personal")
+    ? await load(pin.personal, "personal")
     : { name: "personal", state: "none", note: "no absolute user directory" };
-  const local = project(pin, access);
+  const local = await project(pin, access);
   const values = [personal, local.value];
   return {
     ...result(
