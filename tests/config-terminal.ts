@@ -138,7 +138,7 @@ async function overlappingDrafts() {
   terminal.write("First draft.\rSecond draft.\r");
   await wait("Use this project’s pi-hand settings?");
   keys("Escape");
-  const held = await wait("Rejected draft saved");
+  const held = await wait("Draft held in memory until you exit");
   assert.ok(held.includes("Second draft."));
   assert.equal(requests.length, count);
   fixture.reply = "SECOND SENT";
