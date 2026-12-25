@@ -352,9 +352,9 @@ Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review
 The Esc hint says what closing does:
 
 - **Esc done, resumes:** the rest go back to Pi in order, with their pictures. This also applies if the reply ended while the list was open, so closing the list can start the next prompt.
-- **Esc done, waits for your next prompt:** nothing starts. The prompts follow behind the next one you send. This applies after a Stop (Esc, Ctrl+C or **Stop**), and whenever you open the list while Pi is idle. The count then says `wait for your next prompt`.
+- **Esc done, waits for your next prompt:** nothing starts. The prompts follow behind the next one you send. This applies after a Stop (Esc, Ctrl+C or **Stop**), and whenever you open the list while Pi is idle. The count then says `wait for your next prompt`. A prompt you send before Pi has finished stopping returns to the editor with `Not queued · Pi is stopping`; send it again a moment later.
 
-If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cancels the wait. *Already sent* means that the model has that prompt or is about to get it, so it cannot be cancelled. Press Esc to stop the run instead.
+If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cancels the wait. If you write or attach something meanwhile, the list stays closed, the prompts go back unchanged and a note says `Queue unchanged · open it again when ready`. *Already sent* means that the model has that prompt or is about to get it, so it cannot be cancelled. Press Esc to stop the run instead.
 
 `held` in the count gives the reason that prompts have not gone back: Pi is compacting, Pi refused one, or the selected model takes no images. Pi-hand tries again after a compaction, when you send another prompt, or when you select a model that takes the pictures. Prompts held here must be sent or removed before `/new`, `/fork`, `/resume`, `/login` or `/quit`.
 

@@ -46,6 +46,11 @@ export class QueueReady {
   }
   // Whatever is in the composer stays there.
   get drafted() {
-    return !!(this.client.editor.getText() || this.drafts.pictures.count);
+    const { text, pictures } = this.composer;
+    return !!(text || pictures.length);
+  }
+  get composer() {
+    const text = this.client.editor.getText();
+    return { text, pictures: this.drafts.pictures.current };
   }
 }

@@ -1,0 +1,49 @@
+// A prompt with the same text as one that waits: Pi's own list loses sight of
+// the waiting one.
+import type { Lab } from "./queue-lab.ts";
+import type { Scene } from "./queue-scenes.ts";
+
+const later = "M-Enter";
+const wait = "wait for your next prompt";
+
+// Queue under START, stop, then send a prompt with the same text as the first.
+async function repeat(lab: Lab, ...waiting: Array<string>) {
+  await lab.queue(later, ...waiting);
+  lab.keys("Escape");
+  await lab.sees(`[${waiting.length} queued] · ${wait}`);
+  lab.keys("same", "Enter");
+  await lab.turn(2);
+  await lab.sees("REPLY-2");
+  await lab.sees(`[${waiting.length} queued] ↑ review`);
+}
+export const repeating: Record<string, Scene> = {
+  "the next prompt repeats a waiting one with a picture": {
+    async run(lab) {
+      await lab.begin();
+      const picture = await lab.picture();
+      await repeat(lab, "same", "B");
+      await lab.review("same", "B");
+      await lab.close();
+      await lab.settled();
+      lab.pictured([
+        ["START", []],
+        ["same", []],
+        ["same", [picture]],
+        ["B", []],
+      ]);
+    },
+  },
+  "a waiting prompt that the next one repeats can be cancelled": {
+    async run(lab) {
+      await lab.begin();
+      await repeat(lab, "same");
+      // The only one returns to the composer, unsent.
+      lab.keys("Up");
+      await lab.sees("Unsent");
+      lab.keys(...Array.from("same", () => "BSpace"));
+      await lab.sees("Write to the model");
+      await lab.settled();
+      lab.got(["START", "same"]);
+    },
+  },
+};

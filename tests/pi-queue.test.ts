@@ -63,7 +63,7 @@ test("a run an extension starts has no such first prompt", () => {
   const events = [started, listed(), cleared("same"), custom, user("same")];
   expect(rest(pi, ...events, signal)).toEqual([[], 1]);
 });
-test("a prompt that left the list before the clear is not counted again", () => {
+test("a prompt that left the list before the clear goes to the model once", () => {
   const pi = queue(started, signal, listed("same", "same"), {
     type: "turn_end",
     message: user("").message,
@@ -71,7 +71,7 @@ test("a prompt that left the list before the clear is not counted again", () => 
   });
   pi.ask("ask");
   const events = [listed("same"), listed(), cleared("same"), user("same")];
-  expect(rest(pi, ...events, signal)).toEqual([["same"], 0]);
+  expect(rest(pi, ...events, signal)).toEqual([["same"], 1]);
 });
 test("a note about a resized picture still matches the prompt", () => {
   const pi = queue(started, signal);
@@ -105,6 +105,77 @@ test("a note about a resized picture still matches the prompt", () => {
     [],
     1,
   ]);
+});
+test("a prompt without pictures never matches one with a note", () => {
+  const pi = queue(started, signal, listed("look"), {
+    type: "turn_end",
+    message: user("").message,
+    toolResults: [],
+  });
+  // Pi has taken "look" with its picture. A plain "look" now steers.
+  pi.sent("p", { text: "look", lane: "steer", pictures: [] });
+  pi.receive({ type: "queue_update", steering: ["look"], followUp: ["look"] });
+  pi.receive({
+    type: "response",
+    command: "prompt",
+    id: "p",
+    success: true,
+    data: { disposition: "queued" },
+  });
+  pi.ask("ask");
+  const events = [listed(), cleared("look"), user("look\n\n[Image: resized]")];
+  for (const event of [...events, signal]) {
+    pi.receive(event);
+  }
+  expect(pi.collect()).toEqual({
+    rows: [{ text: "look", lane: "steer", pictures: [] }],
+    sent: 1,
+  });
+});
+test("a list emptied by its last prompt is not taken for the clear", () => {
+  const turn = {
+    type: "turn_end",
+    message: user("").message,
+    toolResults: [],
+  } as const;
+  const asked = () => {
+    const pi = queue(started, signal, listed("A"), {
+      ...turn,
+      toolResults: [],
+    });
+    pi.ask("ask");
+    return pi;
+  };
+  // Pi delists A, announces it, and only then reads the command.
+  const events = [listed(), user("A"), listed(), cleared()];
+  expect(rest(asked(), ...events, signal)).toEqual([[], 0]);
+  // The command comes between the two halves of the announcement.
+  const between = [listed(), listed(), cleared(), user("A")];
+  expect(rest(asked(), ...between, signal)).toEqual([[], 1]);
+});
+test("a prompt whose text an extension changed does not stay counted", () => {
+  const pi = queue(started, signal, listed("A", "B"));
+  for (const event of [listed("B"), user("A, rewritten"), signal]) {
+    pi.receive(event);
+  }
+  expect(pi.entries.map(({ text }) => text)).toEqual(["B"]);
+});
+test("an equal prompt that arrives after the clear stays in Pi", () => {
+  const pi = queue(started, signal, listed("same"), {
+    type: "turn_end",
+    message: user("").message,
+    toolResults: [],
+  });
+  pi.ask("ask");
+  const events = [
+    listed(),
+    cleared("same"),
+    listed("same"),
+    listed(),
+    user("same"),
+  ];
+  expect(rest(pi, ...events, signal)).toEqual([[], 1]);
+  expect(pi.count).toBe(1);
 });
 const ended: Event = { type: "agent_end", messages: [], willRetry: false };
 const compacting = { type: "compaction_start", reason: "threshold" } as const;

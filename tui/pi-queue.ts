@@ -7,25 +7,38 @@ type Message = Extract<
   JsonAgentSessionEvent,
   { type: "message_start" }
 >["message"];
-type Lists = {
-  readonly steering: ReadonlyArray<string>;
-  readonly followUp: ReadonlyArray<string>;
+// One prompt in Pi. Without an input, an extension queued it.
+type Row = {
+  readonly text: string;
+  readonly lane: Lane;
+  input?: Queued;
+  // Pi no longer lists it, but may still send it.
+  hidden?: boolean;
 };
-// One prompt on Pi's own list. Without an input, an extension queued it.
-type Listed = { readonly text: string; readonly lane: Lane; input?: Queued };
 export type Queued = WaitingInput & { readonly id?: number };
+const queued = ({ text, lane, input }: Row): Queued =>
+  input ?? { text, lane, pictures: [], foreign: true };
 // Nobody knows whether the model has seen it.
 export type Left = WaitingInput & { readonly uncertain?: boolean };
 const doubtful = (input: WaitingInput): Left => ({ ...input, uncertain: true });
 type Cleared = {
-  rows: Array<Listed>;
-  // Announced after the list was emptied, so Pi had already taken them.
-  announced: Array<string>;
-  // The next announcement belongs to a prompt that left the list before.
-  owed: boolean;
+  // Everything Pi held, less what it has announced since.
+  rows: Array<Row>;
+  readonly total: number;
+  // Pi had taken none of the rows that are left.
   sure: boolean;
 };
-type Asked = { id: string; reply?: Lists; refused?: string; cleared?: Cleared };
+type Asked = {
+  id: string;
+  refused?: string;
+  // Since an update that left Pi's list empty. Only the reply tells whether
+  // that was our clear or a prompt leaving the list.
+  since?: Array<Event>;
+  cleared?: Cleared;
+};
+type Update = Extract<Event, { type: "queue_update" }>;
+const empties = (e: Event) =>
+  e.type === "queue_update" && !e.steering.length && !e.followUp.length;
 
 function contents(message: Message) {
   if (!("content" in message)) {
@@ -36,42 +49,24 @@ function contents(message: Message) {
     ? content
     : content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
-// Pi appends at the end and removes the first of equal texts. Match from the
-// side that did not change, so equal prompts keep their own images and wording.
-function follow(
-  known: Array<Listed>,
-  texts: ReadonlyArray<string>,
-  lane: Lane,
-) {
-  const left = known.filter((row) => row.lane === lane);
-  const grew = texts.length > left.length;
-  const find = (text: string): Listed => {
-    const same = (row: Listed) => row.text === text;
-    const i = grew ? left.findIndex(same) : left.findLastIndex(same);
-    return (i < 0 ? undefined : left.splice(i, 1)[0]) ?? { text, lane };
-  };
-  return grew ? texts.map(find) : texts.toReversed().map(find).toReversed();
-}
-const matched = (known: Array<Listed>, { steering, followUp }: Lists) => [
-  ...follow(known, steering, "steer"),
-  ...follow(known, followUp, "followUp"),
-];
-// Pi may add notes about resized images below the text it announces.
-function announces(text: string, row: Listed) {
-  const pictures = !row.input || row.input.pictures.length > 0;
-  return pictures && text.startsWith(`${row.text}\n\n`);
-}
-// Steering goes first, as it does in Pi.
-function withoutAnnounced(rows: Array<Listed>, announced: Array<string>) {
-  const left = [...rows];
-  for (const text of announced) {
-    const exact = left.findIndex((row) => row.text === text);
-    const i = exact < 0 ? left.findIndex((row) => announces(text, row)) : exact;
-    if (i >= 0) {
-      left.splice(i, 1);
-    }
-  }
-  return left;
+const pictured = (message: Message) =>
+  "content" in message &&
+  typeof message.content !== "string" &&
+  message.content.some((part) => part.type === "image");
+// Pi may add notes about resized pictures below the text it announces. Of equal
+// texts, prefer the one that has pictures if the message does.
+function find(rows: ReadonlyArray<Row>, message: Message) {
+  const text = contents(message);
+  const pictures = pictured(message);
+  const has = ({ input }: Row) => !!input?.pictures.length;
+  const exact = rows.filter((row) => row.text === text);
+  return (
+    exact.find((row) => has(row) === pictures) ??
+    exact[0] ??
+    rows.find(
+      (row) => (!row.input || has(row)) && text.startsWith(`${row.text}\n\n`),
+    )
+  );
 }
 
 // The bundled extension reports this from Pi's context hook: after every
@@ -82,25 +77,32 @@ const saysAnnounced = (e: Extract<Event, { type: "extension_ui_request" }>) =>
 
 // What Pi holds, read from its one ordered stream of events, and which moments
 // are safe. Pi takes prompts out of its queue right after turn_end, after
-// agent_end and as a run starts, but lists each until it announces it. In that
-// stretch a prompt that clear_queue returns may be sent anyway.
+// agent_end and as a run starts, but announces each only later. In that stretch
+// a prompt that clear_queue returns may be sent anyway.
+//
+// Pi's list is not its queue. For every user message, also one that was never
+// queued, Pi removes the first equal text from the list. So leaving the list
+// only hides a row here. Its own announcement removes it.
 export class PiQueue {
-  private listed: Array<Listed> = [];
+  // Steering first, as Pi sends them.
+  private rows: Array<Row> = [];
   private certain = true;
   private idle = true;
   // Between agent_end and either the next agent_start or agent_settled.
   private between = false;
-  // The first message of a run started from idle was never on the list.
+  // The first message of a run started from idle was never in the queue.
   private opening = false;
-  private delisted = false;
+  // Hidden since the last user message, so the next one announces it, even if
+  // an extension has changed the text.
+  private leaving?: Row;
   private asked?: Asked;
-  private sending?: { id: string; input: Queued; fresh: Array<Listed> };
+  private sending?: { id: string; input: Queued; fresh: Array<Row> };
 
   get count() {
-    return this.listed.length;
+    return this.rows.length;
   }
-  get entries(): ReadonlyArray<Listed> {
-    return this.listed;
+  get entries(): ReadonlyArray<Row> {
+    return this.rows;
   }
   // Nothing Pi has taken is still unannounced.
   get safe() {
@@ -119,44 +121,66 @@ export class PiQueue {
   // Once, and only when every prompt Pi took has been announced.
   collect():
     { rows: Array<Queued>; sent: number; refused?: string } | undefined {
-    const { reply, refused, cleared } = this.asked ?? {};
+    const { refused, cleared } = this.asked ?? {};
     if (refused !== undefined) {
       this.asked = undefined;
       return { rows: [], sent: 0, refused };
     }
-    if (!reply || !(cleared?.sure ?? this.certain)) {
+    if (!cleared?.sure) {
       return;
     }
-    return this.release(reply, cleared);
+    this.asked = undefined;
+    const { rows, total } = cleared;
+    return { rows: rows.map(queued), sent: total - rows.length };
   }
   // That queue is gone. Pi had returned some prompts for certain. The model may
   // have seen any other, and an extension's text is not the user's to keep.
   leave() {
-    const { reply, cleared } = this.asked ?? {};
-    const sure = cleared?.sure ?? this.certain;
-    const back = reply ? this.release(reply, cleared).rows : [];
-    const lost = [...(reply ? [] : (cleared?.rows ?? [])), ...this.listed];
+    const { sure, rows = [] } = this.asked?.cleared ?? {};
+    const lost = this.rows.flatMap(({ input }) => input ?? []).map(doubtful);
     this.asked = this.sending = undefined;
-    this.listed = [];
+    this.rows = [];
     return [
-      ...lost.flatMap(({ input }) => input ?? []).map(doubtful),
-      ...back.map((row) => (sure ? row : doubtful(row))),
+      ...lost,
+      ...rows.map(queued).map((row) => (sure ? row : doubtful(row))),
     ];
-  }
-  private release(reply: Lists, cleared?: Cleared) {
-    this.asked = undefined;
-    const all = matched(cleared?.rows ?? [], reply);
-    const left = withoutAnnounced(all, cleared?.announced ?? []);
-    return {
-      rows: left.map(
-        ({ text, lane, input }): Queued =>
-          input ?? { text, lane, pictures: [], foreign: true },
-      ),
-      sent: all.length - left.length,
-    };
   }
 
   receive(e: Event) {
+    const { asked } = this;
+    if (!asked || asked.cleared) {
+      this.follow(e);
+    } else if (e.type === "response" && e.id === asked.id) {
+      this.replied(asked, e);
+    } else if (empties(e)) {
+      // The one before was not our clear, so a prompt had left the list.
+      this.catchUp(asked);
+      asked.since = [e];
+    } else if (asked.since) {
+      asked.since.push(e);
+    } else {
+      this.follow(e);
+    }
+  }
+  private catchUp(asked: Asked) {
+    const { since = [] } = asked;
+    asked.since = undefined;
+    for (const e of since) {
+      this.follow(e);
+    }
+  }
+  private replied(asked: Asked, e: Extract<Event, { type: "response" }>) {
+    if (e.success) {
+      const { rows, certain } = this;
+      asked.cleared = { rows, total: rows.length, sure: certain };
+      this.rows = [];
+      asked.since?.shift();
+    } else {
+      asked.refused = e.error;
+    }
+    this.catchUp(asked);
+  }
+  private follow(e: Event) {
     switch (e.type) {
       case "agent_start":
         this.opening = this.idle;
@@ -187,12 +211,10 @@ export class PiQueue {
         this.update(e);
         break;
       case "extension_ui_request":
-        if (saysAnnounced(e)) {
-          this.settle();
-        }
+        this.status(e);
         break;
       case "response":
-        this.answer(e);
+        this.acknowledge(e);
         break;
       default:
         break;
@@ -207,9 +229,14 @@ export class PiQueue {
       this.certain = false;
     }
   }
+  private status(e: Extract<Event, { type: "extension_ui_request" }>) {
+    if (saysAnnounced(e)) {
+      this.settle();
+    }
+  }
   private settle() {
     this.certain = true;
-    this.opening = this.delisted = false;
+    this.opening = false;
     if (this.asked?.cleared) {
       this.asked.cleared.sure = true;
     }
@@ -228,54 +255,51 @@ export class PiQueue {
       if (!opening) {
         this.announced(message);
       }
-      this.delisted = false;
+      this.leaving = undefined;
     }
   }
+  // Pi has taken this one. It may have done so before our clear.
   private announced(message: Message) {
     const cleared = this.asked?.cleared;
-    if (cleared?.owed) {
-      cleared.owed = false;
-    } else if (cleared && !cleared.sure) {
-      cleared.announced.push(contents(message));
+    const unsure = cleared && !cleared.sure ? cleared.rows : [];
+    const unlisted = this.rows.filter((row) => row.hidden);
+    const row = find([...unsure, ...unlisted], message) ?? this.leaving;
+    if (cleared) {
+      cleared.rows = cleared.rows.filter((other) => other !== row);
     }
+    this.rows = this.rows.filter((other) => other !== row);
   }
-  private update(lists: Lists) {
-    const before = this.listed;
-    this.listed = matched(before, lists);
-    const { sending, asked } = this;
-    sending?.fresh.push(...this.listed.filter((row) => !before.includes(row)));
-    // Of the updates that leave nothing, the last one before the reply is ours.
-    if (asked && !asked.reply && !this.listed.length) {
-      asked.cleared = {
-        rows: before,
-        announced: [],
-        owed: this.delisted,
-        sure: this.certain,
-      };
-    } else if (asked?.cleared && this.listed.length < before.length) {
-      asked.cleared.owed = true;
-    }
-    this.delisted ||= this.listed.length < before.length;
+  // Pi adds at the end of a lane, and removes the first of equal texts.
+  private update(e: Update) {
+    const steering = this.lane("steer", e.steering);
+    this.rows = [...steering, ...this.lane("followUp", e.followUp)];
   }
-  private answer(e: Extract<Event, { type: "response" }>) {
-    if (this.asked && e.id === this.asked.id) {
-      if (!e.success) {
-        this.asked.refused = e.error;
-      } else if (e.command === "clear_queue") {
-        this.asked.reply = e.data;
-        this.delisted = false;
+  private lane(lane: Lane, texts: ReadonlyArray<string>) {
+    const rows = this.rows.filter((row) => row.lane === lane);
+    const listed = rows.filter((row) => !row.hidden);
+    while (listed.length > texts.length) {
+      const gone = listed.find(({ text }, i) => text !== texts[i]);
+      const i = listed.findIndex(({ text }) => text === gone?.text);
+      for (const row of listed.splice(i, 1)) {
+        row.hidden = true;
+        this.leaving = row;
       }
-    } else if (this.sending && e.id === this.sending.id) {
-      this.acknowledge(e);
     }
+    const fresh = texts
+      .slice(listed.length)
+      .map((text): Row => ({ text, lane }));
+    this.sending?.fresh.push(...fresh);
+    return [...rows, ...fresh];
   }
   // Pi lists a prompt just before it acknowledges it. A template or an input
   // hook may have changed the text, so fall back to the newest in that lane.
   private acknowledge(e: Extract<Event, { type: "response" }>) {
     const { sending } = this;
+    if (!sending || e.id !== sending.id) {
+      return;
+    }
     this.sending = undefined;
     if (
-      !sending ||
       !e.success ||
       e.command !== "prompt" ||
       e.data.disposition !== "queued"

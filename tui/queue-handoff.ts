@@ -146,13 +146,15 @@ export class QueueHandoff {
   }
   // Say what the prompts wait for: the user, a reason, or only their turn.
   label(free: boolean) {
-    const { owner, pi, reason, total } = this;
+    const { owner, reason, total } = this;
     const { count } = owner;
     if (count && owner.editing) {
       return ` [${count} queued here] · held · Recover`;
     }
     if (count ? owner.blocked : this.stranded) {
-      const queued = count ? `[${count} queued here]` : `[${pi.count} queued]`;
+      // Some may be back in Pi already.
+      const queued =
+        total > count ? `[${total} queued]` : `[${count} queued here]`;
       return ` ${queued} · wait for your next prompt${free ? " · ↑ review" : ""}`;
     }
     if (reason) {

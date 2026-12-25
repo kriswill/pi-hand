@@ -2,9 +2,11 @@ import { host } from "./queue-fixture.ts";
 import type { FollowUpKey } from "../tui/platform.ts";
 import type { Event } from "../tui/rpc.ts";
 import { isRecord } from "../src/values.ts";
+import { pixel } from "./queue-panel-fixture.ts";
 
 type Lane = "steering" | "followUp";
 type Prompt = { id: string; message: string; lane: Lane; images: number };
+type Waiting = { text: string; images: number };
 const assistant = {
   role: "assistant" as const,
   content: [],
@@ -38,15 +40,21 @@ function sentPrompt(id: string, command: object): Prompt {
 // Pi's queue in the order agent-loop.js and agent-session.js emit events. Each
 // step is separate, so a test can stop between any two of them.
 class StandIn {
-  readonly lists: Record<Lane, Array<string>> = { steering: [], followUp: [] };
+  // What Pi shows, and what its loop really takes from.
+  private lists: Record<Lane, Array<string>> = { steering: [], followUp: [] };
+  private queues: Record<Lane, Array<Waiting>> = { steering: [], followUp: [] };
   // What reached the model, and every queue command the client wrote.
   readonly delivered: Array<string> = [];
   readonly commands: Array<unknown> = [];
   // Templates by the message that names them.
   readonly expand = new Map<string, string>();
+  // Messages that an extension handles without a run.
+  readonly handles = new Set<string>();
   refusal?: string;
-  // Out of the loop's own queue, not announced and still listed.
-  private taken: Array<string> = [];
+  // Refuse the next prompt only.
+  once = false;
+  // Out of the loop's own queue and not announced.
+  private taken: Array<Waiting> = [];
   private busy = true;
   private handled = 0;
   constructor(
@@ -54,7 +62,8 @@ class StandIn {
     readonly emit: (event: Event) => void,
   ) {}
   get waiting() {
-    return [...this.lists.steering, ...this.lists.followUp];
+    const { steering, followUp } = this.queues;
+    return [...steering, ...followUp].map(({ text }) => text);
   }
   private update() {
     const { steering, followUp } = this.lists;
@@ -65,8 +74,9 @@ class StandIn {
     });
   }
   // An extension's prompt arrives this way too, without any command.
-  push(text: string, lane: Lane = "followUp") {
+  push(text: string, lane: Lane = "followUp", images = 0) {
     this.lists[lane].push(text);
+    this.queues[lane].push({ text, images });
     this.update();
   }
   signal() {
@@ -84,14 +94,16 @@ class StandIn {
   // The turn ends and the loop takes the next prompt without saying so.
   take() {
     this.emit({ type: "turn_end", message: assistant, toolResults: [] });
-    this.taken.push(...this.waiting.slice(0, 1));
+    const { steering, followUp } = this.queues;
+    this.taken.push(...(steering.length ? steering : followUp).splice(0, 1));
   }
   announce() {
-    for (const text of this.taken.splice(0)) {
-      this.start(text);
+    for (const waiting of this.taken.splice(0)) {
+      this.start(waiting);
     }
   }
-  private start(text: string) {
+  // Pi removes the first equal text from what it shows, queued or not.
+  private start({ text, images }: Waiting) {
     const lane = this.lists.steering.includes(text) ? "steering" : "followUp";
     const at = this.lists[lane].indexOf(text);
     if (at >= 0) {
@@ -101,13 +113,23 @@ class StandIn {
     this.delivered.push(text);
     this.emit({
       type: "message_start",
-      message: { role: "user", content: text, timestamp: 0 },
+      message: {
+        role: "user",
+        content: [
+          { type: "text", text },
+          ...Array.from({ length: images }, () => pixel),
+        ],
+        timestamp: 0,
+      },
     });
   }
   // A run nobody typed for, as an extension can start one.
-  begin() {
+  begin(text?: string) {
     this.busy = true;
     this.emit({ type: "agent_start" });
+    if (text !== undefined) {
+      this.start({ text, images: 0 });
+    }
     this.signal();
   }
   settle(aborted = false) {
@@ -141,9 +163,9 @@ class StandIn {
     }
   }
   private clear(id: string) {
-    const data = { ...this.lists };
-    this.lists.steering = [];
-    this.lists.followUp = [];
+    const data = this.lists;
+    this.lists = { steering: [], followUp: [] };
+    this.queues = { steering: [], followUp: [] };
     this.update();
     this.emit({
       type: "response",
@@ -157,15 +179,19 @@ class StandIn {
     this.commands.push([message, lane, images]);
     const reply = { type: "response", command: "prompt", id } as const;
     if (this.refusal !== undefined) {
-      this.emit({ ...reply, success: false, error: this.refusal });
+      const error = this.refusal;
+      this.refusal = this.once ? undefined : error;
+      this.emit({ ...reply, success: false, error });
+    } else if (this.handles.has(message)) {
+      this.emit({ ...reply, success: true, data: { disposition: "handled" } });
     } else if (this.busy) {
-      this.push(this.expand.get(message) ?? message, lane);
+      this.push(this.expand.get(message) ?? message, lane, images);
       this.emit({ ...reply, success: true, data: { disposition: "queued" } });
     } else {
       this.busy = true;
       this.emit({ ...reply, success: true, data: { disposition: "started" } });
       this.emit({ type: "agent_start" });
-      this.start(message);
+      this.start({ text: message, images });
       this.signal();
     }
   }

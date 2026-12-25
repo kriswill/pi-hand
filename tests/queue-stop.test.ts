@@ -224,22 +224,40 @@ test("pictures wait for a model that takes them", () => {
     ["B", "followUp", 0],
   ]);
 });
-describe("the composer keeps what is in it when Pi's reply arrives", () => {
+describe("writing while Pi is asked keeps the list closed", () => {
   for (const typed of ["draft", ""]) {
     test(typed || "only a picture", () => {
       using h = connected();
       h.session.state = model("text", "image");
-      h.type("A", altEnter);
+      h.type("A", altEnter, "B", altEnter);
       h.key(up);
-      h.key(typed);
-      h.drafts.pictures.add(pixel, "mine");
+      if (typed) {
+        h.key(typed);
+      } else {
+        h.drafts.pictures.add(pixel, "mine");
+      }
       const pictures = h.drafts.pictures.current;
       h.pi.read();
-      expect(h.screen()).toContain("Queue paused");
-      h.type(esc);
-      expect(h.editor.getText()).toBe(typed);
+      expect(h.screen()).not.toContain("Queue paused");
+      expect(h.screen()).toContain(
+        "Queue unchanged · open it again when ready",
+      );
+      h.key("more");
+      expect(h.editor.getText()).toBe(`${typed}more`);
       expect(h.drafts.pictures.current).toBe(pictures);
-      expect(h.pi.waiting).toEqual(["A"]);
+      h.pi.read();
+      expect(h.pi.waiting).toEqual(["A", "B"]);
     });
   }
+  test("a draft that was there before and has not changed", () => {
+    using h = connected();
+    h.type("A", altEnter);
+    h.key("draft");
+    h.click("queued]");
+    h.pi.read();
+    expect(h.screen()).toContain("Queue paused");
+    h.type(esc);
+    expect(h.editor.getText()).toBe("draft");
+    expect(h.pi.waiting).toEqual(["A"]);
+  });
 });

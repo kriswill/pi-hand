@@ -379,7 +379,7 @@ export const holding: Record<string, Scene> = {
   "a draft typed while waiting for Pi": {
     async run(lab) {
       await lab.begin();
-      await lab.queue(later, "GAP", "A");
+      await lab.queue(later, "GAP", "A", "B");
       lab.block("gap");
       lab.last.end();
       await lab.sees("END-1");
@@ -387,20 +387,22 @@ export const holding: Record<string, Scene> = {
       lab.keys("Up");
       await lab.sees("Waiting for Pi");
       const picture = await lab.picture();
-      lab.keys("my draft");
+      lab.keys("first ");
+      await lab.sees(/›[^\n]* first/u);
       lab.allow("gap");
-      await lab.sees("Queue paused");
-      await lab.close();
-      await lab.sees(/›[^\n]* my draft/u);
+      await lab.sees("Queue unchanged · open it again when ready");
+      lab.keys("half");
+      await lab.sees(/›[^\n]* first half/u);
       await lab.settled();
-      lab.got(["START", "GAP", "A"]);
+      lab.got(["START", "GAP", "A", "B"]);
       lab.keys("Enter");
-      await lab.until(() => lab.turns.length === 4, "the draft");
+      await lab.until(() => lab.turns.length === 5, "the draft");
       lab.pictured([
         ["START", []],
         ["GAP", []],
         ["A", []],
-        ["my draft", [picture]],
+        ["B", []],
+        ["first half", [picture]],
       ]);
     },
   },

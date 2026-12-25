@@ -329,7 +329,12 @@ export class Lab {
   }
   async quit() {
     this.keys("/quit", "Enter");
-    await this.terminal.exited;
+    const { promise, reject } = Promise.withResolvers<never>();
+    const timer = setTimeout(() => {
+      reject(Error(`The client did not quit\n${this.terminal.screen()}`));
+    }, 15_000);
+    await Promise.race([this.terminal.exited, promise]);
+    clearTimeout(timer);
   }
   stop() {
     for (const gate of gates) {

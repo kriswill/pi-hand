@@ -214,6 +214,7 @@ export class QueueControls {
       this.recall();
     } else {
       this.notice = "";
+      this.composer = this.now.composer;
       handoff.request();
     }
     this.client.redraw();
@@ -229,10 +230,18 @@ export class QueueControls {
       this.review();
     }
   }
+  // The composer when the user asked. The list takes the keyboard, so it must
+  // not open under someone who has started to write.
+  private composer?: QueueReady["composer"];
+  private get writing() {
+    const { composer, now } = this;
+    const { text, pictures } = now.composer;
+    return text !== composer?.text || pictures !== composer.pictures;
+  }
   // Pi returned its queue and nothing it lists is still on its way.
   private returned(sent: number) {
     const already = sent ? `${sent} already sent to the model` : "";
-    if (!this.now.available) {
+    if (!this.now.available || this.writing) {
       this.notice = " Queue unchanged · open it again when ready";
       return;
     }
