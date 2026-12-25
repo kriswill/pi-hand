@@ -52,8 +52,9 @@ assert.ok(shared > 0);
 console.log(
   `Default vs --hand-pictx: ${defaults.length - explicit.length} JSON bytes; ${shared} shared prefix bytes`,
 );
-assert.match(prompt, /Run pictx alone in Bash/);
-assert.doesNotMatch(prompt, /Context policy|pictx exclude|pictx read/);
+// Installed sessions show the inline reference by default, without a file.
+assert.match(prompt, /pictx · Working context.*Bare pictx in Bash lists/);
+assert.doesNotMatch(prompt, /Run pictx alone|Context policy|pictx read/);
 const page = await run(fork(), "pictx", []);
 assert.match(page.output, /Earlier eligible Bash only/);
 assert.ok(page.output.includes(id));
@@ -108,7 +109,7 @@ for (const flags of [[], ["--hand-confirm-edits"], ["--hand-read-only"]]) {
   const review = await run(fork(), `pictx review ${id}`, flags);
   const guidance = JSON.stringify(review.first.messages[0]);
   const readonly = flags.includes("--hand-read-only");
-  assert.match(guidance, /Run pictx alone/);
+  assert.match(guidance, readonly ? /Run pictx alone/ : /Bare pictx in Bash/);
   assert.equal(guidance.includes("Read-only metadata"), readonly);
   assert.equal(review.output.includes("pictx exclude"), !readonly);
   assert.equal(review.output.includes("Edit alone (automatic)"), !flags.length);

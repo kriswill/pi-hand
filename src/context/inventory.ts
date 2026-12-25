@@ -64,7 +64,7 @@ export function inventory(projection: SessionProjection) {
   }
   return { rows, pairs: completedPairs(rows, edited, counts) };
 }
-function countCalls(message: Message, counts: Map<string, number>) {
+export function countCalls(message: Message, counts: Map<string, number>) {
   if (message.role === "assistant") {
     for (const part of message.content) {
       if (part.type === "toolCall") {
@@ -136,7 +136,11 @@ function eligiblePair(
 function protectedReceipt(details: unknown) {
   return questionResult(details) || field(details, "piHandShow") === 1;
 }
-function matchingCall(m: Message, r: Message, counts: Map<string, number>) {
+export function matchingCall(
+  m: Message,
+  r: Message,
+  counts: Map<string, number>,
+) {
   if (
     m.role !== "assistant" ||
     m.stopReason !== "toolUse" ||

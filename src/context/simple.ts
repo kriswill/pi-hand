@@ -4,6 +4,7 @@ import type { Pair } from "./inventory.ts";
 import { parse } from "./proposal-parser.ts";
 import { replayFor, projectedRows } from "./projection.ts";
 import type { readView } from "./projection.ts";
+import { lastEdit } from "./settled.ts";
 import type { Profile } from "../index.ts";
 import { canPropose } from "./capabilities.ts";
 import { canRecall, recallDestination } from "./recall.ts";
@@ -11,6 +12,10 @@ import { tidyHint, canReview } from "./batch.ts";
 
 type View = ReturnType<typeof readView>;
 export type Access = {
+  settled?: boolean;
+  exports?: boolean;
+  pendingApply?: boolean;
+  paused?: boolean;
   edit: boolean;
   automatic: boolean;
   batches: boolean;
@@ -37,11 +42,19 @@ function describe(view: View, pair: Pair) {
     active?.action === "exclude" ? "excluded" : (active?.action ?? "original");
   return `${pair.id} ${state} ${JSON.stringify(pair.description)}`;
 }
-export function detail(view: View, pair: Pair, access: Access) {
+export function detail(
+  view: View,
+  pair: Pair,
+  access: Access,
+  manager: ExtensionContext["sessionManager"],
+) {
   const { id } = pair;
   const lines = [
     `${describe(view, pair)} → result ${JSON.stringify(pair.result)} · success · ${pair.bytes} B original (untrusted description)`,
   ];
+  if (access.settled) {
+    lines.push(...lastEdit(manager, view, id));
+  }
   if (view.groups.has(id)) {
     lines.push("Group edit · operator undo only");
   }
@@ -90,6 +103,85 @@ function archived(manager: ExtensionContext["sessionManager"]) {
     ? "pictx evidence · archived Bash metadata only, no recall"
     : undefined;
 }
+// The first look usually has nothing to list. Name only commands this session
+// accepts; limits and formats belong to each command's own response.
+function section(title: string, rows: Array<[string, string]>) {
+  return [
+    "",
+    title,
+    ...rows.map(([command, use]) => `  pictx ${command.padEnd(17)}  ${use}`),
+  ];
+}
+export function reference(access: Access, archive = false, image = false) {
+  const { edit, exports } = access;
+  const discover: Array<[string, string]> = [
+    ["review", "Rank earlier results by size"],
+    [
+      "inspect ID",
+      edit ? "Show state and available actions" : "Show state and size",
+    ],
+  ];
+  if (archive) {
+    discover.push(["evidence", "List archived Bash metadata, no recall"]);
+  }
+  if (image) {
+    discover.push(["image ID", "Send a visible older image once"]);
+  }
+  return [
+    ...section("Discover", discover),
+    ...(edit ? manage(exports, access.pendingApply) : []),
+    "",
+    ...rules(access),
+    "Eligible: successful solo Bash steps from earlier completed turns.",
+  ];
+}
+function emptyGuide(view: View, access: Access, archive: boolean) {
+  const { edit } = access;
+  return [
+    "pictx · Context Management",
+    edit
+      ? "Reduce working context while preserving historical evidence."
+      : "Browse earlier Bash results. Historical evidence is preserved.",
+    ...reference(access, archive, access.images && hasImages(view)),
+    "No eligible results yet. Return after a later user turn.",
+  ];
+}
+function manage(exports?: boolean, pending?: boolean) {
+  const script: Array<[string, string]> = [
+    ["export", "Export eligible results to JSON"],
+    ["apply", "Submit the summaries you filled in"],
+  ];
+  return section("Manage", [
+    ...(exports ? script : pending ? script.slice(1) : []),
+    ["summarize ID TEXT", "Replace a result with a summary"],
+    ["exclude ID", "Hide a result from working context"],
+    ["restore ID", "Restore your own single edit"],
+  ]);
+}
+function rules(access: Access) {
+  if (!access.edit) {
+    return [
+      access.paused
+        ? "Edits are unavailable right now. Check again in a later turn."
+        : "Metadata only. This session does not offer model edits.",
+    ];
+  }
+  if (access.automatic) {
+    return ["Run edits alone. They apply without asking."];
+  }
+  return [
+    ...(access.exports
+      ? [
+          "In the JSON, fill in summary only. Never change the originals.",
+          "Run edits alone. Export and edits need separate approvals.",
+          "Only the operator can undo a group applied together.",
+        ]
+      : ["Run edits alone. Each needs operator approval."]),
+    ...(access.settled
+      ? ["Confirmed summaries leave receipts with item IDs."]
+      : []),
+  ];
+}
 export function page(
   view: View,
   selection: { entries: Array<Pair>; title: string; page: number },
@@ -100,13 +192,16 @@ export function page(
   const pages = Math.max(1, Math.ceil(entries.length / 6));
   const slice = entries.slice(6 * (n - 1), 6 * n);
   const order = title === "find" ? "matches, newest first" : title;
+  if (!slice[0] && title !== "find") {
+    return emptyGuide(view, access, !!archived(manager)).join("\n");
+  }
   const lines = [
     `Earlier eligible Bash only · current branch · ${order} · ${entries.length} · page ${n}/${pages} · untrusted descriptions`,
     ...slice.map((pair) => describe(view, pair)),
   ];
   if (slice[0]) {
     lines.push(
-      "pictx inspect ID · state and actions\npictx find TEXT · descriptions only",
+      `pictx inspect ${slice[0].id} · state and actions, for any listed ID\npictx find TEXT · descriptions only`,
     );
     if (n < pages) {
       lines.push(
@@ -119,7 +214,7 @@ export function page(
     lines.push("No matches. Run pictx to browse.");
   }
   if (title !== "find") {
-    routes(lines, manager, view, access, slice.length);
+    routes(lines, manager, view, access);
   }
   return lines.join("\n");
 }
@@ -129,20 +224,26 @@ function routes(
   manager: ExtensionContext["sessionManager"],
   view: View,
   access: Access,
-  count: number,
 ) {
   const archive = archived(manager);
   if (archive) {
     lines.push(archive);
   }
-  if (!count && !archive) {
-    lines.push("No eligible earlier pairs. Check state: pictx verify");
+  const unedited = evidence(view).some((p) => !view.active.has(p.id));
+  if (access.edit && access.exports && unedited) {
+    lines.push(
+      "Script edits (operator approval): pictx export alone, set summaries in its JSON, then pictx apply alone",
+    );
   }
   if (access.images && hasImages(view)) {
     lines.push(
       "Visible images only: pictx image ID [ID [ID]] alone · up to 3 distinct img- (groups ≤2 MiB) or one show- · next request only",
     );
   }
+}
+// Paused: this session offers edits, but one was declined or input is queued.
+function editing(profile: Profile, ctx: ExtensionContext, edit: boolean) {
+  return { edit, paused: !edit && profile.advertise(ctx).edit };
 }
 export function simpleAccess(
   profile: Profile,
@@ -159,7 +260,9 @@ export function simpleAccess(
   const write =
     profile.writes() && profile.permitted(ctx) && canPropose(pi, ctx);
   return {
-    edit: write && !proposals.declined(),
+    settled: profile.settled(ctx),
+    ...scriptAccess(profile, ctx),
+    ...editing(profile, ctx, write && !proposals.declined()),
     automatic: automatic(),
     batches: profile.batches() && canReview(pi, ctx),
     images:
@@ -168,5 +271,14 @@ export function simpleAccess(
       !!ctx.model?.input.includes("image") &&
       !!recallDestination(ctx),
     attempts: recall.remaining(ctx),
+  };
+}
+
+function scriptAccess(profile: Profile, ctx: ExtensionContext) {
+  const allowed = profile.exports(ctx),
+    workspace = profile.workspace;
+  return {
+    exports: allowed && !workspace?.declined() && !workspace?.pending(),
+    pendingApply: allowed && workspace?.pending(),
   };
 }

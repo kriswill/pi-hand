@@ -22,10 +22,13 @@ import type { Helper } from "./pictx.ts";
 
 export const proposalHint =
   "To propose one change alone, use pictx exclude ID, summarize ID TEXT, or restore ID (model edits only). Never assume approval.";
-const receipt =
+export const pendingResult =
   "Proposal queued for pre-call validation, not an approval. Check pictx inspect before relying on it.";
 type View = ReturnType<typeof readView>;
-type Pending = BashCall & { decision: Decision | Batch };
+// The parser reads request: the command itself or, for a development-only
+// pictx apply, the summarize or tidy command compiled from an exported copy.
+type Pending = BashCall & { decision: Decision | Batch; request: string };
+type Compile = (command: string, ctx: ExtensionContext) => string;
 
 function proposalPrompt(decision: Decision, pair: Pair) {
   const effect =
@@ -55,6 +58,7 @@ export function setupProposals(
   batchEnabled = () => pi.getFlag("hand-batch") === true,
   proactive = () => false,
   automatic = () => false,
+  compile: Compile = (command) => command,
 ) {
   const grant = exclusionGrant();
   const batches = (ctx: ExtensionContext) =>
@@ -91,6 +95,7 @@ export function setupProposals(
     automatic,
     proactive,
     state,
+    compile,
   };
   return {
     offer: proposalOffer(services),
@@ -116,6 +121,7 @@ type Services = {
   automatic: () => boolean;
   proactive: () => boolean;
   state: { outcome?: Outcome };
+  compile: Compile;
 };
 function proposalOffer({
   work,
@@ -124,6 +130,7 @@ function proposalOffer({
   automatic,
   allowed,
   batches,
+  compile,
 }: Services): Helper {
   return async (command, call, ctx, signal) => {
     state.outcome = undefined;
@@ -157,19 +164,20 @@ function proposalOffer({
     }
     const manager = ctx.sessionManager;
     const view = readView(manager);
-    const decision = parse(view, command, batches(ctx), automatic());
+    const request = compile(command, ctx);
+    const decision = parse(view, request, batches(ctx), automatic());
     const session = manager.getSessionId(),
       leaf = manager.getLeafId();
     if (!decision || !session || !leaf) {
       return reject;
     }
-    const p = { decision, session, leaf, call, command };
+    const p = { decision, request, session, leaf, call, command };
     if (!uniqueCall(view, p)) {
       return reject;
     }
     work.store(p);
     return {
-      content: [{ type: "text", text: receipt }],
+      content: [{ type: "text", text: pendingResult }],
       details: undefined,
       isError: false,
     };
@@ -190,7 +198,7 @@ function reviewSnapshot(
       !allowed(ctx) ||
       !fresh() ||
       !resultId ||
-      bashReceipt(manager, p, receipt)?.id !== resultId
+      bashReceipt(manager, p, pendingResult)?.id !== resultId
     ) {
       return;
     }
@@ -198,7 +206,7 @@ function reviewSnapshot(
     if (
       !uniqueCall(view, p) ||
       !isDeepStrictEqual(
-        parse(view, p.command, batches(ctx), automatic()),
+        parse(view, p.request, batches(ctx), automatic()),
         decision,
       ) ||
       !isDeepStrictEqual(

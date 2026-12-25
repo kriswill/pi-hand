@@ -1,5 +1,6 @@
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { field, objectJSON, present } from "../../src/values.ts";
 import {
   digest,
@@ -17,6 +18,8 @@ import {
 import { names } from "./state.ts";
 import type { Evidence } from "./state.ts";
 
+// The only library the package may bring. A new or changed one needs a review.
+const dependencies = { "smol-toml": "1.9.1" };
 export function checkManifest(pkg: unknown, version: string) {
   requireThat(
     field(pkg, "name") === "@kriswill/pi-hand" &&
@@ -31,7 +34,11 @@ export function checkManifest(pkg: unknown, version: string) {
         `https://raw.githubusercontent.com/kriswill/pi-hand/v${version}/media/demo.gif`,
     "Wrong source or catalog tag",
   );
-  for (const key of ["scripts", "dependencies", "optionalDependencies"]) {
+  requireThat(
+    isDeepStrictEqual(field(pkg, "dependencies"), dependencies),
+    "Unexpected npm dependencies",
+  );
+  for (const key of ["scripts", "optionalDependencies"]) {
     requireThat(field(pkg, key) === undefined, `Unexpected npm ${key}`);
   }
 }

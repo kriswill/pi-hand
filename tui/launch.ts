@@ -1,9 +1,12 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
+import { pinFlag } from "../src/config/source.ts";
 import { strategies } from "../src/context/strategy.ts";
 import type { Options } from "./rpc.ts";
 import { noModel } from "./login.ts";
+import { field, objectJSON } from "../src/values.ts";
+import { checkoutLauncher, quotePosix } from "./platform.ts";
 
 // Forwarded flags. Reload replaces selectors from the live snapshot. Printed
 // resume commands only include policy flags, never arbitrary argument values.
@@ -32,6 +35,9 @@ const flags = new Map<string, Policy>([
   ["--hand-pictx", { resume: "experiment" }],
   ["--hand-proposals", { resume: "experiment" }],
   ["--hand-strategy", { value: true, resume: "experiment" }],
+  // Which settings files this session may read, chosen by our launchers. Live
+  // reloads forward it; a printed resume command names just an explicit file.
+  [pinFlag, { value: true }],
 ]);
 
 function option(arg: string, input: Iterator<string, undefined>, usage = "") {
@@ -53,6 +59,13 @@ function option(arg: string, input: Iterator<string, undefined>, usage = "") {
     tokens.push(value);
   }
   return { policy, tokens };
+}
+// Ours alone: only bun start hands it over on a command line.
+function typed(arg: string, input: Iterator<string, undefined>, usage: string) {
+  if (arg === pinFlag && !checkoutLauncher) {
+    throw Error(`Unsupported option: ${arg}\n${usage}`);
+  }
+  return option(arg, input, usage).tokens;
 }
 function* forwarded(argv: Array<string>) {
   const input = argv.values();
@@ -84,7 +97,7 @@ export function parseLaunch(argv: Array<string>, usage: string) {
       }
       telemetry = requested;
     } else {
-      args.push(...option(arg, input, usage).tokens);
+      args.push(...typed(arg, input, usage));
     }
   }
   return {
@@ -95,9 +108,37 @@ export function parseLaunch(argv: Array<string>, usage: string) {
   };
 }
 
-export function resumeFlags(config: Options) {
+// An explicit file is part of what makes a session reproducible. Print its
+// absolute path, or no hint at all if a terminal could misread it.
+function selectedFile(args: Array<string>, windows: boolean) {
+  const at = args.indexOf(pinFlag);
+  const file =
+    at < 0 ? undefined : field(objectJSON(args[at + 1] ?? ""), "explicit");
+  if (typeof file !== "string") {
+    return [];
+  }
+  if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(file)) {
+    return undefined;
+  }
+  if (!windows) {
+    return ["--config", quotePosix(file)];
+  }
+  // PowerShell also ends a string at a curly quote.
+  return /[\u2018-\u201b]/u.test(file)
+    ? undefined
+    : ["--config", `'${file.replaceAll("'", "''")}'`];
+}
+export function resumeFlags(
+  config: Options,
+  windows = process.platform === "win32",
+) {
   const experiment = config.args.includes("--hand-pictx");
+  const selected = selectedFile(config.args, windows);
+  if (!selected) {
+    return undefined;
+  }
   const result = config.telemetry === false ? ["--no-hand-telemetry"] : [];
+  result.push(...selected);
   for (const { policy, tokens } of forwarded(config.args)) {
     if (
       policy.resume !== "always" &&

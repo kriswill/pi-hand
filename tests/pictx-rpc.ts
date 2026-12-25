@@ -5,6 +5,8 @@ import { response, reviewPrefix } from "../src/context/batch.ts";
 import assert from "node:assert/strict";
 import { connect, rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
+import { pinFlag } from "../src/config/source.ts";
+import { pinFor } from "./pins.ts";
 import { fixture, pi, requests } from "./fixture.ts";
 import type { BashCall } from "./fixture.ts";
 
@@ -37,6 +39,7 @@ function openTurn({ stock, cwd, env, path, flags }: Options) {
         "fixture",
         "--session",
         path,
+        ...(stock ? [] : [pinFlag, pinFor(cwd, env)]),
         ...flags,
       ],
     },

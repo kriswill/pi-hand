@@ -84,6 +84,75 @@ In the standalone client, choosing a model with `/model` also sets the default f
 
 If the saved model is unavailable, check `/status` before sending a prompt. Choose another model with `/model` or reconnect with `/login`. To reset the preference, remove only `pi-hand-model.json` from the Pi agent directory (`~/.pi/agent` or `PI_CODING_AGENT_DIR`). It contains just the provider and model IDs.
 
+## Settings
+
+pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands it can use now. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it.
+
+To change it, create `~/.config/pi-hand/config.toml` (on Windows, `%APPDATA%\pi-hand\config.toml`):
+
+```toml
+[pictx]
+guide = "inline" # inline | first-call | off
+introduction = "Retain the measurements you still need."
+
+# Reminders are off unless you list them. Keys are context percentages.
+[pictx.reminders]
+"40" = "At a natural break, review earlier results with pictx."
+"80" = "Before more large reads, use pictx to review earlier results."
+```
+
+- `inline` is the default. `first-call` asks the model to run `pictx` first instead; it is a request, not an enforced call. `off` keeps only the fixed protections, which appear in every mode.
+- Every key is optional. Settings change no tool, edit mode, recall or approval.
+- **Limits:** 8 KiB, known keys only, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. It must be fully visible: control characters, characters that draw nothing and blanks other than an ordinary space are refused, and the error names the code point. Some emoji contain one, usually `U+FE0F`; use an emoji without it. Do not put secrets here: your wording is sent to the model.
+
+Run `pi-hand config show` to see which files are used or ignored and why, where each value comes from and a 12-character identifier. It never prints your wording, contacts a model or starts a session. It predicts from saved trust and approvals; compare its identifier with `/hand` in the session.
+
+### Which file applies
+
+| Start | Settings |
+|---|---|
+| `pi-hand --config PATH` | Built-in values plus **only** this file |
+| `PI_HAND_CONFIG=PATH pi-hand` | The same, when `--config` is absent |
+| `pi-hand` | Built in, then your personal file, then the project’s approved `.pi-hand/config.toml` |
+
+- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`), but not one with a selected file or `--no-session`. So does a `~/.config` that pi-hand cannot read. Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
+- **Project file:** only in the folder where you start pi-hand. Parent folders are not searched. It applies only while the session works in that folder: a session resumed or switched to from another folder runs without it.
+- **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file. `PI_HAND_CONFIG` set to nothing stops the launch; unset it instead. A selected file needs a saved session, so `--no-session` refuses it. `--no-session` and the demo read no settings.
+- **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders. An empty table turns them off.
+- **Safe files only:** personal and selected files must be regular files, not links, that other users cannot change. For personal settings and private state, you must also own the directories from your home (or external configuration or state root) down, and other users must not be able to write to them. With umask 002, check both files and directories. Run `chmod go-w` on the affected file or named directory if it should be private; do not change shared directories. Home Manager makes links; use `--config` with the link’s target. [Windows](WINDOWS.md#settings) has different rules.
+
+### Project settings need two decisions
+
+Pi must have a saved trust decision for the folder or one of its parent folders; the nearest one counts. Trust by default does not. Without a decision, the session tells you, and `pi-hand config show` prints what to run in that folder. For an npm or Bun install, that is the full command for the Pi that pi-hand brought along, with the same runtime and Pi profile, so you need no separate `pi`. If a path in it contains a character that a terminal could misread, `config show` says so instead of printing it: install pi-hand, or keep the Pi profile, under a plain path. From a source checkout or the Windows ZIP, run your own `pi`. In Pi, use `/trust`, choose **Trust** and quit. It applies from your next message; pi-hand never saves trust itself. You must then approve the exact contents, shown before the first request:
+
+- **Yes** uses the file. If the approval cannot be saved, or the file changed while the dialog was open, pi-hand says why, sends nothing and returns your text and images.
+- **No** still sends your message with your other settings. Until a new session, the last version you declined is skipped without asking. Any other version asks, unless it is the one you last approved.
+- **Esc**, a closed dialog or a timeout sends nothing, returns your draft and images, and asks again on the next send.
+
+An approval taller than the terminal cannot be answered until you enlarge the window. Removing Pi’s trust applies from your next message.
+
+Approvals and reminder markers live in `$XDG_STATE_HOME/pi-hand` (default `~/.local/state/pi-hand`), never beside a settings file. Delete a file under `approvals` there to withdraw that approval.
+
+### While a session runs
+
+The chosen files stay fixed. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. A project file whose trust or approval is gone is dropped even then. If a session has never had valid settings, nothing is sent and your text and images return to the editor.
+
+The reference follows current access. While a message is queued or after a declined edit, it drops your introduction and the edit commands. These changes, like a changed guide or introduction, alter the system prompt and may cost cache reuse; this has not been measured.
+
+When you resume a session under a different profile, with a model that accepts system messages mid-conversation, pi-hand replaces each superseded preamble of its own that carries access hints or a guide. It does so in the request copy, with the fixed protections. Plain development preambles from `bun start` are replaced too. Plain installed ones, for example from a `--no-tools` session, stay. Saved history is unchanged. This may also cost cache reuse once. Sessions saved by 0.4.0 or earlier may keep their old hints.
+
+### Reminders
+
+Results become eligible only after a later message from you. During one long task, a cue is therefore usually a request to keep reads narrow, and its level is still used up. After switching branches in a session, a level reached on the other branch stays silent.
+
+Milestones require compatible, enabled per-call telemetry. Pi’s estimate is not an edit target. The first reading establishes a baseline. A jump uses the highest new level, not a backlog. Insufficient headroom, disabled compaction, no eligible originals or a paused edit path substitutes a narrow-read cue. While configured, cues replace overlapping simple pressure prompts, not reserve checks. Each reached configured level (including skipped levels) claims a private empty file in the personal state directory before dispatch. The hash scopes it to session, latest compaction entry and level. Branches sharing a session and compaction share claims conservatively. Reopening, dips and retries cannot replay a claimed level while these files remain. They persist until removed; no automatic cleanup. A failed claim skips the cue. If telemetry is off, the model or prompt is incompatible, or a private marker cannot be written, pi-hand warns locally once per session. Already claimed levels stay silent. This is at-most-once scheduling, not proof the provider received anything.
+
+### Launchers and the project folder
+
+Bun reads `.env` and `bunfig.toml` from the current folder before a program starts. The installed `pi-hand` command turns that off for itself and for the Pi process it starts, so a project cannot redirect your settings, state or Pi profile. The `./pi-hand` script turns it off only for itself. If you run Bun on the installed file directly, pass `--no-env-file --config=/dev/null` as in the [update command](#updates). Without them the session starts with settings off and no reference, and tells you why; `--config`, `PI_HAND_CONFIG` and `config show` are refused. pi-hand cannot undo environment changes Bun has already made in such a start.
+
+From a source checkout, `./pi-hand` starts the `pi` on your PATH. If that is a Bun program that reads the project’s `.env`, the project still cannot supply approvals or saved trust: pi-hand decides both locations before Pi starts, and leaves the project file out if that Pi uses another profile folder. It cannot stop such a `pi` from obeying the project in other ways. A `bunfig.toml` can run code inside it before pi-hand loads, and an `.env` can point it to another Pi profile. In folders you do not trust, use the npm client or a `pi` that runs on Node.
+
 ## Updates
 
 The installed client checks public npm tags once at startup and shows newer versions in the idle footer. `/update` checks again without installing anything, sending credentials or calling the model. The demo and extension never check. Source builds check only on request.

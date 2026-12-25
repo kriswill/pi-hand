@@ -133,20 +133,31 @@ export class Events {
       return;
     }
     const signal = readStatus(e.statusKey, e.statusText);
-    if (signal?.kind === "reload") {
-      this.requestReload(signal.value);
-    } else if (signal?.kind === "workspace") {
-      session.trustedSession = signal.value;
-    } else if (signal?.kind === "edit") {
-      this.displayEdit(signal.value);
-    } else if (signal) {
-      session.profile[signal.kind] = signal.value;
+    if (signal) {
+      this.signal(signal);
     } else if (e.statusKey !== "pi-hand") {
       if (e.statusText) {
         session.statuses.set(e.statusKey, e.statusText);
       } else {
         session.statuses.delete(e.statusKey);
       }
+    }
+  }
+
+  private signal(signal: NonNullable<ReturnType<typeof readStatus>>) {
+    const { session } = this.client;
+    switch (signal.kind) {
+      case "unsent":
+        return this.controls.drafts.returned();
+      case "reload":
+        return this.requestReload(signal.value);
+      case "workspace":
+        session.trustedSession = signal.value;
+        break;
+      case "edit":
+        return this.displayEdit(signal.value);
+      default:
+        session.profile[signal.kind] = signal.value;
     }
   }
 

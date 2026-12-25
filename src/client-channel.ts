@@ -21,9 +21,13 @@ const keys = {
   reload: "pi-hand:dev-reload",
   workspace: "pi-hand:workspace",
   edit: "pi-hand:edit-v1",
+  unsent: "pi-hand:unsent",
 } as const;
 type Signal =
-  | { kind: "auth" | "account" | "mcp" | "reload"; value: string | undefined }
+  | {
+      kind: "auth" | "account" | "mcp" | "reload" | "unsent";
+      value: string | undefined;
+    }
   | { kind: "workspace"; value: Workspace | undefined }
   | { kind: "edit"; value: Edit };
 export function publish(
@@ -109,6 +113,8 @@ export function readStatus(key: string, text?: string) {
       return { kind: "mcp", value: text } as const;
     case keys.reload:
       return { kind: "reload", value: text } as const;
+    case keys.unsent:
+      return { kind: "unsent", value: text } as const;
     case keys.edit:
       return { kind: "edit", value: decodeEdit(text) } as const;
     case keys.workspace:

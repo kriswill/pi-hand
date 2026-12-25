@@ -48,6 +48,14 @@ function headroom(
   ctx: ExtensionContext,
   usage?: ContextUsage,
 ) {
+  const left = distanceToCompact(pi, ctx, usage);
+  return typeof left === "number" ? `~${left}` : left;
+}
+export function distanceToCompact(
+  pi: ExtensionAPI,
+  ctx: ExtensionContext,
+  usage?: ContextUsage,
+) {
   const settings = pi.getSettings().compaction;
   if (settings?.enabled === false) {
     return "off";
@@ -67,7 +75,7 @@ function remaining(window: number, tokens: number, reserve: number) {
   if (!Number.isSafeInteger(reserve) || reserve < 0) {
     return "?";
   }
-  return `~${Math.max(0, window - reserve - tokens)}`;
+  return Math.max(0, window - reserve - tokens);
 }
 
 export function inventoryStats(view: ReturnType<typeof readView>) {
@@ -189,6 +197,7 @@ function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
     calls: number,
     actionable = true,
     simple = false,
+    milestones = false,
   ) {
     state.offering = undefined;
     state.turn = calls + 1;
@@ -213,7 +222,7 @@ function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
       const review = reviewLabel(ctx, state.last, known ? tokens : undefined);
       updatePressure(state, count, largest, actionable, level, known, percent);
       if (simple) {
-        return ` | until compact ${headroom(pi, ctx, usage)} | compactions ${compacts} | last review ${review}${simplePressure(state)}`;
+        return ` | until compact ${headroom(pi, ctx, usage)} | compactions ${compacts} | last review ${review}${simplePressure(state, milestones)}`;
       }
       const action = pressureLabel(state, actionable, count);
       const hint = state.cached.older;
@@ -224,7 +233,10 @@ function tracking(pi: ExtensionAPI, state: ReturnType<typeof monitoring>) {
     }
   }
 }
-function simplePressure(state: Monitor) {
+function simplePressure(state: Monitor, milestones: boolean) {
+  if (milestones) {
+    return "";
+  }
   const alert =
     state.pendingSignal ||
     (state.due || state.reminder ? "pressure pending" : "");

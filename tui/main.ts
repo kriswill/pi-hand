@@ -7,7 +7,15 @@ import { doctor, resumeLauncher } from "./doctor.ts";
 import { signIn } from "./login.ts";
 
 import { selfUpdate } from "./self-update.ts";
-import { checkoutLauncher, installed, resumeCommand } from "./platform.ts";
+import {
+  backend,
+  checkoutLauncher,
+  installed,
+  piCommand,
+  resumeCommand,
+  trustHelp,
+} from "./platform.ts";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import pkg from "../package.json" with { type: "json" };
 import { resolve, join } from "node:path";
 import { existsSync, statSync } from "node:fs";
@@ -18,11 +26,27 @@ import { demo, options, usage } from "./options.ts";
 import { clean } from "./view.ts";
 import { wire } from "./client.ts";
 import { readBoot } from "./restart.ts";
+import { prepare } from "../src/config/launch.ts";
 
+const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
+// A profile chosen for this launch may be missing from the next one.
+function ownTrust() {
+  const { bin, entry, runtimeArgs = [] } = npm ? backend() : {};
+  if (!bin || !entry) {
+    return undefined;
+  }
+  const profile = process.env.PI_CODING_AGENT_DIR
+    ? resolve(getAgentDir())
+    : undefined;
+  return trustHelp(
+    piCommand({ bin, entry, runtimeArgs }, profile),
+    resumeLauncher("npm", process.cwd(), true),
+    profile,
+  );
+}
 function resume(file: string, config: Options, id: string) {
   const { cwd } = config;
   const session = resolve(cwd, file);
-  const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
   const key = shortSession(cwd, session, id);
   const mode = npm ? "npm" : installed ? "zip" : "source";
   const command =
@@ -224,18 +248,39 @@ if (args.length === 1 && args[0] === "--version") {
   console.log(
     usage + "\nType / for commands, /help for controls or ? for shortcuts.",
   );
-} else if (!process.stdin.isTTY || !process.stdout.isTTY) {
-  console.error("pi-hand requires an interactive terminal.");
-  process.exitCode = 1;
 } else {
-  await interactive();
+  const chosen = await settle();
+  if (chosen && process.stdin.isTTY && process.stdout.isTTY) {
+    await interactive(chosen.pin);
+  } else if (chosen) {
+    console.error("pi-hand requires an interactive terminal.");
+    process.exitCode = 1;
+  }
 }
-async function interactive() {
+// start.ts has already done this for bun start, from the user's own folder.
+async function settle() {
+  try {
+    const chosen = checkoutLauncher
+      ? { args: [...args], pin: undefined }
+      : await prepare(args, { launch: process.cwd(), trust: ownTrust() });
+    if (chosen) {
+      args.splice(0, args.length, ...chosen.args);
+    }
+    return chosen;
+  } catch (error) {
+    console.error(
+      clean(error instanceof Error ? error.message : String(error)),
+    );
+    process.exitCode = 1;
+    return undefined;
+  }
+}
+async function interactive(pin?: string) {
   const sandbox =
     args.length === 1 && args[0] === "--demo" ? await demo() : undefined;
   const pending: { recovery?: ReloadDraft } = {};
   try {
-    const config: Options = sandbox?.config ?? options(args);
+    const config: Options = sandbox?.config ?? options(args, pin);
     if (config.devReload && boot.reloadId) {
       pending.recovery = new ReloadDraft();
     }

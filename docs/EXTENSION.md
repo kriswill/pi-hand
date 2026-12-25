@@ -15,6 +15,8 @@ Alternatively, after `npm install --ignore-scripts @kriswill/pi-hand` in the pro
 
 `--hand` narrows the active tool list to Bash if already enabled and uses a short default preamble. Pi still supplies trusted project files, skills, appended instructions and the working directory. Explicit custom or forced prompts win. `/hand` shows mode, active tools and context usage, without calling a model. Without the flag, the extension registers the flag and command but does not change tools or prompts.
 
+`pi --hand` reads no pi-hand settings files. The [context reference and its settings](CLIENT.md#settings) belong to the standalone client. If you resume one of its sessions here, the extension replaces a superseded reference with the fixed protections.
+
 ## Usage and context
 
 The [standalone terminal](CLIENT.md) enables `--hand` for you. For the options below, replace `pi-hand` with `pi --hand` when using the extension. Grouped approvals require the standalone terminal.

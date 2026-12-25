@@ -1,5 +1,6 @@
 import { parseLaunch } from "./launch.ts";
 import { resolveShortSession } from "./resume.ts";
+import { pinFlag } from "../src/config/source.ts";
 import { backend, devPi, fixtureShell, isolatedEnv } from "./platform.ts";
 import { strategies } from "../src/context/strategy.ts";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
@@ -17,6 +18,8 @@ export const usage = `pi-hand [--demo | Pi session options]
   --resume ID       Resume a short ID or full UUID in this project
   --session PATH    --continue   --no-session       --no-tools
   --no-mcp          --no-extensions
+  --config PATH     Use exactly this settings file (or set PI_HAND_CONFIG)
+  config show       Explain which settings files and values apply, then exit
   Trusted UI with default prompt: automatic context edits and separately confirmed recall.
   Evidence-first pictx and individual Bash results are on by default.
   --hand-read-only  Disable model context edits and selective recall
@@ -32,8 +35,11 @@ export const usage = `pi-hand [--demo | Pi session options]
 First run: /login connects a provider (including Anthropic); /model selects a model.
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
-export function options(argv: Array<string>): Options {
+export function options(argv: Array<string>, pin?: string): Options {
   const { args, workspace, telemetry, short } = parseLaunch(argv, usage);
+  if (pin) {
+    args.push(pinFlag, pin);
+  }
   if (workspace && process.platform === "win32") {
     throw Error("--workspace is not supported on Windows.");
   }

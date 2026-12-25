@@ -99,10 +99,13 @@ export function discovery(
   blocked?: (ctx: ExtensionContext) => boolean,
   images?: ReturnType<typeof setupImageWindow>,
   simple?: Simple,
+  preview?: (ctx: ExtensionContext) => string | undefined,
 ): Helper {
   return async (command, _id, ctx, signal) => {
     try {
-      const invalid = validate(pi, ctx, command, signal);
+      const invalid =
+        validate(pi, ctx, command, signal) ??
+        previewResult(command, ctx, preview);
       if (invalid) {
         return invalid;
       }
@@ -130,20 +133,19 @@ export function discovery(
     if (!args && !access) {
       return result(hint, true);
     }
-    const manager = ctx.sessionManager;
-    const view = readView(manager);
+    const view = readView(ctx.sessionManager);
     const advice = reviewRequest(args, access);
     if (advice) {
       const text = review(view, advice[1], {
         simple: !!access,
-        checkpoint: manager.getBranch().some((e) => e.type === "compaction"),
+        checkpoint: hasCheckpoint(ctx),
         proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
         recall: recall?.remaining(ctx) ?? 0,
         onOverview: (hasLarge) => reviewed?.(ctx, hasLarge),
       });
       return text ? result(text) : result("Unknown or protected target", true);
     }
-    return browse(args, view, manager, access);
+    return browse(args, view, ctx.sessionManager, access);
   }
 }
 function reviewRequest(args: string, access?: Access) {
@@ -233,7 +235,7 @@ function simpleMetadata(
     return result("Unknown or protected target. Run pictx.", true);
   }
   return match[1] === "inspect"
-    ? result(detail(view, pair, access))
+    ? result(detail(view, pair, access, manager))
     : metadata(args, view, manager);
 }
 function metadata(
@@ -304,4 +306,19 @@ function pageResult(
   return result(
     [header, ...rows.slice(6 * (page - 1), 6 * page).map(describe)].join("\n"),
   );
+}
+
+function previewResult(
+  command: string,
+  ctx: ExtensionContext,
+  preview?: (ctx: ExtensionContext) => string | undefined,
+) {
+  if (command !== "pictx system-prompt" || !preview) {
+    return undefined;
+  }
+  const text = preview(ctx);
+  return text ? result(text) : unavailable();
+}
+function hasCheckpoint(ctx: ExtensionContext) {
+  return ctx.sessionManager.getBranch().some((e) => e.type === "compaction");
 }

@@ -44,10 +44,26 @@ printf '1.9.0\r\n' > "$root/current-version"
 if run "$dest/windows/start.mjs" --version 2>/dev/null; then echo 'Stale Pi accepted'; exit 1; fi
 printf '1.10.0\r\n' > "$root/current-version"
 run "$dest/windows/start.mjs" --version
+# Node has no TOML parser: settings can only be read with the bundled one.
+reader="$work/settings home"
+mkdir -p "$reader/.config/pi-hand"
+printf '[pictx]\nintroduction = "Synthetic."\n' >"$reader/.config/pi-hand/config.toml"
+show() {
+  env -i HOME="$reader" PATH="$work/bin:$prefix" LANG=C.UTF-8 "$node" "$dest/windows/start.mjs" config show
+}
+settings=$(show)
+grep -Eq 'introduction +10 characters +personal' <<<"$settings"
+mv "$dest/node_modules" "$work/parked"
+if show >"$work/unread" 2>&1; then echo 'Settings read without the bundled parser'; exit 1; fi
+grep -q 'smol-toml is missing' "$work/unread"
+mv "$work/parked" "$dest/node_modules"
 prefix=$work/bin
 run "$app/install.mjs" --destination "$work/custom" --pi-root "$pi"
-[[ ! -e "$dest/node_modules" && ! -e "$work/project/.pi" && ! -e "$work/home/.pi" ]]
-echo 'Host ZIP check passed: existing managed/npm/custom Pi; no global Pi, Bun or new dependencies.'
+# Only the TOML reader that Node lacks. Everything else comes from Pi.
+[[ $(ls -A "$dest/node_modules") == smol-toml ]]
+diff -r --exclude='*.d.ts' --exclude=README.md "$repo/node_modules/smol-toml" "$dest/node_modules/smol-toml"
+[[ ! -e "$work/project/.pi" && ! -e "$work/home/.pi" ]]
+echo 'Host ZIP check passed: existing managed/npm/custom Pi; no global Pi, Bun or dependencies beyond the bundled smol-toml.'
 # Ordinary (non-demo) launch: a disposable Pi profile and an extension confirm
 # inheritance, without relying on real credentials or sending a model prompt.
 agent="$work/custom agent"

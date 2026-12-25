@@ -33,7 +33,9 @@ export function setupTelemetry(
     ctx: ExtensionContext,
     usage: ContextUsage | undefined,
     calls: number,
+    milestones: boolean,
   ) => string,
+  cue?: (ctx: ExtensionContext) => string | undefined,
 ) {
   const launchSetting = registerFlags(pi, defaultOn);
   const state: TelemetryState = { forced: notForced };
@@ -57,9 +59,10 @@ export function setupTelemetry(
       compat.supportsMidConvoSystemMessages === true
     );
   };
-  const clearReceipt = observe(pi, enabled, active, details, state);
+  const clearReceipt = observe(pi, enabled, active, details, state, cue);
   return {
     active,
+    requested,
     set(value: boolean) {
       if (!value) {
         clearReceipt();
@@ -109,6 +112,7 @@ function observe(
   active: (ctx: ExtensionContext) => boolean,
   details: Parameters<typeof setupTelemetry>[3],
   state: TelemetryState,
+  cue?: (ctx: ExtensionContext) => string | undefined,
 ) {
   let start: number | undefined;
   let receipt = "";
@@ -143,12 +147,16 @@ function observe(
     if (!active(ctx) || messages[0]?.role !== "system") {
       return;
     }
-    const content = summary(ctx, start, compacted, details);
+    const reminder = cue?.(ctx);
+    const content = summary(
+      ctx,
+      start,
+      compacted,
+      details,
+      reminder !== undefined,
+    );
     return {
-      messages: [
-        ...messages,
-        { role: "system", content, timestamp: Date.now() },
-      ],
+      messages: [...messages, signalMessage(content, reminder)],
     };
   });
   return () => {
@@ -189,6 +197,7 @@ function summary(
   start: number | undefined,
   compacted: string,
   details: Parameters<typeof setupTelemetry>[3],
+  milestones: boolean,
 ) {
   const { session } = branchStats(ctx.sessionManager.getBranch());
   const elapsed =
@@ -199,7 +208,14 @@ function summary(
   const age = Date.now() - created;
   const elapsedSession = age >= 0 ? `${Math.floor(age / 1000)}s` : "?";
   const usage = ctx.getContextUsage();
-  const inventory = details?.(ctx, usage, session.calls) ?? "";
+  const inventory = details?.(ctx, usage, session.calls, milestones) ?? "";
   const content = `[pi-hand: turn ${session.calls + 1} | context ${occupancy(usage)} | ${session.snapshot()}${inventory} | elapsed ${elapsedSession} | run ${elapsed}${compacted}]`;
   return content;
+}
+function signalMessage(content: string, reminder?: string) {
+  return {
+    role: "system" as const,
+    content: reminder ? content + "\n" + reminder : content,
+    timestamp: Date.now(),
+  };
 }

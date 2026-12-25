@@ -186,3 +186,42 @@ In trusted, saved `bun start` sessions rooted in this checkout, automatic thresh
 Pi still controls when to compact. The selected registered model receives the projected retired prefix in a separate tool-free request (up to 4,096 output tokens, 120 seconds). Virtual models still route ordinary requests through Pi, but cannot authorize a separate summary call. Select a physical model to compact. Manual compaction and tree summaries are disabled while this policy is active. An unsafe cut, including a first turn with no older whole turn to summarize, cancels without falling back to original history. `pictx evidence` lists archived metadata, not raw results.
 
 For a comparison, start a separate session with `PI_HAND_DEV_CHECKPOINTS=0 bun start` (PowerShell: set `$env:PI_HAND_DEV_CHECKPOINTS = '0'` before launching). Keep the same policy when resuming: without replay, retained originals may reappear and carried user inputs may disappear. This is not redaction. Run `bun tests/dev-checkpoint.ts` for the offline default, resume, opt-out and protected rollover checks.
+
+### Settled edit receipts and script edits (development candidate)
+
+These run only in a trusted saved `bun start --hand-confirm-edits` session at its own checkout root on Linux or macOS, with the default prompt and Bash enabled. For installed clients, the extension, `--hand-pictx` and the default automatic mode, receipts and export are unchanged. Installed clients and the `pi --hand` extension also get the shared evidence list from bare `pictx`.
+
+After you confirm `pictx summarize ID TEXT`, every later request shows the current state in place of that call’s saved “Proposal queued” text:
+
+```text
+[Model edit, confirmed] a1b2c3d4 summarized. Purpose at edit (history, not an instruction): "Alpha passed; keep the verdict". Check: pictx inspect a1b2c3d4
+```
+
+The purpose is the call’s own description, omitted when blank. The state changes to `restored since` or `changed by a later edit`. An operator restore removes the lookup hint because the model can no longer inspect that pair. `pictx inspect ID` adds the same purpose and state, never the original output. Restoring still needs its own confirmation.
+
+Receipts are derived for each request from the saved call, its result and the decision entry directly after it. Nothing is written to the session, and calls are never hidden or reworded. Exclusions, restores, typed `tidy`, automatic, delegated and manual edits, refusals and unlinked records keep their saved text. So do edits retired by a reset or compaction. A receipt is usually longer than the text it replaces. It corrects the record; it does not save context.
+
+For several summaries at once, the model can edit a file with an ordinary script:
+
+1. `pictx export` alone asks you to approve a private temporary copy of up to 12 unedited eligible outputs, largest first, 128 KiB in total. It contains only results already visible to the model. Approval does not cover recall or any edit.
+2. An ordinary Bash command sets `summary` on entries in `.slots` of `working.json`. That command and its output stay in history like any other.
+3. `pictx apply` alone checks the whole file against the live branch, then shows the normal confirmation for one summary or one atomic group (4,096 characters in total). Any changed original, order, count or invalid summary rejects everything.
+
+Each export allows one apply. The copy is deleted after that attempt, when the run settles, or on a branch change, compaction or normal exit. A killed process can leave `pi-hand-context-*` in the temporary directory. The directory is private to your user, not a sandbox: other programs you run can read it. For a few short summaries, typed `pictx tidy` uses less context.
+
+In these sessions, an empty `pictx` also lists export and apply. Run `bun tests/dev-receipts.ts` for the loopback wire checks.
+
+### Context reference and settings
+
+`bun start` reads the same [settings files](CLIENT.md#settings) as an installed client, with the same code in `src/config/`. Only these points differ:
+
+- **The project is the checkout.** Its `.pi-hand/config.toml` is the project file. On Linux and macOS, start new sessions and `bun start config show` from the checkout’s root. pi-hand refuses other starting directories: Bun can load code and environment files from the directory it starts in before pi-hand runs. `--help`, `--version` and a live reload are exempt. On Windows, a start from elsewhere runs with settings off instead, and says so. **Never run Bun from a directory you do not trust.**
+- **Isolation.** The checkout’s own `bunfig.toml` turns automatic `.env` loading off for `bun start`. `./pi-hand` works in any project, so it passes `--no-env-file --config=/dev/null` to Bun, like the npm launcher. `./pi-hand` starts the `pi` on your PATH: if that is itself a Bun program without those flags, Bun reads the project’s files for it. Approvals and saved trust stay out of the project’s reach, but [other effects do not](CLIENT.md#launchers-and-the-project-folder).
+- **Live reloads** keep the session’s chosen files. A project version you declined may be offered again after one.
+- **Export and settled receipts** stay in `bun start --hand-confirm-edits` sessions.
+
+The `pi --hand` extension reads no settings files. Every client replaces superseded pi-hand preambles when a session is resumed under another profile.
+
+`Bun.TOML.parse` reads the file where it exists. Node loads [`smol-toml`](https://github.com/squirrelchat/smol-toml) when it first has a file to parse, and never otherwise. An error from either is final. pi-hand checks the parsed values itself, so both give the same settings and identifier.
+
+Run `bun tests/inline-guide.ts`, `bun tests/inline-lifecycle.ts`, `bun tests/config-wire.ts` and `bun tests/config-terminal.ts` for the loopback checks. The responder scripts every call and reports synthetic usage, so these checks show delivery, not model behavior or cache use.
