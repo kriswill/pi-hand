@@ -65,7 +65,7 @@ To add a line, use **Ctrl+J**. **Shift+Enter** also works when the terminal repo
 
 ### Waiting prompts
 
-Press ↑ with an empty editor, or click the count above it, to review, cancel, edit or reorder prompts that wait. The keys are the same as [on other systems](CLIENT.md#waiting-prompts), including Ctrl+Z for undo **inside the list**, also in WSL. A single prompt returns to the editor and says whether Ctrl+Q or Enter would send it as before.
+Press ↑ with an empty editor, or click the count above it, to review, cancel, edit or reorder prompts that wait. The keys are the same as [on other systems](CLIENT.md#waiting-prompts), including Ctrl+Z for undo **inside the list**, also in WSL. If a single prompt returns to the editor, a note says whether Ctrl+Q or Enter sends it as before during a run. When Pi is idle, use Enter; Ctrl+Q does nothing.
 
 After Esc or Ctrl+C stops a run, waiting prompts stay until you send your next one.
 
