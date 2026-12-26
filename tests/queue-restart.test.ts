@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { altEnter, del, down, enter, esc, up } from "./queue-fixture.ts";
+import { catalog } from "../tui/commands.ts";
+import { altEnter, del, down, enter, esc, host, up } from "./queue-fixture.ts";
 import { connected } from "./queue-pi.ts";
 
 const list = "Queue paused";
@@ -152,4 +153,28 @@ test("with nothing held here a new instance is let go at once", () => {
   expect(h.screen()).toContain("[2 queued] ↑ review");
   start(h);
   expect([h.pi.commands, h.pi.holds.size]).toEqual([[], 0]);
+});
+test("so does a client without a waiting list, and nothing else happens", () => {
+  using h = host(92, false);
+  h.client.menu.items = catalog([{ name: "hand", source: "extension" }]);
+  h.sent.length = 0;
+  const token = crypto.randomUUID();
+  h.events.receive({
+    type: "extension_ui_request",
+    id: "held",
+    method: "setStatus",
+    statusKey: "pi-hand:held",
+    statusText: `start ${token}`,
+  });
+  const message = `/hand release ${token}`;
+  expect(h.sent).toEqual([{ type: "prompt", message }]);
+  h.events.receive({
+    type: "response",
+    command: "prompt",
+    id: "1",
+    success: true,
+    data: { disposition: "handled" },
+  });
+  // No refresh, which would disturb the demo.
+  expect(h.sent).toHaveLength(1);
 });

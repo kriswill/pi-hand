@@ -110,6 +110,11 @@ test("a row that Pi has announced is nobody's any more", () => {
   const pi = new PiQueue();
   const same = plain("look", 2);
   pi.receive({ type: "agent_start" });
+  // The message that opens a run was never queued.
+  pi.receive({
+    type: "message_start",
+    message: { role: "user", content: "START", timestamp: 0 },
+  });
   pi.sent("1", look);
   pi.sent("2", same);
   // An extension's prompt with the same text goes to the model first.
@@ -126,7 +131,7 @@ test("a row that Pi has announced is nobody's any more", () => {
   ] satisfies Array<Event>) {
     pi.receive(event);
   }
-  expect(pi.entries.map(({ input }) => input)).toEqual([look]);
+  expect(pi.entries.map(({ input }) => input?.id ?? "new")).toEqual([1]);
 });
 describe("a prompt that Pi did not queue takes no row", () => {
   const b = plain("look", 2);

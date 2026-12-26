@@ -11,18 +11,23 @@ import { showKey, shownPicture } from "../src/show-image.ts";
 import { readStatus } from "../src/client-channel.ts";
 import { editLine, ModelReceipt } from "./edit-stage.ts";
 import type { Event } from "./rpc.ts";
+import { QueueHold } from "./queue-hold.ts";
 import type { SessionSync } from "./session-sync.ts";
 
 export class Events {
+  // Without a waiting list, only to let go of what a new session starts with.
+  private readonly hold: QueueHold;
   constructor(
     private readonly client: Client,
     private readonly controls: Omit<Controls, "models" | "actions" | "exit">,
     private readonly sync: SessionSync,
-  ) {}
+  ) {
+    this.hold = new QueueHold(client);
+  }
   receive(e: Event) {
     const { queue } = this.controls;
-    if (queue?.receive(e)) {
-      queue.observe(undefined);
+    if ((queue ?? this.hold).receive(e)) {
+      queue?.observe(undefined);
       this.client.redraw();
     } else {
       this.dispatch(e);

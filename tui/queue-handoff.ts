@@ -152,7 +152,6 @@ export class QueueHandoff {
     ];
     this.wanted = this.abandoned = this.aborting = false;
     this.returning = this.own = undefined;
-    this.hold.release();
     this.release();
     if (left.length) {
       this.host.park(from, left);
