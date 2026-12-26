@@ -1,0 +1,118 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import {
+  chmodSync,
+  copyFileSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { setup } from "../tui/bun-launcher.ts";
+
+const unix = test.skipIf(process.platform === "win32");
+const source = resolve(import.meta.dirname, "../bin/pi-hand.mjs");
+const inherited = process.env.BUN_INSTALL;
+let prefix = "";
+let entry = "";
+const text = () => readFileSync(entry, "utf8");
+
+beforeEach(() => {
+  prefix = realpathSync(mkdtempSync(join(tmpdir(), "pi-hand setup ")));
+  process.env.BUN_INSTALL = prefix;
+  entry = join(
+    prefix,
+    "install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs",
+  );
+  mkdirSync(dirname(entry), { recursive: true });
+  copyFileSync(source, entry);
+  chmodSync(entry, 0o751);
+});
+afterEach(() => {
+  if (inherited === undefined) {
+    delete process.env.BUN_INSTALL;
+  } else {
+    process.env.BUN_INSTALL = inherited;
+  }
+  chmodSync(dirname(entry), 0o755);
+  rmSync(prefix, { recursive: true, force: true });
+});
+
+// What the user reads, and the exit code.
+function run(file = entry) {
+  const out = spyOn(process.stdout, "write").mockReturnValue(true);
+  const err = spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    setup(file);
+    const said = [...out.mock.calls, ...err.mock.calls].map(([line]) =>
+      String(line),
+    );
+    return { said: said.join(""), code: process.exitCode ?? 0 };
+  } finally {
+    out.mockRestore();
+    err.mockRestore();
+    process.exitCode = 0;
+  }
+}
+
+unix("setup replaces only the first line and spares Bun's cached copy", () => {
+  const cached = join(prefix, "cached.mjs");
+  linkSync(entry, cached);
+  const before = text();
+  expect(run()).toEqual({
+    said: "pi-hand now starts with Bun, or with Node if Bun is missing.\n",
+    code: 0,
+  });
+  expect(text()).toBe(
+    before.replace("#!/usr/bin/env node\n", () => "#!/bin/sh\n"),
+  );
+  expect(readFileSync(cached, "utf8")).toBe(before);
+  expect(statSync(entry).mode & 0o777).toBe(0o751);
+  expect(readdirSync(dirname(entry))).toEqual(["pi-hand.mjs"]);
+
+  const { ino } = statSync(entry);
+  expect(run().code).toBe(0);
+  expect(statSync(entry).ino).toBe(ino);
+});
+
+unix("setup refuses a launcher it does not know", () => {
+  const [first = "", second = "", ...rest] = text().split("\n");
+  for (const lines of [
+    ["#!/usr/bin/env bun", second, ...rest],
+    [first, ...rest],
+    ["#!/bin/sh", ...rest],
+  ]) {
+    writeFileSync(entry, lines.join("\n"));
+    const { said, code } = run();
+    expect(code).toBe(1);
+    expect(said).toContain("Nothing was changed");
+    expect(text()).toBe(lines.join("\n"));
+  }
+});
+
+unix.skipIf(process.getuid?.() === 0)(
+  "setup explains a folder it cannot write",
+  () => {
+    const before = text();
+    chmodSync(dirname(entry), 0o555);
+    const { said, code } = run();
+    expect(code).toBe(1);
+    expect(said).toMatch(/^Could not replace .*\(EACCES\).*\n$/u);
+    expect(text()).toBe(before);
+  },
+);
+
+test("setup leaves other installs alone", () => {
+  const other = join(prefix, "pi-hand.mjs");
+  copyFileSync(source, other);
+  const { said, code } = run(other);
+  expect(code).toBe(0);
+  expect(said).toContain("Setup is not needed");
+  expect(readFileSync(other)).toEqual(readFileSync(source));
+});

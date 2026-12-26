@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+":"; // 2>/dev/null; for bun in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$(command -v bun)"; do [ -x "$bun" ] && exec "$bun" --no-env-file --config=/dev/null "$0" "$@"; done; command -v node >/dev/null && exec node "$0" "$@"; echo "pi-hand needs Bun or Node.js. Install one or add it to PATH." >&2; exit 127
+// --setup puts #!/bin/sh in the first line of a Bun global install. sh then runs
+// the line above; its // fails silently and exec or exit ends the script. Bun's
+// own folder comes before PATH, as below, so a project's PATH cannot swap it.
 // npm generates its Windows shims from this shebang. For Bun global installs
 // hand off before loading Pi, including for --demo, --self-test and --update.
 import { fileURLToPath } from "node:url";
@@ -18,12 +22,7 @@ const globalBun =
     existsSync(join(prefix, "install/global", lock)),
   );
 const binary = globalBun && bunBinary(prefix);
-if (globalBun && !binary && process.env.BUN_INSTALL) {
-  throw Error(
-    "Bun global install: run with Bun directly or check BUN_INSTALL.",
-  );
-}
-// Keep implicit global installs usable under Node without a known Bun runtime.
+// Without a known Bun runtime, keep global installs usable under Node.
 if (binary) {
   const win = process.platform === "win32";
   const bun = realpathSync(binary);
@@ -71,6 +70,9 @@ if (binary) {
 if (process.argv.length === 3 && process.argv[2] === "--doctor") {
   const { doctor } = await import("../tui/doctor.mjs");
   console.log(doctor());
+} else if (process.argv.length === 3 && process.argv[2] === "--setup") {
+  const { setup } = await import("../tui/bun-launcher.mjs");
+  setup(file);
 } else {
   // Resolve Pi beside this package, never via the caller's cwd.
   const cli = fileURLToPath(

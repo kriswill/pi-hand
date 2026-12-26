@@ -7,6 +7,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { bunFlags, installed as packaged } from "./platform.ts";
 import { bunInstallation, bunInstall } from "./bun-update.ts";
+import { setup } from "./bun-launcher.ts";
 import { motion } from "./activity.ts";
 import { updates } from "./update.ts";
 
@@ -146,6 +147,7 @@ async function replaceInstall(
   console.log(`Installing ${target}…`);
   if (manager === "bun") {
     bunInstall(prefix, binary, target);
+    setup(join(root, "bin/pi-hand.mjs"));
   } else {
     npm(
       "install",

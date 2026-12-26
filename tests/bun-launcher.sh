@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# The packed launcher in a Bun global install, started by a real sh with Bun,
+# Node, both or neither. No registry, installed copy or profile is touched.
+set -euo pipefail
+work=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf -- "$work"' EXIT
+archive=$(realpath "${1:-dist/npm/pi-hand.tgz}")
+home="$work/home dir"
+prefix="$home/.bun"
+pkg="$prefix/install/global/node_modules/@kriswill/pi-hand"
+entry="$pkg/bin/pi-hand.mjs"
+mkdir -p "$prefix/bin" "$pkg" "$home/project dir" "$work"/{tools,bun,node}
+tar -xzf "$archive" -C "$pkg" --strip-components=1
+chmod +x "$entry"
+touch "$prefix/install/global/bun.lock"
+ln -s ../install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs "$prefix/bin/pi-hand"
+# --self-test runs cat. The launcher itself needs only sh.
+for tool in bash cat env sh; do ln -s "$(command -v "$tool")" "$work/tools/$tool"; done
+ln -s "$(command -v bun)" "$work/bun/bun"
+ln -s "$(node -p process.execPath)" "$work/node/node"
+modules="$PWD/node_modules"
+npm_cli=$(node -p 'require("node:fs").realpathSync(process.argv[1])' "$(command -v npm)")
+shim="$(dirname "$npm_cli")/../node_modules/cmd-shim"
+
+# A project that would act on pi-hand if Bun read its files.
+cd "$home/project dir"
+echo 'preload = ["./unexpected.ts"]' >bunfig.toml
+echo 'throw Error("Project preload ran")' >unexpected.ts
+echo 'PROBE=project' >.env
+# Hide a NixOS system Bun from the Node handoff.
+cat >"$work/no-bun.mjs" <<'JS'
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const exists = fs.existsSync;
+fs.existsSync = (path) => !String(path).endsWith("/bin/bun") && exists(path);
+syncBuiltinESMExports();
+JS
+# Bun does not read NODE_OPTIONS.
+start() {
+  local path=$1
+  shift
+  env -i HOME="$home" PATH="$prefix/bin:$work/tools$path" PI_OFFLINE=1 \
+    NODE_OPTIONS="--import \"$work/no-bun.mjs\"" "$@"
+}
+only_bun=":$work/bun" only_node=":$work/node" both=":$work/node:$work/bun"
+fail() { echo "$1" >&2; exit 1; }
+
+# Pi is still missing here: setup must not need it.
+version=$(node -p 'require(process.argv[1]).version' "$pkg/package.json")
+if start "$only_bun" pi-hand --version 2>/dev/null; then fail 'Expected the published file to need Node'; fi
+# The documented command, from the home folder. Bun stands in for node there.
+said=$(cd "$home" && start "$only_bun" bun run pi-hand --setup)
+[[ $said == *'starts with Bun'* && -L $prefix/bin/pi-hand ]] || fail "Setup said: $said"
+[[ $(head -n 1 "$entry") == '#!/bin/sh' ]]
+# The direct form, from a project that has its own Bun settings.
+start "$only_bun" bun --no-env-file --config=/dev/null "$prefix/bin/pi-hand" --setup >/dev/null
+ln -s "$modules" "$pkg/node_modules"
+
+[[ $(start "$only_bun" pi-hand --version) == "pi-hand $version" ]]
+info=$(start "$only_bun" pi-hand --doctor)
+[[ $info == *' · Bun '*' · Bun global'*'active · Bun global'* && $(grep -c 'matches pin' <<<"$info") == 2 ]] || fail "$info"
+start "$only_bun" pi-hand --self-test
+[[ $(start "$both" pi-hand --doctor) == *' · Bun '*' · Bun global'* ]]
+[[ $(start "$only_node" pi-hand --doctor) == *' · Node '*' · Bun global'* ]]
+# Bun's installer exports BUN_INSTALL. Removing Bun must still leave Node.
+[[ $(start "$only_node" BUN_INSTALL="$prefix" pi-hand --doctor) == *' · Node '*' · Bun global'* ]]
+status=0
+said=$(start '' pi-hand --version 2>&1) || status=$?
+[[ $status == 127 && $said == 'pi-hand needs Bun or Node.js. Install one or add it to PATH.' ]] || fail "$status: $said"
+
+# The same two lines before a probe: what reaches the program, and its exit code.
+{ head -n 2 "$entry"; cat <<'JS'; } >"$home/project dir/probe"
+console.log(JSON.stringify([process.versions.bun ? "bun" : "node", process.env.PROBE ?? "", ...process.argv.slice(2)]));
+process.exit(7);
+JS
+chmod +x probe
+probe() {
+  local want=$1 out status=0
+  shift
+  out=$(start "$@" ./probe 'a  b' "it's" '"q"' '$HOME `x` \n' '' '*' --version 2>&1) || status=$?
+  [[ $status == 7 && $out == "[\"$want\",\"\",\"a  b\",\"it's\",\"\\\"q\\\"\",\"\$HOME \`x\` \\\\n\",\"\",\"*\",\"--version\"]" ]] || fail "$want: $status: $out"
+}
+probe bun "$only_bun"
+probe node "$only_node"
+probe bun "$both"
+# The Bun beside the install wins over PATH, wherever BUN_INSTALL puts it.
+printf '#!/bin/sh\necho "own $1 $2"\nexit 7\n' >"$work/own"
+chmod +x "$work/own"
+mkdir -p "$work/custom dir/bin"
+for own in "$prefix" "$work/custom dir"; do
+  cp "$work/own" "$own/bin/bun"
+  said=$(start "$both" BUN_INSTALL="$own" ./probe) || :
+  [[ $said == 'own --no-env-file --config=/dev/null' ]] || fail "$said"
+done
+[[ $(start "$both" ./probe || :) == 'own --no-env-file --config=/dev/null' ]]
+rm "$prefix/bin/bun"
+probe bun "$only_bun" BUN_INSTALL="$prefix"
+
+# npm's generator must see the published first line. The updater pins this hash.
+npm="$work/npm"
+mkdir -p "$npm/node_modules/@kriswill/pi-hand"
+tar -xzf "$archive" -C "$npm/node_modules/@kriswill/pi-hand" --strip-components=1
+node -e 'require(process.argv[1])(process.argv[2], process.argv[3])' "$shim" "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" "$npm/pi-hand"
+hash=$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex")' "$npm/pi-hand.cmd")
+grep -qF "\"$hash\"" "$pkg/tui/doctor.mjs" || fail "Unexpected npm shim: $hash"
+said=$(node "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" --setup)
+[[ $said == *'not needed'* && $(head -n 1 "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs") == '#!/usr/bin/env node' ]] || fail "$said"
+echo 'Bun launcher: setup, only Bun, only Node, both, neither and npm shim passed.'

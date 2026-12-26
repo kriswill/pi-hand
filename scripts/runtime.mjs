@@ -106,7 +106,12 @@ export function layout(target, files) {
         ...files.filter((f) => f.startsWith("docs/")),
       ],
       aliases: [],
-      bundles: [...commonBundles, "tui/doctor", "tui/bun-prefix"],
+      bundles: [
+        ...commonBundles,
+        "tui/doctor",
+        "tui/bun-prefix",
+        "tui/bun-launcher",
+      ],
     };
   }
   throw Error("Unknown runtime layout");
@@ -184,6 +189,7 @@ const archiveExtras = [
   "tests/release-ci.sh",
   "tests/lint.sh",
   "tests/installed-update.sh",
+  "tests/bun-launcher.sh",
   "tests/installed-login.sh",
   "scripts/package.sh",
   "scripts/check-release.sh",

@@ -25,22 +25,27 @@ The optional `@native` npm channel is only available after an explicit experimen
 
 ### Bun global installs
 
-Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or macOS.
+Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or macOS. Node is not needed. Run this from your home folder:
 
 ```sh
-bun add -g --ignore-scripts @kriswill/pi-hand
+bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
-With `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. The terminal and Pi then use Bun.
+The published launcher names Node in its first line, because npm and Bun build their Windows launchers from it. `--setup` changes that line to `#!/bin/sh` in your installed copy. `pi-hand` then starts with Bun, or with Node if Bun is missing. It looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin`, then on PATH.
 
-To skip Node entirely, run the installed file directly. From a trusted directory, `bun pm bin -g` locates Bun’s configured global bin directory; without `-g` it reports the project bin directory. These flags prevent Bun from loading the project’s `.env` or `bunfig.toml` at startup.
+- **After a manual `bun add -g`**, run `bun run pi-hand --setup` again: Bun installs the published file. `pi-hand --update` repeats the setup for you.
+- **After updating from 0.4.2 or earlier with `--update`**, run `bun run pi-hand --setup` once. The old updater does not know this step.
+- Running it twice is harmless. On npm installs, Windows, the ZIP and checkouts it changes nothing.
+
+With `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. Without the setup, `pi-hand` needs Node to start and then hands off to Bun before loading Pi.
+
+`bun run pi-hand` picks a script, file or local package named `pi-hand` in the current folder first, and it needs Bun’s global bin directory on PATH. If it reports `Script not found` or starts something else, name the installed file:
 
 ```sh
-launcher="$(bun pm bin -g)/pi-hand"
-bun --no-env-file --config=/dev/null "$launcher" --self-test
-bun --no-env-file --config=/dev/null "$launcher" --demo
-bun --no-env-file --config=/dev/null "$launcher"
+bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --setup
 ```
+
+The two flags keep Bun from loading the current folder’s `.env` or `bunfig.toml`.
 
 ### Switching between npm and Bun
 
@@ -51,7 +56,7 @@ Installing twice can leave two `pi-hand` commands. **PATH order, not installatio
 ```sh
 # npm → Bun
 npm uninstall -g @kriswill/pi-hand
-bun add -g --ignore-scripts @kriswill/pi-hand
+bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
 ```sh
@@ -157,7 +162,7 @@ From a source checkout, `./pi-hand` starts the `pi` on your PATH. If that is a B
 
 The installed client checks public npm tags once at startup and shows newer versions in the idle footer. `/update` checks again without installing anything, sending credentials or calling the model. The demo and extension never check. Source builds check only on request.
 
-Close all sessions. With [multiple installations](#switching-between-npm-and-bun), use the absolute path to the intended launcher instead of relying on PATH. For a single standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). To update directly under Bun without Node on Linux/macOS:
+Close all sessions. With [multiple installations](#switching-between-npm-and-bun), use the absolute path to the intended launcher instead of relying on PATH. For a single standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). If a Bun install was never [set up](#bun-global-installs) and Node is missing, start the updater with Bun:
 
 ```sh
 bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --update
@@ -165,7 +170,7 @@ bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --update
 
 Check the installer, destination and exact version. Type `yes` to install or press Enter to cancel. The updater disables lifecycle scripts and verifies the new launcher. Restart pi-hand yourself. There is no automatic rollback.
 
-- **Bun self-update** requires `~/.bun`, `~/.cache/.bun`, `$XDG_CACHE_HOME/.bun` or an absolute `BUN_INSTALL`. The launcher looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` or at the NixOS system path, not on PATH. Without a recognized Bun executable, installs with `BUN_INSTALL` unset run under Node and need a manual upgrade. For cache installs on 0.2.0 or 0.2.1, verify `bun pm bin -g` points to the intended directory and run `bun add -g --ignore-scripts @kriswill/pi-hand@latest`. The updater uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g --ignore-scripts @kriswill/pi-hand@latest`.
+- **Bun self-update** requires `~/.bun`, `~/.cache/.bun`, `$XDG_CACHE_HOME/.bun` or an absolute `BUN_INSTALL`. The updater looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` or at the NixOS system path, not on PATH. Without a Bun there, upgrade manually. After any manual upgrade below, run `bun run pi-hand --setup`. For cache installs on 0.2.0 or 0.2.1, verify `bun pm bin -g` points to the intended directory and run `bun add -g --ignore-scripts @kriswill/pi-hand@latest`. The updater uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g --ignore-scripts @kriswill/pi-hand@latest`.
 - **npm** needs Node’s adjacent npm CLI and the public registry. For split Node/npm installs or RC.4 and earlier, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest`.
 - For linked checkouts, local dependencies, ZIP installs or custom registries, use your original installer. If an update fails, check `pi-hand --version` before retrying.
 - Both installers default to `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` in the session and upgrade shell for prerelease checks. `next` can lag behind `latest`; the updater never downgrades.

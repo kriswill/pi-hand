@@ -5,6 +5,7 @@ set -euo pipefail
 work=$(cd "$(mktemp -d)" && pwd -P)
 trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; rm -rf -- "$work"' EXIT
 archive=${1:-dist/npm/pi-hand.tgz}
+bash tests/bun-launcher.sh "$archive"
 prefix="$work/test prefix"
 modules="$prefix/lib/node_modules"
 pkg="$modules/@kriswill/pi-hand"
@@ -122,7 +123,9 @@ cd "$BUN_INSTALL/install/global"
 echo '{"dependencies":{"@kriswill/pi-hand":"99.0.0"}}' >package.json
 cd node_modules/@kriswill/pi-hand
 echo '{"name":"@kriswill/pi-hand","version":"99.0.0"}' >package.json
-echo "console.log('pi-hand 99.0.0')" >bin/pi-hand.mjs
+# Bun installs the published first line again.
+{ read -r _; IFS= read -r second; } <bin/pi-hand.mjs
+printf '%s\n' '#!/usr/bin/env node' "$second" "console.log('pi-hand 99.0.0')" >bin/pi-hand.mjs
 SH
 chmod +x "$bun_prefix/bin/bun"
 # Both global trees exist, but the cache launcher is outside PATH. Neither
@@ -197,3 +200,6 @@ tm send-keys yes Enter
 wait_for 'RESULT=0'
 [[ -f $global/called && $screen == *'┻━┻  Installed pi-hand 99.0.0'* ]]
 echo 'Bun global: cancellation, changed launcher refusal and verified success passed.'
+# The same command, now without Node on PATH.
+[[ $(env -i HOME="$work/home" MOCK="$work/mock.mjs" PATH="$bun_prefix/bin:$work/restricted" pi-hand --version) == 'pi-hand 99.0.0' ]]
+echo 'Bun global: the updated launcher starts with only Bun.'

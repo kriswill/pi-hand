@@ -7,6 +7,7 @@ import { doctor, resumeLauncher } from "./doctor.ts";
 import { signIn } from "./login.ts";
 
 import { selfUpdate } from "./self-update.ts";
+import { setup } from "./bun-launcher.ts";
 import {
   backend,
   checkoutLauncher,
@@ -234,6 +235,8 @@ if (args.length === 1 && args[0] === "--version") {
   console.log(`pi-hand ${pkg.version}`);
 } else if (args.length === 1 && args[0] === "--doctor") {
   console.log(doctor());
+} else if (args.length === 1 && args[0] === "--setup") {
+  setup(join(root, "bin/pi-hand.mjs"));
 } else if (args.length === 1 && args[0] === "--update") {
   try {
     await selfUpdate(pkg.version);
