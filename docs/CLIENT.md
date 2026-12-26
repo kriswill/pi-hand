@@ -338,7 +338,7 @@ Pi extension commands returned by `get_commands` are available. Input hints are 
 
 ### Waiting prompts
 
-Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review` appears above the editor. Press ↑ with an empty editor, or click the count, to take them back. If only one of your own waits and the editor is empty, it returns there with its pictures, unsent. Otherwise a list opens and any draft stays in the editor; nothing in the list reaches the model while it is open.
+Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review` appears above the editor. Press ↑ with an empty editor, or click the count, to take them back. If only one of your own waits and the editor is empty, ↑ returns it there with its pictures, unsent. A click does the same while Pi still holds the prompt. If pi-hand already holds it, for example because you closed the list after a Stop, a click opens a list with that one row. In all other cases a list opens and any draft stays in the editor; nothing in the list reaches the model while it is open.
 
 | In the list | Control |
 | --- | --- |

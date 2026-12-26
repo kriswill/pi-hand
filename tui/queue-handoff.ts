@@ -243,7 +243,8 @@ export class QueueHandoff {
     }
   }
 
-  // Runs after every event and after the list closes.
+  // Runs after the list closes and after most events. `Events` returns early for
+  // some, such as a stale reply, so the next event has to do.
   advance() {
     this.collect();
     if (this.wanted) {
