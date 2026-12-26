@@ -98,6 +98,21 @@ function twins(late: Queued, taken: Queued) {
 const dropped = update([], ["SAME", "TAIL"]);
 
 const twin = "two equal prompts wait";
+test("a prompt without a picture is in no doubt once the others went", () => {
+  const h = twins(prompt("steer", 2, "B"), prompt("followUp", 1, "A"));
+  h.pi.sent("4", prompt("steer", 4));
+  h.receive(update(["SAME", "SAME"], ["SAME", "TAIL"]), {
+    type: "response",
+    command: "prompt",
+    id: "4",
+    success: true,
+    data: { disposition: "queued" },
+  });
+  h.receive(update(["SAME"], ["SAME", "TAIL"]), announce(noted, "small"));
+  expect(h.pi.doubt).toBe(twin);
+  h.receive(update([], ["SAME", "TAIL"]), announce("SAME", "B"), signal);
+  expect([h.pi.count, h.pi.doubt]).toEqual([2, undefined]);
+});
 describe("a picture that waits twice", () => {
   test("in both lanes it leaves a different one beside it in doubt", () => {
     const h = twins(prompt("steer", 2, "A"), prompt("followUp", 1, "A"));
