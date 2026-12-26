@@ -356,7 +356,9 @@ The Esc hint says what closing does:
 
 If you stop just after closing the list, a prompt that is already on its way to Pi can still start, like any prompt that you have just sent. Input handlers of extensions run again for each prompt that goes back.
 
-While prompts wait, in Pi or in the list, the model cannot change its own context, and `/hand context` changes wait too. If pi-hand cannot make sure of that, the list stays closed and a note says `Queue unchanged · pi-hand could not pause context changes`. If two of your prompts have the same text, but different pictures that Pi had to resize, pi-hand may be unable to tell which one the model has. It then sends neither by itself: one returns to the editor and `/recover` brings the other.
+While prompts wait, in Pi or in the list, the model cannot change its own context, and `/hand context` changes wait too. If pi-hand cannot make sure of that, the list stays closed and a note says `Queue unchanged · pi-hand could not pause context changes`. The rule for prompts in Pi relies on Pi's own count, which misses a waiting prompt when an equal one starts the next run.
+
+Sometimes pi-hand cannot tell which picture belongs to which prompt, for example if two have the same text and Pi had to resize their pictures, or if an extension queued the same text. It then leaves Pi's queue alone until those prompts have gone out, each once and with its own pictures, and a note such as `Queue unchanged · two equal prompts wait` says so. If that becomes unclear only while Pi hands its queue back, none of them is sent by itself: one returns to the editor and `/recover` brings the others.
 
 If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cancels the wait. If you write or attach something meanwhile, the list stays closed, the prompts go back unchanged and a note says `Queue unchanged · open it again when ready`. *Already sent* means that the model has that prompt or is about to get it, so it cannot be cancelled. Press Esc to stop the run instead.
 
@@ -365,7 +367,7 @@ If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cance
 Limits:
 
 - Prompts taken back exist only in memory. They are lost if pi-hand or Pi is killed.
-- If the session changes, prompts that had not gone out become drafts of the session they came from. Use `/recover parked` for each. If Pi may already have accepted one, a note says so and pi-hand never sends it again by itself.
+- If the session changes, also if an extension opens another one by itself, prompts that had not gone out become drafts of the session they came from. Use `/recover parked` for each. If Pi may already have accepted one, a note says so and pi-hand never sends it again by itself.
 - Opening the list drops messages that another extension queued without showing them, as Pi's own Alt+↑ does. A prompt that an extension queued can be moved or removed, not edited, and loses its pictures. If one starts with `/`, the list stays closed because returning it would run a command.
 - A template or skill is expanded again when it goes back.
 

@@ -15,7 +15,7 @@ Can a minimal Pi profile preserve the quality and autonomy of a long FreeHand se
 
 ## Design rules
 
-- **Terminal coordination:** Only the active refresh may replace history or commands. After a session change, require both matching replies before accepting prompts. Background status reads never open the input gate. Route commands before recording history, and keep run outcomes independent of receipt wording. Reload and sign-in wait for queued work; provider filters are not unsent prompts.
+- **Terminal coordination:** Only the active refresh may replace history or commands. After a session change, require both matching replies before accepting prompts. Background status reads never open the input gate. Route commands before recording history, and keep run outcomes independent of receipt wording. Reload and sign-in wait for queued work; provider filters are not unsent prompts. Only the client in `tui/` manages waiting prompts: the extension in `src/` takes, holds, orders, delays and sends none, and keeps no record of them. It may know whether any wait in the client, and use that only to refuse pi-hand's own context edits.
 
 - Keep Pi responsible for the provider, transport, streaming, authentication, permissions, steering, follow-ups, persistence and retries. Pi owns the terminal and native OSC 7501 in extension mode; the optional RPC client uses Pi’s terminal library instead. Use documented extension APIs first. No global monkey patches or downstream fork.
 - Keep the model-facing interface small. Prefer ordinary local tools, project instructions, skills and `--help` over a permanent registry of action schemas. Do not prescribe a planner, delegation system or coding workflow.
