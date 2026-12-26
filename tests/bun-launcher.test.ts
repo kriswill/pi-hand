@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -108,11 +109,59 @@ unix.skipIf(process.getuid?.() === 0)(
   },
 );
 
-test("setup leaves other installs alone", () => {
-  const other = join(prefix, "pi-hand.mjs");
+// A package outside Bun's default folders, with these files around it.
+function place(modules: string, ...files: Array<string>) {
+  const root = mkdtempSync(join(prefix, "place "));
+  const other = join(root, modules, "@kriswill/pi-hand/bin/pi-hand.mjs");
+  for (const file of [other, ...files.map((name) => join(root, name))]) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "");
+  }
   copyFileSync(source, other);
-  const { said, code } = run(other);
-  expect(code).toBe(0);
-  expect(said).toContain("Setup is not needed");
-  expect(readFileSync(other)).toEqual(readFileSync(source));
+  return other;
+}
+const firstLine = (file: string) => readFileSync(file, "utf8").split("\n")[0];
+
+unix("setup finds Bun's lock beside node_modules", () => {
+  for (const other of [
+    place("node_modules", "bun.lock", "package.json"),
+    place("node_modules", "bun.lockb", "package.json"),
+    place("lib/node_modules", "lib/bun.lock", "lib/package.json"),
+    place("node_modules/.bun/x/node_modules", "bun.lock", "package.json"),
+  ]) {
+    expect(run(other).code).toBe(0);
+    expect(firstLine(other)).toBe("#!/bin/sh");
+  }
+});
+
+test("setup is not needed for npm, the ZIP and a checkout", () => {
+  for (const other of [
+    place("lib/node_modules"),
+    place("node_modules", "node_modules/.package-lock.json", "package.json"),
+    // npm inside a project that Bun manages.
+    place("bun/lib/node_modules", "bun.lock", "package.json"),
+    source,
+    join(prefix, "zip/bin/pi-hand.mjs"),
+  ]) {
+    const { said, code } = run(other);
+    expect(code).toBe(0);
+    expect(said).toContain("Setup is not needed");
+    if (existsSync(other)) {
+      expect(firstLine(other)).toBe("#!/usr/bin/env node");
+    }
+  }
+});
+
+unix("setup says when it cannot tell who installed pi-hand", () => {
+  for (const other of [
+    place("node_modules"),
+    place("elsewhere", "bun.lock", "package.json"),
+    place("node_modules", "bun.lock", "node_modules/.package-lock.json"),
+  ]) {
+    const { said, code } = run(other);
+    expect(code).toBe(1);
+    expect(said).toContain("cannot tell whether Bun installed this copy");
+    expect(said).toContain(`--config=/dev/null '${other}'\n`);
+    expect(firstLine(other)).toBe("#!/usr/bin/env node");
+  }
 });

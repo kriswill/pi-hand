@@ -36,8 +36,9 @@ The published launcher names Node in its first line, because npm and Bun build t
 - **After a manual `bun add -g`**, run `bun run pi-hand --setup` again: Bun installs the published file. `pi-hand --update` repeats the setup for you.
 - **After updating from 0.4.2 or earlier with `--update`**, run `bun run pi-hand --setup` once. The old updater does not know this step.
 - Running it twice is harmless. On npm installs, Windows, the ZIP and checkouts it changes nothing.
+- **Custom folders** set with `BUN_INSTALL_GLOBAL_DIR`, `BUN_INSTALL_BIN` or Bun’s config work too, as do linked folders. Setup looks for Bun’s lock file beside `node_modules`. If it cannot tell who installed pi-hand, it changes nothing and prints the command that starts it directly.
 
-With `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. Without the setup, `pi-hand` needs Node to start and then hands off to Bun before loading Pi.
+For [self-update](#updates) and the handoff from Node, with `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. Without the setup, `pi-hand` needs Node to start and then hands off to Bun before loading Pi.
 
 `bun run pi-hand` picks a script, file or local package named `pi-hand` in the current folder first, and it needs Bun’s global bin directory on PATH. If it reports `Script not found` or starts something else, name the installed file:
 

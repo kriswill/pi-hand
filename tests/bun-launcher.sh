@@ -103,6 +103,42 @@ tar -xzf "$archive" -C "$npm/node_modules/@kriswill/pi-hand" --strip-components=
 node -e 'require(process.argv[1])(process.argv[2], process.argv[3])' "$shim" "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" "$npm/pi-hand"
 hash=$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex")' "$npm/pi-hand.cmd")
 grep -qF "\"$hash\"" "$pkg/tui/doctor.mjs" || fail "Unexpected npm shim: $hash"
-said=$(node "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" --setup)
-[[ $said == *'not needed'* && $(head -n 1 "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs") == '#!/usr/bin/env node' ]] || fail "$said"
-echo 'Bun launcher: setup, only Bun, only Node, both, neither and npm shim passed.'
+# On Linux and macOS npm keeps global packages in lib.
+mkdir "$npm/lib"
+mv "$npm/node_modules" "$npm/lib/"
+npm_entry="$npm/lib/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs"
+said=$(node "$npm_entry" --setup)
+[[ $said == *'not needed'* && $(head -n 1 "$npm_entry") == '#!/usr/bin/env node' ]] || fail "$said"
+
+# Real Bun installs. The packed files without dependencies need no registry.
+mkdir "$work/pack"
+tar -xzf "$archive" -C "$work/pack"
+node -e 'const file = process.argv[1], { dependencies, peerDependencies, ...rest } = require(file); require("node:fs").writeFileSync(file, JSON.stringify(rest))' "$work/pack/package/package.json"
+tar -czf "$work/bare.tgz" -C "$work/pack" package
+layout() {
+  local name=$1 bin file said
+  local root="$work/$name layout"
+  shift
+  mkdir -p "$root/real"
+  ln -s real "$root/link"
+  local -a run=(env -i HOME="$root/real" PATH="$work/tools$only_bun" PI_OFFLINE=1)
+  case $name in
+    linked-home) run+=(HOME="$root/link") ;;
+    linked-prefix) run+=(BUN_INSTALL="$root/link") ;;
+    folders) run+=(BUN_INSTALL_GLOBAL_DIR="$root/global" BUN_INSTALL_BIN="$root/bin") ;;
+    config) printf '[install]\nglobalDir = "%s"\nglobalBinDir = "%s"\n' "$root/global" "$root/bin" >"$root/real/.bunfig.toml" ;;
+    isolated) printf '[install]\nlinker = "isolated"\n' >"$root/real/.bunfig.toml" ;;
+  esac
+  cd "$root/real"
+  "${run[@]}" bun add -g --ignore-scripts "$work/bare.tgz" >"$root/log" 2>&1 || fail "$(<"$root/log")"
+  bin=$("${run[@]}" bun pm bin -g)
+  run+=(PATH="$bin:$work/tools$only_bun")
+  if "${run[@]}" pi-hand --version 2>/dev/null; then fail "$name: expected the published file to need Node"; fi
+  said=$("${run[@]}" bun run pi-hand --setup) || fail "$name: $said"
+  file=$(realpath "$bin/pi-hand")
+  ln -s "$modules" "$(dirname "$file")/../node_modules"
+  [[ $said == *'starts with Bun'* && $("${run[@]}" pi-hand --version) == "pi-hand $version" ]] || fail "$name: $said"
+}
+layouts=(default linked-home linked-prefix folders config isolated)
+for name in "${layouts[@]}"; do layout "$name"; done
+echo "Bun launcher: setup in ${#layouts[@]} Bun layouts, only Bun, only Node, both, neither and npm shim passed."
