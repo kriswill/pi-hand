@@ -46,19 +46,35 @@ function toolsAccept(manifest: unknown) {
     return false;
   }
 }
+// Each entry breaks one clause, so dropping any clause from the workflow fails.
 const wrong = {
-  "no entry": undefined,
-  "an empty list": {},
-  "another name": { other: "1.9.1" },
-  "another version": { "smol-toml": "1.9.2" },
-  "a range": { "smol-toml": "^1.9.1" },
-  "an additional entry": { "smol-toml": "1.9.1", other: "1.0.0" },
+  "another package name": { name: "pi-hand" },
+  "another license": { license: "ISC" },
+  "a private package": { private: true },
+  scripts: { scripts: { postinstall: "true" } },
+  "optional dependencies": { optionalDependencies: { other: "1.0.0" } },
+  "another repository": {
+    repository: { url: "git+https://github.com/other/pi-hand.git" },
+  },
+  // npm reads both spellings. `true` bundles every dependency.
+  "bundleDependencies list": { bundleDependencies: ["smol-toml"] },
+  "bundleDependencies true": { bundleDependencies: true },
+  "bundledDependencies list": { bundledDependencies: ["smol-toml"] },
+  "bundledDependencies true": { bundledDependencies: true },
+  "no dependency": { dependencies: undefined },
+  "an empty dependency list": { dependencies: {} },
+  "another dependency": { dependencies: { other: "1.9.1" } },
+  "another dependency version": { dependencies: { "smol-toml": "1.9.2" } },
+  "a dependency range": { dependencies: { "smol-toml": "^1.9.1" } },
+  "an additional dependency": {
+    dependencies: { "smol-toml": "1.9.1", other: "1.0.0" },
+  },
 };
 try {
   assert(workflowAccepts(packed), "release.yml refuses the packed manifest");
   assert(toolsAccept(packed), "assets.ts refuses the packed manifest");
-  for (const [name, dependencies] of Object.entries(wrong)) {
-    const manifest = { ...packed, dependencies };
+  for (const [name, change] of Object.entries(wrong)) {
+    const manifest = { ...packed, ...change };
     assert(!workflowAccepts(manifest), `release.yml accepts ${name}`);
     assert(!toolsAccept(manifest), `assets.ts accepts ${name}`);
   }
@@ -66,5 +82,5 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 console.log(
-  `Release manifest: ${version} accepted, ${Object.keys(wrong).length} wrong dependency lists refused by release.yml and assets.ts.`,
+  `Release manifest: ${version} accepted, ${Object.keys(wrong).length} wrong manifests refused by release.yml and assets.ts.`,
 );
