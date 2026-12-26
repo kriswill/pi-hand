@@ -5,7 +5,7 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
-import { bunFlags, installed as packaged } from "./platform.ts";
+import { bunFlags, installed as packaged, quotePosix } from "./platform.ts";
 import { bunInstallation, bunInstall } from "./bun-update.ts";
 import { setup } from "./bun-launcher.ts";
 import { motion } from "./activity.ts";
@@ -102,7 +102,7 @@ export async function selfUpdate(current: string) {
   const selected = installation(current);
   if (!selected) {
     console.error(
-      "Not a supported global npm or Bun install. Use your original installer (Bun: bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup).",
+      "Not a supported global npm or Bun install. Use your original installer (Bun, from your home folder: bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup).",
     );
     process.exitCode = 1;
     return;
@@ -157,9 +157,11 @@ async function replaceInstall(
   ) {
     throw Error("Could not verify the installed version.");
   }
-  if (manager === "bun" && !setup(join(root, "bin/pi-hand.mjs"))) {
+  const entry = join(root, "bin/pi-hand.mjs");
+  if (manager === "bun" && !setup(entry)) {
+    // The user may be in a project. bun run would start that project's code.
     return console.error(
-      `${target} is installed, but its setup failed. pi-hand needs Node to start until this works: bun run pi-hand --setup`,
+      `${target} is installed, but its setup failed. pi-hand needs Node to start until this works:\n${[quotePosix(binary), ...bunFlags, quotePosix(entry), "--setup"].join(" ")}`,
     );
   }
   verifyLauncher(manager, version);

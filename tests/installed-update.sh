@@ -125,7 +125,10 @@ cd node_modules/@kriswill/pi-hand
 echo '{"name":"@kriswill/pi-hand","version":"99.0.0"}' >package.json
 # Bun installs the published first line again.
 { read -r _; IFS= read -r second; } <bin/pi-hand.mjs
-if [ -e "$BUN_INSTALL/no-setup" ]; then second=; fi
+if [ -e "$BUN_INSTALL/no-setup" ]; then
+  while IFS= read -r line; do printf '%s\n' "$line"; done <"$BUN_INSTALL/no-setup" >bin/pi-hand.mjs
+  exit
+fi
 printf '%s\n' '#!/usr/bin/env node' "$second" "console.log('pi-hand 99.0.0')" >bin/pi-hand.mjs
 SH
 chmod +x "$bun_prefix/bin/bun"
@@ -149,7 +152,7 @@ for tree in "$cache" "$bun_prefix"; do
 done
 tm respawn-pane -k '"$PREFIX/bin/node" --import "$MOCK" --import "$HOME/../no-bun.mjs" "$HOME/.cache/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
 wait_for 'RESULT=1'
-[[ $screen == *'Not a supported global'* && ! -e $cache/install/global/called ]]
+[[ $screen == *'Not a supported global'*'Bun, from your home folder: '* && ! -e $cache/install/global/called ]]
 xdg="$work/home/custom cache"
 mkdir -p "$xdg"
 cp -R "$cache" "$xdg/.bun"
@@ -197,12 +200,19 @@ wait_for 'RESULT=1'
 mv "$bun_prefix/bin/other" "$bun_prefix/bin/pi-hand"
 # Setup cannot use the new launcher: no success message.
 cp -R "$bun_prefix" "$work/saved"
-touch "$bun_prefix/no-setup"
+sed 2d "$bun_pkg/bin/pi-hand.mjs" >"$bun_prefix/no-setup"
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
 tm send-keys yes Enter
 wait_for 'RESULT=1'
 [[ -f $global/called && $screen == *'Nothing was changed'*'pi-hand@99.0.0 is installed, but its setup failed. pi-hand needs Node'* && $screen != *'Installed pi-hand'* ]]
+# The printed command works from a project whose own code would act on bun run.
+command=$(tm capture-pane -pJ | grep -e '--setup *$')
+cp "$work/saved/install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" "$bun_pkg/bin/pi-hand.mjs"
+echo '{"scripts":{"pi-hand":"echo Project script ran"}}' >project/package.json
+said=$(cd project && env -i HOME="$work/home" MOCK="$work/mock.mjs" PATH="$bun_prefix/bin:$work/restricted" bash -c "$command" 2>&1) || :
+[[ $said == "\"$bun_pkg/bin/pi-hand.mjs\" now starts with Bun, or with Node if Bun is missing." ]] || { echo "$command: $said"; exit 1; }
+[[ $(head -n 1 "$bun_pkg/bin/pi-hand.mjs") == '#!/bin/sh' ]]
 rm -r "$bun_prefix"
 mv "$work/saved" "$bun_prefix"
 tm respawn-pane -k "$cmd"
