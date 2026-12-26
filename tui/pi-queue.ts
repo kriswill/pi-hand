@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { readStatus } from "../src/client-channel.ts";
 import type { Event } from "./rpc.ts";
@@ -14,13 +15,19 @@ type Row = {
   input?: Queued;
   // Pi no longer lists it, but may still send it.
   hidden?: boolean;
+  // Announced, but Pi's list dropped an equal one and still shows this.
+  gone?: boolean;
+  // One of these. An equal one was announced, and nothing tells which.
+  either?: ReadonlyArray<Queued>;
 };
 export type Queued = WaitingInput & { readonly id?: number };
 const queued = ({ text, lane, input }: Row): Queued =>
   input ?? { text, lane, pictures: [], foreign: true };
 // Nobody knows whether the model has seen it.
-export type Left = WaitingInput & { readonly uncertain?: boolean };
-const doubtful = (input: WaitingInput): Left => ({ ...input, uncertain: true });
+export type Left = Queued & { readonly uncertain?: boolean };
+const doubtful = (input: Queued): Left => ({ ...input, uncertain: true });
+const left = (sure?: boolean) => (row: Row) =>
+  row.either?.map(doubtful) ?? (sure ? queued(row) : doubtful(queued(row)));
 type Cleared = {
   // Everything Pi held, less what it has announced since.
   rows: Array<Row>;
@@ -75,24 +82,41 @@ function contents(message: Message) {
     ? content
     : content.map((part) => (part.type === "text" ? part.text : "")).join("");
 }
-const pictured = (message: Message) =>
-  "content" in message &&
-  typeof message.content !== "string" &&
-  message.content.some((part) => part.type === "image");
-// Pi may add notes about resized pictures below the text it announces. Of equal
-// texts, prefer the one that has pictures if the message does.
-function find(rows: ReadonlyArray<Row>, message: Message) {
-  const text = contents(message);
-  const pictures = pictured(message);
-  const has = ({ input }: Row) => !!input?.pictures.length;
-  const exact = rows.filter((row) => row.text === text);
-  return (
-    exact.find((row) => has(row) === pictures) ??
-    exact[0] ??
-    rows.find(
-      (row) => (!row.input || has(row)) && text.startsWith(`${row.text}\n\n`),
-    )
+const images = (message: Message) =>
+  "content" in message && typeof message.content !== "string"
+    ? message.content.flatMap((part) =>
+        part.type === "image" ? part.data : [],
+      )
+    : [];
+const shots = ({ input }: Row) =>
+  input?.pictures.map(({ picture }) => picture.data) ?? [];
+// Pi may add notes about resized pictures below the text it announces.
+const find = (rows: ReadonlyArray<Row>, text: string) =>
+  rows.find((row) => row.text === text) ??
+  rows.find(
+    (row) =>
+      (!row.input || shots(row).length) && text.startsWith(`${row.text}\n\n`),
   );
+// Which of the rows with one text was announced. If Pi changed the pictures, it
+// is the first in its lane. If that leaves one in each lane, it may be either.
+function tell(rows: ReadonlyArray<Row>, message: Message) {
+  const sent = images(message);
+  const exact = rows.find(
+    (row) => !row.either && isDeepStrictEqual(shots(row), sent),
+  );
+  if (exact && exact.text === contents(message)) {
+    return exact;
+  }
+  const able = rows.filter((row) => !row.input || shots(row).length);
+  const [first, other] = ["steer", "followUp"].flatMap(
+    (lane) => able.find((row) => row.lane === lane) ?? [],
+  );
+  if (first && other) {
+    other.either = [first, other].flatMap(
+      (row) => row.either ?? row.input ?? [],
+    );
+  }
+  return first ?? rows[0];
 }
 
 // The bundled extension reports this from Pi's context hook: after every
@@ -127,10 +151,10 @@ export class PiQueue {
   private readonly sending = new Map<string, Sent>();
 
   get count() {
-    return this.rows.length;
+    return this.entries.length;
   }
   get entries(): ReadonlyArray<Row> {
-    return this.rows;
+    return this.rows.filter((row) => !row.gone);
   }
   // Nothing Pi has taken is still unannounced.
   get safe() {
@@ -147,8 +171,7 @@ export class PiQueue {
     this.asked = { id };
   }
   // Once, and only when every prompt Pi took has been announced.
-  collect():
-    { rows: Array<Queued>; sent: number; refused?: string } | undefined {
+  collect(): { rows: Array<Left>; sent: number; refused?: string } | undefined {
     const { refused, cleared } = this.asked ?? {};
     if (refused !== undefined) {
       this.asked = undefined;
@@ -159,20 +182,19 @@ export class PiQueue {
     }
     this.asked = undefined;
     const { rows, total } = cleared;
-    return { rows: rows.map(queued), sent: total - rows.length };
+    return { rows: rows.flatMap(left(true)), sent: total - rows.length };
   }
   // That queue is gone. Pi had returned some prompts for certain. The model may
   // have seen any other, and an extension's text is not the user's to keep.
-  leave() {
+  leave(): Array<Left> {
     const { sure, rows = [] } = this.asked?.cleared ?? {};
-    const lost = this.rows.flatMap(({ input }) => input ?? []).map(doubtful);
+    const lost = this.entries
+      .flatMap((row) => row.either ?? row.input ?? [])
+      .map(doubtful);
     this.asked = undefined;
     this.sending.clear();
     this.rows = [];
-    return [
-      ...lost,
-      ...rows.map(queued).map((row) => (sure ? row : doubtful(row))),
-    ];
+    return [...lost, ...rows.flatMap(left(sure))];
   }
 
   receive(e: Event) {
@@ -200,8 +222,8 @@ export class PiQueue {
   }
   private replied(asked: Asked, e: Extract<Event, { type: "response" }>) {
     if (e.success) {
-      const { rows, certain } = this;
-      asked.cleared = { rows, total: rows.length, sure: certain };
+      const { entries: rows, certain } = this;
+      asked.cleared = { rows: [...rows], total: rows.length, sure: certain };
       this.rows = [];
       asked.since?.shift();
     } else {
@@ -291,12 +313,21 @@ export class PiQueue {
   private announced(message: Message) {
     const cleared = this.asked?.cleared;
     const unsure = cleared && !cleared.sure ? cleared.rows : [];
-    const unlisted = this.rows.filter((row) => row.hidden);
-    const row = find([...unsure, ...unlisted], message) ?? this.leaving;
+    const unlisted = this.entries.filter((row) => row.hidden);
+    const known = [...unsure, ...unlisted];
+    const like = find(known, contents(message)) ?? this.leaving;
+    // The one that left the list may only have the same text.
+    const equal = [...known, ...this.entries].filter(
+      ({ text }) => text === like?.text,
+    );
+    const row = tell(equal, message);
+    if (row) {
+      row.gone = true;
+    }
     if (cleared) {
       cleared.rows = cleared.rows.filter((other) => other !== row);
     }
-    this.rows = this.rows.filter((other) => other !== row);
+    this.rows = this.rows.filter((other) => !other.gone || !other.hidden);
   }
   // Pi adds at the end of a lane, and removes the first of equal texts.
   private update(e: Update) {

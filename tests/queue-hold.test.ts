@@ -102,6 +102,23 @@ describe("the extension knows as long as any is left here", () => {
     expect(new Set(holds).size).toBe(2);
   });
 });
+test("a prompt that nothing can tell apart becomes a draft, not a message", () => {
+  using h = queued("A", "B");
+  h.type(up);
+  const row = { text: "SAME", lane: "steer", pictures: [], id: 9 } as const;
+  h.type(del, del, esc);
+  // Pi returns nothing but one that an equal prompt may stand for.
+  h.type("C", altEnter);
+  h.pi.commands.length = 0;
+  h.queue?.handoff.pi.entries.forEach((entry) => {
+    entry.either = [row, { ...row, id: 10 }];
+  });
+  h.type(up);
+  expect(h.editor.getText()).toBe("SAME");
+  expect(h.drafts.hasRejected).toBe(true);
+  expect(h.pi.commands).toEqual(["clear_queue"]);
+  expect([h.pi.waiting, held(h)]).toEqual([[], 0]);
+});
 describe("without a confirmation the queue stays as it was", () => {
   test("the extension does not answer", () => {
     using h = queued("A", "B");

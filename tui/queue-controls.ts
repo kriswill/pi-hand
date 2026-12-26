@@ -159,6 +159,7 @@ export class QueueControls {
     this.handoff = new QueueHandoff(client, owner, {
       leave: () => this.left(),
       park: (session, rows) => drafts.park(session, rows),
+      doubt: (row) => drafts.restore(row),
       ready: () => this.now.reachable,
       open: (sent) => this.returned(sent),
       notice: (text) => {

@@ -18,6 +18,33 @@ async function repeat(lab: Lab, ...waiting: Array<string>) {
   await lab.sees(`[${waiting.length} queued] ↑ review`);
 }
 export const repeating: Record<string, Scene> = {
+  "a steered prompt repeats a follow-up that Pi has taken": {
+    async run(lab) {
+      await lab.begin();
+      const one = await lab.picture();
+      await lab.queue(later, "SAME", "TAIL");
+      // Pi has taken SAME but not announced it.
+      lab.block("gap");
+      lab.last.end();
+      await lab.sees("END-1");
+      await Bun.sleep(pause);
+      const two = await lab.picture();
+      lab.keys("SAME", "Enter");
+      await lab.sees("[3 queued]");
+      lab.allow("gap");
+      await lab.sees("REPLY-2");
+      await lab.sees("[2 queued]");
+      await lab.review("SAME", "TAIL");
+      await lab.close();
+      await lab.settled();
+      lab.pictured([
+        ["START", []],
+        ["SAME", [one]],
+        ["SAME", [two]],
+        ["TAIL", []],
+      ]);
+    },
+  },
   "the next prompt repeats a waiting one with a picture": {
     async run(lab) {
       await lab.begin();

@@ -12,6 +12,8 @@ type Host = {
   // Show what Pi returned. The rest of the message says what it had sent.
   open: (sent: number) => void;
   notice: (text: string) => void;
+  // The model has had some of these, and nothing tells which.
+  doubt: (left: Left) => void;
   // The session changed. Close the list and return what was being typed in it.
   leave: () => { id: number; text: string } | undefined;
   // First one first.
@@ -321,7 +323,9 @@ export class QueueHandoff {
       this.host.notice(`Queue unchanged · ${taken.refused}`);
       return;
     }
-    this.owner.load(taken.rows, this.client.run.busy);
+    taken.rows.filter((row) => row.uncertain).forEach(this.host.doubt);
+    const rows = taken.rows.filter((row) => !row.uncertain);
+    this.owner.load(rows, this.client.run.busy);
     if (this.halted) {
       this.owner.stop();
     }
