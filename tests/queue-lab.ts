@@ -26,7 +26,7 @@ export const keys = {
   ctrlQ: "\u0011",
   ctrlZ: "\u001a",
 };
-const gates = ["gap", "ending", "starting", "locked"] as const;
+const gates = ["input", "gap", "ending", "starting", "locked"] as const;
 type Gate = (typeof gates)[number];
 type End = { tool?: string; tokens?: number };
 type Turn = {
@@ -36,8 +36,8 @@ type Turn = {
   end: (how?: End) => void;
 };
 
-// While its file exists, the extension holds Pi between taking a prompt and
-// announcing it, at the end of a run or at the start of one, or withdraws the
+// While its file exists, the extension holds Pi before it accepts a prompt,
+// between taking one and announcing it, at the end of a run or at the start of one, or withdraws the
 // key that Pi needs to start a run.
 const extension = `import { existsSync } from "node:fs";
 const held = async (file) => {
@@ -54,9 +54,11 @@ export default function (pi) {
   };
   unlock();
   setInterval(unlock, 10).unref();
+  pi.on("input", () => held(${JSON.stringify(at("input"))}));
   pi.on("turn_start", () => held(gap));
   pi.on("agent_end", () => held(${JSON.stringify(at("ending"))}));
   pi.on("agent_start", () => held(${JSON.stringify(at("starting"))}));
+  pi.registerCommand("nothing", { description: "Do nothing", handler: async () => {} });
   pi.registerCommand("elsewhere", {
     description: "Queue a prompt",
     handler: async () => pi.sendUserMessage("From elsewhere", { deliverAs: "followUp" }),

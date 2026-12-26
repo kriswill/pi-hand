@@ -36,6 +36,32 @@ type Asked = {
   since?: Array<Event>;
   cleared?: Cleared;
 };
+// A prompt without a reply, and every row that Pi has added since.
+type Sent = { readonly input: Queued; readonly fresh: Array<Row> };
+const wording = ({ message, text }: Queued) => message ?? text;
+const same = (row: Row, input: Queued) => row.text === wording(input);
+// Which new row a queued prompt got. Pi lists each just before its reply, so
+// take the newest. But two prompts can be listed before the first reply, and
+// replies come in the order of the rows: leave one row for each of the others.
+function choose({ input, fresh }: Sent, sending: Iterable<Sent>) {
+  const rows = fresh.filter((row) => row.lane === input.lane && !row.input);
+  const others = Array.from(sending, (sent) => sent.input).filter(
+    ({ lane }) => lane === input.lane,
+  );
+  let mine = rows.filter((row) => same(row, input));
+  let rivals = others.filter((other) => wording(other) === wording(input));
+  if (!mine.length) {
+    // A template or an input hook changed the text. Most of what has a message
+    // is a command, which gets no row.
+    const free = rows.filter((row) => !others.some((x) => same(row, x)));
+    mine = free.length ? free : rows;
+    rivals = others.filter(
+      (other) =>
+        other.message === undefined && !rows.some((row) => same(row, other)),
+    );
+  }
+  return mine[Math.max(0, mine.length - 1 - rivals.length)];
+}
 type Update = Extract<Event, { type: "queue_update" }>;
 const empties = (e: Event) =>
   e.type === "queue_update" && !e.steering.length && !e.followUp.length;
@@ -96,7 +122,9 @@ export class PiQueue {
   // an extension has changed the text.
   private leaving?: Row;
   private asked?: Asked;
-  private sending?: { id: string; input: Queued; fresh: Array<Row> };
+  // By ID, until the reply. A command can go out while a returned prompt has
+  // no reply yet.
+  private readonly sending = new Map<string, Sent>();
 
   get count() {
     return this.rows.length;
@@ -113,7 +141,7 @@ export class PiQueue {
   }
 
   sent(id: string, input: Queued) {
-    this.sending = { id, input, fresh: [] };
+    this.sending.set(id, { input, fresh: [] });
   }
   ask(id: string) {
     this.asked = { id };
@@ -138,7 +166,8 @@ export class PiQueue {
   leave() {
     const { sure, rows = [] } = this.asked?.cleared ?? {};
     const lost = this.rows.flatMap(({ input }) => input ?? []).map(doubtful);
-    this.asked = this.sending = undefined;
+    this.asked = undefined;
+    this.sending.clear();
     this.rows = [];
     return [
       ...lost,
@@ -288,31 +317,26 @@ export class PiQueue {
     const fresh = texts
       .slice(listed.length)
       .map((text): Row => ({ text, lane }));
-    this.sending?.fresh.push(...fresh);
+    for (const sent of this.sending.values()) {
+      sent.fresh.push(...fresh);
+    }
     return [...rows, ...fresh];
   }
-  // Pi lists a prompt just before it acknowledges it. A template or an input
-  // hook may have changed the text, so fall back to the newest in that lane.
+  // Any other answer than "queued" means that Pi added no row for it.
   private acknowledge(e: Extract<Event, { type: "response" }>) {
-    const { sending } = this;
-    if (!sending || e.id !== sending.id) {
-      return;
-    }
-    this.sending = undefined;
+    const { id = "" } = e;
+    const sent = this.sending.get(id);
+    this.sending.delete(id);
     if (
-      !e.success ||
-      e.command !== "prompt" ||
-      e.data.disposition !== "queued"
+      sent &&
+      e.success &&
+      e.command === "prompt" &&
+      e.data.disposition === "queued"
     ) {
-      return;
-    }
-    const { input } = sending;
-    const lane = sending.fresh.filter((row) => row.lane === input.lane);
-    const row =
-      lane.findLast(({ text }) => text === (input.message ?? input.text)) ??
-      lane.at(-1);
-    if (row) {
-      row.input = input;
+      const row = choose(sent, this.sending.values());
+      if (row) {
+        row.input = sent.input;
+      }
     }
   }
 }

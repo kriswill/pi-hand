@@ -1,5 +1,6 @@
 // A prompt with the same text as one that waits: Pi's own list loses sight of
-// the waiting one.
+// the waiting one. And one sent while another is still on its way to Pi.
+import { pause } from "./queue-lab.ts";
 import type { Lab } from "./queue-lab.ts";
 import type { Scene } from "./queue-scenes.ts";
 
@@ -29,6 +30,31 @@ export const repeating: Record<string, Scene> = {
         ["START", []],
         ["same", []],
         ["same", [picture]],
+        ["B", []],
+      ]);
+    },
+  },
+  "a command sent while a prompt goes back leaves it its picture": {
+    async run(lab) {
+      await lab.begin();
+      const picture = await lab.picture();
+      await lab.queue(later, "look", "B");
+      await lab.review("look", "B");
+      // Pi has read "look" but does not accept it yet.
+      lab.block("input");
+      await lab.close();
+      await Bun.sleep(pause);
+      lab.keys("/nothing", "Enter");
+      await Bun.sleep(pause);
+      lab.allow("input");
+      await Bun.sleep(pause);
+      await lab.sees("[2 queued] ↑ review");
+      await lab.review("look", "B");
+      await lab.close();
+      await lab.settled();
+      lab.pictured([
+        ["START", []],
+        ["look", [picture]],
         ["B", []],
       ]);
     },

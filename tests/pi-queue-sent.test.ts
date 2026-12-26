@@ -1,0 +1,138 @@
+import { describe, expect, test } from "bun:test";
+import { PiQueue } from "../tui/pi-queue.ts";
+import type { Queued } from "../tui/pi-queue.ts";
+import type { Event } from "../tui/rpc.ts";
+
+const shot = {
+  id: 1,
+  name: "a.png",
+  picture: { type: "image" as const, mimeType: "image/png", data: "" },
+};
+const plain = (text: string, id: number): Queued => ({
+  text,
+  id,
+  lane: "followUp",
+  pictures: [],
+});
+const look = { ...plain("look", 1), pictures: [shot] };
+const command = { ...plain("/nothing", 9), message: "/nothing" };
+const listed = (...followUp: Array<string>) =>
+  ({ type: "queue_update", steering: [], followUp }) as const;
+const reply = (
+  id: string,
+  disposition: "queued" | "handled" | "started" = "queued",
+): Event => ({
+  type: "response",
+  command: "prompt",
+  id,
+  success: true,
+  data: { disposition },
+});
+const refused = (id: string): Event => ({
+  type: "response",
+  command: "prompt",
+  id,
+  success: false,
+  error: "No API key",
+});
+// Each prompt in order, by ID, then what Pi says. The IDs of the prompts that
+// the rows belong to, or none for an extension's.
+function owners(sent: Array<Queued>, ...events: Array<Event>) {
+  const pi = new PiQueue();
+  for (const input of sent) {
+    pi.sent(String(input.id), input);
+  }
+  for (const event of events) {
+    pi.receive(event);
+  }
+  return pi.entries.map(({ input }) => input?.id);
+}
+
+describe("two prompts on their way to Pi keep what belongs to each", () => {
+  test("a command answered first leaves the other its picture", () => {
+    const events = [reply("9", "handled"), listed("look"), reply("1")];
+    expect(owners([look, command], ...events)).toEqual([1]);
+  });
+  test("different texts, listed in either order", () => {
+    const b = plain("B", 2);
+    const events = [listed("B"), reply("2"), listed("B", "look"), reply("1")];
+    expect(owners([look, b], ...events)).toEqual([2, 1]);
+    const together = [listed("B"), listed("B", "look")];
+    expect(owners([look, b], ...together, reply("2"), reply("1"))).toEqual([
+      2, 1,
+    ]);
+  });
+  test("equal texts, each answered at once or both listed first", () => {
+    const same = plain("look", 2);
+    const rows = [listed("look"), listed("look", "look")] as const;
+    const apart = [rows[0], reply("1"), rows[1], reply("2")];
+    expect(owners([look, same], ...apart)).toEqual([1, 2]);
+    expect(owners([look, same], ...rows, reply("1"), reply("2"))).toEqual([
+      1, 2,
+    ]);
+    // Pi may finish with the later one first.
+    expect(owners([look, same], ...rows, reply("2"), reply("1"))).toEqual([
+      2, 1,
+    ]);
+  });
+  test("texts that a hook changed, both listed first", () => {
+    const events = [listed("LOOK"), listed("LOOK", "B!"), reply("1")];
+    const b = plain("B", 2);
+    expect(owners([look, b], ...events, reply("2"))).toEqual([1, 2]);
+  });
+  test("one changed text beside an unchanged one", () => {
+    const events = [listed("LOOK"), listed("LOOK", "B"), reply("1")];
+    const b = plain("B", 2);
+    expect(owners([look, b], ...events, reply("2"))).toEqual([1, 2]);
+  });
+});
+describe("two prompts that are easy to mix up", () => {
+  const b = plain("B", 2);
+  test("the same text in both lanes", () => {
+    const steering: Queued = { ...plain("look", 2), lane: "steer" };
+    const both = { ...listed("look"), steering: ["look"] };
+    const events = [listed("look"), both, reply("1"), reply("2")];
+    // Steering comes first in Pi.
+    expect(owners([look, steering], ...events)).toEqual([2, 1]);
+  });
+  test("a hook gives one the text of the other: neither loses its input", () => {
+    const events = [listed("look"), listed("look", "look"), reply("1")];
+    const ids = owners([look, b], ...events, reply("2"));
+    expect(new Set(ids)).toEqual(new Set([1, 2]));
+  });
+  test("an extension's prompt before them", () => {
+    const events = [listed("X"), listed("X", "LOOK"), listed("X", "LOOK", "B")];
+    const ids = owners([look, b], ...events, reply("1"), reply("2"));
+    expect(ids).toEqual([undefined, 1, 2]);
+  });
+});
+describe("a prompt that Pi did not queue takes no row", () => {
+  const b = plain("look", 2);
+  for (const [name, answer] of [
+    ["refused", refused("2")],
+    ["handled, or stopped by the profile", reply("2", "handled")],
+    ["started", reply("2", "started")],
+  ] as const) {
+    test(name, () => {
+      const row = listed("look");
+      expect(owners([look, b], answer, row, reply("1"))).toEqual([1]);
+      expect(owners([look, b], row, answer, reply("1"))).toEqual([1]);
+    });
+  }
+});
+test("an extension's prompt listed just before keeps no owner", () => {
+  const events = [listed("X"), listed("X", "LOOK"), reply("1")];
+  expect(owners([look], ...events)).toEqual([undefined, 1]);
+  // Also while a slow command has no reply yet.
+  expect(owners([look, command], ...events)).toEqual([undefined, 1]);
+});
+test("replies from a session that was left claim nothing", () => {
+  const pi = new PiQueue();
+  pi.sent("1", look);
+  pi.sent("2", plain("B", 2));
+  expect(pi.leave()).toEqual([]);
+  for (const event of [listed("look"), reply("1"), reply("2")]) {
+    pi.receive(event);
+  }
+  expect(pi.entries.map(({ input }) => input)).toEqual([undefined]);
+});
