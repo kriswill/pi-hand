@@ -51,7 +51,9 @@ const same = (row: Row, input: Queued) => row.text === wording(input);
 // take the newest. But two prompts can be listed before the first reply, and
 // replies come in the order of the rows: leave one row for each of the others.
 function choose({ input, fresh }: Sent, sending: Iterable<Sent>) {
-  const rows = fresh.filter((row) => row.lane === input.lane && !row.input);
+  const rows = fresh.filter(
+    (row) => row.lane === input.lane && !row.input && !row.gone,
+  );
   const others = Array.from(sending, (sent) => sent.input).filter(
     ({ lane }) => lane === input.lane,
   );

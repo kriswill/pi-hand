@@ -106,6 +106,28 @@ describe("two prompts that are easy to mix up", () => {
     expect(ids).toEqual([undefined, 1, 2]);
   });
 });
+test("a row that Pi has announced is nobody's any more", () => {
+  const pi = new PiQueue();
+  const same = plain("look", 2);
+  pi.receive({ type: "agent_start" });
+  pi.sent("1", look);
+  pi.sent("2", same);
+  // An extension's prompt with the same text goes to the model first.
+  for (const event of [
+    listed("look"),
+    listed(),
+    {
+      type: "message_start",
+      message: { role: "user", content: "look", timestamp: 0 },
+    },
+    listed("look"),
+    reply("1"),
+    refused("2"),
+  ] satisfies Array<Event>) {
+    pi.receive(event);
+  }
+  expect(pi.entries.map(({ input }) => input)).toEqual([look]);
+});
 describe("a prompt that Pi did not queue takes no row", () => {
   const b = plain("look", 2);
   for (const [name, answer] of [
