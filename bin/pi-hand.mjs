@@ -1,8 +1,10 @@
 #!/usr/bin/env node
-":"; // 2>/dev/null; for bun in "${BUN_INSTALL:-$HOME/.bun}/bin/bun" "$(command -v bun)"; do [ -x "$bun" ] && exec "$bun" --no-env-file --config=/dev/null "$0" "$@"; done; command -v node >/dev/null && exec node "$0" "$@"; echo "pi-hand needs Bun or Node.js. Install one or add it to PATH." >&2; exit 127
-// --setup puts #!/bin/sh in the first line of a Bun global install. sh then runs
-// the line above; its // fails silently and exec or exit ends the script. Bun's
-// own folder comes before PATH, as below, so a project's PATH cannot swap it.
+":"; // 2>/dev/null; set -f; IFS=:; for _n in bun node; do for _d in "${BUN_INSTALL:-$HOME/.bun}/bin" "$HOME/.bun/bin" $PATH; do case $_d/ in */node_modules/* | [!/]*) continue;; esac; _f=$_d/$_n; [ -f "$_f" ] && [ -x "$_f" ] || continue; [ $_n = node ] && exec "$_f" "$0" "$@"; exec "$_f" --no-env-file --config=/dev/null "$0" "$@"; done; done; echo "pi-hand needs Bun or Node.js. Install one or add it to PATH." >&2; exit 127
+// --setup puts #!/bin/sh in the first line of a Bun install. sh then runs the
+// line above; its // fails silently and exec or exit ends the script. It skips
+// relative folders and those inside node_modules, so a project's packages cannot
+// supply Bun or Node. Other absolute folders on PATH are trusted, as for any
+// command, also when they belong to a project.
 // npm generates its Windows shims from this shebang. For Bun global installs
 // hand off before loading Pi, including for --demo, --self-test and --update.
 import { fileURLToPath } from "node:url";

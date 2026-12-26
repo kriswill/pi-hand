@@ -67,7 +67,7 @@ unix("setup replaces only the first line and spares Bun's cached copy", () => {
   linkSync(entry, cached);
   const before = text();
   expect(run()).toEqual({
-    said: "pi-hand now starts with Bun, or with Node if Bun is missing.\n",
+    said: `${JSON.stringify(entry)} now starts with Bun, or with Node if Bun is missing.\n`,
     code: 0,
   });
   expect(text()).toBe(
@@ -104,18 +104,38 @@ unix.skipIf(process.getuid?.() === 0)(
     chmodSync(dirname(entry), 0o555);
     const { said, code } = run();
     expect(code).toBe(1);
-    expect(said).toMatch(/^Could not replace .*\(EACCES\).*\n$/u);
+    expect(said).toMatch(/^Could not set up .*\(EACCES\)\. Check .*\n$/u);
+    expect(text()).toBe(before);
+  },
+);
+
+unix(
+  "setup keeps a file it did not make, and hints only at permissions",
+  () => {
+    const before = text();
+    const taken = `${entry}.${process.pid}.tmp`;
+    writeFileSync(taken, "mine");
+    expect(run()).toEqual({
+      said: `Could not set up ${JSON.stringify(entry)} (EEXIST).\n`,
+      code: 1,
+    });
+    expect(readFileSync(taken, "utf8")).toBe("mine");
     expect(text()).toBe(before);
   },
 );
 
 // A package outside Bun's default folders, with these files around it.
+const manifest = (name: string) =>
+  JSON.stringify({ dependencies: { [name]: "1.0.0" } });
 function place(modules: string, ...files: Array<string>) {
   const root = mkdtempSync(join(prefix, "place "));
   const other = join(root, modules, "@kriswill/pi-hand/bin/pi-hand.mjs");
   for (const file of [other, ...files.map((name) => join(root, name))]) {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, "");
+    writeFileSync(
+      file,
+      file.endsWith("package.json") ? manifest("@kriswill/pi-hand") : "",
+    );
   }
   copyFileSync(source, other);
   return other;
@@ -129,13 +149,19 @@ unix("setup finds Bun's lock beside node_modules", () => {
     place("lib/node_modules", "lib/bun.lock", "lib/package.json"),
     place("node_modules/.bun/x/node_modules", "bun.lock", "package.json"),
   ]) {
-    expect(run(other).code).toBe(0);
+    const { said, code } = run(other);
+    expect(code).toBe(0);
+    expect(said).toContain(`${JSON.stringify(other)} now starts with Bun`);
+    expect(said).toContain('"$(bun pm bin -g)/pi-hand" --setup\n');
     expect(firstLine(other)).toBe("#!/bin/sh");
   }
 });
 
 test("setup is not needed for npm, the ZIP and a checkout", () => {
+  const shared = place("lib/node_modules", "lib/bun.lock");
+  writeFileSync(resolve(shared, "../../../../../package.json"), manifest("x"));
   for (const other of [
+    shared,
     place("lib/node_modules"),
     place("node_modules", "node_modules/.package-lock.json", "package.json"),
     // npm inside a project that Bun manages.
@@ -145,7 +171,9 @@ test("setup is not needed for npm, the ZIP and a checkout", () => {
   ]) {
     const { said, code } = run(other);
     expect(code).toBe(0);
-    expect(said).toContain("Setup is not needed");
+    expect(said).toContain(
+      `not needed for ${JSON.stringify(existsSync(other) ? other : join(prefix, "zip"))}`,
+    );
     if (existsSync(other)) {
       expect(firstLine(other)).toBe("#!/usr/bin/env node");
     }
@@ -156,7 +184,12 @@ unix("setup says when it cannot tell who installed pi-hand", () => {
   for (const other of [
     place("node_modules"),
     place("elsewhere", "bun.lock", "package.json"),
-    place("node_modules", "bun.lock", "node_modules/.package-lock.json"),
+    place(
+      "node_modules",
+      "bun.lock",
+      "package.json",
+      "node_modules/.package-lock.json",
+    ),
   ]) {
     const { said, code } = run(other);
     expect(code).toBe(1);

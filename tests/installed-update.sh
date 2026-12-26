@@ -125,6 +125,7 @@ cd node_modules/@kriswill/pi-hand
 echo '{"name":"@kriswill/pi-hand","version":"99.0.0"}' >package.json
 # Bun installs the published first line again.
 { read -r _; IFS= read -r second; } <bin/pi-hand.mjs
+if [ -e "$BUN_INSTALL/no-setup" ]; then second=; fi
 printf '%s\n' '#!/usr/bin/env node' "$second" "console.log('pi-hand 99.0.0')" >bin/pi-hand.mjs
 SH
 chmod +x "$bun_prefix/bin/bun"
@@ -194,12 +195,22 @@ tm send-keys yes Enter
 wait_for 'RESULT=1'
 [[ ! -e $global/called && $screen != *'┻━┻'* ]]
 mv "$bun_prefix/bin/other" "$bun_prefix/bin/pi-hand"
+# Setup cannot use the new launcher: no success message.
+cp -R "$bun_prefix" "$work/saved"
+touch "$bun_prefix/no-setup"
+tm respawn-pane -k "$cmd"
+wait_for 'Type yes'
+tm send-keys yes Enter
+wait_for 'RESULT=1'
+[[ -f $global/called && $screen == *'Nothing was changed'* && $screen != *'Installed pi-hand'* ]]
+rm -r "$bun_prefix"
+mv "$work/saved" "$bun_prefix"
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
 tm send-keys yes Enter
 wait_for 'RESULT=0'
 [[ -f $global/called && $screen == *'┻━┻  Installed pi-hand 99.0.0'* ]]
-echo 'Bun global: cancellation, changed launcher refusal and verified success passed.'
+echo 'Bun global: cancellation, changed launcher refusal, failed setup and verified success passed.'
 # The same command, now without Node on PATH.
 [[ $(env -i HOME="$work/home" MOCK="$work/mock.mjs" PATH="$bun_prefix/bin:$work/restricted" pi-hand --version) == 'pi-hand 99.0.0' ]]
 echo 'Bun global: the updated launcher starts with only Bun.'

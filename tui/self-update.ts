@@ -102,7 +102,7 @@ export async function selfUpdate(current: string) {
   const selected = installation(current);
   if (!selected) {
     console.error(
-      "Not a supported global npm or Bun install. Use your original installer (Bun: bun add -g --ignore-scripts @kriswill/pi-hand).",
+      "Not a supported global npm or Bun install. Use your original installer (Bun: bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup).",
     );
     process.exitCode = 1;
     return;
@@ -147,18 +147,11 @@ async function replaceInstall(
   console.log(`Installing ${target}…`);
   if (manager === "bun") {
     bunInstall(prefix, binary, target);
-    setup(join(root, "bin/pi-hand.mjs"));
+    if (!setup(join(root, "bin/pi-hand.mjs"))) {
+      return;
+    }
   } else {
-    npm(
-      "install",
-      "--global",
-      `--prefix=${prefix}`,
-      "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      "--registry=https://registry.npmjs.org/",
-      target,
-    );
+    npmInstall(prefix, target);
   }
   if (
     !matches(version) ||
@@ -168,6 +161,18 @@ async function replaceInstall(
     throw Error("Could not verify the installed version.");
   }
   verifyLauncher(manager, version);
+}
+function npmInstall(prefix: string, target: string) {
+  npm(
+    "install",
+    "--global",
+    `--prefix=${prefix}`,
+    "--ignore-scripts",
+    "--no-audit",
+    "--no-fund",
+    "--registry=https://registry.npmjs.org/",
+    target,
+  );
 }
 function verifyLauncher(manager: string, version: string) {
   const reported = execFileSync(

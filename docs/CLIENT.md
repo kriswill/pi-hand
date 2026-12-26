@@ -19,7 +19,7 @@ Keep `--ignore-scripts` for npm and Bun installs and upgrades. pi-hand does not 
 
 `main` ships one JavaScript package for Node and Bun. No platform-specific frontend is required. Compiled builds live on the [experimental native-bun branch](https://github.com/kriswill/pi-hand/tree/native-bun). They are tested on demand, not published alongside every JavaScript release.
 
-**Switching from `0.2.0-rc.2`:** That published release included native packages and its updater knows only `latest` and `next`. Close all sessions first. To return to stable JavaScript, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest` or `bun add -g --ignore-scripts @kriswill/pi-hand@latest` with your existing package manager. The `next` channel can lag behind `latest`.
+**Switching from `0.2.0-rc.2`:** That published release included native packages and its updater knows only `latest` and `next`. Close all sessions first. To return to stable JavaScript, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest` or `bun add -g --ignore-scripts @kriswill/pi-hand@latest && bun run pi-hand --setup` with your existing package manager. The `next` channel can lag behind `latest`.
 
 The optional `@native` npm channel is only available after an explicit experimental publication. It uses the same package name and `pi-hand` executable, so switching channels replaces the installed variant. It is not a side-by-side install. `0.2.0-native` sorts below `0.2.0-rc.2`; do not expect an automatic switch.
 
@@ -31,16 +31,16 @@ Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or
 bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
-The published launcher names Node in its first line, because npm and Bun build their Windows launchers from it. `--setup` changes that line to `#!/bin/sh` in your installed copy. `pi-hand` then starts with Bun, or with Node if Bun is missing. It looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin`, then on PATH.
+The published launcher names Node in its first line, because npm and Bun build their Windows launchers from it. `--setup` changes that line to `#!/bin/sh` in your installed copy. `pi-hand` then starts with Bun, or with Node if Bun is missing. It looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` and `~/.bun/bin`, then on PATH. It skips relative folders and folders inside `node_modules`, so a project’s packages cannot supply Bun or Node. Other folders that you put on PATH are trusted.
 
 - **After a manual `bun add -g`**, run `bun run pi-hand --setup` again: Bun installs the published file. `pi-hand --update` repeats the setup for you.
 - **After updating from 0.4.2 or earlier with `--update`**, run `bun run pi-hand --setup` once. The old updater does not know this step.
 - Running it twice is harmless. On npm installs, Windows, the ZIP and checkouts it changes nothing.
-- **Custom folders** set with `BUN_INSTALL_GLOBAL_DIR`, `BUN_INSTALL_BIN` or Bun’s config work too, as do linked folders. Setup looks for Bun’s lock file beside `node_modules`. If it cannot tell who installed pi-hand, it changes nothing and prints the command that starts it directly.
+- **Custom folders** set with `BUN_INSTALL_GLOBAL_DIR`, `BUN_INSTALL_BIN` or Bun’s config work too, as do linked folders. Setup looks beside `node_modules` for Bun’s lock file and a `package.json` that lists pi-hand. If it cannot tell who installed pi-hand, it changes nothing and prints the command that starts it directly.
 
 For [self-update](#updates) and the handoff from Node, with `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. Without the setup, `pi-hand` needs Node to start and then hands off to Bun before loading Pi.
 
-`bun run pi-hand` picks a script, file or local package named `pi-hand` in the current folder first, and it needs Bun’s global bin directory on PATH. If it reports `Script not found` or starts something else, name the installed file:
+`bun run pi-hand` picks a script, file or local package named `pi-hand` in the current folder first, and it needs Bun’s global bin directory on PATH. Setup names the file it looked at. If that is another copy, or you see `Script not found`, name the installed file:
 
 ```sh
 bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --setup

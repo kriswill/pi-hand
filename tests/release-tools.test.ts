@@ -242,6 +242,7 @@ test("release edits pin the catalog image without bumping unrelated dependency v
   expect(body).not.toContain("Old info");
   expect(body).toContain("compare/v1.2.2...v1.2.3");
   expect(body.match(/--ignore-scripts/gu)).toHaveLength(2);
+  expect(body).toContain("pi-hand@1.2.3 && bun run pi-hand --setup\n");
   expect(() => changes(fixture, "1.2.1", "- bad")).toThrow();
 });
 test("package and provenance must identify the workflow, commit, version and bytes", () => {
