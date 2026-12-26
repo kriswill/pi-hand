@@ -4,6 +4,7 @@ import { pause } from "./queue-lab.ts";
 import type { Lab } from "./queue-lab.ts";
 import { isRefused, prepare } from "./queue-rule.ts";
 import type { Scene } from "./queue-scenes.ts";
+import { required } from "./required.ts";
 
 const later = "M-Enter";
 const wait = "wait for your next prompt";
@@ -16,6 +17,11 @@ async function check(lab: Lab, id: string, ...rest: Array<string>) {
   await isRefused(lab, id);
   lab.allow("input");
   lab.mute = false;
+  // The run may end before Pi accepts the last one, which then starts another.
+  // For a moment nothing waits and nothing runs.
+  lab.run();
+  const last = required(rest.at(-1));
+  await lab.until(() => lab.texts(lab.last.body).includes(last), last);
   await lab.settled();
   lab.got(["START", "EDIT", ...rest]);
 }
