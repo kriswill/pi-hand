@@ -99,34 +99,40 @@ const images = (message: Message) =>
     : [];
 const shots = ({ input }: Row) =>
   input?.pictures.map(({ picture }) => picture.data) ?? [];
-// Pi may add notes about resized pictures below the text it announces. No note
-// has a blank line, so the longest text that fits is the prompt's own.
-const find = (rows: ReadonlyArray<Row>, text: string) =>
-  rows.find((row) => row.text === text) ??
+// It may have a picture.
+const able = (row: Row) => !row.input || !!shots(row).length;
+// Only for a text that did not just leave Pi's list. Pi adds notes about resized
+// pictures below it. A pasted note looks the same, but then the pictures differ.
+const find = (rows: ReadonlyArray<Row>, text: string, sent: Array<string>) =>
   rows
-    .filter(
-      (row) =>
-        (!row.input || shots(row).length) && text.startsWith(`${row.text}\n\n`),
+    .filter((row) =>
+      row.text === text
+        ? !row.input || isDeepStrictEqual(shots(row), sent)
+        : able(row) && text.startsWith(`${row.text}\n\n`),
     )
-    .toSorted((a, b) => b.text.length - a.text.length)[0];
+    .toSorted((a, b) => b.text.length - a.text.length)[0] ??
+  rows.find((row) => row.text === text);
 // Which of the rows with one text was announced. If Pi changed the pictures, it
 // is the first in its lane. With different ones in both lanes, or after an
 // earlier doubt, nothing tells. Nor does a picture that waits in both lanes, if
 // a different one waits too: which lane went decides about that one.
 function tell(rows: ReadonlyArray<Row>, message: Message) {
   const sent = images(message);
-  const able = rows.filter((row) => !row.input || shots(row).length);
+  const some = rows.filter(able);
   const alike = rows.filter((row) => isDeepStrictEqual(shots(row), sent));
   const [exact] = alike;
   if (exact && exact.text === contents(message)) {
-    const one = alike.every(({ lane }) => lane === exact.lane);
-    return { row: exact, sure: one || able.every((x) => alike.includes(x)) };
+    const sure =
+      !sent.length ||
+      alike.every(({ lane }) => lane === exact.lane) ||
+      some.every((other) => alike.includes(other));
+    return { row: exact, sure };
   }
-  const row = able[0] ?? rows[0];
-  const sure = able.every(
+  const row = some[0] ?? rows[0];
+  const sure = some.every(
     (other) =>
-      isDeepStrictEqual(shots(other), shots(able[0] ?? other)) ||
-      (other.lane === row?.lane && !able.some(({ doubt }) => doubt)),
+      isDeepStrictEqual(shots(other), shots(some[0] ?? other)) ||
+      (other.lane === row?.lane && !some.some(({ doubt }) => doubt)),
   );
   return { row, sure };
 }
@@ -160,8 +166,8 @@ export class PiQueue {
   private between = false;
   // The first message of a run started from idle was never in the queue.
   private opening = false;
-  // Hidden since the last user message, so the next one announces it, even if
-  // an extension has changed the text.
+  // Hidden since the last user message, so the next one announces its text: Pi
+  // takes that from its list just before it adds any note.
   private leaving?: Row;
   private asked?: Asked;
   // Announced, or an equal one was that is still among the rows.
@@ -219,7 +225,7 @@ export class PiQueue {
     const lost = [...this.suspects.splice(0), ...this.entries]
       .flatMap((row) => row.input ?? [])
       .map(doubtful);
-    this.asked = undefined;
+    this.asked = this.leaving = undefined;
     this.sending.clear();
     this.rows = [];
     return [...lost, ...rows.map(left(sure))];
@@ -345,7 +351,7 @@ export class PiQueue {
     if (row && (!sure || row.rivals)) {
       this.suspects.push(row);
     }
-    for (const other of sure ? [] : equal) {
+    for (const other of sure ? [] : equal.filter(able)) {
       other.doubt = twins;
     }
     return row;
@@ -356,9 +362,12 @@ export class PiQueue {
     const unsure = cleared && !cleared.sure ? cleared.rows : [];
     const unlisted = this.entries.filter((row) => row.hidden);
     // The one that left the list may only have the same text.
-    const known = [...unsure, ...unlisted, ...this.entries];
-    const like = find(known, contents(message)) ?? this.leaving;
-    const equal = known.filter(({ text }) => text === like?.text);
+    const known = [...unsure, ...unlisted];
+    const like =
+      this.leaving ?? find(known, contents(message), images(message));
+    const equal = [...known, ...this.entries].filter(
+      ({ text }) => text === like?.text,
+    );
     const row = this.went(equal, message);
     if (cleared) {
       cleared.rows = cleared.rows.filter((other) => other !== row);

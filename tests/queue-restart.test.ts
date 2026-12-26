@@ -144,7 +144,7 @@ test("a client without a waiting list says that none waits", () => {
       id,
       method: "input",
       title: waitingTitle,
-      placeholder: `${noted} ${sessionId}`,
+      placeholder: `${waitingTitle} ${noted} ${sessionId}`,
     });
   ask("one", "new");
   ask("two", "clear");

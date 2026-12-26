@@ -137,6 +137,19 @@ const announced = (text: string): Event => ({
   type: "message_start",
   message: { role: "user", content: text, timestamp: 0 },
 });
+// Pi has taken one of them, but announces it only after this.
+const clear = (pi: PiQueue, ...followUp: Array<string>) => {
+  pi.receive({ type: "agent_end", messages: [], willRetry: false });
+  pi.ask("ask");
+  pi.receive(listed());
+  pi.receive({
+    type: "response",
+    command: "clear_queue",
+    id: "ask",
+    success: true,
+    data: { steering: [], followUp },
+  });
+};
 // During a run, without the message that opened it.
 const doubt = (sent: Array<Queued>, ...events: Array<Event>) => {
   const pi = new PiQueue();
@@ -179,16 +192,11 @@ describe("nobody can tell which row has the picture", () => {
     const texts = ["look", long.text] as const;
     const pi = doubt([look], listed("look"), reply("1"));
     pi.sent("2", long);
-    for (const event of [
-      listed(...texts),
-      reply("2"),
-      listed("look"),
-      listed(),
-      announced(`${long.text}\n\n[Image: resized]`),
-    ]) {
-      pi.receive(event);
-    }
-    expect(pi.entries.map(({ input }) => input?.id)).toEqual([1]);
+    pi.receive(listed(...texts));
+    pi.receive(reply("2"));
+    clear(pi, ...texts);
+    pi.receive(announced(`${long.text}\n\n[Image: resized]`));
+    expect(pi.leave().map(({ id }) => id)).toEqual([1]);
   });
   test("one new row, or none with a picture, is no doubt", () => {
     expect(doubt([look], listed("LOOKED"), reply("1")).doubt).toBeUndefined();
@@ -239,6 +247,61 @@ test("a text without pictures left the list instead of the one that fits", () =>
     pi.receive(event);
   }
   expect(pi.entries.map(({ input }) => input?.id)).toEqual([1, 3]);
+});
+describe("a prompt may contain a note that Pi would add", () => {
+  const text = "look\n\n[Image: resized]";
+  const [shot] = look.pictures;
+  if (!shot) {
+    throw Error("No picture");
+  }
+  const other = { ...shot, picture: { ...shot.picture, data: "other" } };
+  const pasted: Queued = { ...look, id: 2, text, pictures: [other] };
+  const small: Event = {
+    type: "message_start",
+    message: {
+      role: "user",
+      content: [
+        { type: "text", text },
+        { type: "image", mimeType: "image/png", data: "small" },
+      ],
+      timestamp: 0,
+    },
+  };
+  const queued = () => {
+    const pi = doubt([look], listed("look"), reply("1"));
+    pi.sent("2", pasted);
+    pi.receive(listed("look", text));
+    pi.receive(reply("2"));
+    return pi;
+  };
+  test("the text that left Pi's list tells", () => {
+    const pi = queued();
+    pi.receive(listed(text));
+    pi.receive(small);
+    expect(pi.entries.map(({ input }) => input?.id)).toEqual([2]);
+  });
+  test("after Pi gave its queue back, the pictures tell", () => {
+    const pi = queued();
+    clear(pi, "look", text);
+    pi.receive(small);
+    expect(pi.leave().map(({ id }) => id)).toEqual([2]);
+  });
+  test("nor does a hook that changed the pictures hide what went", () => {
+    const pi = queued();
+    clear(pi, "look", text);
+    pi.receive(announced("look"));
+    expect(pi.leave().map(({ id }) => id)).toEqual([2]);
+  });
+  test("a session change forgets what left the list", () => {
+    const pi = queued();
+    pi.receive(listed(text));
+    pi.leave();
+    pi.sent("3", { ...look, id: 3 });
+    pi.receive(listed("look"));
+    pi.receive(reply("3"));
+    pi.receive(announced("another"));
+    expect(pi.entries.map(({ input }) => input?.id)).toEqual([3]);
+  });
 });
 describe("a prompt that Pi did not queue takes no row", () => {
   const b = plain("look", 2);

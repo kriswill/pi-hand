@@ -192,6 +192,7 @@ describe("without a confirmation the queue stays as it was", () => {
     [ours, undefined],
     [ours, "waiting"],
     [ours, "Your name"],
+    [ours, "new message"],
     [ours, `clear ${sessionId} x`],
   ] as const) {
     test(`another extension's question: ${title}, ${placeholder}`, () => {
@@ -210,6 +211,14 @@ describe("without a confirmation the queue stays as it was", () => {
       expect([hold.session, hold.blocks, hold.ended]).toEqual(before);
     });
   }
+});
+test("a session file may have an ID that Pi itself would not give", () => {
+  using h = queued();
+  h.pi.end();
+  h.pi.restart("imported:1 of 2");
+  h.pi.read();
+  expect(h.client.dialog.active).toBe(false);
+  expect(h.queue?.handoff.hold.session).toBe("imported:1 of 2");
 });
 describe("a hold leaves no trace", () => {
   test("Escape before the answer ends it, and asks Pi for nothing", () => {

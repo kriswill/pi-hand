@@ -147,7 +147,93 @@ async function mixed(
   assert.equal(starts(lab, "TAIL").length, 1);
   return screen;
 }
+const note =
+  "[Image: original 3000x8, displayed at 2000x5. Multiply coordinates by 1.50 to map to original image.]";
 export const doubting: Record<string, Scene> = {
+  "a prompt that contains Pi's note about another's picture": {
+    async run(lab) {
+      await lab.begin();
+      await lab.picture(3000);
+      await lab.queue(later, "SAME");
+      const small = await lab.picture();
+      lab.terminal.write(`\u001b[200~SAME\n\n${note}\u001b[201~`);
+      await Bun.sleep(pause);
+      lab.keys(later);
+      await lab.sees("[2 queued]");
+      await lab.queue(later, "TAIL");
+      lab.last.end();
+      await lab.sees("REPLY-2");
+      await Bun.sleep(pause);
+      assert.match(await look(lab), /Queue paused/u);
+      await lab.settled();
+      const sent = lab.turns.map(({ body }) => required(prompts(body).at(-1)));
+      assert.deepEqual(
+        sent.map(({ text }) => text),
+        ["START", `SAME\n\n${note}`, `SAME\n\n${note}`, "TAIL"],
+      );
+      assert.equal(sent[1]?.pictures.length, 1);
+      assert.notDeepEqual(sent[1]?.pictures, [small]);
+      assert.deepEqual(sent[2]?.pictures, [small]);
+    },
+  },
+  "equal prompts without pictures beside one with a picture": {
+    async run(lab) {
+      await lab.begin();
+      await lab.queue(later, "SAME");
+      const small = await lab.picture();
+      await lab.queue(later, "SAME");
+      await lab.queue("Enter", "SAME");
+      lab.last.end();
+      await lab.sees("REPLY-2");
+      await Bun.sleep(pause);
+      assert.match(await look(lab), /Queue paused/u);
+      await lab.settled();
+      lab.pictured([
+        ["START", []],
+        ["SAME", []],
+        ["SAME", []],
+        ["SAME", [small]],
+      ]);
+    },
+  },
+  "a session with an unusual ID, and a dialog with our title": {
+    async run(lab) {
+      lab.keys("/imported", "Enter");
+      await Bun.sleep(2 * pause);
+      lab.keys("/mine", "Enter");
+      await lab.sees("pi-hand:waiting");
+      lab.keys("Kim", "Enter");
+      await lab.sees("Got Kim");
+      await lab.begin();
+      await lab.queue(later, "FIRST", "SECOND");
+      await lab.review("FIRST", "SECOND");
+      await lab.close();
+      await lab.settled();
+      lab.got(["START", "FIRST", "SECOND"]);
+    },
+  },
+  "doubtful prompts after the same session opens again": {
+    async run(lab) {
+      await lab.begin();
+      lab.block("twist");
+      await lab.picture();
+      lab.keys("look", later);
+      await lab.sees("[2 queued]");
+      lab.allow("twist");
+      lab.keys("Escape");
+      await lab.sees(`[2 queued] · ${wait}`);
+      lab.keys("/same", "Enter");
+      await Bun.sleep(2 * pause);
+      lab.keys("Up");
+      await lab.sees("a picture may belong to either of two prompts");
+      lab.keys("/new", "Enter");
+      await lab.sees("Drafts held in memory");
+      lab.keys("/recover parked", "Enter");
+      await lab.sees(/›[^\n]*look/u);
+      await lab.sees("picture-1.png");
+      lab.keys("C-c");
+    },
+  },
   "one picture in both lanes beside a resized one": {
     settings: { followUpMode: "all" },
     async run(lab) {

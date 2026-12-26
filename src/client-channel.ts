@@ -7,7 +7,8 @@ import type {
 export function clientAttached(pi: ExtensionAPI, ctx: ExtensionContext) {
   return ctx.mode === "rpc" && pi.getFlag("hand-client") === true;
 }
-// The one question that stays open. Only the client's queue answers it.
+// The one question that stays open. Only the client's queue answers it. Its
+// placeholder is this mark again, the state and the session ID.
 export const waitingTitle = "pi-hand:waiting";
 export interface Edit {
   actor: "model" | "operator";

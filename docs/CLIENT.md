@@ -368,7 +368,7 @@ Limits:
 
 - Prompts taken back exist only in memory. They are lost if pi-hand or Pi is killed.
 - If the session changes, also if an extension opens another one by itself, prompts that had not gone out become drafts of the session they came from. Use `/recover parked` for each. If Pi may already have accepted one, a note says so and pi-hand never sends it again by itself.
-- If an extension opens the same session file again while prompts wait in Pi, Pi drops them. The count stays and ↑ brings them back. Until then the rule about context changes does not cover them.
+- If an extension opens the same session file again while prompts wait in Pi, Pi drops them. The count stays, and ↑ brings back those that pi-hand can tell apart. For those in doubt, use `/new` and then `/recover parked`. Until then the rule about context changes does not cover them.
 - Opening the list drops messages that another extension queued without showing them, as Pi's own Alt+↑ does. A prompt that an extension queued can be moved or removed, not edited, and loses its pictures. If one starts with `/`, the list stays closed because returning it would run a command.
 - A template or skill is expanded again when it goes back.
 

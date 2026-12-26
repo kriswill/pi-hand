@@ -117,6 +117,20 @@ describe("a picture that waits twice", () => {
     const left = h.pi.leave();
     expect(new Set(left.map(({ id }) => id))).toEqual(new Set([1, 2, 3, 4]));
   });
+  test("nor do two rows without a picture", () => {
+    const h = twins(prompt("steer", 2), prompt("followUp", 1));
+    h.pi.sent("4", prompt("followUp", 4, "B"));
+    const rest = update([], ["SAME", "TAIL", "SAME"]);
+    h.receive(update(["SAME"], ["SAME", "TAIL", "SAME"]), {
+      type: "response",
+      command: "prompt",
+      id: "4",
+      success: true,
+      data: { disposition: "queued" },
+    });
+    h.receive(rest, announce("SAME"), signal);
+    expect([h.pi.count, h.pi.doubt]).toEqual([3, undefined]);
+  });
   test("alone it leaves none", () => {
     const h = twins(prompt("steer", 2, "A"), prompt("followUp", 1, "A"));
     h.receive(dropped, announce("SAME", "A"), signal);

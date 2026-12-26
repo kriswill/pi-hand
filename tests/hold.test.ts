@@ -85,7 +85,7 @@ describe("prompts that wait in the client count", () => {
     expect(questions.map(({ title, noted }) => [title, noted])).toEqual(
       ["new", "waiting", "clear"].map((noted) => [
         "pi-hand:waiting",
-        `${noted} ${id}`,
+        `pi-hand:waiting ${noted} ${id}`,
       ]),
     );
   });

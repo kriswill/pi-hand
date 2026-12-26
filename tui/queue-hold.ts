@@ -2,6 +2,9 @@ import { readStatus, waitingTitle } from "../src/client-channel.ts";
 import type { Client } from "./client.ts";
 import type { Event } from "./rpc.ts";
 
+// The rest is the session ID, whatever Pi allows in one.
+const shape = new RegExp(`^${waitingTitle} (new|waiting|clear) (.+)$`, "su");
+
 // While prompts wait, the model may not change its own context. The bundled
 // extension asks Pi whether any do, and Pi cannot see the ones held here. So
 // the extension keeps one question open, and this answers it. An answer to a
@@ -37,7 +40,7 @@ export class QueueHold {
     // Another extension may use the title. Its question goes to the user.
     const [, noted, session] =
       e.method === "input" && e.title === waitingTitle
-        ? (/^(new|waiting|clear) ([\w.-]+)$/u.exec(e.placeholder ?? "") ?? [])
+        ? (shape.exec(e.placeholder ?? "") ?? [])
         : [];
     if (session) {
       this.noted = noted;

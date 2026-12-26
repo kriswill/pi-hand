@@ -48,7 +48,7 @@ type Turn = {
 // While its file exists, the extension holds Pi before it accepts a prompt,
 // between taking one and announcing it, at the end of a run or at the start of one, or withdraws the
 // key that Pi needs to start a run.
-const extension = `import { existsSync, readFileSync } from "node:fs";
+const extension = `import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const held = async (file) => {
   while (existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 20));
 };
@@ -89,6 +89,24 @@ export default function (pi) {
   pi.registerCommand("same", {
     description: "Open this session again",
     handler: async (_, ctx) => { await ctx.switchSession(ctx.sessionManager.getSessionFile()); },
+  });
+  pi.registerCommand("imported", {
+    description: "Open a session with an unusual ID",
+    handler: async (_, ctx) => {
+      const file = ${JSON.stringify(at("imported.jsonl"))};
+      writeFileSync(file, JSON.stringify({
+        type: "session", version: 3, id: "imported:1",
+        timestamp: new Date().toISOString(), cwd: ctx.cwd,
+      }) + "\\n");
+      await ctx.switchSession(file);
+    },
+  });
+  pi.registerCommand("mine", {
+    description: "Ask with a title that is not its own",
+    handler: async (_, ctx) => {
+      const name = await ctx.ui.input("pi-hand:waiting", "new message");
+      ctx.ui.notify("Got " + name);
+    },
   });
   pi.on("turn_start", () => held(gap));
   pi.on("agent_end", () => held(${JSON.stringify(at("ending"))}));

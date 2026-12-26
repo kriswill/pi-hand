@@ -49,9 +49,11 @@ async function ask(
   session: string,
   noted = "new",
 ): Promise<void> {
-  const answer = await ui.input(waitingTitle, `${noted} ${session}`, {
-    signal: own.end.signal,
-  });
+  const answer = await ui.input(
+    waitingTitle,
+    `${waitingTitle} ${noted} ${session}`,
+    { signal: own.end.signal },
+  );
   // None once the question has ended. And another client may cancel what it
   // does not know, so do not ask it again.
   if (answer === "waiting" || answer === "clear") {

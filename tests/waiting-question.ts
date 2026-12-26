@@ -14,7 +14,7 @@ export function saysNoneWaits(
   ) {
     return false;
   }
-  if (!e.placeholder?.startsWith("clear ")) {
+  if (!e.placeholder?.startsWith(`${waitingTitle} clear `)) {
     rpc.send({ type: "extension_ui_response", id: e.id, value: "clear" });
   }
   return true;

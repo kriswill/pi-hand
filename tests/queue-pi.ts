@@ -186,7 +186,7 @@ class StandIn {
       id: this.question,
       method: "input",
       title: waitingTitle,
-      placeholder: `${noted} ${session}`,
+      placeholder: `${waitingTitle} ${noted} ${session}`,
     });
   }
   private answered(command: object) {
