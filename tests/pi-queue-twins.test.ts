@@ -58,7 +58,12 @@ function twins(late: Queued, taken: Queued) {
     update([], ["SAME", "TAIL"]),
   );
   receive({ type: "agent_end", messages: [], willRetry: false });
-  queue(late, update(["SAME"], ["SAME", "TAIL"]));
+  queue(
+    late,
+    late.lane === "steer"
+      ? update(["SAME"], ["SAME", "TAIL"])
+      : update([], ["SAME", "TAIL", "SAME"]),
+  );
   return {
     pi,
     receive,
@@ -73,6 +78,19 @@ function twins(late: Queued, taken: Queued) {
         data: { steering: [], followUp: [] },
       });
       return pi.collect()?.rows.map(({ id, uncertain }) => [id, !!uncertain]);
+    },
+    // Pi was asked, and has emptied its queue, before it announced anything.
+    early(...events: Array<Event>) {
+      pi.ask("ask");
+      receive(update([], []), {
+        type: "response",
+        command: "clear_queue",
+        id: "ask",
+        success: true,
+        data: { steering: [], followUp: [] },
+      });
+      receive(...events);
+      return pi.collect();
     },
   };
 }
@@ -115,27 +133,64 @@ describe("an equal prompt in the other lane", () => {
     ]);
   });
 });
+const twin = "two equal prompts wait";
 function unclear() {
   const h = twins(prompt("steer", 2, "B"), prompt("followUp", 1, "A"));
   h.receive(dropped, announce(noted, "small"), signal);
   return h;
 }
 describe("two resized pictures cannot be told apart", () => {
-  test("one is still counted, and Pi goes on by itself", () => {
+  test("so Pi keeps them, until it has announced the other too", () => {
     const h = unclear();
-    expect(h.pi.count).toBe(2);
+    expect([h.pi.count, h.pi.doubt]).toEqual([2, twin]);
     h.receive(update([], ["TAIL"]), announce(noted, "small"), signal);
-    expect(h.ids()).toEqual([3]);
+    expect([h.ids(), h.pi.doubt]).toEqual([[3], undefined]);
+    expect(h.take()).toEqual([[3, false]]);
   });
-  test("taken back, both are uncertain and the rest is not", () => {
-    expect(unclear().take()?.toSorted()).toEqual([
+  test("a third one does not end the doubt", () => {
+    const h = unclear();
+    const next = prompt("steer", 4, "C");
+    h.pi.sent("4", next);
+    h.receive(update(["SAME"], ["SAME", "TAIL"]), {
+      type: "response",
+      command: "prompt",
+      id: "4",
+      success: true,
+      data: { disposition: "queued" },
+    });
+    // Which of the two is now left?
+    h.receive(dropped, announce(noted, "small"), signal);
+    expect([h.pi.count, h.pi.doubt]).toEqual([2, twin]);
+  });
+  test("equal pictures, or none, leave no doubt that matters", () => {
+    for (const data of ["A", undefined]) {
+      const h = twins(prompt("steer", 2, data), prompt("followUp", 1, data));
+      h.receive(dropped, announce(noted, "small"), signal);
+      expect([h.pi.count, h.pi.doubt]).toEqual([2, undefined]);
+    }
+  });
+  test("in one lane Pi takes the first", () => {
+    const h = twins(prompt("followUp", 2, "B"), prompt("followUp", 1, "A"));
+    const rest = update([], ["TAIL", "SAME"]);
+    h.receive(rest, announce(noted, "small"), signal);
+    expect([h.ids(), h.pi.doubt]).toEqual([[3, 2], undefined]);
+  });
+  test("after Pi was asked, each is an uncertain draft, once", () => {
+    const h = twins(prompt("steer", 2, "B"), prompt("followUp", 1, "A"));
+    const taken = h.early(announce(noted, "small"), signal);
+    const rows = taken?.rows.map(({ id, uncertain }) => [id, !!uncertain]);
+    expect(rows?.toSorted()).toEqual([
       [1, true],
       [2, true],
       [3, false],
     ]);
+    expect(taken?.sent).toBe(1);
+    // Nothing of it is left behind.
+    expect(h.pi.leave()).toEqual([]);
   });
   test("so they are if the session changes", () => {
     const left = unclear().pi.leave();
+    expect(left).toHaveLength(3);
     expect(new Set(left.map(({ id }) => id))).toEqual(new Set([1, 2, 3]));
     expect(left.every(({ uncertain }) => uncertain)).toBe(true);
   });

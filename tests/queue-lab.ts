@@ -34,6 +34,7 @@ const gates = [
   "locked",
   "reload",
   "closing",
+  "twist",
 ] as const;
 type Gate = (typeof gates)[number];
 type End = { tool?: string; tokens?: number };
@@ -69,6 +70,14 @@ export default function (pi) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   });
+  // While its gate exists, queue the same text first and rewrite the user's.
+  const twist = ${JSON.stringify(at("twist"))};
+  pi.on("input", async ({ text, images, source }) => {
+    if (source === "extension" || text !== "look" || !existsSync(twist)) return;
+    pi.sendUserMessage("look", { deliverAs: "followUp" });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return { action: "transform", text: "LOOKED", images };
+  });
   pi.on("session_shutdown", () => held(${JSON.stringify(at("closing"))}));
   // Both start a new instance of every extension in the same session.
   pi.registerCommand("again", {
@@ -89,13 +98,17 @@ export default function (pi) {
     description: "Queue a prompt",
     handler: async () => pi.sendUserMessage("From elsewhere", { deliverAs: "followUp" }),
   });
+  pi.registerCommand("later", {
+    description: "Open a new session after a while",
+    handler: async (_, ctx) => { setTimeout(() => ctx.newSession(), 1000); },
+  });
   pi.registerCommand("leave", {
     description: "Open a new session",
     handler: async (_, ctx) => { await ctx.newSession(); },
   });
 }
 `;
-async function profile() {
+async function profile(settings: object) {
   write(join(agent, "extensions/lab.ts"), extension);
   write(
     join(agent, "prompts/review.md"),
@@ -103,7 +116,10 @@ async function profile() {
   );
   write(
     join(agent, "settings.json"),
-    JSON.stringify({ compaction: { enabled: true, keepRecentTokens: 1 } }),
+    JSON.stringify({
+      compaction: { enabled: true, keepRecentTokens: 1 },
+      ...settings,
+    }),
   );
   await configure(agent);
   const models = join(agent, "models.json");
@@ -156,6 +172,12 @@ export function prompts(body: RequestBody) {
   });
 }
 
+// The terminal, the environment and Pi's own settings.
+export type Setup = {
+  size?: Array<number>;
+  env?: NodeJS.ProcessEnv;
+  settings?: object;
+};
 export class Lab {
   readonly turns: Array<Turn> = [];
   // Hold back even the headers of a reply.
@@ -174,8 +196,11 @@ export class Lab {
     this.terminal = terminalDriver(this.dir, { ...env, ...extra }, 15_000);
     fixture.demo = (body) => this.respond(body);
   }
-  static async open(runtime: Launch, size = [120, 40], extra = {}) {
-    await profile();
+  static async open(
+    runtime: Launch,
+    { size = [120, 40], env: extra = {}, settings = {} }: Setup,
+  ) {
+    await profile(settings);
     if (runtime === "zip") {
       await installZip();
     }

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { catalog } from "../tui/commands.ts";
+import { waitingTitle } from "../src/client-channel.ts";
 import { altEnter, del, down, enter, esc, host, up } from "./queue-fixture.ts";
 import { connected } from "./queue-pi.ts";
+import { state } from "./session-fixture.ts";
 
 const list = "Queue paused";
 const why = "[2 queued here] · held · waiting for pi-hand's extension in Pi";
@@ -28,7 +29,7 @@ function start(h: Host) {
   h.pi.read();
 }
 
-describe("nothing leaves until the new instance has a hold", () => {
+describe("nothing leaves until the new instance knows", () => {
   test("list open", () => {
     using h = queued();
     h.type(up);
@@ -39,11 +40,12 @@ describe("nothing leaves until the new instance has a hold", () => {
     expect(h.screen()).toContain(why);
     expect(h.pi.commands).toEqual([]);
     h.pi.restart();
-    expect(h.pi.holds.size).toBe(1);
+    // Until the extension has noted the answer.
+    expect(h.pi.commands).toEqual([]);
     h.pi.read();
     expect(h.pi.commands).toEqual([later("A"), later("B")]);
-    // Both are in Pi again, so the hold is over.
-    expect(h.pi.holds.size).toBe(0);
+    // Both are in Pi again.
+    expect(h.pi.waits).toBe(false);
   });
   test("after a Stop, even if the user sends the next prompt", () => {
     using h = stopped();
@@ -67,63 +69,40 @@ describe("nothing leaves until the new instance has a hold", () => {
     start(h);
     expect(h.pi.commands).toEqual([later("A"), later("B")]);
   });
-  test("a hold confirmed, but Pi's queue not asked for yet", () => {
-    using h = queued();
-    h.pi.take();
-    h.type(up);
-    h.pi.end();
-    h.pi.announce();
-    h.pi.signal();
-    h.pi.read();
-    expect(h.pi.commands).toEqual([]);
-    start(h);
-    expect(h.pi.commands).toEqual(["clear_queue"]);
-    expect(h.pi.holds.size).toBe(0);
-    expect(h.editor.getText()).toBe("B");
-  });
 });
-describe("a hold that is not confirmed as Pi replaces the extension", () => {
-  test("the command reaches the new instance: only its own hold stays", () => {
+describe("the list was asked for as Pi replaces the extension", () => {
+  for (const confirmed of [true, false]) {
+    test(confirmed ? "after the confirmation" : "before it", () => {
+      using h = queued();
+      h.pi.take();
+      h.key(up);
+      if (confirmed) {
+        h.pi.read();
+      }
+      h.pi.end();
+      h.pi.announce();
+      h.pi.signal();
+      h.pi.read();
+      expect(h.screen()).toContain("could not pause context changes");
+      start(h);
+      expect([h.pi.commands, h.pi.waits]).toEqual([[], false]);
+      expect(h.pi.waiting).toEqual(["B"]);
+      h.type(down, up);
+      expect(h.pi.commands).toEqual(["clear_queue"]);
+      expect(h.editor.getText()).toBe("B");
+    });
+  }
+  test("Pi was asked already: the new instance hears of it first", () => {
     using h = queued();
     h.key(up);
+    h.pi.read(1);
     h.pi.end();
-    h.pi.restart();
     h.pi.read();
     expect(h.screen()).toContain(list);
-    expect(h.pi.holds.size).toBe(1);
-    h.type(esc);
-    expect(h.pi.holds.size).toBe(0);
-  });
-  test("the old one no longer answers: the list stays closed", () => {
-    using h = queued();
-    h.key(up);
-    h.pi.end();
-    h.pi.answersHolds = false;
-    h.pi.read();
-    expect(h.screen()).toContain("could not pause context changes");
     start(h);
-    expect([h.pi.commands, h.pi.holds.size]).toEqual([[], 0]);
-  });
-  test("a confirmation just before the end is not taken for a refusal", () => {
-    using h = queued();
-    h.key(up);
-    const id = String(h.sent.length);
-    const token = JSON.stringify(h.sent.at(-1)).match(/hold ([\da-f-]+)/u)?.[1];
-    h.pi.emit({
-      type: "extension_ui_request",
-      id: "held",
-      method: "setStatus",
-      statusKey: "pi-hand:held",
-      statusText: token,
-    });
-    h.pi.end();
-    const data = { disposition: "handled" } as const;
-    const reply = { type: "response", command: "prompt", id } as const;
-    h.pi.emit({ ...reply, success: true, data });
-    // Pi's queue is on its way here, so the new hold is needed.
-    h.pi.restart();
-    expect(h.pi.holds.size).toBe(1);
-    expect(JSON.stringify(h.sent.at(-1))).toContain(`release ${token}`);
+    expect(h.pi.waits).toBe(true);
+    h.type(esc);
+    expect([h.pi.waiting, h.pi.waits]).toEqual([["A", "B"], false]);
   });
 });
 describe("if the new instance never speaks", () => {
@@ -152,29 +131,24 @@ test("with nothing held here a new instance is let go at once", () => {
   h.pi.end();
   expect(h.screen()).toContain("[2 queued] ↑ review");
   start(h);
-  expect([h.pi.commands, h.pi.holds.size]).toEqual([[], 0]);
+  expect([h.pi.commands, h.pi.waits]).toEqual([[], false]);
 });
-test("so does a client without a waiting list, and nothing else happens", () => {
+test("a client without a waiting list says that none waits", () => {
   using h = host(92, false);
-  h.client.menu.items = catalog([{ name: "hand", source: "extension" }]);
   h.sent.length = 0;
-  const token = crypto.randomUUID();
-  h.events.receive({
-    type: "extension_ui_request",
-    id: "held",
-    method: "setStatus",
-    statusKey: "pi-hand:held",
-    statusText: `start ${token}`,
-  });
-  const message = `/hand release ${token}`;
-  expect(h.sent).toEqual([{ type: "prompt", message }]);
-  h.events.receive({
-    type: "response",
-    command: "prompt",
-    id: "1",
-    success: true,
-    data: { disposition: "handled" },
-  });
-  // No refresh, which would disturb the demo.
-  expect(h.sent).toHaveLength(1);
+  const { sessionId } = state.data;
+  const ask = (id: string, noted: string) =>
+    h.events.receive({
+      type: "extension_ui_request",
+      id,
+      method: "input",
+      title: waitingTitle,
+      placeholder: `${noted} ${sessionId}`,
+    });
+  ask("one", "new");
+  ask("two", "clear");
+  // Once, and no refresh, which would disturb the demo.
+  expect(h.sent).toEqual([
+    { type: "extension_ui_response", id: "one", value: "clear" },
+  ]);
 });

@@ -16,43 +16,42 @@ function queued(...texts: Array<string>) {
   return h;
 }
 type Host = ReturnType<typeof connected>;
-const held = (h: Host) => h.pi.holds.size;
-// What the client wrote, without the tokens.
+// What the client wrote, without the IDs.
 const wrote = (h: Host) =>
   h.sent.map((command) =>
-    JSON.stringify(command).replace(/ [\da-f-]{36}/u, " TOKEN"),
+    JSON.stringify(command).replace(/"id":"[^"]*",/u, ""),
   );
-const hold = (what: string) =>
-  `{"type":"prompt","message":"/hand ${what} TOKEN"}`;
+const answer = (value: string) =>
+  `{"type":"extension_ui_response","value":"${value}"}`;
 
 describe("the extension knows while prompts wait here", () => {
   test("before Pi's queue is emptied, and until the list is empty", () => {
     using h = queued("A", "B");
     h.key(up);
-    expect(wrote(h)).toEqual([hold("hold")]);
+    expect(wrote(h)).toEqual([answer("waiting")]);
     h.pi.read(1);
-    expect(wrote(h)).toEqual([hold("hold"), '{"type":"clear_queue"}']);
+    expect(wrote(h)).toEqual([answer("waiting"), '{"type":"clear_queue"}']);
     h.pi.read();
     expect(h.screen()).toContain(list);
-    expect(held(h)).toBe(1);
+    expect(h.pi.waits).toBe(true);
     h.type(del, del);
-    expect(held(h)).toBe(1);
+    expect(h.pi.waits).toBe(true);
     h.type(esc);
-    expect(held(h)).toBe(0);
+    expect(h.pi.waits).toBe(false);
   });
   test("while they return, until Pi has accepted the last", () => {
     using h = queued("A", "B");
     h.type(up);
     h.key(esc);
     for (const waiting of [["A"], ["A", "B"]]) {
-      expect(held(h)).toBe(1);
+      expect(h.pi.waits).toBe(true);
       h.pi.read(1);
       expect(h.pi.waiting).toEqual(waiting);
     }
-    // The release is written only after the last reply.
-    expect(wrote(h).at(-1)).toBe(hold("release"));
+    // Written only after the last reply.
+    expect(wrote(h).at(-1)).toBe(answer("clear"));
     h.pi.read();
-    expect(held(h)).toBe(0);
+    expect(h.pi.waits).toBe(false);
   });
 });
 describe("the extension knows as long as any is left here", () => {
@@ -62,7 +61,7 @@ describe("the extension knows as long as any is left here", () => {
     h.pi.refusal = "No API key";
     h.type(esc);
     expect(h.screen()).toContain("held · No API key");
-    expect(held(h)).toBe(1);
+    expect(h.pi.waits).toBe(true);
   });
   test("after a Stop, until the next prompt has taken them along", () => {
     using h = queued("A", "B");
@@ -70,102 +69,107 @@ describe("the extension knows as long as any is left here", () => {
     h.pi.settle(true);
     h.type(esc);
     expect(h.screen()).toContain("[2 queued here] · wait");
-    expect(held(h)).toBe(1);
+    expect(h.pi.waits).toBe(true);
     h.type("NEXT", enter);
     expect(h.pi.waiting).toEqual(["A", "B"]);
-    expect(held(h)).toBe(0);
+    expect(h.pi.waits).toBe(false);
   });
   test("one recalled into the editor no longer waits", () => {
     using h = queued("A");
     h.type(up);
     expect(h.editor.getText()).toBe("A");
-    expect(held(h)).toBe(0);
+    expect(h.pi.waits).toBe(false);
   });
   test("nor does the last one left here after a Stop", () => {
     using h = queued("A", "B");
     h.type(up, "\u0003");
     h.pi.settle(true);
     h.type(del, esc);
-    expect(held(h)).toBe(1);
+    expect(h.pi.waits).toBe(true);
     h.type(down, up);
     expect(h.editor.getText()).toBe("B");
-    expect(held(h)).toBe(0);
+    expect(h.pi.waits).toBe(false);
   });
-  test("opened again at once, with a new hold", () => {
+  test("opened again at once, before the extension has read a word", () => {
     using h = queued("A", "B");
-    h.type(up, esc);
-    expect(held(h)).toBe(0);
     h.type(up);
+    h.key(esc);
+    h.pi.read(2);
+    h.pi.commands.length = 0;
+    // "clear" is on its way, and a "waiting" from before proves nothing.
+    h.key(up);
+    expect(wrote(h).at(-1)).toBe(answer("clear"));
+    h.pi.read(1);
+    expect([h.pi.waits, h.pi.commands]).toEqual([false, []]);
+    h.pi.read();
     expect(h.screen()).toContain(list);
-    expect(held(h)).toBe(1);
-    const holds = JSON.stringify(h.sent).match(/hold [\da-f-]{36}/gu);
-    expect(new Set(holds).size).toBe(2);
+    expect(h.pi.waits).toBe(true);
   });
 });
-test("a prompt that nothing can tell apart becomes a draft, not a message", () => {
+test("a doubt that arises after Pi was asked makes drafts, not messages", () => {
   using h = queued("A", "B");
-  h.type(up);
-  const row = { text: "SAME", lane: "steer", pictures: [], id: 9 } as const;
-  h.type(del, del, esc);
-  // Pi returns nothing but one that an equal prompt may stand for.
-  h.type("C", altEnter);
-  h.pi.commands.length = 0;
+  h.key(up);
+  h.pi.read(1);
+  expect(wrote(h).at(-1)).toBe('{"type":"clear_queue"}');
   h.queue?.handoff.pi.entries.forEach((entry) => {
-    entry.either = [row, { ...row, id: 10 }];
+    entry.doubt = "for this test";
   });
-  h.type(up);
-  expect(h.editor.getText()).toBe("SAME");
+  h.pi.read();
+  expect(h.editor.getText()).toBe("A");
   expect(h.drafts.hasRejected).toBe(true);
-  expect(h.screen()).toContain("One of two equal prompts was sent");
+  expect(h.screen()).toContain("Some may have been sent");
   expect(h.screen()).not.toMatch(/Queue unchanged|Nothing left/u);
   expect(h.pi.commands).toEqual(["clear_queue"]);
-  expect([h.pi.waiting, held(h)]).toEqual([[], 0]);
+  expect([h.pi.waiting, h.pi.waits]).toEqual([[], false]);
+});
+test("while a row is in doubt the list stays closed, and says why", () => {
+  using h = queued("A", "B");
+  h.queue?.handoff.pi.entries.forEach((entry) => {
+    entry.doubt = "two equal prompts wait";
+  });
+  h.type(up);
+  expect(h.screen()).toContain("Queue unchanged · two equal prompts wait");
+  expect([h.pi.commands, h.pi.waiting]).toEqual([[], ["A", "B"]]);
+  // They go out by themselves, each once.
+  h.pi.finish();
+  expect(h.pi.delivered).toEqual(["A", "B"]);
+  h.type("C", altEnter, "D", altEnter);
+  expect(h.queue?.handoff.pi.doubt).toBeUndefined();
 });
 describe("without a confirmation the queue stays as it was", () => {
-  test("the extension does not answer", () => {
+  test("the extension does not hear", () => {
     using h = queued("A", "B");
-    h.pi.answersHolds = false;
+    h.pi.hears = false;
+    h.type(up);
+    expect(h.screen()).not.toContain(list);
+    expect(h.screen()).toContain("Esc cancels");
+    expect([h.pi.commands, h.pi.waiting]).toEqual([[], ["A", "B"]]);
+    h.type(esc);
+    expect(h.screen()).toContain("Queue unchanged");
+  });
+  test("nobody asks", () => {
+    using h = queued("A", "B");
+    h.pi.end();
     h.type(up);
     expect(h.screen()).toContain(refused);
     expect(h.screen()).not.toContain(list);
-    expect([h.pi.commands, h.pi.waiting]).toEqual([[], ["A", "B"]]);
+    expect(h.sent).toEqual([]);
     // It can be tried again.
-    h.pi.answersHolds = true;
+    h.pi.restart();
+    h.pi.read();
     h.type(down, up);
     expect(h.screen()).toContain(list);
   });
-  test("Pi refuses the command: only the note says so", () => {
+  test("a question with another name goes to the user", () => {
     using h = queued("A", "B");
-    h.key(up);
-    h.pi.emit({
-      type: "response",
-      command: "prompt",
-      id: String(h.sent.length),
-      success: false,
-      error: "PRIVATE",
-    });
-    expect(h.screen()).toContain(refused);
-    expect(h.screen()).not.toContain("PRIVATE");
-    expect(wrote(h)).toEqual([hold("hold"), hold("release")]);
-  });
-  test("without the extension its command would go to the model", () => {
-    using h = queued("A", "B");
-    h.client.menu.items = [];
-    h.type(up);
-    expect(h.screen()).toContain(refused);
-    expect(h.sent).toEqual([]);
-  });
-  test("another token confirms nothing", () => {
-    using h = queued("A", "B");
-    h.key(up);
     h.pi.emit({
       type: "extension_ui_request",
-      id: "held",
-      method: "setStatus",
-      statusKey: "pi-hand:held",
-      statusText: crypto.randomUUID(),
+      id: "other",
+      method: "input",
+      title: "pi-hand:waiting for you",
     });
-    expect(wrote(h)).toEqual([hold("hold")]);
+    expect(h.client.dialog.active).toBe(true);
+    expect(h.sent).toEqual([]);
   });
 });
 describe("a hold leaves no trace", () => {
@@ -173,8 +177,8 @@ describe("a hold leaves no trace", () => {
     using h = queued("A", "B");
     h.key(up, esc);
     h.pi.read();
-    expect(wrote(h)).toEqual([hold("hold"), hold("release")]);
-    expect([held(h), h.pi.commands]).toEqual([0, []]);
+    expect(wrote(h)).toEqual([answer("waiting"), answer("clear")]);
+    expect([h.pi.waits, h.pi.commands]).toEqual([false, []]);
   });
   test("no session refresh, note, status or editor text", () => {
     using h = queued("A", "B");
@@ -183,6 +187,7 @@ describe("a hold leaves no trace", () => {
     expect(h.screen()).toContain(list);
     h.type(esc);
     expect(JSON.stringify(h.sent)).not.toContain("get_");
+    expect(h.client.dialog.active).toBe(false);
     expect(h.client.chat.children).toHaveLength(before);
     expect(h.session.statuses.size).toBe(0);
     expect(h.editor.getText()).toBe("");
@@ -191,35 +196,51 @@ describe("a hold leaves no trace", () => {
   test("nothing is written if the list is never opened", () => {
     using h = queued("A", "B");
     h.pi.finish();
-    expect(JSON.stringify(h.sent)).not.toContain("/hand");
+    expect(JSON.stringify(h.sent)).not.toContain("extension_ui_response");
   });
 });
-function change(h: Host) {
-  h.session.state = { ...state.data, sessionId: "next" };
-  h.queue?.observe(undefined);
+// The reply to the client's own question about the session.
+function answered(h: Host, sessionId: string) {
+  const id = h.session.syncing;
+  h.pi.emit({
+    type: "response",
+    command: "get_state",
+    id,
+    success: true,
+    data: { ...state.data, sessionId },
+  });
 }
-describe("a session change", () => {
-  test("releases the hold that the new session started with", () => {
+describe("an extension opens another session by itself", () => {
+  for (const where of ["here", "in Pi"]) {
+    test(`prompts ${where} are parked before anything goes there`, () => {
+      using h = queued("A", "B");
+      if (where === "here") {
+        h.type(up, "\u0003");
+        h.pi.settle(true);
+        h.type(esc);
+      } else {
+        h.pi.settle(true);
+      }
+      h.pi.end();
+      h.pi.commands.length = 0;
+      h.pi.restart("next");
+      // Nobody told the client, so it asks.
+      expect(h.session.ready).toBe(false);
+      expect(JSON.stringify(h.sent)).toContain("get_state");
+      h.pi.begin();
+      answered(h, "next");
+      h.pi.read();
+      expect(h.pi.commands).toEqual([]);
+      expect(h.drafts.hasParked).toBe(true);
+      expect(h.queue?.handoff.total).toBe(0);
+      expect(h.pi.waits).toBe(false);
+    });
+  }
+  test("the same session needs no refresh", () => {
     using h = queued("A", "B");
-    h.type(up);
     h.pi.end();
     h.pi.restart();
-    expect(held(h)).toBe(1);
-    change(h);
-    h.pi.read();
-    expect(held(h)).toBe(0);
-    // The next list takes a new one.
-    h.key("\u001b[17~");
-    h.editor.setText("");
-    h.type("C", altEnter, "D", altEnter, up);
-    expect(h.screen()).toContain(list);
-    expect(JSON.stringify(h.sent).match(/hold [\da-f-]{36}/gu)).toHaveLength(2);
-  });
-  test("releases one that may only arrive in the new session", () => {
-    using h = queued("A", "B");
-    h.key(up);
-    change(h);
-    h.pi.read();
-    expect(held(h)).toBe(0);
+    expect(h.session.ready).toBe(true);
+    expect(JSON.stringify(h.sent)).not.toContain("get_state");
   });
 });

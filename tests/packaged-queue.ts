@@ -14,6 +14,7 @@ import { cancelling, editing, holding, running } from "./queue-scenes.ts";
 import { repeating } from "./queue-repeats.ts";
 import { ruled } from "./queue-rule.ts";
 import { reloading } from "./queue-reload.ts";
+import { doubting } from "./queue-doubt.ts";
 import type { Scene } from "./queue-scenes.ts";
 import { required } from "./required.ts";
 
@@ -24,6 +25,7 @@ const scenes: Record<string, Scene> = {
   ...repeating,
   ...ruled,
   ...reloading,
+  ...doubting,
   ...holding,
 };
 const isLaunch = (value: string): value is Launch =>
@@ -31,7 +33,7 @@ const isLaunch = (value: string): value is Launch =>
 
 async function play(runtime: Launch, name: string) {
   const scene = required(scenes[name]);
-  const lab = await Lab.open(runtime, scene.size, scene.env);
+  const lab = await Lab.open(runtime, scene);
   try {
     await scene.run(lab);
     await lab.quit();

@@ -384,10 +384,9 @@ export class QueueControls {
     this.fence = true;
     this.client.redraw();
   }
-  // Before anything else sees the event. Its order carries the meaning. True if
-  // nothing else should.
+  // Before anything else sees the event. Its order carries the meaning.
   receive(e: Event) {
-    return this.handoff.receive(e);
+    this.handoff.receive(e);
   }
   // The panel's rows went to the drafts of the session they came from.
   private left() {

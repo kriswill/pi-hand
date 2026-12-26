@@ -17,8 +17,11 @@ type Row = {
   hidden?: boolean;
   // Announced, but Pi's list dropped an equal one and still shows this.
   gone?: boolean;
-  // One of these. An equal one was announced, and nothing tells which.
-  either?: ReadonlyArray<Queued>;
+  // Nothing else can have taken this row.
+  sure?: boolean;
+  // Why nobody can tell what this row is. Pi sends each prompt once, with its
+  // own pictures, so it is left alone.
+  doubt?: string;
 };
 export type Queued = WaitingInput & { readonly id?: number };
 const queued = ({ text, lane, input }: Row): Queued =>
@@ -27,7 +30,9 @@ const queued = ({ text, lane, input }: Row): Queued =>
 export type Left = Queued & { readonly uncertain?: boolean };
 const doubtful = (input: Queued): Left => ({ ...input, uncertain: true });
 const left = (sure?: boolean) => (row: Row) =>
-  row.either?.map(doubtful) ?? (sure ? queued(row) : doubtful(queued(row)));
+  sure && !row.doubt ? queued(row) : doubtful(queued(row));
+const unowned = "a picture may belong to either of two prompts";
+const twins = "two equal prompts wait";
 type Cleared = {
   // Everything Pi held, less what it has announced since.
   rows: Array<Row>;
@@ -100,25 +105,22 @@ const find = (rows: ReadonlyArray<Row>, text: string) =>
       (!row.input || shots(row).length) && text.startsWith(`${row.text}\n\n`),
   );
 // Which of the rows with one text was announced. If Pi changed the pictures, it
-// is the first in its lane. If that leaves one in each lane, it may be either.
+// is the first in its lane. With different ones in both lanes, or after an
+// earlier doubt, nothing tells.
 function tell(rows: ReadonlyArray<Row>, message: Message) {
   const sent = images(message);
-  const exact = rows.find(
-    (row) => !row.either && isDeepStrictEqual(shots(row), sent),
-  );
+  const exact = rows.find((row) => isDeepStrictEqual(shots(row), sent));
   if (exact && exact.text === contents(message)) {
-    return exact;
+    return { row: exact, sure: true };
   }
   const able = rows.filter((row) => !row.input || shots(row).length);
-  const [first, other] = ["steer", "followUp"].flatMap(
-    (lane) => able.find((row) => row.lane === lane) ?? [],
+  const row = able[0] ?? rows[0];
+  const sure = able.every(
+    (other) =>
+      isDeepStrictEqual(shots(other), shots(able[0] ?? other)) ||
+      (other.lane === row?.lane && !able.some(({ doubt }) => doubt)),
   );
-  if (first && other) {
-    other.either = [first, other].flatMap(
-      (row) => row.either ?? row.input ?? [],
-    );
-  }
-  return first ?? rows[0];
+  return { row, sure };
 }
 
 // The bundled extension reports this from Pi's context hook: after every
@@ -148,6 +150,8 @@ export class PiQueue {
   // an extension has changed the text.
   private leaving?: Row;
   private asked?: Asked;
+  // Announced, or an equal one was that is still among the rows.
+  private suspects: Array<Row> = [];
   // By ID, until the reply. A command can go out while a returned prompt has
   // no reply yet.
   private readonly sending = new Map<string, Sent>();
@@ -158,9 +162,16 @@ export class PiQueue {
   get entries(): ReadonlyArray<Row> {
     return this.rows.filter((row) => !row.gone);
   }
-  // Nothing Pi has taken is still unannounced.
+  // Nothing Pi has taken is still unannounced, and no row still waits for the
+  // reply that tells whose picture it has.
   get safe() {
-    return this.certain;
+    const open = Array.from(this.sending.values()).some(
+      ({ input, fresh }) => input.pictures.length && fresh.length,
+    );
+    return this.certain && !open;
+  }
+  get doubt() {
+    return this.entries.find((row) => row.doubt)?.doubt;
   }
   get asking() {
     return !!this.asked;
@@ -184,19 +195,20 @@ export class PiQueue {
     }
     this.asked = undefined;
     const { rows, total } = cleared;
-    return { rows: rows.flatMap(left(true)), sent: total - rows.length };
+    const all = [...this.suspects.splice(0), ...rows];
+    return { rows: all.map(left(true)), sent: total - rows.length };
   }
   // That queue is gone. Pi had returned some prompts for certain. The model may
   // have seen any other, and an extension's text is not the user's to keep.
   leave(): Array<Left> {
     const { sure, rows = [] } = this.asked?.cleared ?? {};
-    const lost = this.entries
-      .flatMap((row) => row.either ?? row.input ?? [])
+    const lost = [...this.suspects.splice(0), ...this.entries]
+      .flatMap((row) => row.input ?? [])
       .map(doubtful);
     this.asked = undefined;
     this.sending.clear();
     this.rows = [];
-    return [...lost, ...rows.flatMap(left(sure))];
+    return [...lost, ...rows.map(left(sure))];
   }
 
   receive(e: Event) {
@@ -322,14 +334,24 @@ export class PiQueue {
     const equal = [...known, ...this.entries].filter(
       ({ text }) => text === like?.text,
     );
-    const row = tell(equal, message);
+    const { row, sure } = tell(equal, message);
     if (row) {
       row.gone = true;
+    }
+    if (row && !sure) {
+      this.suspects.push(row);
+      for (const other of equal) {
+        other.doubt = twins;
+      }
     }
     if (cleared) {
       cleared.rows = cleared.rows.filter((other) => other !== row);
     }
     this.rows = this.rows.filter((other) => !other.gone || !other.hidden);
+    const rest = [...(cleared?.rows ?? []), ...this.entries];
+    this.suspects = this.suspects.filter(({ text }) =>
+      rest.some((other) => other.doubt && other.text === text),
+    );
   }
   // Pi adds at the end of a lane, and removes the first of equal texts.
   private update(e: Update) {
@@ -355,6 +377,18 @@ export class PiQueue {
     }
     return [...rows, ...fresh];
   }
+  // Only a new row without a rival is certainly this prompt's. An input hook may
+  // have changed its text, and queued an equal one itself.
+  private own({ input, fresh }: Sent) {
+    const rows = fresh.filter((row) => row.lane === input.lane && !row.sure);
+    for (const row of rows) {
+      if (rows.length === 1) {
+        row.sure = true;
+      } else if (input.pictures.length) {
+        row.doubt = unowned;
+      }
+    }
+  }
   // Any other answer than "queued" means that Pi added no row for it.
   private acknowledge(e: Extract<Event, { type: "response" }>) {
     const { id = "" } = e;
@@ -366,6 +400,7 @@ export class PiQueue {
       e.command === "prompt" &&
       e.data.disposition === "queued"
     ) {
+      this.own(sent);
       const row = choose(sent, this.sending.values());
       if (row) {
         row.input = sent.input;

@@ -133,6 +133,59 @@ test("a row that Pi has announced is nobody's any more", () => {
   }
   expect(pi.entries.map(({ input }) => input?.id ?? "new")).toEqual([1]);
 });
+const announced = (text: string): Event => ({
+  type: "message_start",
+  message: { role: "user", content: text, timestamp: 0 },
+});
+// During a run, without the message that opened it.
+const doubt = (sent: Array<Queued>, ...events: Array<Event>) => {
+  const pi = new PiQueue();
+  pi.receive({ type: "agent_start" });
+  pi.receive({
+    type: "message_start",
+    message: { role: "user", content: "START", timestamp: 0 },
+  });
+  for (const input of sent) {
+    pi.sent(String(input.id), input);
+  }
+  for (const event of events) {
+    pi.receive(event);
+  }
+  return pi;
+};
+describe("nobody can tell which row has the picture", () => {
+  const why = "a picture may belong to either of two prompts";
+  test("a hook queued the same text and rewrote the user's", () => {
+    const rows = [listed("look"), listed("look", "LOOKED")];
+    const pi = doubt([look], ...rows, reply("1"));
+    expect(pi.doubt).toBe(why);
+    pi.receive(listed("LOOKED"));
+    pi.receive(announced("look"));
+    expect([pi.count, pi.doubt]).toEqual([1, why]);
+    pi.receive(listed());
+    pi.receive(announced("LOOKED"));
+    expect([pi.count, pi.doubt]).toEqual([0, undefined]);
+  });
+  test("one new row, or none with a picture, is no doubt", () => {
+    expect(doubt([look], listed("LOOKED"), reply("1")).doubt).toBeUndefined();
+    const text = plain("look", 1);
+    const rows = [listed("look"), listed("look", "LOOKED")];
+    expect(doubt([text], ...rows, reply("1")).doubt).toBeUndefined();
+    // The row of the other prompt is known.
+    const b = plain("B", 2);
+    const events = [listed("B"), reply("2"), listed("B", "look"), reply("1")];
+    expect(doubt([look, b], ...events).doubt).toBeUndefined();
+  });
+  test("before the reply Pi is not asked", () => {
+    const pi = doubt([look]);
+    pi.receive({ type: "agent_settled", aborted: false });
+    expect(pi.safe).toBe(true);
+    pi.receive(listed("look"));
+    expect(pi.safe).toBe(false);
+    pi.receive(reply("1"));
+    expect(pi.safe).toBe(true);
+  });
+});
 describe("a prompt that Pi did not queue takes no row", () => {
   const b = plain("look", 2);
   for (const [name, answer] of [

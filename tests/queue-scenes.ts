@@ -3,13 +3,9 @@ import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { keys, pause } from "./queue-lab.ts";
-import type { Lab } from "./queue-lab.ts";
+import type { Lab, Setup } from "./queue-lab.ts";
 
-export type Scene = {
-  size?: Array<number>;
-  env?: NodeJS.ProcessEnv;
-  run: (lab: Lab) => Promise<void>;
-};
+export type Scene = Setup & { run: (lab: Lab) => Promise<void> };
 const later = "M-Enter";
 const wait = "wait for your next prompt";
 

@@ -6,6 +6,7 @@ import { fixture, requests } from "./fixture.ts";
 import { required } from "./required.ts";
 import type { Files } from "../src/config/source.ts";
 import { rpcTransport } from "../tui/rpc.ts";
+import { saysNoneWaits } from "./waiting-question.ts";
 import type { Event } from "../tui/rpc.ts";
 
 const checkout = join(home, "checkout"),
@@ -65,7 +66,7 @@ async function converse(
       );
       during = undefined;
     }
-    if (e.type === "extension_ui_request") {
+    if (e.type === "extension_ui_request" && !saysNoneWaits(e, rpc)) {
       if (e.method === "select") {
         asked?.();
       }

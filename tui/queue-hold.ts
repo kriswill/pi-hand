@@ -1,84 +1,52 @@
-import { readStatus } from "../src/client-channel.ts";
+import { readStatus, waitingTitle } from "../src/client-channel.ts";
 import type { Client } from "./client.ts";
 import type { Event } from "./rpc.ts";
 
 // While prompts wait, the model may not change its own context. The bundled
 // extension asks Pi whether any do, and Pi cannot see the ones held here. So
-// tell the extension before Pi's queue is emptied, until none is left here.
+// the extension keeps one question open, and this answers it. An answer to a
+// question that is gone goes nowhere.
 export class QueueHold {
-  private token?: string;
-  // The command that asks for it, until it is confirmed.
-  private request?: string;
-  private confirmed = false;
-  // Commands without a reply. Nothing else in the client may react to them.
-  private readonly sent = new Set<string>();
+  private question?: string;
+  // What the extension has noted. Unknown from an answer to its confirmation.
+  private noted?: string;
+  // The session of the instance that asks. None: nobody asks.
+  session?: string;
+  // Pi is replacing the extension, and the new instance has not asked yet.
+  ended = false;
   constructor(private readonly client: Client) {}
 
-  // Whether the extension knows. Undefined if it will not.
-  take() {
-    if (!this.token) {
-      const token = crypto.randomUUID();
-      this.request = this.send("hold", token);
-      this.token = this.request && token;
-    }
-    return this.token ? this.confirmed : undefined;
+  // Prompts may not move yet. An extension that never asked has no rules.
+  get blocks() {
+    return this.ended || (!!this.session && this.noted !== "waiting");
   }
-  // Pi is replacing the extension, and the new instance has not spoken yet.
-  get lost() {
-    return !!this.token && !this.request && !this.confirmed;
-  }
-  release() {
-    if (this.token) {
-      this.send("release", this.token);
-    }
-    this.token = this.request = undefined;
-    this.confirmed = false;
-  }
-  private send(what: "hold" | "release", token: string) {
-    // Without the command, Pi would send this text to the model.
-    const { menu, api } = this.client;
-    if (!menu.items.some(({ name }) => name === "hand")) {
-      return;
-    }
-    const id = api.send({ type: "prompt", message: `/hand ${what} ${token}` });
-    if (id) {
-      this.sent.add(id);
-    }
-    return id;
-  }
-  private heard(value = "") {
-    const [, token] = /^start (.+)$/u.exec(value) ?? [];
-    if (token && this.token) {
-      // The new instance holds already. The old token may still be on its way.
-      this.send("release", this.token);
-      this.token = token;
-      this.confirm();
-    } else if (token) {
-      this.send("release", token);
-    } else if (!value) {
-      this.confirmed = false;
-    } else if (value === this.token) {
-      this.confirm();
+  tell(waiting: boolean) {
+    const value = waiting ? "waiting" : "clear";
+    if (this.question && this.noted !== value) {
+      const { question: id } = this;
+      this.question = this.noted = undefined;
+      this.client.api.send({ type: "extension_ui_response", id, value });
     }
   }
-  private confirm() {
-    this.confirmed = true;
-    this.request = undefined;
-  }
-  // "refused" if Pi answered and the extension did not. True for any other
-  // event that is only about a hold.
+  // True if the event is only between this client and its extension.
   receive(e: Event) {
-    if (e.type === "extension_ui_request" && e.method === "setStatus") {
-      const signal = readStatus(e.statusKey, e.statusText);
-      if (signal?.kind !== "held") {
-        return false;
-      }
-      this.heard(signal.value);
-      return true;
-    }
-    if (e.type !== "response" || !e.id || !this.sent.delete(e.id)) {
+    if (e.type !== "extension_ui_request") {
       return false;
     }
-    return e.id === this.request ? "refused" : true;
+    if (e.method === "input" && e.title === waitingTitle) {
+      [this.noted, this.session] = e.placeholder?.split(" ") ?? [];
+      this.question = e.id;
+      this.ended = false;
+      return true;
+    }
+    if (
+      e.method === "setStatus" &&
+      readStatus(e.statusKey, e.statusText)?.kind === "over"
+    ) {
+      this.question = this.noted = this.session = undefined;
+      this.ended = true;
+      return true;
+    }
+    return false;
   }
 }

@@ -13,8 +13,8 @@ import { response } from "../src/context/batch.ts";
 import type { Batch } from "../src/context/batch.ts";
 import { setupContext } from "../src/context/commands.ts";
 import { kind, readView, resetDecision } from "../src/context/projection.ts";
+import { askWaiting } from "../src/hold.ts";
 import { setupProposals } from "../src/context/proposals.ts";
-import { holdCommand } from "../src/hold.ts";
 
 function history(count = 5) {
   const entries: Array<SessionEntry> = [];
@@ -108,10 +108,16 @@ test("two groups, unrelated manual edits and whole-unit inverses survive replay;
   await command("summarize s3 individual", ctx);
   await command("restore s3", { ...ctx, mode: "tui" });
   // Nor while prompts wait in the client.
-  const token = crypto.randomUUID();
-  holdCommand(pi, `hold ${token}`, ctx);
+  const { promise, resolve } = Promise.withResolvers<string>();
+  // The question after that stays open.
+  const open = Promise.withResolvers<string>().promise;
+  const answers = [promise];
+  const input = () => answers.shift() ?? open;
+  askWaiting(pi, { ...ctx, ui: { ...ctx.ui, input } }, "reload");
   await command("restore s3", ctx);
-  holdCommand(pi, `release ${token}`, ctx);
+  resolve("clear");
+  await promise;
+  await Promise.resolve();
   expect(prompts).toBe(0);
   await command("restore s3", ctx);
   expect([...h.view().active.keys()]).toEqual(["s5", "s7", "s9"]);

@@ -7,6 +7,8 @@ import type {
 export function clientAttached(pi: ExtensionAPI, ctx: ExtensionContext) {
   return ctx.mode === "rpc" && pi.getFlag("hand-client") === true;
 }
+// The one question that stays open. Only the client's queue answers it.
+export const waitingTitle = "pi-hand:waiting";
 export interface Edit {
   actor: "model" | "operator";
   before: number;
@@ -23,12 +25,12 @@ const keys = {
   edit: "pi-hand:edit-v1",
   unsent: "pi-hand:unsent",
   announced: "pi-hand:announced",
-  held: "pi-hand:held",
+  over: "pi-hand:over",
 } as const;
 type Signal =
   | {
       kind:
-        "auth" | "account" | "mcp" | "reload" | "unsent" | "announced" | "held";
+        "auth" | "account" | "mcp" | "reload" | "unsent" | "announced" | "over";
       value: string | undefined;
     }
   | { kind: "workspace"; value: Workspace | undefined }
@@ -120,8 +122,8 @@ export function readStatus(key: string, text?: string) {
       return { kind: "unsent", value: text } as const;
     case keys.announced:
       return { kind: "announced", value: text } as const;
-    case keys.held:
-      return { kind: "held", value: text } as const;
+    case keys.over:
+      return { kind: "over", value: text } as const;
     case keys.edit:
       return { kind: "edit", value: decodeEdit(text) } as const;
     case keys.workspace:

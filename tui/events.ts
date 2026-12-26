@@ -15,22 +15,36 @@ import { QueueHold } from "./queue-hold.ts";
 import type { SessionSync } from "./session-sync.ts";
 
 export class Events {
-  // Without a waiting list, only to let go of what a new session starts with.
+  // Without a waiting list, nothing ever waits.
   private readonly hold: QueueHold;
   constructor(
     private readonly client: Client,
     private readonly controls: Omit<Controls, "models" | "actions" | "exit">,
     private readonly sync: SessionSync,
   ) {
-    this.hold = new QueueHold(client);
+    this.hold = controls.queue?.handoff.hold ?? new QueueHold(client);
   }
   receive(e: Event) {
     const { queue } = this.controls;
-    if ((queue ?? this.hold).receive(e)) {
-      queue?.observe(undefined);
+    if (this.hold.receive(e)) {
+      this.follow(this.hold.session);
+      if (queue) {
+        queue.observe(undefined);
+      } else {
+        this.hold.tell(false);
+      }
       this.client.redraw();
     } else {
+      queue?.receive(e);
       this.dispatch(e);
+    }
+  }
+  // An extension can open another session at any time, and Pi does not say so.
+  // Nothing may go there before the client has left the old one.
+  private follow(id?: string) {
+    const { state } = this.client.session;
+    if (id && state && id !== state.sessionId) {
+      this.sync.refresh(true);
     }
   }
   private dispatch(e: Event) {
@@ -165,7 +179,7 @@ export class Events {
     const { session } = this.client;
     switch (signal.kind) {
       case "announced":
-      case "held":
+      case "over":
         return;
       case "unsent":
         return this.controls.drafts.returned();

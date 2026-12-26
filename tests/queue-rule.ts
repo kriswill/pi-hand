@@ -11,7 +11,8 @@ import { required } from "./required.ts";
 
 const later = "M-Enter";
 const refused = "No proposal: invalid, unavailable or protected.";
-const applied = "Applied: exclude (1 Bash pair, automatic).";
+export const applied = "Applied: exclude (1 Bash pair, automatic).";
+const question = "pi-hand:waiting";
 const evidence = "EVIDENCE_ONE";
 const text = (value: unknown) => JSON.stringify(value);
 
@@ -33,7 +34,7 @@ export async function prepare(lab: Lab) {
   return id;
 }
 // What the model is told, and whether the next request still has the evidence.
-async function exclude(lab: Lab, id: string) {
+export async function exclude(lab: Lab, id: string) {
   const n = lab.turns.length;
   lab.last.end({ tool: `pictx exclude ${id}` });
   const { body } = await lab.turn(n + 1);
@@ -45,7 +46,7 @@ export async function isRefused(lab: Lab, id: string) {
   assert.ok(answer.includes(refused), answer);
   assert.ok(kept, "the evidence is still sent");
 }
-// Nothing that Pi saves or sends may show that the client asked for a hold.
+// Nothing that Pi saves or sends may show what the client told its extension.
 function untraced(lab: Lab) {
   const saved = readdirSync(join(agent, "sessions"), { recursive: true })
     .map(String)
@@ -53,10 +54,9 @@ function untraced(lab: Lab) {
   assert.ok(saved.length, "Pi saved the session");
   for (const name of saved) {
     const session = readFileSync(join(agent, "sessions", name), "utf8");
-    assert.ok(!/hand (?:hold|release)|pi-hand:held/u.test(session), name);
+    assert.ok(!session.includes(question), name);
   }
-  lab.never("hand hold");
-  lab.never("hand release");
+  lab.never(question);
 }
 export const ruled: Record<string, Scene> = {
   "the model cannot edit its context while prompts go back": {

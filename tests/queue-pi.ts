@@ -1,8 +1,9 @@
 import { host } from "./queue-fixture.ts";
-import { catalog } from "../tui/commands.ts";
 import type { FollowUpKey } from "../tui/platform.ts";
 import type { Event } from "../tui/rpc.ts";
 import { isRecord } from "../src/values.ts";
+import { state } from "./session-fixture.ts";
+import { waitingTitle } from "../src/client-channel.ts";
 import { pixel } from "./queue-panel-fixture.ts";
 
 type Lane = "steering" | "followUp";
@@ -49,9 +50,12 @@ class StandIn {
   readonly commands: Array<unknown> = [];
   // Templates by the message that names them.
   readonly expand = new Map<string, string>();
-  // What the bundled extension was told, by token. False: it does not answer.
-  readonly holds = new Set<string>();
-  answersHolds = true;
+  // What the bundled extension has noted, and the ID of its open question.
+  // False: it does not hear the answer.
+  waits = false;
+  hears = true;
+  private question = "";
+  private asked = 0;
   // Messages that an extension handles without a run.
   readonly handles = new Set<string>();
   refusal?: string;
@@ -163,53 +167,53 @@ class StandIn {
       const command = this.sent[this.handled++];
       const id = String(this.handled);
       if (isRecord(command) && "type" in command) {
-        if (command.type === "clear_queue") {
+        if (command.type === "extension_ui_response") {
+          this.answered(command);
+        } else if (command.type === "clear_queue") {
           this.commands.push("clear_queue");
           this.clear(id);
-        } else if (this.held(id, command)) {
-          continue;
         } else if (command.type === "prompt") {
           this.accept(sentPrompt(id, command));
         }
       }
     }
   }
-  private say(value: string) {
+  // The bundled extension's side: one open question, which also confirms.
+  private ask(noted: string, session: string) {
+    this.question = `question-${++this.asked}`;
     this.emit({
       type: "extension_ui_request",
-      id: "held",
-      method: "setStatus",
-      statusKey: "pi-hand:held",
-      statusText: value,
+      id: this.question,
+      method: "input",
+      title: waitingTitle,
+      placeholder: `${noted} ${session}`,
     });
   }
+  private answered(command: object) {
+    const id = "id" in command ? command.id : undefined;
+    const value = "value" in command ? String(command.value) : "";
+    // Pi drops an answer to a question that is gone.
+    if (id === this.question && this.hears) {
+      this.waits = value === "waiting";
+      this.ask(value, this.session);
+    }
+  }
+  private session = state.data.sessionId;
   // Pi replaces the extension: the old instance ends, then a new one starts.
   end() {
-    this.holds.clear();
-    this.say("");
+    this.question = "";
+    this.emit({
+      type: "extension_ui_request",
+      id: "over",
+      method: "setStatus",
+      statusKey: "pi-hand:over",
+      statusText: "1",
+    });
   }
-  restart() {
-    const token = crypto.randomUUID();
-    this.holds.add(token);
-    this.say(`start ${token}`);
-  }
-  // The bundled extension's side of a hold. Not a prompt, so not in commands.
-  private held(id: string, command: object) {
-    const text = "message" in command ? String(command.message) : "";
-    const [, what, token] = /^\/hand (hold|release) (\S+)$/u.exec(text) ?? [];
-    if (!token) {
-      return false;
-    }
-    if (what === "release") {
-      this.holds.delete(token);
-    } else if (this.answersHolds) {
-      this.holds.add(token);
-      this.say(token);
-    }
-    const data = { disposition: "handled" } as const;
-    const reply = { type: "response", command: "prompt", id } as const;
-    this.emit({ ...reply, success: true, data });
-    return true;
+  restart(session = this.session) {
+    this.waits = true;
+    this.session = session;
+    this.ask("new", session);
   }
   private clear(id: string) {
     const data = this.lists;
@@ -253,7 +257,11 @@ export function connected(cols = 92, followUp: FollowUpKey = "Alt+Enter") {
     h.events.receive(event);
     h.frame();
   });
-  h.client.menu.items = catalog([{ name: "hand", source: "extension" }]);
+  pi.restart();
+  pi.read();
+  // Tests count from here.
+  h.sent.length = 0;
+  pi.rewind();
   pi.emit({ type: "agent_start" });
   pi.signal();
   return {

@@ -1,6 +1,5 @@
 // A prompt with the same text as one that waits: Pi's own list loses sight of
 // the waiting one. And one sent while another is still on its way to Pi.
-import assert from "node:assert/strict";
 import { pause } from "./queue-lab.ts";
 import type { Lab } from "./queue-lab.ts";
 import type { Scene } from "./queue-scenes.ts";
@@ -44,32 +43,6 @@ export const repeating: Record<string, Scene> = {
         ["SAME", [two]],
         ["TAIL", []],
       ]);
-    },
-  },
-  "two resized pictures cannot be told apart": {
-    async run(lab) {
-      await lab.begin();
-      await lab.picture(3000);
-      await lab.queue(later, "SAME", "TAIL");
-      lab.block("gap");
-      lab.last.end();
-      await lab.sees("END-1");
-      await Bun.sleep(pause);
-      await lab.picture(3000);
-      lab.keys("SAME", "Enter");
-      await lab.sees("[3 queued]");
-      lab.allow("gap");
-      await lab.sees("REPLY-2");
-      await lab.sees("[2 queued]");
-      lab.keys("Up");
-      await lab.sees("One of two equal prompts was sent");
-      assert.ok(!lab.terminal.screen().includes("Queue unchanged"));
-      await lab.sees(/›[^\n]* SAME/u);
-      await lab.settled();
-      const got = lab.texts(lab.last.body).map((text) => text.slice(0, 4));
-      assert.deepEqual(got, ["STAR", "SAME", "TAIL"]);
-      // Leave the drafts behind.
-      lab.keys("C-c");
     },
   },
   "the next prompt repeats a waiting one with a picture": {
