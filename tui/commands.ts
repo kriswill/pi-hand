@@ -1,6 +1,7 @@
 import { present } from "../src/values.ts";
 import { selectorHelp } from "./shell-selector.ts";
 import { shellAction } from "./shell.ts";
+import { followUpKey } from "./platform.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import {
   matchesKey,
@@ -135,6 +136,7 @@ function resolveSlash(
   } else if (item?.source) {
     return {
       kind: "remote",
+      source: item.source,
       message: input.replace(/^(\S+)\s+/, "$1 "),
     } as const;
   }
@@ -194,7 +196,7 @@ const shortcuts = [
     : ["ctrl+d", "quit when empty"],
   ["?", "shortcuts"],
 ] as const;
-function keys(width: number) {
+function keys(width: number, followUp: string) {
   const cols = Math.min(3, Math.max(1, Math.floor(width / 31)));
   const n = Math.ceil(shortcuts.length / cols),
     size = Math.floor(width / cols);
@@ -204,15 +206,17 @@ function keys(width: number) {
       if (!entry) {
         return "";
       }
+      const label =
+        entry[0] === "alt+enter" ? followUp.toLowerCase() : entry[0];
       const row = truncateToWidth(
-        "  " + paint("accent", entry[0].padEnd(11)) + paint("muted", entry[1]),
+        "  " + paint("accent", label.padEnd(11)) + paint("muted", entry[1]),
         size,
       );
       return row + " ".repeat(Math.max(0, size - visibleWidth(row)));
     }).join(""),
   );
 }
-export function helpPanel(items: Array<Item>) {
+export function helpPanel(items: Array<Item>, followUp = followUpKey()) {
   return lines((width) => {
     const out = [""];
     let group = "";
@@ -239,7 +243,7 @@ export function helpPanel(items: Array<Item>) {
         paint("muted", `  ${line}`),
       ),
       paint("accent", "  Keys"),
-      ...keys(width),
+      ...keys(width, followUp),
       "",
     ].map((row) => truncateToWidth(row, width));
   });
@@ -271,6 +275,7 @@ export function filter(items: Array<Item>, text: string) {
 
 export class CommandMenu {
   items: Array<Item> = [];
+  followUpKey = followUpKey();
   private shown: Array<Item> = [];
   private index = 0;
   private moved = false;
@@ -317,10 +322,18 @@ export class CommandMenu {
   get choosing() {
     return !!this.choices;
   }
+  // Suggestions for typed slash text. Pickers and the shortcut panel own input.
+  get suggesting() {
+    return !this.choices && !this.shortcuts && !!this.shown.length;
+  }
+  // The operator moved to a suggestion other than the text they typed.
+  selectedOther(text: string) {
+    return this.moved && "/" + this.shown[this.index]?.name !== text;
+  }
   render(width: number) {
     const limit = Math.max(1, this.height() - 7);
     if (this.shortcuts) {
-      return keys(width).slice(0, limit);
+      return keys(width, this.followUpKey).slice(0, limit);
     }
     if (!this.active) {
       return [];

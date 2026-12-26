@@ -1,5 +1,7 @@
+import type { QueueControls } from "./queue-controls.ts";
 import { exclusive } from "./interruption.ts";
 import type { Client, Controls } from "./client.ts";
+import type { Attachments } from "./attachments.ts";
 import type { SessionSync } from "./session-sync.ts";
 import { helpPanel, resolveCommand } from "./commands.ts";
 import { updateWarnings } from "./doctor.ts";
@@ -10,6 +12,7 @@ export class Submission {
     private readonly controls: Controls,
     private readonly sync: SessionSync,
     private readonly allowSubmit: (text: string) => boolean = () => true,
+    private readonly queue?: QueueControls,
   ) {}
   submit = (text: string, followUp = false) => {
     const { actions, exit, restart } = this.controls;
@@ -19,6 +22,7 @@ export class Submission {
       return;
     }
     if (!this.allowSubmit(text)) {
+      this.client.editor.setText(text);
       chat.note("Command unavailable in this isolated session.", true);
       return;
     }
@@ -106,6 +110,10 @@ export class Submission {
       redraw();
       return;
     }
+    if (this.behind(action, text, followUp)) {
+      redraw();
+      return;
+    }
     editor.addToHistory(text);
     ui.scrollToBottom();
     switch (action.kind) {
@@ -124,6 +132,26 @@ export class Submission {
     redraw();
   }
 
+  // While earlier prompts wait here, a new one must not overtake them.
+  // Extension commands never queue, so they still run at once.
+  private behind(
+    action: ReturnType<typeof resolveCommand>,
+    text: string,
+    followUp: boolean,
+  ) {
+    if (action.kind === "text") {
+      const known = !!this.client.session.state?.model;
+      return (
+        !(known && this.unsupportedImages()) &&
+        this.queue?.enqueue(text, followUp)
+      );
+    }
+    return (
+      action.kind === "remote" &&
+      action.source !== "extension" &&
+      this.queue?.enqueue(text, followUp, action.message)
+    );
+  }
   private copy() {
     const { chat, menu } = this.client;
     if (!chat.copy?.choose(menu, () => this.client.editor.setText(""))) {
@@ -160,7 +188,9 @@ export class Submission {
   private mutate(cmd: string, arg: string) {
     switch (cmd) {
       case "/help":
-        return this.client.chat.addChild(helpPanel(this.client.menu.items));
+        return this.client.chat.addChild(
+          helpPanel(this.client.menu.items, this.client.menu.followUpKey),
+        );
       case "/model":
       case "/effort":
       case "/rename":
@@ -297,16 +327,45 @@ export class Submission {
     if (id) {
       this.resetHandoff(slash);
       drafts.sent(id, { text, pictures: staged });
-      if (staged) {
-        drafts.pictures.show();
+      this.record(id, { text, pictures: staged }, action, followUp);
+      if (followUp) {
+        this.forgetFollowUp(action);
       }
     }
+    drafts.releaseStaged(staged);
+    if (!id) {
+      drafts.restore({ text, pictures: staged, unsent: true });
+    }
+  }
+  // Pi keeps only the final text. Remember what was typed and attached.
+  private record(
+    id: string,
+    {
+      text,
+      pictures = [],
+    }: { text: string; pictures?: Attachments["current"] },
+    action: ReturnType<typeof resolveCommand>,
+    followUp: boolean,
+  ) {
+    this.queue?.handoff.sent(id, {
+      text,
+      pictures,
+      lane: followUp ? "followUp" : "steer",
+      message: action.kind === "remote" ? action.message : undefined,
+    });
   }
   private unsupportedImages() {
     return (
       this.controls.drafts.pictures.count &&
       !this.client.session.state?.model?.input.includes("image")
     );
+  }
+  // Follow-up keys empty the editor with setText, which leaves the sent text in
+  // undo. An extension command is not queued, so its text may still return.
+  private forgetFollowUp(action: ReturnType<typeof resolveCommand>) {
+    if (action.kind !== "remote" || action.source !== "extension") {
+      this.client.editor.forgetSent();
+    }
   }
   private resetHandoff(slash: boolean) {
     this.client.devHandoff?.reset(
@@ -323,6 +382,8 @@ export class Submission {
     });
     if (id) {
       drafts.sent(id, { text });
+    } else {
+      this.controls.drafts.restore({ text, unsent: true });
     }
   }
 }

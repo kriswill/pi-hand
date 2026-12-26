@@ -23,6 +23,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { askWaiting, endWaiting } from "./hold.ts";
 import { contextLabel, shellOnly } from "./profile.ts";
 
 export default function piHand(pi: ExtensionAPI): void {
@@ -58,7 +59,18 @@ export function registerProfile(
     }
     return { messages: projectGuide(messages, profile.state.preview?.(ctx)) };
   });
+  announceTurns(pi);
+  pi.on("session_shutdown", (_event, ctx) => endWaiting(pi, ctx));
   registerHand(profile);
+}
+// Pi announces every prompt it took from its queue before it builds a request,
+// and takes no more until that turn ends. Tell the client when that is done.
+function announceTurns(pi: ExtensionAPI) {
+  pi.on("context_with_system", (_event, ctx) => {
+    if (clientAttached(pi, ctx)) {
+      publish(ctx.ui, { kind: "announced", value: "1" });
+    }
+  });
 }
 function profileServices(
   pi: ExtensionAPI,
@@ -340,7 +352,8 @@ function startSessions(profile: Profile) {
   } = profile;
   const canReload = reloadGuard(profile);
   const notify = clientStatus(pi, enabled);
-  pi.on("session_start", (_event, ctx) => {
+  pi.on("session_start", ({ reason }, ctx) => {
+    askWaiting(pi, ctx, reason);
     state.guidance = undefined;
     state.policy = undefined;
     const compact = ui.start(ctx);

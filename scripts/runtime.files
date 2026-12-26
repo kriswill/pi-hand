@@ -68,6 +68,7 @@ src/context/strategy.ts
 src/context/summary-draft.ts
 src/feedback.ts
 src/head-tail.ts
+src/hold.ts
 src/index.ts
 src/intent.ts
 src/live.ts
@@ -107,6 +108,8 @@ tui/drafts.ts
 tui/edit-stage.ts
 tui/events.ts
 tui/feedback.ts
+tui/follow-up.ts
+tui/held-keys.ts
 tui/highlight.ts
 tui/hive-view.ts
 tui/hive.ts
@@ -127,10 +130,20 @@ tui/model-controls.ts
 tui/model-preference.ts
 tui/options.ts
 tui/paste.ts
+tui/pi-queue.ts
 tui/platform.ts
 tui/playback.ts
 tui/preference.ts
 tui/pressure.ts
+tui/queue-badge.ts
+tui/queue-controls.ts
+tui/queue-handoff.ts
+tui/queue-hold.ts
+tui/queue-layout.ts
+tui/queue-panel.ts
+tui/queue-quit.ts
+tui/queue-ready.ts
+tui/queue-seen.ts
 tui/reload.ts
 tui/restart.ts
 tui/resume.ts
@@ -159,3 +172,4 @@ tui/view-reply.ts
 tui/view-style.ts
 tui/view-tools.ts
 tui/view.ts
+tui/waiting.ts

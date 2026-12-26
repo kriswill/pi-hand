@@ -150,7 +150,7 @@ export const fixture: {
   reply?: string;
   summaryReply?: string;
   intro?: string;
-  demo?: (body: RequestBody) => Response;
+  demo?: (body: RequestBody) => Response | Promise<Response>;
   usage?: boolean;
 } = {};
 const serve =

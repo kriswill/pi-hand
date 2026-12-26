@@ -1,13 +1,34 @@
 import { shellPrefix, shellInk } from "./shell-prompt.ts";
 
 import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
-import { Editor, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import {
+  Editor,
+  getKeybindings,
+  isKeyRepeat,
+  matchesKey,
+  truncateToWidth,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 import type { TUI } from "@earendil-works/pi-tui";
 import { paint } from "./view.ts";
 
 // Editor padding is symmetric: leave at least half the width for the draft.
 export function inlineMarker(width: number, marker: string) {
   return marker.length > 0 && width >= 4 * (marker.length + 3);
+}
+
+// Native Windows screens, where Ctrl+Minus zooms the terminal instead of undoing.
+const ctrlZ = new WeakSet<TUI>();
+export function enableCtrlZ(ui: TUI) {
+  ctrlZ.add(ui);
+}
+// Windows and WSL screens, where undo stops at text pi-hand put in the editor.
+const floors = new WeakSet<TUI>();
+export function enableUndoFloor(ui: TUI) {
+  floors.add(ui);
+}
+export function isCtrlZ(data: string) {
+  return matchesKey(data, "ctrl+z");
 }
 
 type PendingReload = () => { reason: string; hint?: string } | undefined;
@@ -18,8 +39,8 @@ export function makeEditor(
 ) {
   return new HandEditor(ui, hint, pendingReload, "prompt");
 }
-export function makeDialogEditor(ui: TUI, hint: () => string) {
-  return new HandEditor(ui, hint, undefined, "dialog");
+export function makeDialogEditor(ui: TUI, hint: () => string, undoKey = true) {
+  return new HandEditor(ui, hint, undefined, "dialog", undoKey);
 }
 class HandEditor extends Editor {
   constructor(
@@ -27,6 +48,7 @@ class HandEditor extends Editor {
     private readonly hint: () => string,
     private readonly pendingReload: PendingReload | undefined,
     private readonly mode: "prompt" | "dialog",
+    private readonly undoKey = true,
   ) {
     super(
       ui,
@@ -35,6 +57,74 @@ class HandEditor extends Editor {
     );
   }
   marker = "";
+  private get undoesCtrlZ() {
+    return this.undoKey && ctrlZ.has(this.tui);
+  }
+  private get hasFloor() {
+    return this.undoKey && floors.has(this.tui);
+  }
+  // Only the focused editor gets keys. One press is one undo: a held key could
+  // otherwise run on from removing a picture into the text.
+  override handleInput(data: string) {
+    if (!this.undoesCtrlZ || !isCtrlZ(data)) {
+      super.handleInput(data);
+    } else if (!isKeyRepeat(data)) {
+      super.handleInput("\u001f");
+    }
+  }
+  private loading?: string;
+  override getText() {
+    return this.loading ?? super.getText();
+  }
+  // On Windows and WSL, undo starts at text pi-hand puts here: a returned prompt,
+  // a recovered draft or an emptied picker is not the operator's edit. pi-tui
+  // records a step only when setText changes the text, so clear undo first, then
+  // report the text as already present while it loads. Listeners hear one change.
+  override setText(text: string) {
+    if (!this.hasFloor) {
+      super.setText(text);
+      return;
+    }
+    const { onChange } = this;
+    this.onChange = undefined;
+    try {
+      super.setText(text);
+      const loaded = super.getText();
+      super.setText("");
+      this.forgetSent();
+      this.loading = loaded;
+      this.onChange = onChange;
+      super.setText(loaded);
+    } finally {
+      this.loading = undefined;
+      this.onChange = onChange;
+    }
+  }
+  // Tab completion is the operator's edit, so it stays undoable.
+  complete(text: string) {
+    super.setText(text);
+  }
+  // An empty editor passing to another session starts without old undo steps.
+  // Newer text typed during the switch keeps its own.
+  forgetSurface() {
+    if (this.hasFloor) {
+      this.forgetSent();
+    }
+  }
+  // setText leaves a sent draft in undo, without its pictures. pi-tui forgets
+  // undo only on submit, so submit the already empty editor to nobody.
+  forgetSent() {
+    if (this.getText() || !getKeybindings().matches("\r", "tui.input.submit")) {
+      return;
+    }
+    const submit = this.onSubmit;
+    this.onSubmit = undefined;
+    try {
+      this.handleInput("\r");
+    } finally {
+      this.onSubmit = submit;
+    }
+  }
   get shellMode() {
     return this.mode === "prompt"
       ? shellPrefix(this.getExpandedText())

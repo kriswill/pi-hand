@@ -125,10 +125,9 @@ async function start(
     api.close();
     throw error;
   }
-  const { client, exit, restart, sync } = app;
+  const { client, shutdown, restart, sync } = app;
   const { ui, redraw, update, packaged, session } = client;
-  process.once("SIGTERM", exit);
-  const removeInterrupt = app.keys.listenForInterrupt();
+  const removeSignals = app.keys.listenForShutdown(shutdown);
   try {
     await mountPreview(client);
     ui.start();
@@ -143,17 +142,18 @@ async function start(
     }
     await api.run();
   } catch (error) {
-    if (restart.late.text.trim()) {
+    if (restart.late.text) {
       throw new Error(`${error}\n${lostDraft}`, { cause: error });
     }
     throw error;
   } finally {
-    await stop(app).finally(removeInterrupt);
+    process.off("SIGTERM", shutdown);
+    await stop(app).finally(removeSignals);
   }
   if (restart.restarting && checkoutLauncher) {
     return restart.finish();
   }
-  if (restart.late.text.trim()) {
+  if (restart.late.text) {
     console.error(lostDraft);
   }
   if (app.actions.login) {
@@ -183,11 +183,10 @@ function offerResume(
   }
 }
 
-async function stop({ client, restart, exit, stats }: ReturnType<typeof wire>) {
+async function stop({ client, restart, stats }: ReturnType<typeof wire>) {
   const { ui, terminal, update, clock, edit, api, status, session } = client;
   stats.cancel();
   restart.reload?.close();
-  process.off("SIGTERM", exit);
   session.closing = true;
   update.stop();
   edit.finish();
@@ -289,7 +288,7 @@ async function interactive(pin?: string) {
     console.error(clean(String(error)));
     process.exitCode = 1;
   } finally {
-    if (pending.recovery?.text.trim()) {
+    if (pending.recovery?.text) {
       console.error(lostDraft);
     }
     await sandbox?.dispose();
@@ -344,7 +343,7 @@ async function runSessions(
       signedIn = undefined;
       continue;
     }
-    if (pending.recovery?.text.trim()) {
+    if (pending.recovery?.text) {
       break;
     } // Warn in finally on pre-sync exit.
     pending.recovery = undefined;

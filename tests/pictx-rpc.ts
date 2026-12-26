@@ -4,6 +4,7 @@ import { response, reviewPrefix } from "../src/context/batch.ts";
 // One isolated Pi process per turn. The loopback fixture is shared, so run turns serially.
 import assert from "node:assert/strict";
 import { connect, rpcTransport } from "../tui/rpc.ts";
+import { saysNoneWaits } from "./waiting-question.ts";
 import type { Event } from "../tui/rpc.ts";
 import { pinFlag } from "../src/config/source.ts";
 import { pinFor } from "./pins.ts";
@@ -100,7 +101,7 @@ function settled(e: Event, options: Options, rpc: Turn["rpc"], report: Report) {
   ) {
     report.errors++;
   }
-  if (e.type === "extension_ui_request") {
+  if (e.type === "extension_ui_request" && !saysNoneWaits(e, rpc)) {
     dialog(e, options, rpc, report);
   }
   return (

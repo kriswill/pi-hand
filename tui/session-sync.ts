@@ -38,6 +38,7 @@ export class SessionSync {
       this.client.chat.note(switchHint(reason), true);
       return false;
     }
+    this.client.editor.forgetSurface();
     this.block();
     this.controls.stats.cancel();
     this.outstanding.clear();
@@ -351,7 +352,7 @@ function switchHint(reason?: ReturnType<typeof interruption>) {
     case "resolve checkpoint":
       return "Use /discard to forget the checkpoint before switching.";
     case "recover draft":
-      return "Use /recover to resolve rejected drafts before switching. Detach any staged images first.";
+      return "Use /recover to resolve held drafts before switching. Detach any staged images first.";
     case "detach images":
       return "Send the staged images or use /detach before switching.";
     default:

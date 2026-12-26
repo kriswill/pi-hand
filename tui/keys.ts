@@ -1,7 +1,10 @@
+import type { QueueControls } from "./queue-controls.ts";
 import { present } from "../src/values.ts";
 import type { Client, Controls } from "./client.ts";
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
 import { windowsPaste } from "./paste.ts";
+import { isCtrlQ, sendFollowUp } from "./follow-up.ts";
+import { enableCtrlZ, enableUndoFloor, isCtrlZ } from "./input.ts";
 
 export class Keys {
   constructor(
@@ -9,12 +12,21 @@ export class Keys {
     private readonly controls: Omit<Controls, "stats">,
     private readonly submit: (text: string, followUp?: boolean) => void,
     private readonly windows = process.platform === "win32",
+    private readonly queue?: QueueControls,
   ) {}
   private readonly pairedPaste = windowsPaste();
   bind() {
     const { actions, drafts, models } = this.controls;
     const { ui, editor, menu } = this.client;
+    if (this.windows) {
+      enableCtrlZ(ui);
+    }
+    // Windows and WSL.
+    if (menu.followUpKey === "Ctrl+Q") {
+      enableUndoFloor(ui);
+    }
     editor.onChange = (text) => {
+      this.queue?.changed();
       actions.cancelBrowse();
       drafts.justStaged = false;
       models.cancelPicker();
@@ -25,24 +37,30 @@ export class Keys {
         return;
       }
       menu.dismiss();
-      this.submit(text);
+      this.submit(this.queue?.submitted(text) ?? text);
     };
     ui.setFocus(editor);
     ui.addInputListener((data) => this.handle(data));
   }
 
   // A console interrupt can arrive instead of (or alongside) the raw key.
-  listenForInterrupt() {
-    const { exit } = this.controls;
-    const interrupt = this.windows ? () => this.handle("\u0003") : exit;
+  listenForShutdown(shutdown: () => void) {
+    process.once("SIGTERM", shutdown);
+    const interrupt = this.windows ? () => this.handle("\u0003") : shutdown;
     if (this.windows) {
       process.on("SIGINT", interrupt);
     } else {
       process.once("SIGINT", interrupt);
     }
-    return () => process.off("SIGINT", interrupt);
+    return () => {
+      process.off("SIGTERM", shutdown);
+      process.off("SIGINT", interrupt);
+    };
   }
 
+  private followUpKey(data: string) {
+    return isCtrlQ(data, this.client.menu.followUpKey);
+  }
   private quitKey(data: string) {
     return (
       !this.windows &&
@@ -51,6 +69,12 @@ export class Keys {
   }
 
   handle(data: string) {
+    if (this.controls.drafts.held.blocks(data) || this.queue?.handle(data)) {
+      return { consume: true };
+    }
+    return this.ordinary(data);
+  }
+  private ordinary(data: string) {
     const { restart } = this.controls;
     const { redraw, session } = this.client;
     const eligible = this.pasteEligible();
@@ -68,7 +92,8 @@ export class Keys {
         return;
       }
       if (!this.quitKey(data) || holding.text) {
-        holding.capture(data, this.windows);
+        // Like Enter, it only marks where a held submission ended.
+        holding.capture(this.followUpKey(data) ? "\r" : data, this.windows);
         redraw();
         return { consume: true };
       }
@@ -84,7 +109,10 @@ export class Keys {
   private dispatch(data: string, eligible: boolean) {
     const { dialog } = this.client;
     const { drafts } = this.controls;
-    if (dialog.active) {
+    // Always ours on Windows and WSL, even when there is nothing to queue.
+    if (this.followUpKey(data)) {
+      sendFollowUp(this.client, drafts, this.submit, data);
+    } else if (dialog.active) {
       if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
         if (!matchesKey(data, "escape") || !dialog.escape()) {
           dialog.cancel();
@@ -139,7 +167,18 @@ export class Keys {
   }
 
   private route(data: string) {
+    // The filter shares the prompt editor. Undo there would reveal its draft.
+    if (this.client.menu.choosing && this.windows && isCtrlZ(data)) {
+      return true;
+    }
     return this.cancelShell(data) || this.shortcut(data);
+  }
+  private undoKey(data: string) {
+    return (
+      matchesKey(data, "ctrl+-") ||
+      data === "\u001f" ||
+      (this.windows && isCtrlZ(data) && !isKeyRepeat(data))
+    );
   }
   private cancelShell(data: string) {
     if (
@@ -170,7 +209,7 @@ export class Keys {
       menu.handle(
         data,
         editor.getText(),
-        (text) => editor.setText(text),
+        (text) => (text ? editor.complete(text) : editor.setText(text)),
         this.submit,
       )
     ) {
@@ -191,6 +230,7 @@ export class Keys {
     const { editor, api, run } = this.client;
     this.controls.playback.cancel();
     if (run.busy) {
+      this.queue?.stop();
       api.send({ type: "abort" });
     } else if (!this.windows) {
       if (editor.getText()) {
@@ -220,6 +260,7 @@ export class Keys {
       !editor.isShowingAutocomplete()
     ) {
       playback.cancel();
+      this.queue?.stop();
       api.send({ type: "abort" });
     } else if (matchesKey(data, "alt+enter")) {
       const draft = editor.getExpandedText();
@@ -276,8 +317,7 @@ export class Keys {
       ((matchesKey(data, "backspace") &&
         !editor.getCursor().line &&
         !editor.getCursor().col) ||
-        (drafts.justStaged &&
-          (matchesKey(data, "ctrl+-") || data === "\u001f")))
+        (drafts.justStaged && this.undoKey(data)))
     );
   }
 }

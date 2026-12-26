@@ -7,6 +7,9 @@ import type {
 export function clientAttached(pi: ExtensionAPI, ctx: ExtensionContext) {
   return ctx.mode === "rpc" && pi.getFlag("hand-client") === true;
 }
+// The one question that stays open. Only the client's queue answers it. Its
+// placeholder is this mark again, the state and the session ID.
+export const waitingTitle = "pi-hand:waiting";
 export interface Edit {
   actor: "model" | "operator";
   before: number;
@@ -22,10 +25,13 @@ const keys = {
   workspace: "pi-hand:workspace",
   edit: "pi-hand:edit-v1",
   unsent: "pi-hand:unsent",
+  announced: "pi-hand:announced",
+  over: "pi-hand:over",
 } as const;
 type Signal =
   | {
-      kind: "auth" | "account" | "mcp" | "reload" | "unsent";
+      kind:
+        "auth" | "account" | "mcp" | "reload" | "unsent" | "announced" | "over";
       value: string | undefined;
     }
   | { kind: "workspace"; value: Workspace | undefined }
@@ -115,6 +121,10 @@ export function readStatus(key: string, text?: string) {
       return { kind: "reload", value: text } as const;
     case keys.unsent:
       return { kind: "unsent", value: text } as const;
+    case keys.announced:
+      return { kind: "announced", value: text } as const;
+    case keys.over:
+      return { kind: "over", value: text } as const;
     case keys.edit:
       return { kind: "edit", value: decodeEdit(text) } as const;
     case keys.workspace:

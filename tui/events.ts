@@ -11,15 +11,43 @@ import { showKey, shownPicture } from "../src/show-image.ts";
 import { readStatus } from "../src/client-channel.ts";
 import { editLine, ModelReceipt } from "./edit-stage.ts";
 import type { Event } from "./rpc.ts";
+import { QueueHold } from "./queue-hold.ts";
 import type { SessionSync } from "./session-sync.ts";
 
 export class Events {
+  // Without a waiting list, nothing ever waits.
+  private readonly hold: QueueHold;
   constructor(
     private readonly client: Client,
     private readonly controls: Omit<Controls, "models" | "actions" | "exit">,
     private readonly sync: SessionSync,
-  ) {}
+  ) {
+    this.hold = controls.queue?.handoff.hold ?? new QueueHold(client);
+  }
   receive(e: Event) {
+    const { queue } = this.controls;
+    if (this.hold.receive(e)) {
+      this.follow(this.hold.session);
+      if (queue) {
+        queue.observe(undefined);
+      } else {
+        this.hold.tell(false);
+      }
+      this.client.redraw();
+    } else {
+      queue?.receive(e);
+      this.dispatch(e);
+    }
+  }
+  // An extension can open another session at any time, and Pi does not say so.
+  // Nothing may go there before the client has left the old one.
+  private follow(id?: string) {
+    const { state } = this.client.session;
+    if (id && state && id !== state.sessionId) {
+      this.sync.refresh(true);
+    }
+  }
+  private dispatch(e: Event) {
     const { playback } = this.controls;
     if (this.previewEvent(e)) {
       return;
@@ -44,11 +72,14 @@ export class Events {
     } else {
       this.agent(e);
     }
+    this.controls.queue?.observe(
+      e.type === "agent_settled" ? e.aborted : undefined,
+    );
     clock(run.busy && !dialog.active && !session.closing);
     redraw();
   }
 
-  private previewEvent(e: Parameters<Events["receive"]>[0]) {
+  private previewEvent(e: Event) {
     if (e.type === "agent_settled") {
       this.client.presentation.show?.();
     }
@@ -147,6 +178,9 @@ export class Events {
   private signal(signal: NonNullable<ReturnType<typeof readStatus>>) {
     const { session } = this.client;
     switch (signal.kind) {
+      case "announced":
+      case "over":
+        return;
       case "unsent":
         return this.controls.drafts.returned();
       case "reload":

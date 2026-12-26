@@ -41,6 +41,7 @@ function card(
   width: number,
   yes: boolean,
   compact: boolean,
+  note?: string,
 ) {
   const body = width - 6;
 
@@ -52,8 +53,11 @@ function card(
     edge("│");
   const wrap = (text: string) => wrapTextWithAnsi(clean(text), body);
   const buttons = button("No", !yes) + " ".repeat(gap) + button("Yes", yes);
-  const hint =
-    body >= 47
+  const hint = note
+    ? visibleWidth(note) <= body
+      ? note
+      : "Esc off until next key"
+    : body >= 47
       ? "← →  Choose    Enter  Select    Esc  Cancel"
       : "← →   Enter   Esc";
   const center = (s: string) =>
@@ -82,6 +86,7 @@ export class Confirmation implements Component {
     private readonly message: string,
     private readonly answer: (yes: boolean) => void,
     private readonly backdrop?: Backdrop,
+    private readonly note?: () => string | undefined,
   ) {}
   invalidate() {
     this.bounds = undefined;
@@ -140,15 +145,16 @@ export class Confirmation implements Component {
       this.yes = false;
       return [];
     }
+    const note = this.note?.();
     let size = Math.min(68, width - 2);
-    const regular = card(this.title, this.message, size, this.yes, false);
+    const regular = card(this.title, this.message, size, this.yes, false, note);
     const compact = regular.length > height;
     let rows = compact
-      ? card(this.title, this.message, size, this.yes, true)
+      ? card(this.title, this.message, size, this.yes, true, note)
       : regular;
     if (rows.length > height && size < width - 2) {
       size = width - 2;
-      rows = card(this.title, this.message, size, this.yes, true);
+      rows = card(this.title, this.message, size, this.yes, true, note);
     }
     // Empty content tells dialogPanel to block input, never clip the decision.
     if (rows.length > height || rows.some((row) => visibleWidth(row) > size)) {

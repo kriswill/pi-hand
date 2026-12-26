@@ -106,7 +106,8 @@ export function activity(
       ? `${time}s`
       : `${Math.floor(time / 60)}m ${String(time % 60).padStart(2, "0")}s`;
   const base = dot + title + tint(`  ${elapsed}`, muted);
-  const suffix = usageSuffix(tokens, width - visibleWidth(base));
+  const keys = tokens.escape === false ? quiet : interrupt;
+  const suffix = usageSuffix(tokens, width - visibleWidth(base), keys);
   return truncateToWidth(base + tint(suffix, muted), width);
 }
 
@@ -128,6 +129,8 @@ type TurnTokens = {
   cached: number;
   written: number;
   output: number;
+  // False while Escape would do something other than interrupt the run.
+  escape?: boolean;
 };
 const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
@@ -136,10 +139,13 @@ const compact = new Intl.NumberFormat("en-US", {
 function amount(n: number) {
   return compact.format(n).replace("K", "k");
 }
-function usageSuffix(tokens: TurnTokens, room: number) {
-  const { fresh, cached, written, output } = tokens;
-  const stop = " · esc to interrupt";
-  const short = " · esc";
+const interrupt = { stop: " · esc to interrupt", short: " · esc" };
+const quiet = { stop: "", short: "" };
+function usageSuffix(
+  { fresh, cached, written, output }: TurnTokens,
+  room: number,
+  { stop, short }: typeof interrupt,
+) {
   if (fresh || cached || written || output) {
     const reads = cached ? ` · cached ${amount(cached)}` : "";
     const writes = written ? ` · written ${amount(written)}` : "";

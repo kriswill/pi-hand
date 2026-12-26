@@ -1,4 +1,5 @@
 import { clientAttached } from "../client-channel.ts";
+import { promptsWait } from "../hold.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -75,7 +76,7 @@ export function liveContext(pi: ExtensionAPI, ctx: ExtensionContext) {
     ctx.isProjectTrusted() &&
     pi.getActiveTools().includes("bash") &&
     !ctx.signal?.aborted &&
-    !ctx.hasPendingMessages()
+    !promptsWait(pi, ctx)
   );
 }
 export function canPropose(pi: ExtensionAPI, ctx: ExtensionContext) {

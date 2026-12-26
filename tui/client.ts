@@ -1,3 +1,5 @@
+import { WaitingQueue } from "./waiting.ts";
+import { QueueControls } from "./queue-controls.ts";
 import { Shell } from "./shell.ts";
 import type { Workspace } from "../src/client-channel.ts";
 import {
@@ -14,7 +16,8 @@ import type {
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { root } from "./layout.ts";
-import { installed } from "./platform.ts";
+import { followUpKey, installed } from "./platform.ts";
+import type { FollowUpKey } from "./platform.ts";
 import pkg from "../package.json" with { type: "json" };
 import { updates } from "./update.ts";
 import { activityClock, demoRate } from "./activity.ts";
@@ -46,6 +49,7 @@ import { Keys } from "./keys.ts";
 import type { ReloadDraft } from "./reload.ts";
 
 export interface Controls {
+  queue?: QueueControls;
   drafts: Drafts;
   models: ModelControls;
   stats: SessionStats;
@@ -62,6 +66,7 @@ export type Reply<C extends RpcResponse["command"]> = Extract<
 
 // One instance per connection. Never carry session identity or trust across a restart.
 class Session {
+  queue?: QueueControls;
   readonly shell = new Shell();
   state?: RpcSessionState;
   observedSession?: string;
@@ -98,6 +103,10 @@ function preview() {
   } = { intercept: ignore };
   return value;
 }
+const dialogExtras = (session: Session) => ({
+  footer: (width: number) => presentationFooter({ session }, width, ""),
+  note: () => session.queue?.escapeNote,
+});
 function createClient(
   config: Options,
   scripted: boolean,
@@ -129,7 +138,7 @@ function createClient(
       status(run.busy ? "working" : "idle");
       redraw();
     },
-    (width) => presentationFooter({ session }, width, ""),
+    dialogExtras(session),
   );
   const presentation = preview();
   const devHandoff = config.devReload ? new DevHandoff() : undefined;
@@ -158,6 +167,16 @@ function createClient(
   };
 }
 
+type Wiring = {
+  theme?: ReturnType<typeof themePreference>;
+  scripted: boolean;
+  boot: ReturnType<typeof readBoot>;
+  signedIn?: boolean;
+  startup?: ReloadDraft;
+  allowSubmit?: (text: string) => boolean;
+  windows?: boolean;
+  followUp?: FollowUpKey;
+};
 // Each RPC connection gets its own controllers. Only boot metadata and an
 // explicitly held reload draft survive a frontend restart.
 export function wire(
@@ -171,58 +190,65 @@ export function wire(
     theme,
     allowSubmit,
     windows,
-  }: {
-    theme?: ReturnType<typeof themePreference>;
-    scripted: boolean;
-    boot: ReturnType<typeof readBoot>;
-    signedIn?: boolean;
-    startup?: ReloadDraft;
-    allowSubmit?: (text: string) => boolean;
-    windows?: boolean;
-  },
+    followUp = windows ? "Ctrl+Q" : followUpKey(),
+  }: Wiring,
 ) {
   const pending = () => restart.pending();
   const client = createClient(config, scripted, api, pending, theme);
-  const { session, edit, clock } = client;
+  const { session } = client;
+  client.menu.followUpKey = followUp;
   client.chat.copy = allowSubmit ? undefined : new CopyControls(client.redraw);
   const drafts = new Drafts(client);
   const stats = new SessionStats(client);
   const playback = new Playback(client);
   const models = new ModelControls(client);
   const restart = new Restart(client, drafts, models, boot, startup, exit);
+  // The scripted demo submits its own prompts, so there is nothing to review.
+  const queue = scripted
+    ? undefined
+    : new QueueControls(client, drafts, new WaitingQueue(), shutdown);
   const shared = { drafts, models, stats, restart, playback };
   const sync = new SessionSync(client, shared, signedIn);
   const actions = new SessionActions(client, drafts, sync, exit);
-  const controls = { ...shared, actions, exit };
+  const controls = { ...shared, actions, exit, queue };
   const events = new Events(client, controls, sync);
-  const submission = new Submission(client, controls, sync, allowSubmit);
-  mountScreen(client, drafts, restart.heldDraft);
-  const keys = new Keys(client, controls, submission.submit, windows);
+  const submission = new Submission(client, controls, sync, allowSubmit, queue);
+  mountScreen(client, drafts, restart.heldDraft, queue);
+  const keys = new Keys(client, controls, submission.submit, windows, queue);
   keys.bind();
 
   function exit() {
+    if (!queue?.blockExit()) {
+      shutdown();
+    }
+  }
+  function shutdown() {
     if (session.closing) {
       restart.restarting = undefined;
       return;
     }
-    session.closing = true;
-    drafts.cancelPaste();
-    edit.finish();
-    clock(false);
-    stopWork(client);
-    api.close();
+    stopWork(client, drafts);
   }
   return {
     client,
     sync,
     ...controls,
+    shutdown,
     keys,
     events,
     submit: submission.submit,
   };
 }
 
-function stopWork({ dialog, run, session, api }: Client) {
+function stopWork(
+  { dialog, run, session, api, edit, clock }: Client,
+  drafts: Drafts,
+) {
+  session.closing = true;
+  session.queue?.check();
+  drafts.cancelPaste();
+  edit.finish();
+  clock(false);
   if (dialog.active) {
     dialog.cancel();
   }
@@ -232,6 +258,7 @@ function stopWork({ dialog, run, session, api }: Client) {
   if (session.shell.running) {
     api.send({ type: "abort_bash" });
   }
+  api.close();
 }
 
 function input(

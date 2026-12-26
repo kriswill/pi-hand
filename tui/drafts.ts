@@ -1,5 +1,6 @@
 import type { Client } from "./client.ts";
 import { Attachments } from "./attachments.ts";
+import { HeldKeys } from "./held-keys.ts";
 import type { Attachment } from "./attachments.ts";
 import { clipboardImage, pasteChoice } from "./paste.ts";
 import { attachment } from "./input.ts";
@@ -7,20 +8,37 @@ import type { Picture } from "./view.ts";
 import { localImageLinks } from "./artifacts.ts";
 import { imagePath, imageProblem } from "../src/local-image.ts";
 type Draft = {
+  // Submitted, but the session changed before Pi replied.
   uncertain?: boolean;
+  // Submitted locally, but never written to Pi.
+  unsent?: boolean;
   text: string;
   pictures?: ReadonlyArray<Attachment>;
 };
 
+const parkedNote =
+  "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting.";
+
 export class Drafts {
   readonly pictures: Attachments;
+  readonly held: HeldKeys;
   readonly paste: ReturnType<typeof pasteChoice>;
+  // Drafts waiting for /recover: returned with an error, unconfirmed or never sent.
   private readonly rejected: Array<Draft> = [];
   private reading?: AbortController;
-  private submitting?: Draft & { id: string; unsent?: boolean };
+  private submitting?: Draft & { id: string; blocked?: boolean };
   justStaged = false;
   constructor(private readonly client: Client) {
-    this.pictures = new Attachments(client.editor);
+    const { editor, dialog, menu, chat } = client;
+    this.pictures = new Attachments(editor);
+    this.held = new HeldKeys(
+      (text) => chat.note(text),
+      () =>
+        menu.followUpKey === "Ctrl+Q" &&
+        editor.focused &&
+        !dialog.active &&
+        !menu.choosing,
+    );
     this.paste = pasteChoice(() => client.terminal);
   }
 
@@ -48,7 +66,7 @@ export class Drafts {
   // as success for Pi, so remember to give the text and images back.
   returned() {
     if (this.submitting) {
-      this.submitting.unsent = true;
+      this.submitting.blocked = true;
     }
   }
 
@@ -56,9 +74,11 @@ export class Drafts {
     if (!this.submitting || this.submitting.id !== id) {
       return;
     }
-    if (!success || this.submitting.unsent) {
+    if (!success || this.submitting.blocked) {
       this.client.devHandoff?.reset();
-      this.restore(this.submitting);
+      if (this.restore(this.submitting)) {
+        this.held.returned();
+      }
     }
     this.submitting = undefined;
   }
@@ -82,31 +102,41 @@ export class Drafts {
     }
     const work = this.rejected.splice(0);
     if (this.submitting) {
-      work.push({ ...this.submitting, uncertain: true });
+      const { blocked, ...draft } = this.submitting;
+      work.push({ ...draft, uncertain: !blocked });
     }
     const text = editor.getExpandedText();
     if (!approved && (text || this.pictures.count)) {
       work.push({ text, pictures: this.pictures.current });
       editor.setText("");
     }
+    editor.forgetSurface();
     if (work.length) {
       this.parked.set(previous, work);
     }
     const returning = this.parked.get(next);
     this.parked.delete(next);
-    this.notice = work.length
-      ? "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting."
-      : undefined;
+    this.notice = work.length ? parkedNote : undefined;
     if (returning) {
       this.rejected.push(...returning);
       this.notice =
-        (this.notice ?? "") + " Use /recover for unsent work in this session.";
+        (this.notice ?? "") + " Use /recover for drafts held in this session.";
     }
     this.cancelPaste();
     this.submitting = undefined;
     if (!approved) {
       this.justStaged = false;
       this.pictures.show();
+    }
+  }
+
+  // Prompts that waited in a session the client has left, first one first. The
+  // draft that was in the composer still comes back before them.
+  park(session: string, waiting: ReadonlyArray<Draft>) {
+    const work = this.parked.get(session) ?? [];
+    this.parked.set(session, [...waiting.toReversed(), ...work]);
+    if (!this.notice?.startsWith(parkedNote)) {
+      this.notice = parkedNote + (this.notice ?? "");
     }
   }
 
@@ -191,32 +221,48 @@ export class Drafts {
     this.reading = undefined;
   }
 
+  releaseStaged(staged: Draft["pictures"]) {
+    if (staged && this.pictures.current === staged) {
+      this.pictures.show();
+    }
+  }
   restore(draft: Draft) {
     const { chat, editor } = this.client;
-    if (
-      editor.getText() ||
-      this.pictures.count ||
-      this.reading ||
-      this.paste.active
-    ) {
+    const blocked =
+      !!editor.getText() ||
+      !!this.pictures.count ||
+      !!this.reading ||
+      this.paste.active;
+    if (blocked) {
       this.rejected.push(draft);
       chat.note(
-        "Rejected draft saved. Use /recover with an empty editor and no staged image.",
+        "Draft held in memory until you exit. Use /recover with an empty editor." +
+          (this.pictures.count
+            ? " Staged images block recovery. /detach removes them; attach them again if needed."
+            : ""),
       );
-      return false;
     } else {
       editor.setText(draft.text);
       this.pictures.show(draft.pictures);
       if (draft.pictures?.length) {
         chat.note("Draft: restored image attachments.");
       }
-      if (draft.uncertain) {
-        chat.note(
-          "Pi may already have accepted this submission. Check the original session before resending.",
-          true,
-        );
-      }
-      return true;
+    }
+    this.reportDelivery(draft);
+    return !blocked;
+  }
+  private reportDelivery({ unsent, uncertain }: Draft) {
+    const { chat } = this.client;
+    if (unsent) {
+      chat.note(
+        "Not sent: the connection to Pi was closing. Copy the draft before pi-hand exits.",
+        true,
+      );
+    } else if (uncertain) {
+      chat.note(
+        "Pi may already have accepted this submission. Check the original session before resending.",
+        true,
+      );
     }
   }
 
@@ -303,7 +349,7 @@ export class Drafts {
     if (draft) {
       this.restore(draft);
     } else {
-      chat.note("No rejected draft to recover.");
+      chat.note("No held draft to recover.");
     }
   }
 }
