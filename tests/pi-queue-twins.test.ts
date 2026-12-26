@@ -123,6 +123,39 @@ describe("a picture that waits twice", () => {
     expect([h.pi.count, h.pi.doubt]).toEqual([2, undefined]);
   });
 });
+describe("what certainly went does not come back", () => {
+  const listed = update(["SAME"], ["SAME", "TAIL", "SAME"]);
+  const rest = update([], ["SAME", "TAIL", "SAME"]);
+  function third(before: boolean) {
+    const h = twins(prompt("steer", 2, "B"), prompt("followUp", 1, "A"));
+    const queue = (now: Event) => {
+      h.pi.sent("4", prompt("followUp", 4, "C"));
+      h.receive(now, {
+        type: "response",
+        command: "prompt",
+        id: "4",
+        success: true,
+        data: { disposition: "queued" },
+      });
+    };
+    if (before) {
+      queue(listed);
+      h.receive(rest, announce(noted, "small"), signal);
+    } else {
+      h.receive(dropped, announce(noted, "small"), signal);
+      queue(rest);
+    }
+    // Its own picture tells.
+    h.receive(update([], ["TAIL", "SAME"]), announce("SAME", "A"), signal);
+    return new Set(h.pi.leave().map(({ id }) => id));
+  }
+  test("while two others are in doubt", () => {
+    expect(third(true)).toEqual(new Set([2, 3, 4]));
+  });
+  test("nor the one that was in doubt before", () => {
+    expect(third(false)).toEqual(new Set([3, 4]));
+  });
+});
 describe("an equal prompt in the other lane", () => {
   const cases = [
     ["both with a picture", "B", "A"],

@@ -355,12 +355,10 @@ export class PiQueue {
     const cleared = this.asked?.cleared;
     const unsure = cleared && !cleared.sure ? cleared.rows : [];
     const unlisted = this.entries.filter((row) => row.hidden);
-    const known = [...unsure, ...unlisted];
-    const like = find(known, contents(message)) ?? this.leaving;
     // The one that left the list may only have the same text.
-    const equal = [...known, ...this.entries].filter(
-      ({ text }) => text === like?.text,
-    );
+    const known = [...unsure, ...unlisted, ...this.entries];
+    const like = find(known, contents(message)) ?? this.leaving;
+    const equal = known.filter(({ text }) => text === like?.text);
     const row = this.went(equal, message);
     if (cleared) {
       cleared.rows = cleared.rows.filter((other) => other !== row);

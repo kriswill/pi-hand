@@ -214,6 +214,32 @@ describe("nobody can tell which row has the picture", () => {
     expect(pi.safe).toBe(true);
   });
 });
+test("a text without pictures left the list instead of the one that fits", () => {
+  const long = { ...look, id: 2, text: "look\n\nmore" };
+  const plainLong: Queued = { ...long, id: 3, pictures: [], lane: "steer" };
+  const steered: Queued = { ...look, lane: "steer" };
+  const both = (steering: Array<string>): Event => ({
+    ...listed(long.text),
+    steering,
+  });
+  const pi = doubt([long], listed(long.text), reply("2"));
+  pi.sent("1", steered);
+  pi.receive(both(["look"]));
+  pi.receive(reply("1"));
+  pi.sent("3", plainLong);
+  for (const event of [
+    both(["look", long.text]),
+    reply("3"),
+    // Pi has taken the first three. It announces the follow-up, and drops the
+    // steered text.
+    both([long.text]),
+    both([]),
+    announced(`${long.text}\n\n[Image: resized]`),
+  ]) {
+    pi.receive(event);
+  }
+  expect(pi.entries.map(({ input }) => input?.id)).toEqual([1, 3]);
+});
 describe("a prompt that Pi did not queue takes no row", () => {
   const b = plain("look", 2);
   for (const [name, answer] of [

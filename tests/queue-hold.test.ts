@@ -137,6 +137,15 @@ test("while a row is in doubt the list stays closed, and says why", () => {
   h.type("C", altEnter, "D", altEnter);
   expect(h.queue?.handoff.pi.doubt).toBeUndefined();
 });
+test("after a Stop nothing is promised if nobody asks", () => {
+  using h = queued("A", "B");
+  h.type("\u0003");
+  h.pi.settle(true);
+  h.pi.end();
+  h.type(up);
+  expect(h.screen()).toContain(refused);
+  expect(h.screen()).not.toContain("sent after");
+});
 test("after a Stop the note says what lets doubtful prompts out", () => {
   using h = queued("A", "B");
   h.type("\u0003");
