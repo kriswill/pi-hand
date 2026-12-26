@@ -197,12 +197,15 @@ function change(h: Host) {
   h.queue?.observe(undefined);
 }
 describe("a session change", () => {
-  test("ends a confirmed hold in Pi, so there is nothing to write", () => {
+  test("releases the hold that the new session started with", () => {
     using h = queued("A", "B");
     h.type(up);
-    const { length } = h.sent;
+    h.pi.end();
+    h.pi.restart();
+    expect(held(h)).toBe(1);
     change(h);
-    expect(h.sent).toHaveLength(length);
+    h.pi.read();
+    expect(held(h)).toBe(0);
     // The next list takes a new one.
     h.key("\u001b[17~");
     h.editor.setText("");

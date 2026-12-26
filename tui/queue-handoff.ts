@@ -22,6 +22,7 @@ type Host = {
 const runsCommand = (row: { text: string; foreign?: boolean }) =>
   !!row.foreign && row.text.startsWith("/");
 const unheld = "Queue unchanged · pi-hand could not pause context changes";
+const restarting = "waiting for pi-hand's extension in Pi";
 const command = "An extension queued a prompt that starts with /";
 
 // Prompts wait in Pi. When the user asks, take them all back with clear_queue,
@@ -68,6 +69,9 @@ export class QueueHandoff {
   get reason() {
     if (!this.owner.count || this.returning) {
       return "";
+    }
+    if (this.hold.lost) {
+      return restarting;
     }
     if (this.client.run.compacting) {
       return "Pi is compacting";
@@ -147,7 +151,7 @@ export class QueueHandoff {
     ];
     this.wanted = this.abandoned = this.aborting = false;
     this.returning = this.own = undefined;
-    this.hold.leave();
+    this.hold.release();
     this.release();
     if (left.length) {
       this.host.park(from, left);
@@ -160,7 +164,7 @@ export class QueueHandoff {
     if (count && owner.editing) {
       return ` [${count} queued here] · held · Recover`;
     }
-    if (count ? owner.blocked : this.stranded) {
+    if (count ? owner.blocked && !this.hold.lost : this.stranded) {
       // Some may be back in Pi already.
       const queued =
         total > count ? `[${total} queued]` : `[${count} queued here]`;

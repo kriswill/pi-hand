@@ -23,7 +23,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { endHolds, holdCommand } from "./hold.ts";
+import { endHolds, holdCommand, startHolds } from "./hold.ts";
 import { contextLabel, shellOnly } from "./profile.ts";
 
 export default function piHand(pi: ExtensionAPI): void {
@@ -60,6 +60,7 @@ export function registerProfile(
     return { messages: projectGuide(messages, profile.state.preview?.(ctx)) };
   });
   announceTurns(pi);
+  pi.on("session_shutdown", (_event, ctx) => endHolds(pi, ctx));
   registerHand(profile);
 }
 // Pi announces every prompt it took from its queue before it builds a request,
@@ -351,8 +352,8 @@ function startSessions(profile: Profile) {
   } = profile;
   const canReload = reloadGuard(profile);
   const notify = clientStatus(pi, enabled);
-  pi.on("session_start", (_event, ctx) => {
-    endHolds(pi);
+  pi.on("session_start", ({ reason }, ctx) => {
+    startHolds(pi, ctx, reason);
     state.guidance = undefined;
     state.policy = undefined;
     const compact = ui.start(ctx);

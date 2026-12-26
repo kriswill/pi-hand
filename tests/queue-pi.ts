@@ -174,6 +174,25 @@ class StandIn {
       }
     }
   }
+  private say(value: string) {
+    this.emit({
+      type: "extension_ui_request",
+      id: "held",
+      method: "setStatus",
+      statusKey: "pi-hand:held",
+      statusText: value,
+    });
+  }
+  // Pi replaces the extension: the old instance ends, then a new one starts.
+  end() {
+    this.holds.clear();
+    this.say("");
+  }
+  restart() {
+    const token = crypto.randomUUID();
+    this.holds.add(token);
+    this.say(`start ${token}`);
+  }
   // The bundled extension's side of a hold. Not a prompt, so not in commands.
   private held(id: string, command: object) {
     const text = "message" in command ? String(command.message) : "";
@@ -185,13 +204,7 @@ class StandIn {
       this.holds.delete(token);
     } else if (this.answersHolds) {
       this.holds.add(token);
-      this.emit({
-        type: "extension_ui_request",
-        id: "held",
-        method: "setStatus",
-        statusKey: "pi-hand:held",
-        statusText: token,
-      });
+      this.say(token);
     }
     const data = { disposition: "handled" } as const;
     const reply = { type: "response", command: "prompt", id } as const;

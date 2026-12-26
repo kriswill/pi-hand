@@ -3,7 +3,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import piHand from "../src/index.ts";
 import { setupContext } from "../src/context/commands.ts";
 import { canPropose, liveContext } from "../src/context/capabilities.ts";
-import { endHolds, holdCommand, promptsWait } from "../src/hold.ts";
+import { endHolds, holdCommand, promptsWait, startHolds } from "../src/hold.ts";
 import { state } from "./context-fixture.ts";
 import { api, context } from "./pi-fixture.ts";
 import { hooks, promptOptions } from "./pi-hooks.ts";
@@ -120,13 +120,44 @@ describe("it only ever makes things stricter", () => {
     expect(setup({ client: false }).run(`hold ${token}`)).toBe(false);
   });
 });
-test("a new session or a new instance of the extension starts without holds", () => {
-  const { pi, make, ctx, run } = setup();
-  run(`hold ${token}`);
-  expect(promptsWait(make(), ctx)).toBe(false);
-  expect(promptsWait(pi, ctx)).toBe(true);
-  endHolds(pi);
-  expect(promptsWait(pi, ctx)).toBe(false);
+describe("Pi replaces the extension", () => {
+  test("the old instance says so and confirms nothing more", () => {
+    const { pi, ctx, run, statuses } = setup();
+    run(`hold ${token}`);
+    endHolds(pi, ctx);
+    expect(run(`hold ${other}`)).toBe(true);
+    expect(statuses).toEqual([
+      ["pi-hand:held", token],
+      ["pi-hand:held", ""],
+    ]);
+    // Its own rules stay as they were.
+    expect(promptsWait(pi, ctx)).toBe(true);
+  });
+  for (const reason of ["reload", "resume", "new", "fork"] as const) {
+    test(`the new one starts with a hold of its own: ${reason}`, () => {
+      const { pi, ctx, run, statuses } = setup();
+      startHolds(pi, ctx, reason);
+      expect(promptsWait(pi, ctx)).toBe(true);
+      const own = /start ([\da-f-]{36})/u.exec(JSON.stringify(statuses))?.[1];
+      expect(statuses).toEqual([["pi-hand:held", `start ${own}`]]);
+      run(`release ${other}`);
+      expect(promptsWait(pi, ctx)).toBe(true);
+      run(`release ${own}`);
+      expect(promptsWait(pi, ctx)).toBe(false);
+      run(`hold ${token}`);
+      expect(promptsWait(pi, ctx)).toBe(true);
+    });
+  }
+  test("not at a startup, nor without the client", () => {
+    const first = setup();
+    startHolds(first.pi, first.ctx, "startup");
+    const alone = setup({ client: false });
+    endHolds(alone.pi, alone.ctx);
+    startHolds(alone.pi, alone.ctx, "reload");
+    for (const { pi, ctx, statuses } of [first, alone]) {
+      expect([promptsWait(pi, ctx), statuses]).toEqual([false, []]);
+    }
+  });
 });
 
 const never = () => Promise.reject(Error("Not for a hold"));
@@ -140,7 +171,7 @@ const unused = {
   getSystemPromptOptions: () => promptOptions(),
 };
 type Command = Parameters<ExtensionAPI["registerCommand"]>[1]["handler"];
-test("the profile offers the command, and each session starts without holds", async () => {
+test("the profile offers the command and reports when a session ends", async () => {
   const handlers = hooks();
   const commands = new Map<string, Command>();
   const pi = api({
@@ -152,11 +183,13 @@ test("the profile offers the command, and each session starts without holds", as
     getActiveTools: () => [],
   });
   piHand(pi);
-  const { ctx, said } = setup();
+  const { ctx, said, statuses } = setup();
   const hand = required(commands.get("hand"));
   await hand(`hold ${token}`, { ...ctx, ...unused });
   expect(promptsWait(pi, ctx)).toBe(true);
   expect(said).toEqual([]);
+  handlers.fire("session_shutdown", {}, ctx);
+  expect(statuses.at(-1)).toEqual(["pi-hand:held", ""]);
   handlers.fire("session_start", {}, context({ hasUI: false }));
   expect(promptsWait(pi, ctx)).toBe(false);
 });

@@ -26,7 +26,15 @@ export const keys = {
   ctrlQ: "\u0011",
   ctrlZ: "\u001a",
 };
-const gates = ["input", "gap", "ending", "starting", "locked"] as const;
+const gates = [
+  "input",
+  "gap",
+  "ending",
+  "starting",
+  "locked",
+  "reload",
+  "closing",
+] as const;
 type Gate = (typeof gates)[number];
 type End = { tool?: string; tokens?: number };
 type Turn = {
@@ -39,7 +47,7 @@ type Turn = {
 // While its file exists, the extension holds Pi before it accepts a prompt,
 // between taking one and announcing it, at the end of a run or at the start of one, or withdraws the
 // key that Pi needs to start a run.
-const extension = `import { existsSync } from "node:fs";
+const extension = `import { existsSync, readFileSync } from "node:fs";
 const held = async (file) => {
   while (existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 20));
 };
@@ -54,7 +62,25 @@ export default function (pi) {
   };
   unlock();
   setInterval(unlock, 10).unref();
-  pi.on("input", () => held(${JSON.stringify(at("input"))}));
+  // Only the prompt that the file names, or every one.
+  const input = ${JSON.stringify(at("input"))};
+  pi.on("input", async ({ text }) => {
+    while (existsSync(input) && text.includes(readFileSync(input, "utf8"))) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  });
+  pi.on("session_shutdown", () => held(${JSON.stringify(at("closing"))}));
+  // Both start a new instance of every extension in the same session.
+  pi.registerCommand("again", {
+    description: "Reload the extensions",
+    handler: async (_, ctx) => {
+      void held(${JSON.stringify(at("reload"))}).then(() => ctx.reload());
+    },
+  });
+  pi.registerCommand("same", {
+    description: "Open this session again",
+    handler: async (_, ctx) => { await ctx.switchSession(ctx.sessionManager.getSessionFile()); },
+  });
   pi.on("turn_start", () => held(gap));
   pi.on("agent_end", () => held(${JSON.stringify(at("ending"))}));
   pi.on("agent_start", () => held(${JSON.stringify(at("starting"))}));
@@ -93,10 +119,11 @@ const chunk = (type: string, data: Buffer) => {
   sum.writeUInt32BE(crc32(body));
   return Buffer.concat([size, body, sum]);
 };
-// A small picture of one colour, so that every picture has its own bytes.
-function png(shade: number) {
-  const head = Buffer.from([0, 0, 0, 8, 0, 0, 0, 8, 8, 2, 0, 0, 0]);
-  const row = Buffer.from([0, ...Array.from({ length: 24 }, () => shade)]);
+// A picture of one colour, so that every picture has its own bytes.
+function png(shade: number, width: number) {
+  const head = Buffer.from([0, 0, 0, 0, 0, 0, 0, 8, 8, 2, 0, 0, 0]);
+  head.writeUInt32BE(width);
+  const row = Buffer.alloc(1 + width * 3, shade).fill(0, 0, 1);
   const rows = Buffer.concat(Array.from({ length: 8 }, () => row));
   return Buffer.concat([
     Buffer.from("89504e470d0a1a0a", "hex"),
@@ -264,11 +291,12 @@ export class Lab {
     this.keys("Escape");
     await this.gone(/Esc done/u);
   }
-  // Stage a new picture and return what the model should get for it.
-  async picture() {
+  // Stage a new picture and return what the model should get for it. Pi makes
+  // a wide one smaller.
+  async picture(width = 8) {
     const n = ++this.pictures;
     const file = `picture-${n}.png`;
-    const bytes = png(n * 20);
+    const bytes = png(n * 20, width);
     writeFileSync(join(this.dir, file), bytes);
     this.keys(`/image ${file}`, "Enter");
     await this.sees(file);
@@ -317,7 +345,7 @@ export class Lab {
     );
     assert.equal(prompts(this.last.body).length, expected.length);
   }
-  block = (name: Gate) => writeFileSync(at(name), "");
+  block = (name: Gate, only = "") => writeFileSync(at(name), only);
   allow = (name: Gate) => rmSync(at(name), { force: true });
   // The prompts in the open list, from the top.
   get listed() {

@@ -177,7 +177,11 @@ describe("a session change", () => {
     expect(recovered(h)).toEqual(["A changed", 0]);
     expect(recovered(h)).toEqual(["B", 0]);
     expect(notes(h)).not.toContain(uncertain);
-    expect(JSON.stringify(h.sent.slice(length))).not.toContain('"prompt"');
+    // Only the extension hears of it.
+    const written = JSON.stringify(h.sent.slice(length));
+    expect(
+      written.replace(/"prompt","message":"\/hand release/u, ""),
+    ).not.toContain('"prompt"');
     // The new session has a queue of its own.
     h.editor.setText("");
     h.key("fresh", enter);
@@ -203,7 +207,11 @@ describe("a session change after a Stop or a send", () => {
     expect(recovered(h)).toEqual(["A", 0]);
     expect(notes(h)).toContain(uncertain);
     expect(recovered(h)).toEqual(["B", 0]);
-    expect(JSON.stringify(h.sent.slice(length))).not.toContain('"prompt"');
+    // Only the extension hears of it.
+    const written = JSON.stringify(h.sent.slice(length));
+    expect(
+      written.replace(/"prompt","message":"\/hand release/u, ""),
+    ).not.toContain('"prompt"');
   });
 });
 

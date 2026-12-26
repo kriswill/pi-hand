@@ -16,7 +16,7 @@ const evidence = "EVIDENCE_ONE";
 const text = (value: unknown) => JSON.stringify(value);
 
 // A finished run with one command, then a second run that knows its ID.
-async function prepare(lab: Lab) {
+export async function prepare(lab: Lab) {
   lab.mute = true;
   lab.keys("START", "Enter");
   (await lab.turn(1)).end({ tool: `printf ${evidence}` });
@@ -40,7 +40,7 @@ async function exclude(lab: Lab, id: string) {
   const tools = body.messages.filter(({ role }) => role === "tool");
   return { answer: text(tools.at(-1)), kept: text(tools).includes(evidence) };
 }
-async function isRefused(lab: Lab, id: string) {
+export async function isRefused(lab: Lab, id: string) {
   const { answer, kept } = await exclude(lab, id);
   assert.ok(answer.includes(refused), answer);
   assert.ok(kept, "the evidence is still sent");

@@ -360,7 +360,7 @@ While prompts wait, in Pi or in the list, the model cannot change its own contex
 
 If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cancels the wait. If you write or attach something meanwhile, the list stays closed, the prompts go back unchanged and a note says `Queue unchanged · open it again when ready`. *Already sent* means that the model has that prompt or is about to get it, so it cannot be cancelled. Press Esc to stop the run instead.
 
-`held` in the count gives the reason that prompts have not gone back: Pi is compacting, Pi refused one, or the selected model takes no images. Pi-hand tries again after a compaction, when you send another prompt, or when you select a model that takes the pictures. Prompts held here must be sent or removed before `/new`, `/fork`, `/resume`, `/login` or `/quit`.
+`held` in the count gives the reason that prompts have not gone back: Pi is compacting, Pi refused one, the selected model takes no images, or pi-hand's extension in Pi has not come back after a reload. Pi-hand tries again after a compaction, when the extension is back, when you send another prompt, or when you select a model that takes the pictures. Prompts held here must be sent or removed before `/new`, `/fork`, `/resume`, `/login` or `/quit`.
 
 Limits:
 
