@@ -76,7 +76,7 @@ A **PR check** tests the proposed change. A **qualification** tests a specific `
 
 | Event | What runs |
 | --- | --- |
-| Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test, version check and settings launch rules. No release artifacts. |
+| Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, the `release.yml` manifest condition on that package, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test, version check and settings launch rules. No release artifacts. |
 | Push to `main` | Build distributions in parallel with terminal and development tests. Check lint, login, update, settings, installed-package and Windows ZIP behavior. Do not repeat PR formatting, typecheck, unit tests or source loopback suites. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
 | Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |

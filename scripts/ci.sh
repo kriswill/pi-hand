@@ -45,7 +45,10 @@ task() {
     shell) bun run tests/shell.ts ;;
     product) bun run product ;;
     reload) checkout_smoke; bun tests/dev-checkpoint.ts; bun tests/dev-receipts.ts; bun tests/inline-guide.ts; bun tests/inline-lifecycle.ts; bun tests/config-wire.ts; bun tests/config-terminal.ts; bun tests/dev-reload.ts; bun tests/dev-drive.ts; bun tests/dev-worktrees.ts ;;
-    npm) bun run pack:npm ;;
+    npm)
+      bun run pack:npm
+      # A source archive has no workflows.
+      if [[ -f .github/workflows/release.yml ]]; then bun --no-env-file tests/release-manifest.ts; fi ;;
     zip) bun run release:windows ;;
     login) bash tests/installed-login.sh ;;
     update) bash tests/installed-update.sh ;;
@@ -83,7 +86,7 @@ case ${1:-all} in
     if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
     if [[ -f .github/workflows/ci.yml ]]; then bash tests/ci-workflow.sh; fi
     bun run check
-    bun run pack:npm
+    task npm
     bash scripts/check-npm.sh basic ;;
   stock)
     # GitHub owns RUNNER_TEMP until the job finishes, including subsequent steps.
