@@ -49,12 +49,12 @@ async function ask(
   session: string,
   noted = "new",
 ): Promise<void> {
-  const { signal } = own.end;
   const answer = await ui.input(waitingTitle, `${noted} ${session}`, {
-    signal,
+    signal: own.end.signal,
   });
-  // Another client may cancel what it does not know. Do not ask it again.
-  if (!signal.aborted && (answer === "waiting" || answer === "clear")) {
+  // None once the question has ended. And another client may cancel what it
+  // does not know, so do not ask it again.
+  if (answer === "waiting" || answer === "clear") {
     own.waiting = answer === "waiting";
     void ask(own, ui, session, answer);
   }

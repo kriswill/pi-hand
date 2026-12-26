@@ -39,9 +39,10 @@ describe("nothing leaves until the new instance knows", () => {
     h.type(esc);
     expect(h.screen()).toContain(why);
     expect(h.pi.commands).toEqual([]);
+    const { length } = h.sent;
     h.pi.restart();
-    // Until the extension has noted the answer.
-    expect(h.pi.commands).toEqual([]);
+    // Nothing but the answer is written until the extension has noted it.
+    expect(h.sent.slice(length)).toMatchObject([{ value: "waiting" }]);
     h.pi.read();
     expect(h.pi.commands).toEqual([later("A"), later("B")]);
     // Both are in Pi again.

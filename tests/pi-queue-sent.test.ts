@@ -184,6 +184,10 @@ describe("nobody can tell which row has the picture", () => {
     expect(pi.safe).toBe(false);
     pi.receive(reply("1"));
     expect(pi.safe).toBe(true);
+    // Text alone has nothing to lose.
+    pi.sent("2", plain("B", 2));
+    pi.receive(listed("look", "B"));
+    expect(pi.safe).toBe(true);
   });
 });
 describe("a prompt that Pi did not queue takes no row", () => {

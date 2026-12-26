@@ -149,17 +149,19 @@ describe("two resized pictures cannot be told apart", () => {
   });
   test("a third one does not end the doubt", () => {
     const h = unclear();
-    const next = prompt("steer", 4, "C");
+    const next = prompt("followUp", 4, "C");
     h.pi.sent("4", next);
-    h.receive(update(["SAME"], ["SAME", "TAIL"]), {
+    h.receive(update([], ["SAME", "TAIL", "SAME"]), {
       type: "response",
       command: "prompt",
       id: "4",
       success: true,
       data: { disposition: "queued" },
     });
-    // Which of the two is now left?
-    h.receive(dropped, announce(noted, "small"), signal);
+    // Which of the two is now left? They share a lane, but the one from before
+    // may have been in the other.
+    const rest = update([], ["TAIL", "SAME"]);
+    h.receive(rest, announce(noted, "small"), signal);
     expect([h.pi.count, h.pi.doubt]).toEqual([2, twin]);
   });
   test("equal pictures, or none, leave no doubt that matters", () => {

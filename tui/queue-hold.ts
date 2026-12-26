@@ -16,9 +16,10 @@ export class QueueHold {
   ended = false;
   constructor(private readonly client: Client) {}
 
-  // Prompts may not move yet. An extension that never asked has no rules.
+  // The extension asks, but has not noted yet that prompts wait. One that never
+  // asked has no rules.
   get blocks() {
-    return this.ended || (!!this.session && this.noted !== "waiting");
+    return !!this.session && this.noted !== "waiting";
   }
   tell(waiting: boolean) {
     const value = waiting ? "waiting" : "clear";
