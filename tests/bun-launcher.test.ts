@@ -67,7 +67,7 @@ unix("setup replaces only the first line and spares Bun's cached copy", () => {
   linkSync(entry, cached);
   const before = text();
   expect(run()).toEqual({
-    said: `${JSON.stringify(entry)} now starts with Bun, or with Node if Bun is missing.\n`,
+    said: `"${entry}" now starts with Bun, or with Node if Bun is missing.\n`,
     code: 0,
   });
   expect(text()).toBe(
@@ -116,7 +116,7 @@ unix(
     const taken = `${entry}.${process.pid}.tmp`;
     writeFileSync(taken, "mine");
     expect(run()).toEqual({
-      said: `Could not set up ${JSON.stringify(entry)} (EEXIST).\n`,
+      said: `Could not set up "${entry}" (EEXIST).\n`,
       code: 1,
     });
     expect(readFileSync(taken, "utf8")).toBe("mine");
@@ -124,9 +124,20 @@ unix(
   },
 );
 
+unix.skipIf(process.getuid?.() === 0)(
+  "setup names the file it cannot read",
+  () => {
+    const other = place("node_modules", "bun.lock");
+    const lock = resolve(other, "../../../../../bun.lock");
+    chmodSync(lock, 0);
+    expect(run(other)).toEqual({
+      said: `Could not set up "${other}" (EACCES). Check that you can read "${lock}".\n`,
+      code: 1,
+    });
+  },
+);
+
 // A package outside Bun's default folders, with these files around it.
-const manifest = (name: string) =>
-  JSON.stringify({ dependencies: { [name]: "1.0.0" } });
 function place(modules: string, ...files: Array<string>) {
   const root = mkdtempSync(join(prefix, "place "));
   const other = join(root, modules, "@kriswill/pi-hand/bin/pi-hand.mjs");
@@ -134,7 +145,7 @@ function place(modules: string, ...files: Array<string>) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(
       file,
-      file.endsWith("package.json") ? manifest("@kriswill/pi-hand") : "",
+      /bun\.lockb?$/u.test(file) ? '"@kriswill/pi-hand": "1.0.0"' : "",
     );
   }
   copyFileSync(source, other);
@@ -147,19 +158,27 @@ unix("setup finds Bun's lock beside node_modules", () => {
     place("node_modules", "bun.lock", "package.json"),
     place("node_modules", "bun.lockb", "package.json"),
     place("lib/node_modules", "lib/bun.lock", "lib/package.json"),
+    // Printed as it is, like a path on Windows.
+    place(String.raw`C:\Users/node_modules`, String.raw`C:\Users/bun.lock`),
     place("node_modules/.bun/x/node_modules", "bun.lock", "package.json"),
   ]) {
     const { said, code } = run(other);
     expect(code).toBe(0);
-    expect(said).toContain(`${JSON.stringify(other)} now starts with Bun`);
+    expect(said).toContain(`"${other}" now starts with Bun`);
     expect(said).toContain('"$(bun pm bin -g)/pi-hand" --setup\n');
     expect(firstLine(other)).toBe("#!/bin/sh");
   }
 });
 
 test("setup is not needed for npm, the ZIP and a checkout", () => {
+  // Only the lock counts: package.json may say anything.
   const shared = place("lib/node_modules", "lib/bun.lock");
-  writeFileSync(resolve(shared, "../../../../../package.json"), manifest("x"));
+  const lib = resolve(shared, "../../../../..");
+  writeFileSync(join(lib, "bun.lock"), '"other": "1.0.0"');
+  writeFileSync(
+    join(lib, "package.json"),
+    '{"dependencies":{"@kriswill/pi-hand":"1.0.0"}}',
+  );
   for (const other of [
     shared,
     place("lib/node_modules"),
@@ -172,7 +191,7 @@ test("setup is not needed for npm, the ZIP and a checkout", () => {
     const { said, code } = run(other);
     expect(code).toBe(0);
     expect(said).toContain(
-      `not needed for ${JSON.stringify(existsSync(other) ? other : join(prefix, "zip"))}`,
+      `not needed for "${existsSync(other) ? other : join(prefix, "zip")}"`,
     );
     if (existsSync(other)) {
       expect(firstLine(other)).toBe("#!/usr/bin/env node");
@@ -183,6 +202,8 @@ test("setup is not needed for npm, the ZIP and a checkout", () => {
 unix("setup says when it cannot tell who installed pi-hand", () => {
   for (const other of [
     place("node_modules"),
+    // Bun's own folder can be called lib and have no lock.
+    place("lib/node_modules", "lib/package.json"),
     place("elsewhere", "bun.lock", "package.json"),
     place(
       "node_modules",

@@ -12,7 +12,7 @@ import {
 import { basename, dirname, join } from "node:path";
 import { bunPrefix } from "./bun-prefix.ts";
 import { quotePosix } from "./platform.ts";
-import { field, objectJSON } from "../src/values.ts";
+import { field } from "../src/values.ts";
 
 // npm and Bun build Windows launchers from the published first line, so it
 // names Node. With sh there, the second line picks Bun or Node when it starts.
@@ -21,7 +21,7 @@ const shell = "#!/bin/sh\n";
 const second = '":"; // ';
 
 // Who installed this file? Only the updater needs Bun's prefix. Links, custom
-// folders and Bun's isolated layout all keep its files beside a node_modules.
+// folders and Bun's isolated layout all keep its lock beside a node_modules.
 // Undefined means unknown, for example a store that several installs share.
 function installer(entry: string) {
   const home = dirname(dirname(entry));
@@ -46,30 +46,26 @@ function installer(entry: string) {
   }
   return undefined;
 }
-// Beside node_modules, Bun keeps its lock and a package.json that lists us. That
-// folder may also hold an unrelated project. npm keeps a lock inside a local
-// node_modules; its global one is in lib and listed nowhere.
+// Bun's lock names every direct package, whatever section package.json has it in.
+// npm keeps a lock inside a local node_modules. Its global one is in lib, maybe
+// next to an unrelated Bun project. Bun without a lock still writes package.json.
 function lockOwner(modules: string) {
   const parent = dirname(modules);
-  const listed = listsUs(join(parent, "package.json"));
-  const bun =
-    listed &&
-    ["bun.lock", "bun.lockb"].some((lock) => existsSync(join(parent, lock)));
+  const locks = ["bun.lock", "bun.lockb"].filter((lock) =>
+    existsSync(join(parent, lock)),
+  );
+  const bun = locks.some((lock) =>
+    readFileSync(join(parent, lock), "latin1").includes("@kriswill/pi-hand"),
+  );
   const npm =
     existsSync(join(modules, ".package-lock.json")) ||
-    (basename(parent) === "lib" && !listed);
+    (basename(parent) === "lib" &&
+      !bun &&
+      (locks.length > 0 || !existsSync(join(parent, "package.json"))));
   if (bun && npm) {
     return "both";
   }
   return bun ? "bun" : npm ? "other" : undefined;
-}
-
-function listsUs(manifest: string) {
-  if (!existsSync(manifest)) {
-    return false;
-  }
-  const { dependencies } = objectJSON(readFileSync(manifest, "utf8"));
-  return field(dependencies, "@kriswill/pi-hand") !== undefined;
 }
 
 function startWithShell(entry: string) {
@@ -78,7 +74,7 @@ function startWithShell(entry: string) {
     text.startsWith(line + second),
   );
   if (!first) {
-    return `Nothing was changed: ${JSON.stringify(entry)} does not start as expected.`;
+    return `Nothing was changed: "${entry}" does not start as expected.`;
   }
   if (first === shell) {
     return undefined;
@@ -117,10 +113,14 @@ function trySwap(entry: string) {
 }
 function failure(entry: string, error: unknown) {
   const code = String(field(error, "code") ?? error);
+  const path = String(field(error, "path") ?? entry);
+  const check = path.startsWith(`${entry}.`)
+    ? "write to its folder"
+    : `read "${path}"`;
   const hint = ["EACCES", "EPERM", "EROFS"].includes(code)
-    ? " Check that you can write to its folder."
+    ? ` Check that you can ${check}.`
     : "";
-  return `Could not set up ${JSON.stringify(entry)} (${code}).${hint}`;
+  return `Could not set up "${entry}" (${code}).${hint}`;
 }
 
 // Reports by itself, for --setup and --update. False if pi-hand still needs Node.
@@ -137,9 +137,7 @@ export function setup(entry: string) {
     return false;
   }
   // The Windows ZIP has no such file. Name its folder.
-  const copy = JSON.stringify(
-    existsSync(entry) ? entry : dirname(dirname(entry)),
-  );
+  const copy = `"${existsSync(entry) ? entry : dirname(dirname(entry))}"`;
   const said =
     result.owner === "bun"
       ? `${copy} now starts with Bun, or with Node if Bun is missing.\n`

@@ -31,12 +31,12 @@ Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or
 bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
-The published launcher names Node in its first line, because npm and Bun build their Windows launchers from it. `--setup` changes that line to `#!/bin/sh` in your installed copy. `pi-hand` then starts with Bun, or with Node if Bun is missing. It looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` and `~/.bun/bin`, then on PATH. It skips relative folders and folders inside `node_modules`, so a project’s packages cannot supply Bun or Node. Other folders that you put on PATH are trusted.
+The published launcher names Node in its first line, because npm and Bun build their Windows launchers from it. `--setup` changes that line to `#!/bin/sh` in your installed copy. `pi-hand` then starts with Bun, or with Node if Bun is missing. It looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` and `~/.bun/bin`, then on PATH, and after that for Node in the same places. It skips relative folders and folders inside `node_modules`, so a project’s packages cannot supply Bun or Node. Other folders that you put on PATH are trusted.
 
 - **After a manual `bun add -g`**, run `bun run pi-hand --setup` again: Bun installs the published file. `pi-hand --update` repeats the setup for you.
 - **After updating from 0.4.2 or earlier with `--update`**, run `bun run pi-hand --setup` once. The old updater does not know this step.
 - Running it twice is harmless. On npm installs, Windows, the ZIP and checkouts it changes nothing.
-- **Custom folders** set with `BUN_INSTALL_GLOBAL_DIR`, `BUN_INSTALL_BIN` or Bun’s config work too, as do linked folders. Setup looks beside `node_modules` for Bun’s lock file and a `package.json` that lists pi-hand. If it cannot tell who installed pi-hand, it changes nothing and prints the command that starts it directly.
+- **Custom folders** set with `BUN_INSTALL_GLOBAL_DIR`, `BUN_INSTALL_BIN` or Bun’s config work too, as do linked folders. Setup looks beside `node_modules` for a Bun lock file that names pi-hand. If it cannot tell who installed pi-hand, it changes nothing and prints the command that starts it directly.
 
 For [self-update](#updates) and the handoff from Node, with `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. Without the setup, `pi-hand` needs Node to start and then hands off to Bun before loading Pi.
 

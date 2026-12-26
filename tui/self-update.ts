@@ -147,9 +147,6 @@ async function replaceInstall(
   console.log(`Installing ${target}…`);
   if (manager === "bun") {
     bunInstall(prefix, binary, target);
-    if (!setup(join(root, "bin/pi-hand.mjs"))) {
-      return;
-    }
   } else {
     npmInstall(prefix, target);
   }
@@ -159,6 +156,11 @@ async function replaceInstall(
     installed().version !== version
   ) {
     throw Error("Could not verify the installed version.");
+  }
+  if (manager === "bun" && !setup(join(root, "bin/pi-hand.mjs"))) {
+    return console.error(
+      `${target} is installed, but its setup failed. pi-hand needs Node to start until this works: bun run pi-hand --setup`,
+    );
   }
   verifyLauncher(manager, version);
 }

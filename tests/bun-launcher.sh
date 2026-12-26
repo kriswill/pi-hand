@@ -47,8 +47,11 @@ start() {
 }
 only_bun=":$work/bun" only_node=":$work/node" both=":$work/node:$work/bun"
 fail() { echo "$1" >&2; exit 1; }
+# Setup must have written the first line itself.
 use_shell() {
   local text
+  [[ $(head -n 1 "$1") == '#!/bin/sh' ]] || fail "Not set up: $1"
+  if [[ $shell == /bin/sh ]]; then return; fi
   text=$(tail -n +2 "$1"; echo .)
   printf '#!%s\n%s' "$shell" "${text%.}" >"$1"
 }
@@ -59,7 +62,6 @@ if start "$only_bun" pi-hand --version 2>/dev/null; then fail 'Expected the publ
 # The documented command, from the home folder. Bun stands in for node there.
 said=$(cd "$home" && start "$only_bun" bun run pi-hand --setup)
 [[ $said == "\"$entry\" now starts with Bun"* && -L $prefix/bin/pi-hand ]] || fail "Setup said: $said"
-[[ $(head -n 1 "$entry") == '#!/bin/sh' ]]
 # The direct form, from a project that has its own Bun settings.
 start "$only_bun" bun --no-env-file --config=/dev/null "$prefix/bin/pi-hand" --setup >/dev/null
 use_shell "$entry"
@@ -92,6 +94,12 @@ probe() {
 probe bun "$only_bun"
 probe node "$only_node"
 probe bun "$both"
+# Exactly what a plain sh start passes on, whatever the user exports.
+{ head -n 2 "$entry"; echo 'delete process.env._; console.log(process.env);'; } >after
+{ head -n 1 "$entry"; echo "exec bun --no-env-file --config=/dev/null '$PWD/after'"; } >plain
+chmod +x after plain
+exported=(IFS=x SHELLOPTS=braceexpand _n=1 _d=2 _f=3)
+[[ $(start "$only_bun" "${exported[@]}" ./after) == "$(start "$only_bun" "${exported[@]}" ./plain)" ]] || fail 'Changed environment'
 # The Bun beside the install wins over PATH, wherever BUN_INSTALL puts it.
 printf '#!/bin/sh\necho "own $1 $2"\nexit 7\n' >"$work/own"
 chmod +x "$work/own"
@@ -141,9 +149,10 @@ mv "$npm/node_modules" "$npm/lib/"
 npm_entry="$npm/lib/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs"
 said=$(node "$npm_entry" --setup)
 [[ $said == *"not needed for \"$npm_entry\""*'(bun pm bin -g)/pi-hand" --setup' && $(head -n 1 "$npm_entry") == '#!/usr/bin/env node' ]] || fail "$said"
-# An unrelated Bun project in the same folder does not make it Bun's.
-touch "$npm/lib/bun.lock"
-echo '{"dependencies":{"other":"1.0.0"}}' >"$npm/lib/package.json"
+# An unrelated Bun project in the same folder does not make it Bun's, not even
+# with a package.json that lists pi-hand.
+echo '{"packages":{"other":[]}}' >"$npm/lib/bun.lock"
+echo '{"dependencies":{"@kriswill/pi-hand":"1.0.0"}}' >"$npm/lib/package.json"
 said=$(node "$npm_entry" --setup)
 [[ $said == *'not needed'* && $(head -n 1 "$npm_entry") == '#!/usr/bin/env node' ]] || fail "$said"
 
@@ -155,7 +164,7 @@ tar -czf "$work/bare.tgz" -C "$work/pack" package
 layout() {
   local name=$1 bin file said
   local root="$work/$name layout"
-  shift
+  local -a flags=(--ignore-scripts)
   mkdir -p "$root/real"
   ln -s real "$root/link"
   local -a run=(env -i HOME="$root/real" PATH="$work/tools$only_bun" PI_OFFLINE=1)
@@ -163,22 +172,27 @@ layout() {
     linked-home) run+=(HOME="$root/link") ;;
     linked-prefix) run+=(BUN_INSTALL="$root/link") ;;
     folders) run+=(BUN_INSTALL_GLOBAL_DIR="$root/global" BUN_INSTALL_BIN="$root/bin") ;;
-    lib) run+=(BUN_INSTALL_GLOBAL_DIR="$root/lib" BUN_INSTALL_BIN="$root/bin") ;;
+    lib | dev | optional | peer | binary) run+=(BUN_INSTALL_GLOBAL_DIR="$root/lib" BUN_INSTALL_BIN="$root/bin") ;;
     config) printf '[install]\nglobalDir = "%s"\nglobalBinDir = "%s"\n' "$root/global" "$root/bin" >"$root/real/.bunfig.toml" ;;
     isolated) printf '[install]\nlinker = "isolated"\n' >"$root/real/.bunfig.toml" ;;
   esac
+  case $name in
+    dev | optional | peer) flags+=("--$name") ;;
+    binary) printf '[install]\nsaveTextLockfile = false\n' >"$root/real/.bunfig.toml" ;;
+  esac
   cd "$root/real"
-  "${run[@]}" bun add -g --ignore-scripts "$work/bare.tgz" >"$root/log" 2>&1 || fail "$(<"$root/log")"
+  "${run[@]}" bun add -g "${flags[@]}" "$work/bare.tgz" >"$root/log" 2>&1 || fail "$(<"$root/log")"
   bin=$("${run[@]}" bun pm bin -g)
   run+=(PATH="$bin:$work/tools$only_bun")
   if "${run[@]}" pi-hand --version 2>/dev/null; then fail "$name: expected the published file to need Node"; fi
   said=$("${run[@]}" bun run pi-hand --setup) || fail "$name: $said"
+  if [[ $name == binary && ! -f $root/lib/bun.lockb ]]; then fail 'Expected a binary lock'; fi
   file=$(realpath "$bin/pi-hand")
   [[ $said == "\"$file\" now starts with Bun"* ]] || fail "$name: $said"
   use_shell "$file"
   ln -s "$modules" "$(dirname "$file")/../node_modules"
   [[ $("${run[@]}" pi-hand --version) == "pi-hand $version" ]] || fail "$name: $said"
 }
-layouts=(default linked-home linked-prefix folders lib config isolated)
+layouts=(default linked-home linked-prefix folders lib config isolated dev optional peer binary)
 for name in "${layouts[@]}"; do layout "$name"; done
-echo "Bun launcher: setup in ${#layouts[@]} Bun layouts, only Bun, only Node, both, neither and npm shim passed."
+echo "Bun launcher: setup in ${#layouts[@]} real Bun installs, only Bun, only Node, both, neither and npm shim passed."

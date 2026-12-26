@@ -202,7 +202,7 @@ tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
 tm send-keys yes Enter
 wait_for 'RESULT=1'
-[[ -f $global/called && $screen == *'Nothing was changed'* && $screen != *'Installed pi-hand'* ]]
+[[ -f $global/called && $screen == *'Nothing was changed'*'pi-hand@99.0.0 is installed, but its setup failed. pi-hand needs Node'* && $screen != *'Installed pi-hand'* ]]
 rm -r "$bun_prefix"
 mv "$work/saved" "$bun_prefix"
 tm respawn-pane -k "$cmd"

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-":"; // 2>/dev/null; set -f; IFS=:; for _n in bun node; do for _d in "${BUN_INSTALL:-$HOME/.bun}/bin" "$HOME/.bun/bin" $PATH; do case $_d/ in */node_modules/* | [!/]*) continue;; esac; _f=$_d/$_n; [ -f "$_f" ] && [ -x "$_f" ] || continue; [ $_n = node ] && exec "$_f" "$0" "$@"; exec "$_f" --no-env-file --config=/dev/null "$0" "$@"; done; done; echo "pi-hand needs Bun or Node.js. Install one or add it to PATH." >&2; exit 127
+":"; // 2>/dev/null; _pi_hand_i=$IFS; for _pi_hand_n in bun node; do set -f; IFS=:; for _pi_hand_d in "${BUN_INSTALL:-$HOME/.bun}/bin" "$HOME/.bun/bin" $PATH; do set +f; IFS=$_pi_hand_i; case $_pi_hand_d/ in */node_modules/* | [!/]*) continue;; esac; _pi_hand_f=$_pi_hand_d/$_pi_hand_n; [ -f "$_pi_hand_f" ] && [ -x "$_pi_hand_f" ] || continue; [ $_pi_hand_n = node ] && exec "$_pi_hand_f" "$0" "$@"; exec "$_pi_hand_f" --no-env-file --config=/dev/null "$0" "$@"; done; done; echo "pi-hand needs Bun or Node.js. Install one or add it to PATH." >&2; exit 127
 // --setup puts #!/bin/sh in the first line of a Bun install. sh then runs the
 // line above; its // fails silently and exec or exit ends the script. It skips
 // relative folders and those inside node_modules, so a project's packages cannot
 // supply Bun or Node. Other absolute folders on PATH are trusted, as for any
-// command, also when they belong to a project.
+// command, also when they belong to a project. set and IFS are undone at once:
+// exported, they would reach the programs that pi-hand starts.
 // npm generates its Windows shims from this shebang. For Bun global installs
 // hand off before loading Pi, including for --demo, --self-test and --update.
 import { fileURLToPath } from "node:url";
