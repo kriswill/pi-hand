@@ -23,6 +23,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { endHolds, holdCommand } from "./hold.ts";
 import { contextLabel, shellOnly } from "./profile.ts";
 
 export default function piHand(pi: ExtensionAPI): void {
@@ -351,6 +352,7 @@ function startSessions(profile: Profile) {
   const canReload = reloadGuard(profile);
   const notify = clientStatus(pi, enabled);
   pi.on("session_start", (_event, ctx) => {
+    endHolds(pi);
     state.guidance = undefined;
     state.policy = undefined;
     const compact = ui.start(ctx);
@@ -440,6 +442,9 @@ function registerHand({
     description:
       "Status, /hand stats, /hand telemetry [on|off] or /hand context",
     handler: async (args, ctx) => {
+      if (holdCommand(pi, args, ctx)) {
+        return;
+      }
       if (
         writes() &&
         state.installed &&

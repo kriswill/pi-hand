@@ -20,8 +20,13 @@ export class Events {
     private readonly sync: SessionSync,
   ) {}
   receive(e: Event) {
-    this.controls.queue?.receive(e);
-    this.dispatch(e);
+    const { queue } = this.controls;
+    if (queue?.receive(e)) {
+      queue.observe(undefined);
+      this.client.redraw();
+    } else {
+      this.dispatch(e);
+    }
   }
   private dispatch(e: Event) {
     const { playback } = this.controls;
@@ -155,6 +160,7 @@ export class Events {
     const { session } = this.client;
     switch (signal.kind) {
       case "announced":
+      case "held":
         return;
       case "unsent":
         return this.controls.drafts.returned();

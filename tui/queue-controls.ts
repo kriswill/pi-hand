@@ -268,6 +268,7 @@ export class QueueControls {
     this.drafts.pictures.show(item.pictures);
     this.holdUp = true;
     this.recovered = item.lane;
+    this.handoff.advance();
     this.client.redraw();
   }
   changed() {
@@ -382,9 +383,10 @@ export class QueueControls {
     this.fence = true;
     this.client.redraw();
   }
-  // Before anything else sees the event. Its order carries the meaning.
+  // Before anything else sees the event. Its order carries the meaning. True if
+  // nothing else should.
   receive(e: Event) {
-    this.handoff.receive(e);
+    return this.handoff.receive(e);
   }
   // The panel's rows went to the drafts of the session they came from.
   private left() {

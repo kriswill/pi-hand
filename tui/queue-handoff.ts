@@ -1,6 +1,7 @@
 import { readStatus } from "../src/client-channel.ts";
 import type { Client } from "./client.ts";
 import { PiQueue } from "./pi-queue.ts";
+import { QueueHold } from "./queue-hold.ts";
 import type { Left, Queued } from "./pi-queue.ts";
 import type { Event } from "./rpc.ts";
 import type { WaitingItem, WaitingQueue } from "./waiting.ts";
@@ -18,6 +19,7 @@ type Host = {
 };
 const runsCommand = (row: { text: string; foreign?: boolean }) =>
   !!row.foreign && row.text.startsWith("/");
+const unheld = "Queue unchanged · pi-hand could not pause context changes";
 const command = "An extension queued a prompt that starts with /";
 
 // Prompts wait in Pi. When the user asks, take them all back with clear_queue,
@@ -39,11 +41,14 @@ export class QueueHandoff {
   private returning?: { id: string; item: WaitingItem; refused?: string };
   private retried?: WaitingItem;
   private refusal = "";
+  private readonly hold: QueueHold;
   constructor(
     private readonly client: Client,
     private readonly owner: WaitingQueue,
     private readonly host: Host,
-  ) {}
+  ) {
+    this.hold = new QueueHold(client);
+  }
   get waiting() {
     return this.wanted || this.pi.asking;
   }
@@ -101,6 +106,7 @@ export class QueueHandoff {
     this.wanted = false;
     this.abandoned = this.pi.asking;
     this.host.notice("Queue unchanged");
+    this.lapse();
   }
   stop() {
     this.halted = true;
@@ -139,6 +145,7 @@ export class QueueHandoff {
     ];
     this.wanted = this.abandoned = this.aborting = false;
     this.returning = this.own = undefined;
+    this.hold.leave();
     this.release();
     if (left.length) {
       this.host.park(from, left);
@@ -176,8 +183,20 @@ export class QueueHandoff {
     this.pi.sent(id, input);
   }
 
+  // True if the event is only between this client and its extension.
   receive(e: Event) {
+    const held = this.hold.receive(e);
+    if (held) {
+      if (held === "refused") {
+        this.unheld();
+      }
+      return true;
+    }
     this.pi.receive(e);
+    this.track(e);
+    return false;
+  }
+  private track(e: Event) {
     switch (e.type) {
       case "agent_start":
         if (this.began || !this.halted) {
@@ -252,6 +271,18 @@ export class QueueHandoff {
     } else if (!this.pi.asking) {
       this.giveBack();
     }
+    this.lapse();
+  }
+  // Only when nothing is held here, and nothing is on its way.
+  private lapse() {
+    if (!this.wanted && !this.holding) {
+      this.hold.release();
+    }
+  }
+  private unheld() {
+    this.wanted = false;
+    this.hold.release();
+    this.host.notice(unheld);
   }
   private ask() {
     if (this.returning || !this.host.ready()) {
@@ -266,7 +297,11 @@ export class QueueHandoff {
       }
       return;
     }
-    if (!this.pi.safe) {
+    const held = this.hold.take();
+    if (held === undefined) {
+      this.unheld();
+    }
+    if (!held || !this.pi.safe) {
       return;
     }
     this.wanted = false;

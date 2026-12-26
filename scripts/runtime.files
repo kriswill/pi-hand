@@ -68,6 +68,7 @@ src/context/strategy.ts
 src/context/summary-draft.ts
 src/feedback.ts
 src/head-tail.ts
+src/hold.ts
 src/index.ts
 src/intent.ts
 src/live.ts
@@ -137,6 +138,7 @@ tui/pressure.ts
 tui/queue-badge.ts
 tui/queue-controls.ts
 tui/queue-handoff.ts
+tui/queue-hold.ts
 tui/queue-layout.ts
 tui/queue-panel.ts
 tui/queue-quit.ts

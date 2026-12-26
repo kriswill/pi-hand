@@ -1,4 +1,5 @@
 import { host } from "./queue-fixture.ts";
+import { catalog } from "../tui/commands.ts";
 import type { FollowUpKey } from "../tui/platform.ts";
 import type { Event } from "../tui/rpc.ts";
 import { isRecord } from "../src/values.ts";
@@ -48,6 +49,9 @@ class StandIn {
   readonly commands: Array<unknown> = [];
   // Templates by the message that names them.
   readonly expand = new Map<string, string>();
+  // What the bundled extension was told, by token. False: it does not answer.
+  readonly holds = new Set<string>();
+  answersHolds = true;
   // Messages that an extension handles without a run.
   readonly handles = new Set<string>();
   refusal?: string;
@@ -148,19 +152,51 @@ class StandIn {
     this.settle();
   }
   // Handle what the client wrote. Until then it is still in the pipe.
-  read() {
-    while (this.handled < this.sent.length) {
+  // The test emptied what the client had written.
+  rewind() {
+    this.handled = 0;
+  }
+  // One command at a time, or all.
+  read(count = Infinity) {
+    const end = this.handled + count;
+    while (this.handled < Math.min(end, this.sent.length)) {
       const command = this.sent[this.handled++];
       const id = String(this.handled);
       if (isRecord(command) && "type" in command) {
         if (command.type === "clear_queue") {
           this.commands.push("clear_queue");
           this.clear(id);
+        } else if (this.held(id, command)) {
+          continue;
         } else if (command.type === "prompt") {
           this.accept(sentPrompt(id, command));
         }
       }
     }
+  }
+  // The bundled extension's side of a hold. Not a prompt, so not in commands.
+  private held(id: string, command: object) {
+    const text = "message" in command ? String(command.message) : "";
+    const [, what, token] = /^\/hand (hold|release) (\S+)$/u.exec(text) ?? [];
+    if (!token) {
+      return false;
+    }
+    if (what === "release") {
+      this.holds.delete(token);
+    } else if (this.answersHolds) {
+      this.holds.add(token);
+      this.emit({
+        type: "extension_ui_request",
+        id: "held",
+        method: "setStatus",
+        statusKey: "pi-hand:held",
+        statusText: token,
+      });
+    }
+    const data = { disposition: "handled" } as const;
+    const reply = { type: "response", command: "prompt", id } as const;
+    this.emit({ ...reply, success: true, data });
+    return true;
   }
   private clear(id: string) {
     const data = this.lists;
@@ -204,6 +240,7 @@ export function connected(cols = 92, followUp: FollowUpKey = "Alt+Enter") {
     h.events.receive(event);
     h.frame();
   });
+  h.client.menu.items = catalog([{ name: "hand", source: "extension" }]);
   pi.emit({ type: "agent_start" });
   pi.signal();
   return {

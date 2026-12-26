@@ -66,7 +66,7 @@ describe("review", () => {
     h.key(esc);
     const prompts = () =>
       h.sent
-        .slice(4)
+        .slice(5)
         .map((x) => JSON.stringify(x).match(/message":"(.)/u)?.[1]);
     expect(prompts()).toEqual(["A"]);
     // Typed meanwhile: behind the others, not ahead of them.
@@ -109,7 +109,10 @@ describe("what was typed and attached", () => {
   });
   test("a template returns as typed, not as Pi expanded it", () => {
     using h = connected();
-    h.client.menu.items = catalog([{ name: "review", source: "prompt" }]);
+    h.client.menu.items = catalog([
+      { name: "review", source: "prompt" },
+      { name: "hand", source: "extension" },
+    ]);
     h.pi.expand.set("/review", "Read every changed file.");
     h.drafts.pictures.show();
     h.editor.setText("/review");
@@ -154,6 +157,7 @@ describe("the stretch in which Pi has taken a prompt", () => {
   test("a reply that lands inside leaves out what was announced after it", () => {
     using h = queued("A", "B", "C");
     h.key(up);
+    h.pi.read(1);
     // Asked at a safe moment, but Pi took A before it read the command.
     h.pi.take();
     h.pi.read();
@@ -173,7 +177,9 @@ describe("the stretch in which Pi has taken a prompt", () => {
 describe("a reply near that stretch", () => {
   test("Escape after asking gives everything back in order", () => {
     using h = queued("A", "B", "C");
-    h.key(up, esc);
+    h.key(up);
+    h.pi.read(1);
+    h.key(esc);
     h.pi.read();
     expect(h.screen()).not.toContain(list);
     expect(h.pi.waiting).toEqual(["A", "B", "C"]);
@@ -195,6 +201,7 @@ describe("a reply near that stretch", () => {
   test("the last prompt was already taken: say so and open nothing", () => {
     using h = queued("A");
     h.key(up);
+    h.pi.read(1);
     h.pi.take();
     h.pi.read();
     h.pi.announce();

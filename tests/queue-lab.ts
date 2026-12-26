@@ -133,6 +133,9 @@ export class Lab {
   readonly turns: Array<Turn> = [];
   // Hold back even the headers of a reply.
   silent = false;
+  // Leave out the first words of a reply. An answer that says something besides
+  // its tool call cannot be edited out of the context.
+  mute = false;
   private free = false;
   private pictures = 0;
   readonly dir = project().dir;
@@ -185,10 +188,12 @@ export class Lab {
         choices: [{ index: 0, delta, finish_reason }],
       })}\n\n`;
     const encoder = new TextEncoder();
+    const { mute } = this;
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
         const send = (text: string) => controller.enqueue(encoder.encode(text));
-        send(chunk({ role: "assistant", content: `REPLY-${n} ` }));
+        const words = mute ? {} : { content: `REPLY-${n} ` };
+        send(chunk({ role: "assistant", ...words }));
         const { tool, tokens = 100 } = await promise;
         send(chunk(tool ? call(n, tool) : { content: `END-${n}` }));
         send(chunk({}, tool ? "tool_calls" : "stop"));

@@ -3,6 +3,7 @@ import type { ImageEdit } from "./image-edit.ts";
 import type { Pair } from "./inventory.ts";
 import { present } from "../values.ts";
 import { clientAttached } from "../client-channel.ts";
+import { promptsWait, whyBusy } from "../hold.ts";
 import type { Account } from "./summary-draft.ts";
 import { pickContext } from "./picker.ts";
 import { saveEdit } from "./edit-display.ts";
@@ -227,14 +228,11 @@ function summary(
   }
   return { v: 1, id, digest, action: "summary", text };
 }
-async function confirm(
-  { ctx, manager, notify, enabled, state, version, session, leaf }: Request,
-  title: string,
-  detail: string,
-) {
-  const idle = () => ctx.isIdle() && !ctx.hasPendingMessages();
+async function confirm(request: Request, title: string, detail: string) {
+  const { pi, ctx, manager, notify, state, version, session, leaf } = request;
+  const idle = () => ctx.isIdle() && !promptsWait(pi, ctx);
   if (!ctx.hasUI || !idle()) {
-    notify("Context changes require an idle interactive session.");
+    notify(whyBusy(pi, ctx, "Context changes require an idle session."));
     return false;
   }
   if (!(await ctx.ui.confirm(title, detail))) {
@@ -242,7 +240,7 @@ async function confirm(
     return false;
   }
   if (
-    !enabled() ||
+    !request.enabled() ||
     ctx.signal?.aborted ||
     !idle() ||
     version !== state.revision ||
@@ -323,14 +321,16 @@ function recordUsage(request: Request, record: Parameters<Account>[0]) {
 }
 async function review(request: Request, view: View) {
   const { ctx, notify, state, session, manager, enabled, pi } = request;
-  const idle = () => ctx.isIdle() && !ctx.hasPendingMessages();
+  const idle = () => ctx.isIdle() && !promptsWait(pi, ctx);
   if (!clientAttached(pi, ctx)) {
     return notify(
       "Use /context in the standalone client or /hand context list here.",
     );
   }
   if (!ctx.hasUI || !idle() || state.reviewing) {
-    return notify("Review context when the current task is finished.");
+    return notify(
+      whyBusy(pi, ctx, "Review context when the current task is finished."),
+    );
   }
   const token = crypto.randomUUID();
   let current = request;
@@ -423,7 +423,7 @@ async function reverse(
     ctx.isProjectTrusted() &&
     !ctx.signal?.aborted &&
     ctx.isIdle() &&
-    !ctx.hasPendingMessages() &&
+    !promptsWait(pi, ctx) &&
     version === state.revision &&
     manager.getSessionId() === session &&
     manager.getLeafId() === leaf &&

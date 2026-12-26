@@ -12,6 +12,7 @@ import { Lab, prompts } from "./queue-lab.ts";
 import type { Launch } from "./queue-lab.ts";
 import { cancelling, editing, holding, running } from "./queue-scenes.ts";
 import { repeating } from "./queue-repeats.ts";
+import { ruled } from "./queue-rule.ts";
 import type { Scene } from "./queue-scenes.ts";
 import { required } from "./required.ts";
 
@@ -20,6 +21,7 @@ const scenes: Record<string, Scene> = {
   ...editing,
   ...running,
   ...repeating,
+  ...ruled,
   ...holding,
 };
 const isLaunch = (value: string): value is Launch =>
