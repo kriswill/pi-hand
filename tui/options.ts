@@ -11,6 +11,7 @@ import type { Options } from "./rpc.ts";
 export const usage = `pi-hand [--demo | Pi session options]
   --version         Print the local client version and exit
   --doctor          Show runtime, Pi, Bash and pi-hand launchers on PATH
+  --setup           Let a global Bun install start without Node (Linux, macOS)
   --update          Check and confirm a global npm or Bun upgrade outside a session
   --demo            Scripted loopback model in a disposable project
   ${process.platform === "win32" ? "Windows: installed Pi via Node; --workspace unavailable" : "--workspace       Local one-file checkpoint, diff and undo in trusted projects"}

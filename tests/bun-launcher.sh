@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# The packed launcher in a Bun global install, started by a real sh with Bun,
+# Node, both or neither. No registry, installed copy or profile is touched.
+#   bash tests/bun-launcher.sh [ARCHIVE [SHELL]]   SHELL replaces /bin/sh, as an
+#   absolute path without spaces. A link named sh gives zsh and busybox that role.
+set -euo pipefail
+work=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf -- "$work"' EXIT
+archive=$(realpath "${1:-dist/npm/pi-hand.tgz}")
+shell=${2:-/bin/sh}
+home="$work/home dir"
+prefix="$home/.bun"
+pkg="$prefix/install/global/node_modules/@kriswill/pi-hand"
+entry="$pkg/bin/pi-hand.mjs"
+mkdir -p "$prefix/bin" "$pkg" "$home/project dir" "$work"/{tools,bun,node}
+tar -xzf "$archive" -C "$pkg" --strip-components=1
+chmod +x "$entry"
+touch "$prefix/install/global/bun.lock"
+ln -s ../install/global/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs "$prefix/bin/pi-hand"
+# --self-test runs cat. The launcher itself needs only sh.
+for tool in bash cat env sh; do ln -s "$(command -v "$tool")" "$work/tools/$tool"; done
+ln -s "$(command -v bun)" "$work/bun/bun"
+ln -s "$(node -p process.execPath)" "$work/node/node"
+modules="$PWD/node_modules"
+npm_cli=$(node -p 'require("node:fs").realpathSync(process.argv[1])' "$(command -v npm)")
+shim="$(dirname "$npm_cli")/../node_modules/cmd-shim"
+
+# A project that would act on pi-hand if Bun read its files.
+cd "$home/project dir"
+echo 'preload = ["./unexpected.ts"]' >bunfig.toml
+echo 'throw Error("Project preload ran")' >unexpected.ts
+echo 'PROBE=project' >.env
+# Hide a NixOS system Bun from the Node handoff.
+cat >"$work/no-bun.mjs" <<'JS'
+import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+const exists = fs.existsSync;
+fs.existsSync = (path) => !String(path).endsWith("/bin/bun") && exists(path);
+syncBuiltinESMExports();
+JS
+# Bun does not read NODE_OPTIONS.
+start() {
+  local path=$1
+  shift
+  env -i HOME="$home" PATH="$prefix/bin:$work/tools$path" PI_OFFLINE=1 \
+    NODE_OPTIONS="--import \"$work/no-bun.mjs\"" "$@"
+}
+only_bun=":$work/bun" only_node=":$work/node" both=":$work/node:$work/bun"
+fail() { echo "$1" >&2; exit 1; }
+# Setup must have written the first line itself.
+use_shell() {
+  local text
+  [[ $(head -n 1 "$1") == '#!/bin/sh' ]] || fail "Not set up: $1"
+  if [[ $shell == /bin/sh ]]; then return; fi
+  text=$(tail -n +2 "$1"; echo .)
+  printf '#!%s\n%s' "$shell" "${text%.}" >"$1"
+}
+
+# Pi is still missing here: setup must not need it.
+version=$(node -p 'require(process.argv[1]).version' "$pkg/package.json")
+if start "$only_bun" pi-hand --version 2>/dev/null; then fail 'Expected the published file to need Node'; fi
+# The documented command, from the home folder. Bun stands in for node there.
+said=$(cd "$home" && start "$only_bun" bun run pi-hand --setup)
+[[ $said == "\"$entry\" now starts with Bun"* && -L $prefix/bin/pi-hand ]] || fail "Setup said: $said"
+# The direct form, from a project that has its own Bun settings.
+start "$only_bun" bun --no-env-file --config=/dev/null "$prefix/bin/pi-hand" --setup >/dev/null
+use_shell "$entry"
+ln -s "$modules" "$pkg/node_modules"
+
+[[ $(start "$only_bun" pi-hand --version) == "pi-hand $version" ]]
+info=$(start "$only_bun" pi-hand --doctor)
+[[ $info == *' · Bun '*' · Bun global'*'active · Bun global'* && $(grep -c 'matches pin' <<<"$info") == 2 ]] || fail "$info"
+start "$only_bun" pi-hand --self-test
+[[ $(start "$both" pi-hand --doctor) == *' · Bun '*' · Bun global'* ]]
+[[ $(start "$only_node" pi-hand --doctor) == *' · Node '*' · Bun global'* ]]
+# Bun's installer exports BUN_INSTALL. Removing Bun must still leave Node.
+[[ $(start "$only_node" BUN_INSTALL="$prefix" pi-hand --doctor) == *' · Node '*' · Bun global'* ]]
+status=0
+said=$(start '' pi-hand --version 2>&1) || status=$?
+[[ $status == 127 && $said == 'pi-hand needs Bun or Node.js. Install one or add it to PATH.' ]] || fail "$status: $said"
+
+# The same two lines before a probe: what reaches the program, and its exit code.
+{ head -n 2 "$entry"; cat <<'JS'; } >"$home/project dir/probe"
+console.log(JSON.stringify([process.versions.bun ? "bun" : "node", process.env.PROBE ?? "", ...process.argv.slice(2)]));
+process.exit(7);
+JS
+chmod +x probe
+probe() {
+  local want=$1 out status=0
+  shift
+  out=$(start "$@" ./probe 'a  b' "it's" '"q"' '$HOME `x` \n' '' '*' --version 2>&1) || status=$?
+  [[ $status == 7 && $out == "[\"$want\",\"\",\"a  b\",\"it's\",\"\\\"q\\\"\",\"\$HOME \`x\` \\\\n\",\"\",\"*\",\"--version\"]" ]] || fail "$want: $status: $out"
+}
+probe bun "$only_bun"
+probe node "$only_node"
+probe bun "$both"
+# Exactly what a plain sh start passes on, whatever the user exports.
+{ head -n 2 "$entry"; echo 'delete process.env._; console.log(process.env);'; } >after
+{ head -n 1 "$entry"; echo "exec bun --no-env-file --config=/dev/null '$PWD/after'"; } >plain
+chmod +x after plain
+exported=(IFS=x SHELLOPTS=braceexpand _n=1 _d=2 _f=3)
+[[ $(start "$only_bun" "${exported[@]}" ./after) == "$(start "$only_bun" "${exported[@]}" ./plain)" ]] || fail 'Changed environment'
+# The Bun beside the install wins over PATH, wherever BUN_INSTALL puts it.
+printf '#!/bin/sh\necho "own $1 $2"\nexit 7\n' >"$work/own"
+chmod +x "$work/own"
+mkdir -p "$work/custom dir/bin"
+for own in "$prefix" "$work/custom dir"; do
+  cp "$work/own" "$own/bin/bun"
+  said=$(start "$both" BUN_INSTALL="$own" ./probe) || :
+  [[ $said == 'own --no-env-file --config=/dev/null' ]] || fail "$said"
+done
+[[ $(start "$both" ./probe || :) == 'own --no-env-file --config=/dev/null' ]]
+# A quoted tilde: Bun expands it, sh does not. The project has a folder named ~.
+hostile() {
+  mkdir -p "$1"
+  printf '#!/bin/sh\necho "from the project"\n' >"$1/bun"
+  chmod +x "$1/bun"
+  cp "$1/bun" "$1/node"
+}
+hostile './~/.bun/bin'
+hostile node_modules/.bin
+hostile node_modules/tool/bin
+[[ $(start "$both" BUN_INSTALL='~/.bun' ./probe || :) == 'own --no-env-file --config=/dev/null' ]] || fail 'Quoted tilde'
+rm "$prefix/bin/bun"
+probe bun "$only_bun" BUN_INSTALL="$prefix"
+probe bun "$only_bun" BUN_INSTALL='~/.bun'
+# Folders first on PATH that must not supply Bun or Node. The later one is used.
+mkdir -p "$work/odd/bun" "$work/odd/node" "$work/plain"
+touch "$work/plain/bun" "$work/plain/node"
+for first in node_modules/.bin "$PWD/node_modules/.bin" "$PWD/node_modules/tool/bin" . '' "$work/odd" "$work/plain"; do
+  for want in bun node; do
+    probe "$want" '' PATH="$first:$work/tools:$work/$want"
+  done
+done
+# Any other folder is the user's own choice.
+hostile "$PWD/tools"
+[[ $(start '' PATH="$PWD/tools:$work/tools$both" ./probe) == 'from the project' ]] || fail 'PATH order'
+
+# npm's generator must see the published first line. The updater pins this hash.
+npm="$work/npm"
+mkdir -p "$npm/node_modules/@kriswill/pi-hand"
+tar -xzf "$archive" -C "$npm/node_modules/@kriswill/pi-hand" --strip-components=1
+node -e 'require(process.argv[1])(process.argv[2], process.argv[3])' "$shim" "$npm/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" "$npm/pi-hand"
+hash=$(node -p 'require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync(process.argv[1])).digest("hex")' "$npm/pi-hand.cmd")
+grep -qF "\"$hash\"" "$pkg/tui/doctor.mjs" || fail "Unexpected npm shim: $hash"
+# On Linux and macOS npm keeps global packages in lib.
+mkdir "$npm/lib"
+mv "$npm/node_modules" "$npm/lib/"
+npm_entry="$npm/lib/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs"
+said=$(node "$npm_entry" --setup)
+[[ $said == *"not needed for \"$npm_entry\""*'(bun pm bin -g)/pi-hand" --setup' && $(head -n 1 "$npm_entry") == '#!/usr/bin/env node' ]] || fail "$said"
+# An unrelated Bun project in the same folder does not make it Bun's, not even
+# with a package.json that lists pi-hand.
+echo '{"packages":{"other":[]}}' >"$npm/lib/bun.lock"
+echo '{"dependencies":{"@kriswill/pi-hand":"1.0.0"}}' >"$npm/lib/package.json"
+said=$(node "$npm_entry" --setup)
+[[ $said == *'not needed'* && $(head -n 1 "$npm_entry") == '#!/usr/bin/env node' ]] || fail "$said"
+
+# Real Bun installs. The packed files without dependencies need no registry.
+mkdir "$work/pack"
+tar -xzf "$archive" -C "$work/pack"
+node -e 'const file = process.argv[1], { dependencies, peerDependencies, ...rest } = require(file); require("node:fs").writeFileSync(file, JSON.stringify(rest))' "$work/pack/package/package.json"
+tar -czf "$work/bare.tgz" -C "$work/pack" package
+layout() {
+  local name=$1 bin file said
+  local root="$work/$name layout"
+  local -a flags=(--ignore-scripts)
+  mkdir -p "$root/real"
+  ln -s real "$root/link"
+  local -a run=(env -i HOME="$root/real" PATH="$work/tools$only_bun" PI_OFFLINE=1)
+  case $name in
+    linked-home) run+=(HOME="$root/link") ;;
+    linked-prefix) run+=(BUN_INSTALL="$root/link") ;;
+    folders) run+=(BUN_INSTALL_GLOBAL_DIR="$root/global" BUN_INSTALL_BIN="$root/bin") ;;
+    lib | dev | optional | peer | binary) run+=(BUN_INSTALL_GLOBAL_DIR="$root/lib" BUN_INSTALL_BIN="$root/bin") ;;
+    config) printf '[install]\nglobalDir = "%s"\nglobalBinDir = "%s"\n' "$root/global" "$root/bin" >"$root/real/.bunfig.toml" ;;
+    isolated) printf '[install]\nlinker = "isolated"\n' >"$root/real/.bunfig.toml" ;;
+  esac
+  case $name in
+    dev | optional | peer) flags+=("--$name") ;;
+    binary) printf '[install]\nsaveTextLockfile = false\n' >"$root/real/.bunfig.toml" ;;
+  esac
+  cd "$root/real"
+  "${run[@]}" bun add -g "${flags[@]}" "$work/bare.tgz" >"$root/log" 2>&1 || fail "$(<"$root/log")"
+  bin=$("${run[@]}" bun pm bin -g)
+  run+=(PATH="$bin:$work/tools$only_bun")
+  if "${run[@]}" pi-hand --version 2>/dev/null; then fail "$name: expected the published file to need Node"; fi
+  said=$("${run[@]}" bun run pi-hand --setup) || fail "$name: $said"
+  if [[ $name == binary && ! -f $root/lib/bun.lockb ]]; then fail 'Expected a binary lock'; fi
+  file=$(realpath "$bin/pi-hand")
+  [[ $said == "\"$file\" now starts with Bun"* ]] || fail "$name: $said"
+  use_shell "$file"
+  ln -s "$modules" "$(dirname "$file")/../node_modules"
+  [[ $("${run[@]}" pi-hand --version) == "pi-hand $version" ]] || fail "$name: $said"
+}
+layouts=(default linked-home linked-prefix folders lib config isolated dev optional peer binary)
+for name in "${layouts[@]}"; do layout "$name"; done
+echo "Bun launcher: setup in ${#layouts[@]} real Bun installs, only Bun, only Node, both, neither and npm shim passed."

@@ -111,6 +111,7 @@ function unreadable({ launch, checkout, platform, ...start }: Start) {
 const standalone = new Set([
   "--version",
   "--doctor",
+  "--setup",
   "--update",
   "--demo",
   "--help",
