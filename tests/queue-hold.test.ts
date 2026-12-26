@@ -116,6 +116,8 @@ test("a prompt that nothing can tell apart becomes a draft, not a message", () =
   h.type(up);
   expect(h.editor.getText()).toBe("SAME");
   expect(h.drafts.hasRejected).toBe(true);
+  expect(h.screen()).toContain("One of two equal prompts was sent");
+  expect(h.screen()).not.toMatch(/Queue unchanged|Nothing left/u);
   expect(h.pi.commands).toEqual(["clear_queue"]);
   expect([h.pi.waiting, held(h)]).toEqual([[], 0]);
 });

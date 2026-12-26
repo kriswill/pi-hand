@@ -23,6 +23,7 @@ const runsCommand = (row: { text: string; foreign?: boolean }) =>
   !!row.foreign && row.text.startsWith("/");
 const unheld = "Queue unchanged · pi-hand could not pause context changes";
 const restarting = "waiting for pi-hand's extension in Pi";
+const twins = "One of two equal prompts was sent · review before resending";
 const command = "An extension queued a prompt that starts with /";
 
 // Prompts wait in Pi. When the user asks, take them all back with clear_queue,
@@ -327,7 +328,8 @@ export class QueueHandoff {
       this.host.notice(`Queue unchanged · ${taken.refused}`);
       return;
     }
-    taken.rows.filter((row) => row.uncertain).forEach(this.host.doubt);
+    const unclear = taken.rows.filter((row) => row.uncertain);
+    unclear.forEach(this.host.doubt);
     const rows = taken.rows.filter((row) => !row.uncertain);
     this.owner.load(rows, this.client.run.busy);
     if (this.halted) {
@@ -337,6 +339,9 @@ export class QueueHandoff {
       this.host.notice("Nothing left to review · already sent");
     } else if (!abandoned) {
       this.host.open(taken.sent);
+    }
+    if (unclear.length) {
+      this.host.notice(twins);
     }
   }
   private giveBack() {
