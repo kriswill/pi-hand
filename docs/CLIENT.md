@@ -338,7 +338,7 @@ Pi extension commands returned by `get_commands` are available. Input hints are 
 
 ### Waiting prompts
 
-Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review` appears above the editor. Press ↑ with an empty editor, or click the count, to take them back. If only one of your own waits and the editor is empty, ↑ returns it there with its pictures, unsent. A click does the same while Pi still holds the prompt. If pi-hand already holds it, for example because you closed the list after a Stop, a click opens a list with that one row. In all other cases a list opens and any draft stays in the editor; nothing in the list reaches the model while it is open.
+Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review` appears above the editor. Press ↑ with an empty editor, or click the count, to take them back. If only one of your own waits and the editor is empty, ↑ returns it there with its pictures, unsent. A click does the same while Pi still holds the prompt. If pi-hand already holds it, for example because you closed the list after a Stop, a click opens a list with that one row. In all other cases a list opens and any draft stays in the editor; nothing in the list reaches the model while it is open. A prompt that an extension sends meanwhile still goes to Pi.
 
 | In the list | Control |
 | --- | --- |
@@ -351,8 +351,12 @@ Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review
 
 The Esc hint says what closing does:
 
-- **Esc done, resumes:** the rest go back to Pi in order, with their pictures. This also applies if the reply ended while the list was open, so closing the list can start the next prompt.
-- **Esc done, waits for your next prompt:** nothing starts. The prompts follow behind the next one you send. This applies after a Stop (Esc, Ctrl+C or **Stop**), and whenever you open the list while Pi is idle. The count then says `wait for your next prompt`. A prompt you send before Pi has finished stopping returns to the editor with `Not queued · Pi is stopping`; send it again a moment later.
+- **Esc done, resumes:** the rest go back to Pi in order, with their pictures. This also applies if the reply ended while the list was open, so closing the list can start the next prompt. That one gets a request of its own, even if Pi is set to send all follow-ups together.
+- **Esc done, waits for your next prompt:** nothing starts. The prompts follow behind the next one you send. This applies after a Stop (Esc, Ctrl+C or **Stop**), and whenever you open the list while Pi is idle. The count then says `wait for your next prompt`. If prompts already wait, a new one that you send before Pi has finished stopping returns to the editor with `Not queued · Pi is stopping`; send it again a moment later.
+
+If you stop just after closing the list, a prompt that is already on its way to Pi can still start, like any prompt that you have just sent. Input handlers of extensions run again for each prompt that goes back.
+
+While prompts wait, in Pi or in the list, the model cannot change its own context, and `/hand context` changes wait too. If pi-hand cannot make sure of that, the list stays closed and a note says `Queue unchanged · pi-hand could not pause context changes`. If two of your prompts have the same text, but different pictures that Pi had to resize, pi-hand may be unable to tell which one the model has. It then sends neither by itself: one returns to the editor and `/recover` brings the other.
 
 If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cancels the wait. If you write or attach something meanwhile, the list stays closed, the prompts go back unchanged and a note says `Queue unchanged · open it again when ready`. *Already sent* means that the model has that prompt or is about to get it, so it cannot be cancelled. Press Esc to stop the run instead.
 
