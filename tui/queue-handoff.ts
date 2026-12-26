@@ -274,9 +274,14 @@ export class QueueHandoff {
   private tell() {
     this.hold.tell(this.wanted || this.holding);
   }
+  // After a Stop, only the user's next prompt lets the doubtful ones out.
   private leaveIt(why: string) {
     this.wanted = false;
-    this.host.notice(`Queue unchanged · ${why}`);
+    this.host.notice(
+      this.halted && this.pi.doubt
+        ? `${why} · sent after your next prompt`
+        : `Queue unchanged · ${why}`,
+    );
   }
   private ask() {
     if (this.returning || !this.host.ready()) {

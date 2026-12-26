@@ -165,6 +165,30 @@ describe("nobody can tell which row has the picture", () => {
     pi.receive(listed());
     pi.receive(announced("LOOKED"));
     expect([pi.count, pi.doubt]).toEqual([0, undefined]);
+    expect(pi.leave()).toEqual([]);
+  });
+  test("the prompt is a draft, once, until both rows are announced", () => {
+    const rows = [listed("look"), listed("look", "LOOKED")];
+    for (const sent of [[], [listed("LOOKED"), announced("look")]]) {
+      const pi = doubt([look], ...rows, reply("1"), ...sent);
+      expect(pi.leave()).toEqual([{ ...look, uncertain: true }]);
+    }
+  });
+  test("a note about a picture belongs to the longest text that fits", () => {
+    const long = { ...look, id: 2, text: "look\n\nmore" };
+    const texts = ["look", long.text] as const;
+    const pi = doubt([look], listed("look"), reply("1"));
+    pi.sent("2", long);
+    for (const event of [
+      listed(...texts),
+      reply("2"),
+      listed("look"),
+      listed(),
+      announced(`${long.text}\n\n[Image: resized]`),
+    ]) {
+      pi.receive(event);
+    }
+    expect(pi.entries.map(({ input }) => input?.id)).toEqual([1]);
   });
   test("one new row, or none with a picture, is no doubt", () => {
     expect(doubt([look], listed("LOOKED"), reply("1")).doubt).toBeUndefined();

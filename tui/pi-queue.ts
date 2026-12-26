@@ -22,6 +22,8 @@ type Row = {
   // Why nobody can tell what this row is. Pi sends each prompt once, with its
   // own pictures, so it is left alone.
   doubt?: string;
+  // The new rows that one prompt with pictures may have got.
+  rivals?: ReadonlyArray<Row>;
 };
 export type Queued = WaitingInput & { readonly id?: number };
 const queued = ({ text, lane, input }: Row): Queued =>
@@ -97,23 +99,29 @@ const images = (message: Message) =>
     : [];
 const shots = ({ input }: Row) =>
   input?.pictures.map(({ picture }) => picture.data) ?? [];
-// Pi may add notes about resized pictures below the text it announces.
+// Pi may add notes about resized pictures below the text it announces. No note
+// has a blank line, so the longest text that fits is the prompt's own.
 const find = (rows: ReadonlyArray<Row>, text: string) =>
   rows.find((row) => row.text === text) ??
-  rows.find(
-    (row) =>
-      (!row.input || shots(row).length) && text.startsWith(`${row.text}\n\n`),
-  );
+  rows
+    .filter(
+      (row) =>
+        (!row.input || shots(row).length) && text.startsWith(`${row.text}\n\n`),
+    )
+    .toSorted((a, b) => b.text.length - a.text.length)[0];
 // Which of the rows with one text was announced. If Pi changed the pictures, it
 // is the first in its lane. With different ones in both lanes, or after an
-// earlier doubt, nothing tells.
+// earlier doubt, nothing tells. Nor does a picture that waits in both lanes, if
+// a different one waits too: which lane went decides about that one.
 function tell(rows: ReadonlyArray<Row>, message: Message) {
   const sent = images(message);
-  const exact = rows.find((row) => isDeepStrictEqual(shots(row), sent));
-  if (exact && exact.text === contents(message)) {
-    return { row: exact, sure: true };
-  }
   const able = rows.filter((row) => !row.input || shots(row).length);
+  const alike = rows.filter((row) => isDeepStrictEqual(shots(row), sent));
+  const [exact] = alike;
+  if (exact && exact.text === contents(message)) {
+    const one = alike.every(({ lane }) => lane === exact.lane);
+    return { row: exact, sure: one || able.every((x) => alike.includes(x)) };
+  }
   const row = able[0] ?? rows[0];
   const sure = able.every(
     (other) =>
@@ -122,6 +130,12 @@ function tell(rows: ReadonlyArray<Row>, message: Message) {
   );
   return { row, sure };
 }
+
+// Whether another row leaves open what this one was.
+const doubts =
+  ({ text, rivals }: Row) =>
+  (other: Row) =>
+    !!other.doubt && (other.text === text || !!rivals?.includes(other));
 
 // The bundled extension reports this from Pi's context hook: after every
 // announcement of the turn, before its request.
@@ -323,6 +337,19 @@ export class PiQueue {
       this.leaving = undefined;
     }
   }
+  private went(equal: ReadonlyArray<Row>, message: Message) {
+    const { row, sure } = tell(equal, message);
+    if (row) {
+      row.gone = true;
+    }
+    if (row && (!sure || row.rivals)) {
+      this.suspects.push(row);
+    }
+    for (const other of sure ? [] : equal) {
+      other.doubt = twins;
+    }
+    return row;
+  }
   // Pi has taken this one. It may have done so before our clear.
   private announced(message: Message) {
     const cleared = this.asked?.cleared;
@@ -334,24 +361,13 @@ export class PiQueue {
     const equal = [...known, ...this.entries].filter(
       ({ text }) => text === like?.text,
     );
-    const { row, sure } = tell(equal, message);
-    if (row) {
-      row.gone = true;
-    }
-    if (row && !sure) {
-      this.suspects.push(row);
-      for (const other of equal) {
-        other.doubt = twins;
-      }
-    }
+    const row = this.went(equal, message);
     if (cleared) {
       cleared.rows = cleared.rows.filter((other) => other !== row);
     }
     this.rows = this.rows.filter((other) => !other.gone || !other.hidden);
     const rest = [...(cleared?.rows ?? []), ...this.entries];
-    this.suspects = this.suspects.filter(({ text }) =>
-      rest.some((other) => other.doubt && other.text === text),
-    );
+    this.suspects = this.suspects.filter((row) => rest.some(doubts(row)));
   }
   // Pi adds at the end of a lane, and removes the first of equal texts.
   private update(e: Update) {
@@ -386,6 +402,7 @@ export class PiQueue {
         row.sure = true;
       } else if (input.pictures.length) {
         row.doubt = unowned;
+        row.rivals = rows;
       }
     }
   }

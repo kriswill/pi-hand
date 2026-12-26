@@ -34,8 +34,14 @@ export class QueueHold {
     if (e.type !== "extension_ui_request") {
       return false;
     }
-    if (e.method === "input" && e.title === waitingTitle) {
-      [this.noted, this.session] = e.placeholder?.split(" ") ?? [];
+    // Another extension may use the title. Its question goes to the user.
+    const [, noted, session] =
+      e.method === "input" && e.title === waitingTitle
+        ? (/^(new|waiting|clear) ([\w.-]+)$/u.exec(e.placeholder ?? "") ?? [])
+        : [];
+    if (session) {
+      this.noted = noted;
+      this.session = session;
       this.question = e.id;
       this.ended = false;
       return true;

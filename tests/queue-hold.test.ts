@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { altEnter, del, down, enter, esc, up } from "./queue-fixture.ts";
 import { connected } from "./queue-pi.ts";
+import { required } from "./required.ts";
 import { state } from "./session-fixture.ts";
 
 const list = "Queue paused";
@@ -136,6 +137,21 @@ test("while a row is in doubt the list stays closed, and says why", () => {
   h.type("C", altEnter, "D", altEnter);
   expect(h.queue?.handoff.pi.doubt).toBeUndefined();
 });
+test("after a Stop the note says what lets doubtful prompts out", () => {
+  using h = queued("A", "B");
+  h.type("\u0003");
+  h.pi.settle(true);
+  h.queue?.handoff.pi.entries.forEach((entry) => {
+    entry.doubt = "a picture may belong to either of two prompts";
+  });
+  h.type(up);
+  const note = h.frame().find((row) => row.includes("a picture may"));
+  expect(note).toEndWith("two prompts · sent after your next prompt");
+  expect(note?.length).toBeLessThanOrEqual(80);
+  h.type("NEXT", enter);
+  h.pi.finish();
+  expect(h.pi.delivered).toEqual(["NEXT", "A", "B"]);
+});
 describe("without a confirmation the queue stays as it was", () => {
   test("the extension does not hear", () => {
     using h = queued("A", "B");
@@ -160,17 +176,31 @@ describe("without a confirmation the queue stays as it was", () => {
     h.type(down, up);
     expect(h.screen()).toContain(list);
   });
-  test("a question with another name goes to the user", () => {
-    using h = queued("A", "B");
-    h.pi.emit({
-      type: "extension_ui_request",
-      id: "other",
-      method: "input",
-      title: "pi-hand:waiting for you",
+  const ours = "pi-hand:waiting";
+  const { sessionId } = state.data;
+  for (const [title, placeholder] of [
+    ["pi-hand:waiting for you", `new ${sessionId}`],
+    [ours, undefined],
+    [ours, "waiting"],
+    [ours, "Your name"],
+    [ours, `clear ${sessionId} x`],
+  ] as const) {
+    test(`another extension's question: ${title}, ${placeholder}`, () => {
+      using h = queued("A", "B");
+      const { hold } = required(h.queue).handoff;
+      const before = [hold.session, hold.blocks, hold.ended];
+      h.pi.emit({
+        type: "extension_ui_request",
+        id: "other",
+        method: "input",
+        title,
+        placeholder,
+      });
+      expect(h.client.dialog.active).toBe(true);
+      expect(h.sent).toEqual([]);
+      expect([hold.session, hold.blocks, hold.ended]).toEqual(before);
     });
-    expect(h.client.dialog.active).toBe(true);
-    expect(h.sent).toEqual([]);
-  });
+  }
 });
 describe("a hold leaves no trace", () => {
   test("Escape before the answer ends it, and asks Pi for nothing", () => {

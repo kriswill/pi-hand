@@ -93,7 +93,143 @@ async function equals(lab: Lab, first: number) {
   assert.equal(pictures(lab, "SAME").size, first + 1, "each picture once");
   assert.ok(screen.includes("Queue unchanged · two equal prompts wait"));
 }
+// Pi takes two follow-ups at once, before it announces a third prompt that
+// steers. Every picture must arrive once, with its own text.
+async function mixed(
+  lab: Lab,
+  second: string,
+  steer: (first: string) => Promise<string>,
+) {
+  await lab.begin();
+  const small = await lab.picture();
+  await lab.queue(later, "SAME");
+  await lab.picture(3000);
+  // As a paste, for the blank line.
+  lab.terminal.write(`\u001b[200~${second}\u001b[201~`);
+  await Bun.sleep(pause);
+  lab.keys(later);
+  await lab.sees("[2 queued]");
+  lab.block("gap");
+  lab.last.end();
+  await lab.sees("END-1");
+  await Bun.sleep(pause);
+  const steered = await steer(small);
+  await lab.queue("Enter", "SAME", "TAIL");
+  lab.allow("gap");
+  await lab.sees("REPLY-2");
+  await Bun.sleep(pause);
+  const screen = await look(lab);
+  await lab.settled();
+  // Requests repeat what went before, and drop its pictures.
+  const sent = lab.turns.flatMap(({ body }, i) => {
+    const before = i ? prompts(required(lab.turns[i - 1]).body).length : 0;
+    return prompts(body)
+      .slice(before)
+      .flatMap(({ text, pictures: got }) =>
+        got.map((picture) =>
+          JSON.stringify([
+            text.replace(/\n\n\[Image: .*$/su, ""),
+            picture === small || picture === steered ? picture : "wide",
+          ]),
+        ),
+      );
+  });
+  assert.deepEqual(
+    sent.toSorted(),
+    [
+      ["SAME", small],
+      ["SAME", steered],
+      [second, "wide"],
+    ]
+      .map((shot) => JSON.stringify(shot))
+      .toSorted(),
+  );
+  assert.equal(starts(lab, "TAIL").length, 1);
+  return screen;
+}
 export const doubting: Record<string, Scene> = {
+  "one picture in both lanes beside a resized one": {
+    settings: { followUpMode: "all" },
+    async run(lab) {
+      const screen = await mixed(lab, "SAME", async (first) => {
+        lab.keys("/image picture-1.png", "Enter");
+        await lab.sees("picture-1.png");
+        return first;
+      });
+      assert.ok(screen.includes("Queue unchanged · two equal prompts wait"));
+    },
+  },
+  "a prompt whose first lines are another prompt": {
+    settings: { followUpMode: "all" },
+    async run(lab) {
+      const screen = await mixed(lab, "SAME\n\nMORE", () => lab.picture());
+      // Nothing is in doubt here.
+      assert.match(screen, /Queue paused/u);
+    },
+  },
+  "different prompts with pictures of every size still open": {
+    async run(lab) {
+      await lab.begin();
+      const one = await lab.picture();
+      await lab.queue(later, "ONE");
+      await lab.picture(3000);
+      await lab.queue(later, "TWO");
+      const three = await lab.picture();
+      await lab.queue(later, "THREE");
+      await lab.review("ONE", "TWO", "THREE");
+      await lab.close();
+      await lab.settled();
+      const sent = lab.turns.map(({ body }) => required(prompts(body).at(-1)));
+      assert.deepEqual(
+        sent.map(({ text }) => text.split("\n")[0]),
+        ["START", "ONE", "TWO", "THREE"],
+      );
+      assert.deepEqual(
+        [sent[1]?.pictures, sent[2]?.pictures.length, sent[3]?.pictures],
+        [[one], 1, [three]],
+      );
+    },
+  },
+  "a rewritten prompt comes back from the session it was left in": {
+    async run(lab) {
+      await lab.begin();
+      lab.block("twist");
+      await lab.picture();
+      lab.keys("look", later);
+      await lab.sees("[2 queued]");
+      lab.allow("twist");
+      lab.last.end();
+      // Pi sends the hook's "look". The user's waits as LOOKED.
+      await lab.turn(2);
+      await lab.sees("[1 queued]");
+      lab.keys("/leave", "Enter");
+      await lab.sees("Drafts held in memory");
+      lab.keys("/recover parked", "Enter");
+      await lab.sees(/›[^\n]*look/u);
+      await lab.sees("Pi may already have accepted");
+      await lab.sees("picture-1.png");
+      lab.keys("C-c");
+    },
+  },
+  "doubtful prompts after a Stop, and then /new": {
+    async run(lab) {
+      await lab.begin();
+      lab.block("twist");
+      await lab.picture();
+      lab.keys("look", later);
+      await lab.sees("[2 queued]");
+      lab.allow("twist");
+      lab.keys("Escape");
+      await lab.sees(`[2 queued] · ${wait}`);
+      lab.keys("Up");
+      await lab.sees(/two prompts · sent after your next prompt$/mu);
+      lab.keys("/new", "Enter");
+      await lab.sees("Drafts held in memory");
+      lab.keys("/recover parked", "Enter");
+      await lab.sees(/›[^\n]*look/u);
+      lab.keys("C-c");
+    },
+  },
   "a session that an extension opens gets no prompt held here": another("here"),
   "a session that an extension opens gets no prompt left in Pi":
     another("in Pi"),
