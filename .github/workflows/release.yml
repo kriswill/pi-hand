@@ -53,7 +53,7 @@ jobs:
         shell: bash
         run: |
           tar -xOzf pi-hand.tgz package/package.json > manifest.json
-          jq -e '.name == "@kriswill/pi-hand" and .license == "MIT" and (.private != true) and (.scripts == null) and (.optionalDependencies == null) and (.dependencies == null) and .repository.url == "git+https://github.com/kriswill/pi-hand.git"' manifest.json
+          jq -e '.name == "@kriswill/pi-hand" and .license == "MIT" and (.private != true) and (.scripts == null) and (.optionalDependencies == null) and (has("bundleDependencies") or has("bundledDependencies") | not) and (.dependencies == {"smol-toml": "1.9.1"}) and .repository.url == "git+https://github.com/kriswill/pi-hand.git"' manifest.json
           version=$(jq -r .version manifest.json)
           if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
             echo "::error::Expected a stable or RC JavaScript version"; exit 1

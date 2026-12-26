@@ -38,7 +38,13 @@ export function checkManifest(pkg: unknown, version: string) {
     isDeepStrictEqual(field(pkg, "dependencies"), dependencies),
     "Unexpected npm dependencies",
   );
-  for (const key of ["scripts", "optionalDependencies"]) {
+  // A bundled copy would be installed instead of the reviewed dependency.
+  for (const key of [
+    "scripts",
+    "optionalDependencies",
+    "bundleDependencies",
+    "bundledDependencies",
+  ]) {
     requireThat(field(pkg, key) === undefined, `Unexpected npm ${key}`);
   }
 }
