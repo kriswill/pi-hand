@@ -12,6 +12,7 @@ repo=$PWD
 app=$work/pi-hand
 pi=$PWD/node_modules/@earendil-works/pi-coding-agent
 node=$(command -v node)
+version=$("$node" -p 'require("./node_modules/@earendil-works/pi-coding-agent/package.json").version')
 mkdir -p "$work/bin" "$work/home" "$work/project" "$work/npm prefix/node_modules/@earendil-works"
 for tool in bash sh cat grep sleep env; do ln -s "$(command -v "$tool")" "$work/bin/$tool"; done
 ln -s "$pi" "$work/npm prefix/node_modules/@earendil-works/pi-coding-agent"
@@ -32,17 +33,18 @@ if run "$app/install.mjs" 2>/dev/null; then echo 'Existing install overwritten';
 run "$client" --version
 prefix="$work/managed/bin"
 root=$work/managed/install
-mkdir -p "$prefix" "$root/releases/1.10.0/node_modules/@earendil-works"
+mkdir -p "$prefix" "$root/releases/$version/node_modules/@earendil-works"
 touch "$prefix/pi.cmd" "$prefix/pi-launcher.js"
 printf '%s' '{"kind":"pi-managed-install","schemaVersion":1,"layout":"releases-v1"}' > "$root/managed-install.json"
-printf '1.10.0\r\n' > "$root/current-version"
-ln -s "$pi" "$root/releases/1.10.0/node_modules/@earendil-works/pi-coding-agent"
+printf '%s\r\n' "$version" > "$root/current-version"
+ln -s "$pi" "$root/releases/$version/node_modules/@earendil-works/pi-coding-agent"
 dest="$work/Zoë's installed client"
 run "$app/install.mjs" --destination "$dest"
 run "$dest/windows/start.mjs" --self-test
-printf '1.9.0\r\n' > "$root/current-version"
-if run "$dest/windows/start.mjs" --version 2>/dev/null; then echo 'Stale Pi accepted'; exit 1; fi
 printf '1.10.0\r\n' > "$root/current-version"
+if run "$dest/windows/start.mjs" --version >"$work/stale" 2>&1; then echo 'Stale Pi accepted'; exit 1; fi
+grep -qF 'The Windows ZIP requires managed Pi' "$work/stale"
+printf '%s\r\n' "$version" > "$root/current-version"
 run "$dest/windows/start.mjs" --version
 # Node has no TOML parser: settings can only be read with the bundled one.
 reader="$work/settings home"

@@ -135,7 +135,7 @@ Bun lint runs the pinned Cloudflare Oxlint preset with type-aware rules. Bun 1.5
 
 Use the same typing standard in fixtures and production. TypeScript strict mode is supplemented by checked indexed access, explicit returns and overrides, switch fallthrough checks, and errors for unreachable code and unused declarations. Prefer a discriminated union for mutually exclusive states and a narrow interface for a dependency. Treat external data as `unknown` until checked. Validate every field the declared type promises, not just a tag. Do not use `any`, chained casts, non-null assertions or suppressions to satisfy the checker. Construct complete test values or use real in-memory Pi services.
 
-Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. Compiled executables are built and tested only on `native-bun`.
+Run these from the repository root with Bun 1.5.0 and Pi 1.12.0. Compiled executables are built and tested only on `native-bun`.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -229,7 +229,13 @@ This project was developed with substantial AI assistance. Coding agents wrote a
 
 `bash scripts/check-upstream.sh latest` packs the current extension, installs the npm stable Pi CLI in a temporary directory and tests actual loopback requests against that host. This checks extension loading, off/on behavior, prompts, tool restrictions and Bash output, not standalone UI or full upstream compatibility. `bash scripts/check-upstream.sh next` tests a published preview if available, otherwise prints a skip notice.
 
-The separate **Pi extension compatibility** workflow runs weekly and on manual dispatch. Investigate stable failures; the preview job is advisory. Neither changes dependency pins, publishes a package or gates the release. `bun run ci` still qualifies the packaged standalone runtime against pinned Pi 1.10.0.
+The separate **Pi extension compatibility** workflow runs weekly and on manual dispatch. Investigate stable failures; the preview job is advisory. Neither changes dependency pins, publishes a package or gates the release. `bun run ci` still qualifies the packaged standalone runtime against pinned Pi 1.12.0.
+
+### Pi 1.12.0 upgrade
+
+Pi 1.10.0 and 1.12.0 ship the same RPC server implementation, RPC declarations and RPC documentation. There is no command, reply or event migration for the standalone terminal. Pi still owns queue delivery, session changes and settlement; the frontend still waits for `agent_settled`. The extension hooks pi-hand uses are unchanged, so `pi --hand` and its flags work as before.
+
+Pi now supports image and decision models in `models.json`, separate from chat models. Pi also chooses Radius's recommended model when no explicit, resumed or saved selection takes precedence, and handles credential refreshes across session replacement. The Radius billing badge and the `@` file completion change are native Pi UI features; pi-hand does not add the badge or change its input handling in this upgrade. Pi 1.12.0 also carries a semver parsing fix and corrects timing in a Bash timeout message. TypeBox stays at 1.3.27 to match Pi.
 
 ### Working checkpoints in development
 
