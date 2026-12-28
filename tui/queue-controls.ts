@@ -163,8 +163,9 @@ export class QueueControls {
     private readonly shutdown: () => void,
     private readonly windows = process.platform === "win32",
   ) {
-    this.now = new QueueReady(client, drafts, owner);
+    this.now = new QueueReady(client, drafts, owner, windows);
     this.handoff = new QueueHandoff(client, owner, {
+      windows,
       leave: () => this.left(),
       park: (session, rows) => drafts.park(session, rows),
       doubt: (row) => drafts.restore(row),
@@ -429,12 +430,9 @@ export class QueueControls {
     }
   }
   handle(data: string) {
-    return !isKeyRelease(data) && this.route(data);
+    return !isKeyRelease(data) && (this.guard(data) || this.route(data));
   }
   private route(data: string) {
-    if (this.guard(data)) {
-      return true;
-    }
     const escape = matchesKey(data, "escape");
     if (this.panel) {
       this.escapeDown ||= escape;
@@ -457,9 +455,9 @@ export class QueueControls {
   // One physical Escape acts on one surface. After the queue has used it, or
   // while prompts wait here, a question or the running job needs a new press.
   private escape(data: string) {
-    const { dialog, run, session, redraw } = this.client;
+    const { dialog, redraw } = this.client;
     if (dialog.active) {
-      const ours = this.fenced || this.pending;
+      const ours = this.fence || this.pending;
       if (this.escapeDown || (ours && isKeyRepeat(data))) {
         return true;
       }
@@ -470,7 +468,7 @@ export class QueueControls {
       return false;
     }
     this.escapeDown = true;
-    if (run.busy || (this.windows && session.shell.running)) {
+    if (this.now.working) {
       this.notice = stops(this.windows, this.kept);
       redraw();
     }
@@ -520,7 +518,7 @@ export class QueueControls {
       count: handoff.label(now.open && !now.drafted, now.open),
       notice: handoff.waiting
         ? handoff.awaited
-        : shown(this.notice, now.open) ||
+        : shown(this.notice, now.open, this.fenced && now.working) ||
           unsent(recovered, client.menu.followUpKey),
     };
   }

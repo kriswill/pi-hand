@@ -7,6 +7,7 @@ import { catalog } from "../tui/commands.ts";
 import { ReloadDraft } from "../tui/reload.ts";
 import { del, down, enter, esc, host, up } from "./queue-fixture.ts";
 import { fixture, state } from "./session-fixture.ts";
+import { connected } from "./queue-pi.ts";
 import { response } from "./retained-fixture.ts";
 
 type Host = ReturnType<typeof host>;
@@ -307,8 +308,36 @@ describe("text selected in pi-hand", () => {
   });
 });
 
+const notice = "↓ then Esc stops the job";
+describe("Windows: the hint is shown only while it is true", () => {
+  test("the hint goes with the key's release, and with the run", () => {
+    using h = host(92, true, true);
+    const screen = () => h.frame().join("\n");
+    list(h);
+    h.key(esc, "\u001b[27;1:2u");
+    expect(screen()).toContain(notice);
+    expect(screen()).not.toContain("esc to interrupt");
+    h.key(released);
+    expect(screen()).not.toContain(notice);
+    expect(screen()).toContain("esc to interrupt");
+    h.key(up, esc, esc);
+    expect(screen()).toContain(notice);
+    settle(h);
+    expect(screen()).not.toContain(notice);
+  });
+  test("an edit that was kept is still named when the hint goes", () => {
+    using h = host(56, true, true);
+    list(h);
+    h.key(del);
+    Object.defineProperty(h.client.terminal, "rows", { value: 9 });
+    h.frame();
+    h.key(esc, esc);
+    expect(h.frame().join("\n")).toContain(notice);
+    h.key(released);
+    expect(h.frame().join("\n")).toContain("Edit kept · click count to open");
+  });
+});
 describe("Windows: Escape after the queue list", () => {
-  const notice = "↓ then Esc stops the job";
   test("one held Escape closes the list and never stops the job", () => {
     using h = host(92, true, true);
     list(h);
@@ -353,6 +382,80 @@ describe("Windows: Escape after the queue list", () => {
     h.key(down, esc);
     expect(h.sent).toEqual([{ type: "abort_bash" }]);
   });
+});
+for (const windows of [true, false]) {
+  for (const closing of ["Done", "Escape"]) {
+    test(`a held Escape only cancels a question after ${closing}, windows=${windows}`, () => {
+      using h = host(92, true, windows);
+      h.key("one", enter, "two", enter);
+      h.key(up);
+      if (closing === "Done") {
+        h.click("[Done]");
+      } else {
+        h.key("\u001b[27u", released);
+      }
+      while (h.owner.take("steer")) {
+        // The prompts go out, so only the closed list guards Escape.
+      }
+      ask(h);
+      h.frame();
+      h.key("\u001b[27u", "\u001b[27;1:2u", "\u001b[27;1:2u");
+      expect(h.client.dialog.active).toBe(false);
+      expect(h.sent).toEqual([
+        { type: "extension_ui_response", id: "q", cancelled: true },
+      ]);
+      // A new press is for the job, where only Escape stops it.
+      h.key(released, "\u001b[27u");
+      expect(h.sent.slice(1)).toEqual(windows ? [abort] : []);
+    });
+  }
+  test(`a run stops while Pi still returns its queue, windows=${windows}`, () => {
+    using h = connected(92, windows ? "Ctrl+Q" : "Alt+Enter", windows);
+    const later = windows ? "\u0011" : "\u001b[13;3u";
+    h.type("A", later, "B", later);
+    h.key(up);
+    // Pi reads that the list is wanted and takes A. Its queue is asked for.
+    h.pi.read(1);
+    h.pi.take();
+    h.pi.announce();
+    h.pi.signal();
+    const asked = () =>
+      h.sent.filter((x) => JSON.stringify(x) === '{"type":"clear_queue"}');
+    expect(asked()).toHaveLength(1);
+    expect(h.screen()).toContain("Esc cancels");
+    const stopped = () =>
+      h.sent.some((x) => JSON.stringify(x) === '{"type":"abort"}');
+    h.key(esc);
+    expect(h.screen().includes("Esc cancels")).toBe(!windows);
+    expect(stopped()).toBe(false);
+    h.key(released);
+    expect(h.screen().includes("esc to interrupt")).toBe(windows);
+    h.key(esc);
+    expect(stopped()).toBe(windows);
+    if (!windows) {
+      h.key(down, esc);
+      expect(stopped()).toBe(false);
+      h.key(ctrlC);
+      expect(stopped()).toBe(true);
+    }
+    h.pi.read();
+    h.pi.settle(true);
+    // Collected, and waiting for the user.
+    expect(h.queue?.open).toBe(false);
+    expect(h.screen()).toContain("[1 queued here] · wait for your next prompt");
+    expect(h.pi.delivered).toEqual(["A"]);
+  });
+}
+test("Windows: a cancelled request, held Escape, then another key", () => {
+  using h = connected(92, "Ctrl+Q", true);
+  h.type("A", "\u0011");
+  h.key(up);
+  h.pi.read(1);
+  h.key(esc, esc);
+  expect(h.screen()).toContain("↓ then Esc stops the job");
+  expect(h.sent).not.toContainEqual(abort);
+  h.key(down, esc);
+  expect(h.sent.at(-1)).toEqual(abort);
 });
 test("Windows: Ctrl+C does not restart the typed quit answer", () => {
   using h = host(92, true, true);

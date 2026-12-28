@@ -41,7 +41,7 @@ Click the tool row to expand its command and output. To quit on Windows, enter `
 
 **Ctrl+C only copies.** Drag over text to select it: pi-hand copies it when you release the mouse, and Ctrl+C copies it again. With nothing selected, Ctrl+C does nothing. It never stops a run, cancels a command, closes a list or dialog, or changes your draft. For Windows Terminal's own selection, use Shift+drag; the terminal then handles Ctrl+C itself.
 
-**Esc stops and closes.** It stops a run or a shell command, and closes a menu, picker or dialog. If something is open during a run, the first Esc closes it and the next one stops the run. After Esc closes the list of [waiting prompts](#waiting-prompts), some terminals cannot tell a held Esc from a second press. pi-hand then shows `↓ then Esc stops the job`: press ↓ or another key, then Esc.
+**Esc stops and closes.** It stops a run or a shell command, and closes a menu, picker or dialog. If something is open during a run, the first Esc closes it and the next one stops the run. After Esc closes the list of [waiting prompts](#waiting-prompts) or cancels the wait for it, some terminals cannot tell a held Esc from a second press. pi-hand then shows `↓ then Esc stops the job`: press ↓ or another key, then Esc.
 
 Plain console questions outside pi-hand's screen, such as Pi's sign-in, still use Ctrl+C to cancel. In WSL, Ctrl+C works as on Linux.
 

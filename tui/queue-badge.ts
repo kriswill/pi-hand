@@ -14,10 +14,18 @@ type Host = {
 };
 // Left out while the count takes no click.
 export const clickHint = " · click count to ";
-export const shown = (notice: string, open: boolean) =>
-  open ? notice : (notice.split(clickHint, 1)[0] ?? "");
+const escapeStops = "↓ then Esc stops the job";
+// Inert: a job runs, and Escape needs another key first.
+export function shown(notice: string, open: boolean, inert: boolean) {
+  const stale = !inert && notice.endsWith(escapeStops);
+  const edit = notice.startsWith("Edit kept")
+    ? `Edit kept${clickHint}open`
+    : "";
+  const text = stale ? edit : notice;
+  return open ? text : (text.split(clickHint, 1)[0] ?? "");
+}
 export const stops = (windows: boolean, kept?: QueuePanel) =>
-  `${kept?.edited ? "Edit kept · " : ""}${windows ? "↓ then Esc" : "Ctrl+C"} stops the job`;
+  `${kept?.edited ? "Edit kept · " : ""}${windows ? escapeStops : "Ctrl+C stops the job"}`;
 export const unsent = (lane: Lane | undefined, key: string) =>
   lane
     ? ` Unsent · ${lane === "followUp" ? `${key} later` : "Enter steers"}`
