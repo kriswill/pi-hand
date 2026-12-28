@@ -56,6 +56,30 @@ export class Submission {
     this.dispatch(action, text, followUp);
   };
 
+  // The same as /context, from a key or a click: the draft stays where it is.
+  openContext = () => {
+    const { client, controls } = this;
+    const { chat, menu, session, devHandoff } = client;
+    const action = resolveCommand("/context", menu.items, false);
+    if (menu.choosing || client.dialog.active) {
+      return;
+    }
+    menu.dismiss();
+    if (!this.allowSubmit("/context")) {
+      chat.note("Command unavailable in this isolated session.", true);
+    } else if (session.shell.running) {
+      chat.note("Wait for the shell or press Esc to cancel.");
+    } else if (!session.ready || controls.drafts.pending) {
+      chat.note("Pi is busy preparing the session. Try again when ready.");
+    } else if (action.kind === "error") {
+      chat.note(action.message, true);
+    } else {
+      devHandoff?.reset();
+      this.sendContext("/context", true);
+    }
+    client.redraw();
+  };
+
   private reload(arg: string) {
     if (arg) {
       this.client.chat.note("Use /reload without arguments.", true);
@@ -383,7 +407,7 @@ export class Submission {
       !slash && !this.controls.restart.reload?.pending,
     );
   }
-  private sendContext(text: string) {
+  private sendContext(text: string, kept = false) {
     const { api } = this.client;
     const { drafts } = this.controls;
     const id = api.send({
@@ -392,7 +416,9 @@ export class Submission {
       streamingBehavior: "steer",
     });
     if (id) {
-      drafts.sent(id, { text }, true);
+      drafts.sent(id, { text, kept }, true);
+    } else if (kept) {
+      this.client.chat.note("Context did not open: nothing was sent.", true);
     } else {
       this.controls.drafts.restore({ text, unsent: true });
     }

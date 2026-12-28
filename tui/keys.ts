@@ -13,6 +13,7 @@ export class Keys {
     private readonly submit: (text: string, followUp?: boolean) => void,
     private readonly windows = process.platform === "win32",
     private readonly queue?: QueueControls,
+    private readonly openContext: () => void = () => {},
   ) {}
   private readonly pairedPaste = windowsPaste();
   bind() {
@@ -171,7 +172,18 @@ export class Keys {
     if (this.client.menu.choosing && this.windows && isCtrlZ(data)) {
       return true;
     }
-    return this.cancelShell(data) || this.shortcut(data);
+    return (
+      this.cancelShell(data) || this.contextKey(data) || this.shortcut(data)
+    );
+  }
+  private contextKey(data: string) {
+    if (!matchesKey(data, "f7")) {
+      return false;
+    }
+    if (!isKeyRepeat(data)) {
+      this.openContext();
+    }
+    return true;
   }
   private undoKey(data: string) {
     return (
@@ -233,7 +245,12 @@ export class Keys {
       this.queue?.stop();
       api.send({ type: "abort" });
     } else if (!this.windows) {
-      if (editor.getText()) {
+      const text = editor.getExpandedText();
+      if (text) {
+        // Private !! commands stay out of the history here too.
+        if (!text.trimStart().startsWith("!!")) {
+          editor.addToHistory(text);
+        }
         editor.setText("");
       } else {
         this.controls.exit();

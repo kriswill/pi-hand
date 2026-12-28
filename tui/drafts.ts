@@ -14,6 +14,8 @@ type Draft = {
   sent?: string;
   // Submitted locally, but never written to Pi.
   unsent?: boolean;
+  // The editor was never emptied for it, so there is nothing to bring back.
+  kept?: boolean;
   text: string;
   pictures?: ReadonlyArray<Attachment>;
 };
@@ -94,7 +96,7 @@ export class Drafts {
     if (!this.submitting || this.submitting.id !== id) {
       return;
     }
-    if (!success || this.submitting.blocked) {
+    if (!this.submitting.kept && (!success || this.submitting.blocked)) {
       this.client.devHandoff?.reset();
       const { owner } = this.submitting;
       if (owner && owner !== this.client.session.state?.sessionId) {

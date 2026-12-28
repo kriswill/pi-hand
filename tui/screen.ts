@@ -1,11 +1,11 @@
 import type { QueueControls } from "./queue-controls.ts";
 import { shellFooter } from "./shell-prompt.ts";
 import type { Client } from "./client.ts";
-import { VStack, truncateToWidth } from "@earendil-works/pi-tui";
-import type { Component } from "@earendil-works/pi-tui";
+import { VStack, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { ConversationViewport, lines, paint, clean } from "./view.ts";
 import { activity, wordmark } from "./activity.ts";
-import { footerLine } from "../src/presentation.ts";
+import { contextMeter, footerLine } from "../src/presentation.ts";
 import { noModel } from "./login.ts";
 import { updateLabel } from "./update.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -221,9 +221,18 @@ export function presentationFooter(
     )
   );
 }
-function footer(client: Client) {
+const same = (s: string) => s;
+function meterStart({ session, edit }: Client, room: number, covered: boolean) {
+  return covered || edit.showing()
+    ? undefined
+    : 2 + room - visibleWidth(contextMeter(room, session.usage, same, same));
+}
+function footer(client: Client, openContext: () => void): Component {
   const { terminal, session, menu, run, editor, update } = client;
-  return lines((width) => {
+  // Where the context meter starts in the first row, while it is shown.
+  let meter: number | undefined;
+  const view = lines((width) => {
+    meter = undefined;
     if (menu.active) {
       return menu.render(width);
     }
@@ -241,6 +250,7 @@ function footer(client: Client) {
       : feedback
         ? paint("muted", truncateToWidth(feedback, room))
         : paint("muted", standardFooter(client, room, name));
+    meter = meterStart(client, room, !!shell || !!feedback);
     const notice =
       update.available &&
       !run.busy &&
@@ -257,6 +267,17 @@ function footer(client: Client) {
       ),
     ];
   });
+  return {
+    ...view,
+    handleMouse({ type, button, x, y, width }: TuiMouseEvent) {
+      const hit = meter !== undefined && y === 0 && x >= meter && x < width - 2;
+      if (type !== "click" || button !== "left" || !hit) {
+        return undefined;
+      }
+      openContext();
+      return { handled: true };
+    },
+  };
 }
 
 type Slot = { component: Component; shrink?: number; visible?: () => boolean };
@@ -266,12 +287,13 @@ function promptArea(
   client: Client,
   pictures: Drafts["pictures"],
   status: Component,
+  openContext: () => void,
   queue?: QueueControls,
 ): Array<Slot> {
   const { editor, terminal } = client;
   const above = widgetArea(client, false),
     below = widgetArea(client, true),
-    foot = footer(client);
+    foot = footer(client, openContext);
   if (!queue) {
     return [status, above, pictures.panel, editor, below, foot].map(
       (component) => ({ component }),
@@ -308,6 +330,7 @@ export function mountScreen(
   drafts: Drafts,
   heldDraft: () => ReloadDraft | undefined,
   queue?: QueueControls,
+  openContext: () => void = () => {},
 ) {
   const { ui, chat, run, dialog } = client;
   const { pictures, paste } = drafts;
@@ -342,6 +365,7 @@ export function mountScreen(
         client,
         pictures,
         progress(client, drafts, viewport, heldDraft),
+        openContext,
         queue,
       ).map(({ visible, ...entry }) => ({
         ...entry,

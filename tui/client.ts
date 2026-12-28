@@ -217,8 +217,9 @@ export function wire(
   const controls = { ...shared, actions, exit, queue };
   const events = new Events(client, controls, sync);
   const submission = new Submission(client, controls, sync, allowSubmit, queue);
-  mountScreen(client, drafts, restart.heldDraft, queue);
-  const keys = new Keys(client, controls, submission.submit, windows, queue);
+  const { openContext, submit } = submission;
+  mountScreen(client, drafts, restart.heldDraft, queue, openContext);
+  const keys = new Keys(client, controls, submit, windows, queue, openContext);
   keys.bind();
 
   function exit() {
@@ -240,7 +241,7 @@ export function wire(
     shutdown,
     keys,
     events,
-    submit: submission.submit,
+    submit,
   };
 }
 

@@ -322,6 +322,8 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Submit, or steer an active run | Enter |
 | Queue a follow-up | Alt+Enter (terminal support varies); [Ctrl+Q on Windows and WSL](WINDOWS.md#follow-ups-and-new-lines) |
 | Review, cancel, edit or reorder waiting prompts | ↑ with an empty editor, or click the count ([details](#waiting-prompts)) |
+| Open the [Context Studio](#review-working-context) and keep the draft | F7, or click the `context` meter |
+| Get back a draft cleared with Ctrl+C | ↑ with an empty editor |
 | Add a line | Ctrl+J, or Shift+Enter if your terminal distinguishes it from Enter (otherwise it submits) |
 | Copy original content | Click ⧉ or type `/copy` |
 | Expand a tool group or long script | Click its row; Ctrl+O toggles all |
