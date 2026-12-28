@@ -1,4 +1,5 @@
 import { present } from "./values.ts";
+import { SessionManager } from "@earendil-works/pi-coding-agent";
 import type {
   ExtensionAPI,
   ContextWithSystemEvent,
@@ -29,7 +30,13 @@ export function setupTitles(pi: ExtensionAPI, installed: () => boolean) {
     state.eligible = undefined;
     state.session = state.suggestion = undefined;
   };
-  pi.on("session_start", reset);
+  pi.on("session_start", async ({ reason, previousSessionFile }, ctx) => {
+    reset();
+    if (reason === "fork" && ctx.mode === "rpc" && previousSessionFile) {
+      // Without a name of its own, the fork keeps the one that was copied.
+      await nameFork(pi, previousSessionFile, ctx).catch(() => {});
+    }
+  });
   pi.on("before_agent_start", reset);
   // Pi resolves prompt overrides after before_agent_start. Filter only the
   // active declaration if a late override or missing setup requires it.
@@ -134,19 +141,65 @@ function observeTitles(pi: ExtensionAPI, state: TitleState) {
     ) {
       return;
     }
-    // A synchronous session_info_changed listener may append its own name,
-    // even with identical text. Claim only a single, uncontested append.
-    const count = manager.getEntries().length;
-    pi.setSessionName(title);
-    const entries = manager.getEntries();
-    const entry = entries[count];
-    if (
-      entries.length === count + 1 &&
-      entry?.type === "session_info" &&
-      entry.name === title &&
-      state.session === manager.getSessionId()
-    ) {
-      pi.appendEntry(marker, {});
-    }
+    setName(pi, manager, title);
   });
+}
+
+// Set a name that the model may change later.
+function setName(
+  pi: ExtensionAPI,
+  manager: ExtensionContext["sessionManager"],
+  title: string,
+) {
+  // A synchronous session_info_changed listener may append its own name,
+  // even with identical text. Claim only a single, uncontested append.
+  const id = manager.getSessionId();
+  const count = manager.getEntries().length;
+  pi.setSessionName(title);
+  const entries = manager.getEntries();
+  const entry = entries[count];
+  if (
+    entries.length === count + 1 &&
+    entry?.type === "session_info" &&
+    entry.name === title &&
+    id === manager.getSessionId()
+  ) {
+    pi.appendEntry(marker, {});
+  }
+}
+
+// The original decides, not the copy: a fork before the prompt that led to the
+// name holds neither the name nor who gave it.
+async function nameFork(
+  pi: ExtensionAPI,
+  file: string,
+  { cwd, sessionManager: manager }: ExtensionContext,
+) {
+  const original = SessionManager.open(file);
+  const name = original.getSessionName();
+  if (!name) {
+    return;
+  }
+  const count = manager.getEntries().length;
+  const sessions = await SessionManager.list(cwd, manager.getSessionDir());
+  if (
+    manager
+      .getEntries()
+      .slice(count)
+      .some((e) => e.type === "session_info")
+  ) {
+    return; // Another extension was faster.
+  }
+  const taken = new Set(sessions.map((s) => s.name));
+  const base = name.replace(/ · fork \d+$/u, "");
+  let n = 1;
+  while (taken.has(`${base} · fork ${n}`)) {
+    n++;
+  }
+  const title = `${base} · fork ${n}`;
+  if (managed(original)) {
+    setName(pi, manager, title);
+  } else {
+    pi.setSessionName(title);
+  }
 }
