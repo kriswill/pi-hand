@@ -111,7 +111,7 @@ export const owning: Record<string, Scene> = {
           String.fromCodePoint(Number.parseInt(hex, 16)),
         );
       assert.ok(seen.includes(wide), shown);
-      lab.keys("l", "Enter");
+      lab.keys("Tab", "Enter");
       await lab.sees("1 edit");
       lab.keys("Escape");
       await lab.gone("[Commands]");
@@ -238,7 +238,7 @@ export const owning: Record<string, Scene> = {
       await lab.sees("Editable");
       lab.keys("d");
       await lab.sees("[ No ]");
-      lab.keys("l", "Enter");
+      lab.keys("Tab", "Enter");
       await lab.sees(/~201 −3,\d+ [^\n]*1 edit /u);
       lab.keys("Escape");
       await lab.gone("[Commands]");
@@ -257,7 +257,7 @@ export const owning: Record<string, Scene> = {
       await lab.sees(/~4,\d+ −3,\d+ [^\n]*1 edit /u);
       lab.keys("u");
       await lab.sees("[ No ]");
-      lab.keys("l", "Enter");
+      lab.keys("Tab", "Enter");
       await lab.sees(/~4,\d+ \/ [^\n]*0 edits/u);
       lab.keys("Escape");
       await lab.gone("[All]");
