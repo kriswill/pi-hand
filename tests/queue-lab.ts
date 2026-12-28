@@ -48,9 +48,10 @@ const gates = [
   "lag",
   "timer",
   "arrived",
+  "refuse",
 ] as const;
 type Gate = (typeof gates)[number];
-type End = { tool?: string; tokens?: number };
+type End = { tool?: string; title?: string; tokens?: number };
 type Turn = {
   body: RequestBody;
   // Pi asks for a summary without offering tools.
@@ -91,6 +92,7 @@ export default function (pi) {
     await new Promise((resolve) => setTimeout(resolve, 150));
     return { action: "transform", text: "LOOKED", images };
   });
+  pi.on("session_before_fork", () => ({ cancel: existsSync(${JSON.stringify(at("refuse"))}) }));
   pi.on("session_shutdown", () => held(${JSON.stringify(at("closing"))}));
   // Both start a new instance of every extension in the same session.
   pi.registerCommand("again", {
@@ -161,6 +163,11 @@ async function profile(settings: object) {
   write(
     join(agent, "prompts/review.md"),
     "---\ndescription: Review\n---\nRead every changed file. $ARGUMENTS",
+  );
+  write(join(agent, "prompts/bang.md"), "!echo $ARGUMENTS");
+  write(
+    join(agent, "skills/audit/SKILL.md"),
+    "---\nname: audit\ndescription: Audit\n---\nRead the whole log.",
   );
   write(
     join(agent, "settings.json"),
@@ -299,8 +306,8 @@ export class Lab {
         const send = (text: string) => controller.enqueue(encoder.encode(text));
         const words = mute ? {} : { content: `REPLY-${n} ` };
         send(chunk({ role: "assistant", ...words }));
-        const { tool, tokens = 100 } = await promise;
-        send(chunk(tool ? call(n, tool) : { content: `END-${n}` }));
+        const { tool, title, tokens = 100 } = await promise;
+        send(chunk(tool ? call(n, tool, title) : { content: `END-${n}` }));
         send(chunk({}, tool ? "tool_calls" : "stop"));
         send(`data: ${JSON.stringify(usage(n, tokens))}\n\n`);
         send("data: [DONE]\n\n");
@@ -461,7 +468,7 @@ export class Lab {
     this.terminal.close();
   }
 }
-const call = (n: number, command: string) => ({
+const call = (n: number, command: string, sessionTitle?: string) => ({
   tool_calls: [
     {
       index: 0,
@@ -469,7 +476,11 @@ const call = (n: number, command: string) => ({
       type: "function",
       function: {
         name: "bash",
-        arguments: JSON.stringify({ command, description: "Hold the run" }),
+        arguments: JSON.stringify({
+          command,
+          description: "Hold the run",
+          sessionTitle,
+        }),
       },
     },
   ],

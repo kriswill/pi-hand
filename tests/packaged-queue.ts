@@ -17,6 +17,7 @@ import { reloading } from "./queue-reload.ts";
 import { switching } from "./queue-switch.ts";
 import { owning } from "./queue-owner.ts";
 import { doubting } from "./queue-doubt.ts";
+import { forking } from "./fork-scenes.ts";
 import type { Scene } from "./queue-scenes.ts";
 import { required } from "./required.ts";
 
@@ -31,6 +32,7 @@ const scenes: Record<string, Scene> = {
   ...owning,
   ...doubting,
   ...holding,
+  ...forking,
 };
 const isLaunch = (value: string): value is Launch =>
   ["node", "bun", "zip"].includes(value);

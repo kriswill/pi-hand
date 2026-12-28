@@ -219,6 +219,9 @@ async function projectLayer(runtime: Runtime) {
     assert.match(held, /Check the quay\./u);
     assert.match(held, /dismissed\. Nothing was sent/u);
     assert.equal(requests.length, count, "a dismissed draft is not sent");
+    // The draft is back before the client's refresh is over. Enter sends again
+    // once the hint is there.
+    await waitFor("? for shortcuts");
     fixture.reply = "DECLINED.";
     keys("Enter");
     await waitFor("Introduction: Theirs.");

@@ -5,6 +5,8 @@ import type {
   SessionStats,
 } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
+import { relation } from "./session-file.ts";
+import type { Origin } from "./session-file.ts";
 import { clean, lines, paint } from "./view.ts";
 
 const frontend = import.meta.url.endsWith(".ts")
@@ -21,8 +23,10 @@ export function statusPanel(
   stats: SessionStats,
   profile: Profile,
   skills: number,
+  { id, origin }: { id?: string; origin?: Origin } = {},
 ) {
   const model = state.model;
+  const from = origin && relation(origin);
   const context = contextInfo(stats, model);
   const rows = [
     [
@@ -35,6 +39,8 @@ export function statusPanel(
     ...(state.sessionName
       ? [["Title", state.sessionName.replaceAll(/\p{Cf}/gu, " ")] as const]
       : []),
+    ...(id ? [["ID", id] as const] : []),
+    ...(from ? [[from.label, from.value] as const] : []),
     ["Frontend", `${frontend} · ${process.platform}-${process.arch}`],
     ["Account", profile.account || "not reported by Pi"],
     ["Credentials", profile.auth || "not reported by Pi"],

@@ -4,7 +4,10 @@ import type {
   RpcSessionState,
   RpcResponse,
 } from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
 import { pressureNotice, pressureWatch } from "./pressure.ts";
+import { shortIds } from "./resume.ts";
+import { findOrigin } from "./session-file.ts";
 import { statusPanel } from "./status.ts";
 
 export class SessionStats {
@@ -80,30 +83,38 @@ export class SessionStats {
   }
 
   receive(e: Reply<"get_session_stats">) {
-    const { ui, chat, session } = this.client;
     if (this.statusRequest && e.id === this.statusRequest.id) {
-      const { state: snapshot, command } = this.statusRequest;
+      const { state, command } = this.statusRequest;
       this.statusRequest = undefined;
-      if (
-        snapshot &&
-        snapshot.sessionId === e.data.sessionId &&
-        snapshot.sessionId === session.state?.sessionId
-      ) {
-        chat.addChild(
-          statusPanel(
-            command,
-            snapshot,
-            e.data,
-            session.profile,
-            session.skills,
-          ),
-        );
-        ui.scrollToBottom();
-      } else {
-        chat.note("Session changed. Retry /status.", true);
-      }
+      void this.panel(command, e.data, state);
     }
     this.sample(e);
+  }
+  private async panel(
+    command: "/status" | "/usage",
+    stats: Reply<"get_session_stats">["data"],
+    state?: RpcSessionState,
+  ) {
+    const { config, ui, chat, session, redraw } = this.client;
+    const file = state?.sessionFile;
+    const origin =
+      file && existsSync(file)
+        ? await findOrigin(config.cwd, file).catch(() => undefined)
+        : session.origin;
+    if (
+      state?.sessionId === stats.sessionId &&
+      state.sessionId === session.state?.sessionId
+    ) {
+      const id = file && shortIds(config.cwd)(state.sessionId);
+      const { profile, skills } = session;
+      chat.addChild(
+        statusPanel(command, state, stats, profile, skills, { id, origin }),
+      );
+      ui.scrollToBottom();
+    } else {
+      chat.note("Session changed. Retry /status.", true);
+    }
+    redraw();
   }
   private sample(e: Reply<"get_session_stats">) {
     const { chat, run, menu, session } = this.client;

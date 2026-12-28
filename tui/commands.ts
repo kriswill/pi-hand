@@ -9,6 +9,7 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { filter } from "./filter.ts";
 import { clean, lines, paint } from "./view.ts";
 
 type Remote = Extract<
@@ -21,9 +22,21 @@ export type Item = {
   group: string;
   search?: { aliases: string; models: string };
   source?: Remote["source"];
+  // Its own row, beside all that are shown, and more lines while selected. The
+  // list then keeps its order while the user filters.
+  row?: (
+    width: number,
+    shown: ReadonlyArray<Item>,
+  ) => readonly [label: string, description: string];
+  detail?: (width: number) => Array<string>;
 };
 const local = [
-  ["Conversation", "fork", "copy the current conversation into a new session"],
+  [
+    "Conversation",
+    "fork",
+    "copy this conversation, whole or up to a prompt, into a new session",
+  ],
+  ["Conversation", "clone", "copy the whole conversation into a new session"],
   [
     "Conversation",
     "context",
@@ -43,7 +56,7 @@ const local = [
     "recover a draft · parked imports from another session",
   ],
   ["Session", "new", "start a new session in this directory"],
-  ["Session", "resume", "browse other saved sessions for this project"],
+  ["Session", "resume", "browse saved sessions and forks for this project"],
   ["Session", "rename", "give this session a title: /rename TITLE"],
   ["Session", "status", "model, context, credentials and session cost"],
   [
@@ -250,30 +263,6 @@ export function helpPanel(items: Array<Item>, followUp = followUpKey()) {
   });
 }
 
-export function filter(items: Array<Item>, text: string) {
-  const q = text.toLowerCase();
-  const terms = q.split(/\s+/);
-  const ranked = items.map((item) => {
-    const name = item.name.toLowerCase();
-    let rank =
-      name === q ? 0 : name.startsWith(q) ? 1 : name.includes(q) ? 2 : Infinity;
-    if (item.search && !Number.isFinite(rank)) {
-      const { aliases, models } = item.search;
-      const direct = `${name} ${aliases}`;
-      if (terms.every((t) => direct.includes(t))) {
-        rank = 3;
-      } else if (terms.every((t) => direct.includes(t) || models.includes(t))) {
-        rank = 4;
-      }
-    }
-    return { item, rank };
-  });
-  return ranked
-    .filter((x) => Number.isFinite(x.rank))
-    .sort((a, b) => a.rank - b.rank)
-    .map((x) => x.item);
-}
-
 export class CommandMenu {
   items: Array<Item> = [];
   followUpKey = followUpKey();
@@ -284,7 +273,8 @@ export class CommandMenu {
   private choices?: {
     title: string;
     items: Array<Item>;
-    choose: (name: string) => void;
+    choose: (name: string, item: Item) => void;
+    start?: Item;
   };
   constructor(private height: () => number) {}
   get active() {
@@ -298,7 +288,8 @@ export class CommandMenu {
     this.moved = false;
   }
   change(text: string) {
-    this.index = 0;
+    const { items = [], start } = this.choices ?? {};
+    this.index = start && !text ? Math.max(0, items.indexOf(start)) : 0;
     this.moved = this.shortcuts = false;
     this.shown = this.choices
       ? filter(this.choices.items, text)
@@ -306,7 +297,12 @@ export class CommandMenu {
         ? filter(this.items, text.slice(1))
         : [];
   }
-  choose(title: string, items: Array<Item>, choose: (name: string) => void) {
+  choose(
+    title: string,
+    items: Array<Item> = [],
+    choose: (name: string, item: Item) => void = () => {},
+    start?: Item,
+  ) {
     this.choices = {
       title,
       items: items.toSorted(
@@ -315,6 +311,7 @@ export class CommandMenu {
           Number(a.description === "current"),
       ),
       choose,
+      start,
     };
     this.change("");
     const current = this.choices;
@@ -343,7 +340,11 @@ export class CommandMenu {
     if (this.choices) {
       rows.push(" " + this.choices.title);
     }
-    const count = Math.min(8, Math.max(1, limit - rows.length - 1));
+    const detail = this.shown[this.index]?.detail?.(width - 1) ?? [];
+    const count = Math.min(
+      8,
+      Math.max(1, limit - rows.length - 1 - detail.length),
+    );
     const start = Math.max(
       0,
       Math.min(this.index - Math.floor(count / 2), this.shown.length - count),
@@ -356,29 +357,42 @@ export class CommandMenu {
       Math.floor(width / 2),
       Math.max(0, ...labels.map(visibleWidth)) + 3,
     );
-    labels.forEach((label, i) => {
+    labels.forEach((name, i) => {
       const selected = start + i === this.index;
-      const gap = " ".repeat(Math.max(2, pad - visibleWidth(label)));
-      const desc = present(this.shown[start + i]).description;
+      const item = present(this.shown[start + i]);
+      const gap = " ".repeat(Math.max(2, pad - visibleWidth(name)));
+      const [label, desc] = item.row?.(width - 3, this.shown) ?? [
+        name + gap,
+        item.description,
+      ];
       rows.push(
         selected
-          ? paint("accent", ` ❯ ${label}${gap}${desc}`)
-          : `   ${label}${gap}${paint("muted", desc)}`,
+          ? paint("accent", ` ❯ ${label}${desc}`)
+          : `   ${label}${paint("muted", desc)}`,
       );
     });
-    if (!labels.length) {
-      rows.push(" No matches · Esc to cancel");
-    } else if (this.shown.length > count) {
-      rows.push(
-        paint(
-          "muted",
-          `   ${this.index + 1} of ${this.shown.length} · ↑↓ for more`,
-        ),
-      );
-    } else if (this.choices) {
-      rows.push(paint("muted", " ↑↓ move · enter select · esc cancel"));
-    }
+    rows.push(
+      ...detail.map((line) => paint("muted", ` ${line}`)),
+      ...this.hint(count),
+    );
     return rows.slice(0, limit).map((row) => truncateToWidth(row, width));
+  }
+  private hint(count: number) {
+    const { index, shown, choices } = this;
+    if (!shown.length) {
+      // While a list loads, or without one, the title says so.
+      const none = choices?.items.length === 0;
+      return [none ? " Esc to cancel" : " No matches · Esc to cancel"];
+    }
+    if (shown.length > count) {
+      return [
+        paint("muted", `   ${index + 1} of ${shown.length} · ↑↓ for more`),
+      ];
+    }
+    const enter = choices?.start ? "open" : "select";
+    return choices
+      ? [paint("muted", ` ↑↓ move · enter ${enter} · esc cancel`)]
+      : [];
   }
   handle(
     data: string,
@@ -444,7 +458,7 @@ export class CommandMenu {
       const { choose } = this.choices;
       this.dismiss();
       set("");
-      choose(name);
+      choose(name, choice);
     } else if (
       matchesKey(data, "tab") ||
       (!this.moved &&

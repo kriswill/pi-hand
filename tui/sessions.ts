@@ -1,7 +1,11 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import type { SessionInfo } from "@earendil-works/pi-coding-agent";
 import { lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { clean } from "./view.ts";
+import { sessionPath, shortIds } from "./resume.ts";
+import { oneLine, parentId, startedFrom } from "./session-file.ts";
+import { families } from "./session-list.ts";
+import type { Saved } from "./session-list.ts";
 
 export interface Target {
   path: string;
@@ -22,46 +26,53 @@ export function unchanged(target: Target) {
     return false;
   }
 }
-export async function revalidate(cwd: string, active: string, target: Target) {
-  if (!unchanged(target)) {
-    return false;
-  }
-  const current = await projectSessions(cwd, active);
-  return current.some(
-    (s) =>
-      s.path === target.path && s.id === target.id && s.stamp === target.stamp,
-  );
-}
-
-// Pi owns the directory layout. Do not display prompt text or search across projects.
-export async function projectSessions(cwd: string, active: string) {
-  const sessions = await SessionManager.list(cwd);
-  return sessions.flatMap((s, i) => {
+// Pi owns the directory layout. Do not search across projects.
+function saved(cwd: string, active: string, found: Array<SessionInfo>) {
+  const short = shortIds(cwd);
+  return found.flatMap((s): Array<[string, Saved]> => {
+    const current = s.id === active;
     if (
       !s.cwd ||
       resolve(s.cwd) !== resolve(cwd) ||
-      s.id === active ||
-      !s.messageCount
+      !(s.messageCount || current)
     ) {
       return [];
     }
+    // A fork without a message of its own still has the copied times.
+    const made = s.parentSessionPath ? Number(s.created) : 0;
     try {
-      const stamp = identity(s.path);
-      const title = clean(s.name || `Session ${s.id.slice(-8)}`)
-        .replaceAll(/[\p{Cf}\s]+/gu, " ")
-        .slice(0, 60);
-      return [
-        {
-          stamp,
-          id: s.id,
-          path: s.path,
-          name: `${i + 1}. ${title}`,
-          group: "Session",
-          description: `${s.modified.toISOString().slice(0, 16)} UTC · ${s.messageCount} messages`,
-        },
-      ];
+      const session = {
+        stamp: identity(s.path),
+        id: s.id,
+        path: s.path,
+        short: short(s.id),
+        name: oneLine(s.name ?? "") || undefined,
+        at: Math.max(Number(s.modified) || 0, made || 0),
+        current,
+      };
+      return [[sessionPath(s.path), session]];
     } catch {
       return [];
     }
   });
+}
+export async function projectSessions(cwd: string, active: string) {
+  const found = await SessionManager.list(cwd);
+  const sessions = new Map(saved(cwd, active, found));
+  const short = shortIds(cwd);
+  for (const { path, parentSessionPath: from } of found) {
+    const s = sessions.get(sessionPath(path));
+    if (!s || !from) {
+      continue;
+    }
+    const start = await startedFrom(path).catch(() => undefined);
+    s.parent = sessions.get(sessionPath(from));
+    const id = s.parent?.id ?? parentId(from, path);
+    s.origin = {
+      id: id && short(id),
+      name: s.parent ? s.parent.name : "Original not in this project",
+      copied: !!start?.copied,
+    };
+  }
+  return families(Array.from(sessions.values()));
 }

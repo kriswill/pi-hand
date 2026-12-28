@@ -51,6 +51,8 @@ type WithSystem = ExtensionHandler<
 type Payload = {
   message?: Event<"message_end">["message"];
   aborted?: boolean;
+  // A session that was forked from this file.
+  previousSessionFile?: string;
   compactionEntry?: Partial<Event<"session_compact">["compactionEntry"]>;
   systemPromptOptions?: Event<"before_agent_start">["systemPromptOptions"];
   input?: { sessionTitle?: string };
@@ -117,11 +119,16 @@ export function hooks() {
 function contextForEvent(): ExtensionContext {
   return context();
 }
+const started = (previousSessionFile?: string): Event<"session_start"> => ({
+  type: "session_start",
+  reason: previousSessionFile ? "fork" : "startup",
+  previousSessionFile,
+});
 function dispatch(r: Registration): Hook | undefined {
   const [type, fn] = r;
   switch (type) {
     case "session_start":
-      return (_, ctx) => fn({ type, reason: "startup" }, ctx);
+      return ({ previousSessionFile: file }, ctx) => fn(started(file), ctx);
     case "session_tree":
       return (_, ctx) => fn({ type, newLeafId: null, oldLeafId: null }, ctx);
     case "session_shutdown":

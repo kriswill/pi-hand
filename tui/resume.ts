@@ -10,9 +10,10 @@ import {
   readdirSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { clean } from "./view-style.ts";
 
 // A Windows drive letter is case-insensitive even on case-sensitive folders.
-function sessionPath(path: string) {
+export function sessionPath(path: string) {
   const absolute = resolve(path);
   return process.platform === "win32"
     ? absolute.replace(/^[a-z]:/, (drive) => drive.toUpperCase())
@@ -60,7 +61,7 @@ function candidates(cwd: string) {
           {
             path: join(dir, name),
             id,
-            key: id.replaceAll("-", "").toLowerCase(),
+            key: keyOf(id),
           },
         ]
       : [];
@@ -80,6 +81,29 @@ function valid(cwd: string, target: Candidate) {
   );
 }
 
+const keyOf = (id: string) => id.replaceAll("-", "").toLowerCase();
+// Eight digits, or as many as it takes to tell it from every other session.
+function shortest(files: Array<Candidate>, key: string) {
+  for (let size = 8; size < key.length; size++) {
+    const end = key.slice(-size);
+    if (!files.some((f) => f.key !== key && f.key.endsWith(end))) {
+      return end;
+    }
+  }
+  return key;
+}
+// Short IDs as --resume accepts them, from one look at the directory.
+export function shortIds(cwd: string) {
+  let files: Array<Candidate> = [];
+  try {
+    files = candidates(cwd);
+  } catch {
+    // Nothing is saved here yet.
+  }
+  return (id: string) =>
+    uuid.test(id) ? shortest(files, keyOf(id)) : clean(id).slice(-36);
+}
+
 export function shortSession(cwd: string, file: string, id: string) {
   try {
     const files = candidates(cwd);
@@ -89,11 +113,9 @@ export function shortSession(cwd: string, file: string, id: string) {
     if (!current || !valid(cwd, current)) {
       return;
     }
-    for (let size = 8; size <= current.key.length; size++) {
-      const key = current.key.slice(-size);
-      if (!files.some((f) => f !== current && f.key.endsWith(key))) {
-        return key;
-      }
+    // The same UUID twice has no short form.
+    if (!files.some((f) => f !== current && f.key === current.key)) {
+      return shortest(files, current.key);
     }
   } catch {
     // Custom storage or an unreadable directory: keep the exact path hint.

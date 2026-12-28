@@ -10,6 +10,14 @@ import { header } from "./screen.ts";
 import { noModel, setupHint } from "./login.ts";
 import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 
+type Prompts = Reply<"get_fork_messages">["data"]["messages"];
+const replacements = new Set([
+  "new_session",
+  "clone",
+  "fork",
+  "switch_session",
+]);
+
 export class SessionSync {
   constructor(
     private readonly client: Client,
@@ -24,36 +32,75 @@ export class SessionSync {
 
   private block(paste = false) {
     const { drafts, models, stats } = this.controls;
-    const { menu, session } = this.client;
+    const { editor, menu, session } = this.client;
     if (!paste) {
       drafts.cancelPaste();
     }
     models.cancelPicker();
+    if (menu.choosing) {
+      // The filter goes with its picker. Left here, Enter would send it.
+      editor.setText("");
+    }
     menu.dismiss();
     stats.cancelStatus();
     session.ready = false;
     session.syncFailed = false;
   }
 
-  replace(target: "new_session" | "clone" | Target) {
-    const { api, session } = this.client;
+  // Whether the session can be left now. If not, say why.
+  free() {
     const reason = interruption("resume", this.client, this.controls.drafts);
     if (reason || this.client.editor.getText()) {
       this.client.chat.note(switchHint(reason), true);
       return false;
     }
+    return true;
+  }
+  // Arrived is called once the new session's history is on screen, with the
+  // text of the prompt that a fork stopped before.
+  replace(
+    target: "new_session" | "clone" | { entryId: string } | Target,
+    arrived?: (text?: string) => void,
+  ) {
+    const { api, session } = this.client;
+    if (!this.free()) {
+      return false;
+    }
+    this.arrived = arrived;
     this.client.editor.forgetSurface();
     this.block();
     this.controls.stats.cancel();
     this.outstanding.clear();
     session.syncing = undefined;
-    session.switching = typeof target === "string" ? undefined : target;
     this.approved = true;
-    this.replacing = api.send(
-      typeof target === "string"
-        ? { type: target }
-        : { type: "switch_session", sessionPath: target.path },
-    );
+    session.switching = undefined;
+    if (typeof target === "string") {
+      this.replacing = api.send({ type: target });
+    } else if ("entryId" in target) {
+      this.replacing = api.send({ type: "fork", entryId: target.entryId });
+    } else {
+      session.switching = target;
+      this.replacing = api.send({
+        type: "switch_session",
+        sessionPath: target.path,
+      });
+    }
+    return true;
+  }
+  private arrived?: (text?: string) => void;
+  private asked?: { id?: string; answer: (messages?: Prompts) => void };
+  // Without messages, Pi could not list the prompts.
+  askPrompts(answer: (messages?: Prompts) => void) {
+    const id = this.client.api.send({ type: "get_fork_messages" });
+    this.asked = { id, answer };
+  }
+  private prompts(id?: string, messages?: Prompts) {
+    const { asked } = this;
+    if (!id || asked?.id !== id) {
+      return false;
+    }
+    this.asked = undefined;
+    asked.answer(messages);
     return true;
   }
 
@@ -125,6 +172,12 @@ export class SessionSync {
     }
   }
 
+  // Without approval, another session took over before the receipt was shown.
+  private checkArrival() {
+    if (!this.approved) {
+      this.arrived = undefined;
+    }
+  }
   private state(e: Reply<"get_state">) {
     const { drafts, models, stats } = this.controls;
     const { api, edit, checkpoint, devHandoff, session } = this.client;
@@ -146,9 +199,10 @@ export class SessionSync {
       drafts.changeSession(e.data.sessionId, this.approved);
       this.client.run.queued = 0;
       session.usage = null;
-      session.observedSession = undefined;
+      session.observedSession = session.origin = undefined;
       edit.finish();
       stats.pressure.reset();
+      this.checkArrival();
     }
     if (this.closed) {
       drafts.announce("history", this.closed);
@@ -192,6 +246,8 @@ export class SessionSync {
     });
     if (session.awaitingHistory) {
       this.controls.drafts.reportSwitch();
+      this.arrived?.();
+      this.arrived = undefined;
     }
     session.awaitingHistory = false;
   }
@@ -241,7 +297,8 @@ export class SessionSync {
     if (e.command === "new_session") {
       playback.playSample = false;
     }
-    if (["new_session", "clone", "switch_session"].includes(e.command)) {
+    if (replacements.has(e.command)) {
+      this.arrived = undefined;
       this.refresh(true);
     }
   }
@@ -259,6 +316,9 @@ export class SessionSync {
   // Check ownership before changing the transcript, command catalog or readiness.
   response(e: RpcResponse) {
     const part = e.command === "get_commands" || e.command === "get_messages";
+    if (e.command === "get_fork_messages") {
+      return this.prompts(e.id, e.success ? e.data.messages : undefined);
+    }
     if (e.command === "get_state") {
       const handled = this.stateReply(e);
       if (handled !== undefined) {
@@ -269,13 +329,19 @@ export class SessionSync {
         return false;
       }
       this.outstanding.delete(e.command);
-    } else if (["new_session", "clone", "switch_session"].includes(e.command)) {
-      if (!e.id || e.id !== this.replacing) {
+    } else if (!this.replaced(e)) {
+      return false;
+    }
+    return this.applyReply(e, part);
+  }
+  private replaced({ id, command }: RpcResponse) {
+    if (replacements.has(command)) {
+      if (!id || id !== this.replacing) {
         return false;
       }
       this.replacing = undefined;
     }
-    return this.applyReply(e, part);
+    return true;
   }
   private stateReply(
     e: Extract<RpcResponse, { success: false }> | Reply<"get_state">,
@@ -377,9 +443,17 @@ export class SessionSync {
         chat.note("Session renamed.");
         this.refresh();
         break;
-      case "clone":
+      case "fork":
+      case "clone": {
+        const { arrived } = this;
+        const text = e.command === "fork" ? e.data.text : undefined;
+        this.arrived = e.data.cancelled ? undefined : () => arrived?.(text);
+        if (e.data.cancelled) {
+          chat.note("Fork cancelled.");
+        }
         this.refresh(true);
         break;
+      }
       case "new_session":
         if (e.data.cancelled) {
           playback.playSample = false;
@@ -388,7 +462,7 @@ export class SessionSync {
         break;
       case "switch_session":
         if (e.data.cancelled) {
-          session.switching = undefined;
+          session.switching = this.arrived = undefined;
           chat.note("Session switch cancelled.");
         }
         this.refresh(true);

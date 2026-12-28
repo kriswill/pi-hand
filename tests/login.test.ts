@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { discoverProviders } from "../tui/login.ts";
-import { CommandMenu, filter } from "../tui/commands.ts";
+import { CommandMenu } from "../tui/commands.ts";
+import { filter } from "../tui/filter.ts";
 
 const compareArgs = (a: ReadonlyArray<string>, b: ReadonlyArray<string>) =>
   String(a).localeCompare(String(b));
