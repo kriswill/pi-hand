@@ -1,27 +1,6 @@
 /// What the conversation looks like. Everything from Pi is untrusted text.
 namespace client
 
-pub struct App {
-    pub chat: chat.Chat,
-    pub editor: tui.TextInputState,
-    /// Heights of the title, each entry and the unfinished reply, for `width` columns.
-    pub list: tui.VList,
-    pub width: u16,
-    pub rows: i64,
-    /// Why the link to Pi ended, once it has.
-    pub ended: Option<str>,
-}
-
-@derive(std.Eq)
-pub enum Msg {
-    Record { kind: str, line: str },
-    Ended { reason: str },
-}
-
-pub fn App.new() -> App {
-    App { chat: chat.Chat.new(), editor: tui.TextInputState.multiline(), list: tui.VList.new(256), width: 0, rows: 0, ended: .None }
-}
-
 /// One line of the history: a mark, then text that wraps beside it.
 struct Row { mark: str, text: str, options: tui.TextOptions }
 
@@ -77,7 +56,8 @@ fn measure(mut a: App, width: u16) {
 pub fn draw(mut a: App, mut v: tui.View<Msg>) {
     let editor = std.num.clamp(a.editor.line_count(), 1, std.num.max(v.height().to_u64() / 3, 1))
     let following = a.list.is_following_tail() || a.width == 0
-    a.rows = std.num.max(v.height().to_i64() - editor.to_i64() - 2, 1)
+    let listed = a.menu.rows(v.width().to_u64(), v.height().to_u64() - std.num.min(editor, v.height().to_u64()))
+    a.rows = std.num.max(v.height().to_i64() - editor.to_i64() - listed.len().to_i64() - 2, 1)
     measure(mut a, v.width())
     if following { a.list.set_follow_tail(true, a.rows) }
     let shown = a.list.visible_range(a.rows, 0)
@@ -93,15 +73,24 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
         }
         v.divider()
         tui.text_input(mut v, "prompt", mut a.editor, "Ask anything", .{ height: .Fixed(editor.to_u16()) })
+        for r in listed {
+            v.row(tui.Box { width: .Fill }) { mut v =>
+                v.text_untrusted(r.bright, .{ bold: r.selected })
+                v.text_untrusted(r.faint, .{ dim: !r.selected, bold: r.selected })
+                if r.item is .Some(item) { v.on_click(.Picked { item }) }
+            }
+        }
         v.text_untrusted(status(a), .{ dim: true })
     }
 }
 
 fn status(a: App) -> str {
-    if a.ended.is_some() { return "Pi stopped · Ctrl+C quits" }
+    let quit = if a.windows { "/quit leaves" } else { "Ctrl+C quits" }
+    if a.ended.is_some() { return "Pi stopped · $quit" }
     if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
-    if !a.chat.ready { return "Starting Pi…" }
-    if a.chat.busy() && a.chat.stopping { return "Stopping… · Ctrl+C quits" }
+    if a.chat.failed { return "Session not loaded · /sync retries · $quit" }
+    if a.chat.busy() && a.chat.stopping { return "Stopping… · $quit" }
     if a.chat.busy() { return "Working… · Esc stops · ${a.chat.model}" }
-    "Enter sends · Alt+Enter new line · Ctrl+C quits · ${a.chat.model}"
+    if !a.chat.ready { return if a.chat.place.id.is_empty() { "Starting Pi…" } else { "Loading session…" } }
+    "Enter sends · / commands · @ files · $quit · ${a.chat.model}"
 }

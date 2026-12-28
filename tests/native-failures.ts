@@ -14,11 +14,11 @@ type Session = NativeTerminal & {
   log: () => string;
 };
 const modes: Record<string, (session: Session) => Promise<void>> = {
-  async refuse({ keys, waitFor, quit }) {
+  async refuse({ keys, clear, waitFor, quit }) {
     keys("hello", "Enter");
     await waitFor("No API key");
     await waitFor(/─\s*hello/);
-    keys("C-c");
+    clear();
     await waitFor("Ask anything");
     await quit(4000);
   },
@@ -29,27 +29,27 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     await waitFor("Ask anything");
     await quit(4000);
   },
-  async crash({ keys, waitFor, screen, quit }) {
+  async crash({ keys, clear, waitFor, screen, quit }) {
     keys("hello", "Enter");
-    await waitFor("Pi stopped · Ctrl+C quits");
+    await waitFor("Pi stopped ·");
     await waitFor("Pi stopped: line one");
     assert.match(screen(), /Boom/);
     keys("kept", "Enter");
     await waitFor("kept");
-    keys("C-c");
+    clear();
     await waitFor("kept", true);
     await quit(4000);
   },
   async malformed({ keys, waitFor, quit }) {
     keys("hello", "Enter");
-    await waitFor("Pi stopped · Ctrl+C quits");
+    await waitFor("Pi stopped ·");
     await quit(4000);
   },
-  async flood({ keys, waitFor, quit }) {
+  async flood({ keys, stop, waitFor, quit }) {
     keys("hello", "Enter");
     await waitFor("AFTER FLOOD");
-    // This Pi never settles: the first asks for a stop.
-    keys("C-c");
+    // This Pi never settles.
+    stop();
     await waitFor("Stopping…");
     await quit(4000);
   },
@@ -62,11 +62,11 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
       assert.match(log(), /eof\nSIGTERM/);
     }
   },
-  async hung({ keys, paste, waitFor, quit }) {
+  async hung({ keys, stop, paste, waitFor, quit }) {
     paste("x".repeat(300_000));
     keys("Enter");
     await waitFor("Working…");
-    keys("C-c");
+    stop();
     await waitFor("Stopping…");
     await quit(9000);
   },
@@ -85,7 +85,7 @@ async function run(client: string, mode: string) {
   });
   const log = () => readFileSync(file, "utf8");
   async function quit(limit: number) {
-    terminal.keys("C-c");
+    terminal.leave();
     const code = await terminal.exit(limit);
     assert.equal(code, 0, `${mode} did not quit:\n${terminal.screen()}`);
     const pid = Number(/^pid (\d+)$/m.exec(log())?.[1]);

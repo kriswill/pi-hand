@@ -9,6 +9,11 @@ on:
       - blood-toolchain.json
       - tests/native-client.ts
       - tests/native-failures.ts
+      - tests/native-lists.ts
+      - tests/native-sessions.ts
+      - tui/at-files.ts
+      - tui/at-list.ts
+      - tui/session-list.ts
       - tests/fake-pi.ts
       - tests/native-terminal.ts
       - tests/pi-frames.ts
@@ -88,3 +93,9 @@ jobs:
       - name: Survive a failing Pi
         if: ${{ !cancelled() }}
         run: bun tests/native-failures.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Compare files and sessions with the TypeScript client
+        if: ${{ !cancelled() }}
+        run: bun tests/native-lists.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Fork, resume and find files on real Pi
+        if: ${{ !cancelled() }}
+        run: bun tests/native-sessions.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

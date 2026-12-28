@@ -1,0 +1,169 @@
+/// Keys, clicks and records change the App, and nothing else does.
+namespace client
+
+pub fn update(mut a: App, move msg: Msg) -> tui.Action {
+    match msg {
+        .Record { kind, line } => {
+            let reply = kind == "response"
+            a.chat.apply(pi.Frame { kind, line })
+            if reply { answered(mut a) }
+        }
+        .Ended { reason } => {
+            a.chat.entries.push(.Note { text: "Pi stopped: $reason", error: true })
+            a.ended = .Some(reason)
+        }
+        .Files { listing } => {
+            a.finder.listing = listing
+            a.finder.loading = false
+            return continue_with(mut a)
+        }
+        .Folder { dir, names } => {
+            if a.finder.dir == dir { a.finder.folder = .Some(names) }
+            return continue_with(mut a)
+        }
+        .Sessions { saved } => listed(mut a, saved)
+        .Picked { item } => if a.menu.mode == .Files && !reading(a.finder) { take(mut a, item) }
+    }
+    if !a.chat.returned.is_empty() {
+        // Before anything typed since.
+        let typed = a.editor.text()
+        let back = std.mem.take(mut a.chat.returned)
+        set_prompt(mut a, if typed.is_empty() { back } else { "$back\n$typed" })
+    }
+    .Redraw
+}
+
+/// What a reply of Pi means for the lists and the prompt.
+fn answered(mut a: App) {
+    catalog(mut a)
+    if !a.chat.left.is_empty() {
+        let owner = std.mem.take(mut a.chat.left)
+        // The filter goes with its list. Left here, Enter would send it.
+        if a.menu.choosing() { a.menu.close() } else { a.chat.hold(owner, a.editor.text()) }
+        set_prompt(mut a, "")
+    }
+    if std.mem.replace(mut a.chat.prompts, .None) is .Some(found) { prompts(mut a, found) }
+    if a.chat.arrived != .None {
+        a.asks.push(.Report { arrival: std.mem.replace(mut a.chat.arrived, .None), file: a.chat.place.file.clone() })
+    }
+}
+
+fn continue_with(mut a: App) -> tui.Action {
+    match again(mut a) {
+        .Some(key) => press(mut a, if key == .Tab { terminal.KEY_TAB } else { terminal.KEY_ENTER })
+        .None => .Redraw
+    }
+}
+
+pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    if ev is .Paste(span) {
+        let pasted = std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? ""
+        a.finder.waiting = .None
+        if !a.editor.paste(pasted) { return .None }
+        edited(mut a, false)
+        return .Redraw
+    }
+    if ev is .Mouse { kind, .. } {
+        if kind == terminal.MOUSE_SCROLL_UP { a.list.scroll_by(-3, a.rows) }
+        if kind == terminal.MOUSE_SCROLL_DOWN { a.list.scroll_by(3, a.rows) }
+        return if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { .Redraw } else { .None }
+    }
+    let .Key { code, mods, kind, .. } = ev else { return .None }
+    if kind == terminal.KEY_RELEASE { return .None }
+    a.finder.waiting = .None
+    // On Windows it only copies what the terminal has selected. Escape stops there, and
+    // /quit leaves.
+    if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return if a.windows { .None } else { interrupt(mut a) } }
+    if code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN {
+        a.list.scroll_by(if code == terminal.KEY_PAGE_UP { 1 - a.rows } else { a.rows - 1 }, a.rows)
+        return .Redraw
+    }
+    if mods == 0 && menu_key(code) is .Some(_) { return press(mut a, code) }
+    typed(mut a, code, mods, kind)
+}
+
+/// Close the list, stop the run, clear the draft, then quit. Again while stopping quits
+/// too: Pi may never answer.
+fn interrupt(mut a: App) -> tui.Action {
+    if a.menu.active() {
+        a.menu.close()
+        a.finder.closed = true
+        set_prompt(mut a, "")
+        return .Redraw
+    }
+    if a.ended.is_none() && a.chat.busy() {
+        if a.chat.stopping { return .Quit }
+        a.chat.abort()
+        return .Redraw
+    }
+    if a.editor.is_empty() { return .Quit }
+    remember(mut a, a.editor.text())
+    set_prompt(mut a, "")
+    .Redraw
+}
+
+fn menu_key(code: u32) -> Option<menu.Key> {
+    if code == terminal.KEY_UP { return .Some(.Up) }
+    if code == terminal.KEY_DOWN { return .Some(.Down) }
+    if code == terminal.KEY_ENTER { return .Some(.Enter) }
+    if code == terminal.KEY_TAB { return .Some(.Tab) }
+    if code == terminal.KEY_ESCAPE { return .Some(.Escape) }
+    .None
+}
+
+/// A key that a list may want first.
+fn press(mut a: App, code: u32) -> tui.Action {
+    let .Some(key) = menu_key(code) else { return .None }
+    if holds(mut a, key) { return .Redraw }
+    match a.menu.press(key, a.editor.text()) {
+        .None => {}
+        .Done => return .Redraw
+        .Dismissed => {
+            a.browsing = false
+            set_prompt(mut a, "")
+            return .Redraw
+        }
+        .Text(text) => {
+            set_prompt(mut a, text)
+            if a.menu.choosing() { a.menu.change(text) }
+            return .Redraw
+        }
+        .Run(text) => {
+            set_prompt(mut a, text)
+            return if enter(mut a) { .Quit } else { .Redraw }
+        }
+        .Took(i) => {
+            if a.menu.mode == .Files { take(mut a, i) } else { chosen(mut a, i) }
+            return .Redraw
+        }
+    }
+    match key {
+        .Enter => if enter(mut a) { .Quit } else { .Redraw }
+        .Escape => {
+            a.chat.abort()
+            .Redraw
+        }
+        .Up | .Down => if recall(mut a, key == .Up) { .Redraw } else { typed(mut a, code, 0, terminal.KEY_PRESS) }
+        .Tab => typed(mut a, code, 0, terminal.KEY_PRESS)
+    }
+}
+
+/// A key for the prompt itself.
+fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
+    let before = a.editor.text()
+    let handled = a.editor.handle_key(tui.KeyEvent { code, mods, kind })
+    if a.editor.text() != before {
+        edited(mut a, true)
+        return .Redraw
+    }
+    look(mut a, false)
+    if handled is .None { .None } else { .Redraw }
+}
+
+/// The user changed the prompt. A paste does not open the list of files.
+fn edited(mut a: App, by_key: bool) {
+    a.recalled = .None
+    if a.editor.is_empty() { a.finder.opened = .None }
+    a.menu.change(a.editor.text())
+    look(mut a, by_key)
+}

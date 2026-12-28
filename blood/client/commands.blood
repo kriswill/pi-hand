@@ -1,0 +1,262 @@
+/// The commands of the client itself, and the lists they open. Agrees with
+/// tui/submit.ts, tui/session-actions.ts and tui/forks.ts.
+namespace client
+
+const LOADING_SESSIONS: str = "Loading project sessions…"
+
+fn local_commands() -> Vec<menu.Item> {
+    [
+        menu.Item.new("fork", "copy this conversation, whole or up to a prompt, into a new session")
+        menu.Item.new("clone", "copy the whole conversation into a new session")
+        menu.Item.new("recover", "recover a draft · parked imports from another session")
+        menu.Item.new("new", "start a new session in this directory")
+        menu.Item.new("resume", "browse saved sessions and forks for this project")
+        menu.Item.new("rename", "give this session a title: /rename TITLE")
+        menu.Item.new("help", "commands and keys")
+        menu.Item.new("quit", "leave pi-hand (also /exit)")
+    ]
+}
+
+/// Commands of the TypeScript client that would otherwise be reported as unknown.
+fn missing(name: str) -> bool {
+    match name {
+        "context" | "image" | "copy" | "preview" | "detach" | "status" | "login" | "model" | "effort" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "theme" | "update" | "skills" | "reload" => true
+        _ => false
+    }
+}
+
+/// Ours, then Pi's. None of Pi's can take the name of one of ours.
+fn catalog(mut a: App) {
+    let all = local_commands()
+    for c in a.chat.commands {
+        let odd = c.name.is_empty() || label.any(c.name, { x => label.is_space(x) || label.is_control(x) || label.is_format(x) })
+        if odd || missing(c.name) || c.name == "exit" || c.name == "sync" || all.any({ i => i.name == c.name }) { continue }
+        all.push(menu.Item.new(c.name, "${c.source} · ${label.one_line(c.description)}"))
+    }
+    a.menu.commands = move all
+}
+
+fn help(a: App) -> str {
+    let out = "Commands"
+    for c in a.menu.commands { out.push("\n/${c.name}  ${c.description}") }
+    out.push("\n\nKeys")
+    let keys: Vec<(str, str)> = [
+        ("/", "commands")
+        ("@", "find a file")
+        ("Enter", "send")
+        ("Alt+Enter", "new line")
+        ("↑ ↓", "history or select")
+        ("Tab", "complete")
+        ("Esc", "dismiss or stop")
+        ("PgUp PgDn", "scroll")
+        if a.windows { ("/quit", "exit (or /exit)") } else { ("Ctrl+C", "stop, clear, then quit") }
+    ]
+    for k in keys { out.push("\n${k.0}  ${k.1}") }
+    out
+}
+
+/// Enter. Answers true to quit.
+fn enter(mut a: App) -> bool {
+    let text = a.editor.text()
+    let input = text.trim()
+    if input == "/quit" || input == "/exit" { return true }
+    if a.ended.is_some() || input.is_empty() { return false }
+    let words = input.split_whitespace()
+    let name = if input.starts_with("/") { words[0][1..].clone() } else { "" }
+    let rest = if name.is_empty() { "" } else { input[name.len() + 1..].trim() }
+    let ours = name == "sync" || missing(name) || local_commands().any({ c => c.name == name })
+    if !ours {
+        // Keep the draft when Pi cannot take it now.
+        if a.chat.submit(text) {
+            remember(mut a, text)
+            set_prompt(mut a, "")
+        }
+        return false
+    }
+    a.chat.hint = ""
+    if missing(name) {
+        a.chat.hint = "/$name is not in this preview yet. Use pi-hand."
+        return false
+    }
+    if !rest.is_empty() && name != "rename" && name != "recover" {
+        a.chat.hint = "Use /$name without arguments."
+        return false
+    }
+    if name == "sync" {
+        if a.chat.failed {
+            set_prompt(mut a, "")
+            a.chat.start()
+        } else {
+            a.chat.hint = "No failed session refresh to retry."
+        }
+        return false
+    }
+    if !a.chat.ready {
+        a.chat.hint = if a.chat.failed { "The session could not be loaded. Enter /sync first." } else { "Pi is busy preparing the session. Press Enter again when ready." }
+        return false
+    }
+    // Keep the command until the session can be left.
+    if (name == "new" || name == "resume" || name == "fork" || name == "clone") && !a.chat.free(false) { return false }
+    set_prompt(mut a, "")
+    match name {
+        "help" => tell(mut a, help(a))
+        "new" => a.chat.fresh()
+        "resume" => browse(mut a)
+        "fork" | "clone" => copy(mut a, if name == "clone" { .All } else { .UpToPrompt })
+        "recover" => recover(mut a, rest)
+        "rename" => if rest.is_empty() {
+            set_prompt(mut a, "/rename ")
+        } else if a.chat.busy() {
+            a.chat.hint = "Before changing settings: wait for run."
+            set_prompt(mut a, text)
+        } else {
+            a.chat.rename(rest)
+        }
+        _ => {}
+    }
+    false
+}
+
+fn recover(mut a: App, what: str) {
+    if what == "discard-all-parked" {
+        a.chat.held = a.chat.held.filter { h => h.session == a.chat.place.id }
+        return tell(mut a, "Cleared parked drafts from other sessions.")
+    }
+    if !what.is_empty() && what != "parked" {
+        a.chat.hint = "Use /recover, /recover parked or /recover discard-all-parked."
+        return
+    }
+    let parked = what == "parked"
+    let .Some(h) = a.chat.recover(parked) else {
+        a.chat.hint = if parked { "No parked draft to recover." } else { "No held draft to recover." }
+        return
+    }
+    set_prompt(mut a, h.text)
+    if parked { tell(mut a, "Imported a draft from another session. Review before submitting.") }
+    if h.uncertain { tell(mut a, "Pi may already have accepted this submission. Check the original session before resending.") }
+}
+
+fn browse(mut a: App) {
+    if a.chat.place.file.is_empty() {
+        a.chat.hint = "Session browsing requires saved sessions."
+        return
+    }
+    // The list takes the keys at once and keeps them until the user is done, so what
+    // they type to filter never becomes a message.
+    a.menu.choose(LOADING_SESSIONS, [])
+    a.browsing = true
+    a.asks.push(.ListSessions { current: a.chat.place.id.clone() })
+}
+
+fn listed(mut a: App, move saved: Option<Vec<sessions.Saved>>) {
+    if !a.browsing || !a.menu.choosing() { return }
+    a.browsing = false
+    match move saved {
+        .None => a.menu.choose("Could not list project sessions.", [])
+        .Some(all) => if all.any({ s => !s.current }) {
+            a.menu.browse("Resume · type to filter by name or ID", move all)
+            a.menu.change(a.editor.text())
+        } else {
+            a.menu.choose("No other saved sessions in this project.", [])
+        }
+    }
+}
+
+fn copy(mut a: App, kind: Copying) {
+    if a.chat.place.file.is_empty() {
+        a.chat.hint = "Forking needs a saved session."
+        return
+    }
+    a.asks.push(.Fork { file: a.chat.place.file.clone(), kind })
+}
+
+/// The host has looked for the session's file.
+pub fn can_fork(mut a: App, saved: bool, kind: Copying) {
+    if !saved {
+        tell(mut a, "Nothing to fork yet. Send a message first.")
+    } else if kind == .All {
+        a.chat.clone_all()
+    } else {
+        // Take the keys now, while Pi reads its file.
+        a.menu.choose("Loading prompts…", [])
+        a.chat.ask_prompts()
+    }
+}
+
+const COPY_ALL: str = "Copy whole conversation"
+
+fn prompts(mut a: App, found: Vec<chat.Prompt>) {
+    if a.menu.mode != .Choice { return }
+    if found.is_empty() { return a.menu.choose("Could not list the prompts. Retry /fork.", []) }
+    let items: Vec<menu.Item> = [menu.Item.new(COPY_ALL, "")]
+    for p in found { items.push(menu.Item.new("Before: ${sessions.prompt_line(p.text)}", "")) }
+    a.menu.choose("Fork · the original stays, files are shared", move items)
+    a.menu.change(a.editor.text())
+    a.forks = found.clone()
+}
+
+/// The user took a row of a list that owns the prompt.
+fn chosen(mut a: App, i: u64) {
+    if a.menu.mode == .Sessions {
+        let saved = a.menu.sessions[i].clone()
+        a.menu.close()
+        set_prompt(mut a, "")
+        if !saved.current && a.chat.free(false) { a.asks.push(.Open { saved }) }
+        return
+    }
+    let found = std.mem.take(mut a.forks)
+    a.menu.close()
+    set_prompt(mut a, "")
+    if !a.chat.free(false) { return }
+    if i == 0 { a.chat.clone_all() } else if i <= found.len() { a.chat.fork_before(found[i - 1].entry) }
+}
+
+/// The host has looked at the session's file again.
+pub fn can_open(mut a: App, saved: sessions.Saved, same: bool) {
+    if !same {
+        a.chat.entries.push(.Note { text: "Session changed or missing. Refresh with /resume.", error: true })
+        return
+    }
+    a.origin = saved.origin.clone()
+    a.chat.open(saved.path, saved.id)
+}
+
+fn place(keys: Vec<str>, p: chat.Place) -> str {
+    let name = label.one_line(p.name)
+    if name.is_empty() { sessions.short(keys, p.id) } else { "${sessions.short(keys, p.id)} · $name" }
+}
+
+/// Says which session is open now, once its history is on screen.
+pub fn report(mut a: App, arrival: chat.Arrival, keys: Vec<str>, saved: bool) {
+    let here = place(keys, a.chat.place)
+    let origin = std.mem.replace(mut a.origin, .None)
+    let text = match arrival {
+        .None => return
+        .Resumed => match origin { .Some(o) => "Now in $here · ${o.relation()}", .None => "Now in $here" }
+        .Forked { from, back } => {
+            let lines = "Forked from ${place(keys, from)}\nNow in      $here"
+            if back is .Some(prompt) { lines.push(give_back(mut a, prompt)) }
+            if !saved { lines.push("\nNot saved until you send a message.") }
+            lines
+        }
+    }
+    tell(mut a, text)
+}
+
+/// The prompt is the user's again. Whatever they typed meanwhile stays.
+fn give_back(mut a: App, prompt: str) -> str {
+    let typed = sessions.typed_prompt(prompt)
+    let first = typed.trim()
+    // A template's text can look like a command. A skill's is one again.
+    let mark = if typed != prompt { "" } else if first.starts_with("!") { "!" } else if first.starts_with("/") { "/" } else { "" }
+    let text = if mark.is_empty() { typed } else { "> $typed" }
+    let out = if a.editor.is_empty() {
+        set_prompt(mut a, text)
+        "\nStopped before this prompt. Its text is back in the editor, pictures are not."
+    } else {
+        a.chat.hold(a.chat.place.id.clone(), text)
+        "\nStopped before a prompt. Its text is held for /recover, pictures are not."
+    }
+    if !mark.is_empty() { out.push("\nIt starts with $mark, so > keeps it from running as a command.") }
+    out
+}

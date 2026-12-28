@@ -1,0 +1,65 @@
+/// Short session IDs, as `--resume` accepts them. Agrees with tui/resume.ts.
+namespace sessions
+
+fn is_uuid(id: str) -> bool {
+    if id.len() != 36 { return false }
+    for i in 0..id.len() {
+        let c = id.byte(i)
+        let dash = i == 8 || i == 13 || i == 18 || i == 23
+        if dash != (c == '-') || (!dash && !std.text.is_ascii_hexdigit(c)) { return false }
+    }
+    true
+}
+
+pub fn key_of(id: str) -> str { id.replace("-", "").lower() }
+
+/// The ID in a file name that Pi gave: `<time>_<uuid>.jsonl`.
+pub fn named(file: str) -> Option<str> {
+    let end = ".jsonl"
+    if file.len() < 37 + end.len() || !file.is_ascii() || file[file.len() - end.len()..].lower() != end { return .None }
+    let from = file.len() - end.len() - 36
+    let id = file[from..from + 36]
+    if file.byte(from - 1) != '_' || !is_uuid(id) { return .None }
+    .Some(id.clone())
+}
+
+/// The keys of every session in a folder, given its file names.
+pub fn keys(files: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in files { if named(f) is .Some(id) { out.push(key_of(id)) } }
+    out
+}
+
+/// Eight digits, or as many as it takes to tell it from every other session. UUIDv7
+/// starts with the time, so the end is what differs.
+pub fn short(keys: Vec<str>, id: str) -> str {
+    if !is_uuid(id) {
+        let plain = label.one_line(id)
+        let from: u64 = 0
+        while plain[from..].char_count() > 36 { from = std.text.next_grapheme(plain, from) }
+        return plain[from..].clone()
+    }
+    let key = key_of(id)
+    for size in 8..key.len() {
+        let end = key[key.len() - size..]
+        if !keys.any({ k => k != key && k.ends_with(end) }) { return end.clone() }
+    }
+    key
+}
+
+/// The one file name that `--resume` means.
+pub fn matching(files: Vec<str>, wanted: str) -> str fails { NoMatch } {
+    let key = if is_uuid(wanted) { key_of(wanted) } else { wanted.lower() }
+    if key.len() < 8 || key.len() > 32 || label.any(key, { c => c > 127 || !std.text.is_ascii_hexdigit(c.to_u8()) }) {
+        fail NoMatch { why: "Expected 8–32 hex digits or a full session UUID after --resume." }
+    }
+    let found = files.filter { f => match named(f) { .Some(id) => key_of(id).ends_with(key), .None => false } }
+    if found.len() > 1 { fail NoMatch { why: "Ambiguous session ID. Use a longer suffix or --session PATH." } }
+    if found.is_empty() { fail NoMatch { why: NOT_HERE } }
+    found[0].clone()
+}
+
+pub const NOT_HERE: str = "No matching saved session in this project. Check the directory or use --session PATH."
+
+@derive(std.Show)
+pub struct NoMatch { pub why: str }

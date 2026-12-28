@@ -10,19 +10,22 @@ function log(line: string) {
 function send(...records: Array<JsonObject>) {
   process.stdout.write(records.map((r) => `${JSON.stringify(r)}\n`).join(""));
 }
+// The ID of the command that Pi is answering.
+let id = "";
 function reply(command: string, data: JsonObject) {
-  send({ type: "response", command, success: true, data });
+  send({ type: "response", id, command, success: true, data });
 }
+const messages: Array<JsonObject> = [];
 function say(text: string) {
-  send({
-    type: "message_end",
-    message: { role: "assistant", content: [{ type: "text", text }] },
-  });
+  const message = { role: "assistant", content: [{ type: "text", text }] };
+  messages.push(message);
+  send({ type: "message_end", message });
 }
 const prompts: Record<string, () => void> = {
   refuse() {
     send({
       type: "response",
+      id,
       command: "prompt",
       success: false,
       error: "No API key",
@@ -52,12 +55,15 @@ function hang(): never {
 }
 function answer(command: JsonObject) {
   log(String(command.type));
+  id = String(command.id);
   switch (command.type) {
     case "get_state":
       return reply("get_state", { sessionId: "s" });
     case "get_messages":
-      reply("get_messages", { messages: [] });
-      say("READY");
+      reply("get_messages", { messages });
+      return messages.length ? undefined : say("READY");
+    case "get_commands":
+      reply("get_commands", { commands: [] });
       return mode === "hung" ? hang() : undefined;
     case "prompt":
       return prompts[mode]?.();

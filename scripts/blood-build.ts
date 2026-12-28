@@ -67,7 +67,7 @@ function build() {
   }
 }
 // The native client is not shipped yet. Hold it to the TypeScript client's rules.
-function native() {
+async function native() {
   const work = mkdtempSync(join(tmpdir(), "hand-native-"));
   try {
     const client = join(work, "client");
@@ -75,26 +75,35 @@ function native() {
     // Read each screen with both emulators, since Windows has only this one.
     const screen = join(work, "screen.wasm");
     wasm("screen.screen_text", screen);
-    for (const test of [
-      "tests/pi-frames.ts",
-      "tests/native-client.ts",
-      "tests/native-failures.ts",
-    ]) {
-      execFileSync(
-        process.execPath,
-        ["--no-env-file", join(root, test), client],
-        {
-          cwd: root,
-          env: { ...process.env, SCREEN_WASM: screen },
-          stdio: "inherit",
-        },
-      );
-    }
+    // They share nothing but the two programs.
+    await Promise.all(
+      ["pi-frames", "native-lists"]
+        .concat("native-client", "native-failures", "native-sessions")
+        .map(async (test) => {
+          const run = Bun.spawn(
+            [
+              process.execPath,
+              "--no-env-file",
+              join(root, `tests/${test}.ts`),
+              client,
+            ],
+            {
+              cwd: root,
+              env: { ...process.env, SCREEN_WASM: screen },
+              stdout: "inherit",
+              stderr: "inherit",
+            },
+          );
+          if (await run.exited) {
+            throw Error(`${test} failed`);
+          }
+        }),
+    );
   } finally {
     rmSync(work, { recursive: true });
   }
 }
-function main(args: Array<string>) {
+async function main(args: Array<string>) {
   if (args.some((x) => x !== "--check")) {
     throw Error("usage: blood-build.ts [--check]");
   }
@@ -103,7 +112,7 @@ function main(args: Array<string>) {
   blood(["check"]);
   blood(["lint"]);
   blood(["test"]);
-  native();
+  await native();
   const built = build();
   const current = existsSync(target) && built.equals(readFileSync(target));
   if (args.length && !current) {
@@ -118,5 +127,5 @@ function main(args: Array<string>) {
   );
 }
 if (import.meta.main) {
-  main(process.argv.slice(2));
+  await main(process.argv.slice(2));
 }

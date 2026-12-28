@@ -1,0 +1,142 @@
+/// Reads one saved session line by line. Agrees with Pi's own list and with
+/// tui/session-file.ts. Another process may be writing the last line.
+namespace sessions
+
+/// Times are milliseconds since 1970.
+pub struct Scan {
+    pub id: str,
+    pub cwd: str,
+    pub name: str,
+    pub messages: u64,
+    /// The file it was opened from. Without a copied entry it is not a fork.
+    pub parent: str,
+    pub copied: bool,
+    /// The latest prompt that is its own, as it was typed. Empty for a picture alone.
+    pub latest: Option<str>,
+    priv made: Option<i64>,
+    priv active: i64,
+    priv entries: u64,
+    /// The file does not start with a session header.
+    pub foreign: bool,
+}
+
+pub fn Scan.new() -> Scan {
+    Scan { id: "", cwd: "", name: "", messages: 0, parent: "", copied: false, latest: .None, made: .None, active: 0, entries: 0, foreign: false }
+}
+
+fn get(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> { (try std.json.Cursor.get_field(c, key)).ok() ?? .None }
+
+fn text(c: std.json.Cursor, key: str) -> Option<str> {
+    match get(c, key) {
+        .Some(v) => (try std.json.Cursor.as_str(v)).ok()
+        .None => .None
+    }
+}
+
+fn time(c: std.json.Cursor) -> Option<i64> {
+    let .Some(s) = text(c, "timestamp") else { return .None }
+    match (try std.time.parse_rfc3339(s)).ok() {
+        .Some(t) => .Some(t.ns / 1_000_000)
+        .None => .None
+    }
+}
+
+/// The text of a user's prompt, with the parts of a message put together.
+fn prompt(message: std.json.Cursor) -> str {
+    let .Some(parts) = get(message, "content") else { return "" }
+    if (try std.json.Cursor.as_str(parts)).ok() is .Some(whole) { return whole.clone() }
+    let out = ""
+    while ((try std.json.Cursor.next_elem(mut parts)).ok() ?? .None) is .Some(part) {
+        if (text(part, "type") ?? "") == "text" { out.push(text(part, "text") ?? "") }
+    }
+    out
+}
+
+fn activity(entry: std.json.Cursor, message: std.json.Cursor) -> Option<i64> {
+    if get(message, "content").is_none() { return .None }
+    if get(message, "timestamp") is .Some(t) {
+        let ms = (try std.json.Cursor.as_f64(t)).ok()
+        if ms is .Some(n) && std.f64.is_finite(n) && n > -9.0e15 && n < 9.0e15 { return .Some(n.to_i64()) }
+    }
+    time(entry)
+}
+
+pub fn Scan.line(mut s: Scan, line: [u8]) {
+    let c = std.json.Cursor.new(line)
+    let rest = std.json.Cursor.new(line)
+    if s.foreign || (try std.json.Cursor.skip_value(mut rest)).is_err() || !rest.at_end() { return }
+    if !((try std.json.Cursor.kind(c)).ok() is .Some(.Object)) { return }
+    let kind = text(c, "type") ?? ""
+    s.entries += 1
+    if s.entries == 1 {
+        s.foreign = kind != "session"
+        s.id = text(c, "id") ?? ""
+        s.cwd = text(c, "cwd") ?? ""
+        s.parent = text(c, "parentSession") ?? ""
+        s.made = time(c)
+        return
+    }
+    let own = true
+    if !s.parent.is_empty() {
+        // Pi copies entries with their time, so what is older than the header is copied.
+        let when = time(c)
+        let older = when is .Some(t) && s.made is .Some(m) && t < m
+        if s.entries == 2 { s.copied = older }
+        own = !s.copied || (when.is_some() && s.made.is_some() && !older)
+    }
+    if kind == "session_info" { s.name = label.one_line(text(c, "name") ?? "") }
+    if kind != "message" { return }
+    s.messages += 1
+    let .Some(message) = get(c, "message") else { return }
+    let role = text(message, "role") ?? ""
+    if role == "user" || role == "assistant" {
+        if activity(c, message) is .Some(t) { s.active = std.num.max(s.active, t) }
+    }
+    if role == "user" && own { s.latest = .Some(prompt_line(prompt(message))) }
+}
+
+/// When it last got a message, or was made.
+pub fn Scan.modified(s: Scan, file: i64) -> i64 { if s.active > 0 { s.active } else { s.made ?? file } }
+
+/// When it was last used. A fork without a message of its own has only copied times,
+/// so it counts from when it was made.
+pub fn Scan.used(s: Scan, file: i64) -> i64 {
+    let at = s.modified(file)
+    if s.parent.is_empty() { at } else { std.num.max(at, s.made ?? 0) }
+}
+
+/// The line under the list for the selected session.
+pub fn Scan.newest(s: Scan) -> str {
+    match s.latest {
+        .Some(t) => if t.is_empty() { "Latest prompt: a picture without text" } else { "Latest prompt: $t" }
+        .None => if s.copied { "No new prompts since the fork" } else { "No prompts yet" }
+    }
+}
+
+/// As it was typed: Pi saves a skill's instructions with the request.
+pub fn typed_prompt(text: str) -> str {
+    let start = "<skill name=\""
+    if !text.starts_with(start) { return text.clone() }
+    let .Ok(name) = try text.find_from("\"", start.len()) else { return text.clone() }
+    let place = "\" location=\""
+    if name == start.len() || !text[name..].starts_with(place) { return text.clone() }
+    let .Ok(to) = try text.find_from("\"", name + place.len()) else { return text.clone() }
+    if to == name + place.len() || !text[to..].starts_with("\">\n") { return text.clone() }
+    let end = "\n</skill>"
+    let from = to + 3
+    while (try text.find_from(end, from)).ok() is .Some(at) {
+        let rest = text[at + end.len()..]
+        if rest.is_empty() || (rest.starts_with("\n\n") && rest.len() > 2) {
+            let request = rest.trim()
+            let command = "/skill:${text[start.len()..name]}"
+            return if request.is_empty() { command } else { "$command $request" }
+        }
+        from = at + 1
+    }
+    text.clone()
+}
+
+pub fn prompt_line(text: str) -> str {
+    let typed = typed_prompt(text)
+    label.one_line(typed[..typed.floor_char_boundary(std.num.min(typed.len(), 8000))])
+}

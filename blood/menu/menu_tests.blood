@@ -1,0 +1,38 @@
+namespace menu
+
+fn commands() -> Menu {
+    let m = Menu.new()
+    m.commands = [Item.new("new", "start"), Item.new("resume", "browse"), Item.new("rename", "title"), Item.new("help", "keys")]
+    move m
+}
+
+test "a typed command ranks by its start, and Enter completes before it runs" {
+    let m = commands()
+    m.change("/re")
+    assert m.press(.Down, "/re") == .Done
+    assert m.press(.Enter, "/re") == .Run("/rename")
+    m.change("/res")
+    assert m.press(.Enter, "/res") == .Text("/resume ")
+    m.change("/resume")
+    assert m.press(.Enter, "/resume") == .Run("/resume")
+    m.change("/new x")
+    assert !m.active()
+}
+
+test "a loading list takes the keys, and Escape clears its filter" {
+    let m = commands()
+    m.choose("Loading…", [])
+    m.change("gre")
+    assert m.press(.Enter, "gre") == .Done && m.active()
+    assert m.rows(40, 24)[1].faint == " Esc to cancel"
+    assert m.press(.Escape, "gre") == .Dismissed && !m.active()
+}
+
+test "new files keep the row the user moved to, and say when it is gone" {
+    let m = commands()
+    assert m.offer(["a", "b", "c"], false)
+    let _ = m.press(.Down, "@")
+    assert m.offer(["x", "b"], false) && m.press(.Enter, "@") == .Took(1)
+    assert !m.offer(["x", "y"], false)
+    assert m.offer([], false) && !m.active()
+}

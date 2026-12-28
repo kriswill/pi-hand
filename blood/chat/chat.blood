@@ -11,6 +11,26 @@ pub enum Entry {
     Note { text: str, error: bool },
 }
 
+/// Where a session is, for what the screen says about it.
+@derive(Eq)
+pub struct Place { pub id: str, pub name: str, pub file: str }
+
+/// A prompt that did not reach the session it was for.
+@derive(Eq)
+pub struct Held { pub session: str, pub text: str, pub uncertain: bool }
+
+@derive(Eq)
+pub struct Prompt { pub entry: str, pub text: str }
+
+/// Another session is on screen because the user asked for it.
+@derive(Eq)
+pub enum Arrival {
+    None,
+    /// `back` is the prompt that a fork stopped before.
+    Forked { from: Place, back: Option<str> },
+    Resumed,
+}
+
 pub struct Chat {
     pub entries: Vec<Entry>,
     /// Entries before this index look as they did when the screen last set it.
@@ -22,64 +42,196 @@ pub struct Chat {
     pub running: bool,
     /// Pi was asked to stop this run.
     pub stopping: bool,
-    /// Pi has answered the first `get_state`.
+    /// The session is known, and so are its history and commands. Nothing goes to Pi
+    /// before: an extension may have opened another session, and Pi's commands name none.
     pub ready: bool,
+    /// The session could not be loaded.
+    pub failed: bool,
     pub model: str,
+    pub place: Place,
+    /// Names and descriptions of the commands Pi has, and where each is from.
+    pub commands: Vec<Command>,
     /// Why the last Enter sent nothing.
     pub hint: str,
     /// A prompt Pi did not take. The caller puts it back in the editor and clears it.
     pub returned: str,
+    /// Set when an extension opened another session: the draft belongs to this one. The
+    /// caller hands it to `hold` and clears it.
+    pub left: str,
+    /// Set once the asked-for session is on screen. The caller reports and clears it.
+    pub arrived: Arrival,
+    /// The prompts a fork can stop before, newest first. The caller takes them.
+    pub prompts: Option<Vec<Prompt>>,
+    pub held: Vec<Held>,
     priv sent: str,
+    priv sent_in: str,
+    priv sent_command: bool,
     /// Lines for Pi. The caller sends and clears them.
     pub outbox: Vec<str>,
     priv stop: str,
+    priv seq: u64,
+    /// The requests whose replies still count. A reply to any other is stale.
+    priv ask_state: str,
+    priv ask_history: str,
+    priv ask_commands: str,
+    priv ask_prompts: str,
+    priv ask_prompt: str,
+    priv ask_replace: str,
+    /// The first session must be this one, if the user named it.
+    priv expected: str,
+    /// The file that a switch must open.
+    priv expected_file: str,
+    priv first: bool,
+    priv approved: bool,
+    priv moved: bool,
+    priv replay: bool,
+    priv arrival: Arrival,
 }
 
-pub fn Chat.new() -> Chat {
-    Chat { entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, model: "", hint: "", returned: "", sent: "", outbox: [], stop: "" }
+@derive(Eq)
+pub struct Command { pub name: str, pub description: str, pub source: str }
+
+/// `expected` is the ID that --resume found, or empty.
+pub fn Chat.new(expected: str) -> Chat {
+    Chat {
+        entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
+        model: "", place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
+        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], stop: "", seq: 0,
+        ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "",
+        expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
+    }
 }
 
 fn quoted(s: str) -> str { std.json.encode<str>(s) }
 
-/// Asks for the state and history of the session Pi opened.
-pub fn Chat.start(mut c: Chat) {
-    c.outbox.push("{\"id\":\"start-state\",\"type\":\"get_state\"}")
-    c.outbox.push("{\"id\":\"start-history\",\"type\":\"get_messages\"}")
+/// Asks Pi for something. `more` is JSON fields after a comma, or empty.
+fn ask(mut c: Chat, kind: str, more: str) -> str {
+    c.seq += 1
+    let id = "hand-${c.seq}"
+    c.outbox.push("{\"id\":\"$id\",\"type\":\"$kind\"$more}")
+    id
 }
 
-/// Sends a prompt. Answers false, and sends nothing, when Pi cannot take one now.
+/// Asks which session is open, and then for what is in it.
+pub fn Chat.start(mut c: Chat) {
+    c.ready = false
+    c.failed = false
+    c.ask_history = ""
+    c.ask_commands = ""
+    if !c.ask_replace.is_empty() { return }
+    c.ask_state = ask(mut c, "get_state", "")
+}
+
+/// Pi's command that `text` starts with, and the text as Pi knows it.
+fn command_in(c: Chat, text: str) -> Option<(Command, str)> {
+    let input = text.trim()
+    let end = std.text.find_byte_from(input, 0, { b => b == ' ' || b == '\n' || b == '\t' }) ?? input.len()
+    let .Some(found) = c.commands.find({ x => x.name == input[1..end] }) else { return .None }
+    let name = if found.name == "hand" { "standalone-hand" } else { found.name.clone() }
+    let rest = input[end..].trim()
+    .Some((found, if rest.is_empty() { "/$name" } else { "/$name $rest" }))
+}
+
+/// Sends a prompt, or a command of Pi's. Answers false, and sends nothing, when Pi
+/// cannot take one now.
 pub fn Chat.submit(mut c: Chat, text: str) -> bool {
     c.hint = ""
-    if !c.ready || c.busy() || text.trim().is_empty() { return false }
-    // In pi-hand these run a command. Never send them to the model instead: a private
-    // !! command must not reach a provider.
-    let start = text.trim()
-    if start.starts_with("!") || start.starts_with("/") {
-        c.hint = "This preview has no ! or / commands"
+    if text.trim().is_empty() || c.busy() { return false }
+    if !c.ready {
+        c.hint = if c.failed { "The session could not be loaded. Enter /sync first." } else { "Pi is busy preparing the session. Press Enter again when ready." }
         return false
     }
-    c.outbox.push("{\"type\":\"prompt\",\"message\":${quoted(text)}}")
+    // Never send a command to the model instead: a private !! command must not reach a
+    // provider.
+    if text.trim().starts_with("!") {
+        c.hint = "This preview has no ! commands"
+        return false
+    }
+    let wire = text.clone()
+    c.sent_command = false
+    if text.trim().starts_with("/") {
+        let .Some(found) = command_in(c, text) else {
+            c.hint = "Unsupported command. Use /help for available controls."
+            return false
+        }
+        wire = found.1.clone()
+        c.sent_command = found.0.source == "extension"
+    }
+    c.ask_prompt = ask(mut c, "prompt", ",\"message\":${quoted(wire)}")
     // Pi reports the start later. A second Enter must not send twice.
     c.starting = true
     c.stopping = false
     c.sent = text.clone()
+    c.sent_in = c.place.id.clone()
     true
 }
 
 /// Answers whether a run is starting or running.
 pub fn Chat.busy(c: Chat) -> bool { c.starting || c.running }
 
-/// Gives the prompt back after Pi or the extension did not take it.
+/// Whether the session can be left now. The draft must be gone first. If it cannot, the
+/// hint says why.
+pub fn Chat.free(mut c: Chat, draft: bool) -> bool {
+    c.hint = if draft { "Before switching: clear draft." } else if c.busy() { "Before switching: wait for run." } else if !c.ready { "Before switching: wait for session." } else if c.held.any({ h => h.session == c.place.id }) { "Use /recover to resolve held drafts before switching." } else { "" }
+    c.hint.is_empty()
+}
+
+fn replace(mut c: Chat, kind: str, more: str, move arrival: Arrival) {
+    c.ready = false
+    c.approved = true
+    c.arrival = move arrival
+    c.ask_state = ""
+    c.ask_history = ""
+    c.ask_commands = ""
+    c.ask_prompts = ""
+    c.ask_replace = ask(mut c, kind, more)
+}
+
+/// The caller has checked `free` for each of these.
+pub fn Chat.fresh(mut c: Chat) { replace(mut c, "new_session", "", .None) }
+pub fn Chat.clone_all(mut c: Chat) { replace(mut c, "clone", "", .Forked { from: c.place.clone(), back: .None }) }
+pub fn Chat.fork_before(mut c: Chat, entry: str) {
+    replace(mut c, "fork", ",\"entryId\":${quoted(entry)}", .Forked { from: c.place.clone(), back: .None })
+}
+pub fn Chat.open(mut c: Chat, file: str, id: str) {
+    c.expected = id.clone()
+    c.expected_file = file.clone()
+    replace(mut c, "switch_session", ",\"sessionPath\":${quoted(file)}", .Resumed)
+}
+pub fn Chat.rename(mut c: Chat, name: str) { let _ = ask(mut c, "set_session_name", ",\"name\":${quoted(name)}") }
+pub fn Chat.ask_prompts(mut c: Chat) { c.ask_prompts = ask(mut c, "get_fork_messages", "") }
+
+pub fn Chat.hold(mut c: Chat, session: str, text: str) {
+    if !text.trim().is_empty() { c.held.push(Held { session: session.clone(), text: text.clone(), uncertain: false }) }
+}
+
+/// Takes the newest draft held for this session, or for another one with `parked`.
+pub fn Chat.recover(mut c: Chat, parked: bool) -> Option<Held> {
+    let i = c.held.len()
+    while i > 0 {
+        i -= 1
+        if (c.held[i].session == c.place.id) != parked { return (try c.held.remove(i)).ok() }
+    }
+    .None
+}
+
+/// The prompt did not run: back to the editor, or to the session it was for.
 fn give_back(mut c: Chat) {
+    if !c.starting { return }
     c.starting = false
-    c.returned = c.sent.clone()
-    c.sent = ""
+    let text = std.mem.take(mut c.sent)
+    if c.sent_in == c.place.id {
+        c.returned = text
+        return
+    }
+    c.hold(c.sent_in.clone(), text)
+    note(mut c, "Rejected command held in memory. Use /recover parked.", false)
 }
 
 pub fn Chat.abort(mut c: Chat) {
     if !c.busy() { return }
     c.stopping = true
-    c.outbox.push("{\"type\":\"abort\"}")
+    let _ = ask(mut c, "abort", "")
 }
 
 fn field(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
@@ -178,35 +330,216 @@ fn message(mut c: Chat, m: std.json.Cursor) {
     }
 }
 
-fn response(mut c: Chat, r: std.json.Cursor) {
-    let command = text(r, "command")
-    if !flag(r, "success") {
-        if command == "prompt" { give_back(mut c) }
-        note(mut c, "$command: ${text(r, "error")}", true)
+/// Another session is on screen now, or will be once its history has loaded.
+fn enter(mut c: Chat, place: Place) {
+    if !c.place.id.is_empty() && !c.approved { c.left = c.place.id.clone() }
+    // Its reply may never come. A command can open a session itself and still answer.
+    if c.starting && !c.sent_command {
+        c.starting = false
+        c.held.push(Held { session: c.sent_in.clone(), text: std.mem.take(mut c.sent), uncertain: true })
+        c.ask_prompt = ""
+    }
+    if !c.approved { c.arrival = .None }
+    if !c.first {
+        c.entries.clear()
+        c.partial = ""
+        c.changed = 0
+    }
+    c.moved = true
+}
+
+fn state(mut c: Chat, data: std.json.Cursor) {
+    let place = Place { id: text(data, "sessionId"), name: text(data, "sessionName"), file: text(data, "sessionFile") }
+    let wrong = !c.expected.is_empty() && (c.expected != place.id || (!c.expected_file.is_empty() && c.expected_file != place.file))
+    c.expected = ""
+    c.expected_file = ""
+    if wrong {
+        // Not the session the user chose: show none, and take no prompt for it.
+        c.entries.clear()
+        c.changed = 0
+        c.failed = true
+        c.arrival = .None
+        note(mut c, "Pi opened a different session. Quit and choose the session again.", true)
         return
     }
-    let .Some(data) = field(r, "data") else { return }
-    if command == "get_state" {
-        c.ready = true
-        if field(data, "model") is .Some(m) { c.model = text(m, "id") }
+    if c.place.id != place.id { enter(mut c, place) }
+    c.place = move place
+    c.approved = false
+    if field(data, "model") is .Some(m) { c.model = text(m, "id") }
+    c.ask_history = ask(mut c, "get_messages", "")
+    c.ask_commands = ask(mut c, "get_commands", "")
+}
+
+fn is_note(e: Entry) -> bool { e is .Note { .. } }
+
+/// Shows the history that Pi has. What is on screen stays if it says the same.
+fn history(mut c: Chat, data: std.json.Cursor) {
+    // A run can hold a result that an extension still replaces. Read it all again once
+    // the run has settled.
+    if c.running {
+        c.replay = true
+        return
     }
-    if command == "get_messages" {
-        // Errors shown while Pi started stay, after the history.
-        let notes = std.mem.take(mut c.entries)
-        c.changed = 0
-        if field(data, "messages") is .Some(found) {
-            let all = found
-            while ((try std.json.Cursor.next_elem(mut all)).ok() ?? .None) is .Some(m) { message(mut c, m) }
+    c.replay = false
+    let old = std.mem.take(mut c.entries)
+    if field(data, "messages") is .Some(found) {
+        let all = found
+        while ((try std.json.Cursor.next_elem(mut all)).ok() ?? .None) is .Some(m) { message(mut c, m) }
+    }
+    let spoken = c.entries.filter { e => !is_note(e) }
+    if !c.moved && old.filter({ e => !is_note(e) }) == spoken {
+        c.entries = move old
+        return
+    }
+    c.changed = 0
+    // Errors shown while Pi started stay, after the history.
+    if c.moved { for e in move old { c.entries.push(move e) } }
+    if !c.moved { return }
+    c.moved = false
+    c.arrived = std.mem.replace(mut c.arrival, .None)
+    let here = c.held.any({ h => h.session == c.place.id })
+    let elsewhere = c.held.any({ h => h.session != c.place.id })
+    if c.held.any({ h => h.uncertain }) { note(mut c, "Pi may already have accepted a held prompt. Check its session before sending it again.", true) }
+    if elsewhere { note(mut c, "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting.", false) }
+    if here { note(mut c, "Use /recover for drafts held in this session.", false) }
+}
+
+fn commands(mut c: Chat, data: std.json.Cursor) {
+    c.commands.clear()
+    let .Some(found) = field(data, "commands") else { return }
+    let all = found
+    while ((try std.json.Cursor.next_elem(mut all)).ok() ?? .None) is .Some(m) {
+        let name = text(m, "name")
+        let source = text(m, "source")
+        // Exactly one /hand: ours, never a copy of the user's profile.
+        if name == "hand" || (name == "standalone-hand" && source != "extension") { continue }
+        c.commands.push(Command { name: if name == "standalone-hand" { "hand" } else { name }, description: text(m, "description"), source })
+    }
+}
+
+fn prompts(mut c: Chat, data: std.json.Cursor) {
+    let out: Vec<Prompt> = []
+    if field(data, "messages") is .Some(found) {
+        let all = found
+        while ((try std.json.Cursor.next_elem(mut all)).ok() ?? .None) is .Some(m) { out.push(Prompt { entry: text(m, "entryId"), text: text(m, "text") }) }
+    }
+    out.reverse()
+    c.prompts = .Some(move out)
+}
+
+/// Whether Pi answers something that is still wanted. Its request is then done.
+fn wanted(mut c: Chat, command: str, id: str) -> bool {
+    match command {
+        "get_state" => claim(mut c.ask_state, id)
+        "get_messages" => claim(mut c.ask_history, id)
+        "get_commands" => claim(mut c.ask_commands, id)
+        "get_fork_messages" => claim(mut c.ask_prompts, id)
+        "prompt" => claim(mut c.ask_prompt, id)
+        "new_session" | "clone" | "fork" | "switch_session" => claim(mut c.ask_replace, id)
+        _ => true
+    }
+}
+
+fn claim(mut asked: str, id: str) -> bool {
+    if asked.is_empty() || asked != id { return false }
+    asked = ""
+    true
+}
+
+fn refused(mut c: Chat, command: str, error: str) {
+    match command {
+        "prompt" => {
+            note(mut c, "$command: $error", true)
+            give_back(mut c)
         }
-        for e in move notes { c.entries.push(move e) }
+        "get_state" | "get_messages" | "get_commands" => {
+            c.failed = true
+            c.ask_history = ""
+            c.ask_commands = ""
+            note(mut c, "$command: $error", true)
+            note(mut c, "Session refresh failed. Enter /sync to retry or /exit to quit.", true)
+        }
+        "get_fork_messages" => c.prompts = .Some([])
+        "new_session" | "clone" | "fork" | "switch_session" => {
+            note(mut c, error, true)
+            stay(mut c)
+        }
+        _ => note(mut c, "$command: $error", true)
     }
-    // A command that Pi or an extension handled starts no run to settle.
-    if command == "prompt" && text(data, "disposition") == "handled" { c.starting = false }
+}
+
+/// The session did not change after all.
+fn stay(mut c: Chat) {
+    c.approved = false
+    c.arrival = .None
+    c.expected = ""
+    c.expected_file = ""
+    c.start()
+}
+
+fn replaced(mut c: Chat, command: str, data: std.json.Cursor) {
+    if flag(data, "cancelled") {
+        if command == "switch_session" { note(mut c, "Session switch cancelled.", false) }
+        if command == "clone" || command == "fork" { note(mut c, "Fork cancelled.", false) }
+        stay(mut c)
+        return
+    }
+    if command == "fork" {
+        if c.arrival is .Forked { from, .. } { c.arrival = .Forked { from: from.clone(), back: .Some(text(data, "text")) } }
+    }
+    c.start()
+}
+
+fn response(mut c: Chat, r: std.json.Cursor) {
+    let command = text(r, "command")
+    if !wanted(mut c, command, text(r, "id")) { return }
+    if !flag(r, "success") { return refused(mut c, command, text(r, "error")) }
+    if command == "set_session_name" {
+        note(mut c, "Session renamed.", false)
+        return c.start()
+    }
+    let .Some(data) = field(r, "data") else { return }
+    match command {
+        "get_state" => state(mut c, data)
+        "get_messages" => history(mut c, data)
+        "get_commands" => commands(mut c, data)
+        "get_fork_messages" => prompts(mut c, data)
+        "new_session" | "clone" | "fork" | "switch_session" => replaced(mut c, command, data)
+        "prompt" => if text(data, "disposition") == "handled" {
+            // It starts no run to settle, and it may have opened another session.
+            c.starting = false
+            c.start()
+        } else {
+            // Its run has started, or is about to.
+            c.sent_command = false
+            if c.running { c.starting = false }
+        }
+        _ => {}
+    }
+    if (command == "get_messages" || command == "get_commands") && c.ask_history.is_empty() && c.ask_commands.is_empty() {
+        c.ready = true
+        c.first = false
+    }
+}
+
+/// Our extension keeps one question open: do prompts wait here? Until it is answered in
+/// a new session it assumes so, and the model may not tidy its context. None ever wait
+/// here. The question that confirms this answer stays open.
+fn asks_waiting(mut c: Chat, r: std.json.Cursor) -> bool {
+    let title = "pi-hand:waiting"
+    if text(r, "method") != "input" || text(r, "title") != title { return false }
+    let note = text(r, "placeholder")
+    if note.starts_with("$title clear ") { return true }
+    // Another extension may use the title. Its question is like any other.
+    if !note.starts_with("$title new ") && !note.starts_with("$title waiting ") { return false }
+    c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(text(r, "id"))},\"value\":\"clear\"}")
+    true
 }
 
 /// This client has no dialogs yet. Cancel every question, never answer one: an
 /// unanswered request would leave the extension waiting.
 fn dialog(mut c: Chat, r: std.json.Cursor) {
+    if asks_waiting(mut c, r) { return }
     match text(r, "method") {
         "notify" => note(mut c, text(r, "message"), text(r, "notifyType") == "error")
         "setStatus" => if text(r, "statusKey") == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
@@ -223,8 +556,10 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
     let r = std.json.Cursor.new(frame.line)
     match frame.kind {
         "agent_start" => {
+            // A command that is still at work may have opened the session of this run.
+            if c.starting && c.sent_command { c.start() }
             c.running = true
-            c.starting = false
+            c.starting = c.starting && c.sent_command
             c.stop = ""
         }
         "message_update" => if field(r, "assistantMessageEvent") is .Some(e) {
@@ -236,9 +571,11 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
             c.stopping = false
             c.partial = ""
             if flag(r, "aborted") || c.stop == "aborted" { note(mut c, "Interrupted", false) }
+            if c.replay { c.start() }
         }
         "response" => response(mut c, r)
         "extension_ui_request" => dialog(mut c, r)
+        "session_info_changed" => c.place.name = text(r, "name")
         "auto_retry_end" => failure(mut c, text(r, "finalError"))
         "compaction_end" => failure(mut c, text(r, "errorMessage"))
         "extension_error" => note(mut c, text(r, "error"), true)

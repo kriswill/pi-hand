@@ -43,6 +43,7 @@ const command = [
 ];
 let terminal = await nativeTerminal(command, cwd, env);
 async function quit() {
+  terminal.leave();
   const code = await terminal.exit(8000);
   assert.equal(code, 0, `Expected the client to quit:\n${terminal.screen()}`);
 }
@@ -87,18 +88,16 @@ try {
 
   terminal.resize(50, 20);
   await terminal.waitFor("Interrupted");
-  // The first clears the draft, the second quits.
-  terminal.keys("C-c");
+  terminal.clear();
   await terminal.waitFor("later", true);
-  terminal.keys("C-c");
   await quit();
 
   // The saved session comes back without asking the model again.
   await terminal.close();
   terminal = await nativeTerminal(command, cwd, env);
   await terminal.waitFor("Tool finished");
+  await terminal.waitFor("Enter sends");
   assert.equal(requests.length, 4);
-  terminal.keys("C-c");
   await quit();
   console.log(
     "Native client: streaming, tools, stop, resize, quit and resume passed.",

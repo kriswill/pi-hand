@@ -1,0 +1,7 @@
+/// Saved sessions: which there are, what belongs together and what a row says. No host.
+Package {
+    name: "sessions"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "label" }]
+}

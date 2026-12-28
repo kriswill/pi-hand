@@ -1,0 +1,45 @@
+namespace files
+
+fn of(paths: Vec<str>) -> Vec<Name> { ordered(paths) }
+
+test "paths rank by start, name, inside the name, inside the path, then letters" {
+    let names = of(["x/a-v-a-l", "deep/valves/b", "src/oval.ts", "src/Valve.ts", "VALVES.md", "valley/", "pump.ts"])
+    let expected: Vec<str> = ["valley/", "VALVES.md", "src/Valve.ts", "src/oval.ts", "deep/valves/b", "x/a-v-a-l"]
+    assert find(names, "", "val") == expected
+    assert find(names, "", "zzz").is_empty()
+}
+
+test "after a folder only what is in it matches" {
+    let names = of(["docs/", "docs/a.md", "docs2/", "docs2/only.md", "src/", "src/pump.ts"])
+    let one: Vec<str> = ["docs/a.md"]
+    assert find(names, "DOCS/", "a") == one
+    assert find(names, "docs/", "on").is_empty()
+}
+
+test "git's list has folders, but not what is gone or not checked out" {
+    let l = parse_git("H 100644 abc 0\tsrc/a.ts\0H 100644 abc 0\tsrc/b.ts\0R 100644 abc 0\tsrc/b.ts\0S 100644 abc 0\tfar.ts\0? new/x\0H 160000 abc 0\tlib/pump\0? bad\x07\0")
+    let paths = l.names.map { n => n.path.clone() }
+    let expected: Vec<str> = ["lib/", "new/", "src/", "new/x", "src/a.ts", "lib/pump/"]
+    assert paths == expected
+    assert l.nested.len() == 1 && l.nested[0] == "lib/pump/"
+}
+
+test "@ opens at the start of a word, not in an address" {
+    assert token("see (@src/a") is .Some(_) && token("@") is .Some(_)
+    assert token("kim@orchard.example").is_none() && token("see @a then").is_none()
+    assert token("see @\"my no") == .Some(Token { before: "see ", quote: true, typed: "my no" })
+}
+
+test "a path that would read as a command or two words is quoted" {
+    let start = Token { before: "", quote: false, typed: "" }
+    let later = Token { before: "see ", quote: false, typed: "" }
+    assert path_text("/etc/hosts", start) == "\"/etc/hosts\"" && path_text("/etc/hosts", later) == "/etc/hosts"
+    assert path_text("my notes/a", later) == "\"my notes/a\"" && path_text("!a", start) == "./!a"
+}
+
+test "outside the project one folder is read" {
+    assert place("src/a", "/work/orchard", "/home/k", [], false).dir.is_none()
+    assert place("../x/a", "/work/orchard", "/home/k", [], false).dir == .Some("/work/x")
+    assert place("~/n", "/work/orchard", "/home/k", [], false).dir == .Some("/home/k")
+    assert place("lib/pump/a", "/work/orchard", "/home/k", ["lib/pump/"], false).dir == .Some("/work/orchard/lib/pump")
+}

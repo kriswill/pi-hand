@@ -1,0 +1,44 @@
+namespace sessions
+
+fn made(id: str, from: str, at: i64) -> Saved {
+    Saved { path: id.clone(), id: id.clone(), short: id.clone(), name: id.clone(), stamp: "", at, modified: at, when: "now", current: false, origin: .None, from: from.clone(), newest: "", root: "" }
+}
+
+fn ids(rows: Vec<Saved>) -> str { std.text.join(rows.map({ s => s.id.clone() }), " ") }
+
+test "families stay together: the original, its forks and theirs, last used first" {
+    let rows = families([made("a", "", 1), made("b", "a", 50), made("c", "b", 90), made("d", "a", 20), made("e", "", 60)])
+    assert ids(rows) == "a b c d e"
+    assert rows[2].root == "a" && rows[4].root == "e"
+}
+
+test "files that claim to come from each other are each listed once" {
+    assert families([made("a", "b", 1), made("b", "a", 2), made("c", "c", 3)]).len() == 3
+}
+
+test "a scan tells a fork's own prompts from copied ones" {
+    let s = Scan.new()
+    s.line(b"{\"type\":\"session\",\"id\":\"x\",\"cwd\":\"/w\",\"timestamp\":\"2026-12-27T10:00:00.000Z\",\"parentSession\":\"/p\"}")
+    s.line(b"{\"type\":\"message\",\"timestamp\":\"2026-12-27T09:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":\"old\",\"timestamp\":5}}")
+    assert s.copied && s.newest() == "No new prompts since the fork"
+    s.line(b"{\"type\":\"message\",\"timestamp\":\"2026-12-27T11:00:00.000Z\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":\"text\",\"text\":\"mine\"}]}}")
+    s.line(b"{\"type\":\"message\",\"timestamp\":\"2026-12-27T12:0")
+    assert s.newest() == "Latest prompt: mine" && s.messages == 2
+}
+
+test "a skill prompt reads as it was typed" {
+    assert typed_prompt("<skill name=\"audit\" location=\"/x\">\nRead.\n</skill>\n\ncheck row 5") == "/skill:audit check row 5"
+    assert typed_prompt("<skill name=\"audit\" location=\"/x\">\nRead.\n</skill>") == "/skill:audit"
+    assert typed_prompt("<skill name=\"a\">") == "<skill name=\"a\">"
+}
+
+test "short IDs grow until they differ, and --resume takes them" {
+    let one = "2026_01a2bb0c-d00f-7354-8ea8-1a5f1f578503.jsonl"
+    let two = "2026_01a2bb0c-d00f-7354-8ea8-1a501f578503.jsonl"
+    let both: Vec<str> = [one.clone(), two]
+    let all = keys(both)
+    assert all.len() == 2
+    assert short(all, "01a2bb0c-d00f-7354-8ea8-1a5f1f578503") == "f1f578503"
+    assert matching(both, "f1f578503")? == one
+    assert (try matching(both, "1f578503")).is_err() && (try matching(both, "1f57")).is_err()
+}

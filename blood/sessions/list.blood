@@ -1,0 +1,160 @@
+/// The rows of /resume. Agrees with tui/sessions.ts and tui/session-list.ts.
+namespace sessions
+
+/// Where a session was opened from.
+@derive(Eq)
+pub struct Origin { pub id: str, pub name: str, pub copied: bool }
+
+@derive(Eq)
+pub struct Saved {
+    pub path: str,
+    pub id: str,
+    pub short: str,
+    pub name: str,
+    /// Changes when the file does.
+    pub stamp: str,
+    pub at: i64,
+    /// Without counting when a fork was made. Orders what was used at the same time.
+    pub modified: i64,
+    pub when: str,
+    pub current: bool,
+    pub origin: Option<Origin>,
+    /// What its header names, until `families` finds it in the list.
+    pub from: str,
+    pub newest: str,
+    /// Set by `families`: the first of its family, by ID, or its own.
+    pub root: str,
+}
+
+const UNNAMED: str = "Unnamed"
+
+pub fn Origin.relation(o: Origin) -> str {
+    let what = if o.copied { "fork of" } else { "started from" }
+    if o.id.is_empty() { "$what another session" } else { "$what ${o.id}" }
+}
+
+/// Each original, then its forks and theirs. What was used last comes first, among
+/// families and within one.
+pub fn families(move all: Vec<Saved>) -> Vec<Saved> {
+    all.sort_by { a, b => if a.modified == b.modified { b.path.cmp(a.path) } else { b.modified.cmp(a.modified) } }
+    let n = all.len()
+    let parents: Vec<Option<u64>> = []
+    for s in all { parents.push(if s.from.is_empty() { .None } else { all.find_index { x => x.path == s.from } }) }
+    let latest = all.map { s => s.at }
+    for i in 0..n {
+        // Files can claim to come from each other.
+        let up = parents[i]
+        let steps: u64 = 0
+        while up is .Some(p) && steps < n {
+            if p == i { break }
+            latest[p] = std.num.max(latest[p], all[i].at)
+            up = parents[p]
+            steps += 1
+        }
+    }
+    let order: Vec<u64> = []
+    for i in 0..n { order.push(i) }
+    order.sort_by { a, b => latest[b].cmp(latest[a]) }
+    let seen = Vec.filled<bool>(n, false)
+    let out: Vec<Saved> = []
+    // First the originals, then what is only in a circle.
+    for whole in [true, false] {
+        for first in order {
+            if whole && parents[first].is_some() { continue }
+            let next: Vec<u64> = [first]
+            while (try next.pop()).ok() is .Some(i) {
+                if seen[i] { continue }
+                seen[i] = true
+                let row = all[i].clone()
+                row.root = all[first].id.clone()
+                out.push(move row)
+                let last = order.len()
+                while last > 0 {
+                    last -= 1
+                    if parents[order[last]] is .Some(p) && p == i { next.push(order[last]) }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn two(mut out: str, n: i64) {
+    if n < 10 { out.push("0") }
+    out.push_i64(n)
+}
+
+const DAY: i64 = 86_400_000
+
+/// `at` and `now` with the difference from UTC added, all in milliseconds.
+pub fn when(at: i64, now: i64, local_at: i64, local_now: i64) -> str {
+    if now - at < 60_000 { return "now" }
+    let minutes = (now - at) / 60_000
+    if minutes < 60 { return "$minutes min ago" }
+    if local_at < 0 { return "long ago" }
+    let day = local_at / DAY
+    let clock = ""
+    two(mut clock, local_at % DAY / 3_600_000)
+    clock.push(":")
+    two(mut clock, local_at % 3_600_000 / 60_000)
+    if day == local_now / DAY { return "today $clock" }
+    if day + 1 == local_now / DAY { return "yesterday $clock" }
+    std.time.format_date(std.time.civil_from_days(day))
+}
+
+fn shown_name(s: Saved) -> str { if s.name.is_empty() { UNNAMED } else { s.name.clone() } }
+
+/// What the filter looks in.
+pub fn Saved.search(s: Saved) -> str { "${s.short} ${shown_name(s)}" }
+
+/// A row beside all that are shown: what is bright, then what is faint. First the time
+/// makes room for the name, then the relation, which the line below the list repeats.
+/// The ID and "current" always stay.
+pub fn row(s: Saved, shown: Vec<Saved>, digits: u64, size: u64) -> (str, str) {
+    let mark = if indented(s, shown) { "└ " } else { "" }
+    let widest: u64 = 0
+    for x in shown { widest = std.num.max(widest, label.width(shown_name(x)) + if indented(x, shown) { 2 } else { 0 }) }
+    let head = "${label.pad(s.short, digits)}  $mark"
+    let room = less(size, label.width(head))
+    let from: Vec<str> = match s.origin { .Some(o) => [o.relation()], .None => [] }
+    let now: Vec<str> = if s.current { ["current"] } else { [] }
+    let related = from.clone()
+    related.append_cloned(now)
+    let whole: Vec<str> = [s.when.clone()]
+    whole.append_cloned(related)
+    let name = shown_name(s)
+    let least = std.num.min(label.width(name), 16)
+    let tail = std.text.join(now, " · ")
+    for facts in [whole, related, now] {
+        let t = std.text.join(facts, " · ")
+        if less(room, taken(t)) >= least {
+            tail = t
+            break
+        }
+    }
+    let cut = label.middle(name, less(room, taken(tail)))
+    let pad = less(std.num.min(less(widest, label.width(mark)), less(room, taken(tail))), label.width(cut))
+    let bright = "$head$cut"
+    bright.push(std.text.repeat(" ", pad + if tail.is_empty() { 0 } else { 2 }))
+    (bright, tail)
+}
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+fn taken(tail: str) -> u64 { if tail.is_empty() { 0 } else { label.width(tail) + 2 } }
+fn indented(s: Saved, shown: Vec<Saved>) -> bool { s.root != s.id && shown.any({ x => x.id == s.root }) }
+
+/// The lines below the list for the selected session.
+pub fn detail(s: Saved, size: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.origin is .Some(o) {
+        let what = if o.copied { "Fork of" } else { "Started from" }
+        let id = if o.id.is_empty() { "another session" } else { o.id.clone() }
+        out.push(label.middle(if o.name.is_empty() { "$what $id" } else { "$what $id · ${o.name}" }, size))
+    }
+    out.push(label.cut(s.newest, size))
+    out
+}
+
+pub fn Saved.none() -> Saved {
+    Saved { path: "", id: "", short: "", name: "", stamp: "", at: 0, modified: 0, when: "", current: false, origin: .None, from: "", newest: "", root: "" }
+}

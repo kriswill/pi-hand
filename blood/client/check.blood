@@ -1,0 +1,78 @@
+/// Answers questions about the pure parts on standard input, one a line, so that
+/// tests/native-lists.ts can compare them with the TypeScript client.
+namespace client
+
+fn string(c: std.json.Cursor, key: str) -> str { std.json.Cursor.str_or(c, key, "") ?? "" }
+
+fn count(c: std.json.Cursor, key: str) -> u64 { std.json.Cursor.u64_or(c, key, 0) ?? 0 }
+
+fn yes(c: std.json.Cursor, key: str) -> bool { std.json.Cursor.bool_or(c, key, false) ?? false }
+
+fn strings(c: std.json.Cursor, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let found = (try std.json.Cursor.field(c, key)).ok()
+    let .Some(all) = found else { return out }
+    let rest = all
+    while ((try std.json.Cursor.next_elem(mut rest)).ok() ?? .None) is .Some(x) { out.push(std.json.Cursor.as_str(x) ?? "") }
+    out
+}
+
+fn paths(l: files.Listing) -> Vec<str> { l.names.map { n => n.path.clone() } }
+
+fn list_rows(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std.sys.Fs } {
+    let .Some(saved) = project_sessions(site, string(c, "current"), { => false }) else { return ["unreadable"] }
+    let m = menu.Menu.new()
+    m.browse("Resume", saved)
+    m.change(string(c, "filter"))
+    for i in 0..count(c, "down") { let _ = m.press(.Down, "") }
+    m.rows(count(c, "width"), 40).map { r => std.text.trim_end("${r.bright}${r.faint}") }
+}
+
+fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let text = string(c, "text")
+    match string(c, "ask") {
+        "find" => {
+            let p = files.place(text, "/work", "/home", [], false)
+            files.find(files.ordered(strings(c, "paths")), p.base, p.typed[p.base.len()..].clone())
+        }
+        "git" => {
+            let l = files.parse_git(text)
+            let out = paths(l)
+            out.push("nested")
+            out.append_cloned(l.nested)
+            out
+        }
+        "token" => match files.token(text) {
+            .Some(t) => [t.before.clone(), if t.quote { "\"" } else { "" }, t.typed.clone()]
+            .None => []
+        }
+        "path" => [files.path_text(text, files.Token { before: string(c, "before"), quote: yes(c, "quote"), typed: "" })]
+        "place" => {
+            let p = files.place(text, string(c, "cwd"), string(c, "home"), strings(c, "nested"), yes(c, "windows"))
+            [p.typed.clone(), p.base.clone(), p.dir ?? "inside"]
+        }
+        "middle" => [label.middle(text, count(c, "size"))]
+        "cut_path" => [label.cut_path(text, count(c, "size"))]
+        "one_line" => [label.one_line(text)]
+        "prompt_line" => [sessions.prompt_line(text)]
+        "plain" => [label.plain(text)]
+        "usable" => [if files.usable(text) { "yes" } else { "no" }]
+        "sessions" => list_rows(c, site)
+        "files" => paths(list_files(site, { => false }))
+        "resume" => match try resolve_session(site.sessions_at, site.cwd, text) {
+            .Ok(found) => [found.0, found.1]
+            .Err(e) => [e.why]
+        }
+        _ => ["unknown"]
+    }
+}
+
+fn check_lists() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let site = Site.here()?
+    let out = std.bytes.Bytes.new()
+    for line in std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?.lines() {
+        out.push_str(std.json.encode<Vec<str>>(answer(std.json.Cursor.new(line), site)))
+        out.push_byte('\n')
+    }
+    std.sys.Stdio.write_out(out)?
+}

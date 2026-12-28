@@ -109,6 +109,29 @@ function watch(readers: Array<Reader>, listeners: Set<() => void>) {
   }
   return { screen, waitFor };
 }
+function typing(pty: Bun.Terminal) {
+  const windows = process.platform === "win32";
+  function keys(...input: Array<string>) {
+    for (const key of input) {
+      pty.write(keyCodes.get(key) ?? key);
+    }
+  }
+  return {
+    keys,
+    // On Windows, Ctrl+C only copies.
+    stop: () => {
+      keys(windows ? "Escape" : "C-c");
+    },
+    /** Empties a prompt of up to 80 characters. */
+    clear: () => {
+      keys(windows ? "\u007f".repeat(80) : "C-c");
+    },
+    /** Quits with an empty prompt. */
+    leave: () => {
+      keys(...(windows ? ["/quit", "Enter"] : ["C-c"]));
+    },
+  };
+}
 export async function nativeTerminal(
   command: Array<string>,
   cwd: string,
@@ -142,11 +165,7 @@ export async function nativeTerminal(
   }
   return {
     ...watch(readers, listeners),
-    keys: (...input: Array<string>) => {
-      for (const key of input) {
-        pty.write(keyCodes.get(key) ?? key);
-      }
-    },
+    ...typing(pty),
     paste: (text: string) => {
       pty.write(`\u001b[200~${text}\u001b[201~`);
     },

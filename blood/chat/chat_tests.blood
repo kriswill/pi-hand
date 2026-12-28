@@ -4,14 +4,41 @@ fn feed(mut c: Chat, line: str) fails { pi.FrameError } {
     if pi.parse(line)? is .Some(f) { c.apply(f) }
 }
 
+/// The ID of the newest request of this kind.
+fn asked(c: Chat, kind: str) -> str {
+    let i = c.outbox.len()
+    while i > 0 {
+        i -= 1
+        let r = std.json.Cursor.new(c.outbox[i])
+        if text(r, "type") == kind { return text(r, "id") }
+    }
+    ""
+}
+
+/// Pi answers the newest request of this kind.
+fn reply(mut c: Chat, command: str, data: str) fails { pi.FrameError } {
+    let id = asked(c, command)
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$command\",\"success\":true,\"data\":$data}")?
+}
+
+fn session(mut c: Chat, id: str, messages: str) fails { pi.FrameError } {
+    reply(mut c, "get_state", "{\"sessionId\":\"$id\",\"sessionFile\":\"/$id\",\"sessionName\":\"name $id\",\"model\":{\"id\":\"m1\"}}")?
+    reply(mut c, "get_messages", "{\"messages\":[$messages]}")?
+    reply(mut c, "get_commands", "{\"commands\":[{\"name\":\"standalone-hand\",\"source\":\"extension\"},{\"name\":\"hand\",\"source\":\"prompt\"},{\"name\":\"plan\",\"source\":\"prompt\"}]}")?
+}
+
+fn user(text: str) -> str { "{\"role\":\"user\",\"content\":\"$text\"}" }
+
 fn ready() -> Chat fails { pi.FrameError } {
-    let c = Chat.new()
-    feed(mut c, "{\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionId\":\"s\",\"model\":{\"id\":\"m1\"}}}")?
+    let c = Chat.new("")
+    c.start()
+    session(mut c, "s", "")?
+    c.outbox.clear()
     move c
 }
 
 test "nothing is sent before Pi is ready, and a prompt is sent once" {
-    let c = Chat.new()
+    let c = Chat.new("")
     assert !c.submit("hello")
     let c = ready()?
     assert c.model == "m1"
@@ -19,7 +46,7 @@ test "nothing is sent before Pi is ready, and a prompt is sent once" {
     assert c.submit("say \"hi\"\n")
     assert !c.submit("again")
     assert c.outbox.len() == 1
-    assert c.outbox[0] == "{\"type\":\"prompt\",\"message\":\"say \\\"hi\\\"\\n\"}"
+    assert c.outbox[0] == "{\"id\":\"hand-4\",\"type\":\"prompt\",\"message\":\"say \\\"hi\\\"\\n\"}"
 }
 
 test "a streamed reply is replaced by its finished message" {
@@ -53,7 +80,7 @@ test "questions are cancelled, never answered" {
 test "a refused prompt comes back and can be sent again" {
     let c = ready()?
     assert c.submit("x")
-    feed(mut c, "{\"type\":\"response\",\"command\":\"prompt\",\"success\":false,\"error\":\"No model\"}")?
+    feed(mut c, "{\"type\":\"response\",\"id\":\"hand-4\",\"command\":\"prompt\",\"success\":false,\"error\":\"No model\"}")?
     assert c.returned == "x"
     assert c.entries.len() == 1 && c.entries[0] is .Note { error: true, .. }
     assert c.submit("x")
@@ -67,19 +94,13 @@ test "private and slash commands never reach the model" {
     assert c.outbox.is_empty()
 }
 
-test "a handled prompt ends only its own wait" {
-    let handled = "{\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}"
+test "a handled prompt ends its wait and asks which session is open" {
     let c = ready()?
     assert c.submit("x")
-    feed(mut c, handled)?
-    assert !c.busy()
+    reply(mut c, "prompt", "{\"disposition\":\"handled\"}")?
+    assert !c.busy() && !c.ready && !c.submit("y")
+    session(mut c, "s", "")?
     assert c.submit("y")
-    feed(mut c, "{\"type\":\"agent_start\"}")?
-    feed(mut c, handled)?
-    assert c.busy()
-    c.outbox.clear()
-    c.abort()
-    assert c.outbox.len() == 1
 }
 
 test "escape sends nothing while idle" {
@@ -88,13 +109,116 @@ test "escape sends nothing while idle" {
     assert c.outbox.is_empty()
 }
 
-test "history replaces history and keeps errors from startup" {
-    let c = ready()?
-    let history = "{\"type\":\"response\",\"command\":\"get_messages\",\"success\":true,\"data\":{\"messages\":[{\"role\":\"user\",\"content\":\"old\"}]}}"
+test "errors from startup stay after the history" {
+    let c = Chat.new("")
+    c.start()
     feed(mut c, "{\"type\":\"extension_error\",\"event\":\"session_start\",\"error\":\"broken\"}")?
-    feed(mut c, history)?
+    session(mut c, "s", user("old"))?
     assert c.entries.len() == 2
     assert c.entries[0] == .You { text: "old" } && c.entries[1] == .Note { text: "broken", error: true }
+}
+
+test "a stale reply changes nothing" {
+    let c = ready()?
+    c.start()
+    let old = asked(c, "get_state")
+    c.start()
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$old\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionId\":\"other\"}}")?
+    assert c.place.id == "s" && !c.ready
+    session(mut c, "s", "")?
+    assert c.ready
+}
+
+test "an extension opens another session: the draft stays with its own" {
+    let c = ready()?
+    assert c.submit("/hand go")
+    assert c.outbox[0].contains("/standalone-hand go")
+    reply(mut c, "prompt", "{\"disposition\":\"handled\"}")?
+    session(mut c, "t", user("there"))?
+    assert c.left == "s" && c.arrived == .None
+    c.hold("s", "draft")
+    assert c.recover(false).is_none()
+    c.start()
+    session(mut c, "s", "")?
+    assert c.recover(true).is_none()
+    assert c.recover(false) is .Some(h) && h.text == "draft"
+}
+
+test "a prompt overtaken by another session is held, and said to be uncertain" {
+    let c = ready()?
+    assert c.submit("first")
+    c.start()
+    session(mut c, "t", "")?
+    assert !c.starting && c.held.len() == 1 && c.held[0].uncertain && c.held[0].session == "s"
+}
+
+test "a chosen session must be the one that opens" {
+    let c = ready()?
+    c.open("/t", "t")
+    assert !c.ready
+    reply(mut c, "switch_session", "{\"cancelled\":false}")?
+    reply(mut c, "get_state", "{\"sessionId\":\"u\",\"sessionFile\":\"/t\"}")?
+    assert c.failed && !c.submit("x")
+    let c = ready()?
+    c.open("/t", "t")
+    reply(mut c, "switch_session", "{\"cancelled\":false}")?
+    session(mut c, "t", user("there"))?
+    assert c.ready && c.arrived == .Resumed && c.left.is_empty()
+    assert c.entries.len() == 1
+}
+
+test "--resume must open the session it found" {
+    let c = Chat.new("wanted")
+    c.start()
+    reply(mut c, "get_state", "{\"sessionId\":\"other\"}")?
+    assert c.failed && !c.ready
+}
+
+test "a cancelled fork stays, and a finished one names its original and its prompt" {
+    let c = ready()?
+    c.fork_before("e1")
+    reply(mut c, "fork", "{\"cancelled\":true}")?
+    session(mut c, "s", "")?
+    assert c.ready && c.arrived == .None
+    c.fork_before("e1")
+    reply(mut c, "fork", "{\"cancelled\":false,\"text\":\"TWO\"}")?
+    session(mut c, "t", "")?
+    assert c.arrived is .Forked { from, back } && from.name == "name s" && back == .Some("TWO")
+}
+
+test "what is on screen stays when the same session is read again" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"message_end\",\"message\":${user("hi")}}")?
+    feed(mut c, "{\"type\":\"extension_error\",\"event\":\"e\",\"error\":\"kept\"}")?
+    c.start()
+    session(mut c, "s", user("hi"))?
+    assert c.entries.len() == 2
+    c.start()
+    session(mut c, "s", user("edited"))?
+    assert c.entries.len() == 1 && c.entries[0] == .You { text: "edited" }
+}
+
+test "history that comes during a run is read again after it" {
+    let c = ready()?
+    c.start()
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    session(mut c, "t", user("a"))?
+    assert c.ready && c.entries.is_empty()
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert !c.ready
+    session(mut c, "t", user("a"))?
+    assert c.ready && c.entries.len() == 1
+}
+
+test "a session that does not load takes no prompt until it is read again" {
+    let c = ready()?
+    c.start()
+    let id = asked(c, "get_state")
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"get_state\",\"success\":false,\"error\":\"no\"}")?
+    assert c.failed && !c.submit("x") && c.hint.contains("/sync")
+    c.start()
+    session(mut c, "s", "")?
+    assert c.submit("x")
 }
 
 test "settling clears the partial reply, and failures are shown" {
@@ -109,6 +233,15 @@ test "settling clears the partial reply, and failures are shown" {
     feed(mut c, "{\"type\":\"agent_start\"}")?
     feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
     assert c.entries.len() == 2
+}
+
+test "our extension learns once that no prompts wait here" {
+    let c = ready()?
+    for note in ["new", "clear"] {
+        feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"input\",\"title\":\"pi-hand:waiting\",\"placeholder\":\"pi-hand:waiting $note s\"}")?
+    }
+    assert c.entries.is_empty() && c.outbox.len() == 1
+    assert c.outbox[0] == "{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"clear\"}"
 }
 
 test "every kind of question is cancelled" {

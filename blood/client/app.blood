@@ -1,0 +1,117 @@
+/// What the client knows, and what it wants from the host. Everything here can be
+/// tested without one.
+namespace client
+
+@derive(std.Eq)
+pub enum Msg {
+    Record { kind: str, line: str },
+    Ended { reason: str },
+    /// The project's files.
+    Files { listing: files.Listing },
+    /// One folder outside the project, as names in it.
+    Folder { dir: str, names: Vec<files.Name> },
+    /// None if the project's sessions could not be read.
+    Sessions { saved: Option<Vec<sessions.Saved>> },
+    /// A click on this row of the list.
+    Picked { item: u64 },
+}
+
+@derive(std.Eq, Copy)
+pub enum Copying { All, UpToPrompt }
+
+/// Something only the host can answer. The first three are quick and answered at once,
+/// the others by `Msg`.
+@derive(std.Eq)
+pub enum Ask {
+    /// Is this session's file there, so that Pi can copy it?
+    Fork { file: str, kind: Copying },
+    /// Is the session's file still the one that was listed?
+    Open { saved: sessions.Saved },
+    /// The IDs in use here, to shorten the ones that a receipt names.
+    Report { arrival: chat.Arrival, file: str },
+    ListFiles,
+    ReadFolder { dir: str },
+    ListSessions { current: str },
+}
+
+/// The list for the `@` that the cursor is in.
+pub struct Finder {
+    /// The draft before that `@`. A new one lists the files again.
+    id: Option<str>,
+    listing: files.Listing,
+    loading: bool,
+    dir: str,
+    /// What is in `dir`, once it is read.
+    folder: Option<Vec<files.Name>>,
+    /// The folder taken last: the draft before it, and whether it is in quotes.
+    opened: Option<(str, bool)>,
+    /// The user closed the list, until more is typed.
+    closed: bool,
+    /// An Enter or Tab that waits for the files.
+    waiting: Option<menu.Key>,
+}
+
+pub struct App {
+    pub chat: chat.Chat,
+    pub editor: tui.TextInputState,
+    pub menu: menu.Menu,
+    pub finder: Finder,
+    pub asks: Vec<Ask>,
+    /// Heights of the title, each entry and the unfinished reply, for `width` columns.
+    pub list: tui.VList,
+    pub width: u16,
+    pub rows: i64,
+    /// Why the link to Pi ended, once it has.
+    pub ended: Option<str>,
+    pub cwd: str,
+    pub home: str,
+    pub windows: bool,
+    /// The /resume list is still loading.
+    browsing: bool,
+    /// Where the session that is being opened was forked from.
+    origin: Option<sessions.Origin>,
+    /// What the /fork list offers after "Copy whole conversation".
+    forks: Vec<chat.Prompt>,
+    /// Prompts sent or cleared, oldest first, and which one the editor shows.
+    past: Vec<str>,
+    recalled: Option<u64>,
+}
+
+pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
+    let m = menu.Menu.new()
+    m.commands = local_commands()
+    App {
+        chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
+        finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None },
+        asks: [], list: tui.VList.new(256), width: 0, rows: 0, ended: .None,
+        cwd: cwd.clone(), home: home.clone(), windows, browsing: false, origin: .None, forks: [], past: [], recalled: .None,
+    }
+}
+
+/// Puts another text into the prompt. What `@` had opened belongs to the old one.
+fn set_prompt(mut a: App, text: str) {
+    a.editor.set_text(text.clone())
+    a.finder.opened = .None
+    a.finder.id = .None
+    a.recalled = .None
+}
+
+fn tell(mut a: App, text: str) { a.chat.entries.push(.Note { text: text.clone(), error: false }) }
+
+fn remember(mut a: App, text: str) {
+    // Private !! commands stay out of the history.
+    if text.trim().is_empty() || text.trim().starts_with("!!") { return }
+    if a.past.is_empty() || a.past[a.past.len() - 1] != text { a.past.push(text.clone()) }
+}
+
+/// Up and Down in an empty prompt go through earlier ones. Answers whether one did.
+fn recall(mut a: App, up: bool) -> bool {
+    let n = a.past.len()
+    if a.recalled.is_none() && !(up && a.editor.is_empty()) { return false }
+    let at = a.recalled ?? n
+    if up && at == 0 || n == 0 { return true }
+    let next = if up { at - 1 } else { at + 1 }
+    set_prompt(mut a, if next < n { a.past[next].clone() } else { "" })
+    a.recalled = if next < n { .Some(next) } else { .None }
+    true
+}
