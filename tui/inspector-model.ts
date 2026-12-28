@@ -182,6 +182,8 @@ export function bookmark(token: string) {
     expanded: false,
     raw: false,
     largest: false,
+    // Where the newest-first list was left for the largest.
+    cameFrom: "",
   };
 }
 export type Bookmark = ReturnType<typeof bookmark>;
@@ -385,6 +387,30 @@ export class InspectorModel {
       return;
     }
     this.select(0);
+  }
+  // Largest first starts at the largest. Newest first goes back to where it was.
+  sort() {
+    const { state } = this;
+    const { id } = state;
+    state.largest = !state.largest;
+    if (state.hive.active) {
+      state.cameFrom = "";
+      this.refresh(true);
+      return;
+    }
+    const target = state.largest ? "" : state.cameFrom;
+    state.cameFrom = state.largest ? id : "";
+    this.refresh(true);
+    if (state.largest) {
+      this.select(0);
+    } else if (target) {
+      const at = this.rows.findIndex(
+        (i) => this.snapshot.entries[i]?.id === target,
+      );
+      if (at >= 0) {
+        this.select(at);
+      }
+    }
   }
   select(position: number) {
     if (!this.rows.length) {

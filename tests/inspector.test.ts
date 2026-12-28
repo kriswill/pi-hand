@@ -96,9 +96,6 @@ test("selection must be drawn before actions and protected entries stay inert", 
   ui.handleInput("d");
   expect(answers).toHaveLength(0);
   expect(screen()).toContain("Working ↓");
-  expect(m.entry?.role).toBe("assistant");
-  ui.handleInput("g");
-  screen();
   expect(m.entry?.role).toBe("Bash");
   ui.handleInput("d");
   expect(answers).toEqual(["d:3"]);
@@ -439,6 +436,8 @@ test("37 cm survives an empty filter, no-color layout, sort and Hive reflow", ()
   terminal.escape();
   expect(draw()).toBe(before);
   expect(model.state.offset).toBe(offset);
+  terminal.handleInput("z");
+  draw();
   terminal.handleInput("z");
   draw();
   expect(model.entry?.id).toBe(note.id);

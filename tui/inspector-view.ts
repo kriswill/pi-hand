@@ -15,11 +15,12 @@ import {
   icon,
   listCost,
   listRule,
+  sortLabel,
   form,
   emptyState,
   footer,
-  helpRows,
 } from "./inspector-hints.ts";
+import { helpRows } from "./inspector-help.ts";
 import { drawRow, rowHits } from "./inspector-controls.ts";
 import type { ControlRow } from "./inspector-controls.ts";
 import { centeredPicture } from "./view-images.ts";
@@ -395,6 +396,7 @@ export class InspectorView {
           ? "─".repeat(grid.inner)
           : "─".repeat(grid.list) + join + "─".repeat(grid.detailWidth),
       );
+    this.targets.push({ x: 2, y: 0, end: 2 + sortLabel(m), action: "z" });
     const rows = [
       listRule(m, width),
       summary(m, width),

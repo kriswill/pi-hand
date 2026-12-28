@@ -123,6 +123,7 @@ tui/hive-view.ts
 tui/hive.ts
 tui/input.ts
 tui/inspector-controls.ts
+tui/inspector-help.ts
 tui/inspector-hints.ts
 tui/inspector-model.ts
 tui/inspector-preview.ts

@@ -1,5 +1,5 @@
 import type { Entry } from "../src/context/inspector.ts";
-import { visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { working } from "./inspector-model.ts";
 import type { InspectorModel } from "./inspector-model.ts";
 import {
@@ -27,62 +27,6 @@ import type { Control, ControlRow } from "./inspector-controls.ts";
 
 import { paint } from "./view-style.ts";
 
-const help = [
-  "Browse entries",
-  "Pi estimates its own context in tokens. The header can lag working edits and does not predict the next request. A number behind it, such as −9,535, estimates what edits changed since Pi’s last report.",
-  "↑↓ or k/j   Select an entry",
-  "g / G       First / last entry",
-  "Tab / Shift+Tab   Filter · Backspace returns from a detour",
-  "z   List: working tokens ↓ or newest first within each search tier. Exact before fuzzy. ? = not shown or unavailable; Local = private. Largest match uses displayed whole-entry estimates, excluding omitted entries.",
-  '/   Search locally. Use "quotes" for an exact phrase.',
-  "Enter keeps matches without selecting another entry. ↑↓ or click to select. Esc clears search.",
-  "Preview",
-  "Enter   Expand or return to list",
-  "↑↓ or k/j   Scroll when expanded",
-  "[ / ]   Previous / next when expanded",
-  "Ctrl+N / Ctrl+P   Down / up",
-  "Ctrl+D / Ctrl+U   Half page",
-  "PgDn / PgUp   Full page",
-  "Home / End   Top / bottom",
-  "v   Plain or formatted text",
-  "y   Copy original display text",
-  "Change future requests",
-  "s   Ask the model for a draft",
-  "e   Write or edit a summary",
-  "d   Omit command and output",
-  "r   Restore original content",
-  "u   Undo the last edit, or redo it after an undo",
-  "Only eligible older Bash results and user images can change. Private !! commands stay local.",
-  "Context hive",
-  "b   Switch between list and hive. Oldest at top left; z sorts by heat.",
-  "Arrows or hjkl move between matches. Click to focus; Enter expands.",
-  "One block per entry. Teal: shell and tools. Blue: chat. Violet: images. Amber: other. The separate header meter shows capacity.",
-  "f   Show entries you can summarize or omit. Press f again for All. Edited includes entries you can restore. Latest: last turn. Locks: manual/batch decisions. Logs: large output.",
-  "Color follows the strip. Click a segment or label to filter; click again for All. Stronger contrast means more tokens.",
-  "t   Working or original token estimates. Heat: 0, 1+, 128+, 512+, 2k+, 8k+. Pi estimates images at 1,200 tokens. Not billing or attention.",
-  "Space, Shift-click or click again to mark. Solid white or black: focus. Gold bands: marks. Monochrome: # focus, + marked, @ both. a marks all matches. m isolates marks. c or leaving Hive clears them. Marks are local; clear before editing. y copies only the focused text.",
-  "Summaries replace output, not the command. Changes never erase history.",
-];
-export function helpRows(m: InspectorModel, width: number, height: number) {
-  const rows = help.flatMap((line, i) =>
-    wrapTextWithAnsi(
-      [0, 8, 18, 25].includes(i) ? paint("accent", line) : line,
-      width,
-    ),
-  );
-  if (m.snapshot.history) {
-    rows.splice(
-      1,
-      0,
-      ...wrapTextWithAnsi(
-        "H   Retained input history from List or Hive",
-        width,
-      ),
-    );
-  }
-  m.helpOffset = Math.max(0, Math.min(m.helpOffset, rows.length - height));
-  return rows.slice(m.helpOffset, m.helpOffset + height);
-}
 export function emptyState(m: InspectorModel) {
   if (!m.snapshot.entries.length) {
     return ["No messages yet", "Esc to return to chat"];
@@ -170,12 +114,15 @@ function editActions(m: InspectorModel, room: number) {
     relabel(guide, "Show actions"),
   ]);
 }
-function switchView(m: InspectorModel) {
+function switchView(m: InspectorModel, order = sort) {
   const view = press("b", "b", m.mapping ? "List" : "Hive");
-  return m.snapshot.history ? [view, press("H History", "H")] : [view];
+  return m.snapshot.history ? [view, order, press("H History", "H")] : [view];
 }
+// Without History, only where there is room.
+const spare = (m: InspectorModel) => (m.snapshot.history ? [] : [sort]);
 function browse(m: InspectorModel, w: number): [ControlRow, ControlRow] {
   const view = switchView(m);
+  const tight = switchView(m, relabel(sort));
   const esc = escape(m.state.query ? "Clear" : "Close");
   if (m.mapping) {
     return hiveHints(m, w);
@@ -193,6 +140,7 @@ function browse(m: InspectorModel, w: number): [ControlRow, ControlRow] {
         [...view, filter, search, guide],
         [...view, filter, search],
         [...view, slash, tab, help],
+        [...tight, help],
       ),
       fitRow(w, [esc]),
     ];
@@ -201,13 +149,26 @@ function browse(m: InspectorModel, w: number): [ControlRow, ControlRow] {
   const arrows = relabel(select);
   const nav = fitRow(
     w,
-    [...view, select, filter, search, sort, expand, scrollPreview, guide, esc],
+    [
+      ...view,
+      select,
+      filter,
+      search,
+      ...spare(m),
+      expand,
+      scrollPreview,
+      guide,
+      esc,
+    ],
     [...view, select, search, filter, expand, guide, esc],
     [...view, move, filter, search, expand, help, esc],
     [...view, arrows, filter, search, expand, help, esc],
+    [...view, filter, search, expand, help, esc],
     [...view, move, search, guide, esc],
     [...view, slash, tab, help, esc],
     [...view, slash, help, escape()],
+    [...tight, slash, help, escape()],
+    [...tight, help, escape()],
   );
   return [actions(m, w), nav];
 }
@@ -215,12 +176,16 @@ function hiddenHint(m: InspectorModel, w: number) {
   const recover = m.hasDetour ? back : relabel(back, "Show selection");
   return fitRow(w, m.rows.length ? [select, recover] : [recover], [recover]);
 }
-function hiddenControls(mode: ControlRow, w: number, esc: Control) {
+function hiddenControls(m: InspectorModel, w: number, esc: Control) {
+  const mode = switchView(m);
+  const tight = switchView(m, relabel(sort));
   return fitRow(
     w,
     [...mode, filter, search, esc],
     [...mode, filter, esc],
     [...mode, relabel(filter), relabel(search), escape()],
+    [...tight, relabel(filter), escape()],
+    [...tight, escape()],
   );
 }
 function proposalControls(w: number) {
@@ -272,8 +237,7 @@ export function footer(m: InspectorModel, w: number): Array<ControlRow> {
         : m.mapping
           ? "List"
           : "Close";
-    const mode = switchView(m);
-    return [hiddenHint(m, w), hiddenControls(mode, w, escape(esc))];
+    return [hiddenHint(m, w), hiddenControls(m, w, escape(esc))];
   }
   if (m.state.expanded) {
     const list = escape("List");
@@ -325,20 +289,23 @@ function hiveControls(m: InspectorModel, w: number) {
   const heat = press("t", "t", h.original ? "Working " : "Original");
   const focus = press("m", "m", m.tab === "Marked" ? "All" : "Marked");
   const view = switchView(m);
+  const tight = switchView(m, relabel(sort));
   const compare = press("Space", "space", "Compare");
   const mark = relabel(compare, "Mark");
   const space = relabel(compare);
   const help = relabel(guide);
   return fitRow(
     w,
-    [...view, moveCell, compare, focus, heat, sort, expand, guide, esc],
+    [...view, moveCell, compare, focus, heat, ...spare(m), expand, guide, esc],
     [...view, compare, focus, heat, search, guide, esc],
     [...view, compare, focus, heat, search, help, esc],
     [...view, mark, focus, heat, search, help, esc],
     [...view, space, focus, heat, search, help, esc],
+    [...tight, space, focus, heat, search, help, esc],
     [...view, compare, focus, guide],
     [...view, compare, help],
     [...view, space, help],
+    [...tight, space, help],
   );
 }
 function hiveHints(m: InspectorModel, w: number): [ControlRow, ControlRow] {
@@ -432,15 +399,18 @@ function stateCue(e: Entry) {
   }
   return e.actions ? "" : "Protected";
 }
+const lead = (m: InspectorModel) =>
+  m.state.largest ? " Working ↓ · tokens " : " Newest · Working tokens ";
+// The label that a click on the top border sorts by.
+export const sortLabel = (m: InspectorModel) =>
+  m.full || m.mapping ? 0 : visibleWidth(lead(m));
 export function listRule(m: InspectorModel, width: number) {
   const border = (s: string) =>
     dim("╭─") + s + dim("─".repeat(width - 3 - visibleWidth(s)) + "╮");
   if (m.full || m.mapping) {
     return border("");
   }
-  const lead = m.state.largest
-    ? " Working ↓ · tokens "
-    : " Newest · Working tokens ";
+  const label = lead(m);
   const peak = m.largestMatch;
   if (peak && m.rows.length > 1 && !m.editing && !m.notice) {
     const state = stateCue(peak);
@@ -449,13 +419,13 @@ export function listRule(m: InspectorModel, width: number) {
       " Largest match · " + info + (state ? " · " + state : "") + " ";
     const compact = " Max match " + info + " ";
     const cue = [full, compact].find(
-      (text) => visibleWidth(lead + text) + 5 <= width,
+      (text) => visibleWidth(label + text) + 5 <= width,
     );
     if (cue) {
-      return border(paint("muted", lead) + dim("──") + paint("muted", cue));
+      return border(paint("muted", label) + dim("──") + paint("muted", cue));
     }
   }
-  return border(paint("muted", lead));
+  return border(paint("muted", label));
 }
 const icons = new Map([
   ["Bash", "❯_"],

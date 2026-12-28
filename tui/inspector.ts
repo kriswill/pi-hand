@@ -232,8 +232,7 @@ export class Inspector implements Component {
       return true;
     }
     if (key === "z") {
-      m.state.largest = !m.state.largest;
-      m.refresh(true);
+      m.sort();
       return true;
     }
     return this.move(key);

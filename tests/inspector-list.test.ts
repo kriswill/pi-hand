@@ -67,7 +67,7 @@ function open(snapshot = data, state = bookmark("t")) {
   return { model, draw, key, answers };
 }
 
-test("List sorts working estimates within literal/fuzzy tiers without moving focus", () => {
+test("List sorts working estimates within literal/fuzzy tiers and starts at the first", () => {
   const entries: Array<Entry> = [
     {
       ...shell,
@@ -98,17 +98,14 @@ test("List sorts working estimates within literal/fuzzy tiers without moving foc
   }
   const sorted = key("z");
   expect(model.rows).toEqual([2, 3, 0, 4, 1, 5]);
-  expect(model.entry?.id).toBe("saved");
+  expect(model.entry?.id).toBe("again");
   expect(sorted).toContain("Largest match · You ~900 · Protected");
   expect(sorted).toMatch(/Summary ~53/);
-  expect(sorted).toContain("17.3 KiB");
+  expect(sorted).toContain("109 B");
   expect(sorted).toMatch(/Protected ~0/);
   expect(sorted).toMatch(/Protected \?/);
   expect(draw(34)).toContain("Working ↓");
   expect(key("\t")).toContain("Largest match · Bash ~58 · Protected");
-  expect(model.entry?.id).toBe("saved");
-  key("g");
-  expect(model.entry?.id).toBe("again");
   key("\u007f");
   expect(model.entry?.id).toBe("saved");
   expect(model.rows).toEqual([0, 1, 2, 3, 4, 5]);
@@ -328,7 +325,7 @@ for (const [label, message] of [
     const total = "~" + required(target.tokens).toLocaleString("en-US");
     const { model, key, answers } = open(s);
     const ordered = key("z");
-    expect(model.entry?.role).toBe("user");
+    expect(model.position).toBe(0);
     expect(model.largestMatch).toBe(target);
     expect(ordered).toContain("Largest match · Pi " + total);
     const frame = key("g");

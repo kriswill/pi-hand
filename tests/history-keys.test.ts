@@ -3,7 +3,7 @@ import { fixture } from "./session-fixture.ts";
 import { HistoryTrip } from "../tui/history-dialog.ts";
 import { History } from "../tui/history.ts";
 import { InspectorModel, bookmark } from "../tui/inspector-model.ts";
-import { helpRows } from "../tui/inspector-hints.ts";
+import { helpRows } from "../tui/inspector-help.ts";
 import { required } from "./required.ts";
 const flags = { checkpoint: false, edit: false };
 function series(n = 6) {
