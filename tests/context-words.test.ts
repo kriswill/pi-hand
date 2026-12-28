@@ -103,6 +103,16 @@ describe("a question names its entry and shows before → after", () => {
     expect(asked[0]?.detail).toMatch(/^Message with image: ~1,?2\d\d → ~\d+ /);
     expect(asked[1]?.detail).toMatch(/^Message with image: ~\d+ → ~1,?2\d\d /);
   });
+  test("for one of two images of the same size, with its place", async () => {
+    const two = [{ ...user, content: [pixel, pixel] }, ...later];
+    const { asked } = await ask(two, "Image", ["d", "r", "undo"]);
+    const name = "‹PNG · 1×1 · 1 of 2›?";
+    expect(asked.map(({ title }) => title)).toEqual([
+      `Omit ${name}`,
+      `Restore ${name}`,
+      `Redo: Omit ${name}`,
+    ]);
+  });
   test("by its command where nothing says what it is for, cut short", async () => {
     const command = `echo ${"long ".repeat(40)}`;
     const { asked } = await ask(

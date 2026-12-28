@@ -13,6 +13,7 @@ import type { setupRecall } from "./recall.ts";
 import { isDeepStrictEqual } from "node:util";
 import { canReview, reviewBatch } from "./batch.ts";
 import type { Batch } from "./batch.ts";
+import { contextStale } from "./inspector.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -20,6 +21,7 @@ import type {
 import type { setupProposals } from "./proposals.ts";
 import {
   activeDecisions,
+  authorOf,
   recordReceipt,
   project,
   readView,
@@ -85,6 +87,14 @@ export function setupContext(
   }
   return operator(pi, enabled, state, reset);
 }
+function replaced(ctx: ExtensionContext) {
+  try {
+    ctx.isIdle();
+    return false;
+  } catch {
+    return true;
+  }
+}
 function operator(
   pi: ExtensionAPI,
   enabled: () => boolean,
@@ -92,6 +102,8 @@ function operator(
   reset: (ctx: ExtensionContext) => void,
 ) {
   return async (args: string, ctx: ExtensionContext) => {
+    // Pi refuses everything of a replaced `ctx`, also this property.
+    const { ui } = ctx;
     const notify = (message: string) => ctx.ui.notify(message, "info");
     const manager = ctx.sessionManager;
     const session = manager.getSessionId(),
@@ -113,7 +125,10 @@ function operator(
     try {
       return await execute(request);
     } catch (error) {
-      ctx.ui.notify(`Context unavailable: ${String(error)}`, "warning");
+      const why = replaced(ctx)
+        ? contextStale
+        : `Context unavailable: ${String(error)}`;
+      ui.notify(why, "warning");
     }
   };
 }
@@ -376,11 +391,11 @@ async function reverse(
 async function edit(request: Request, view: View, wanted: Decision) {
   const { pi, manager, ctx, state, notify } = request;
   // What is saved, so that the question shows the same: the user's decision.
-  const {
-    origin: _origin,
-    authorization: _authorization,
-    ...decision
-  } = wanted;
+  const { origin: _origin, authorization: _authorization, ...rest } = wanted;
+  const decision =
+    rest.action === "summary" && authorOf(wanted)
+      ? { ...rest, author: authorOf(wanted) }
+      : rest;
   const pair = present(view.pairs.get(decision.id));
   const confirmed = await confirm(
     request,

@@ -144,6 +144,26 @@ test("an edited model draft is kept, and stays the model's", async () => {
   expect(offered).toEqual(["Model draft", "Edited draft"]);
   expect(saved).toMatchObject([{ text: "Edited twice", author: "model" }]);
 });
+test("a saved summary keeps its author when opened again, undone and redone", async () => {
+  const { details, saved } = await studio([
+    { key: "s", type: "Edited draft", yes: true },
+    { key: "e", type: "Edited draft", yes: true },
+    { key: "u", yes: true },
+    { key: "u", yes: true },
+  ]);
+  expect(details).toHaveLength(4);
+  for (const detail of details) {
+    expect(detail).toContain("[Model summary of Bash output] Edited draft");
+  }
+  for (const decision of saved) {
+    expect(decision).toMatchObject({ author: "model" });
+  }
+  const own = await studio([
+    { key: "e", type: "Written", yes: true },
+    { key: "e", type: "Written again", yes: true },
+  ]);
+  expect(own.details[1]).toContain("[Manual summary of Bash output] Written");
+});
 test("a redone summary does not promise to keep a text", async () => {
   const { details } = await studio([
     { key: "e", type: "Written", yes: true },

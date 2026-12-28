@@ -19,6 +19,7 @@ const usage = {
   totalTokens: 20_000,
 };
 const reply = { ...stop, usage };
+const failed = { ...stop, stopReason: "error" as const };
 function session(first: Parameters<typeof state>[0] = [user]) {
   const s = state([
     ...first,
@@ -30,6 +31,12 @@ function session(first: Parameters<typeof state>[0] = [user]) {
   ]);
   const save = (data: unknown) =>
     s.append({ type: "custom", customType: kind, data });
+  // Pi's own record of a reply that it gave up on.
+  const fail = () => {
+    s.append({ type: "message", message: failed });
+    const targetId = required(s.getLeafId());
+    s.append({ type: "context_edit", targetId, replacement: null });
+  };
   const pair = () => required([...readView(s).pairs.values()][0]);
   const decide = (action: string) => {
     const { id, digest } = pair();
@@ -61,7 +68,7 @@ function session(first: Parameters<typeof state>[0] = [user]) {
         24,
       )[1] ?? "",
     );
-  return { ...s, save, decide, read, header };
+  return { ...s, save, fail, decide, read, header };
 }
 
 test("an edit and its undo each show what Pi has not counted", () => {
@@ -97,4 +104,24 @@ test("nothing is said when nothing is known", () => {
   pictures.save(imageTarget(image, 0, true));
   pictures.decide("exclude");
   expect(pictures.read().uncounted).toBeUndefined();
+});
+test("after a reply that failed for good, Pi's total has none of the edits", () => {
+  const s = session();
+  s.decide("exclude");
+  const all = required(s.read().uncounted);
+  s.append({ type: "message", message: user });
+  s.append({ type: "message", message: reply });
+  expect(s.read().uncounted).toBeUndefined();
+  // Pi retries by taking the failed reply out, and counts again from there.
+  s.append({ type: "message", message: user });
+  s.fail();
+  const less = "~20,000 −" + (-all).toLocaleString("en-US");
+  expect(s.header(108)).toContain(`${less} / 200,000 · 1 edit`);
+  s.decide("restore");
+  expect(s.read().uncounted).toBeUndefined();
+  expect(s.header(108)).toContain("~20,000 / 200,000 · 0 edits");
+  // The next good reply starts a known total again.
+  s.append({ type: "message", message: reply });
+  s.decide("exclude");
+  expect(s.read().uncounted).toBe(all);
 });

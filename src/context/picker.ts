@@ -27,7 +27,7 @@ import type {
 import { uncounted } from "./edit-display.ts";
 import { changedElsewhere, inLatest, ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
-import { projectedRows, readView } from "./projection.ts";
+import { authorOf, projectedRows, readView } from "./projection.ts";
 import { photo, inspectorTitle } from "./inspector.ts";
 import type { Entry, Snapshot } from "./inspector.ts";
 import { present } from "../values.ts";
@@ -180,7 +180,7 @@ function attachments(
       continue;
     }
     const bytes = Buffer.from(picture.data, "base64").length;
-    const title = imageTitle(picture);
+    const title = imageTitle(picture, row, i);
     const id = imageKey(row.id, i);
     const omitted = view.images.has(id);
     const target = older ? imageTarget(row, i, !omitted) : undefined;
@@ -430,6 +430,13 @@ export async function pickContext(
   }
   return bashSelection(ctx, view, entry, action, valid, show, account, kept);
 }
+// Whoever wrote it stays its author.
+function savedSummary(view: View, id: string) {
+  const saved = view.active.get(id);
+  return saved?.action === "summary"
+    ? { text: saved.text, author: authorOf(saved) }
+    : undefined;
+}
 async function bashSelection(
   ctx: ExtensionContext,
   view: View,
@@ -453,7 +460,7 @@ async function bashSelection(
       valid,
       action === "s",
       entry.title,
-      entry.summary,
+      savedSummary(view, pair.id),
       show,
       account,
       kept,

@@ -231,11 +231,20 @@ export function inspectProjection(
     imageUndo: checkImages(rows, images, state.imageUndo),
   };
 }
-// A decision taken back by hand is saved without who made it.
+// Whoever wrote a summary first stays its author, also after a manual edit, an
+// undo or a redo. Decisions of the model name it as their origin.
+export const authorOf = (d: object): "model" | undefined =>
+  field(d, "action") === "summary" &&
+  (field(d, "origin") === "model" || field(d, "author") === "model")
+    ? "model"
+    : undefined;
+// A decision taken back by hand is saved without who made it. Up to 0.5.0 that
+// also dropped the author.
 const unsigned = (d: object) => ({
   ...d,
   origin: undefined,
   authorization: undefined,
+  author: undefined,
 });
 const reverses = (data: unknown, undo: object | undefined) =>
   isRecord(data) && !!undo && isDeepStrictEqual(unsigned(data), unsigned(undo));
@@ -304,7 +313,7 @@ export function projectedRows(
     if (d.action === "summary") {
       replace.set(
         pair.result,
-        `[${d.origin === "model" || d.author === "model" ? "Model" : "Manual"} summary of Bash output] ${d.text}`,
+        `[${authorOf(d) ? "Model" : "Manual"} summary of Bash output] ${d.text}`,
       );
     }
   }

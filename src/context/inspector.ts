@@ -3,6 +3,9 @@ import { localText } from "./browser.ts";
 
 export const draftProgress = "pi-hand:drafting-v1";
 export const inspectorTitle = "pi-hand:inspector-v1";
+// Pi replaced the extension under an open question.
+export const contextStale =
+  "Context closed: Pi changed or reloaded the session. Enter /context to look again.";
 // Never names anything from the session: it may already have been left.
 export const contextClosed =
   "Context closed: its session was left. Enter /context to look again.";

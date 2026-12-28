@@ -8,8 +8,9 @@ import { draft } from "./summary-draft.ts";
 import type { Account } from "./summary-draft.ts";
 
 type Author = "model" | undefined;
+type Summary = { text: string; author: Author };
 // Written but not saved, by entry, while the Studio is open.
-export type Kept = Map<string, { text: string; author: Author }>;
+export type Kept = Map<string, Summary>;
 // What the user chose, as the text command writes it.
 export type Written = string | { args: string; author: "model" };
 function keep(kept: Kept, id: string, text: string, author: Author) {
@@ -31,7 +32,7 @@ export async function summarize(
   valid: () => boolean,
   agent: boolean,
   name: string,
-  previous: string,
+  saved: Summary | undefined,
   propose: (text: string) => Promise<string | undefined>,
   account: Account,
   kept: Kept,
@@ -49,10 +50,10 @@ export async function summarize(
     );
   };
   const title = `Summary of ${quoted(name)} · up to 500 characters · Enter reviews`;
-  const mine = agent ? undefined : kept.get(id);
+  const mine = agent ? undefined : (kept.get(id) ?? saved);
   const text = agent
     ? await draft(ctx, source, fresh, propose, account, title)
-    : await ctx.ui.editor(title, mine?.text ?? previous);
+    : await ctx.ui.editor(title, mine?.text ?? "");
   if (text === undefined) {
     return;
   }

@@ -11,7 +11,7 @@ import { imageKey, imageTitle, projectImages } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import { photo } from "./inspector.ts";
 import type { Pair } from "./inventory.ts";
-import { projectedRows } from "./projection.ts";
+import { authorOf, projectedRows } from "./projection.ts";
 import type { Decision, readView } from "./projection.ts";
 
 type Message = ContextEvent["messages"][number];
@@ -185,9 +185,7 @@ function currentForm(previous?: Decision) {
   if (previous?.action !== "summary") {
     return "Original";
   }
-  return previous.origin === "model" || previous.author === "model"
-    ? "Model summary"
-    : "Manual summary";
+  return authorOf(previous) ? "Model summary" : "Manual summary";
 }
 function projectedText(next: Array<Message>, decision: Summary) {
   const result = next[1];
@@ -287,7 +285,7 @@ export function imageQuestion(
   const row = view.rows.find((r) => r.id === edit.id);
   const content = row?.message.role === "user" ? row.message.content : [];
   const picture = photo(content[edit.index]);
-  const name = picture ? imageTitle(picture) : "image";
+  const name = row && picture ? imageTitle(picture, row, edit.index) : "image";
   const images = new Map(view.images);
   const key = imageKey(edit.id, edit.index);
   const size = () =>

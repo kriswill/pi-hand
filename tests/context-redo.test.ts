@@ -72,6 +72,14 @@ test("undo, redo and undo again each name what the key does next", async () => {
   expect(readView(s).active.size).toBe(1);
   expect(key()).toContain("u Undo last edit");
 });
+test("a model summary taken back by an older version still reads as an undo", () => {
+  const { decide, key } = session();
+  const text = "Passed";
+  decide("summary", { text, origin: "model", authorization: "confirmed" });
+  decide("exclude");
+  decide("summary", { text });
+  expect(key()).toContain("u Redo");
+});
 test("undo shows the summary that comes back with the marks and the name it is saved with", async () => {
   const { decide, undo, s, messages } = session();
   const text = "Passed\u200B 👍🏽  37";
@@ -79,9 +87,9 @@ test("undo shows the summary that comes back with the marks and the name it is s
   decide("exclude");
   await undo();
   expect(messages.join("")).toContain(
-    "[Manual summary of Bash output] Passed⟨U+200B⟩ 👍⟨U+1F3FD⟩␠␠37",
+    "[Model summary of Bash output] Passed⟨U+200B⟩ 👍⟨U+1F3FD⟩␠␠37",
   );
   const [saved] = readView(s).active.values();
-  expect(saved).toMatchObject({ action: "summary", text });
+  expect(saved).toMatchObject({ action: "summary", text, author: "model" });
   expect(saved).not.toHaveProperty("origin");
 });

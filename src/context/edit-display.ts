@@ -40,7 +40,12 @@ export function uncounted(
     const branch = manager.getBranch();
     const last = view.rows.findLast(reported)?.id;
     const at = branch.findIndex((entry) => entry.id === last);
-    const then = replay(decisionsIn(manager, branch.slice(0, at + 1)));
+    // After a change of its own, Pi counts the messages again, without edits.
+    const recounted = branch
+      .slice(at + 1)
+      .some(({ type }) => type === "context_edit" || type === "compaction");
+    const known = recounted ? [] : branch.slice(0, at + 1);
+    const then = replay(decisionsIn(manager, known));
     if (!isDeepStrictEqual(then.images, view.images)) {
       return undefined;
     }
