@@ -120,6 +120,12 @@ test("a folder is a border: only what is in it matches", () => {
   expect(find("", "only")).toEqual(["docs2/only.md"]);
 });
 
+test("of folders that differ only in case, the exact one is taken", () => {
+  const paths = ["Docs/", "docs/", "Docs/b.md", "docs/a.md"];
+  expect(within(paths, "docs/")).toEqual({ folder: "docs/", inside: ["a.md"] });
+  expect(within(paths, "Docs/")).toEqual({ folder: "Docs/", inside: ["b.md"] });
+});
+
 test("NFC and NFD names match each other and stay as they are on disk", () => {
   const nfd = "cafe\u0301/";
   const nfc = "re\u0301sume\u0301.md".normalize("NFC");
@@ -197,6 +203,12 @@ test("after !, quotes and separators fit the shell", () => {
   expect(cmd("~/a")).not.toContain("~");
 });
 
+test("!cmd: quotes a home folder with a space", () => {
+  const home = String.raw`\\server\Kim Lee`;
+  const text = pathText("~/a", token("!cmd: type @x"), "cmd", home);
+  expect(text).toBe(String.raw`"\\server\Kim Lee\a"`);
+});
+
 test("Git's list: new, deleted, ignored, nested and unusable names", async () => {
   const dir = folder("src/kept.ts", "gone.ts", "old/gone.ts", ".env", "my a");
   git(dir, "init", "-q");
@@ -270,6 +282,21 @@ test("an empty answer from Git is an answer", async () => {
   expect((await listFiles(dir)).paths).toEqual([]);
 });
 
+test("a project folder named ~ never reads as the home folder", async () => {
+  const dir = folder("~/junk.txt", "~kim/a", "src/~/b");
+  const paths = ["src/", "~kim/", "src/~/", "~kim/a", "src/~/b"];
+  expect((await listFiles(dir)).paths).toEqual(paths);
+  git(dir, "init", "-q");
+  expect((await listFiles(dir)).paths).toEqual(paths);
+  expect(at("./~/ju")).toEqual({
+    typed: "./~/ju",
+    base: "./~/",
+    dir: undefined,
+  });
+  expect(at("./~").typed).toBe("./~");
+  expect(at("./~kim/").typed).toBe("~kim/");
+});
+
 test("a folder that a larger repository ignores is read without Git", async () => {
   const home = folder(".gitignore", "orchard/src/pump.ts");
   writeFileSync(join(home, ".gitignore"), "*\n");
@@ -301,6 +328,14 @@ test("a prepared repository cannot start a program to fetch what it lacks", asyn
   // The same repository does start it without that protection.
   Bun.spawnSync(["git", "ls-files", "-c"], { cwd: dir });
   expect(existsSync(ran)).toBe(true);
+});
+
+test("a damaged Git, which cannot even start, is given up", async () => {
+  const dir = folder("a.ts");
+  const bin = folder("git");
+  writeFileSync(join(bin, "git"), "\u007fELF, but damaged");
+  chmodSync(join(bin, "git"), 0o755);
+  expect((await listFiles(dir, bin)).paths).toEqual(["a.ts"]);
 });
 
 test("a Git setting cannot name a program, and a failing or slow Git is given up", async () => {

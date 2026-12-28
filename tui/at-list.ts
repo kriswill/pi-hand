@@ -37,6 +37,7 @@ export function pathText(
   path: string,
   { before, quote }: Token,
   shell?: "cmd" | "other",
+  home = homedir(),
 ) {
   const open = inQuotes.test(before);
   const special = shell
@@ -45,13 +46,14 @@ export function pathText(
       ? /\s|(?![!-~])\p{P}|^\/[^/]+$/u
       : /\s|(?![!-~])\p{P}|^\//u;
   let text = path.replace(shell ? /^(?=-|~[^/])/ : /^(?=!)/, "./");
+  const full = text.replace(/^~(?=\/)/, () => home.replaceAll("\\", "/"));
+  if (shell === "cmd") {
+    text = full.replaceAll("/", "\\");
+  }
   const quoted = quote || special.test(text);
   // Only without quotes do shells read "~", and cmd never does.
-  if (shell && (quoted || open || shell === "cmd")) {
-    text = text.replace(/^~(?=\/)/, () => homedir().replaceAll("\\", "/"));
-  }
-  if (shell === "cmd") {
-    text = text.replaceAll("/", "\\");
+  if (shell === "other" && (quoted || open)) {
+    text = full;
   }
   return quoted && !open ? `"${text}"` : text;
 }
@@ -87,7 +89,8 @@ export class FileList {
   // While a list is on its way, Enter must not send what it would complete.
   holds(data: string) {
     const reading = this.loading || (this.folder && !this.folder.paths);
-    if (!reading || Date.now() > this.until || this.token()?.id !== this.id) {
+    const id = reading && this.token()?.id;
+    if (!id || id !== this.id || Date.now() > this.until) {
       return false;
     }
     const { menu } = this.client;
@@ -194,6 +197,7 @@ export class FileList {
     const folder = path.endsWith("/");
     const space = folder || inQuotes.test(before) ? "" : " ";
     editor.replace(text.length - before.length, value + space, !!quote);
+    this.opened = undefined;
     if (folder) {
       const open = value.startsWith('"') ? '"' : "";
       this.opened = { before, quote: open, texts: editor.texts };

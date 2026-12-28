@@ -265,6 +265,31 @@ test("inside the user's own quotes, a path gets no quotes and no space", async (
   }
 });
 
+test("a file taken inside the user's own quote closes the list", async () => {
+  const t = await start();
+  t.type('see "@sr');
+  await t.answer();
+  t.key(enter, enter);
+  expect(t.text()).toBe('see "src/pump.ts');
+  expect(t.client.menu.active).toBe(false);
+});
+
+test("while files load, Enter sends a prompt whose @ is finished", async () => {
+  const t = await start();
+  idle(t.h);
+  t.type("ask @bob hi");
+  t.key(enter);
+  expect(sent(t.h)).toContain("ask @bob hi");
+});
+
+test("a late answer opens no list at an @ that the cursor only moved to", async () => {
+  const t = await start();
+  t.type("@pump @sr");
+  t.key(...new Array<string>(4).fill("\u001b[D"));
+  await t.answer();
+  expect(t.client.menu.active).toBe(false);
+});
+
 test("Enter and Tab wait at most a second for a list on its way, Esc does not", async () => {
   const t = await start();
   idle(t.h);

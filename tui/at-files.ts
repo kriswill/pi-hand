@@ -61,11 +61,12 @@ function runGit(git: string, cwd: string) {
     maxBuffer: 2 ** 27,
     windowsHide: true,
   } as const;
-  return new Promise<string | undefined>((resolve) => {
+  // A damaged program makes execFile throw.
+  return new Promise<string>((resolve, reject) => {
     execFile(git, listing.split(" "), options, (error, out) =>
-      resolve(error ? undefined : out),
+      error ? reject(error) : resolve(out),
     );
-  });
+  }).catch(() => undefined);
 }
 // "H 100644 HASH 0<tab>path" is tracked, R deleted from disk, S not checked out
 // and "? path" new. A repository inside this one is a folder without contents.
@@ -126,9 +127,13 @@ export async function listFiles(
   const git = await findGit(cwd, path);
   const out = git && (await runGit(git, cwd));
   // Empty also when a larger repository ignores this folder.
-  return out || (out === "" && (await about(posix.join(cwd, ".git"))))
-    ? parseGit(out)
-    : walk(cwd);
+  const files =
+    out || (out === "" && (await about(posix.join(cwd, ".git"))))
+      ? parseGit(out)
+      : await walk(cwd);
+  // Shells and Pi's tools would read a project folder "~" as the home folder.
+  const paths = files.paths.filter((name) => !/^~(?:\/|$)/.test(name));
+  return { ...files, paths };
 }
 
 // Without case, and an accent typed as one character finds the two of macOS.
@@ -158,7 +163,11 @@ export function rank(paths: Paths, typed: string, limit = 30) {
 
 // A folder is a border: after "src/" only what is in it matches.
 export function within(paths: Paths, base: string) {
-  const folder = paths.find((path) => plain(path) === plain(base)) ?? "";
+  const same = plain(base);
+  const folder =
+    paths.find((path) => path === base) ??
+    paths.find((path) => plain(path) === same) ??
+    "";
   const inside = paths.filter((x) => x.startsWith(folder) && x !== folder);
   return { folder, inside: inside.map((path) => path.slice(folder.length)) };
 }
@@ -171,7 +180,7 @@ export function place(
   windows = process.platform === "win32",
 ) {
   const slashes = windows ? raw.replaceAll("\\", "/") : raw;
-  const typed = slashes.replace(/^(?:\.\/)+/, "");
+  const typed = slashes.replace(/^(?:\.\/)+(?!~(?:\/|$))/, "");
   const base = typed.slice(0, typed.lastIndexOf("/") + 1);
   const { join, resolve } = windows ? win32 : posix;
   const outside =

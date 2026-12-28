@@ -217,7 +217,7 @@ Type `@` at the start of a word to list the project’s files and folders, also 
 - Paths with spaces get quotes, unless you typed one right before the `@`. Then you close it yourself. To search for a name with a space, type `@"` first. A path at the start of a prompt never runs as a command: `!date` goes in as `./!date` and `/etc/hosts` in quotes.
 - In a Git project, the list has tracked and new files, including hidden ones, without what Git ignores. Without Git, or in a folder that a larger repository ignores, pi-hand reads the folders itself for up to a second and 50,000 entries, without `node_modules` and without following links. Nothing needs to be installed.
 - `@../`, `@~/`, `@/etc/` and, on Windows, `@C:/` list that one folder. So does a Git repository inside the project. On Windows you can type `\` too; paths go in with `/`, or with `\` after `!cmd:`.
-- Names with control or invisible characters or a double quote are left out. After `!`, only names made of letters, digits, spaces and `._-/~+,=@:[]` are offered, because a shell can act on others.
+- Names with control or invisible characters or a double quote are left out, and so is a project folder named `~`. After `!`, only names made of letters, digits, spaces and `._-/~+,=@:[]` are offered, because a shell can act on others.
 
 ### Syntax highlighting
 
