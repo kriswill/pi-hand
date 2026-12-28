@@ -11,8 +11,8 @@ pub struct Scan {
     /// The file it was opened from. Without a copied entry it is not a fork.
     pub parent: str,
     pub copied: bool,
-    /// The latest prompt that is its own, as it was typed. Empty for a picture alone.
-    pub latest: Option<str>,
+    /// The latest prompt that is its own, as Pi saved it. Empty for a picture alone.
+    priv latest: Option<str>,
     priv made: Option<i64>,
     priv active: i64,
     priv entries: u64,
@@ -92,7 +92,7 @@ pub fn Scan.line(mut s: Scan, line: [u8]) {
     if role == "user" || role == "assistant" {
         if activity(c, message) is .Some(t) { s.active = std.num.max(s.active, t) }
     }
-    if role == "user" && own { s.latest = .Some(prompt_line(prompt(message))) }
+    if role == "user" && own { s.latest = .Some(prompt(message)) }
 }
 
 /// When it last got a message, or was made.
@@ -108,7 +108,10 @@ pub fn Scan.used(s: Scan, file: i64) -> i64 {
 /// The line under the list for the selected session.
 pub fn Scan.newest(s: Scan) -> str {
     match s.latest {
-        .Some(t) => if t.is_empty() { "Latest prompt: a picture without text" } else { "Latest prompt: $t" }
+        .Some(t) => {
+            let line = prompt_line(t)
+            if line.is_empty() { "Latest prompt: a picture without text" } else { "Latest prompt: $line" }
+        }
         .None => if s.copied { "No new prompts since the fork" } else { "No prompts yet" }
     }
 }
