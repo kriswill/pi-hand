@@ -70,9 +70,20 @@ export class Submission {
     }
     editor.setText(text);
     chat.note(
-      "Pi is busy preparing the session. Press Enter again when ready.",
+      /^\s*\/recover(?:\s|$)/u.test(text)
+        ? this.stillHeld()
+        : "Pi is busy preparing the session. Press Enter again when ready.",
     );
     return false;
+  }
+  private stillHeld() {
+    const { session } = this.client;
+    if (session.syncFailed) {
+      return "Drafts stay held: the session could not be loaded. Enter /sync first, then /recover again.";
+    }
+    return this.controls.drafts.pending
+      ? "Drafts stay held: Pi has not answered your last message yet. Press Enter again when it has."
+      : "Drafts stay held: this session is still loading. Press Enter again after sync.";
   }
 
   private retrySync(text: string) {

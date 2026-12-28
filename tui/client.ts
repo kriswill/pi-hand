@@ -78,6 +78,8 @@ class Session {
   firstSync = true;
   ready = false;
   checkingOwner = false;
+  // Verified, but its messages are not on screen. They wait for a busy run.
+  awaitingHistory = false;
   commandPending = false;
   closing = false;
   usage: number | null = null;

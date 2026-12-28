@@ -16,6 +16,9 @@ type Draft = {
   pictures?: ReadonlyArray<Attachment>;
 };
 
+// Holds: whether it is still true once it can be shown.
+type Note = { readonly text: string; readonly holds: () => boolean };
+
 const parkedNote =
   "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting.";
 
@@ -88,13 +91,7 @@ export class Drafts {
       this.client.devHandoff?.reset();
       const { owner } = this.submitting;
       if (owner && owner !== this.client.session.state?.sessionId) {
-        this.parked.set(owner, [
-          ...(this.parked.get(owner) ?? []),
-          this.submitting,
-        ]);
-        this.client.chat.note(
-          "Rejected command held in memory. Use /recover parked.",
-        );
+        this.refuse(owner, this.submitting);
       } else if (this.restore(this.submitting)) {
         this.held.returned();
       }
@@ -104,19 +101,39 @@ export class Drafts {
   }
 
   private readonly parked = new Map<string, Array<Draft>>();
-  private notice?: string;
+  // The newest one last. A busy session can be left before its history loads.
+  private readonly notes = new Map<"switch" | "command", Note>();
+  private remember(kind: "switch" | "command", note: Note) {
+    this.notes.delete(kind);
+    this.notes.set(kind, note);
+  }
+  // The history has replaced what was on screen, so say again what still holds.
   reportSwitch() {
-    if (this.notice) {
-      this.client.chat.note(this.notice);
-      this.notice = undefined;
+    for (const { text, holds } of this.notes.values()) {
+      if (holds()) {
+        this.client.chat.note(text);
+      }
     }
+    this.notes.clear();
   }
   get hasParked() {
     return this.parked.size > 0;
   }
-  // The note waits for the history, and a busy session can be left before that.
-  private get untold() {
-    return !!this.notice && this.hasParked;
+  // /recover parked begins with the session that got a draft last.
+  private hold(session: string, drafts: Array<Draft>) {
+    this.parked.delete(session);
+    this.parked.set(session, drafts);
+  }
+  // The command had switched sessions before Pi rejected it.
+  private refuse(owner: string, draft: Draft) {
+    this.hold(owner, [...(this.parked.get(owner) ?? []), draft]);
+    const text = "Rejected command held in memory. Use /recover parked.";
+    const { chat, session } = this.client;
+    chat.note(text);
+    if (session.awaitingHistory) {
+      const holds = () => !!this.parked.get(owner)?.includes(draft);
+      this.remember("command", { text, holds });
+    }
   }
   private unsent() {
     const work = this.rejected.splice(0);
@@ -143,16 +160,12 @@ export class Drafts {
     }
     editor.forgetSurface();
     if (work.length) {
-      this.parked.set(previous, work);
+      this.hold(previous, work);
     }
-    const returning = this.parked.get(next);
+    const returning = this.parked.get(next) ?? [];
     this.parked.delete(next);
-    this.notice = work.length || this.untold ? parkedNote : undefined;
-    if (returning) {
-      this.rejected.push(...returning);
-      this.notice =
-        (this.notice ?? "") + " Use /recover for drafts held in this session.";
-    }
+    this.rejected.push(...returning);
+    this.tellSwitch(work.length > 0, returning.length > 0);
     this.cancelPaste();
     if (!approved) {
       this.justStaged = false;
@@ -160,14 +173,29 @@ export class Drafts {
     }
   }
 
+  private tellSwitch(left: boolean, returned: boolean) {
+    const old = this.notes.get("switch");
+    const parked = left || (!!old && this.hasParked);
+    const text = [
+      ...(parked ? [parkedNote] : []),
+      ...(returned ? ["Use /recover for drafts held in this session."] : []),
+    ].join(" ");
+    const note = { text, holds: () => this.hasParked || this.hasRejected };
+    if (left || returned) {
+      this.remember("switch", note);
+    } else if (parked) {
+      this.notes.set("switch", note);
+    } else {
+      this.notes.delete("switch");
+    }
+  }
+
   // Prompts that waited in a session the client has left, first one first. The
   // draft that was in the composer still comes back before them.
   park(session: string, waiting: ReadonlyArray<Draft>) {
     const work = this.parked.get(session) ?? [];
-    this.parked.set(session, [...waiting.toReversed(), ...work]);
-    if (!this.notice?.startsWith(parkedNote)) {
-      this.notice = parkedNote + (this.notice ?? "");
-    }
+    this.hold(session, [...waiting.toReversed(), ...work]);
+    this.tellSwitch(true, !!this.rejected.length);
   }
 
   private stage(pic: Picture, name: string) {

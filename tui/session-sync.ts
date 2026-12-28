@@ -16,7 +16,6 @@ export class SessionSync {
     private readonly signedIn?: boolean,
   ) {}
   private readonly outstanding = new Map<string, string>();
-  private changedSession = false;
   private replayPending = false;
   private replacing?: string;
   private approved = false;
@@ -142,8 +141,8 @@ export class SessionSync {
     this.approved = false;
     session.state = e.data;
     stats.pressure.link(e.data.sessionId, e.id, stats.requestUsage());
-    this.changedSession ||= changed;
-    if (this.changedSession || !session.ready) {
+    session.awaitingHistory ||= changed;
+    if (session.awaitingHistory || !session.ready) {
       session.ready = false;
       for (const type of ["get_messages", "get_commands"] as const) {
         const id = api.send({ type });
@@ -170,19 +169,19 @@ export class SessionSync {
     if (session.firstSync && restart.boot.incoming) {
       restart.restoredMark = handoffMark(e.data.messages.at(-1));
     }
-    run.reconcile(e.data.messages, this.changedSession, () => {
+    run.reconcile(e.data.messages, session.awaitingHistory, () => {
       edit.finish();
       chat.clear();
       header(this.client);
     });
     this.controls.drafts.reportSwitch();
-    this.changedSession = false;
+    session.awaitingHistory = false;
   }
 
   private complete() {
     const { models, playback, restart } = this.controls;
     const { scripted, chat, run, status, session } = this.client;
-    if (this.changedSession) {
+    if (session.awaitingHistory) {
       return;
     }
     session.ready = true;

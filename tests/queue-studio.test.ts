@@ -186,6 +186,69 @@ describe("a command that opens another session", () => {
     expect(recovered(h, 1)).toEqual(["A"]);
   });
 });
+const noted = (h: Host, text: string) =>
+  plain(h.client.chat.render(240).join(" ")).split(text).length - 1;
+const heldCommand = "Rejected command held in memory. Use /recover parked.";
+describe("a command that Pi rejects after it switched", () => {
+  test("its note is there once after the history has loaded", () => {
+    using h = queued("A");
+    const id = jump(h);
+    opens(h, "next");
+    verify(h, "next");
+    answer(h, id, false);
+    expect(noted(h, heldCommand)).toBe(1);
+    h.pi.emit({ type: "agent_settled", aborted: false });
+    verify(h, "next");
+    expect(h.session.ready).toBe(true);
+    expect(noted(h, heldCommand)).toBe(1);
+    // A later refresh of the same session does not repeat it.
+    h.sync.refresh(true);
+    verify(h, "next");
+    expect(noted(h, heldCommand)).toBe(1);
+    expect(recovered(h, 1)).toEqual(["/jump"]);
+  });
+  test("its draft comes back first, though another session was left since", () => {
+    using h = queued("A");
+    const id = jump(h);
+    opens(h, "next");
+    verify(h, "next");
+    h.editor.setText("typed in next");
+    opens(h, "third");
+    verify(h, "third");
+    answer(h, id, false);
+    h.pi.emit({ type: "agent_settled", aborted: false });
+    verify(h, "third");
+    expect(noted(h, heldCommand)).toBe(1);
+    expect(recovered(h, 3)).toEqual(["/jump", "A", "typed in next"]);
+  });
+  test("no note speaks of a draft that has gone back to its session", () => {
+    using h = queued("A");
+    const id = jump(h);
+    opens(h, "next");
+    verify(h, "next");
+    answer(h, id, false);
+    opens(h, state.data.sessionId);
+    h.sync.refresh(true);
+    verify(h);
+    h.pi.emit({ type: "agent_settled", aborted: false });
+    verify(h);
+    expect(noted(h, heldCommand)).toBe(0);
+    expect(noted(h, "Use /recover for drafts held in this session.")).toBe(1);
+  });
+  test("recovery refused while loading says why and when it will work", () => {
+    using h = queued("A");
+    const id = jump(h);
+    opens(h, "next");
+    verify(h, "next");
+    h.submit("/recover parked");
+    expect(h.editor.getText()).toBe("/recover parked");
+    expect(noted(h, "Pi has not answered your last message yet")).toBe(1);
+    answer(h, id, false);
+    h.submit("/recover parked");
+    expect(h.editor.getText()).toBe("/recover parked");
+    expect(noted(h, "still loading. Press Enter again after sync")).toBe(1);
+  });
+});
 test("a client without a list shows its count and the wait once each", () => {
   using h = host(92, false);
   h.events.receive({

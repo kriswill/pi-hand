@@ -35,6 +35,8 @@ const gates = [
   "reload",
   "closing",
   "twist",
+  "state",
+  "answer",
 ] as const;
 type Gate = (typeof gates)[number];
 type End = { tool?: string; tokens?: number };
@@ -119,6 +121,38 @@ export default function (pi) {
   pi.registerCommand("later", {
     description: "Open a new session after a while",
     handler: async (_, ctx) => { setTimeout(() => ctx.newSession(), 1000); },
+  });
+  // Read the client's next get_state late. All later input waits behind it.
+  const state = ${JSON.stringify(at("state"))};
+  const { stdin } = process;
+  if (!stdin.labHeld) {
+    stdin.labHeld = [];
+    const emit = stdin.emit.bind(stdin);
+    stdin.emit = (name, ...args) => {
+      const asks = name === "data" && String(args[0]).includes('"get_state"');
+      if (stdin.labHeld.length || (asks && existsSync(state))) {
+        stdin.labHeld.push([name, ...args]);
+        return true;
+      }
+      return emit(name, ...args);
+    };
+    setInterval(() => {
+      if (!existsSync(state)) {
+        for (const event of stdin.labHeld.splice(0)) emit(...event);
+      }
+    }, 10).unref();
+  }
+  // Start a run in a new session. Pi answers the command when the gate opens,
+  // and rejects it if it was called with "refused": the error has no text.
+  pi.registerCommand("jump", {
+    description: "Start a run in a new session",
+    handler: async (args, ctx) => {
+      await ctx.newSession({
+        withSession: async (next) => { void next.sendUserMessage("IN NEW"); },
+      });
+      await held(${JSON.stringify(at("answer"))});
+      if (args === "refused") throw { toString() { throw new Error("Refused after the switch"); } };
+    },
   });
   pi.registerCommand("leave", {
     description: "Open a new session",
