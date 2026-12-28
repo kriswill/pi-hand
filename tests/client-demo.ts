@@ -52,7 +52,7 @@ try {
   assert.match(report, /32 +│ Compact │ ✅ Pass/);
   assert.equal(report.match(/✅ Pass/g)?.length, 3);
   keys("/status", "Enter");
-  const panel = await waitFor("model calls 9 · tool calls 6");
+  const panel = await waitFor("replies 9 · tool calls 6");
   assert.match(panel, /0 MCP registered at start/);
   resize(40, 26);
   keys("demo", "Enter");

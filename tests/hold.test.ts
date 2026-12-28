@@ -97,7 +97,9 @@ describe("prompts that wait in the client count", () => {
       await say("waiting");
       await command(args, ctx);
       expect(said).toEqual([
-        "Prompts are waiting. Send or remove them before changing the context.",
+        args === "review"
+          ? "The Studio opens when no prompts wait · ↑ review"
+          : "Prompts are waiting. Send or remove them before changing the context.",
       ]);
       expect(counts()).toEqual({ asked: 0, entries: 0 });
       // Looking is still allowed.

@@ -10,10 +10,22 @@ import { imagePath, imageProblem } from "../src/local-image.ts";
 type Draft = {
   // Submitted, but the session changed before Pi replied.
   uncertain?: boolean;
+  // The ID of that submission. Its reply may still come.
+  sent?: string;
   // Submitted locally, but never written to Pi.
   unsent?: boolean;
+  // The editor was never emptied for it, so there is nothing to bring back.
+  kept?: boolean;
   text: string;
   pictures?: ReadonlyArray<Attachment>;
+};
+
+// Holds: whether it is still true once it can be shown.
+type NoteKind = "command" | "history" | "delivery";
+type Note = {
+  readonly text: string;
+  readonly holds: () => boolean;
+  readonly error?: boolean;
 };
 
 const parkedNote =
@@ -26,7 +38,11 @@ export class Drafts {
   // Drafts waiting for /recover: returned with an error, unconfirmed or never sent.
   private readonly rejected: Array<Draft> = [];
   private reading?: AbortController;
-  private submitting?: Draft & { id: string; blocked?: boolean };
+  private submitting?: Draft & {
+    id: string;
+    owner?: string;
+    blocked?: boolean;
+  };
   justStaged = false;
   constructor(private readonly client: Client) {
     const { editor, dialog, menu, chat } = client;
@@ -58,8 +74,14 @@ export class Drafts {
     return !!this.reading;
   }
 
-  sent(id: string, draft: Draft) {
-    this.submitting = { id, ...draft };
+  sent(id: string, draft: Draft, command = false) {
+    const { session } = this.client;
+    session.commandPending = command;
+    this.submitting = {
+      id,
+      ...draft,
+      owner: command ? session.state?.sessionId : undefined,
+    };
   }
 
   // The profile stopped this prompt before any request. Its reply still counts
@@ -74,25 +96,91 @@ export class Drafts {
     if (!this.submitting || this.submitting.id !== id) {
       return;
     }
-    if (!success || this.submitting.blocked) {
+    if (!this.submitting.kept && (!success || this.submitting.blocked)) {
       this.client.devHandoff?.reset();
-      if (this.restore(this.submitting)) {
+      const { owner } = this.submitting;
+      if (owner && owner !== this.client.session.state?.sessionId) {
+        this.refuse(owner, this.submitting);
+      } else if (this.restore(this.submitting)) {
         this.held.returned();
       }
     }
+    this.client.session.commandPending = false;
     this.submitting = undefined;
   }
 
   private readonly parked = new Map<string, Array<Draft>>();
-  private notice?: string;
+  // The newest one last. A busy session can be left before its history loads.
+  private readonly notes = new Map<NoteKind, Note>();
+  private remember(kind: NoteKind, note: Note) {
+    this.notes.delete(kind);
+    this.notes.set(kind, note);
+  }
+  // The history has replaced what was on screen, so say again what still holds,
+  // and where drafts are held now.
   reportSwitch() {
-    if (this.notice) {
-      this.client.chat.note(this.notice);
-      this.notice = undefined;
+    for (const { text, holds, error } of this.notes.values()) {
+      if (holds()) {
+        this.client.chat.note(text, error);
+      }
+    }
+    this.notes.clear();
+    const held = [
+      ...(this.hasParked ? [parkedNote] : []),
+      ...(this.hasRejected
+        ? ["Use /recover for drafts held in this session."]
+        : []),
+    ];
+    if (held.length) {
+      this.client.chat.note(held.join(" "));
     }
   }
   get hasParked() {
     return this.parked.size > 0;
+  }
+  // /recover parked begins with the session that got a draft last.
+  private hold(session: string, drafts: Array<Draft>) {
+    this.parked.delete(session);
+    this.parked.set(session, drafts);
+  }
+  // Parked without a reply, and now Pi's queue has it in the session on screen.
+  claim(id: string) {
+    for (const [session, drafts] of this.parked) {
+      const rest = drafts.filter((draft) => draft.sent !== id);
+      if (rest.length) {
+        this.parked.set(session, rest);
+      } else {
+        this.parked.delete(session);
+      }
+    }
+  }
+  // The command had switched sessions before Pi rejected it.
+  private refuse(owner: string, draft: Draft) {
+    this.hold(owner, [...(this.parked.get(owner) ?? []), draft]);
+    this.announce(
+      "command",
+      "Rejected command held in memory. Use /recover parked.",
+      () => !!this.parked.get(owner)?.includes(draft),
+    );
+  }
+  // Now, and again if a history still to come clears the screen.
+  announce(kind: NoteKind, text: string, holds = () => true, error = false) {
+    const { chat, session } = this.client;
+    chat.note(text, error);
+    if (session.awaitingHistory) {
+      this.remember(kind, { text, holds, error });
+    }
+  }
+  private unsent() {
+    const work = this.rejected.splice(0);
+    // A pending command may itself have switched sessions. Keep its receipt
+    // bound to its original owner until Pi acknowledges it.
+    if (this.submitting && !this.client.session.commandPending) {
+      const { blocked, id, text, pictures } = this.submitting;
+      work.push({ text, pictures, sent: id, uncertain: !blocked });
+      this.submitting = undefined;
+    }
+    return work;
   }
   changeSession(next: string, approved: boolean) {
     const { editor, session } = this.client;
@@ -100,11 +188,7 @@ export class Drafts {
     if (previous === undefined) {
       return;
     }
-    const work = this.rejected.splice(0);
-    if (this.submitting) {
-      const { blocked, ...draft } = this.submitting;
-      work.push({ ...draft, uncertain: !blocked });
-    }
+    const work = this.unsent();
     const text = editor.getExpandedText();
     if (!approved && (text || this.pictures.count)) {
       work.push({ text, pictures: this.pictures.current });
@@ -112,18 +196,12 @@ export class Drafts {
     }
     editor.forgetSurface();
     if (work.length) {
-      this.parked.set(previous, work);
+      this.hold(previous, work);
     }
-    const returning = this.parked.get(next);
+    const returning = this.parked.get(next) ?? [];
     this.parked.delete(next);
-    this.notice = work.length ? parkedNote : undefined;
-    if (returning) {
-      this.rejected.push(...returning);
-      this.notice =
-        (this.notice ?? "") + " Use /recover for drafts held in this session.";
-    }
+    this.rejected.push(...returning);
     this.cancelPaste();
-    this.submitting = undefined;
     if (!approved) {
       this.justStaged = false;
       this.pictures.show();
@@ -134,10 +212,7 @@ export class Drafts {
   // draft that was in the composer still comes back before them.
   park(session: string, waiting: ReadonlyArray<Draft>) {
     const work = this.parked.get(session) ?? [];
-    this.parked.set(session, [...waiting.toReversed(), ...work]);
-    if (!this.notice?.startsWith(parkedNote)) {
-      this.notice = parkedNote + (this.notice ?? "");
-    }
+    this.hold(session, [...waiting.toReversed(), ...work]);
   }
 
   private stage(pic: Picture, name: string) {
@@ -189,7 +264,6 @@ export class Drafts {
       const pic = await clipboardImage(request.signal);
       if (
         request === this.reading &&
-        session.ready &&
         !session.closing &&
         !dialog.active &&
         original === session.state?.sessionId
@@ -248,10 +322,13 @@ export class Drafts {
         chat.note("Draft: restored image attachments.");
       }
     }
-    this.reportDelivery(draft);
+    const { draft: shown } = editor;
+    this.reportDelivery(draft, () =>
+      blocked ? this.rejected.includes(draft) : editor.draft === shown,
+    );
     return !blocked;
   }
-  private reportDelivery({ unsent, uncertain }: Draft) {
+  private reportDelivery({ unsent, uncertain }: Draft, holds: () => boolean) {
     const { chat } = this.client;
     if (unsent) {
       chat.note(
@@ -259,8 +336,11 @@ export class Drafts {
         true,
       );
     } else if (uncertain) {
-      chat.note(
+      // It must outlive a history that loads while the draft waits.
+      this.announce(
+        "delivery",
         "Pi may already have accepted this submission. Check the original session before resending.",
+        holds,
         true,
       );
     }

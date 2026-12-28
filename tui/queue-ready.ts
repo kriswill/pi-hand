@@ -29,6 +29,12 @@ export class QueueReady {
       !this.drafts.pending
     );
   }
+  // Input is open, apart from the moment that a prompt waits for its reply. A
+  // busy session's history and an extension command can close it for a whole run.
+  get open() {
+    const { session } = this.client;
+    return session.ready && !session.commandPending;
+  }
   // The list, or the composer, may take the keyboard.
   get available() {
     const { editor, ui, menu, dialog } = this.client;

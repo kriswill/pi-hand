@@ -77,6 +77,10 @@ class Session {
   syncFailed = false;
   firstSync = true;
   ready = false;
+  checkingOwner = false;
+  // Verified, but its messages are not on screen. They wait for a busy run.
+  awaitingHistory = false;
+  commandPending = false;
   closing = false;
   usage: number | null = null;
   skills = 0;
@@ -122,7 +126,7 @@ function createClient(
   const edit = editStage(redraw, scripted ? demoRate : 1);
   const chat = new Conversation(redraw, scripted, simpleMode(config));
   const run = new Run(chat, config.devReload);
-  const { editor, menu } = input(ui, terminal, run, config, pending);
+  const { editor, menu } = input(ui, terminal, run, session, config, pending);
   const checkpoint = config.workspace ? new Checkpoint(config.cwd) : undefined;
   const canRecover = () =>
     checkpoint?.allows(session.trustedSession, session.state?.sessionId) ??
@@ -138,7 +142,7 @@ function createClient(
       status(run.busy ? "working" : "idle");
       redraw();
     },
-    dialogExtras(session),
+    { ...dialogExtras(session), tell: (text) => chat.note(text) },
   );
   const presentation = preview();
   const devHandoff = config.devReload ? new DevHandoff() : undefined;
@@ -213,8 +217,9 @@ export function wire(
   const controls = { ...shared, actions, exit, queue };
   const events = new Events(client, controls, sync);
   const submission = new Submission(client, controls, sync, allowSubmit, queue);
-  mountScreen(client, drafts, restart.heldDraft, queue);
-  const keys = new Keys(client, controls, submission.submit, windows, queue);
+  const { openContext, submit } = submission;
+  mountScreen(client, drafts, restart.heldDraft, queue, openContext);
+  const keys = new Keys(client, controls, submit, windows, queue, openContext);
   keys.bind();
 
   function exit() {
@@ -236,7 +241,7 @@ export function wire(
     shutdown,
     keys,
     events,
-    submit: submission.submit,
+    submit,
   };
 }
 
@@ -265,15 +270,18 @@ function input(
   ui: TuiAltScreen,
   terminal: ProcessTerminal,
   run: Run,
+  session: Session,
   config: Options,
   pending: () => { reason: string; hint?: string } | undefined,
 ) {
   const editor = makeEditor(
     ui,
     () =>
-      run.busy
-        ? "Write to the model; it reads this before its next step"
-        : "Ask anything · / commands · @ files",
+      !session.ready || session.commandPending
+        ? ""
+        : run.busy
+          ? "Write to the model; it reads this before its next step"
+          : "Ask anything · / commands · @ files",
     pending,
   );
   const menu = new CommandMenu(() => terminal.rows);

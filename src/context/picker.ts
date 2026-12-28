@@ -1,6 +1,12 @@
-import { inspectResults } from "./inspect-results.ts";
-import { lockFor } from "./impact.ts";
-import { imageKey, imageTarget } from "./image-edit.ts";
+import type { Joins } from "./history.ts";
+import { historyAllowed, historyTrips } from "./history.ts";
+import {
+  annotateResult,
+  resultLinks,
+  protectedTitle,
+} from "./inspect-results.ts";
+import { lockFor, nameOf } from "./impact.ts";
+import { imageKey, imageTarget, imageTitle } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import {
   draftSource,
@@ -10,26 +16,23 @@ import {
   rowText,
 } from "./browser.ts";
 import type { Account } from "./summary-draft.ts";
-import { draft, canDraft } from "./summary-draft.ts";
+import { canDraft } from "./summary-draft.ts";
+import { summarize } from "./summary-edit.ts";
+import type { Kept, Written } from "./summary-edit.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type {
   ExtensionContext,
   ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
-import { ordinaryBash } from "./inventory.ts";
+import { uncounted } from "./edit-display.ts";
+import { changedElsewhere, inLatest, ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
-import {
-  projectedRows,
-  readView,
-  validModelSummary,
-  validSummary,
-} from "./projection.ts";
-import { getImageDimensions } from "@earendil-works/pi-tui";
+import { authorOf, projectedRows, readView } from "./projection.ts";
 import { photo, inspectorTitle } from "./inspector.ts";
 import type { Entry, Snapshot } from "./inspector.ts";
 import { present } from "../values.ts";
 type View = ReturnType<typeof readView>;
-type Selection = ImageEdit | string | { args: string; author: "model" };
+type Selection = ImageEdit | Written;
 function permissions(view: View, pair: Pair, offer: boolean) {
   if (view.groups.has(pair.id)) {
     return "r";
@@ -102,10 +105,7 @@ function commandEntry(
     id: pair.id,
     ...decisionInfo(view, pair.id),
     role: "Bash",
-    title:
-      pair.description === "No Bash description"
-        ? command.slice(0, 160).replaceAll(/\s+/g, " ")
-        : pair.description,
+    title: nameOf(view, pair),
     command,
     body,
     summary: active?.action === "summary" ? active.text : "",
@@ -115,14 +115,13 @@ function commandEntry(
     omitted: active?.action === "exclude",
   };
 }
-function descriptionText(value: unknown, fallback: string) {
-  return typeof value === "string" ? localText(value) : fallback;
-}
 // Pair protected single calls for display only. They never acquire actions.
 function protectedCall(
   row: Row,
   next: Row | undefined,
   index: number,
+  links: ReturnType<typeof resultLinks>,
+  simple: boolean,
 ): Entry | undefined {
   const m = row.message;
   if (!next) {
@@ -147,15 +146,18 @@ function protectedCall(
     return;
   }
   const command = localText(call.arguments.command);
-  const description = call.arguments.description;
-  const title = descriptionText(description, command);
-  const entry = plain(next, index);
-  return {
-    ...entry,
-    role: "Bash",
-    command,
-    title: title.replaceAll(/\s+/g, " ").slice(0, 180),
-  };
+  const title = protectedTitle(call, command, simple);
+  if (!links.has(next)) {
+    // Preserve just the previously visible command and label, not extra arguments.
+    return {
+      ...plain(row, index),
+      title,
+      body: command,
+      bytes: Buffer.byteLength(command),
+      blocks: [{ kind: "bash", label: "Bash · Command", value: command }],
+    };
+  }
+  return { ...plain(next, index), role: "Bash", command, title };
 }
 function attachments(
   row: Row,
@@ -177,11 +179,8 @@ function attachments(
     if (!picture) {
       continue;
     }
-    const { data, mimeType } = picture;
-    const dims = getImageDimensions(data, mimeType);
-    const bytes = Buffer.from(data, "base64").length;
-    const format = mimeType.slice(6).toUpperCase();
-    const title = `${format} · ${dims ? `${dims.widthPx}×${dims.heightPx}` : "Unknown dimensions"}`;
+    const bytes = Buffer.from(picture.data, "base64").length;
+    const title = imageTitle(picture, row, i);
     const id = imageKey(row.id, i);
     const omitted = view.images.has(id);
     const target = older ? imageTarget(row, i, !omitted) : undefined;
@@ -194,7 +193,7 @@ function attachments(
       originalTokens: estimateTokens({ ...m, content: [part] }),
       tokens: omitted ? 0 : estimateTokens({ ...m, content: [part] }),
       omitted,
-      actions: target ? (omitted ? "r" : "d") : "",
+      ...imageRights(target, omitted, older),
       picture,
       bytes,
       role: "Image",
@@ -220,13 +219,37 @@ function allocateMarkers(photos: Array<Entry>, text: number, working: number) {
     allocated = through;
   }
 }
+function reason(view: View, entry: Entry, row: Row, next?: Row) {
+  if (entry.actions) {
+    return undefined;
+  }
+  if (row.message.role === "bashExecution") {
+    return row.message.excludeFromContext
+      ? "private, never sent"
+      : "a command you ran yourself";
+  }
+  return (
+    view.reasons.get(row.id) ??
+    view.reasons.get(next?.id ?? "") ??
+    "not a command or image"
+  );
+}
+function imageRights(target: unknown, omitted: boolean, older: boolean) {
+  return target
+    ? { actions: omitted ? "r" : "d" }
+    : { actions: "", reason: older ? changedElsewhere : inLatest };
+}
 // Count each source once. A Bash cell owns its call and result; an image
 // owns its own bytes and token estimate, not the surrounding user text.
+function bind(joins: Joins | undefined, call: Row, result: Row, entry: Entry) {
+  joins?.set(call.id, { entry, result: result.id });
+}
 function inventoryEntries(
   ctx: ExtensionContext,
   view: View,
   targets: Map<string, ImageEdit>,
   simple: boolean,
+  joins?: Joins,
 ) {
   const latest = view.rows.findLastIndex((r) => r.message.role === "user");
   const projected = projectedRows(
@@ -237,17 +260,22 @@ function inventoryEntries(
     projected.map((r) => [r.id, estimateTokens(r.message)]),
   );
   const entries: Array<Entry> = [];
-  const annotate = simple ? inspectResults(view.rows) : undefined;
+  const links = resultLinks(view.rows);
   for (let i = 0; i < view.rows.length; i++) {
     const row = present(view.rows[i]);
     const pair = view.pairs.get(row.id);
     const next = view.rows[i + 1];
-    const grouped = pair
+    const cell = pair
       ? commandEntry(ctx, view, pair, row, present(next))
-      : protectedCall(row, next, i);
-    const entry = grouped ?? plain(row, i);
-    annotate?.(entry, grouped ? next : row);
+      : protectedCall(row, next, i, links, simple);
+    const grouped = cell?.role === "Bash";
+    const entry = cell ?? plain(row, i);
+    if (simple) {
+      annotateResult(links, entry, grouped ? next : row);
+    }
     entry.latest = latest >= 0 && i >= latest;
+    const result = grouped ? next : undefined;
+    entry.reason = reason(view, entry, row, result);
     const photos = attachments(row, entry, view, i < latest, targets);
     const original = estimateTokens(row.message);
     const working = costs.get(row.id) ?? 0;
@@ -260,9 +288,10 @@ function inventoryEntries(
       0,
       working - photos.reduce((n, p) => n + (p.tokens ?? 0), 0),
     );
-    if (grouped && next) {
-      entry.originalTokens += estimateTokens(next.message);
-      entry.tokens += costs.get(next.id) ?? 0;
+    if (result) {
+      bind(joins, row, result, entry);
+      entry.originalTokens += estimateTokens(result.message);
+      entry.tokens += costs.get(result.id) ?? 0;
       i++;
     }
     entries.push(...photos.reverse(), entry);
@@ -286,52 +315,75 @@ export function snapshot(
     token,
     entries,
     usage: label,
+    uncounted:
+      usage && usage.tokens !== null
+        ? uncounted(ctx.sessionManager, view)
+        : undefined,
     undo: !!view.undo || !!view.imageUndo,
+    redo: view.redo,
     proposal: "",
     percent: usage?.percent ?? null,
   };
 }
-async function summarize(
+function guard(
   ctx: ExtensionContext,
-  pair: Pair,
-  source: string,
-  valid: () => boolean,
-  agent: boolean,
-  previous: string,
-  propose: (text: string) => Promise<string | undefined>,
-  account: Account,
-): Promise<Selection | undefined> {
-  const fresh = () => {
-    if (!valid()) {
-      return false;
+  current: () => boolean,
+  rows: Array<string>,
+  simple: boolean,
+) {
+  // Pi can invalidate a target without changing the handle. Compare to the
+  // immutable serialized inspector, not mutable references into the branch.
+  return function unchanged(joins?: Joins) {
+    if (!current()) {
+      return;
     }
-    const live = readView(ctx.sessionManager);
-    return (
-      !live.active.has(pair.id) &&
-      live.pairs.get(pair.id)?.digest === pair.digest &&
-      pairSource(live, pair) === source
+    const fresh = inventoryEntries(
+      ctx,
+      readView(ctx.sessionManager),
+      new Map(),
+      simple,
+      joins,
     );
+    return fresh.length === rows.length &&
+      fresh.every((e, i) => JSON.stringify(e) === rows[i]) &&
+      current()
+      ? fresh
+      : undefined;
   };
-  const text = agent
-    ? await draft(ctx, source, fresh, propose, account)
-    : await ctx.ui.editor(
-        "Summary for future requests · one line, up to 500 UTF-16 units",
-        previous,
-      );
-  if (text === undefined) {
-    return;
+}
+function dialogs(
+  ctx: ExtensionContext,
+  view: View,
+  valid: () => boolean,
+  entries: Array<Entry>,
+  meta: Omit<Snapshot, "entries">,
+  history: () => boolean,
+  simple: boolean,
+  pi?: ExtensionAPI,
+) {
+  const rows = entries.map((e) => JSON.stringify(e));
+  const current = () => !!pi && history() && valid() && historyAllowed(ctx, pi);
+  const enabled = current(),
+    unchanged = guard(ctx, current, rows, simple);
+
+  function show(proposal: string) {
+    const header = {
+      ...meta,
+      proposal,
+      history: enabled && !proposal ? true : undefined,
+    };
+    return ctx.ui.select(inspectorTitle, [JSON.stringify(header), ...rows], {
+      signal: ctx.signal,
+    });
   }
-  if (!(agent ? validModelSummary(text) : validSummary(text))) {
-    ctx.ui.notify(
-      agent
-        ? "No change. Use 1–500 UTF-16 units without control, format or line separator characters."
-        : "No change. Use one line of 1–500 UTF-16 units without control characters.",
-      "warning",
-    );
-    return;
-  }
-  const args = `summarize ${pair.id} ${text}`;
-  return agent ? { args, author: "model" } : args;
+  const browse = async () =>
+    historyTrips(ctx, view, await show(""), {
+      token: meta.token,
+      enabled,
+      current,
+      unchanged,
+    });
+  return { show, browse };
 }
 
 export async function pickContext(
@@ -341,18 +393,23 @@ export async function pickContext(
   token: string,
   account: Account,
   pi?: ExtensionAPI,
+  history = () => false,
+  kept?: Kept,
 ): Promise<Selection | undefined> {
   const simple = !!pi && pi.getFlag("hand-pictx") !== true;
   const targets = new Map<string, ImageEdit>();
   const { entries, ...meta } = snapshot(ctx, view, token, targets, simple);
-  const rows = entries.map((e) => JSON.stringify(e));
-  const show = (proposal: string) =>
-    ctx.ui.select(
-      inspectorTitle,
-      [JSON.stringify({ ...meta, proposal }), ...rows],
-      { signal: ctx.signal },
-    );
-  const response = await show("");
+  const { show, browse } = dialogs(
+    ctx,
+    view,
+    valid,
+    entries,
+    meta,
+    history,
+    simple,
+    pi,
+  );
+  const response = await browse();
   if (!response || !valid()) {
     return;
   }
@@ -371,7 +428,14 @@ export async function pickContext(
   if (entry.picture) {
     return targets.get(entry.id);
   }
-  return bashSelection(ctx, view, entry, action, valid, show, account);
+  return bashSelection(ctx, view, entry, action, valid, show, account, kept);
+}
+// Whoever wrote it stays its author.
+function savedSummary(view: View, id: string) {
+  const saved = view.active.get(id);
+  return saved?.action === "summary"
+    ? { text: saved.text, author: authorOf(saved) }
+    : undefined;
 }
 async function bashSelection(
   ctx: ExtensionContext,
@@ -381,6 +445,7 @@ async function bashSelection(
   valid: () => boolean,
   show: (text: string) => Promise<string | undefined>,
   account: Account,
+  kept: Kept = new Map(),
 ) {
   const pair = present(view.pairs.get(entry.id));
   if (action === "d" || action === "r") {
@@ -394,9 +459,11 @@ async function bashSelection(
       source,
       valid,
       action === "s",
-      entry.summary,
+      entry.title,
+      savedSummary(view, pair.id),
       show,
       account,
+      kept,
     )) ?? "back"
   );
 }

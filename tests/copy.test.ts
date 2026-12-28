@@ -192,3 +192,45 @@ test("multipart assistant has one Markdown action and individual block actions",
   mouse("click", "md ⧉");
   expect(writes).toEqual(["Intro\n\n" + block]);
 });
+
+test("a disputed fallback rejects old clicks and suppresses an in-flight copy receipt", async () => {
+  const { chat, writes } = sample();
+  const pending = Promise.withResolvers<void>();
+  const copy = new CopyControls(
+    () => {},
+    async (value) => {
+      writes.push(value);
+      await pending.promise;
+    },
+  );
+  chat.copy = copy;
+  chat.tool("q", "bash", { command: 'pi-hand:ask {"text":"Proceed?"}' });
+  chat.result("q", "FIRST", false);
+  chat.toggle();
+  const rows = chat.render(80).map(plain);
+  const y = rows.findIndex((row) => row.includes("FIRST") && row.includes("⧉"));
+  const row = required(rows[y]);
+  const x = visibleWidth(row.slice(0, row.indexOf("⧉")));
+  const click = () =>
+    chat.handleMouse({
+      type: "click",
+      button: "left",
+      x,
+      y,
+      screenX: x,
+      screenY: y,
+      width: 80,
+      height: rows.length,
+      ctrl: false,
+      shift: false,
+      alt: false,
+    });
+  click();
+  expect(writes).toEqual(["FIRST"]);
+  chat.result("q", "SECOND", false);
+  pending.resolve();
+  await Bun.sleep(0);
+  expect(copy.hint).toBeUndefined();
+  click();
+  expect(writes).toEqual(["FIRST"]);
+});

@@ -1,16 +1,19 @@
+import { editDetail, editTitle, imageQuestion, nameOf } from "./impact.ts";
 import { liveImage } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
-import type { Pair } from "./inventory.ts";
 import { present } from "../values.ts";
 import { clientAttached } from "../client-channel.ts";
 import { promptsWait, whyBusy } from "../hold.ts";
 import type { Account } from "./summary-draft.ts";
+import { list, proposal } from "./command-text.ts";
 import { pickContext } from "./picker.ts";
+import type { Kept } from "./summary-edit.ts";
 import { saveEdit } from "./edit-display.ts";
 import type { setupRecall } from "./recall.ts";
 import { isDeepStrictEqual } from "node:util";
 import { canReview, reviewBatch } from "./batch.ts";
 import type { Batch } from "./batch.ts";
+import { contextStale } from "./inspector.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -18,97 +21,13 @@ import type {
 import type { setupProposals } from "./proposals.ts";
 import {
   activeDecisions,
+  authorOf,
   recordReceipt,
   project,
   readView,
   resetDecision,
-  validSummary,
 } from "./projection.ts";
 import type { ContextMessages, Decision, Settle } from "./projection.ts";
-
-const help =
-  "/hand context [list [page] | inspect ID | exclude ID | summarize ID text | restore ID | undo | verify | reset]";
-type View = ReturnType<typeof readView>;
-function list(view: View, page: number) {
-  const size = 12;
-  const rows = view.rows.slice().reverse();
-  const pages = Math.max(1, Math.ceil(rows.length / size));
-  if (!Number.isInteger(page) || page < 1 || page > pages) {
-    return `Choose page 1–${pages}`;
-  }
-  return [
-    `Working context · ${rows.length} messages · ${view.pairs.size} eligible · ${view.active.size + view.images.size} edits`,
-    `Newest first · page ${page}/${pages} · system instructions protected`,
-    ...rows.slice((page - 1) * size, page * size).map(({ id, message }) => {
-      const pair = view.pairs.get(id);
-      return (
-        `${id}  ${message.role}  ` +
-        (pair
-          ? `Bash pair · ${pair.bytes} bytes · ${view.active.get(id)?.action ?? "eligible"}`
-          : "protected")
-      );
-    }),
-    help,
-  ].join("\n");
-}
-
-function proposal(view: View, args: string): Decision | Batch | string {
-  if (args === "undo") {
-    return view.undo ?? "No decision to undo";
-  }
-  const match = /^(inspect|restore|exclude|summarize) (\S+)(?: (.+))?$/.exec(
-    args,
-  );
-  if (!match) {
-    return help;
-  }
-  const [, op, target, text] = match;
-  const pair = view.pairs.get(present(target));
-  if (!pair) {
-    return "Protected or unknown ID. Choose an eligible Bash pair.";
-  }
-  return pairProposal(view, pair, op, text);
-}
-function pairProposal(
-  view: View,
-  pair: Pair,
-  op: string | undefined,
-  text: string | undefined,
-): Decision | Batch | string {
-  const { id, digest } = pair;
-  const current = view.active.get(id);
-  const group = view.groups.get(id);
-  if (group) {
-    return op === "restore" && !text
-      ? group
-      : "Batch member: restore the entire group first.";
-  }
-  if (op === "summarize") {
-    return summary(id, digest, text);
-  }
-  if (text) {
-    return help;
-  }
-  if (op === "inspect") {
-    return `Bash pair ${id} + ${pair.result} · ${pair.bytes} output bytes · ${current?.action ?? "original"}\nDescription: ${pair.description}`;
-  }
-  return toggle(view, id, digest, op);
-}
-function toggle(
-  view: View,
-  id: string,
-  digest: string,
-  op: string | undefined,
-): Decision | string {
-  const current = view.active.get(id);
-  if (op === "restore" && !current) {
-    return "Already original";
-  }
-  if (op === "exclude" && current?.action === "exclude") {
-    return "Already excluded";
-  }
-  return { v: 1, id, digest, action: op === "restore" ? "restore" : "exclude" };
-}
 
 export function setupContext(
   pi: ExtensionAPI,
@@ -116,8 +35,9 @@ export function setupContext(
   proposals?: ReturnType<typeof setupProposals>,
   recall?: ReturnType<typeof setupRecall>,
   settle: Settle = (_ctx, _view, messages) => messages,
+  history = () => false,
 ) {
-  const state = { pending: false, reviewing: false, warning: "", revision: 0 };
+  const state = operatorState(history);
   const reset = (ctx: ExtensionContext) => {
     state.revision++;
     state.warning = "";
@@ -167,6 +87,14 @@ export function setupContext(
   }
   return operator(pi, enabled, state, reset);
 }
+function replaced(ctx: ExtensionContext) {
+  try {
+    ctx.isIdle();
+    return false;
+  } catch {
+    return true;
+  }
+}
 function operator(
   pi: ExtensionAPI,
   enabled: () => boolean,
@@ -174,6 +102,8 @@ function operator(
   reset: (ctx: ExtensionContext) => void,
 ) {
   return async (args: string, ctx: ExtensionContext) => {
+    // Pi refuses everything of a replaced `ctx`, also this property.
+    const { ui } = ctx;
     const notify = (message: string) => ctx.ui.notify(message, "info");
     const manager = ctx.sessionManager;
     const session = manager.getSessionId(),
@@ -195,16 +125,19 @@ function operator(
     try {
       return await execute(request);
     } catch (error) {
-      ctx.ui.notify(`Context unavailable: ${String(error)}`, "warning");
+      const why = replaced(ctx)
+        ? contextStale
+        : `Context unavailable: ${String(error)}`;
+      ui.notify(why, "warning");
     }
   };
 }
-type OperatorState = {
-  pending: boolean;
-  reviewing: boolean;
-  warning: string;
-  revision: number;
-};
+type View = ReturnType<typeof readView>;
+type OperatorState = ReturnType<typeof operatorState>;
+function operatorState(history: () => boolean) {
+  const state = { pending: false, reviewing: false, warning: "", revision: 0 };
+  return { ...state, history };
+}
 type Request = {
   pi: ExtensionAPI;
   enabled: () => boolean;
@@ -217,17 +150,9 @@ type Request = {
   session: string;
   leaf: string | null;
   version: number;
+  // Only while the Studio is open: it offers an unsaved summary again.
+  kept?: Kept;
 };
-function summary(
-  id: string,
-  digest: string,
-  text: string | undefined,
-): Decision | string {
-  if (!validSummary(text)) {
-    return "Supply a single-line summary (1–500 UTF-16 units).";
-  }
-  return { v: 1, id, digest, action: "summary", text };
-}
 async function confirm(request: Request, title: string, detail: string) {
   const { pi, ctx, manager, notify, state, version, session, leaf } = request;
   const idle = () => ctx.isIdle() && !promptsWait(pi, ctx);
@@ -290,7 +215,7 @@ async function execute(request: Request) {
 async function executeEdit(request: Request, view: View) {
   const { args, notify } = request;
   if (args === "undo" && view.imageUndo) {
-    await editImage(request, view.imageUndo);
+    await editImage(request, view.imageUndo, view, true);
     return;
   }
   const decision = proposal(view, args);
@@ -319,6 +244,17 @@ function recordUsage(request: Request, record: Parameters<Account>[0]) {
     ? { ...request, leaf: entry.id }
     : request;
 }
+// An undo can bring back a summary that nobody has just written.
+const isKept = ({ kept }: Request, decision: Decision) =>
+  decision.action === "summary" &&
+  kept?.get(decision.id)?.text.trim() === decision.text.trim();
+const whyClosed = ({ pi, ctx }: Request) =>
+  whyBusy(
+    pi,
+    ctx,
+    "Review context when the current task is finished.",
+    "The Studio opens when no prompts wait · ↑ review",
+  );
 async function review(request: Request, view: View) {
   const { ctx, notify, state, session, manager, enabled, pi } = request;
   const idle = () => ctx.isIdle() && !promptsWait(pi, ctx);
@@ -328,12 +264,12 @@ async function review(request: Request, view: View) {
     );
   }
   if (!ctx.hasUI || !idle() || state.reviewing) {
-    return notify(
-      whyBusy(pi, ctx, "Review context when the current task is finished."),
-    );
+    return notify(whyClosed(request));
   }
-  const token = crypto.randomUUID();
-  let current = request;
+  const token = crypto.randomUUID(),
+    gate = state.history;
+  const kept: Kept = new Map();
+  let current: Request = { ...request, kept };
   const account: Account = (record) => {
     current = recordUsage(current, record);
   };
@@ -344,11 +280,13 @@ async function review(request: Request, view: View) {
     current.version === state.revision &&
     session === manager.getSessionId() &&
     current.leaf === manager.getLeafId();
+  const pick = () =>
+    pickContext(ctx, view, valid, token, account, pi, gate, kept);
   while (valid()) {
     state.reviewing = true;
     let selected;
     try {
-      selected = await pickContext(ctx, view, valid, token, account, pi);
+      selected = await pick();
     } finally {
       state.reviewing = false;
     }
@@ -364,6 +302,7 @@ async function review(request: Request, view: View) {
     }
     current = {
       ...request,
+      kept,
       leaf: manager.getLeafId(),
       version: state.revision,
     };
@@ -376,7 +315,7 @@ function applySelection(
   choice: NonNullable<Awaited<ReturnType<typeof pickContext>>>,
 ) {
   if (typeof choice !== "string" && "v" in choice) {
-    return editImage(request, choice);
+    return editImage(request, choice, view, choice === view.imageUndo);
   }
   const selected = typeof choice === "string" ? choice : choice.args;
   const { notify } = request;
@@ -449,19 +388,25 @@ async function reverse(
     state.reviewing = false;
   }
 }
-async function edit(request: Request, view: View, decision: Decision) {
+async function edit(request: Request, view: View, wanted: Decision) {
   const { pi, manager, ctx, state, notify } = request;
+  // What is saved, so that the question shows the same: the user's decision.
+  const { origin: _origin, authorization: _authorization, ...rest } = wanted;
+  const decision =
+    rest.action === "summary" && authorOf(wanted)
+      ? { ...rest, author: authorOf(wanted) }
+      : rest;
   const pair = present(view.pairs.get(decision.id));
-  const detail =
-    decision.action === "summary"
-      ? `Replace output with: ${decision.text}`
-      : decision.action === "exclude"
-        ? "Omit both call and result from model requests."
-        : "Show the original call and output to the model.";
   const confirmed = await confirm(
     request,
-    `Context: ${decision.action === "exclude" ? "omit" : decision.action} Bash pair ${pair.id} + ${pair.result}?`,
-    `Description: ${pair.description}\n${pair.bytes} output bytes. ${detail}\nOriginal history stays on this branch. The decision is saved.`,
+    editTitle(
+      view,
+      // Only the Studio shows a command that says nothing about itself.
+      request.kept ? nameOf(view, pair) : pair.description,
+      decision,
+      request.args === "undo",
+    ),
+    editDetail(view, pair, decision, isKept(request, decision)),
   );
   if (!confirmed) {
     return;
@@ -469,12 +414,10 @@ async function edit(request: Request, view: View, decision: Decision) {
   if (readView(manager).pairs.get(pair.id)?.digest !== pair.digest) {
     return notify("Session changed; preview again.");
   }
-  const {
-    origin: _origin,
-    authorization: _authorization,
-    ...manual
-  } = decision;
-  saveEdit(pi, ctx, manual, "operator");
+  saveEdit(pi, ctx, decision, "operator");
+  if (decision.action === "summary") {
+    request.kept?.delete(decision.id);
+  }
   state.revision++;
   state.pending = true;
   state.warning = "";
@@ -484,16 +427,15 @@ async function edit(request: Request, view: View, decision: Decision) {
   return true;
 }
 
-async function editImage(request: Request, decision: ImageEdit) {
+async function editImage(
+  request: Request,
+  decision: ImageEdit,
+  view: View,
+  undoing: boolean,
+) {
   const { ctx, manager, state, pi } = request;
-  const { id, index, omit } = decision;
-  if (
-    !(await confirm(
-      request,
-      `${omit ? "Omit" : "Restore"} image in future requests?`,
-      `User message ${id}, part ${index + 1}.\n${omit ? "Replace only this image with a text marker." : "Send this image again."}\nOriginal history stays saved.`,
-    ))
-  ) {
+  const { omit } = decision;
+  if (!(await confirm(request, ...imageQuestion(view, decision, undoing)))) {
     return;
   }
   if (!liveImage(readView(manager).rows, decision)) {

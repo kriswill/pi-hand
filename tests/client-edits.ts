@@ -38,7 +38,7 @@ assert.notDeepEqual(
   "activity colors should advance",
 );
 keys("/status", "Enter");
-await waitFor("model calls 1 · tool calls 1");
+await waitFor("replies 1 · tool calls 1");
 assert.equal(requests.length, 1);
 keys("Escape");
 assert.ok(!(await waitFor("Interrupted after")).includes("┆"));

@@ -154,6 +154,7 @@ export async function draft(
   valid: () => boolean,
   propose: (text: string) => Promise<string | undefined>,
   account: Account,
+  title = "Edit summary",
 ): Promise<string | undefined> {
   while (valid()) {
     const text = await requestDraft(ctx, source, valid, account);
@@ -168,10 +169,7 @@ export async function draft(
       return text;
     }
     if (choice === "e") {
-      return ctx.ui.editor(
-        "Edit summary · one line, up to 500 UTF-16 units",
-        text,
-      );
+      return ctx.ui.editor(title, text);
     }
     if (choice !== "g") {
       return;

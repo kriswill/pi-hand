@@ -22,10 +22,9 @@ export function whyBusy(
   pi: ExtensionAPI,
   ctx: ExtensionContext,
   running: string,
+  waiting = "Prompts are waiting. Send or remove them before changing the context.",
 ) {
-  return ctx.isIdle() && promptsWait(pi, ctx)
-    ? "Prompts are waiting. Send or remove them before changing the context."
-    : running;
+  return ctx.isIdle() && promptsWait(pi, ctx) ? waiting : running;
 }
 // An instance that replaces another assumes the worst until the client answers.
 export function askWaiting(
@@ -67,4 +66,13 @@ export function endWaiting(pi: ExtensionAPI, ctx: ExtensionContext) {
   if (clientAttached(pi, ctx)) {
     publish(ctx.ui, { kind: "over", value: "1" });
   }
+}
+// Pi announces every prompt it took from its queue before it builds a request,
+// and takes no more until that turn ends. Tell the client when that is done.
+export function announceTurns(pi: ExtensionAPI) {
+  pi.on("context_with_system", (_event, ctx) => {
+    if (clientAttached(pi, ctx)) {
+      publish(ctx.ui, { kind: "announced", value: "1" });
+    }
+  });
 }

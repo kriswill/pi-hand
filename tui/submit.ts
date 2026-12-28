@@ -56,6 +56,30 @@ export class Submission {
     this.dispatch(action, text, followUp);
   };
 
+  // The same as /context, from a key or a click: the draft stays where it is.
+  openContext = () => {
+    const { client, controls } = this;
+    const { chat, menu, session, devHandoff } = client;
+    const action = resolveCommand("/context", menu.items, false);
+    if (menu.choosing || client.dialog.active) {
+      return;
+    }
+    menu.dismiss();
+    if (!this.allowSubmit("/context")) {
+      chat.note("Command unavailable in this isolated session.", true);
+    } else if (session.shell.running) {
+      chat.note("Wait for the shell or press Esc to cancel.");
+    } else if (!session.ready || controls.drafts.pending) {
+      chat.note("Pi is busy preparing the session. Try again when ready.");
+    } else if (action.kind === "error") {
+      chat.note(action.message, true);
+    } else {
+      devHandoff?.reset();
+      this.sendContext("/context", true);
+    }
+    client.redraw();
+  };
+
   private reload(arg: string) {
     if (arg) {
       this.client.chat.note("Use /reload without arguments.", true);
@@ -68,11 +92,22 @@ export class Submission {
     if (session.ready && !this.controls.drafts.pending) {
       return true;
     }
-    editor.setText(text);
+    editor.putBack(text);
     chat.note(
-      "Pi is busy preparing the session. Press Enter again when ready.",
+      /^\s*\/recover(?:\s|$)/u.test(text)
+        ? this.stillHeld()
+        : "Pi is busy preparing the session. Press Enter again when ready.",
     );
     return false;
+  }
+  private stillHeld() {
+    const { session } = this.client;
+    if (session.syncFailed) {
+      return "Drafts stay held: the session could not be loaded. Enter /sync first, then /recover again.";
+    }
+    return this.controls.drafts.pending
+      ? "Drafts stay held: Pi has not answered your last message yet. Press Enter again when it has."
+      : "Drafts stay held: this session is still loading. Press Enter again after sync.";
   }
 
   private retrySync(text: string) {
@@ -326,7 +361,7 @@ export class Submission {
     });
     if (id) {
       this.resetHandoff(slash);
-      drafts.sent(id, { text, pictures: staged });
+      drafts.sent(id, { text, pictures: staged }, extensionCommand(action));
       this.record(id, { text, pictures: staged }, action, followUp);
       if (followUp) {
         this.forgetFollowUp(action);
@@ -363,7 +398,7 @@ export class Submission {
   // Follow-up keys empty the editor with setText, which leaves the sent text in
   // undo. An extension command is not queued, so its text may still return.
   private forgetFollowUp(action: ReturnType<typeof resolveCommand>) {
-    if (action.kind !== "remote" || action.source !== "extension") {
+    if (!extensionCommand(action)) {
       this.client.editor.forgetSent();
     }
   }
@@ -372,7 +407,7 @@ export class Submission {
       !slash && !this.controls.restart.reload?.pending,
     );
   }
-  private sendContext(text: string) {
+  private sendContext(text: string, kept = false) {
     const { api } = this.client;
     const { drafts } = this.controls;
     const id = api.send({
@@ -381,9 +416,15 @@ export class Submission {
       streamingBehavior: "steer",
     });
     if (id) {
-      drafts.sent(id, { text });
+      drafts.sent(id, { text, kept }, true);
+    } else if (kept) {
+      this.client.chat.note("Context did not open: nothing was sent.", true);
     } else {
       this.controls.drafts.restore({ text, unsent: true });
     }
   }
+}
+// Only an extension command can switch sessions before Pi answers it.
+function extensionCommand(action: ReturnType<typeof resolveCommand>) {
+  return action.kind === "remote" && action.source === "extension";
 }

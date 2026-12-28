@@ -1,5 +1,9 @@
 import { questionTitle } from "../src/question.ts";
-import { draftProgress } from "../src/context/inspector.ts";
+import {
+  draftProgress,
+  historyClosed,
+  historyFailed,
+} from "../src/context/inspector.ts";
 import type { Edit } from "../src/client-channel.ts";
 import type { Client, Controls } from "./client.ts";
 import type {
@@ -26,8 +30,9 @@ export class Events {
   }
   receive(e: Event) {
     const { queue } = this.controls;
+    const { arrival } = this.hold;
     if (this.hold.receive(e)) {
-      this.follow(this.hold.session);
+      this.follow(this.hold.session, arrival !== this.hold.arrival);
       if (queue) {
         queue.observe(undefined);
       } else {
@@ -41,9 +46,12 @@ export class Events {
   }
   // An extension can open another session at any time, and Pi does not say so.
   // Nothing may go there before the client has left the old one.
-  private follow(id?: string) {
+  private follow(id: string | undefined, arrived: boolean) {
     const { state } = this.client.session;
     if (id && state && id !== state.sessionId) {
+      if (arrived) {
+        this.sync.leave();
+      }
       this.sync.refresh(true);
     }
   }
@@ -137,7 +145,11 @@ export class Events {
   }
 
   private notify(e: Extract<RpcExtensionUIRequest, { method: "notify" }>) {
-    const { chat } = this.client;
+    const { chat, dialog } = this.client;
+    if ([historyClosed, historyFailed].includes(e.message)) {
+      // Pi has said it, so the client does not.
+      dialog.discardHistory();
+    }
     if (this.controls.playback.saved(e.message) && e.notifyType === "info") {
       chat.modelSaved("Demo · Trace kept in history.");
     } else if (
@@ -197,7 +209,7 @@ export class Events {
 
   private showPicture(data?: string) {
     const { session, run, chat } = this.client;
-    if (run.busy && !session.closing) {
+    if (run.busy && !run.earlier.waiting && !session.closing) {
       const pic = shownPicture(data, session.state?.sessionId);
       if (pic) {
         chat.picture(pic);
@@ -251,6 +263,7 @@ export class Events {
     }
     if (e.type === "agent_start") {
       stats.pressure.cancel();
+      this.sync.checkCommandOwner();
       status("working");
     }
     if (e.type === "compaction_end" && !e.errorMessage && !e.aborted) {

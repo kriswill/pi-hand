@@ -48,10 +48,11 @@ class Block implements Component {
   previous = 0;
   constructor(
     readonly child: Component,
+    private readonly owner: AbortSignal,
     readonly endsWithGap = false,
   ) {}
   render(width: number) {
-    const frame = this.child.render(width);
+    const frame = this.owner.aborted ? [] : this.child.render(width);
     this.rows = frame.length;
     return frame;
   }
@@ -59,7 +60,7 @@ class Block implements Component {
     this.child.invalidate();
   }
   handleMouse(event: TuiMouseEvent) {
-    return this.child.handleMouse?.(event);
+    return this.owner.aborted ? undefined : this.child.handleMouse?.(event);
   }
 }
 
@@ -101,6 +102,7 @@ export class ConversationViewport extends ScrollView {
 
 export class Conversation extends Container {
   declare children: Array<Block>;
+  private owner = new AbortController();
   private viewportRows?: number;
   private hasPictures = false;
   liveTail?: Component;
@@ -116,9 +118,8 @@ export class Conversation extends Container {
   private lastError?: { text: string; count: number };
 
   override addChild(child: Component, endsWithGap = false) {
-    this.pendingReceipt = undefined;
-    this.lastError = undefined;
-    super.addChild(new Block(child, endsWithGap));
+    this.pendingReceipt = this.lastError = undefined;
+    super.addChild(new Block(child, this.owner.signal, endsWithGap));
   }
   override removeChild(child: Component) {
     const block = this.children.find((b) => b.child === child);
@@ -183,15 +184,16 @@ export class Conversation extends Container {
   ) {
     super();
     if (simple) {
-      this.intent = new IntentCalls();
+      this.intent = new IntentCalls((source) => this.copy?.forget(source));
     }
   }
 
   override clear() {
+    this.owner.abort();
+    this.owner = new AbortController();
     super.clear();
     this.copy?.clear();
-    this.pendingReceipt = undefined;
-    this.lastError = undefined;
+    this.pendingReceipt = this.lastError = undefined;
     this.hasPictures = false;
     this.lastImageReply = "";
     this.intent?.close();
@@ -339,6 +341,7 @@ export class Conversation extends Container {
     if (this.intent && call.name === "bash") {
       return this.expandable(this.intent.add(id, call, args.description), true);
     }
+    this.intent?.register(id, call);
     this.calls.set(id, call);
     if (call.name !== "bash") {
       this.group = undefined;
@@ -365,11 +368,11 @@ export class Conversation extends Container {
     details?: unknown,
     name = "bash",
   ) {
-    if (name === "bash" && this.intent?.result(id, text, failed, details)) {
+    if (this.intent?.result(id, name, text, failed, details)) {
       return;
     }
     const call = this.calls.get(id);
-    if (!call) {
+    if (!call || this.intent?.rejects(id, name, call)) {
       if (this.intent) {
         this.note("Unmatched tool result · input unavailable", true);
         return;

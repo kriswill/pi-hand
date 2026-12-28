@@ -13,6 +13,8 @@ type Row = {
   readonly text: string;
   readonly lane: Lane;
   input?: Queued;
+  // The ID of the prompt that brought it.
+  sent?: string;
   // Pi no longer lists it, but may still send it.
   hidden?: boolean;
   // Announced, but Pi's list dropped an equal one and still shows this.
@@ -79,6 +81,8 @@ function choose({ input, fresh }: Sent, sending: Iterable<Sent>) {
   return mine[Math.max(0, mine.length - 1 - rivals.length)];
 }
 type Update = Extract<Event, { type: "queue_update" }>;
+const joined = (e: Extract<Event, { type: "response" }>) =>
+  e.success && e.command === "prompt" && e.data.disposition === "queued";
 const empties = (e: Event) =>
   e.type === "queue_update" && !e.steering.length && !e.followUp.length;
 
@@ -149,6 +153,34 @@ const saysAnnounced = (e: Extract<Event, { type: "extension_ui_request" }>) =>
   e.method === "setStatus" &&
   readStatus(e.statusKey, e.statusText)?.kind === "announced";
 
+// Everything that PiQueue reads. A new case in `follow` does not compile until
+// it is here, and an entry without a case does not either.
+const followed = [
+  "agent_start",
+  "turn_end",
+  "agent_end",
+  "compaction_start",
+  "compaction_end",
+  "agent_settled",
+  "message_start",
+  "queue_update",
+  "extension_ui_request",
+  "response",
+] as const;
+type Followed = Extract<Event, { type: (typeof followed)[number] }>;
+const types = new Set<string>(followed);
+const follows = (e: Event): e is Followed => types.has(e.type);
+// Whether an event can change anything here. The rest need not be kept.
+export function matters(e: Event) {
+  if (e.type === "extension_ui_request") {
+    return saysAnnounced(e);
+  }
+  if (e.type === "response") {
+    return e.command === "prompt" || e.command === "clear_queue";
+  }
+  return follows(e);
+}
+
 // What Pi holds, read from its one ordered stream of events, and which moments
 // are safe. Pi takes prompts out of its queue right after turn_end, after
 // agent_end and as a run starts, but announces each only later. In that stretch
@@ -218,15 +250,37 @@ export class PiQueue {
     const all = [...this.suspects.splice(0), ...rows];
     return { rows: all.map(left(true)), sent: total - rows.length };
   }
+  // The session that gave this reply is gone, and so is what it had queued.
+  missed(e: Extract<Event, { type: "response" }>): Array<Left> {
+    const { id = "" } = e;
+    if (this.asked?.id === id) {
+      this.catchUp(this.asked);
+      this.asked = undefined;
+    }
+    const sent = this.sending.get(id);
+    this.sending.delete(id);
+    return sent && joined(e) ? [doubtful(sent.input)] : [];
+  }
+  owns(id: string) {
+    return this.rows.some((row) => row.sent === id);
+  }
   // That queue is gone. Pi had returned some prompts for certain. The model may
   // have seen any other, and an extension's text is not the user's to keep.
+  // What has no reply yet may have reached the next session.
   leave(): Array<Left> {
-    const { sure, rows = [] } = this.asked?.cleared ?? {};
+    const { asked } = this;
+    const { sure, rows = [] } = asked?.cleared ?? {};
     const lost = [...this.suspects.splice(0), ...this.entries]
       .flatMap((row) => row.input ?? [])
       .map(doubtful);
-    this.asked = this.leaving = undefined;
-    this.sending.clear();
+    const open = asked && !asked.cleared && asked.refused === undefined;
+    this.asked = open ? { id: asked.id } : undefined;
+    this.leaving = undefined;
+    // Pi replies right after the update that lists a prompt. So one without a
+    // reply is not among the rows seen here, whatever their text.
+    for (const { fresh } of this.sending.values()) {
+      fresh.length = 0;
+    }
     this.rows = [];
     return [...lost, ...rows.map(left(sure))];
   }
@@ -266,6 +320,11 @@ export class PiQueue {
     this.catchUp(asked);
   }
   private follow(e: Event) {
+    if (follows(e)) {
+      this.apply(e);
+    }
+  }
+  private apply(e: Followed) {
     switch (e.type) {
       case "agent_start":
         this.opening = this.idle;
@@ -302,7 +361,7 @@ export class PiQueue {
         this.acknowledge(e);
         break;
       default:
-        break;
+        e satisfies never;
     }
   }
   // Between runs, Pi takes nothing until the compaction is over. In mid-run it
@@ -376,20 +435,28 @@ export class PiQueue {
     const rest = [...(cleared?.rows ?? []), ...this.entries];
     this.suspects = this.suspects.filter((row) => rest.some(doubts(row)));
   }
-  // Pi adds at the end of a lane, and removes the first of equal texts.
+  // Pi adds at the end of a lane, and removes the first of equal texts. After it
+  // opens the same session again, its list starts anew and can be as long.
   private update(e: Update) {
+    const before = this.rows;
+    const listed = before.filter((row) => !row.hidden);
     const steering = this.lane("steer", e.steering);
     this.rows = [...steering, ...this.lane("followUp", e.followUp)];
+    // A prompt that Pi announces next is all that such an update changes.
+    const [gone, ...more] = listed.filter((row) => row.hidden);
+    if (gone && !more.length && this.rows.length === before.length) {
+      this.leaving = gone;
+    }
   }
   private lane(lane: Lane, texts: ReadonlyArray<string>) {
     const rows = this.rows.filter((row) => row.lane === lane);
     const listed = rows.filter((row) => !row.hidden);
-    while (listed.length > texts.length) {
-      const gone = listed.find(({ text }, i) => text !== texts[i]);
+    const stays = ({ text }: Row, i: number) => text === texts[i];
+    while (!listed.every(stays)) {
+      const gone = listed.find((row, i) => !stays(row, i));
       const i = listed.findIndex(({ text }) => text === gone?.text);
       for (const row of listed.splice(i, 1)) {
         row.hidden = true;
-        this.leaving = row;
       }
     }
     const fresh = texts
@@ -413,21 +480,33 @@ export class PiQueue {
       }
     }
   }
+  // Pi lists every prompt that it queues. If no row is new, its list started anew
+  // and the last text there is this prompt's, not that of an older equal one.
+  private anew({ input, fresh }: Sent) {
+    const old = this.rows.findLast(
+      (row) => row.lane === input.lane && !row.hidden,
+    );
+    if (!old || fresh.some(({ lane }) => lane === input.lane)) {
+      return;
+    }
+    const row: Row = { text: old.text, lane: old.lane };
+    old.hidden = true;
+    this.leaving = undefined;
+    this.rows = this.rows.toSpliced(this.rows.indexOf(old) + 1, 0, row);
+    fresh.push(row);
+  }
   // Any other answer than "queued" means that Pi added no row for it.
   private acknowledge(e: Extract<Event, { type: "response" }>) {
     const { id = "" } = e;
     const sent = this.sending.get(id);
     this.sending.delete(id);
-    if (
-      sent &&
-      e.success &&
-      e.command === "prompt" &&
-      e.data.disposition === "queued"
-    ) {
+    if (sent && joined(e)) {
+      this.anew(sent);
       this.own(sent);
       const row = choose(sent, this.sending.values());
       if (row) {
         row.input = sent.input;
+        row.sent = id;
       }
     }
   }

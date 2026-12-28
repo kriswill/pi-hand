@@ -125,6 +125,7 @@ test("hive preserves stable slots during search and skips holes; marks block edi
   expect(m.rows.length).toBeGreaterThan(1);
   expect(ui.view.cells.length).toBe(m.rows.length);
   key("\r");
+  key("g");
   key(" ");
   key("\u001b[C");
   expect(key(" ")).toContain("2 marked");
@@ -277,9 +278,10 @@ test("wheel moves whole rows, search arrows exit typing, and marking all cannot 
   for (const ch of "Verify") {
     key(ch);
   }
+  const previous = m.position;
   key("\u001b[C");
   expect(m.editing).toBe(false);
-  expect(m.position).toBe(1);
+  expect(m.position).toBe(previous + 1);
   key("a");
   expect(m.state.hive.marks.size).toBe(m.rows.length);
   expect(draw()).toContain(`${m.rows.length} marked`);
@@ -401,7 +403,7 @@ test("dimensions fade nonmatches without moving matches or changing capacity", (
   m.snapshot.percent = 93;
   const draw = () => ui.view.render(m, 108, 44);
   const initial = draw();
-  expect(plain(required(initial[1]))).toContain("7% free");
+  expect(plain(required(initial[1]))).toMatch(/█ 93% │$|░ 93% │$/u);
   const hits = ui.view.cells.slice();
   const shell = required(
     hits.find(
@@ -420,9 +422,9 @@ test("dimensions fade nonmatches without moving matches or changing capacity", (
   expect(ui.view.cellAt(shell.x, shell.y)).toBeDefined();
   expect(ui.view.cellAt(others.x, others.y)).toBeUndefined();
   expect(filtered[others.y]).not.toEqual(initial[others.y]);
-  expect(plain(required(filtered[1]))).toContain("7% free");
+  expect(plain(required(filtered[1]))).toMatch(/█ 93% │$|░ 93% │$/u);
   m.snapshot.percent = null;
-  expect(plain(required(draw()[1]))).not.toContain("% free");
+  expect(plain(required(draw()[1]))).not.toContain("%");
 });
 
 test("each cell has an exact hit, hjkl mirrors arrows and b returns to the list", () => {
@@ -454,6 +456,8 @@ test("Editable isolates actionable entries and marking only compares them", () =
   expect(
     m.rows.every((i) => m.snapshot.entries[i]?.actions.includes("d")),
   ).toBe(true);
+  expect(m.entry).toBeUndefined();
+  key("g");
   expect(key(" ")).toContain("Compare only");
   key("d");
   expect(replies).toEqual([]);

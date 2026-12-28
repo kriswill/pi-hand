@@ -1,5 +1,5 @@
 import { textSource } from "./copy.ts";
-import type { Mark } from "./copy.ts";
+import type { Mark, Source } from "./copy.ts";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { purpose, splitReceipt, outcome } from "../src/intent.ts";
@@ -9,7 +9,6 @@ import { syntaxLines } from "./syntax.ts";
 import type { Call } from "./view-tools.ts";
 
 type Item = Call & {
-  status?: string;
   done?: boolean;
   summary?: string;
   interrupted?: boolean;
@@ -17,21 +16,45 @@ type Item = Call & {
 // A distinct component per input. The live completion event can arrive before
 // Pi publishes the ordered message; only the latter supplies durable output.
 export class IntentCalls {
-  private seen = new Set<string>();
-  private pending = new Map<string, Item>();
+  // Keep answered cells until the response boundary: a later receipt can
+  // invalidate a previously good match. Undefined reserves disputed IDs.
+  private calls = new Map<string, Item | undefined>();
+  constructor(private forget: (source: Source) => void) {}
+  register(id: string, call: Item) {
+    if (id && !this.calls.has(id)) {
+      this.calls.set(id, call);
+      return;
+    }
+    this.dispute(id);
+    if (call.name === "bash") {
+      missing(call, "Ambiguous ID");
+    }
+  }
+  // A question is a Bash call rendered separately. Don't let a rejected
+  // Bash result fall through to a different tool or a stale question.
+  rejects(id: string, name: string, call: Call) {
+    if (name === "bash") {
+      return call.name !== "question" || this.calls.get(id) !== call;
+    }
+    return call.name === "question" || this.calls.get(id) !== call;
+  }
+  private dispute(id: string) {
+    const call = this.calls.get(id);
+    this.calls.set(id, undefined);
+    if (call?.name !== "bash" && call?.name !== "question") {
+      return;
+    }
+    if (call.outputCopy) {
+      this.forget(call.outputCopy);
+    }
+    call.output = undefined;
+    call.outputCopy = undefined;
+    call.summary = undefined;
+    missing(call, "Ambiguous ID");
+  }
   add(id: string, call: Item, description: unknown) {
     call.label = purpose(description);
-    const other = this.pending.get(id);
-    if (!id || this.seen.has(id)) {
-      this.pending.delete(id);
-      missing(call, "Ambiguous ID");
-      if (other) {
-        missing(other, "Ambiguous ID");
-      }
-    } else {
-      this.seen.add(id);
-      this.pending.set(id, call);
-    }
+    this.register(id, call);
     return (width: number, open: boolean, mark: Mark) =>
       render(call, width, open, mark);
   }
@@ -42,8 +65,8 @@ export class IntentCalls {
       return;
     }
     const { toolCallId, isError: failed, durationMs } = event;
-    const call = this.pending.get(toolCallId);
-    if (call) {
+    const call = this.calls.get(toolCallId);
+    if (call?.name === "bash" && call.output === undefined) {
       // Only a live Pi completion has this guarantee. An older saved result
       // can lack duration even when the command did run.
       if (failed && durationMs === undefined) {
@@ -53,12 +76,29 @@ export class IntentCalls {
       call.failed = failed;
     }
   }
-  result(id: string, text: string, failed: boolean, details: unknown) {
-    const call = this.pending.get(id);
-    if (!call) {
+  result(
+    id: string,
+    name: string,
+    text: string,
+    failed: boolean,
+    details: unknown,
+  ) {
+    const call = this.calls.get(id);
+    if (call?.name !== "bash" && call?.name !== "question") {
       return false;
     }
-    this.pending.delete(id);
+    if (name !== "bash" || call.output !== undefined) {
+      this.dispute(id);
+      return false;
+    }
+    // Only the first receipt may fall through to the question renderer.
+    if (call.name === "question") {
+      return false;
+    }
+    this.attach(call, text, failed, details);
+    return true;
+  }
+  private attach(call: Item, text: string, failed: boolean, details: unknown) {
     const receipt = splitReceipt(text, details);
 
     const body = receipt?.output ?? text;
@@ -75,14 +115,20 @@ export class IntentCalls {
       call.status = receipt?.status?.replace("Command aborted", "Interrupted");
     }
     call.summary = summary(call);
-    return true;
   }
-  close(status = "No completed result") {
-    for (const call of this.pending.values()) {
-      missing(call, status);
+  // Replay can end partway through a response. Keep answered cells until
+  // the next response boundary in case more receipts arrive incrementally.
+  endReplay(status = "No completed result") {
+    for (const [id, call] of this.calls) {
+      if (call?.name === "bash" && call.output === undefined) {
+        missing(call, status);
+        this.calls.delete(id);
+      }
     }
-    this.seen.clear();
-    this.pending.clear();
+  }
+  close(status?: string) {
+    this.endReplay(status);
+    this.calls.clear();
   }
 }
 function missing(call: Item, status: string) {

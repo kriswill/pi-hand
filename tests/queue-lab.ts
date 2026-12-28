@@ -1,7 +1,13 @@
 // One terminal, one real Pi and a model that answers only when told to. Each
 // scene has a process of its own, so scenes can run side by side.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import {
@@ -13,6 +19,7 @@ import {
   write,
 } from "./packaged-workspace.ts";
 import { configure, fixture } from "./fixture.ts";
+import { late } from "./queue-late.ts";
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
 import { terminalDriver } from "./terminal-driver.ts";
@@ -35,6 +42,12 @@ const gates = [
   "reload",
   "closing",
   "twist",
+  "state",
+  "answer",
+  "output",
+  "lag",
+  "timer",
+  "arrived",
 ] as const;
 type Gate = (typeof gates)[number];
 type End = { tool?: string; tokens?: number };
@@ -48,7 +61,7 @@ type Turn = {
 // While its file exists, the extension holds Pi before it accepts a prompt,
 // between taking one and announcing it, at the end of a run or at the start of one, or withdraws the
 // key that Pi needs to start a run.
-const extension = `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const extension = `import { existsSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 const held = async (file) => {
   while (existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 20));
 };
@@ -120,7 +133,24 @@ export default function (pi) {
     description: "Open a new session after a while",
     handler: async (_, ctx) => { setTimeout(() => ctx.newSession(), 1000); },
   });
-  pi.registerCommand("leave", {
+  // A question before the switch, or from the new session.
+  pi.registerCommand("asks", {
+    description: "Open a new session after a while, with a question",
+    handler: async (args, ctx) => {
+      const { ui } = ctx;
+      setTimeout(async () => {
+        if (args === "first") await ui.confirm("Switch now?", "Synthetic");
+        else writeFileSync(${JSON.stringify(at("greets"))}, "");
+        await ctx.newSession();
+      }, 1000);
+    },
+  });
+  pi.on("session_start", async (_, ctx) => {
+    if (!existsSync(${JSON.stringify(at("greets"))})) return;
+    rmSync(${JSON.stringify(at("greets"))});
+    await ctx.ui.confirm("Welcome?", "Synthetic");
+  });
+${late}  pi.registerCommand("leave", {
     description: "Open a new session",
     handler: async (_, ctx) => { await ctx.newSession(); },
   });
@@ -203,6 +233,8 @@ export class Lab {
   // Leave out the first words of a reply. An answer that says something besides
   // its tool call cannot be edited out of the context.
   mute = false;
+  // The model is overloaded. Pi waits and tries again.
+  overloaded = false;
   private free = false;
   private pictures = 0;
   readonly dir = project().dir;
@@ -243,6 +275,9 @@ export class Lab {
       summary: !body.tools?.length,
       end: (how = {}) => resolve(how),
     });
+    if (this.overloaded) {
+      return new Response("Overloaded", { status: 529 });
+    }
     if (this.free) {
       resolve({});
     }
@@ -305,6 +340,8 @@ export class Lab {
   }
   sees = (mark: string | RegExp) => this.terminal.waitFor(mark);
   gone = (mark: string | RegExp) => this.terminal.waitFor(mark, true);
+  // No command is pending and the refresh after one is over, so Enter sends.
+  idle = () => this.sees("? for shortcuts");
   keys = (...input: Array<string>) => this.terminal.keys(...input);
   // The first prompt, with its reply under way.
   async begin() {
@@ -390,6 +427,8 @@ export class Lab {
   }
   block = (name: Gate, only = "") => writeFileSync(at(name), only);
   allow = (name: Gate) => rmSync(at(name), { force: true });
+  // The extension has made this one.
+  made = (name: Gate) => this.until(() => existsSync(at(name)), name);
   // The prompts in the open list, from the top.
   get listed() {
     const rows = this.terminal.screen().matchAll(/⠿ #\d+ \w+ {2}(\S+)/gu);

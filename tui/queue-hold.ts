@@ -15,6 +15,10 @@ export class QueueHold {
   private noted?: string;
   // The session of the instance that asks. None: nobody asks.
   session?: string;
+  // The session that asked last, also while its extension is being replaced.
+  latest?: string;
+  // Counts sessions, so that one entered twice is not taken for the same visit.
+  arrival = 0;
   // Pi is replacing the extension, and the new instance has not asked yet.
   ended = false;
   constructor(private readonly client: Client) {}
@@ -45,6 +49,10 @@ export class QueueHold {
     if (session) {
       this.noted = noted;
       this.session = session;
+      if (session !== this.latest) {
+        this.latest = session;
+        this.arrival++;
+      }
       this.question = e.id;
       this.ended = false;
       return true;

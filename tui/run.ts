@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { continuation, continuationText, isHandoff } from "./dev-handoff.ts";
 import type { Conversation } from "./view.ts";
+import { EarlierCalls } from "./earlier-calls.ts";
 
 type Message = Extract<
   JsonAgentSessionEvent,
@@ -67,6 +68,7 @@ export type Outcome = "completed" | "failed" | "interrupted" | "truncated";
 
 export class Run {
   started?: number;
+  readonly earlier = new EarlierCalls();
   phase = "Thinking";
   queued = 0;
   compacting = false;
@@ -122,12 +124,13 @@ export class Run {
       return;
     }
     reset();
+    this.earlier.end();
     this.displayed = [];
     this.afterHandoff = false;
     for (const message of visible) {
       this.render(message);
     }
-    this.chat.intent?.close();
+    this.chat.intent?.endReplay();
   }
 
   // Only live completions can settle a turn or change the token meter.
@@ -177,19 +180,27 @@ export class Run {
     if (m.role === "user") {
       const self = afterHandoff && text === continuation;
       this.chat.user(self ? `[Self-prompt] ${continuationText}` : text, self);
+      if (typeof m.content !== "string") {
+        this.pictures(m.content);
+      }
     } else {
-      this.chat.result(
-        m.toolCallId,
-        displayResult(text, m),
-        m.isError,
-        questionResult(m.details),
-        m.details,
-        m.toolName,
-      );
+      this.result(m, text);
     }
-    if (typeof m.content !== "string") {
-      this.pictures(m.content);
+  }
+  private result(m: Extract<Message, { role: "toolResult" }>, text: string) {
+    // Its text and pictures come with the history.
+    if (this.earlier.answer(this.chat, m.toolCallId)) {
+      return;
     }
+    this.chat.result(
+      m.toolCallId,
+      displayResult(text, m),
+      m.isError,
+      questionResult(m.details),
+      m.details,
+      m.toolName,
+    );
+    this.pictures(m.content);
   }
   private pictures(
     content: Extract<Message, { role: "toolResult" }>["content"],
@@ -201,6 +212,7 @@ export class Run {
     }
   }
   private assistant(m: Extract<Message, { role: "assistant" }>) {
+    this.earlier.end();
     this.chat.intent?.close();
     this.chat.endDelta();
     const parts = m.content.filter((part) => part.type === "text");

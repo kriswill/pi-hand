@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { getImageDimensions } from "@earendil-works/pi-tui";
+import type { Photo } from "./inspector.ts";
 import { field } from "../values.ts";
 import type { Row } from "./inventory.ts";
 export type ImageEdit = {
@@ -8,6 +10,23 @@ export type ImageEdit = {
   digest: string;
   omit: boolean;
 };
+// Its place among all pictures of the message, also omitted ones, tells apart
+// two of the same size.
+function placeOf(row: Row, index: number) {
+  const { message: m } = row;
+  const places =
+    m.role === "user" && typeof m.content !== "string"
+      ? m.content.flatMap(({ type }, i) => (type === "image" ? [i] : []))
+      : [];
+  return places.length > 1
+    ? ` · ${places.indexOf(index) + 1} of ${places.length}`
+    : "";
+}
+export function imageTitle({ data, mimeType }: Photo, row: Row, index: number) {
+  const dims = getImageDimensions(data, mimeType);
+  const size = dims ? `${dims.widthPx}×${dims.heightPx}` : "Unknown dimensions";
+  return `${mimeType.slice(6).toUpperCase()} · ${size}${placeOf(row, index)}`;
+}
 export function imageKey(id: string, index: number) {
   return `${id}:image:${index}`;
 }

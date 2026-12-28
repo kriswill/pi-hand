@@ -1,3 +1,4 @@
+import type { Lane } from "./waiting.ts";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { QueuePanel } from "./queue-panel.ts";
@@ -11,6 +12,14 @@ type Host = {
   text: () => { count: string; notice: string } | undefined;
   click: () => void;
 };
+// Left out while the count takes no click.
+export const clickHint = " · click count to ";
+export const shown = (notice: string, open: boolean) =>
+  open ? notice : (notice.split(clickHint, 1)[0] ?? "");
+export const unsent = (lane: Lane | undefined, key: string) =>
+  lane
+    ? ` Unsent · ${lane === "followUp" ? `${key} later` : "Enter steers"}`
+    : "";
 // One slot above the prompt: the open list, or how many prompts wait.
 export function queueBadge(host: Host) {
   // Blank rows drawn above a list that has a fixed slot.

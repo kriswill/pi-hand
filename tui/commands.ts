@@ -188,6 +188,7 @@ const shortcuts = [
   ["↑ ↓", "history or select"],
   ["tab", "complete"],
   ["esc", "dismiss or stop"],
+  ["f7", "context (keeps draft)"],
   ["ctrl+o", "tool details"],
   ["ctrl+v", "paste image"],
   ["pgup pgdn", "scroll"],

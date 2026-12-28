@@ -7,6 +7,9 @@ export function logOutput(e: Entry) {
     ["Bash", "toolResult", "bashExecution"].includes(e.role) && e.bytes >= 8192
   );
 }
+// The ID of a picture is its message's, then its place there.
+const messageOf = (e: Entry | undefined) =>
+  e?.picture ? e.id.replace(/:image:\d+$/u, "") : e?.id;
 export function weight(e: Entry, original: boolean) {
   return (original ? e.originalTokens : e.tokens) ?? 0;
 }
@@ -44,7 +47,12 @@ export class Hive {
   top = 0;
   arrange(m: InspectorModel, hits: Set<number>) {
     const entries = m.snapshot.entries;
-    this.slots = entries.map((_, i) => i).reverse();
+    // Oldest first, but the pictures of one message as they were attached.
+    this.slots = entries
+      .map((_, i) => i)
+      .sort((a, b) =>
+        messageOf(entries[a]) === messageOf(entries[b]) ? a - b : b - a,
+      );
     if (m.state.largest) {
       this.slots.sort(
         (a, b) =>
@@ -137,6 +145,7 @@ export function hiveKey(m: InspectorModel, key: string, columns: number) {
       return true;
     case "f":
     case "m": {
+      m.detour();
       const tab = key === "f" ? "Editable" : "Marked";
       m.state.filter = m.tab === tab ? 0 : m.tabs.indexOf(tab);
       m.refresh(true);
@@ -160,6 +169,10 @@ export function moveHive(m: InspectorModel, key: string, columns: number) {
   }
   if (key !== "up" && key !== "down") {
     return false;
+  }
+  if (m.hidden) {
+    m.select(0);
+    return true;
   }
   const delta = key === "up" ? -1 : 1;
   const at = hive.slots.indexOf(m.rows[m.position] ?? -1);

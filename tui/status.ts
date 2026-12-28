@@ -41,7 +41,7 @@ export function statusPanel(
     ["Context", context],
     [
       "This session",
-      `model calls ${count(stats.assistantMessages)} · tool calls ${count(stats.toolCalls)}`,
+      `replies ${count(stats.assistantMessages)} · tool calls ${count(stats.toolCalls)}`,
     ],
     ["Tokens", usage(stats)],
     [

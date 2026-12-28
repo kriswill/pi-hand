@@ -1,11 +1,11 @@
 import type { QueueControls } from "./queue-controls.ts";
 import { shellFooter } from "./shell-prompt.ts";
 import type { Client } from "./client.ts";
-import { VStack, truncateToWidth } from "@earendil-works/pi-tui";
-import type { Component } from "@earendil-works/pi-tui";
+import { VStack, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import type { Component, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { ConversationViewport, lines, paint, clean } from "./view.ts";
 import { activity, wordmark } from "./activity.ts";
-import { footerLine } from "../src/presentation.ts";
+import { contextMeter, footerLine } from "../src/presentation.ts";
 import { noModel } from "./login.ts";
 import { updateLabel } from "./update.ts";
 import pkg from "../package.json" with { type: "json" };
@@ -102,6 +102,43 @@ function activityRows(
 const holdingHint =
   process.platform === "win32" ? "Backspace edits" : "Ctrl+C clears";
 
+function waiting(client: Client, drafts: Drafts, held: boolean) {
+  const { session } = client;
+  const rows: Array<string> = [];
+  if (!session.ready || drafts.pendingContext) {
+    rows.push(loading(client, held));
+  } else if (session.commandPending) {
+    rows.push("Command pending · Input paused");
+  }
+  if (session.ready && session.awaitingHistory) {
+    rows.push("Earlier messages load when the run ends");
+  }
+  if (drafts.hasParked && (!session.ready || session.awaitingHistory)) {
+    rows.push(
+      `Drafts held in memory · ${session.ready ? "/recover parked" : "Recover after sync"}`,
+    );
+  }
+  return rows;
+}
+function loading({ session, run }: Client, held: boolean) {
+  if (session.syncFailed) {
+    if (session.commandPending) {
+      return run.busy && !held
+        ? "Refresh failed · Esc stops run"
+        : "Refresh failed · Command pending";
+    }
+    return "Refresh failed · /sync to retry";
+  }
+  if (!session.ready && run.busy) {
+    return held
+      ? "Waiting for session history"
+      : "Esc stops run · Waiting for session history";
+  }
+  if (session.awaitingHistory && !session.firstSync) {
+    return "Loading earlier messages…";
+  }
+  return session.state ? "Loading session…" : "Starting Pi…";
+}
 // Without a list to open. Otherwise its own count sits above the prompt.
 const plainCount = ({ session, run }: Client) =>
   run.queued && !session.queue ? [`${run.queued} queued`] : [];
@@ -113,12 +150,11 @@ function progress(
   heldDraft: () => ReloadDraft | undefined,
 ) {
   return lines((width) => {
-    const { session, run, terminal, edit } = client;
-    const rows = [];
-    if (!session.ready || drafts.pendingContext) {
-      rows.push(session.state ? "Loading session…" : "Starting Pi…");
-    }
+    const { run, terminal, edit } = client;
     const collecting = heldDraft();
+    // Never promise that Escape stops the run while something else takes it.
+    const held = !!collecting || !!client.session.queue?.holdsEscape;
+    const rows = waiting(client, drafts, held);
     if (collecting?.text) {
       rows.push(`Holding unsent draft during reload · ${holdingHint}`);
     }
@@ -131,7 +167,7 @@ function progress(
     }
     return [
       ...rows.map((s) => truncateToWidth(" " + s, width)),
-      ...(run.busy && !viewport.isFollowingEnd
+      ...(run.busy && !collecting && !viewport.isFollowingEnd
         ? activityRows(client, width, false)
         : []),
       ...edit.render(width),
@@ -151,11 +187,12 @@ function standardFooter(
   width: number,
   name: string,
 ) {
-  const hint = session.queue?.open
-    ? ""
-    : run.busy
-      ? "enter queues a message"
-      : "? for shortcuts";
+  const hint =
+    session.queue?.open || !session.ready || session.commandPending
+      ? ""
+      : run.busy
+        ? "enter queues a message"
+        : "? for shortcuts";
   return edit.showing()
     ? truncateToWidth(`${name}   ${hint}`, width)
     : footerLine(
@@ -187,9 +224,18 @@ export function presentationFooter(
     )
   );
 }
-function footer(client: Client) {
+const same = (s: string) => s;
+function meterStart({ session, edit }: Client, room: number, covered: boolean) {
+  return covered || edit.showing()
+    ? undefined
+    : 2 + room - visibleWidth(contextMeter(room, session.usage, same, same));
+}
+function footer(client: Client, openContext: () => void): Component {
   const { terminal, session, menu, run, editor, update } = client;
-  return lines((width) => {
+  // Where the context meter starts in the first row, while it is shown.
+  let meter: number | undefined;
+  const view = lines((width) => {
+    meter = undefined;
     if (menu.active) {
       return menu.render(width);
     }
@@ -207,6 +253,7 @@ function footer(client: Client) {
       : feedback
         ? paint("muted", truncateToWidth(feedback, room))
         : paint("muted", standardFooter(client, room, name));
+    meter = meterStart(client, room, !!shell || !!feedback);
     const notice =
       update.available &&
       !run.busy &&
@@ -223,6 +270,17 @@ function footer(client: Client) {
       ),
     ];
   });
+  return {
+    ...view,
+    handleMouse({ type, button, x, y, width }: TuiMouseEvent) {
+      const hit = meter !== undefined && y === 0 && x >= meter && x < width - 2;
+      if (type !== "click" || button !== "left" || !hit) {
+        return undefined;
+      }
+      openContext();
+      return { handled: true };
+    },
+  };
 }
 
 type Slot = { component: Component; shrink?: number; visible?: () => boolean };
@@ -232,12 +290,13 @@ function promptArea(
   client: Client,
   pictures: Drafts["pictures"],
   status: Component,
+  openContext: () => void,
   queue?: QueueControls,
 ): Array<Slot> {
   const { editor, terminal } = client;
   const above = widgetArea(client, false),
     below = widgetArea(client, true),
-    foot = footer(client);
+    foot = footer(client, openContext);
   if (!queue) {
     return [status, above, pictures.panel, editor, below, foot].map(
       (component) => ({ component }),
@@ -274,19 +333,31 @@ export function mountScreen(
   drafts: Drafts,
   heldDraft: () => ReloadDraft | undefined,
   queue?: QueueControls,
+  openContext: () => void = () => {},
 ) {
   const { ui, chat, run, dialog } = client;
   const { pictures, paste } = drafts;
   const viewport = new ConversationViewport(chat);
   const outsideDialog = () => !dialog.active && !paste.active;
   chat.liveTail = lines((width) =>
-    run.busy && outsideDialog() && viewport.isFollowingEnd
+    run.busy && !heldDraft() && outsideDialog() && viewport.isFollowingEnd
       ? activityRows(client, width, true)
       : [],
   );
   ui.setLayoutRoot(
     new VStack([
-      { component: viewport, grow: 1, basis: 0 },
+      {
+        component: viewport,
+        visible: () => !client.session.checkingOwner,
+        grow: 1,
+        basis: 0,
+      },
+      {
+        component: lines(() => []),
+        visible: () => client.session.checkingOwner,
+        grow: 1,
+        basis: 0,
+      },
       {
         component: paste.panel,
         visible: () => paste.active && !dialog.active,
@@ -297,6 +368,7 @@ export function mountScreen(
         client,
         pictures,
         progress(client, drafts, viewport, heldDraft),
+        openContext,
         queue,
       ).map(({ visible, ...entry }) => ({
         ...entry,

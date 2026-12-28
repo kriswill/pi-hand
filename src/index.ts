@@ -23,7 +23,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { askWaiting, endWaiting } from "./hold.ts";
+import { announceTurns, askWaiting, endWaiting } from "./hold.ts";
 import { contextLabel, shellOnly } from "./profile.ts";
 
 export default function piHand(pi: ExtensionAPI): void {
@@ -63,15 +63,6 @@ export function registerProfile(
   pi.on("session_shutdown", (_event, ctx) => endWaiting(pi, ctx));
   registerHand(profile);
 }
-// Pi announces every prompt it took from its queue before it builds a request,
-// and takes no more until that turn ends. Tell the client when that is done.
-function announceTurns(pi: ExtensionAPI) {
-  pi.on("context_with_system", (_event, ctx) => {
-    if (clientAttached(pi, ctx)) {
-      publish(ctx.ui, { kind: "announced", value: "1" });
-    }
-  });
-}
 function profileServices(
   pi: ExtensionAPI,
   standalone: boolean,
@@ -88,6 +79,7 @@ function profileServices(
     pictx,
     (ctx) => state.policy?.(ctx) === true,
     sourceSession(pi, dev && standalone, () => state.installed && enabled()),
+    () => standalone && state.installed,
     extra,
   );
   const counters = reporting(pi, standalone, enabled, state, services);
@@ -187,6 +179,7 @@ function contexts(
   pictx: () => boolean,
   allowed: (ctx: ExtensionContext) => boolean,
   source: (ctx: ExtensionContext) => boolean,
+  history: () => boolean,
   extra?: DevCommand,
 ) {
   const caps = contextCapabilities(pi, standalone, enabled, pictx, allowed);
@@ -212,7 +205,14 @@ function contexts(
     (ctx) => automatic() && writes() && permitted(ctx),
   );
   const monitor = setupMonitor(pi);
-  const context = setupContext(pi, enabled, proposals, recall, receipts.settle);
+  const context = setupContext(
+    pi,
+    enabled,
+    proposals,
+    recall,
+    receipts.settle,
+    history,
+  );
   setupRollover(pi, pictx);
   return {
     images,

@@ -8,6 +8,8 @@ import type {
   ContextEvent,
   ExtensionContext,
   SessionEntry,
+  CustomEntry,
+  SessionProjection,
 } from "@earendil-works/pi-coding-agent";
 import { inventory } from "./inventory.ts";
 
@@ -94,7 +96,10 @@ export function replayFor(manager: object) {
 export function activeDecisions(
   manager: Pick<ExtensionContext["sessionManager"], "getBranch">,
 ) {
-  return (replayFor(manager)?.decisions ?? decisions)(manager.getBranch());
+  return decisionsIn(manager, manager.getBranch());
+}
+export function decisionsIn(manager: object, branch: Array<SessionEntry>) {
+  return (replayFor(manager)?.decisions ?? decisions)(branch);
 }
 
 function authorized(d: object) {
@@ -192,30 +197,16 @@ export function readView(
     "buildSessionProjection" | "getBranch"
   >,
 ) {
-  const { rows, pairs } = inventory(manager.buildSessionProjection());
-  const active = new Map<string, Decision>();
-  const manual = new Set<string>();
-  const groups = new Map<string, Batch>(); // exact inverse for each active member
-  const images = new Map<string, ImageEdit>();
-  let imageUndo: ImageEdit | undefined;
-  let undo: Decision | Batch | undefined;
-  for (const entry of activeDecisions(manager)) {
-    const version = field(entry.data, "v");
-    if (version === 4) {
-      imageUndo = replayImage(entry.data, images);
-      undo = undefined;
-      continue;
-    }
-    imageUndo = undefined;
-    if (version === 2 || version === 3) {
-      if (!isBatch(entry.data, version)) {
-        return bad();
-      }
-      undo = applyGroup(entry.data, entry.id, { active, groups, manual, undo });
-    } else {
-      undo = applyDecision(validate(entry.data), { active, groups, manual });
-    }
-  }
+  return inspectProjection(manager, manager.buildSessionProjection());
+}
+export function inspectProjection(
+  manager: Pick<ExtensionContext["sessionManager"], "getBranch">,
+  projection: SessionProjection,
+) {
+  const { rows, pairs, reasons } = inventory(projection);
+  const state = replay(activeDecisions(manager));
+  const { active, images } = state;
+  let { undo } = state;
   // Validate record shapes during replay, but only require targets that still
   // affect the projection. A restored target may since have been edited by Pi.
   for (const d of active.values()) {
@@ -232,15 +223,53 @@ export function readView(
     undo = undefined;
   }
   return {
+    ...state,
     rows,
     pairs,
-    active,
+    reasons,
     undo,
-    manual,
-    groups,
-    images,
-    imageUndo: checkImages(rows, images, imageUndo),
+    imageUndo: checkImages(rows, images, state.imageUndo),
   };
+}
+// Whoever wrote a summary first stays its author, also after a manual edit, an
+// undo or a redo. Decisions of the model name it as their origin.
+export const authorOf = (d: object): "model" | undefined =>
+  field(d, "action") === "summary" &&
+  (field(d, "origin") === "model" || field(d, "author") === "model")
+    ? "model"
+    : undefined;
+// A decision taken back by hand is saved without who made it. Up to 0.5.0 that
+// also dropped the author.
+const unsigned = (d: object) => ({
+  ...d,
+  origin: undefined,
+  authorization: undefined,
+  author: undefined,
+});
+const reverses = (data: unknown, undo: object | undefined) =>
+  isRecord(data) && !!undo && isDeepStrictEqual(unsigned(data), unsigned(undo));
+// What the saved decisions add up to, before any check against live entries.
+export function replay(entries: Array<CustomEntry>) {
+  const active = new Map<string, Decision>();
+  const manual = new Set<string>();
+  const groups = new Map<string, Batch>(); // exact inverse for each active member
+  const images = new Map<string, ImageEdit>();
+  let imageUndo: ImageEdit | undefined;
+  let undo: Decision | Batch | undefined;
+  // The last decision took back the one before, so its undo is a redo.
+  let redo = false;
+  for (const entry of entries) {
+    redo = !redo && reverses(entry.data, undo ?? imageUndo);
+    const version = field(entry.data, "v");
+    if (version === 4) {
+      imageUndo = replayImage(entry.data, images);
+      undo = undefined;
+      continue;
+    }
+    imageUndo = undefined;
+    undo = replayBash(entry, { active, groups, manual, undo });
+  }
+  return { active, undo, redo, manual, groups, images, imageUndo };
 }
 
 export type ContextMessages = ContextEvent["messages"];
@@ -284,7 +313,7 @@ export function projectedRows(
     if (d.action === "summary") {
       replace.set(
         pair.result,
-        `[${d.origin === "model" || d.author === "model" ? "Model" : "Manual"} summary of Bash output] ${d.text}`,
+        `[${authorOf(d) ? "Model" : "Manual"} summary of Bash output] ${d.text}`,
       );
     }
   }
@@ -315,6 +344,18 @@ type Replay = {
   groups: Map<string, Batch>;
   undo?: Decision | Batch;
 };
+// Shared record validation and state transitions. Callers still verify target
+// membership and digests against their own retained inventory.
+export function replayBash(entry: CustomEntry, state: Replay) {
+  const version = field(entry.data, "v");
+  if (version === 2 || version === 3) {
+    if (!isBatch(entry.data, version)) {
+      return bad();
+    }
+    return applyGroup(entry.data, entry.id, state);
+  }
+  return applyDecision(validate(entry.data), state);
+}
 function applyGroup(
   batch: Batch,
   id: string,

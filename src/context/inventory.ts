@@ -62,7 +62,7 @@ export function inventory(projection: SessionProjection) {
       countCalls(message, counts);
     }
   }
-  return { rows, pairs: completedPairs(rows, edited, counts) };
+  return { rows, ...completedPairs(rows, edited, counts) };
 }
 export function countCalls(message: Message, counts: Map<string, number>) {
   if (message.role === "assistant") {
@@ -76,12 +76,18 @@ export function countCalls(message: Message, counts: Map<string, number>) {
     counts.set(message.toolCallId, (counts.get(message.toolCallId) ?? 0) + 1);
   }
 }
+// Short enough for one row of the inspector, behind "Protected · ".
+export const inLatest = "in the latest turn",
+  changedElsewhere = "changed outside the Studio";
+const unfinished = "its turn did not finish";
+// Either the pairs that can change or, for each command, the rule against it.
 function completedPairs(
   rows: Array<Row>,
   edited: Set<string>,
   counts: Map<string, number>,
 ) {
   const pairs = new Map<string, Pair>();
+  const reasons = new Map<string, string>();
   // Only completed, superseded exchanges. Keep the entire latest user turn,
   // failures, partial turns, reasoning, mixed prose and multi-call groups intact.
   let start = -1;
@@ -92,17 +98,32 @@ function completedPairs(
     const end = rows[i - 1]?.message;
     if (start >= 0 && end?.role === "assistant" && end.stopReason === "stop") {
       addTurn(start, i);
+    } else {
+      refuse(rows.slice(start + 1, i), unfinished);
     }
     start = i;
   }
-  return pairs;
+  refuse(rows.slice(start + 1), inLatest);
+  return { pairs, reasons };
+  function refuse(some: Array<Row>, reason: string) {
+    for (const { id, message } of some) {
+      if (message.role === "toolResult" || calls(message).length) {
+        reasons.set(id, reason);
+      }
+    }
+  }
   function addTurn(start: number, i: number) {
     for (let j = start + 1; j + 1 < i - 1; j++) {
       const a = present(rows[j]),
         b = present(rows[j + 1]);
       const pair = eligiblePair(a, b, edited, counts);
-      if (pair) {
+      if (typeof pair !== "string") {
         pairs.set(a.id, pair);
+      } else if (a.message.role === "assistant") {
+        // The results of one reply share its reason.
+        const rest = rows.slice(j + 1, i);
+        const end = rest.findIndex((r) => r.message.role !== "toolResult");
+        refuse([a, ...rest.slice(0, end)], pair);
       }
     }
   }
@@ -112,13 +133,13 @@ function eligiblePair(
   b: Row,
   edited: Set<string>,
   counts: Map<string, number>,
-) {
+): Pair | string {
   if (!a.original || !b.original || edited.has(a.id) || edited.has(b.id)) {
-    return;
+    return changedElsewhere;
   }
-  const parts = matchingCall(a.message, b.message, counts);
-  if (!parts) {
-    return;
+  const parts = matchOrReason(a.message, b.message, counts);
+  if (typeof parts === "string") {
+    return parts;
   }
   const { call, output } = parts;
   const digest = createHash("sha256")
@@ -134,33 +155,54 @@ function eligiblePair(
   };
 }
 function protectedReceipt(details: unknown) {
-  return questionResult(details) || field(details, "piHandShow") === 1;
+  if (questionResult(details)) {
+    return "an answer to a question";
+  }
+  return field(details, "piHandShow") === 1 && "an image shown to you";
+}
+const calls = (m: Message) =>
+  m.role === "assistant" ? m.content.filter((p) => p.type === "toolCall") : [];
+function mixed(m: AssistantMessage) {
+  if (calls(m).length > 1) {
+    return "several calls in one reply";
+  }
+  return m.content.some((part) => part.type === "text")
+    ? "text beside the command"
+    : "reasoning beside the command";
 }
 export function matchingCall(
   m: Message,
   r: Message,
   counts: Map<string, number>,
 ) {
-  if (
-    m.role !== "assistant" ||
-    m.stopReason !== "toolUse" ||
-    m.content.length !== 1 ||
-    r.role !== "toolResult" ||
-    r.toolName !== "bash" ||
-    r.isError !== false ||
-    r.content.length !== 1
-  ) {
-    return;
+  const parts = matchOrReason(m, r, counts);
+  return typeof parts === "string" ? undefined : parts;
+}
+function matchOrReason(m: Message, r: Message, counts: Map<string, number>) {
+  if (m.role !== "assistant" || r.role !== "toolResult") {
+    return "its result is missing";
+  }
+  if (m.content.length !== 1) {
+    return mixed(m);
+  }
+  if (r.toolName !== "bash") {
+    return "not a Bash command";
+  }
+  if (m.stopReason !== "toolUse") {
+    return "the reply was cut off";
+  }
+  if (r.isError !== false) {
+    return "the command failed";
   }
   const call = m.content[0],
     output = r.content[0];
-  if (!uniqueCall(call, r.toolCallId, counts) || output?.type !== "text") {
-    return;
+  if (r.content.length !== 1 || output?.type !== "text") {
+    return "its output is not plain text";
   }
-  if (protectedReceipt(r.details)) {
-    return;
+  if (!uniqueCall(call, r.toolCallId, counts)) {
+    return "its call ID is not unique";
   }
-  return { call, output };
+  return protectedReceipt(r.details) || { call, output };
 }
 type AssistantMessage = Extract<Message, { role: "assistant" }>;
 type ToolCall = Extract<

@@ -55,11 +55,14 @@ export class QueuePanel {
     this.seen = new Seen(queue, edit);
   }
   interrupted() {
-    const row = this.current;
-    if (row && this.inline) {
-      return { id: row.id, text: this.inline.getExpandedText() };
-    }
-    return;
+    const { current: row, inline } = this;
+    return row && inline && { id: row.id, text: inline.getExpandedText() };
+  }
+  // As saved here, though not in the queue yet. The open editor wins.
+  get texts() {
+    const open = this.interrupted();
+    const rows = this.edit.rows.map(({ id, text }) => [id, text] as const);
+    return new Map(open ? [...rows, [open.id, open.text]] : rows);
   }
   restore(draft: { id: number; text: string }) {
     const i = this.edit.rows.findIndex((x) => x.id === draft.id);

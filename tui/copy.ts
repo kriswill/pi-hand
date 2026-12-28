@@ -8,6 +8,7 @@ import type { Picture } from "./view-images.ts";
 import { paint } from "./view-style.ts";
 
 export type Source = {
+  retired?: boolean;
   kind: "Markdown" | "Code" | "Table" | "Command" | "Output" | "Image";
   value: string | Picture;
 };
@@ -82,6 +83,16 @@ export class CopyControls {
     this.dismiss?.();
     this.dismiss = undefined;
   }
+  forget(source: Source) {
+    this.dismissPicker();
+    if (this.hover === source) {
+      this.hover = undefined;
+    }
+    if (this.receipt?.source === source) {
+      this.receipt = undefined;
+    }
+    source.retired = true;
+  }
   clear() {
     this.dismissPicker();
     this.generation++;
@@ -103,7 +114,8 @@ export class CopyControls {
   choose(menu: CommandMenu, clearFilter?: () => void) {
     const sources = this.groups
       .toReversed()
-      .flatMap((group) => group.map((b) => b.source));
+      .flatMap((group) => group.map((b) => b.source))
+      .filter((source) => !source.retired);
     const generation = this.generation;
     const byName = new Map<string, Source>();
     const items = sources.map((source, i) => {
@@ -145,7 +157,7 @@ export class CopyControls {
     return true;
   }
   private async copy(source: Source) {
-    if (this.busy) {
+    if (this.busy || source.retired) {
       return;
     }
     const generation = this.generation;
@@ -159,7 +171,7 @@ export class CopyControls {
     } finally {
       this.busy = false;
     }
-    if (generation !== this.generation) {
+    if (generation !== this.generation || source.retired) {
       return;
     }
     clearTimeout(this.timer);
@@ -182,7 +194,7 @@ export class CopyControls {
   }
   private mouse(e: TuiMouseEvent, buttons: Array<Button>) {
     const hit = buttons.find(
-      (b) => b.y === e.y && e.x >= b.x && e.x < b.end,
+      (b) => !b.source.retired && b.y === e.y && e.x >= b.x && e.x < b.end,
     )?.source;
     if (e.type === "move" && this.hover !== hit) {
       this.hover = hit;

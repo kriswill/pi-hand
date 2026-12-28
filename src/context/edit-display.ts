@@ -1,20 +1,64 @@
 import { clientAttached } from "../client-channel.ts";
-import { estimateTokens } from "@earendil-works/pi-coding-agent";
+import {
+  calculateContextTokens,
+  estimateTokens,
+} from "@earendil-works/pi-coding-agent";
 import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { kind, projectedRows, readView } from "./projection.ts";
+import { isDeepStrictEqual } from "node:util";
+import {
+  decisionsIn,
+  kind,
+  projectedRows,
+  readView,
+  replay,
+} from "./projection.ts";
+import type { Row } from "./inventory.ts";
+
+type View = ReturnType<typeof readView>;
+const total = (view: View) =>
+  projectedRows(
+    view,
+    view.rows.map((r) => r.message),
+  ).reduce((n, row) => n + estimateTokens(row.message), 0);
+// The reply whose reported usage Pi's own total starts from.
+const reported = ({ message: m }: Row) =>
+  m.role === "assistant" &&
+  m.stopReason !== "aborted" &&
+  m.stopReason !== "error" &&
+  calculateContextTokens(m.usage) > 0;
+// Pi's total does not know pi-hand's edits. It includes those that were saved
+// before the last reported request, so estimate only what changed since. An
+// older image may have left the requests by itself, so then nothing is known.
+export function uncounted(
+  manager: ExtensionContext["sessionManager"],
+  view: View,
+) {
+  try {
+    const branch = manager.getBranch();
+    const last = view.rows.findLast(reported)?.id;
+    const at = branch.findIndex((entry) => entry.id === last);
+    // After a change of its own, Pi counts the messages again, without edits.
+    const recounted = branch
+      .slice(at + 1)
+      .some(({ type }) => type === "context_edit" || type === "compaction");
+    const known = recounted ? [] : branch.slice(0, at + 1);
+    const then = replay(decisionsIn(manager, known));
+    if (!isDeepStrictEqual(then.images, view.images)) {
+      return undefined;
+    }
+    return total(view) - total({ ...view, active: then.active }) || undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 // The meter compares like with like on the same branch. It is not provider
 // accounting: system content and transient feedback are outside this projection.
 function measure(ctx: ExtensionContext) {
-  const view = readView(ctx.sessionManager);
-  const rows = projectedRows(
-    view,
-    view.rows.map((r) => r.message),
-  );
-  return rows.reduce((n, row) => n + estimateTokens(row.message), 0);
+  return total(readView(ctx.sessionManager));
 }
 
 // Keep display errors out of the authorization path. appendEntry is still

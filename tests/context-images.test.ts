@@ -30,6 +30,8 @@ test("individual image omission retains text, siblings and history; restore retu
   const view = readView(s);
   const model = new InspectorModel(snapshot(ctx, view, "t"), bookmark("t"));
   model.filter(3);
+  expect(model.entry).toBeUndefined();
+  model.select(0);
   expect(model.rows).toHaveLength(2);
   expect(model.entry?.bytes).toBe(Buffer.from(data, "base64").length);
   expect(new InspectorView().render(model, 110, 30).join("\n")).toContain(
@@ -95,6 +97,8 @@ test("saved JPEG screenshots emit actual PNG graphics inside both Kitty inspecto
       bookmark("t"),
     );
     model.filter(3);
+    expect(model.entry).toBeUndefined();
+    model.select(0);
     const inspector = new Inspector(ui, model, () => {});
     ui.setLayoutRoot(inspector);
     ui.start();

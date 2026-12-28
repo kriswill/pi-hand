@@ -1,9 +1,16 @@
+import { historyPage } from "./history-dialog.ts";
 import { busyQuestion, questionTitle } from "../src/question.ts";
 import { questionPanel } from "./feedback.ts";
 import { Confirmation } from "./confirmation.ts";
 import type { Backdrop } from "./confirmation.ts";
 import { inspectorHost } from "./inspector.ts";
-import { draftProgress, inspectorTitle } from "../src/context/inspector.ts";
+import {
+  contextClosed,
+  draftProgress,
+  historyClosed,
+  historyFailed,
+  inspectorTitle,
+} from "../src/context/inspector.ts";
 import { reviewPrefix, response } from "../src/context/batch.ts";
 import type {
   RpcExtensionUIRequest,
@@ -47,19 +54,31 @@ type Extras = {
   footer?: (width: number) => string;
   // Shown with an open question while its keys are not what they seem.
   note?: () => string | undefined;
+  // A line in the chat, for what closes without an answer.
+  tell?: (text: string) => void;
 };
+const noExtras: Required<Extras> = {
+  footer: () => "",
+  note: () => undefined,
+  tell: () => {},
+};
+const limit = (q: Question, close: () => void) =>
+  "timeout" in q && q.timeout !== undefined
+    ? setTimeout(close, q.timeout)
+    : undefined;
 export function dialogs(
   ui: TUI,
   send: (reply: RpcExtensionUIResponse) => void,
   restore: () => void,
-  { footer = () => "", note = () => undefined }: Extras = {},
+  given: Extras = {},
 ) {
+  const extras = { ...noExtras, ...given };
   const content = new Container();
   const host = inspectorHost(ui, cancel);
   let pending: Question | undefined;
   let backdrop: Backdrop | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const view = dialogPanel(ui, content, () => pending, note);
+  const view = dialogPanel(ui, content, () => pending, extras.note);
   function close() {
     host.clear();
     clearTimeout(timer);
@@ -69,39 +88,40 @@ export function dialogs(
     restore();
   }
   function cancel() {
-    if (!pending) {
-      return;
+    if (pending) {
+      send({ type: "extension_ui_response", id: pending.id, cancelled: true });
+      close();
+      host.listed = false;
     }
-    send({ type: "extension_ui_response", id: pending.id, cancelled: true });
-    close();
   }
   function ask(q: Question) {
     // Never redirect keystrokes between overlapping dialogs.
     if (pending) {
-      send(collision(q));
-      return;
+      return send(collision(q));
     }
     pending = q;
-    if ("timeout" in q && q.timeout !== undefined) {
-      timer = setTimeout(close, q.timeout);
-    }
+    timer = limit(q, close);
     const previous = backdrop;
     backdrop = undefined;
     const ready = () => pending === q && view.readable();
-    const capture = () => (backdrop = view.capture());
-    const base = { host, ui, content, ready, send, close };
-    focusQuestion({ ...base, previous, capture, footer, cancel, note }, q);
+    const capture = () => {
+      backdrop = view.capture();
+      host.listed = true;
+    };
+    const base = { host, ui, content, ready, send, close, view };
+    focusQuestion({ ...base, ...extras, cancel, previous, capture }, q);
   }
   return {
     panel: view.panel,
     ask,
-    finishDraft(token: string | undefined, title = draftProgress) {
-      if (matchesProgress(title, pending, token)) {
-        close();
-      }
-    },
+    finishDraft: (token: string | undefined, title = draftProgress) =>
+      matchesProgress(title, pending, token) && close(),
     cancel,
     escape: host.escape,
+    discardHistory: () => finish(host),
+    // The list or a page of a session that was left shows nothing any more, and
+    // takes no answer. Returns what to tell the user.
+    leaveContext: () => leave(pending, host, cancel),
     readable: view.readable,
     get active() {
       return !!pending;
@@ -109,7 +129,28 @@ export function dialogs(
   };
 }
 
+// The command behind the Studio has ended: no later question comes from it.
+function finish(host: ReturnType<typeof inspectorHost>) {
+  host.listed = false;
+  return host.discard();
+}
+const isHistory = (q: Question) =>
+  q.method === "select" && q.title === inspectorTitle && historyPage(q.options);
+function leave(
+  q: Question | undefined,
+  host: ReturnType<typeof inspectorHost>,
+  cancel: () => void,
+) {
+  const page = q?.method === "select" && q.title === inspectorTitle;
+  if (!q || !(page || host.listed)) {
+    return host.discard() ? historyClosed : undefined;
+  }
+  cancel();
+  return isHistory(q) ? historyClosed : contextClosed;
+}
 interface DialogContext {
+  tell: (text: string) => void;
+  view: Pick<ReturnType<typeof dialogPanel>, "sized">;
   note: () => string | undefined;
   footer: (width: number) => string;
   cancel: () => void;
@@ -144,27 +185,62 @@ function focusFeedback(
     cancel();
   }
 }
+function focusConfirmation(
+  { ui, content, ready, send, close, previous, note, view }: DialogContext,
+  q: Extract<Question, { method: "confirm" }>,
+) {
+  const modal = new Confirmation(
+    ui,
+    q.title,
+    q.message,
+    (confirmed) => {
+      if (ready()) {
+        send({ type: "extension_ui_response", id: q.id, confirmed });
+        close();
+      }
+    },
+    previous,
+    note,
+  );
+  content.addChild(modal);
+  view.sized((width) => modal.needs(width));
+  return ui.setFocus(modal);
+}
+function focusInspector(
+  { host, ui, content, ready, send, close, capture, tell }: DialogContext,
+  q: Extract<Question, { method: "select" }>,
+) {
+  const choose = (value: string) => {
+    if (ready()) {
+      if (!historyPage(q.options) || !value.match(/^(?:back|preview):/)) {
+        capture();
+      }
+      send({ type: "extension_ui_response", id: q.id, value });
+      close();
+    }
+  };
+  const picker = host.select(q.options, choose, ready);
+  if (!picker) {
+    if (isHistory(q)) {
+      tell(historyFailed);
+    }
+    send({ type: "extension_ui_response", id: q.id, cancelled: true });
+    close();
+    return;
+  }
+  content.addChild(picker);
+  ui.setFocus(picker);
+}
 function focusQuestion(context: DialogContext, q: Question) {
-  const { host, ui, content, ready, send, close, previous, capture } = context;
+  const { host, ui, content, ready, send, close } = context;
+  if (q.method !== "select" || q.title !== inspectorTitle) {
+    host.discard();
+  }
   if (q.method === "select" && q.title === questionTitle) {
     return focusFeedback(context, q);
   }
   if (q.method === "confirm") {
-    const modal = new Confirmation(
-      ui,
-      q.title,
-      q.message,
-      (confirmed) => {
-        if (ready()) {
-          send({ type: "extension_ui_response", id: q.id, confirmed });
-          close();
-        }
-      },
-      previous,
-      context.note,
-    );
-    content.addChild(modal);
-    return ui.setFocus(modal);
+    return focusConfirmation(context, q);
   }
   if (q.method === "select" && q.title === draftProgress) {
     const progress = new Text("Drafting summary… Esc to cancel", 1, 0);
@@ -173,22 +249,7 @@ function focusQuestion(context: DialogContext, q: Question) {
     return;
   }
   if (q.method === "select" && q.title === inspectorTitle) {
-    const choose = (value: string) => {
-      if (ready()) {
-        capture();
-        send({ type: "extension_ui_response", id: q.id, value });
-        close();
-      }
-    };
-    const picker = host.select(q.options, choose);
-    if (!picker) {
-      send({ type: "extension_ui_response", id: q.id, cancelled: true });
-      close();
-      return;
-    }
-    content.addChild(picker);
-    ui.setFocus(picker);
-    return;
+    return focusInspector(context, q);
   }
   const input = questionInput(ui, content, q, context.note);
   input.onSubmit = (value) => {
@@ -241,12 +302,29 @@ function annotate(
   const kept = /[^\s─╰╯]/u.test(last) ? rows : rows.slice(0, -1);
   return kept.length < height ? [...kept, line] : rows;
 }
-const unreadable = (note: string | undefined) => [
-  note
-    ? `${note} · Resize to review`
-    : "Resize to see the full prompt. Esc cancels.",
-  "Input blocked until the full prompt fits.",
-];
+type Size = { columns: number; rows: number };
+const unreadable = (
+  note: string | undefined,
+  width: number,
+  { columns, rows }: Size,
+) => {
+  const size = `${columns}×${rows}`;
+  if (width < 8) {
+    return ["Resize", size];
+  }
+  const esc = note ?? "Esc cancels";
+  const blocked = "Input blocked. Resize to review.";
+  const line = `${esc} · Needs ${size}`;
+  return visibleWidth(line) <= width
+    ? [line, blocked]
+    : visibleWidth(size) + 6 <= width
+      ? [`Needs ${size}`, esc, blocked]
+      : [esc, size, blocked];
+};
+const fits = (rows: ReadonlyArray<string>, width: number, height: number) =>
+  rows.length > 0 &&
+  rows.length <= height &&
+  rows.every((row) => visibleWidth(row) <= width);
 function dialogPanel(
   ui: TUI,
   content: Container,
@@ -255,6 +333,8 @@ function dialogPanel(
 ) {
   // Never clip off the top of a question while retaining its controls.
   let shown: Frame | undefined;
+  // What the whole question takes, if it can be laid out in more than one way.
+  let needs: ((width: number) => Size) | undefined;
   const readable = () =>
     shown?.width === ui.terminal.columns && shown?.height === ui.terminal.rows;
   const panel: Component = {
@@ -283,15 +363,15 @@ function dialogPanel(
       const text = note();
       const drawn = width >= 8 ? content.render(width) : [];
       const rows = annotate(drawn, height, text, width, question);
-      if (
-        rows.length &&
-        rows.length <= height &&
-        rows.every((row) => visibleWidth(row) <= width)
-      ) {
+      if (fits(rows, width, height)) {
         shown = { width, height, rows };
         return rows;
       }
-      return unreadable(text)
+      return unreadable(
+        text,
+        width,
+        needs?.(width) ?? { columns: width, rows: rows.length },
+      )
         .slice(0, height)
         .map((line) => paint("accent", truncateToWidth(line, width)));
     },
@@ -300,8 +380,11 @@ function dialogPanel(
     panel,
     readable,
     capture: () => shown && inspectorBackdrop(shown),
+    sized: (size: typeof needs) => {
+      needs = size;
+    },
     reset: () => {
-      shown = undefined;
+      shown = needs = undefined;
     },
   };
 }
