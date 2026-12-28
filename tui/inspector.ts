@@ -459,7 +459,9 @@ export function inspectorHost(ui: TUI, cancel: () => void) {
     active = instance;
     return instance;
   }
-  return {
+  const host = {
+    // Whether the next question can come from the list that was answered.
+    listed: false,
     select(options: Array<string>, choose: Reply, ready = () => true) {
       const suspended = trip;
       trip = undefined;
@@ -490,4 +492,5 @@ export function inspectorHost(ui: TUI, cancel: () => void) {
     },
     escape: () => active?.escape() ?? false,
   };
+  return host;
 }

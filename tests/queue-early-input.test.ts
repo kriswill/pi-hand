@@ -1,5 +1,6 @@
 // After a switch to a busy session, input opens before the history has loaded.
 import { describe, expect, test } from "bun:test";
+import { showKey } from "../src/show-image.ts";
 import { catalog } from "../tui/commands.ts";
 import { stop } from "./context-fixture.ts";
 import { altEnter, enter, esc, up } from "./queue-fixture.ts";
@@ -244,6 +245,20 @@ test("nothing of an earlier result is drawn or copied before the history", () =>
   expect(shown).not.toMatch(/EARLY_OUTPUT|image ⧉|\[Image/u);
   h.submit("/copy");
   expect(noted(h, "Nothing to copy yet.")).toBe(1);
+});
+test("a picture of the next run shows before its first reply", () => {
+  using h = moved();
+  ends(h);
+  verify(h, "next");
+  h.pi.emit({ type: "agent_start" });
+  h.pi.emit({
+    type: "extension_ui_request",
+    id: "picture",
+    method: "setStatus",
+    statusKey: showKey,
+    statusText: JSON.stringify({ id: "next", data: pixel.data }),
+  });
+  expect(h.screen()).toMatch(/\[Image|image ⧉/u);
 });
 test("the warning about a full context waits until it can be seen", () => {
   using h = moved();

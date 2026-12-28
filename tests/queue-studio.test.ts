@@ -459,8 +459,11 @@ describe("a confirmation that the /context list opened", () => {
   });
   test("leaves another extension's question alone", () => {
     using h = queued();
+    const id = jump(h);
     studio(h, false);
-    h.key(esc);
+    // Answered, and then the command ends without another question.
+    h.key("e");
+    answer(h, id);
     h.pi.emit({
       type: "extension_ui_request",
       id: "other",

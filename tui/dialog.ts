@@ -76,8 +76,6 @@ export function dialogs(
   const content = new Container();
   const host = inspectorHost(ui, cancel);
   let pending: Question | undefined;
-  // It came from the context list, or from a question that did.
-  let listed = false;
   let backdrop: Backdrop | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const view = dialogPanel(ui, content, () => pending, extras.note);
@@ -93,7 +91,7 @@ export function dialogs(
     if (pending) {
       send({ type: "extension_ui_response", id: pending.id, cancelled: true });
       close();
-      listed = false;
+      host.listed = false;
     }
   }
   function ask(q: Question) {
@@ -108,7 +106,7 @@ export function dialogs(
     const ready = () => pending === q && view.readable();
     const capture = () => {
       backdrop = view.capture();
-      listed = true;
+      host.listed = true;
     };
     const base = { host, ui, content, ready, send, close, view };
     focusQuestion({ ...base, ...extras, cancel, previous, capture }, q);
@@ -120,10 +118,10 @@ export function dialogs(
       matchesProgress(title, pending, token) && close(),
     cancel,
     escape: host.escape,
-    discardHistory: host.discard,
+    discardHistory: () => finish(host),
     // The list or a page of a session that was left shows nothing any more, and
     // takes no answer. Returns what to tell the user.
-    leaveContext: () => leave(pending, listed, host, cancel),
+    leaveContext: () => leave(pending, host, cancel),
     readable: view.readable,
     get active() {
       return !!pending;
@@ -131,16 +129,20 @@ export function dialogs(
   };
 }
 
+// The command behind the Studio has ended: no later question comes from it.
+function finish(host: ReturnType<typeof inspectorHost>) {
+  host.listed = false;
+  return host.discard();
+}
 const isHistory = (q: Question) =>
   q.method === "select" && q.title === inspectorTitle && historyPage(q.options);
 function leave(
   q: Question | undefined,
-  listed: boolean,
   host: ReturnType<typeof inspectorHost>,
   cancel: () => void,
 ) {
   const page = q?.method === "select" && q.title === inspectorTitle;
-  if (!q || !(page || listed)) {
+  if (!q || !(page || host.listed)) {
     return host.discard() ? historyClosed : undefined;
   }
   cancel();

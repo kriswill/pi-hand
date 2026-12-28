@@ -224,7 +224,7 @@ const priced = await waitFor("in 200 (70.0% cached) · out 24 · ~$0.00038");
 assert.equal(priced.match(/› \/usage/g)?.length, 1);
 assert.match(priced, /› \/usage\n +Model +fixture/);
 assert.doesNotMatch(JSON.stringify(requests), /› \/status/);
-assert.match(priced, /model calls 2 · tool calls 1/);
+assert.match(priced, /replies 2 · tool calls 1/);
 assert.equal(requests.length, 2);
 assert.match(
   messageText(required(required(requests[1]).messages.at(-1))),

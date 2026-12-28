@@ -304,8 +304,7 @@ export class SessionSync {
     drafts.acknowledge(e.id, e.success);
     if (!e.success) {
       this.failure(e);
-      const needed = !session.ready || session.awaitingHistory;
-      if (needed && (part || e.command === "get_state")) {
+      if (!session.ready && (part || e.command === "get_state")) {
         this.failedRefresh();
       }
     } else {

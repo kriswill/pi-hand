@@ -72,14 +72,14 @@ wait_for 'Model: anthropic/'
 selected=${BASH_REMATCH[1]}
 [[ $initial != "$selected" ]]
 tm send-keys /status Enter
-wait_for 'model calls 0 · tool calls 0'
+wait_for 'replies 0 · tool calls 0'
 [[ $screen == *Anthropic* ]]
 tm send-keys /quit Enter
 wait_for 'EXIT=0'
 tm respawn-pane -k 'pi-hand; echo EXIT=$?; exec bash --norc'
 wait_for "$selected"
 tm send-keys /status Enter
-wait_for 'model calls 0 · tool calls 0'
+wait_for 'replies 0 · tool calls 0'
 [[ $screen == *"$selected"* && $screen != *"$initial"* ]]
 [[ $screen != *'Use /login to connect'* ]]
 tm send-keys /login Enter
@@ -99,7 +99,7 @@ echo '{"provider":"missing","id":"removed"}' >"$file"
 tm respawn-pane -k 'pi-hand; echo EXIT=$?; exec bash --norc'
 wait_for 'Saved model unavailable'
 tm send-keys /status Enter
-wait_for 'model calls 0 · tool calls 0'
+wait_for 'replies 0 · tool calls 0'
 tm send-keys /quit Enter
 wait_for 'EXIT=0'
 [[ $(cat "$file") == *removed* ]]
@@ -122,7 +122,7 @@ check_effort() {
     [[ $screen != *'Could not apply'* ]]
   fi
   tm send-keys /status Enter
-  wait_for 'model calls 0 · tool calls 0'
+  wait_for 'replies 0 · tool calls 0'
   [[ $screen == *"$saved · $expected · localtest"* ]]
   tm send-keys /quit Enter
   wait_for 'EXIT=0'
