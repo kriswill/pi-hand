@@ -7,6 +7,7 @@ import type { Event } from "./rpc.ts";
 import type { WaitingItem, WaitingQueue } from "./waiting.ts";
 
 type Host = {
+  windows: boolean;
   // The session and connection can take a prompt now.
   ready: () => boolean;
   // Show what Pi returned. The rest of the message says what it had sent.
@@ -78,8 +79,10 @@ export class QueueHandoff {
     const what = command ? "the command to finish" : "Pi to finish this step";
     return ` Waiting for ${what} · Esc cancels`;
   }
+  // On Windows, a request that Escape cancelled leaves that key to the run.
   get waiting() {
-    return this.wanted || this.pi.asking;
+    const over = this.host.windows && this.abandoned;
+    return this.wanted || (this.pi.asking && !over);
   }
   // On the way out of Pi or back into it.
   get moving() {

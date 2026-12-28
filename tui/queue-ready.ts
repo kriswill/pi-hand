@@ -8,7 +8,13 @@ export class QueueReady {
     private readonly client: Client,
     private readonly drafts: Drafts,
     private readonly owner: WaitingQueue,
+    private readonly windows: boolean,
   ) {}
+  // There is something for the stop key to stop.
+  get working() {
+    const { run, session } = this.client;
+    return run.busy || (this.windows && session.shell.running);
+  }
   // They belong to the session on screen.
   get valid() {
     const { session } = this.client;

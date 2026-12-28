@@ -72,7 +72,7 @@ for (const windows of [true, false]) {
     test(`restored draft guidance and idle Ctrl+C: windows=${windows}, length=${text.length}`, () => {
       const draft = new ReloadDraft();
       draft.capture(text, windows);
-      const { client, session, restart, keys, editor, sent } = fixture(
+      const { client, session, restart, press, editor, sent } = fixture(
         "synthetic",
         windows,
         draft,
@@ -88,7 +88,7 @@ for (const windows of [true, false]) {
         );
         expect(screen).not.toContain("Ctrl+C");
         expect(editor.getExpandedText()).toBe(text);
-        keys.handle("\u0003");
+        press("\u0003");
         expect(editor.getExpandedText()).toBe(windows ? text : "");
         expect(
           sent.some((command) => field(command, "type") === "prompt"),

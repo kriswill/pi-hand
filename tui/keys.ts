@@ -21,6 +21,9 @@ export class Keys {
     const { ui, editor, menu } = this.client;
     if (this.windows) {
       enableCtrlZ(ui);
+      // Ahead of every other reader of the key, on every surface.
+      const { inputGuard } = ui;
+      ui.inputGuard = (data) => this.copy(data) || !!inputGuard?.(data);
     }
     // Windows and WSL.
     if (menu.followUpKey === "Ctrl+Q") {
@@ -43,10 +46,22 @@ export class Keys {
     ui.addInputListener((data) => this.handle(data));
   }
 
+  // On Windows, Ctrl+C copies selected text and does nothing else. Escape stops,
+  // cancels and closes there.
+  private copy(data: string) {
+    if (!matchesKey(data, "ctrl+c")) {
+      return false;
+    }
+    if (!isKeyRelease(data) && !isKeyRepeat(data)) {
+      void this.client.ui.copyActiveSelectionToClipboard();
+    }
+    return true;
+  }
+
   // A console interrupt can arrive instead of (or alongside) the raw key.
   listenForShutdown(shutdown: () => void) {
     process.once("SIGTERM", shutdown);
-    const interrupt = this.windows ? () => this.handle("\u0003") : shutdown;
+    const interrupt = this.windows ? () => this.copy("\u0003") : shutdown;
     if (this.windows) {
       process.on("SIGINT", interrupt);
     } else {
@@ -209,14 +224,6 @@ export class Keys {
     if (matchesKey(data, "escape") && models.cancelPicker()) {
       return true;
     } else if (
-      this.windows &&
-      matchesKey(data, "ctrl+c") &&
-      menu.active &&
-      !menu.choosing
-    ) {
-      menu.dismiss();
-      redraw();
-    } else if (
       menu.handle(
         data,
         editor.getText(),
@@ -237,13 +244,19 @@ export class Keys {
     }
     return true;
   }
-  private interrupt() {
-    const { editor, api, run, redraw } = this.client;
+  private stop() {
+    const { api, run } = this.client;
     this.controls.playback.cancel();
-    if (run.busy) {
-      this.queue?.stop();
-      api.send({ type: "abort" });
-    } else if (!this.windows) {
+    if (!run.busy) {
+      return false;
+    }
+    this.queue?.stop();
+    api.send({ type: "abort" });
+    return true;
+  }
+  private interrupt() {
+    const { editor, redraw } = this.client;
+    if (!this.stop()) {
       const text = editor.getExpandedText();
       if (text) {
         // Private !! commands stay out of the history here too.
@@ -259,8 +272,8 @@ export class Keys {
     }
   }
   private runShortcut(data: string) {
-    const { exit, playback } = this.controls;
-    const { editor, chat, api, run } = this.client;
+    const { exit } = this.controls;
+    const { editor, chat, run } = this.client;
     if (matchesKey(data, "ctrl+o")) {
       if (!isKeyRepeat(data)) {
         chat.toggle();
@@ -274,12 +287,10 @@ export class Keys {
       this.interrupt();
     } else if (
       matchesKey(data, "escape") &&
-      run.busy &&
+      (run.busy || this.windows) &&
       !editor.isShowingAutocomplete()
     ) {
-      playback.cancel();
-      this.queue?.stop();
-      api.send({ type: "abort" });
+      return this.stop();
     } else if (matchesKey(data, "alt+enter")) {
       const draft = editor.getExpandedText();
       editor.setText("");
