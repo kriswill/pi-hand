@@ -101,30 +101,48 @@ export function emptyState(m: InspectorModel) {
   ];
   return [labels[m.state.filter] ?? "No entries", "Tab to change filter"];
 }
-function protection(e: Entry) {
-  if (e.role === "Private !!") {
-    return "Private command · local only";
+export const protection = (e: Entry) =>
+  e.reason ? `Protected · ${e.reason}` : "Protected";
+function protectedRow(m: InspectorModel, e: Entry, room: number) {
+  const why = note(protection(e));
+  const brief = note(e.reason ?? "Protected");
+  const last = m.snapshot.undo ? [undo(m.snapshot.redo)] : [];
+  const copy = press("y", "y", "Copy original text");
+  return fitRow(
+    room,
+    [why, ...last, copy],
+    [why, ...last],
+    [brief, ...last],
+    [why],
+    [brief],
+    [note("Protected")],
+  );
+}
+// The answer to a key that this entry does not take.
+export function refusal(e: Entry, key: string) {
+  if (!e.actions) {
+    return protection(e);
   }
-  if (e.latest) {
-    return "Latest turn · protected";
+  if (e.omitted) {
+    return "Omitted already · r restores it";
   }
-  return "Only eligible older Bash results and user images can change";
+  if (key === "r") {
+    return "Nothing to restore";
+  }
+  return e.picture
+    ? "An image can only be omitted"
+    : "No model draft for this entry · e writes a summary";
 }
 function actions(m: InspectorModel, room: number) {
   if (m.state.hive.marks.size) {
     return fitRow(room, [note("Clear marks to edit")]);
   }
   const e = m.entry;
-  if (m.state.expanded && e?.actions === "") {
-    return fitRow(
-      room,
-      [note(protection(e))],
-      [note("Older eligible Bash results and images only")],
-      [note("Protected · ? Help")],
-    );
-  }
   if (e?.picture) {
-    return imageActions(e.actions, m.state.expanded, room);
+    return imageActions(e, m.state.expanded, room);
+  }
+  if (e && !e.actions) {
+    return protectedRow(m, e, room);
   }
   return editActions(m, room);
 }
@@ -286,14 +304,16 @@ function withBack(m: InspectorModel, w: number) {
   return [primary, secondary];
 }
 
-function imageActions(keys: string, expanded: boolean, room: number) {
+function imageActions(e: Entry, expanded: boolean, room: number) {
+  const keys = e.actions;
   const action =
     keys === "r"
       ? press("r", "r", "Restore")
       : keys === "d"
         ? press("d", "d", "Omit")
-        : note("");
-  return fitRow(room, [relabel(expand, expanded ? "Back" : "Enlarge"), action]);
+        : note(protection(e));
+  const view = relabel(expand, expanded ? "Back" : "Enlarge");
+  return fitRow(room, [view, action], [action], [view]);
 }
 
 function hiveControls(m: InspectorModel, w: number) {
@@ -344,11 +364,14 @@ function hiveHints(m: InspectorModel, w: number): [ControlRow, ControlRow] {
   }
   if (!m.entry.actions) {
     const editable = press("f", "f", "Find editable commands and images");
+    const find = relabel(editable, "Find editable entries");
+    const last = m.snapshot.undo ? [undo(m.snapshot.redo)] : [];
     return [
       fitRow(
         w,
-        m.snapshot.undo ? [editable, undo(m.snapshot.redo)] : [editable],
-        [relabel(editable, "Find editable entries")],
+        [note(protection(m.entry)), find, ...last],
+        [editable, ...last],
+        [find],
       ),
       controls,
     ];

@@ -23,7 +23,7 @@ import type {
   ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { uncounted } from "./edit-display.ts";
-import { ordinaryBash } from "./inventory.ts";
+import { changedElsewhere, inLatest, ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
 import {
   projectedRows,
@@ -203,7 +203,7 @@ function attachments(
       originalTokens: estimateTokens({ ...m, content: [part] }),
       tokens: omitted ? 0 : estimateTokens({ ...m, content: [part] }),
       omitted,
-      actions: target ? (omitted ? "r" : "d") : "",
+      ...imageRights(target, omitted, older),
       picture,
       bytes,
       role: "Image",
@@ -228,6 +228,26 @@ function allocateMarkers(photos: Array<Entry>, text: number, working: number) {
     marker.tokens = through - allocated;
     allocated = through;
   }
+}
+function reason(view: View, entry: Entry, row: Row, next?: Row) {
+  if (entry.actions) {
+    return undefined;
+  }
+  if (row.message.role === "bashExecution") {
+    return row.message.excludeFromContext
+      ? "private, never sent"
+      : "a command you ran yourself";
+  }
+  return (
+    view.reasons.get(row.id) ??
+    view.reasons.get(next?.id ?? "") ??
+    "not a command or image"
+  );
+}
+function imageRights(target: unknown, omitted: boolean, older: boolean) {
+  return target
+    ? { actions: omitted ? "r" : "d" }
+    : { actions: "", reason: older ? changedElsewhere : inLatest };
 }
 // Count each source once. A Bash cell owns its call and result; an image
 // owns its own bytes and token estimate, not the surrounding user text.
@@ -264,6 +284,8 @@ function inventoryEntries(
       annotateResult(links, entry, grouped ? next : row);
     }
     entry.latest = latest >= 0 && i >= latest;
+    const result = grouped ? next : undefined;
+    entry.reason = reason(view, entry, row, result);
     const photos = attachments(row, entry, view, i < latest, targets);
     const original = estimateTokens(row.message);
     const working = costs.get(row.id) ?? 0;
@@ -276,10 +298,10 @@ function inventoryEntries(
       0,
       working - photos.reduce((n, p) => n + (p.tokens ?? 0), 0),
     );
-    if (grouped && next) {
-      bind(joins, row, next, entry);
-      entry.originalTokens += estimateTokens(next.message);
-      entry.tokens += costs.get(next.id) ?? 0;
+    if (result) {
+      bind(joins, row, result, entry);
+      entry.originalTokens += estimateTokens(result.message);
+      entry.tokens += costs.get(result.id) ?? 0;
       i++;
     }
     entries.push(...photos.reverse(), entry);

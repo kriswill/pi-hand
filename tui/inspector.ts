@@ -12,6 +12,7 @@ import {
   original,
   scrollDelta,
 } from "./inspector-model.ts";
+import { refusal } from "./inspector-hints.ts";
 import { InspectorView, layout } from "./inspector-view.ts";
 
 function search(m: InspectorModel, key: string, data: string) {
@@ -256,6 +257,8 @@ export class Inspector implements Component {
         .finally(() => this.redraw());
     } else if (key.length === 1 && entry.actions.includes(key)) {
       this.choose(`${key}:${m.rows[m.position]}`);
+    } else if (["s", "e", "d", "r"].includes(key)) {
+      m.notice = refusal(entry, key);
     }
   }
   private move(key: string) {

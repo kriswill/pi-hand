@@ -220,7 +220,7 @@ test("old snapshots distinguish checkpoint and branch summaries, with protection
       role.endsWith("Summary") ? "Working: Summary" : "Working: Included",
     );
     expect(draw()).not.toContain("~0 tokens");
-    expect(key("\r")).toContain("Only eligible older Bash");
+    expect(key("\r")).toContain("│ Protected  u Undo last edit");
   }
 });
 test("a matching prefix followed by no results and a resize restores the old reading anchor", () => {

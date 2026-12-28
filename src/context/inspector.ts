@@ -51,6 +51,8 @@ export interface Entry {
   body: string;
   summary: string;
   actions: string;
+  // The rule that keeps it as it is, if nothing can be done with it.
+  reason?: string;
   bytes: number;
   time: number;
   omitted: boolean;
@@ -134,6 +136,10 @@ function entry(raw: string): Entry {
     body: text(obj, "body"),
     summary: text(obj, "summary"),
     actions: text(obj, "actions"),
+    reason:
+      typeof obj.reason === "string"
+        ? localText(obj.reason).replaceAll(/\s+/gu, " ")
+        : undefined,
     bytes,
     time,
     omitted,

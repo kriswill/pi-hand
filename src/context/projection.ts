@@ -203,7 +203,7 @@ export function inspectProjection(
   manager: Pick<ExtensionContext["sessionManager"], "getBranch">,
   projection: SessionProjection,
 ) {
-  const { rows, pairs } = inventory(projection);
+  const { rows, pairs, reasons } = inventory(projection);
   const state = replay(activeDecisions(manager));
   const { active, images } = state;
   let { undo } = state;
@@ -226,6 +226,7 @@ export function inspectProjection(
     ...state,
     rows,
     pairs,
+    reasons,
     undo,
     imageUndo: checkImages(rows, images, state.imageUndo),
   };

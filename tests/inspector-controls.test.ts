@@ -192,7 +192,7 @@ test("protected, hidden and draft states offer only their own controls", () => {
   entry.actions = "";
   m.state.expanded = true;
   for (const width of [narrow, wide]) {
-    expect(reachable(width, primary)).toEqual([]);
+    expect(reachable(width, primary)).toEqual(width === wide ? ["y"] : []);
   }
   m.state.expanded = false;
   m.select(0);
