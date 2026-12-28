@@ -8,6 +8,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,6 +41,12 @@ function sandbox() {
     join(import.meta.dir, "../dev/native.ts"),
     client ?? "",
   ];
+  const today = [
+    process.execPath,
+    ...bunFlags,
+    join(import.meta.dir, "../tui/main.ts"),
+  ];
+  const size = { cols: 130, rows: 40 };
   return {
     home,
     cwd,
@@ -47,12 +54,10 @@ function sandbox() {
     env,
     project: join(cwd, ".pi-hand/config.toml"),
     start: (args: Array<string>, more: NodeJS.ProcessEnv = {}) =>
-      nativeTerminal(
-        [...command, ...args],
-        cwd,
-        { ...env, ...more },
-        { cols: 130, rows: 40 },
-      ),
+      nativeTerminal([...command, ...args], cwd, { ...env, ...more }, size),
+    /** Today's client asks the same before it starts. */
+    startToday: (args: Array<string>) =>
+      nativeTerminal([...today, ...args], cwd, env, size),
     /** Without a terminal: what it says and how it ends. */
     async refuse(args: Array<string>) {
       const run = Bun.spawn([...command, ...args], {
@@ -186,6 +191,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       [["--nope"], 1, /^Unsupported option: --nope\n$/u],
       [["--model"], 1, /^Missing value for --model\n$/u],
       [["--hand-settings", "{}"], 1, /is internal/u],
+      [["--approve"], 1, /asks about trust itself/u],
       [["--workspace"], 1, /not in this preview/u],
       [["--resume", "0123abcd"], 1, /No matching saved session/u],
       [["--config", "none.toml"], 1, /file not found\. Nothing was started/u],
@@ -219,6 +225,64 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       await terminal.waitFor("Enter sends");
       await quit(terminal);
     });
+  },
+
+  // Both clients ask before Pi starts, because Pi itself would not.
+  async trust(box) {
+    await configure(box.agent);
+    const saved = join(box.agent, "trust.json");
+    const loaded = join(box.home, "loaded");
+    mkdirSync(join(box.cwd, ".pi/extensions"), { recursive: true });
+    writeFileSync(
+      join(box.cwd, ".pi/extensions/mark.js"),
+      `import { appendFileSync } from "node:fs";
+export default () => appendFileSync(${JSON.stringify(loaded)}, "x");`,
+    );
+    const ran = () => {
+      const did = existsSync(loaded);
+      rmSync(loaded, { force: true });
+      return did;
+    };
+    for (const start of [box.start, box.startToday]) {
+      const begin = () => start(model);
+      if (process.platform !== "win32") {
+        await during(await begin(), async ({ keys, waitFor, exit }) => {
+          await waitFor("Type 1, 2 or 3");
+          keys("C-c");
+          assert.notEqual(await exit(5000), undefined);
+        });
+        assert.ok(!ran(), "Pi started");
+      }
+      for (const [key, trusted] of [
+        ["3", false],
+        ["2", true],
+        ["1", true],
+      ] as const) {
+        await during(await begin(), async (terminal) => {
+          const { keys, waitFor } = terminal;
+          await waitFor("Type 1, 2 or 3");
+          await waitFor(box.cwd);
+          // Enter alone chooses nothing.
+          keys("Enter");
+          await waitFor(/Type 1, 2 or 3.*\n.*Type 1, 2 or 3/u);
+          assert.ok(!ran(), "Pi started");
+          keys(key, "Enter");
+          await waitFor(/Enter sends|Ask anything/u);
+          await quit(terminal);
+        });
+        assert.equal(ran(), trusted, `after ${key}`);
+        assert.equal(existsSync(saved), key === "1");
+      }
+      assert.deepEqual(JSON.parse(readFileSync(saved, "utf8")), {
+        [box.cwd]: true,
+      });
+      await during(await begin(), async (terminal) => {
+        await terminal.waitFor(/Enter sends|Ask anything/u);
+        await quit(terminal);
+      });
+      assert.ok(ran(), "It was remembered");
+      rmSync(saved);
+    }
   },
 
   async login(box) {

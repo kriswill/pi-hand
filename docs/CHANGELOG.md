@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The standalone terminal asks whether to trust a folder that has its own Pi settings, skills or extensions, before it starts Pi: remember it, for this session only, or continue without. Before, it left them out without a word.
 - Picture previews in the standalone terminal are faster, and the PNG copies sent to Kitty-compatible terminals are smaller. A bundled WebAssembly module draws them, along with the header and activity animation. It has no access to files, the network or the terminal.
 
 ## 0.6.1

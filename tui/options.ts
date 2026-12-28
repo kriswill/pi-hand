@@ -36,11 +36,16 @@ export const usage = `pi-hand [--demo | Pi session options]
 First run: /login connects a provider (including Anthropic); /model selects a model.
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
-export function options(argv: Array<string>, pin?: string): Options {
+export function options(
+  argv: Array<string>,
+  pin?: string,
+  trust: Array<string> = [],
+): Options {
   const { args, workspace, telemetry, short } = parseLaunch(argv, usage);
   if (pin) {
     args.push(pinFlag, pin);
   }
+  args.push(...trust);
   if (workspace && process.platform === "win32") {
     throw Error("--workspace is not supported on Windows.");
   }

@@ -58,8 +58,12 @@ function isLocal([first, ...more]: Array<string>) {
 }
 async function startNative(args: Array<string>, pin?: string) {
   const { devNative } = await import("./scripts/dev-native.ts");
+  const { settleTrust } = await import("./src/config/trust.ts");
   try {
-    await devNative(args, pin);
+    const trust = settleTrust(args, root);
+    if (trust) {
+      await devNative(args, trust, pin);
+    }
   } catch (error) {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,

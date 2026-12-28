@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { prepare } from "../src/config/launch.ts";
+import { settleTrust } from "../src/config/trust.ts";
 import { bunFlags } from "../tui/platform.ts";
 import { nativeEnv, shellCommand } from "./native-env.ts";
 
@@ -50,10 +51,15 @@ async function main() {
     );
     return;
   }
+  const trust = settleTrust(chosen.args, process.cwd());
+  if (!trust) {
+    return;
+  }
   await become(
     [client, ...chosen.args],
     nativeEnv({
       pin: chosen.pin,
+      trust,
       extension: "src/standalone.ts",
       command: shellCommand(join(import.meta.dir, "native.ts"), client),
     }),

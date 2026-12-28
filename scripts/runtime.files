@@ -37,6 +37,7 @@ src/config/show.ts
 src/config/source.ts
 src/config/state.ts
 src/config/toml.ts
+src/config/trust.ts
 src/context/batch.ts
 src/context/browser.ts
 src/context/capabilities.ts

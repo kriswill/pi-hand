@@ -69,15 +69,17 @@ type Next = {
   draft: string;
   note: string;
 };
+/** What the user chose before the first client started. It holds for all of them. */
+type Settled = { pin?: string | undefined; trust: Array<string> };
 function start(
   binary: string,
   args: Array<string>,
-  pin: string | undefined,
+  { pin, trust }: Settled,
   heard: (message: object) => void,
 ) {
   const child = Bun.spawn([binary, ...args], {
     env: {
-      ...nativeEnv({ pin, extension, command: "bun start --native" }),
+      ...nativeEnv({ pin, trust, extension, command: "bun start --native" }),
       PI_HAND_DEV: "1",
     },
     stdio: ["inherit", "inherit", "pipe", "pipe"],
@@ -218,7 +220,7 @@ class Dev {
   constructor(
     private readonly folder: string,
     private readonly args: Array<string>,
-    private readonly pin?: string,
+    private readonly settled: Settled,
   ) {
     this.builds = new Builds(this.blood, folder, (message) =>
       this.client?.tell(message),
@@ -235,7 +237,7 @@ class Dev {
   }
   private async play({ binary, args, draft, note }: Next) {
     this.handover = undefined;
-    this.client = start(binary, args, this.pin, (message) => {
+    this.client = start(binary, args, this.settled, (message) => {
       this.heard(message);
     });
     if (draft) {
@@ -307,7 +309,11 @@ class Dev {
   }
 }
 
-export async function devNative(args: Array<string>, pin?: string) {
+export async function devNative(
+  args: Array<string>,
+  trust: Array<string>,
+  pin?: string,
+) {
   if (process.platform === "win32") {
     throw Error(
       "bun start --native does not work on Windows yet. Build the client and use dev/native.ts.",
@@ -315,7 +321,7 @@ export async function devNative(args: Array<string>, pin?: string) {
   }
   const folder = await mkdtemp(join(tmpdir(), "pi-hand-native-"));
   try {
-    process.exitCode = await new Dev(folder, args, pin).run();
+    process.exitCode = await new Dev(folder, args, { pin, trust }).run();
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

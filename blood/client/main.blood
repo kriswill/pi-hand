@@ -174,11 +174,13 @@ struct Given {
     extension: str,
     /// The settings files that this session may read, for our extension alone.
     settings: str,
+    /// Pi's option for the user's answer about trusting the folder, or nothing.
+    trust: str,
     /// How the user started pi-hand, ready for a shell.
     command: str,
 }
 
-fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND", "PI_HAND_DEV"] }
+fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_TRUST", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND", "PI_HAND_DEV"] }
 
 /// The program is Bun when Pi is a script. The project's .env and bunfig.toml are not ours.
 fn through_bun(script: str) -> Vec<str> { ["--no-env-file", if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }, script.clone()] }
@@ -188,7 +190,7 @@ fn given() -> Option<Given> needs { std.sys.Env } {
     .Some(Given {
         program: std.sys.Env.var("PI_HAND_PI") ?? "pi",
         before: match std.sys.Env.var("PI_HAND_PI_ENTRY") { .Some(entry) => through_bun(entry), .None => [] },
-        extension, settings: std.sys.Env.var("PI_HAND_SETTINGS") ?? "", command: std.sys.Env.var("PI_HAND_COMMAND") ?? "",
+        extension, settings: std.sys.Env.var("PI_HAND_SETTINGS") ?? "", trust: std.sys.Env.var("PI_HAND_TRUST") ?? "", command: std.sys.Env.var("PI_HAND_COMMAND") ?? "",
     })
 }
 
@@ -269,6 +271,7 @@ fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { 
             own.push("--hand-settings")
             own.push(g.settings.clone())
         }
+        if !g.trust.is_empty() { own.push(g.trust.clone()) }
         let args = g.before.clone()
         args.append_cloned(pi_args(g.extension, own, l.telemetry))
         let app = App.new(site.cwd, site.home, std.os.windows(), expected)
