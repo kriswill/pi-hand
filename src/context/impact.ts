@@ -110,25 +110,34 @@ type Summary = Extract<Decision, { action: "summary" }>;
 // readable Confirmation has 24 body cells (32 columns − 2 outer − 6 card).
 const internalBreak =
   /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Bopomofo}]/u;
-const hidden = /[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}⟦⟧␠⟨⟩\u2800]/u;
+const hidden =
+  /[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}⟦⟧␠⟨⟩\u2800\u2E3A\u2E3B]/u;
+// Skin tones, flags and marks: terminals disagree with Pi on the cells that the
+// cluster takes, or show nothing for the part alone.
+const joined = /.\p{Emoji_Modifier}|\p{RI}{2}/u;
+const part = /[\p{M}\p{Emoji_Modifier}\p{RI}]/u;
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function visibleWord(word: string) {
   let shown = "";
   for (const { segment } of graphemes.segment(word)) {
-    if (
-      hidden.test(segment) ||
-      /^\p{M}/u.test(segment) ||
-      !visibleWidth(segment)
-    ) {
-      for (const c of segment) {
-        shown += `⟨U+${c.codePointAt(0)?.toString(16).toUpperCase()}⟩`;
-      }
-    } else {
-      shown += segment;
-    }
+    const certain =
+      !hidden.test(segment) &&
+      !joined.test(segment) &&
+      !/^\p{M}/u.test(segment) &&
+      visibleWidth(segment);
+    shown += certain ? segment : Array.from(segment, spelled).join("");
   }
   return shown;
 }
+// Between marks, a character stands alone and has a width of its own.
+const spelled = (c: string) =>
+  hidden.test(c) || part.test(c) || !visibleWidth(c)
+    ? `⟨U+${c.codePointAt(0)?.toString(16).toUpperCase()}⟩`
+    : c;
+// Without a break inside, there is nothing to join.
+const breaks = (shown: string) =>
+  visibleWidth(shown) > 24 ||
+  (internalBreak.test(shown) && [...graphemes.segment(shown)].length > 1);
 function displayResult(text: string) {
   const hints = new Set<string>();
   const result = text
@@ -141,7 +150,7 @@ function displayResult(text: string) {
       if (word.replaceAll(" ", "␠") !== shown) {
         hints.add("⟨U+…⟩ = code point");
       }
-      if (internalBreak.test(shown) || visibleWidth(shown) > 24) {
+      if (breaks(shown)) {
         hints.add("⟦…⟧ = join lines");
         return `⟦${shown}⟧`;
       }
@@ -229,8 +238,14 @@ export function nameOf(view: View, pair: Pair) {
     ? localText(command).slice(0, 160).replaceAll(/\s+/g, " ").trim()
     : pair.description;
 }
-export const quoted = (name: string) =>
-  `‹${stripTerminalSequences(truncateToWidth(name, 40, "…"))}›`;
+// A name is only a label, so what makes an emoji's width uncertain goes.
+export const quoted = (name: string) => {
+  const plain = name.replaceAll(
+    /[\p{Emoji_Modifier}\p{RI}\p{Default_Ignorable_Code_Point}]/gu,
+    "",
+  );
+  return `‹${stripTerminalSequences(truncateToWidth(plain, 40, "…"))}›`;
+};
 const verbs = { exclude: "Omit", restore: "Restore", summary: "Shorten" };
 export const editTitle = (
   view: View,

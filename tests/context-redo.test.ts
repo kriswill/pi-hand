@@ -14,6 +14,7 @@ import { required } from "./required.ts";
 
 function session() {
   const s = state();
+  const messages: Array<string> = [];
   const pair = required([...readView(s).pairs.values()][0]);
   const save = (data: unknown) =>
     s.append({ type: "custom", customType: kind, data });
@@ -29,6 +30,7 @@ function session() {
   // What the confirmation of /hand context undo asks, answered with yes.
   const undo = async () => {
     const titles: Array<string> = [];
+    messages.length = 0;
     const pi = api({
       on: hooks().on,
       getFlag: () => false,
@@ -42,8 +44,9 @@ function session() {
       hasPendingMessages: () => false,
       ui: {
         notify() {},
-        confirm: (title: string) => {
+        confirm: (title: string, message: string) => {
           titles.push(title);
+          messages.push(message);
           return Promise.resolve(true);
         },
       },
@@ -52,8 +55,9 @@ function session() {
     return titles.join("");
   };
   const { id, digest } = pair;
-  const decide = (action: string) => save({ v: 1, id, digest, action });
-  return { s, decide, undo, key };
+  const decide = (action: string, more = {}) =>
+    save({ v: 1, id, digest, action, ...more });
+  return { s, decide, undo, key, messages };
 }
 test("undo, redo and undo again each name what the key does next", async () => {
   const { decide, undo, key, s } = session();
@@ -67,4 +71,17 @@ test("undo, redo and undo again each name what the key does next", async () => {
   expect(await undo()).toStartWith("Redo: ");
   expect(readView(s).active.size).toBe(1);
   expect(key()).toContain("u Undo last edit");
+});
+test("undo shows the summary that comes back with the marks and the name it is saved with", async () => {
+  const { decide, undo, s, messages } = session();
+  const text = "Passed\u200B 👍🏽  37";
+  decide("summary", { text, origin: "model", authorization: "confirmed" });
+  decide("exclude");
+  await undo();
+  expect(messages.join("")).toContain(
+    "[Manual summary of Bash output] Passed⟨U+200B⟩ 👍⟨U+1F3FD⟩␠␠37",
+  );
+  const [saved] = readView(s).active.values();
+  expect(saved).toMatchObject({ action: "summary", text });
+  expect(saved).not.toHaveProperty("origin");
 });

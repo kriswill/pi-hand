@@ -11,6 +11,7 @@ import {
   user,
 } from "./context-fixture.ts";
 import { required } from "./required.ts";
+import { Screen } from "./terminal-screen.ts";
 import { fixture } from "./session-fixture.ts";
 
 const fill = (text: string) => text.repeat(500).slice(0, 499) + "x";
@@ -20,6 +21,8 @@ const samples = {
   Chinese: "漢".repeat(500),
   Korean: fill("안녕을 오늘은 "),
   mixed: fill("build 成功 with 警告 "),
+  "single wide characters": "漢 ".repeat(249) + "漢x",
+  "ordinary emoji": fill("done 🚀 and ✅ "),
 };
 function ask(text: string, description: string) {
   const manager = state([
@@ -93,6 +96,62 @@ for (const [name, text] of Object.entries(samples)) {
     expect(keys.handle("\r")?.consume).not.toBe(true);
   });
 }
+// What the terminal draws, not what Pi calculates. Each row has its place, so
+// what runs over the edge is overwritten.
+function grid(rows: Array<string>, cluster: boolean) {
+  const screen = new Screen(80, 24, () => {});
+  screen.vt.vtWrite(
+    Buffer.from(
+      `\u001b[?2027${cluster ? "h" : "l"}` +
+        rows.map((row, y) => `\u001b[${y + 1};1H\u001b[2K${row}`).join(""),
+    ),
+  );
+  return screen.text();
+}
+const decode = (shown: string) =>
+  shown
+    .replaceAll(/⟦|⟧/gu, "")
+    .replaceAll(/⟨U\+([0-9A-F]+)⟩/gu, (_, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    );
+for (const [name, text] of Object.entries({
+  "skin tones": "👍🏽".repeat(12) + "HIDDEN" + "漢".repeat(300),
+  flags: "🇩🇪".repeat(8) + "HIDDEN" + "漢".repeat(200),
+  families: "👨‍👩‍👧".repeat(8) + "HIDDEN" + "漢".repeat(200),
+  hearts: "❤️".repeat(12) + "HIDDEN" + "漢".repeat(200),
+  keycaps: "1️⃣".repeat(8) + "HIDDEN" + "漢".repeat(200),
+  dashes: "\u2E3B".repeat(12) + "HIDDEN" + "漢".repeat(200),
+})) {
+  for (const cluster of [false, true]) {
+    test(`the terminal shows all that is saved: ${name}, clusters ${cluster ? "on" : "off"}`, () => {
+      const { draw, dialog } = ask(text, "Run checks");
+      const rows = draw();
+      expect(dialog.readable()).toBe(true);
+      const seen = grid(rows, cluster).split("\n");
+      expect(decode(joined(seen))).toContain(text);
+      // No row lost or moved its frame.
+      const framed = rows.filter((r) => r.includes("│")).length;
+      expect(seen.filter((r) => /^ *│.*│$/u.test(r))).toHaveLength(framed);
+    });
+  }
+}
+test("a name in the title keeps no emoji of uncertain width", () => {
+  expect(quoted("Run 👍🏽 ❤️ 🇩🇪 checks")).toBe("‹Run 👍 ❤  checks›");
+});
+test("join marks stand only around a word that can break", () => {
+  const { message } = ask("漢 한 漢字 plain", "Run checks");
+  expect(message).toContain("漢 한 ⟦漢字⟧ plain");
+});
+test("the size that is needed is never cut off", () => {
+  const { draw, dialog } = ask(samples.Chinese, "Run checks");
+  for (let width = 8; width < 80; width++) {
+    const notice = draw(width, 3).join("\n");
+    const [, columns = "", rows = ""] = /(\d+)×(\d+)(?!\d)/u.exec(notice) ?? [];
+    expect(notice).not.toContain("…");
+    draw(Number(columns), Number(rows));
+    expect(dialog.readable()).toBe(true);
+  }
+});
 test("a terminal that is too small is told the size that works", () => {
   const { draw, dialog, sent, keys } = ask(samples.Chinese, "Run checks");
   for (const width of [32, 60, 80]) {

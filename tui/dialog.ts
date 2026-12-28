@@ -305,13 +305,20 @@ const unreadable = (
   note: string | undefined,
   width: number,
   { columns, rows }: Size,
-) =>
-  width < 8
-    ? ["Resize", ""]
-    : [
-        `${note ?? "Esc cancels"} · Needs ${columns}×${rows}`,
-        "Input blocked. Resize to review.",
-      ];
+) => {
+  const size = `${columns}×${rows}`;
+  if (width < 8) {
+    return ["Resize", size];
+  }
+  const esc = note ?? "Esc cancels";
+  const blocked = "Input blocked. Resize to review.";
+  const line = `${esc} · Needs ${size}`;
+  return visibleWidth(line) <= width
+    ? [line, blocked]
+    : visibleWidth(size) + 6 <= width
+      ? [`Needs ${size}`, esc, blocked]
+      : [esc, size, blocked];
+};
 const fits = (rows: ReadonlyArray<string>, width: number, height: number) =>
   rows.length > 0 &&
   rows.length <= height &&

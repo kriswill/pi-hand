@@ -256,7 +256,7 @@ test("the wrapped decision alone distinguishes a soft break from a submitted spa
   const { show } = host();
   for (const width of [24, 25, 26, 48, 62, 72]) {
     const emoji = "a 👩‍🚀 q\u0301";
-    expect(show(emoji)).toContain("⟨U+1F469⟩⟨U+200D⟩⟨U+1F680⟩");
+    expect(show(emoji)).toContain("👩⟨U+200D⟩🚀");
     for (const text of [
       emoji,
       ...[24, 25, 26].flatMap((length) => [

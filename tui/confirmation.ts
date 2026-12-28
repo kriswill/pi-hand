@@ -70,16 +70,17 @@ function card(
   const top = edge("╭" + "─".repeat(width - 2) + "╮"),
     bottom = edge("╰" + "─".repeat(width - 2) + "╯");
   if (fit === "tight") {
-    const room = body - 2 * buttonWidth - gap - 2;
+    // The buttons end with a blank.
+    const room = body - 2 * buttonWidth - gap - 1;
     const keys =
-      [hint, "← → Enter Esc", "Esc"].find((s) => visibleWidth(s) <= room) ?? "";
+      (note ? [hint, "Esc off"] : [hint, "← → Enter Esc", "Esc"]).find(
+        (s) => visibleWidth(s) <= room,
+      ) ?? "";
     return [
       top,
       ...wrap(title).map((s) => row(edge(s))),
       ...wrap(message).map((s) => row(paint("text", s))),
-      row(
-        `${buttons}  ${paint("muted", note && keys !== hint ? "Esc off" : keys)}`,
-      ),
+      row(`${buttons} ${paint("muted", keys)}`),
       bottom,
     ];
   }

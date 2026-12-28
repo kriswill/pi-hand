@@ -373,8 +373,14 @@ async function reverse(
     state.reviewing = false;
   }
 }
-async function edit(request: Request, view: View, decision: Decision) {
+async function edit(request: Request, view: View, wanted: Decision) {
   const { pi, manager, ctx, state, notify } = request;
+  // What is saved, so that the question shows the same: the user's decision.
+  const {
+    origin: _origin,
+    authorization: _authorization,
+    ...decision
+  } = wanted;
   const pair = present(view.pairs.get(decision.id));
   const confirmed = await confirm(
     request,
@@ -393,12 +399,7 @@ async function edit(request: Request, view: View, decision: Decision) {
   if (readView(manager).pairs.get(pair.id)?.digest !== pair.digest) {
     return notify("Session changed; preview again.");
   }
-  const {
-    origin: _origin,
-    authorization: _authorization,
-    ...manual
-  } = decision;
-  saveEdit(pi, ctx, manual, "operator");
+  saveEdit(pi, ctx, decision, "operator");
   if (decision.action === "summary") {
     request.kept?.delete(decision.id);
   }
