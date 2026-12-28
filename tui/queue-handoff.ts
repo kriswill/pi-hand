@@ -166,6 +166,10 @@ export class QueueHandoff {
       }
       return;
     }
+    // An extension there that never asks leaves the old name standing.
+    if (this.hold.latest === from) {
+      this.hold.latest = id;
+    }
     const ahead = this.ahead?.session === id ? this.ahead.events : [];
     if (!ahead.length) {
       this.lose();
@@ -198,6 +202,7 @@ export class QueueHandoff {
     if (left.length) {
       this.host.park(from, left);
     }
+    ahead.forEach(this.claim);
   }
   private arrive(events: ReadonlyArray<Event>) {
     for (const e of events) {
@@ -266,17 +271,12 @@ export class QueueHandoff {
   receive(e: Event) {
     this.look();
     const events = this.ahead?.events;
-    if (!events || this.belongs(e, events)) {
+    if (!events) {
       this.pi.receive(e);
     } else if (matters(e)) {
       events.push(e);
     }
     this.track(e);
-  }
-  // A reply that Pi gave before it opened the next session came before that
-  // session's question. Only a prompt that the old queue lists is an exception.
-  private belongs(e: Event, later: ReadonlyArray<Event>) {
-    return e.type === "response" && !!e.id && this.pi.took(e.id, later);
   }
   private track(e: Event) {
     switch (e.type) {
@@ -309,11 +309,15 @@ export class QueueHandoff {
     }
   }
   private replied(e: Extract<Event, { type: "response" }>) {
-    if (e.id && this.pi.owns(e.id)) {
-      this.host.claim(e.id);
-    }
+    this.claim(e);
     this.answered(e);
   }
+  // What Pi's queue has here is no draft of the session before.
+  private readonly claim = (e: Event) => {
+    if (e.type === "response" && e.id && this.pi.owns(e.id)) {
+      this.host.claim(e.id);
+    }
+  };
   // What a Stop left here follows the user's next prompt, never leads it.
   private answered(e: Extract<Event, { type: "response" }>) {
     if (e.id && e.id === this.returning?.id) {

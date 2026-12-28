@@ -114,12 +114,13 @@ describe("a session that is left before the client knew it", () => {
     }
   });
 });
-test("a prompt that the old session listed stays with that session", () => {
+test("an equal text that an extension queued before the switch keeps nothing back", () => {
   using h = queued();
   const id = mine(h);
+  // Not the user's: Pi has not read that one yet.
   update(h, "mine");
-  h.pi.restart("next");
-  update(h, "X");
+  moves(h);
+  update(h, "mine");
   h.pi.emit({
     type: "response",
     command: "prompt",
@@ -128,9 +129,27 @@ test("a prompt that the old session listed stays with that session", () => {
     data: { disposition: "queued" },
   });
   verify(h, "next");
-  expect(rows(h)).toEqual([["X", undefined]]);
-  expect(parkedPictures(h)).toEqual(["mine", 1]);
+  expect(rows(h)).toEqual([["mine", 1]]);
   expect(h.drafts.hasParked).toBe(false);
+});
+test("a prompt that two switches overtook is queued, and no draft as well", () => {
+  using h = queued();
+  mine(h);
+  moves(h);
+  verify(h, "next");
+  expect(h.drafts.hasParked).toBe(true);
+  moves(h, "third");
+  h.pi.read();
+  verify(h, "third");
+  expect(rows(h)).toEqual([["mine", 1]]);
+  expect(h.drafts.hasParked).toBe(false);
+});
+test("a next session whose extension never asks has a count too", () => {
+  using h = queued();
+  h.sync.refresh(true);
+  verify(h, "next");
+  h.pi.push("X");
+  expect(h.queue?.handoff.total).toBe(1);
 });
 
 function crossed(...extra: Array<string>) {

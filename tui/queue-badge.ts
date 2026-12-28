@@ -12,7 +12,6 @@ type Host = {
   text: () => { count: string; notice: string } | undefined;
   click: () => void;
 };
-// One slot above the prompt: the open list, or how many prompts wait.
 // Left out while the count takes no click.
 export const clickHint = " · click count to ";
 export const shown = (notice: string, open: boolean) =>
@@ -21,6 +20,7 @@ export const unsent = (lane: Lane | undefined, key: string) =>
   lane
     ? ` Unsent · ${lane === "followUp" ? `${key} later` : "Enter steers"}`
     : "";
+// One slot above the prompt: the open list, or how many prompts wait.
 export function queueBadge(host: Host) {
   // Blank rows drawn above a list that has a fixed slot.
   let gap = 0;

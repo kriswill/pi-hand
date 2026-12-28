@@ -250,24 +250,6 @@ export class PiQueue {
     const all = [...this.suspects.splice(0), ...rows];
     return { rows: all.map(left(true)), sent: total - rows.length };
   }
-  private listed(sent: Sent) {
-    const row = choose(sent, this.sending.values());
-    return row && { exact: same(row, sent.input) };
-  }
-  // Whether a prompt went into this queue, though its reply comes after another
-  // session's events. Pi lists a prompt right before that reply.
-  took(id: string, later: ReadonlyArray<Event>) {
-    const sent = this.sending.get(id);
-    const row = sent && this.listed(sent);
-    if (!row) {
-      return false;
-    }
-    const lane = sent.input.lane === "steer" ? "steering" : "followUp";
-    const there = later.flatMap((e) =>
-      e.type === "queue_update" ? e[lane] : [],
-    );
-    return !there.length || (row.exact && !there.includes(wording(sent.input)));
-  }
   // The session that gave this reply is gone, and so is what it had queued.
   missed(e: Extract<Event, { type: "response" }>): Array<Left> {
     const { id = "" } = e;
@@ -294,11 +276,10 @@ export class PiQueue {
     const open = asked && !asked.cleared && asked.refused === undefined;
     this.asked = open ? { id: asked.id } : undefined;
     this.leaving = undefined;
-    for (const [id, sent] of this.sending) {
-      if (this.listed(sent)?.exact) {
-        this.sending.delete(id);
-      }
-      sent.fresh.length = 0;
+    // Pi replies right after the update that lists a prompt. So one without a
+    // reply is not among the rows seen here, whatever their text.
+    for (const { fresh } of this.sending.values()) {
+      fresh.length = 0;
     }
     this.rows = [];
     return [...lost, ...rows.map(left(sure))];

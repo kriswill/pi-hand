@@ -323,7 +323,7 @@ test("an extension's prompt listed just before keeps no owner", () => {
   // Also while a slow command has no reply yet.
   expect(owners([look, command], ...events)).toEqual([undefined, 1]);
 });
-test("a prompt without a reply belongs to the next session only if that lists it", () => {
+test("a prompt without a reply belongs to the session that replies", () => {
   // Pi lists a prompt right before its reply.
   const pi = new PiQueue();
   pi.sent("1", look);
@@ -333,12 +333,12 @@ test("a prompt without a reply belongs to the next session only if that lists it
     pi.receive(event);
   }
   expect(pi.entries.map(({ input }) => input)).toEqual([look]);
-  // The old session had listed this one, so an equal row is not its own.
+  // The old session had listed an extension's equal text.
   const old = new PiQueue();
   old.sent("1", look);
   old.receive(listed("look"));
   old.leave();
   old.receive(listed("look"));
   old.receive(reply("1"));
-  expect(old.entries.map(({ input }) => input)).toEqual([undefined]);
+  expect(old.entries.map(({ input }) => input)).toEqual([look]);
 });
