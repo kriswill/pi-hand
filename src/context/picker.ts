@@ -16,7 +16,9 @@ import {
   rowText,
 } from "./browser.ts";
 import type { Account } from "./summary-draft.ts";
-import { draft, canDraft } from "./summary-draft.ts";
+import { canDraft } from "./summary-draft.ts";
+import { summarize } from "./summary-edit.ts";
+import type { Kept, Written } from "./summary-edit.ts";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type {
   ExtensionContext,
@@ -25,18 +27,13 @@ import type {
 import { uncounted } from "./edit-display.ts";
 import { changedElsewhere, inLatest, ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
-import {
-  projectedRows,
-  readView,
-  validModelSummary,
-  validSummary,
-} from "./projection.ts";
+import { projectedRows, readView } from "./projection.ts";
 import { getImageDimensions } from "@earendil-works/pi-tui";
 import { photo, inspectorTitle } from "./inspector.ts";
 import type { Entry, Snapshot } from "./inspector.ts";
 import { present } from "../values.ts";
 type View = ReturnType<typeof readView>;
-type Selection = ImageEdit | string | { args: string; author: "model" };
+type Selection = ImageEdit | Written;
 function permissions(view: View, pair: Pair, offer: boolean) {
   if (view.groups.has(pair.id)) {
     return "r";
@@ -335,49 +332,6 @@ export function snapshot(
     percent: usage?.percent ?? null,
   };
 }
-async function summarize(
-  ctx: ExtensionContext,
-  pair: Pair,
-  source: string,
-  valid: () => boolean,
-  agent: boolean,
-  previous: string,
-  propose: (text: string) => Promise<string | undefined>,
-  account: Account,
-): Promise<Selection | undefined> {
-  const fresh = () => {
-    if (!valid()) {
-      return false;
-    }
-    const live = readView(ctx.sessionManager);
-    return (
-      !live.active.has(pair.id) &&
-      live.pairs.get(pair.id)?.digest === pair.digest &&
-      pairSource(live, pair) === source
-    );
-  };
-  const text = agent
-    ? await draft(ctx, source, fresh, propose, account)
-    : await ctx.ui.editor(
-        "Summary for future requests · one line, up to 500 UTF-16 units",
-        previous,
-      );
-  if (text === undefined) {
-    return;
-  }
-  if (!(agent ? validModelSummary(text) : validSummary(text))) {
-    ctx.ui.notify(
-      agent
-        ? "No change. Use 1–500 UTF-16 units without control, format or line separator characters."
-        : "No change. Use one line of 1–500 UTF-16 units without control characters.",
-      "warning",
-    );
-    return;
-  }
-  const args = `summarize ${pair.id} ${text}`;
-  return agent ? { args, author: "model" } : args;
-}
-
 function guard(
   ctx: ExtensionContext,
   current: () => boolean,
@@ -447,6 +401,7 @@ export async function pickContext(
   account: Account,
   pi?: ExtensionAPI,
   history = () => false,
+  kept?: Kept,
 ): Promise<Selection | undefined> {
   const simple = !!pi && pi.getFlag("hand-pictx") !== true;
   const targets = new Map<string, ImageEdit>();
@@ -480,7 +435,7 @@ export async function pickContext(
   if (entry.picture) {
     return targets.get(entry.id);
   }
-  return bashSelection(ctx, view, entry, action, valid, show, account);
+  return bashSelection(ctx, view, entry, action, valid, show, account, kept);
 }
 async function bashSelection(
   ctx: ExtensionContext,
@@ -490,6 +445,7 @@ async function bashSelection(
   valid: () => boolean,
   show: (text: string) => Promise<string | undefined>,
   account: Account,
+  kept: Kept = new Map(),
 ) {
   const pair = present(view.pairs.get(entry.id));
   if (action === "d" || action === "r") {
@@ -506,6 +462,7 @@ async function bashSelection(
       entry.summary,
       show,
       account,
+      kept,
     )) ?? "back"
   );
 }

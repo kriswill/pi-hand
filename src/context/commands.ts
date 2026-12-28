@@ -1,12 +1,13 @@
 import { editDetail, reversal } from "./impact.ts";
 import { liveImage } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
-import type { Pair } from "./inventory.ts";
 import { present } from "../values.ts";
 import { clientAttached } from "../client-channel.ts";
 import { promptsWait, whyBusy } from "../hold.ts";
 import type { Account } from "./summary-draft.ts";
+import { list, proposal } from "./command-text.ts";
 import { pickContext } from "./picker.ts";
+import type { Kept } from "./summary-edit.ts";
 import { saveEdit } from "./edit-display.ts";
 import type { setupRecall } from "./recall.ts";
 import { isDeepStrictEqual } from "node:util";
@@ -23,93 +24,8 @@ import {
   project,
   readView,
   resetDecision,
-  validSummary,
 } from "./projection.ts";
 import type { ContextMessages, Decision, Settle } from "./projection.ts";
-
-const help =
-  "/hand context [list [page] | inspect ID | exclude ID | summarize ID text | restore ID | undo | verify | reset]";
-type View = ReturnType<typeof readView>;
-function list(view: View, page: number) {
-  const size = 12;
-  const rows = view.rows.slice().reverse();
-  const pages = Math.max(1, Math.ceil(rows.length / size));
-  if (!Number.isInteger(page) || page < 1 || page > pages) {
-    return `Choose page 1–${pages}`;
-  }
-  return [
-    `Working context · ${rows.length} messages · ${view.pairs.size} eligible · ${view.active.size + view.images.size} edits`,
-    `Newest first · page ${page}/${pages} · system instructions protected`,
-    ...rows.slice((page - 1) * size, page * size).map(({ id, message }) => {
-      const pair = view.pairs.get(id);
-      return (
-        `${id}  ${message.role}  ` +
-        (pair
-          ? `Bash pair · ${pair.bytes} bytes · ${view.active.get(id)?.action ?? "eligible"}`
-          : "protected")
-      );
-    }),
-    help,
-  ].join("\n");
-}
-
-function proposal(view: View, args: string): Decision | Batch | string {
-  if (args === "undo") {
-    return view.undo ?? "No decision to undo";
-  }
-  const match = /^(inspect|restore|exclude|summarize) (\S+)(?: (.+))?$/.exec(
-    args,
-  );
-  if (!match) {
-    return help;
-  }
-  const [, op, target, text] = match;
-  const pair = view.pairs.get(present(target));
-  if (!pair) {
-    return "Protected or unknown ID. Choose an eligible Bash pair.";
-  }
-  return pairProposal(view, pair, op, text);
-}
-function pairProposal(
-  view: View,
-  pair: Pair,
-  op: string | undefined,
-  text: string | undefined,
-): Decision | Batch | string {
-  const { id, digest } = pair;
-  const current = view.active.get(id);
-  const group = view.groups.get(id);
-  if (group) {
-    return op === "restore" && !text
-      ? group
-      : "Batch member: restore the entire group first.";
-  }
-  if (op === "summarize") {
-    return summary(id, digest, text);
-  }
-  if (text) {
-    return help;
-  }
-  if (op === "inspect") {
-    return `Bash pair ${id} + ${pair.result} · ${pair.bytes} output bytes · ${current?.action ?? "original"}\nDescription: ${pair.description}`;
-  }
-  return toggle(view, id, digest, op);
-}
-function toggle(
-  view: View,
-  id: string,
-  digest: string,
-  op: string | undefined,
-): Decision | string {
-  const current = view.active.get(id);
-  if (op === "restore" && !current) {
-    return "Already original";
-  }
-  if (op === "exclude" && current?.action === "exclude") {
-    return "Already excluded";
-  }
-  return { v: 1, id, digest, action: op === "restore" ? "restore" : "exclude" };
-}
 
 export function setupContext(
   pi: ExtensionAPI,
@@ -201,6 +117,7 @@ function operator(
     }
   };
 }
+type View = ReturnType<typeof readView>;
 type OperatorState = ReturnType<typeof operatorState>;
 function operatorState(history: () => boolean) {
   const state = { pending: false, reviewing: false, warning: "", revision: 0 };
@@ -218,17 +135,9 @@ type Request = {
   session: string;
   leaf: string | null;
   version: number;
+  // Only while the Studio is open: it offers an unsaved summary again.
+  kept?: Kept;
 };
-function summary(
-  id: string,
-  digest: string,
-  text: string | undefined,
-): Decision | string {
-  if (!validSummary(text)) {
-    return "Supply a single-line summary (1–500 UTF-16 units).";
-  }
-  return { v: 1, id, digest, action: "summary", text };
-}
 async function confirm(request: Request, title: string, detail: string) {
   const { pi, ctx, manager, notify, state, version, session, leaf } = request;
   const idle = () => ctx.isIdle() && !promptsWait(pi, ctx);
@@ -335,7 +244,8 @@ async function review(request: Request, view: View) {
   }
   const token = crypto.randomUUID(),
     gate = state.history;
-  let current = request;
+  const kept: Kept = new Map();
+  let current: Request = { ...request, kept };
   const account: Account = (record) => {
     current = recordUsage(current, record);
   };
@@ -346,11 +256,13 @@ async function review(request: Request, view: View) {
     current.version === state.revision &&
     session === manager.getSessionId() &&
     current.leaf === manager.getLeafId();
+  const pick = () =>
+    pickContext(ctx, view, valid, token, account, pi, gate, kept);
   while (valid()) {
     state.reviewing = true;
     let selected;
     try {
-      selected = await pickContext(ctx, view, valid, token, account, pi, gate);
+      selected = await pick();
     } finally {
       state.reviewing = false;
     }
@@ -366,6 +278,7 @@ async function review(request: Request, view: View) {
     }
     current = {
       ...request,
+      kept,
       leaf: manager.getLeafId(),
       version: state.revision,
     };
@@ -457,7 +370,7 @@ async function edit(request: Request, view: View, decision: Decision) {
   const confirmed = await confirm(
     request,
     `${reversal(request.args === "undo" && view)}Context: ${decision.action === "exclude" ? "omit" : decision.action} Bash pair ${pair.id} + ${pair.result}?`,
-    editDetail(view, pair, decision, request.args === "undo"),
+    editDetail(view, pair, decision, request.args === "undo", !!request.kept),
   );
   if (!confirmed) {
     return;
@@ -471,6 +384,9 @@ async function edit(request: Request, view: View, decision: Decision) {
     ...manual
   } = decision;
   saveEdit(pi, ctx, manual, "operator");
+  if (decision.action === "summary") {
+    request.kept?.delete(decision.id);
+  }
   state.revision++;
   state.pending = true;
   state.warning = "";

@@ -187,7 +187,12 @@ function projectedText(next: Array<Message>, decision: Summary) {
   }
   return block.text;
 }
-function summaryComparison(view: View, pair: Pair, decision: Summary) {
+function summaryComparison(
+  view: View,
+  pair: Pair,
+  decision: Summary,
+  keeps: boolean,
+) {
   const previous = view.active.get(pair.id);
   const now = pairMessages(view, pair, previous);
   const next = pairMessages(view, pair, decision);
@@ -207,7 +212,9 @@ function summaryComparison(view: View, pair: Pair, decision: Summary) {
     `Description: ${stripTerminalSequences(truncateToWidth(pair.description, 56, "…"))}`,
     `Now: ${currentForm(previous)} · ${call}. Call + result: ${tokens(before)} → ${tokens(after)} tokens${larger}`,
     displayResult(text),
-    "Original stays on branch. Cancel discards draft.",
+    keeps
+      ? "Original stays on branch. No keeps this text for e."
+      : "Original stays on branch.",
   ].join("\n");
 }
 
@@ -218,9 +225,10 @@ export function editDetail(
   pair: Pair,
   decision: Decision,
   undo: boolean,
+  keeps = false,
 ) {
   if (!undo && decision.action === "summary" && !decision.origin) {
-    return summaryComparison(view, pair, decision);
+    return summaryComparison(view, pair, decision, keeps);
   }
   const detail =
     decision.action === "summary"
