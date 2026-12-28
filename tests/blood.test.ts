@@ -1,23 +1,30 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { fingerprint, stamp } from "../scripts/blood-build.ts";
 import { BloodError, bridge, loader } from "../tui/blood.ts";
 
-const bytes = (length: number) =>
-  Uint8Array.from({ length }, (_, i) => (i * 31) % 256);
+const wordmark = new Uint8Array(12);
+const activity = (label: string) =>
+  Uint8Array.from([0, 0, 0, 0, ...new Uint8Array(8), ...Buffer.from(label)]);
+const text = (reply: Uint8Array) =>
+  Bun.stripANSI(new TextDecoder().decode(reply));
 
 test("copies bytes in and out, growing the reply and memory", () => {
   const call = bridge(loader());
-  for (const length of [0, 1, 4096, 4097, 3_000_000]) {
-    expect(call("hand_echo", bytes(length))).toEqual(bytes(length));
+  for (const length of [0, 1, 500, 100_000]) {
+    const label = "héllo…".repeat(length);
+    expect(text(call("hand_activity", activity(label)))).toBe(`● ${label}`);
   }
-  expect(call("hand_echo", bytes(5), 0)).toEqual(bytes(5));
+  expect(text(call("hand_wordmark", wordmark, 0))).toBe("π   pi-hand");
 });
 test("frees both buffers after each call", () => {
   const instance = loader()();
   const call = bridge(() => instance);
-  call("hand_echo", bytes(100_000));
+  const input = activity("a".repeat(10_000));
+  call("hand_activity", input, 1_000_000);
   const settled = instance.bytes().byteLength;
-  for (let i = 0; i < 1000; i++) {
-    call("hand_echo", bytes(100_000), 100_000);
+  for (let i = 0; i < 200; i++) {
+    call("hand_activity", input, 1_000_000);
   }
   expect(instance.bytes().byteLength).toBe(settled);
 });
@@ -31,7 +38,7 @@ test("reports a Blood trap and starts again with a new instance", () => {
       ? {
           ...instance,
           call: (name, ...args) =>
-            name === "hand_echo"
+            name === "hand_wordmark"
               ? instance.call(name, 0, 5, 0, 0)
               : instance.call(name, ...args),
         }
@@ -39,17 +46,17 @@ test("reports a Blood trap and starts again with a new instance", () => {
   });
   let failure: unknown;
   try {
-    call("hand_echo", bytes(1));
+    call("hand_wordmark", wordmark);
   } catch (error) {
     failure = error;
   }
   expect(failure).toBeInstanceOf(BloodError);
-  expect(String(failure)).toMatch(/hand_echo trapped \(kind [1-9]/);
-  expect(call("hand_echo", bytes(3))).toEqual(bytes(3));
+  expect(String(failure)).toMatch(/hand_wordmark trapped \(kind [1-9]/);
+  expect(text(call("hand_wordmark", wordmark))).toBe("π   pi-hand");
   expect(instances).toBe(2);
 });
 test("names a missing export", () => {
-  expect(() => bridge(loader())("hand_nothing", bytes(1))).toThrow(
+  expect(() => bridge(loader())("hand_nothing", wordmark)).toThrow(
     "hand.wasm has no hand_nothing",
   );
 });
@@ -57,4 +64,30 @@ test("the module can reach nothing outside its memory", async () => {
   const file = Bun.file(new URL("../tui/hand.wasm", import.meta.url));
   const module = new WebAssembly.Module(await file.arrayBuffer());
   expect(WebAssembly.Module.imports(module)).toEqual([]);
+});
+test("hand.wasm was built from these sources by the pinned compiler", () => {
+  // Stale? Run `bun run blood:build` in `devenv shell`.
+  expect(fingerprint()).toBe(readFileSync(stamp, "utf8"));
+});
+test("a failed allocation is an error, and the next call works", () => {
+  const call = bridge(loader());
+  expect(() => call("hand_wordmark", wordmark, 3_000_000_000)).toThrow(
+    "out of memory",
+  );
+  expect(text(call("hand_wordmark", wordmark))).toBe("π   pi-hand");
+});
+test("a fault without a Blood record keeps the runtime's message", () => {
+  const instance = loader()();
+  const call = bridge(() => ({
+    ...instance,
+    call(name, ...args) {
+      if (name === "hand_wordmark") {
+        throw new WebAssembly.RuntimeError("out of bounds");
+      }
+      return instance.call(name, ...args);
+    },
+  }));
+  expect(() => call("hand_wordmark", wordmark)).toThrow(
+    "hand_wordmark trapped: RuntimeError: out of bounds",
+  );
 });

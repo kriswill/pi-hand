@@ -1,9 +1,11 @@
 // Checks blood/ and builds tui/hand.wasm. Run it inside the devenv shell.
 // --check builds the same way but only compares the result with the checkout.
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -13,8 +15,23 @@ import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 const target = join(root, "tui/hand.wasm");
+export const stamp = join(root, "blood/hand.sha256");
+
+/** Ties the committed module to its sources and compiler, for tests without Blood. */
+export function fingerprint() {
+  const hash = createHash("sha256");
+  const sources = readdirSync(join(root, "blood"))
+    .filter((file) => /\.(?:blood|lock)$/.test(file))
+    .toSorted()
+    .map((file) => `blood/${file}`);
+  for (const file of [...sources, "blood-toolchain.json"]) {
+    const text = readFileSync(join(root, file), "utf8");
+    hash.update(`${file}\0${text.replaceAll("\r\n", "\n")}\0`);
+  }
+  return `${hash.update(readFileSync(target)).digest("hex")}\n`;
+}
 // Any export names the whole package: a cdylib holds every one of them.
-const entry = "hand.hand_echo";
+const entry = "hand.hand_wordmark";
 
 function blood(args: Array<string>, env: NodeJS.ProcessEnv = {}) {
   execFileSync("blood", args, {
@@ -43,21 +60,26 @@ function build() {
     rmSync(work, { recursive: true });
   }
 }
-const args = process.argv.slice(2);
-if (args.some((x) => x !== "--check")) {
-  throw Error("usage: blood-build.ts [--check]");
+function main(args: Array<string>) {
+  if (args.some((x) => x !== "--check")) {
+    throw Error("usage: blood-build.ts [--check]");
+  }
+  blood(["check"]);
+  blood(["lint"]);
+  blood(["test"]);
+  const built = build();
+  const current = existsSync(target) && built.equals(readFileSync(target));
+  if (args.length && !current) {
+    throw Error("tui/hand.wasm is stale. Run `bun run blood:build`.");
+  }
+  if (!args.length) {
+    writeFileSync(target, built);
+    writeFileSync(stamp, fingerprint());
+  }
+  process.stdout.write(
+    `tui/hand.wasm: ${built.length} bytes, ${current ? "unchanged" : "updated"}\n`,
+  );
 }
-blood(["check"]);
-blood(["lint"]);
-blood(["test"]);
-const built = build();
-const current = existsSync(target) && built.equals(readFileSync(target));
-if (args.length && !current) {
-  throw Error("tui/hand.wasm is stale. Run `bun run blood:build`.");
+if (import.meta.main) {
+  main(process.argv.slice(2));
 }
-if (!current) {
-  writeFileSync(target, built);
-}
-process.stdout.write(
-  `tui/hand.wasm: ${built.length} bytes, ${current ? "unchanged" : "updated"}\n`,
-);

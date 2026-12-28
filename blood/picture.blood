@@ -1,0 +1,84 @@
+/// Picture previews: half-block cells for any terminal, PNG for Kitty graphics.
+/// An empty reply means the picture cannot be shown.
+namespace hand
+
+/// Transparency shows this gray behind the picture.
+const BACKDROP: f64 = 24.0
+
+fn channel(pixels: [u8], at: u64, alpha: f64) -> u64 {
+    round(pixels[at].to_f64() * alpha + BACKDROP * (1.0 - alpha)).to_u64()
+}
+
+fn rgb(mut out: std.bytes.Bytes, pixels: [u8], at: u64) {
+    let alpha = pixels[at + 3].to_f64() / 255.0
+    out.push_u64(channel(pixels, at, alpha))
+    out.push_byte(';')
+    out.push_u64(channel(pixels, at + 1, alpha))
+    out.push_byte(';')
+    out.push_u64(channel(pixels, at + 2, alpha))
+}
+
+fn same(pixels: [u8], a: u64, b: u64) -> bool {
+    for i in 0..4u64 { if pixels[a + i] != pixels[b + i] { return false } }
+    true
+}
+
+/// Two samples per cell: the upper half is the text color, the lower the background.
+fn cells(input: [u8]) -> std.bytes.Bytes fails { image.Error } {
+    let columns = std.bytes.load_u32_le(input, 0)
+    let samples = std.bytes.load_u32_le(input, 4)
+    let source = image.decode(input[8..input.len()], image.Caps.default())?
+    let small = image.resample(source, columns, samples, .Bilinear)?
+    let pixels = small.pixels.view_of()
+    let stride = columns.to_u64() * 4
+    let out = std.bytes.Bytes.with_capacity(stride * samples.to_u64())
+    for row in 0..samples.to_u64() / 2 {
+        if row > 0 { out.push_byte('\n') }
+        for column in 0..columns.to_u64() {
+            let at = row * 2 * stride + column * 4
+            if column == 0 || !same(pixels, at, at - 4) || !same(pixels, at + stride, at + stride - 4) {
+                out.push_str("\x1b[38;2;")
+                rgb(mut out, pixels, at)
+                out.push_str(";48;2;")
+                rgb(mut out, pixels, at + stride)
+                out.push_byte('m')
+            }
+            out.push_str("▀")
+        }
+        out.push_str("\x1b[0m")
+    }
+    move out
+}
+
+/// Input: columns, then samples down (two per row), as little-endian u32, then the file.
+/// Reply: one styled line per row.
+@export("hand_thumbnail")
+pub fn hand_thumbnail(input: [u8], mut output: [u8]) -> u32 {
+    match try cells(input) {
+        .Ok(out) => reply(out.view_of(), mut output)
+        .Err(_) => 0
+    }
+}
+
+fn repack(input: [u8]) -> Vec<u8> fails { image.Error } {
+    let width = std.bytes.load_u32_le(input, 0)
+    let height = std.bytes.load_u32_le(input, 4)
+    let bottom = std.bytes.load_u32_le(input, 8)
+    let file = input[12..input.len()]
+    let header = image.inspect(file, image.Caps.default())?
+    if header.w != width || header.h != height { fail .Malformed }
+    let picture = image.decode(file, image.Caps.default())?
+    for _ in 0..bottom.to_u64() * width.to_u64() * 4 { picture.pixels.push(0) }
+    picture.h += bottom
+    image.png_encode(picture)?
+}
+
+/// Input: the expected width and height, then rows of transparent padding to add
+/// below, as little-endian u32, then the file. Reply: a PNG of the same pixels.
+@export("hand_png")
+pub fn hand_png(input: [u8], mut output: [u8]) -> u32 {
+    match try repack(input) {
+        .Ok(png) => reply(png.view_of(), mut output)
+        .Err(_) => 0
+    }
+}

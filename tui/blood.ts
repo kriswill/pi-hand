@@ -31,16 +31,25 @@ function allocate(instance: Instance, length: number) {
 function trap(instance: Instance, name: string, cause: unknown) {
   const at = instance.call("__blood_last_trap_ptr");
   const buffer = instance.bytes();
-  let where = "";
+  let where = `: ${String(cause)}`;
   if (at && at + 16 <= buffer.byteLength) {
     const record = new DataView(buffer, at, 16);
     const word = (i: number) => record.getUint32(i * 4, true);
-    const [start, length] = [word(2), word(3)];
-    where = ` (kind ${word(0)}, expression ${word(1)}`;
-    if (length && start + length <= buffer.byteLength) {
-      where += `, ${new TextDecoder().decode(new Uint8Array(buffer, start, length))}`;
+    const [kind, expression, start, length] = [
+      word(0),
+      word(1),
+      word(2),
+      word(3),
+    ];
+    // Without a name, the third word is the function's number. All zero: the
+    // fault did not come from a Blood check, so the runtime's message says more.
+    const fn =
+      length && start + length <= buffer.byteLength
+        ? new TextDecoder().decode(new Uint8Array(buffer, start, length))
+        : `function ${start}`;
+    if (kind || expression || start) {
+      where = ` (kind ${kind}, expression ${expression}, ${fn})`;
     }
-    where += ")";
   }
   return new BloodError(`${name} trapped${where}`, { cause });
 }
@@ -88,6 +97,12 @@ export function bridge(create: () => Instance) {
     }
     return reply;
   };
+}
+let shared: ReturnType<typeof bridge> | undefined;
+/** Calls the client's own module, loading it on first use. */
+export function hand(name: string, input: Uint8Array, room?: number) {
+  shared ??= bridge(loader());
+  return shared(name, input, room);
 }
 export function loader(file = join(root, "tui/hand.wasm")) {
   const module = new WebAssembly.Module(readFileSync(file));

@@ -1,53 +1,21 @@
-import { present, field, isRecord } from "../src/values.ts";
-import type {
-  PhotonImage,
-  Rgba,
-  SamplingFilter,
-  resize,
-  padding_bottom,
-} from "@silvia-odwyer/photon-node";
-import { createRequire } from "node:module";
 import { getCellDimensions } from "@earendil-works/pi-tui";
 import type { Component } from "@earendil-works/pi-tui";
+import { hand } from "./blood.ts";
 
-// Pi ships Photon. Resolve from Pi (including the ZIP launcher's managed
-// installation), not from the user's project. Load WASM only on first use.
-type Photon = {
-  PhotonImage: typeof PhotonImage;
-  Rgba: typeof Rgba;
-  SamplingFilter: typeof SamplingFilter;
-  resize: typeof resize;
-  padding_bottom: typeof padding_bottom;
-};
-function photon(): Photon {
-  const lib: unknown = createRequire(
-    import.meta.resolve("@earendil-works/pi-coding-agent"),
-  )("@silvia-odwyer/photon-node");
-  if (!isPhoton(lib)) {
-    throw Error("Invalid Photon module");
+// Blood decodes, scales and encodes. See blood/picture.blood for these layouts.
+function request(numbers: Array<number>, file: Uint8Array) {
+  const input = new Uint8Array(numbers.length * 4 + file.length);
+  const view = new DataView(input.buffer);
+  for (const [i, value] of numbers.entries()) {
+    view.setUint32(i * 4, value, true);
   }
-  return lib;
+  input.set(file, numbers.length * 4);
+  return input;
 }
-function isPhoton(lib: unknown): lib is Photon {
-  if (
-    !isRecord(lib) ||
-    !("PhotonImage" in lib) ||
-    typeof lib.PhotonImage !== "function" ||
-    !("new_from_byteslice" in lib.PhotonImage) ||
-    typeof lib.PhotonImage.new_from_byteslice !== "function"
-  ) {
-    return false;
-  }
-  return (
-    typeof field(field(lib, "SamplingFilter"), "Triangle") === "number" &&
-    hasFactory(lib, "Rgba") &&
-    hasFactory(lib, "resize") &&
-    hasFactory(lib, "padding_bottom")
-  );
-}
-function hasFactory(lib: object, key: string) {
-  const member: unknown = Object.getOwnPropertyDescriptor(lib, key)?.value;
-  return typeof member === "function";
+function png(file: Uint8Array, width: number, height: number, bottom = 0) {
+  const input = request([width, height, bottom], file);
+  const result = hand("hand_png", input, file.length + 4096);
+  return result.length ? result : undefined;
 }
 
 // Pi's Windows clipboard helper returns a BMP with a BITMAPV5HEADER.
@@ -76,12 +44,11 @@ export function clipboardPng(bytes: Uint8Array, limit: number) {
   if (repeated) {
     source.writeUInt32LE(150, 10);
   }
-  const image = photon().PhotonImage.new_from_byteslice(source);
-  try {
-    return image.get_bytes();
-  } finally {
-    image.free();
+  const image = png(source, width, height);
+  if (!image) {
+    throw Error("Unsupported bitmap");
   }
+  return image;
 }
 
 // Kitty accepts PNG only. Decode just the selected display copy, within
@@ -94,21 +61,7 @@ export function previewPng(data: string, width: number, height: number) {
   ) {
     return;
   }
-  try {
-    const source = photon().PhotonImage.new_from_byteslice(
-      Buffer.from(data, "base64"),
-    );
-    try {
-      if (source.get_width() !== width || source.get_height() !== height) {
-        return;
-      }
-      return Buffer.from(source.get_bytes()).toString("base64");
-    } finally {
-      source.free();
-    }
-  } catch {
-    return;
-  }
+  return encoded(data, width, height);
 }
 
 // Pi crops Kitty graphics in whole rows. Complete the last display row
@@ -122,30 +75,14 @@ export function padPreview(
   if (data.length > 14_000_000 || width * (height + bottom) > 4_194_304) {
     return;
   }
+  return encoded(data, width, height, bottom);
+}
+function encoded(data: string, width: number, height: number, bottom = 0) {
   try {
-    const lib = photon();
-    const source = lib.PhotonImage.new_from_byteslice(
-      Buffer.from(data, "base64"),
-    );
-    try {
-      if (source.get_width() !== width || source.get_height() !== height) {
-        return;
-      }
-      const padded = lib.padding_bottom(
-        source,
-        bottom,
-        new lib.Rgba(0, 0, 0, 0),
-      );
-      try {
-        return Buffer.from(padded.get_bytes()).toString("base64");
-      } finally {
-        padded.free();
-      }
-    } finally {
-      source.free();
-    }
+    const result = png(Buffer.from(data, "base64"), width, height, bottom);
+    return result && Buffer.from(result).toString("base64");
   } catch {
-    return;
+    return undefined;
   }
 }
 
@@ -181,6 +118,15 @@ function pngCells(bytes: Buffer, width: number, rows: number) {
   ) {
     return;
   }
+  return cells(bytes, w, h, width, rows);
+}
+function cells(
+  bytes: Buffer,
+  w: number,
+  h: number,
+  width: number,
+  rows: number,
+) {
   // A half-block sample is much larger than one physical pixel. Clamp the
   // displayed cell footprint, not just the decoded sample count.
   const cell = getCellDimensions();
@@ -195,33 +141,9 @@ function pngCells(bytes: Buffer, width: number, rows: number) {
   );
   const x = Math.max(1, Math.round((w * scale) / cell.widthPx));
   const y = 2 * Math.max(1, Math.round((h * scale) / cell.heightPx));
-  return pixelRows(samplePixels(bytes, x, y), x, y);
+  const text = hand("hand_thumbnail", request([x, y], bytes), x * y * 24);
+  return text.length ? new TextDecoder().decode(text).split("\n") : undefined;
 }
-function pixelRows(pixels: Uint8Array, x: number, y: number) {
-  function color(offset: number) {
-    const alpha = present(pixels[offset + 3]) / 255;
-    return [0, 1, 2]
-      .map((k) =>
-        Math.round(present(pixels[offset + k]) * alpha + 24 * (1 - alpha)),
-      )
-      .join(";");
-  }
-  return Array.from({ length: y / 2 }, (_, row) => {
-    let line = "",
-      previous = "";
-    for (let col = 0; col < x; col++) {
-      const i = 4 * (row * 2 * x + col);
-      const style = `\u001b[38;2;${color(i)};48;2;${color(i + 4 * x)}m`;
-      if (style !== previous) {
-        line += style;
-      }
-      previous = style;
-      line += "▀";
-    }
-    return line + "\u001b[0m";
-  });
-}
-
 export function pngPreview(
   data: string,
   height: number,
@@ -249,23 +171,6 @@ export function pngPreview(
       return cache ?? fallback.render(width);
     },
   };
-}
-
-function samplePixels(bytes: Buffer, x: number, y: number) {
-  const lib = photon();
-  const source = lib.PhotonImage.new_from_byteslice(bytes);
-  let pixels: Uint8Array;
-  try {
-    const small = lib.resize(source, x, y, lib.SamplingFilter.Triangle);
-    try {
-      pixels = small.get_raw_pixels();
-    } finally {
-      small.free();
-    }
-  } finally {
-    source.free();
-  }
-  return pixels;
 }
 
 function packedRGB(b: Buffer) {

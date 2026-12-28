@@ -79,7 +79,10 @@ export function layout(target, files) {
     return { files, aliases: [], bundles: [] };
   }
   const shared = files.filter(
-    (f) => f.startsWith("src/") || f.startsWith("tests/assets/"),
+    (f) =>
+      f.startsWith("src/") ||
+      f.startsWith("tests/assets/") ||
+      f === "tui/hand.wasm",
   );
   if (target === "windows") {
     return {
@@ -165,7 +168,7 @@ const archiveExtras = [
   "scripts/runtime.mjs",
   "start.ts",
   "blood-toolchain.json",
-  "blood/*.blood",
+  "blood/*",
   "devenv.*",
   "scripts/blood-build.ts",
   "scripts/blood-update.ts",

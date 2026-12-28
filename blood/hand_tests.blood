@@ -1,13 +1,42 @@
 namespace hand
 
-test "echo replies with its input" {
-    let out = std.Vec.filled<u8>(4, 0)
-    assert hand_echo(std.bytes.of_str("abc"), mut out.items.slice_mut(0, 4)) == 3
-    assert out[0] == 'a' && out[2] == 'c' && out[3] == 0
+fn header(flags: u8, seconds: f64, label: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(flags)
+    for c in [255u8, 149, 0] { out.push_byte(c) }
+    out.push_u64_le(std.f64.to_bits(seconds))
+    out.push_str(label)
+    move out
 }
 
-test "echo asks for room and writes nothing" {
-    let out = std.Vec.filled<u8>(2, 0)
-    assert hand_echo(std.bytes.of_str("abc"), mut out.items.slice_mut(0, 2)) == 3
-    assert out[0] == 0 && out[1] == 0
+test "a short output is left alone and the reply names its length" {
+    let out = std.Vec.filled<u8>(4, 7)
+    let input = header(0, 0.0, "")
+    let need = hand_wordmark(input.view_of(), mut out.items.slice_mut(0, 4))
+    assert need > 4
+    assert out[0] == 7 && out[3] == 7
+}
+
+test "the wordmark ends in the accent color when idle" {
+    let out = std.Vec.filled<u8>(512, 0)
+    let input = header(0, 0.0, "")
+    let n = hand_wordmark(input.view_of(), mut out.items.slice_mut(0, 512))
+    let text = std.text.from_utf8_slice(out[0..n.to_u64()])?
+    assert text.starts_with("\x1b[38;2;255;255;255mπ")
+    assert text.ends_with("\x1b[38;2;255;149;0md\x1b[39m")
+}
+
+test "each letter of the activity label is painted" {
+    let out = std.Vec.filled<u8>(512, 0)
+    let input = header(ANIMATE | SPINNER, 0.1, "Go…")
+    let n = hand_activity(input.view_of(), mut out.items.slice_mut(0, 512))
+    let text = std.text.from_utf8_slice(out[0..n.to_u64()])?
+    assert text.contains("⠙ ") && text.contains("mG\x1b") && text.contains("m…\x1b")
+}
+
+test "pictures that cannot be decoded give an empty reply" {
+    let out = std.Vec.filled<u8>(64, 0)
+    let input = std.Vec.filled<u8>(40, 1)
+    assert hand_thumbnail(input.view_of(), mut out.items.slice_mut(0, 64)) == 0
+    assert hand_png(input.view_of(), mut out.items.slice_mut(0, 64)) == 0
 }

@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Picture previews in the standalone terminal are faster, and the PNG copies sent to Kitty-compatible terminals are smaller. A bundled WebAssembly module draws them, along with the header and activity animation. It has no access to files, the network or the terminal.
+
 ## 0.5.0
 
 - Take back prompts that wait while Pi is busy. Press ↑ with an empty editor, or click the count, to cancel, edit or reorder them. The rest go to Pi in order, with their pictures. After a Stop they wait for your next prompt; send or remove them before you change sessions. If an extension changes the session, they become drafts that `/recover parked` brings back. [#66](https://github.com/kriswill/pi-hand/pull/66)

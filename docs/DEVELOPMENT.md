@@ -127,7 +127,7 @@ Every nonempty submission clears the previous handoff, even a local command such
 
 ## Blood and WebAssembly
 
-Pure drawing and layout code can live in `blood/`, written in [Blood](https://github.com/anomalyco/blood) and built to `tui/hand.wasm`. The client calls it through `tui/blood.ts`. The module has no imports, so it cannot reach files, the network, the clock or the terminal. The built file is committed: running pi-hand from a checkout does not need Blood.
+The wordmark and activity animation and picture previews live in `blood/`, written in [Blood](https://github.com/anomalyco/blood) and built to `tui/hand.wasm`. The client calls it through `tui/blood.ts`. The module has no imports, so it cannot reach files, the network, the clock or the terminal. The built file is committed: running pi-hand from a checkout does not need Blood.
 
 To change `blood/`, install [devenv](https://devenv.sh) and Bun, then:
 
@@ -138,7 +138,7 @@ bun run blood:check     # the same, but fail if tui/hand.wasm is stale
 blood update --check    # look for a newer Blood; without --check, pin it
 ```
 
-Commit `tui/hand.wasm` with the source change. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading` and rebuild. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
+Commit `tui/hand.wasm` and `blood/hand.sha256` with the source change. The unit tests compare that fingerprint, so they catch a forgotten rebuild without Blood. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` in `blood/`, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
 
 ## Checks and evaluations
 

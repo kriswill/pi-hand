@@ -5,6 +5,7 @@ import {
   visibleWidth,
 } from "@earendil-works/pi-tui";
 
+import { hand } from "./blood.ts";
 import { tangerine } from "./highlight.ts";
 import type { RGB } from "./highlight.ts";
 export let accent: RGB = tangerine;
@@ -21,25 +22,24 @@ export function blend(channel: number, strength: number) {
 // The scripted provider and its edit animation must advance at the same rate.
 export const demoRate = process.env.PI_HAND_FAST_DEMO === "1" ? 4 : 1;
 
-const ink = (ch: string, strength: number) =>
-  styleText(
-    ch,
-    {
-      fg: rgbColor(
-        blend(accent[0], strength),
-        blend(accent[1], strength),
-        blend(accent[2], strength),
-      ),
-    },
-    "truecolor",
-  );
-
 export const monochrome = !!process.env.NO_COLOR || process.env.TERM === "dumb";
 export const motion = !monochrome && process.env.PI_HAND_REDUCED_MOTION !== "1";
 
-function sweep(seconds: number, length: number, index: number) {
-  const center = ((seconds % 3) / 3) * (length + 6) - 3;
-  return Math.exp(-((index - center) ** 2) / 5);
+// Blood draws the moving colors. See blood/activity.blood for this layout.
+const flags = { light: 1, animate: 2, spinner: 4 };
+function draw(
+  name: "hand_wordmark" | "hand_activity",
+  options: number,
+  seconds: number,
+  label = "",
+) {
+  const text = new TextEncoder().encode(label);
+  const input = new Uint8Array(12 + text.length);
+  input[0] = options | (lightMode ? flags.light : 0);
+  input.set(accent, 1);
+  new DataView(input.buffer).setFloat64(4, seconds, true);
+  input.set(text, 12);
+  return new TextDecoder().decode(hand(name, input));
 }
 
 // Use the activity clock only while working. Idle and reduced motion keep the gradient.
@@ -48,20 +48,11 @@ export function wordmark(
   animate = motion,
   plain = monochrome,
 ) {
-  const name = "pi-hand";
   if (plain) {
-    return `π   ${name}`;
+    return "π   pi-hand";
   }
-
-  return (
-    ink("π", 0) +
-    "   " +
-    Array.from(name, (ch, i) => {
-      const light =
-        animate && seconds !== undefined ? sweep(seconds, name.length, i) : 0;
-      return ink(ch, ((i + 1) / name.length) * (1 - 0.8 * light));
-    }).join("")
-  );
+  const moving = animate && seconds !== undefined;
+  return draw("hand_wordmark", moving ? flags.animate : 0, seconds ?? 0);
 }
 
 // Keep the cursor and layout still. Only the dot and phase label change color.
@@ -75,37 +66,19 @@ export function activity(
 ) {
   const tint = (text: string, r: number, g = r, b = r) =>
     plain ? text : styleText(text, { fg: rgbColor(r, g, b) }, "truecolor");
-  const pulse = animate
-    ? Math.round(21 * (1 - Math.cos(seconds * Math.PI)))
-    : 0;
-  const [r, g, b] = accent;
-  const shift = (v: number) =>
-    lightMode ? Math.max(0, v - pulse) : Math.min(255, v + pulse);
-  const glyph =
-    phase === "Running" && animate && !plain
-      ? "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏".charAt(Math.floor(seconds * 10) % 10)
-      : "●";
-  const dot = tint(glyph + " ", shift(r), shift(g), shift(b));
   const muted = lightMode ? 90 : 160;
   const label = `${phase}…`;
+  const spinner = phase === "Running" ? flags.spinner : 0;
   const title =
     animate && !plain
-      ? Array.from(label, (letter, i) =>
-          tint(
-            letter,
-            muted +
-              Math.round(
-                (lightMode ? -70 : 81) * sweep(seconds, label.length, i),
-              ),
-          ),
-        ).join("")
-      : tint(label, muted);
+      ? draw("hand_activity", flags.animate | spinner, seconds, label)
+      : tint("● ", ...accent) + tint(label, muted);
   const time = Math.floor(seconds);
   const elapsed =
     time < 60
       ? `${time}s`
       : `${Math.floor(time / 60)}m ${String(time % 60).padStart(2, "0")}s`;
-  const base = dot + title + tint(`  ${elapsed}`, muted);
+  const base = title + tint(`  ${elapsed}`, muted);
   const keys = tokens.escape === false ? quiet : interrupt;
   const suffix = usageSuffix(tokens, width - visibleWidth(base), keys);
   return truncateToWidth(base + tint(suffix, muted), width);

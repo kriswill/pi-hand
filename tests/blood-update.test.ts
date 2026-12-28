@@ -111,6 +111,7 @@ test("refuses incomplete, conflicting or malformed releases", async () => {
     ],
     [{ ...good, assets: [] }, "disagree"],
     [{ ...good, sums: "<html>" }, "Malformed"],
+    [{ ...good, sums: good.sums + good.sums }, "Malformed"],
     [{ ...good, tag_name: "v../../x" }, "X.Y.Z"],
   ] as const;
   for (const [body, message] of cases) {

@@ -3,11 +3,9 @@
 /// with the returned length.
 namespace hand
 
-/// Replies with its input. It checks the bridge until the first drawing export does.
-@export("hand_echo")
-pub fn hand_echo(input: [u8], mut output: [u8]) -> u32 {
-    if output.len() >= input.len() {
-        for i in 0..input.len() { output[i] = input[i] }
+fn reply(text: [u8], mut output: [u8]) -> u32 {
+    if output.len() >= text.len() {
+        for i in 0..text.len() { output[i] = text[i] }
     }
-    input.len().to_u32()
+    text.len().to_u32()
 }

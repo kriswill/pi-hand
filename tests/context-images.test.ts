@@ -207,9 +207,10 @@ test("active image edits require matching digests and older originals", () => {
     expect(() => readView(s)).toThrow(/image/);
   }
 });
-test("transcript JPEG decoding is reused when editor height changes", () => {
+test("transcript JPEG decoding is reused when editor height changes", async () => {
+  const blood = await import("../tui/blood.ts");
   const caps = getCapabilities();
-  const decode = spyOn(PhotonImage, "new_from_byteslice");
+  const decode = spyOn(blood, "hand");
   try {
     setCapabilities({ ...caps, images: "kitty" });
     let height = 14;

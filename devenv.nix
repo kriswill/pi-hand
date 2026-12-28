@@ -40,14 +40,16 @@ let
   };
 
   # Everything but the `update` verb goes to the real compiler. Global flags may
-  # precede the verb, and some take a value.
+  # precede the verb, and some take a value. Anything unknown is upstream's to judge.
   wrapper = pkgs.writeShellScriptBin "blood" ''
     args=("$@")
     i=0
     while [ "$i" -lt "$#" ]; do
       case "''${args[i]}" in
         --db | --slot | --store-branch | --color | --self-profile-trace) i=$((i + 2)) ;;
-        -*) i=$((i + 1)) ;;
+        --json | --no-color | --format=* | --color=* | --frozen | --read-only-store | --self-profile | --self-profile-json | --all-errors)
+          i=$((i + 1))
+          ;;
         update)
           command -v bun > /dev/null || {
             echo "blood update: needs Bun on PATH" >&2
@@ -100,6 +102,10 @@ in
         exit 1
       }
     done
+    if blood --help update | grep -q blood-toolchain.json; then
+      echo "devenv contract: blood --help must reach the compiler" >&2
+      exit 1
+    fi
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     cd "$work"
