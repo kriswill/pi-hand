@@ -1,10 +1,6 @@
 # pi-hand changelog
 
-## Unreleased
-
-- Fixed: typing while a yes-or-no question opened in the standalone terminal could answer Yes, for example to a context edit. Only ←, → and Tab choose now, and only Enter or a click answers. `h`, `l` and Space no longer do.
-
-## 0.6.0
+## 0.6.1
 
 - Find project files with `@` in the standalone terminal. Type `@` and part of a name. Enter, Tab or a click puts in the path and does not send the prompt. The model gets only the path, not the file. `@../` and `@~/` reach other folders. Nothing else needs to be installed. [#75](https://github.com/kriswill/pi-hand/pull/75)
 - In the standalone terminal, `/context` is now the Context Studio. F7 or a click on the `context` meter also opens it while Pi is idle, and keeps your draft. `z` finds the largest entry. Before you save a summary or omit an entry, you see its size before → after. `u` undoes or redoes the last edit. History (`H`) charts the input tokens of each response. [#67](https://github.com/kriswill/pi-hand/pull/67)
@@ -12,7 +8,10 @@
 - On Windows, Ctrl+C only copies selected text in the standalone terminal. Esc stops a run or a command, and closes lists and dialogs. Linux, macOS and WSL do not change. [#74](https://github.com/kriswill/pi-hand/pull/74)
 - Except on Windows, ↑ in the empty editor of the standalone terminal brings back a draft that you cleared with Ctrl+C, but not a `!!` command. [#67](https://github.com/kriswill/pi-hand/pull/67)
 - Fixed: prompts, pictures and queue edits could be lost when an extension opened another session. Text typed quickly around `/resume` could reach the wrong session. [#67](https://github.com/kriswill/pi-hand/pull/67) [#72](https://github.com/kriswill/pi-hand/pull/72)
+- Fixed: typing while a yes-or-no question opened in the standalone terminal could answer Yes, for example to a context edit. Only ←, → and Tab choose now, and only Enter or a click answers. `h`, `l` and Space no longer do. [#77](https://github.com/kriswill/pi-hand/pull/77)
 - Built and tested with Pi 1.12.0. The Windows ZIP now needs an installed Pi 1.12.x instead of 1.10.x. [#71](https://github.com/kriswill/pi-hand/pull/71)
+
+0.6.0 was not published. Its changes are part of 0.6.1.
 
 ## 0.5.0
 
