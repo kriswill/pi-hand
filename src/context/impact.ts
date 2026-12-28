@@ -211,6 +211,8 @@ function summaryComparison(view: View, pair: Pair, decision: Summary) {
   ].join("\n");
 }
 
+export const reversal = (view: View | false) =>
+  view ? (view.redo ? "Redo: " : "Undo: ") : "";
 export function editDetail(
   view: View,
   pair: Pair,

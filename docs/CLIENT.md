@@ -237,7 +237,7 @@ Filtering keeps your selection. If it disappears, nothing else is selected for e
 | Enter · `v` · `y` | Expand or collapse the preview · toggle formatted/plain text · copy original display text |
 | ↑/↓ or `k`/`j` · `[` / `]` | In expanded preview, scroll · switch to previous/next entry |
 | `s` · `e` · `d` | Ask for a summary · write or edit one · omit a command and its output |
-| `r` · `u` | Restore the selected original · undo the most recent context edit |
+| `r` · `u` | Restore the selected original · undo the most recent edit; right after an undo it reads **Redo** and does the edit again |
 | `?` · Esc | Open scrollable help · return to the previous mode, then close |
 
 Click a filter tab, **Search**, a row, or a footer shortcut. When only one tab fits, click its label to cycle filters. Scroll the wheel over either pane or drag the preview scrollbar. Mouse actions use the same confirmation steps as the keyboard. Markdown, shell commands, simple source-file reads, JSON, diffs and diagnostics get formatting where recognized. Assistant tool calls display descriptions and multiline commands instead of escaped JSON. Embedded Python and JavaScript scripts use their own syntax colors when recognized. Press `v` for the plain representation, including serialized arguments but not terminal control sequences.

@@ -1,4 +1,4 @@
-import { editDetail } from "./impact.ts";
+import { editDetail, reversal } from "./impact.ts";
 import { liveImage } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import type { Pair } from "./inventory.ts";
@@ -291,7 +291,7 @@ async function execute(request: Request) {
 async function executeEdit(request: Request, view: View) {
   const { args, notify } = request;
   if (args === "undo" && view.imageUndo) {
-    await editImage(request, view.imageUndo);
+    await editImage(request, view.imageUndo, view);
     return;
   }
   const decision = proposal(view, args);
@@ -378,7 +378,7 @@ function applySelection(
   choice: NonNullable<Awaited<ReturnType<typeof pickContext>>>,
 ) {
   if (typeof choice !== "string" && "v" in choice) {
-    return editImage(request, choice);
+    return editImage(request, choice, choice === view.imageUndo && view);
   }
   const selected = typeof choice === "string" ? choice : choice.args;
   const { notify } = request;
@@ -456,7 +456,7 @@ async function edit(request: Request, view: View, decision: Decision) {
   const pair = present(view.pairs.get(decision.id));
   const confirmed = await confirm(
     request,
-    `Context: ${decision.action === "exclude" ? "omit" : decision.action} Bash pair ${pair.id} + ${pair.result}?`,
+    `${reversal(request.args === "undo" && view)}Context: ${decision.action === "exclude" ? "omit" : decision.action} Bash pair ${pair.id} + ${pair.result}?`,
     editDetail(view, pair, decision, request.args === "undo"),
   );
   if (!confirmed) {
@@ -480,13 +480,17 @@ async function edit(request: Request, view: View, decision: Decision) {
   return true;
 }
 
-async function editImage(request: Request, decision: ImageEdit) {
+async function editImage(
+  request: Request,
+  decision: ImageEdit,
+  undoing: View | false,
+) {
   const { ctx, manager, state, pi } = request;
   const { id, index, omit } = decision;
   if (
     !(await confirm(
       request,
-      `${omit ? "Omit" : "Restore"} image in future requests?`,
+      `${reversal(undoing)}${omit ? "Omit" : "Restore"} image in future requests?`,
       `User message ${id}, part ${index + 1}.\n${omit ? "Replace only this image with a text marker." : "Send this image again."}\nOriginal history stays saved.`,
     ))
   ) {

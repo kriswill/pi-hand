@@ -61,7 +61,8 @@ export const sort = press("z", "z", "Sort");
 export const expand = press("Enter", "enter", "Expand");
 export const guide = press("?", "?", "Help");
 export const back = press("Backspace", "backspace", "Back");
-export const undo = press("u", "u", "Undo last edit");
+export const undo = (again = false) =>
+  press("u", "u", again ? "Redo" : "Undo last edit");
 export const escape = (label = "") => press("Esc", "escape", label);
 
 function plain({ key, label }: Control) {

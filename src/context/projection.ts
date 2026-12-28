@@ -230,6 +230,14 @@ export function inspectProjection(
     imageUndo: checkImages(rows, images, state.imageUndo),
   };
 }
+// A decision taken back by hand is saved without who made it.
+const unsigned = (d: object) => ({
+  ...d,
+  origin: undefined,
+  authorization: undefined,
+});
+const reverses = (data: unknown, undo: object | undefined) =>
+  isRecord(data) && !!undo && isDeepStrictEqual(unsigned(data), unsigned(undo));
 // What the saved decisions add up to, before any check against live entries.
 export function replay(entries: Array<CustomEntry>) {
   const active = new Map<string, Decision>();
@@ -238,7 +246,10 @@ export function replay(entries: Array<CustomEntry>) {
   const images = new Map<string, ImageEdit>();
   let imageUndo: ImageEdit | undefined;
   let undo: Decision | Batch | undefined;
+  // The last decision took back the one before, so its undo is a redo.
+  let redo = false;
   for (const entry of entries) {
+    redo = !redo && reverses(entry.data, undo ?? imageUndo);
     const version = field(entry.data, "v");
     if (version === 4) {
       imageUndo = replayImage(entry.data, images);
@@ -248,7 +259,7 @@ export function replay(entries: Array<CustomEntry>) {
     imageUndo = undefined;
     undo = replayBash(entry, { active, groups, manual, undo });
   }
-  return { active, undo, manual, groups, images, imageUndo };
+  return { active, undo, redo, manual, groups, images, imageUndo };
 }
 
 export type ContextMessages = ContextEvent["messages"];

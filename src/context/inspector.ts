@@ -63,6 +63,8 @@ export interface Snapshot {
   uncounted?: number;
   percent: number | null;
   undo: boolean;
+  // The undo on offer does the last edit again.
+  redo?: boolean;
   proposal: string;
   entries: Array<Entry>;
 }
@@ -153,6 +155,7 @@ export function readSnapshot(options: Array<string>): Snapshot | undefined {
         ? { uncounted: Number(meta.uncounted) }
         : null),
       undo: meta.undo === true,
+      redo: meta.redo === true,
       proposal: text(meta, "proposal"),
       entries: rows.map(entry),
     };

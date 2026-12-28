@@ -51,7 +51,7 @@ const help = [
   "e   Write or edit a summary",
   "d   Omit command and output",
   "r   Restore original content",
-  "u   Undo last context edit",
+  "u   Undo the last edit, or redo it after an undo",
   "Only eligible older Bash results and user images can change. Private !! commands stay local.",
   "Context hive",
   "b   Switch between list and hive. Oldest at top left; z sorts by heat.",
@@ -144,7 +144,7 @@ function editActions(m: InspectorModel, room: number) {
   const keys = m.entry?.actions ?? "";
   const edit = m.entry?.summary ? "Edit" : "Write";
   const commands = editCommands(keys, `${edit} summary`);
-  const all = m.snapshot.undo ? [...commands, undo] : commands;
+  const all = m.snapshot.undo ? [...commands, undo(m.snapshot.redo)] : commands;
   if (!all.length) {
     return fitRow(room, [press("y", "y", "Copy original text")]);
   }
@@ -345,9 +345,11 @@ function hiveHints(m: InspectorModel, w: number): [ControlRow, ControlRow] {
   if (!m.entry.actions) {
     const editable = press("f", "f", "Find editable commands and images");
     return [
-      fitRow(w, m.snapshot.undo ? [editable, undo] : [editable], [
-        relabel(editable, "Find editable entries"),
-      ]),
+      fitRow(
+        w,
+        m.snapshot.undo ? [editable, undo(m.snapshot.redo)] : [editable],
+        [relabel(editable, "Find editable entries")],
+      ),
       controls,
     ];
   }

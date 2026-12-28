@@ -308,6 +308,7 @@ export function snapshot(
         ? uncounted(ctx.sessionManager, view)
         : undefined,
     undo: !!view.undo || !!view.imageUndo,
+    redo: view.redo,
     proposal: "",
     percent: usage?.percent ?? null,
   };
