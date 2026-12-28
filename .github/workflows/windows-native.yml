@@ -8,6 +8,8 @@ on:
       - blood/**
       - blood-toolchain.json
       - tests/native-client.ts
+      - tests/native-failures.ts
+      - tests/fake-pi.ts
       - tests/pi-frames.ts
       - .github/workflows/windows-native.yml
 
@@ -58,6 +60,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           blood --version
           clang --version
+          blood pkg fetch
           blood check
           blood lint
           blood test
@@ -72,3 +75,6 @@ jobs:
         run: bun tests/pi-frames.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
       - name: Hold a conversation in a Windows console
         run: bun tests/native-client.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Survive a failing Pi
+        if: ${{ !cancelled() }}
+        run: bun tests/native-failures.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

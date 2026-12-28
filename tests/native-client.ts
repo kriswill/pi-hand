@@ -49,6 +49,10 @@ function start() {
   );
 }
 const { waitFor, keys, paste } = terminal;
+async function quit() {
+  const code = await Promise.race([terminal.exited, Bun.sleep(8000)]);
+  assert.equal(code, 0, `Expected the client to quit:\n${terminal.screen()}`);
+}
 try {
   start();
   await waitFor("Enter sends");
@@ -91,15 +95,18 @@ try {
 
   terminal.resize(50, 20);
   await waitFor("Interrupted");
+  // The first clears the draft, the second quits.
   keys("C-c");
-  assert.equal(await terminal.exited, 0);
+  await waitFor("later", true);
+  keys("C-c");
+  await quit();
 
   // The saved session comes back without asking the model again.
   start();
   await waitFor("Tool finished");
   assert.equal(requests.length, 4);
   keys("C-c");
-  assert.equal(await terminal.exited, 0);
+  await quit();
   console.log(
     "Native client: streaming, tools, stop, resize, quit and resume passed.",
   );

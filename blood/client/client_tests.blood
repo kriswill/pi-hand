@@ -66,3 +66,47 @@ test "our flags reach the extension under its own prefix" {
     assert args.contains("--standalone-hand-read-only") && args.contains("/x.ts")
     assert !args.contains("--hand-read-only")
 }
+
+test "heights match what is drawn" {
+    for text in ["a\nb\nc", "a\n", "\n\na", "tab\tbed", "你好 wide", "averyveryverylongword", "a\x1b[31mb", "x\r\ny", "aaaaaaaa\x1b[31mbbb"] {
+        let a = ready()?
+        let t = tui.TestApp.new<Msg>(14, 24)
+        say(mut a, "assistant", text)?
+        say(mut a, "assistant", "END")?
+        t.draw { mut v => draw(mut a, mut v) }
+        let end: u64 = 0
+        for i in 0..24u64 { if t.row(i).contains("END") { end = i } }
+        assert end.to_i64() == a.list.top(2)
+    }
+}
+
+test "ctrl+c stops, then clears, then quits" {
+    let a = ready()?
+    let key: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    a.chat.running = true
+    let _ = a.editor.insert("draft")
+    assert on_event(mut a, key, []) is .Redraw
+    assert a.chat.outbox.len() == 1 && a.editor.text() == "draft"
+    assert on_event(mut a, key, []) is .Quit
+    a.chat.running = false
+    assert on_event(mut a, key, []) is .Redraw
+    assert a.editor.is_empty()
+    assert on_event(mut a, key, []) is .Quit
+}
+
+test "a draft written after Pi stopped stays" {
+    let a = ready()?
+    let _ = update(mut a, .Ended { reason: "it exited" })
+    let _ = a.editor.insert("kept")
+    let _ = on_event(mut a, .Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS }, [])
+    assert a.editor.text() == "kept" && a.chat.outbox.is_empty()
+}
+
+test "a prompt that comes back goes before what was typed since" {
+    let a = ready()?
+    a.chat.starting = true
+    let _ = a.editor.insert("second")
+    a.chat.returned = "first"
+    say(mut a, "assistant", "x")?
+    assert a.editor.text() == "first\nsecond" && a.chat.returned.is_empty()
+}

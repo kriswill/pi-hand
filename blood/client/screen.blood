@@ -51,12 +51,11 @@ fn height(s: str, columns: u64) -> i64 {
     let clean = terminal.sanitize(s)
     let at: u64 = 0
     let lines: i64 = 0
-    while at < clean.len() {
-        let broken = ui.tokens.wrap_break(clean, at, clean.len(), columns)
-        at = broken.next
+    while at <= clean.len() {
+        let _ = ui.tokens.next_wrapped_line(clean, columns, mut at)
         lines += 1
     }
-    std.num.max(lines, 1)
+    lines
 }
 
 /// Measures only what changed since the last frame, or everything at a new width.
@@ -99,8 +98,10 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
 }
 
 fn status(a: App) -> str {
-    if a.ended is .Some(reason) { return "Pi stopped: $reason · Ctrl+C quits" }
+    if a.ended.is_some() { return "Pi stopped · Ctrl+C quits" }
+    if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if !a.chat.ready { return "Starting Pi…" }
-    if a.chat.busy { return "Working… · Esc stops · ${a.chat.model}" }
+    if a.chat.busy() && a.chat.stopping { return "Stopping… · Ctrl+C quits" }
+    if a.chat.busy() { return "Working… · Esc stops · ${a.chat.model}" }
     "Enter sends · Alt+Enter new line · Ctrl+C quits · ${a.chat.model}"
 }

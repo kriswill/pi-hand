@@ -39,7 +39,12 @@ function draw(
   input.set(accent, 1);
   new DataView(input.buffer).setFloat64(4, seconds, true);
   input.set(text, 12);
-  return new TextDecoder().decode(hand(name, input));
+  try {
+    return new TextDecoder().decode(hand(name, input));
+  } catch {
+    // Without the module, keep working with plain text.
+    return undefined;
+  }
 }
 
 // Use the activity clock only while working. Idle and reduced motion keep the gradient.
@@ -48,11 +53,11 @@ export function wordmark(
   animate = motion,
   plain = monochrome,
 ) {
-  if (plain) {
-    return "π   pi-hand";
-  }
   const moving = animate && seconds !== undefined;
-  return draw("hand_wordmark", moving ? flags.animate : 0, seconds ?? 0);
+  const drawn = plain
+    ? undefined
+    : draw("hand_wordmark", moving ? flags.animate : 0, seconds ?? 0);
+  return drawn ?? "π   pi-hand";
 }
 
 // Keep the cursor and layout still. Only the dot and phase label change color.
@@ -69,10 +74,11 @@ export function activity(
   const muted = lightMode ? 90 : 160;
   const label = `${phase}…`;
   const spinner = phase === "Running" ? flags.spinner : 0;
-  const title =
+  const drawn =
     animate && !plain
       ? draw("hand_activity", flags.animate | spinner, seconds, label)
-      : tint("● ", ...accent) + tint(label, muted);
+      : undefined;
+  const title = drawn ?? tint("● ", ...accent) + tint(label, muted);
   const time = Math.floor(seconds);
   const elapsed =
     time < 60

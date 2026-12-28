@@ -18,7 +18,16 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 pub fn update(mut a: App, move msg: Msg) -> tui.Action {
     match msg {
         .Record { kind, line } => a.chat.apply(pi.Frame { kind, line })
-        .Ended { reason } => a.ended = .Some(reason)
+        .Ended { reason } => {
+            a.chat.entries.push(.Note { text: "Pi stopped: $reason", error: true })
+            a.ended = .Some(reason)
+        }
+    }
+    if !a.chat.returned.is_empty() {
+        // Before anything typed since.
+        let typed = a.editor.text()
+        a.editor.set_text(if typed.is_empty() { a.chat.returned.clone() } else { "${a.chat.returned}\n$typed" })
+        a.chat.returned = ""
     }
     .Redraw
 }
@@ -35,7 +44,18 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     let .Key { code, mods, kind, .. } = ev else { return .None }
     if kind == terminal.KEY_RELEASE { return .None }
-    if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return .Quit }
+    // Stop the run, then clear the draft, then quit. Again while stopping quits too:
+    // Pi may never answer.
+    if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) {
+        if a.ended.is_none() && a.chat.busy() {
+            if a.chat.stopping { return .Quit }
+            a.chat.abort()
+            return .Redraw
+        }
+        if a.editor.is_empty() { return .Quit }
+        a.editor.clear()
+        return .Redraw
+    }
     if code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN {
         a.list.scroll_by(if code == terminal.KEY_PAGE_UP { 1 - a.rows } else { a.rows - 1 }, a.rows)
         return .Redraw

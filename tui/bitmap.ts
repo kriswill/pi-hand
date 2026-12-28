@@ -3,7 +3,8 @@ import type { Component } from "@earendil-works/pi-tui";
 import { hand } from "./blood.ts";
 
 // Blood decodes, scales and encodes. See blood/picture.blood for these layouts.
-function request(numbers: Array<number>, file: Uint8Array) {
+function request(numbers: Array<number>, data: Uint8Array) {
+  const file = withoutTrailer(data);
   const input = new Uint8Array(numbers.length * 4 + file.length);
   const view = new DataView(input.buffer);
   for (const [i, value] of numbers.entries()) {
@@ -11,6 +12,22 @@ function request(numbers: Array<number>, file: Uint8Array) {
   }
   input.set(file, numbers.length * 4);
   return input;
+}
+// Blood refuses bytes after a PNG's last chunk; other tools append them.
+function withoutTrailer(file: Uint8Array) {
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  if (file.length < 8 || view.getUint32(0) !== 0x89_50_4e_47) {
+    return file;
+  }
+  let at = 8;
+  while (at + 12 <= file.length) {
+    const end = at + 12 + view.getUint32(at);
+    if (view.getUint32(at + 4) === 0x49_45_4e_44) {
+      return file.subarray(0, end);
+    }
+    at = end;
+  }
+  return file;
 }
 function png(file: Uint8Array, width: number, height: number, bottom = 0) {
   const input = request([width, height, bottom], file);

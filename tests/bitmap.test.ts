@@ -6,7 +6,7 @@ import {
   stripTerminalSequences,
 } from "@earendil-works/pi-tui";
 import { PhotonImage } from "@silvia-odwyer/photon-node";
-import { clipboardPng, pngPreview } from "../tui/bitmap.ts";
+import { clipboardPng, pngPreview, previewPng } from "../tui/bitmap.ts";
 import { imageBytes, maxImageBytes } from "../tui/input.ts";
 import { readFileSync } from "node:fs";
 
@@ -102,4 +102,14 @@ test("Windows thumbnail respects width, height and invalid input fallback on res
   } finally {
     setCellDimensions(original);
   }
+});
+
+test("a PNG with bytes after its last chunk still previews", () => {
+  const png = readFileSync(new URL("./assets/checks.png", import.meta.url));
+  const trailed = Buffer.concat([png, Buffer.from("appended")]);
+  const width = png.readUInt32BE(16),
+    height = png.readUInt32BE(20);
+  expect(previewPng(trailed.toString("base64"), width, height)).toBe(
+    required(previewPng(png.toString("base64"), width, height)),
+  );
 });

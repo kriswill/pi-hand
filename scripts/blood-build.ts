@@ -71,7 +71,11 @@ function native() {
   try {
     const client = join(work, "client");
     blood(["build", "client.main", "-o", client]);
-    for (const test of ["tests/pi-frames.ts", "tests/native-client.ts"]) {
+    for (const test of [
+      "tests/pi-frames.ts",
+      "tests/native-client.ts",
+      "tests/native-failures.ts",
+    ]) {
       execFileSync(
         process.execPath,
         ["--no-env-file", join(root, test), client],
@@ -86,6 +90,8 @@ function main(args: Array<string>) {
   if (args.some((x) => x !== "--check")) {
     throw Error("usage: blood-build.ts [--check]");
   }
+  // A new clone has none of the locked packages yet.
+  blood(["pkg", "fetch"]);
   blood(["check"]);
   blood(["lint"]);
   blood(["test"]);

@@ -2,8 +2,13 @@
 /// channel and commands go out through another.
 namespace client
 
+/// Must stay below the inbox's capacity in main.blood.
+const WAKE: u64 = 256
 const POLL: u64 = 10_000_000
-const GRACE: u64 = 5_000_000_000
+/// Pi gets this long after its input closes, and as long again after SIGTERM.
+const GRACE: u64 = 3_000_000_000
+const FORCE: u64 = 2_000_000_000
+const ERROR_TAIL: u64 = 2000
 
 /// Pi's command line: RPC mode, our extension, and the user's own options. The
 /// extension sees its flags under a `standalone-` prefix, like tui/launch.ts does it.
@@ -24,11 +29,15 @@ pub fn through_bun(entry: str, args: Vec<str>) -> Vec<str> {
 
 fn forward(mut lines: pi.Lines, chunk: [u8], inbox: std.sync.Channel<Msg>, waker: terminal.Waker) -> Option<str> needs { terminal.TermWakeSys } {
     let .Some(records) = (try lines.feed(chunk)).ok() else { return .Some("Pi sent text that is not UTF-8") }
+    let queued: u64 = 0
     for line in records {
         match try pi.parse(line) {
             .Ok(.Some(f)) => {
                 let sent = inbox.send(.Record { kind: f.kind.clone(), line: f.line.clone() })
                 if sent.is_err() { return .Some("closed") }
+                // Wake the screen before the channel can fill: it drains only when awake.
+                queued += 1
+                if queued % WAKE == 0 { let _ = waker.wake() }
             }
             .Ok(.None) => {}
             .Err(_) => return .Some("Pi sent a malformed record")
@@ -38,39 +47,68 @@ fn forward(mut lines: pi.Lines, chunk: [u8], inbox: std.sync.Channel<Msg>, waker
     .None
 }
 
+/// Keeps the end of what Pi wrote to its error output.
+fn listen(mut child: std.sys.IoChild, mut errors: std.bytes.Bytes, wait: u64) {
+    let _ = std.sys.IoChild.read_stderr_within(mut child, mut errors, wait) ?? 0
+    if errors.len() > ERROR_TAIL * 2 {
+        let tail = std.bytes.Bytes.new()
+        tail.push_bytes(errors.view_of()[errors.len() - ERROR_TAIL..errors.len()])
+        errors = tail
+    }
+}
+
+/// Commands Pi has not read yet. Writing never waits, so a Pi that stops reading
+/// cannot keep the client from quitting.
+struct Pending { bytes: std.bytes.Bytes, at: u64 }
+
+fn write(mut child: std.sys.IoChild, mut p: Pending) -> bool {
+    while p.at < p.bytes.len() {
+        match try std.sys.IoChild.write_some(mut child, p.bytes.view_of()[p.at..p.bytes.len()]) {
+            .Ok(n) => p.at += n
+            .Err(e) => return e.kind is .WouldBlock
+        }
+    }
+    p.bytes.clear()
+    p.at = 0
+    true
+}
+
 /// Moves records and commands until Pi exits or `outbox` closes. Answers why it ended.
 fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker) -> str needs { terminal.TermWakeSys } {
     let lines = pi.Lines.new()
     let errors = std.bytes.Bytes.new()
     let chunk = std.bytes.Bytes.new()
+    let pending = Pending { bytes: std.bytes.Bytes.new(), at: 0 }
     loop {
         chunk.clear()
         let got = try std.sys.IoChild.read_stdout_within(mut child, mut chunk, POLL)
         match got {
             .Ok(0) => {
-                let _ = std.sys.IoChild.read_stderr_within(mut child, mut errors, POLL) ?? 0
-                let said = errors.to_str() ?? ""
+                listen(mut child, mut errors, POLL)
+                let said = std.text.from_utf8_lossy(errors.view_of())
                 return if said.trim().is_empty() { "it exited" } else { said.trim() }
             }
             .Ok(_) => if forward(mut lines, chunk.view_of(), inbox, waker) is .Some(why) { return why }
             .Err(e) => if e.kind is .TimedOut | .WouldBlock {} else { return "its output failed" }
         }
-        let _ = std.sys.IoChild.read_stderr_within(mut child, mut errors, 0) ?? 0
-        loop {
+        listen(mut child, mut errors, 0)
+        let open = loop {
             match outbox.try_recv() {
                 .Ok(line) => {
-                    let written = try std.sys.IoChild.write_all(mut child, std.bytes.of_str("$line\n"))
-                    if written.is_err() { return "it stopped reading" }
+                    pending.bytes.push_str(line)
+                    pending.bytes.push_byte('\n')
                 }
-                .Err(.Empty) => break
-                .Err(.Closed) => return "closed"
+                .Err(.Empty) => break true
+                .Err(.Closed) => break false
             }
         }
+        if !write(mut child, mut pending) { return "it stopped reading" }
+        if !open { return "closed" }
     }
 }
 
-/// Runs Pi to its end. Closing its input asks it to finish; it is killed only if it
-/// does not within the grace period.
+/// Runs Pi to its end. Closing its input asks it to finish, then SIGTERM does, and
+/// only then is it killed.
 pub fn run_pi(program: str, args: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker) needs { std.sys.Process, terminal.TermWakeSys } {
     let command = std.sys.command(program)
     command.args = args.clone()
@@ -81,7 +119,11 @@ pub fn run_pi(program: str, args: Vec<str>, inbox: std.sync.Channel<Msg>, outbox
         .Ok(child) => {
             let reason = exchange(mut child, inbox, outbox, waker)
             std.sys.IoChild.close_stdin(mut child)
-            let _ = std.sys.IoChild.wait_within(mut child, GRACE) ?? .None
+            if (std.sys.IoChild.wait_within(mut child, GRACE) ?? .None).is_none() {
+                let asked = try std.sys.Process.kill(std.sys.IoChild.pid(child).to_u64(), std.os.SIGTERM)
+                if asked.is_err() { reason.push(" (and could not be asked to finish)") }
+                let _ = std.sys.IoChild.wait_within(mut child, FORCE) ?? .None
+            }
             std.sys.IoChild.abort(move child)
             let _ = inbox.send(.Ended { reason })
         }

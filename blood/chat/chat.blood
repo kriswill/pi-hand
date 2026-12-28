@@ -17,17 +17,26 @@ pub struct Chat {
     pub changed: u64,
     /// The reply being written, before its record is complete.
     pub partial: str,
-    pub busy: bool,
+    /// A prompt is on its way and Pi has not started or refused it.
+    pub starting: bool,
+    pub running: bool,
+    /// Pi was asked to stop this run.
+    pub stopping: bool,
     /// Pi has answered the first `get_state`.
     pub ready: bool,
     pub model: str,
+    /// Why the last Enter sent nothing.
+    pub hint: str,
+    /// A prompt Pi did not take. The caller puts it back in the editor and clears it.
+    pub returned: str,
+    priv sent: str,
     /// Lines for Pi. The caller sends and clears them.
     pub outbox: Vec<str>,
     priv stop: str,
 }
 
 pub fn Chat.new() -> Chat {
-    Chat { entries: [], changed: 0, partial: "", busy: false, ready: false, model: "", outbox: [], stop: "" }
+    Chat { entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, model: "", hint: "", returned: "", sent: "", outbox: [], stop: "" }
 }
 
 fn quoted(s: str) -> str { std.json.encode<str>(s) }
@@ -40,15 +49,37 @@ pub fn Chat.start(mut c: Chat) {
 
 /// Sends a prompt. Answers false, and sends nothing, when Pi cannot take one now.
 pub fn Chat.submit(mut c: Chat, text: str) -> bool {
-    if !c.ready || c.busy || text.trim().is_empty() { return false }
+    c.hint = ""
+    if !c.ready || c.busy() || text.trim().is_empty() { return false }
+    // In pi-hand these run a command. Never send them to the model instead: a private
+    // !! command must not reach a provider.
+    let start = text.trim()
+    if start.starts_with("!") || start.starts_with("/") {
+        c.hint = "This preview has no ! or / commands"
+        return false
+    }
     c.outbox.push("{\"type\":\"prompt\",\"message\":${quoted(text)}}")
     // Pi reports the start later. A second Enter must not send twice.
-    c.busy = true
+    c.starting = true
+    c.stopping = false
+    c.sent = text.clone()
     true
 }
 
+/// Answers whether a run is starting or running.
+pub fn Chat.busy(c: Chat) -> bool { c.starting || c.running }
+
+/// Gives the prompt back after Pi or the extension did not take it.
+fn give_back(mut c: Chat) {
+    c.starting = false
+    c.returned = c.sent.clone()
+    c.sent = ""
+}
+
 pub fn Chat.abort(mut c: Chat) {
-    if c.busy { c.outbox.push("{\"type\":\"abort\"}") }
+    if !c.busy() { return }
+    c.stopping = true
+    c.outbox.push("{\"type\":\"abort\"}")
 }
 
 fn field(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
@@ -87,6 +118,8 @@ fn content(message: std.json.Cursor) -> str {
 fn note(mut c: Chat, s: str, error: bool) {
     c.entries.push(.Note { text: s.clone(), error })
 }
+
+fn failure(mut c: Chat, s: str) { if !s.is_empty() { note(mut c, s, true) } }
 
 fn assistant(mut c: Chat, message: std.json.Cursor) {
     c.partial = ""
@@ -148,7 +181,7 @@ fn message(mut c: Chat, m: std.json.Cursor) {
 fn response(mut c: Chat, r: std.json.Cursor) {
     let command = text(r, "command")
     if !flag(r, "success") {
-        if command == "prompt" { c.busy = false }
+        if command == "prompt" { give_back(mut c) }
         note(mut c, "$command: ${text(r, "error")}", true)
         return
     }
@@ -158,15 +191,17 @@ fn response(mut c: Chat, r: std.json.Cursor) {
         if field(data, "model") is .Some(m) { c.model = text(m, "id") }
     }
     if command == "get_messages" {
-        c.entries.clear()
+        // Errors shown while Pi started stay, after the history.
+        let notes = std.mem.take(mut c.entries)
         c.changed = 0
         if field(data, "messages") is .Some(found) {
             let all = found
             while ((try std.json.Cursor.next_elem(mut all)).ok() ?? .None) is .Some(m) { message(mut c, m) }
         }
+        for e in move notes { c.entries.push(move e) }
     }
     // A command that Pi or an extension handled starts no run to settle.
-    if command == "prompt" && text(data, "disposition") == "handled" { c.busy = false }
+    if command == "prompt" && text(data, "disposition") == "handled" { c.starting = false }
 }
 
 /// This client has no dialogs yet. Cancel every question, never answer one: an
@@ -174,6 +209,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
 fn dialog(mut c: Chat, r: std.json.Cursor) {
     match text(r, "method") {
         "notify" => note(mut c, text(r, "message"), text(r, "notifyType") == "error")
+        "setStatus" => if text(r, "statusKey") == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
         "select" | "confirm" | "input" | "editor" => {
             let id = quoted(text(r, "id"))
             c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":$id,\"cancelled\":true}")
@@ -186,18 +222,25 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
 pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
     let r = std.json.Cursor.new(frame.line)
     match frame.kind {
-        "agent_start" => c.busy = true
+        "agent_start" => {
+            c.running = true
+            c.starting = false
+            c.stop = ""
+        }
         "message_update" => if field(r, "assistantMessageEvent") is .Some(e) {
             if text(e, "type") == "text_delta" { c.partial.push(text(e, "delta")) }
         }
         "message_end" => if field(r, "message") is .Some(m) { message(mut c, m) }
         "agent_settled" => {
-            c.busy = false
+            c.running = false
+            c.stopping = false
             c.partial = ""
             if flag(r, "aborted") || c.stop == "aborted" { note(mut c, "Interrupted", false) }
         }
         "response" => response(mut c, r)
         "extension_ui_request" => dialog(mut c, r)
+        "auto_retry_end" => failure(mut c, text(r, "finalError"))
+        "compaction_end" => failure(mut c, text(r, "errorMessage"))
         "extension_error" => note(mut c, text(r, "error"), true)
         _ => {}
     }

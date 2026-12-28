@@ -29,7 +29,7 @@ test "a streamed reply is replaced by its finished message" {
     assert c.partial == "Hel"
     feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"Hello\"}]}}")?
     feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
-    assert c.partial.is_empty() && !c.busy
+    assert c.partial.is_empty() && !c.busy()
     assert c.entries.len() == 1 && c.entries[0] == .Reply { text: "Hello" }
 }
 
@@ -50,9 +50,71 @@ test "questions are cancelled, never answered" {
     assert c.outbox[0] == "{\"type\":\"extension_ui_response\",\"id\":\"q\",\"cancelled\":true}"
 }
 
-test "a refused prompt can be sent again" {
+test "a refused prompt comes back and can be sent again" {
     let c = ready()?
     assert c.submit("x")
     feed(mut c, "{\"type\":\"response\",\"command\":\"prompt\",\"success\":false,\"error\":\"No model\"}")?
+    assert c.returned == "x"
+    assert c.entries.len() == 1 && c.entries[0] is .Note { error: true, .. }
     assert c.submit("x")
+}
+
+test "private and slash commands never reach the model" {
+    let c = ready()?
+    for s in ["!!cat secret", " !ls", "/login"] {
+        assert !c.submit(s) && !c.hint.is_empty()
+    }
+    assert c.outbox.is_empty()
+}
+
+test "a handled prompt ends only its own wait" {
+    let handled = "{\"type\":\"response\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"handled\"}}"
+    let c = ready()?
+    assert c.submit("x")
+    feed(mut c, handled)?
+    assert !c.busy()
+    assert c.submit("y")
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, handled)?
+    assert c.busy()
+    c.outbox.clear()
+    c.abort()
+    assert c.outbox.len() == 1
+}
+
+test "escape sends nothing while idle" {
+    let c = ready()?
+    c.abort()
+    assert c.outbox.is_empty()
+}
+
+test "history replaces history and keeps errors from startup" {
+    let c = ready()?
+    let history = "{\"type\":\"response\",\"command\":\"get_messages\",\"success\":true,\"data\":{\"messages\":[{\"role\":\"user\",\"content\":\"old\"}]}}"
+    feed(mut c, "{\"type\":\"extension_error\",\"event\":\"session_start\",\"error\":\"broken\"}")?
+    feed(mut c, history)?
+    assert c.entries.len() == 2
+    assert c.entries[0] == .You { text: "old" } && c.entries[1] == .Note { text: "broken", error: true }
+}
+
+test "settling clears the partial reply, and failures are shown" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"Hal\"}}")?
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"aborted\",\"content\":[],\"errorMessage\":\"lost\"}}")?
+    feed(mut c, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"Hal\"}}")?
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert c.partial.is_empty() && c.entries.len() == 2
+    assert c.entries[0] == .Note { text: "lost", error: true } && c.entries[1] == .Note { text: "Interrupted", error: false }
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert c.entries.len() == 2
+}
+
+test "every kind of question is cancelled" {
+    let c = ready()?
+    for method in ["select\",\"options\":[\"a\"],\"x\":\"", "input", "editor"] {
+        feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"t\",\"method\":\"$method\"}")?
+    }
+    assert c.outbox.len() == 3
 }

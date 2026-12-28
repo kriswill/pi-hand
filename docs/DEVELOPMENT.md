@@ -145,7 +145,7 @@ cd blood && blood build client.main -o /tmp/pi-hand-native && cd ..
 PI_HAND_PI="$PWD/scripts/bun-bin/pi" PI_HAND_EXTENSION="$PWD/src/standalone.ts" /tmp/pi-hand-native
 ```
 
-It holds a conversation, shows tool calls, stops runs and resumes sessions. It has no commands, dialogs, settings, Markdown or pictures yet, and it cancels every question an extension asks. While editing, `blood test chat` runs only the tests a change can affect.
+It holds a conversation, shows tool calls, stops runs and resumes sessions. It has no commands, dialogs, settings, Markdown or pictures yet, it refuses `!` and `/` lines, and it cancels every question an extension asks. Ctrl+C stops a run, then clears the draft, then quits. While editing, `blood test chat` runs only the tests a change can affect.
 
 The `Windows native client` workflow builds and tests the client on Windows for pull requests that touch it. It is not part of release qualification.
 
