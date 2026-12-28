@@ -22,6 +22,7 @@ import type {
   ExtensionContext,
   ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
+import { uncounted } from "./edit-display.ts";
 import { ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
 import {
@@ -302,6 +303,10 @@ export function snapshot(
     token,
     entries,
     usage: label,
+    uncounted:
+      usage && usage.tokens !== null
+        ? uncounted(ctx.sessionManager, view)
+        : undefined,
     undo: !!view.undo || !!view.imageUndo,
     proposal: "",
     percent: usage?.percent ?? null,

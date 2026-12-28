@@ -152,6 +152,11 @@ function capacity(pct: number, hive: boolean) {
     ` ${100 - Math.round(pct)}% free`
   );
 }
+// Beside Pi's number, never added to it: Pi has not seen these edits yet.
+function since({ snapshot: { uncounted = 0 } }: InspectorModel) {
+  const size = Math.abs(uncounted).toLocaleString("en-US");
+  return uncounted ? ` ${uncounted < 0 ? "−" : "+"}${size}` : "";
+}
 function summary(m: InspectorModel, width: number) {
   const at = m.rows.length ? m.position + 1 : 0;
   const pct = m.snapshot.percent;
@@ -159,7 +164,9 @@ function summary(m: InspectorModel, width: number) {
   const title = accent(m.mapping ? "◈ Hive" : "◈ Context");
   const count = at ? `${at}/${m.rows.length}` : "";
   const edits = `${m.edits} edit${m.edits === 1 ? "" : "s"}`;
-  const value = m.snapshot.usage.replace(/ tokens$/, "");
+  const value = m.snapshot.usage
+    .replace(/ tokens$/, "")
+    .replace(" / ", `${since(m)} / `);
   const label = `${value} · ${edits}`;
   const room = width - 4 - visibleWidth(title + "   " + count + meter);
   const prefix =

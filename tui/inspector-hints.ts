@@ -29,7 +29,7 @@ import { paint } from "./view-style.ts";
 
 const help = [
   "Browse entries",
-  "Pi estimates its own context in tokens. The header can lag working edits and does not predict the next request.",
+  "Pi estimates its own context in tokens. The header can lag working edits and does not predict the next request. A number behind it, such as −9,535, estimates what edits changed since Pi’s last report.",
   "↑↓ or k/j   Select an entry",
   "g / G       First / last entry",
   "Tab / Shift+Tab   Filter · Backspace returns from a detour",

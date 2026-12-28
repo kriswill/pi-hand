@@ -59,6 +59,8 @@ export interface Snapshot {
   history?: boolean;
   token: string;
   usage: string;
+  // Estimated tokens that edits took from or added to that usage since.
+  uncounted?: number;
   percent: number | null;
   undo: boolean;
   proposal: string;
@@ -147,6 +149,9 @@ export function readSnapshot(options: Array<string>): Snapshot | undefined {
         typeof meta.percent === "number" && Number.isFinite(meta.percent)
           ? Math.min(100, Math.max(meta.percent, 0))
           : null,
+      ...(Number.isSafeInteger(meta.uncounted)
+        ? { uncounted: Number(meta.uncounted) }
+        : null),
       undo: meta.undo === true,
       proposal: text(meta, "proposal"),
       entries: rows.map(entry),

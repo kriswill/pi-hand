@@ -96,7 +96,10 @@ export function replayFor(manager: object) {
 export function activeDecisions(
   manager: Pick<ExtensionContext["sessionManager"], "getBranch">,
 ) {
-  return (replayFor(manager)?.decisions ?? decisions)(manager.getBranch());
+  return decisionsIn(manager, manager.getBranch());
+}
+export function decisionsIn(manager: object, branch: Array<SessionEntry>) {
+  return (replayFor(manager)?.decisions ?? decisions)(branch);
 }
 
 function authorized(d: object) {
@@ -201,22 +204,9 @@ export function inspectProjection(
   projection: SessionProjection,
 ) {
   const { rows, pairs } = inventory(projection);
-  const active = new Map<string, Decision>();
-  const manual = new Set<string>();
-  const groups = new Map<string, Batch>(); // exact inverse for each active member
-  const images = new Map<string, ImageEdit>();
-  let imageUndo: ImageEdit | undefined;
-  let undo: Decision | Batch | undefined;
-  for (const entry of activeDecisions(manager)) {
-    const version = field(entry.data, "v");
-    if (version === 4) {
-      imageUndo = replayImage(entry.data, images);
-      undo = undefined;
-      continue;
-    }
-    imageUndo = undefined;
-    undo = replayBash(entry, { active, groups, manual, undo });
-  }
+  const state = replay(activeDecisions(manager));
+  const { active, images } = state;
+  let { undo } = state;
   // Validate record shapes during replay, but only require targets that still
   // affect the projection. A restored target may since have been edited by Pi.
   for (const d of active.values()) {
@@ -233,15 +223,32 @@ export function inspectProjection(
     undo = undefined;
   }
   return {
+    ...state,
     rows,
     pairs,
-    active,
     undo,
-    manual,
-    groups,
-    images,
-    imageUndo: checkImages(rows, images, imageUndo),
+    imageUndo: checkImages(rows, images, state.imageUndo),
   };
+}
+// What the saved decisions add up to, before any check against live entries.
+export function replay(entries: Array<CustomEntry>) {
+  const active = new Map<string, Decision>();
+  const manual = new Set<string>();
+  const groups = new Map<string, Batch>(); // exact inverse for each active member
+  const images = new Map<string, ImageEdit>();
+  let imageUndo: ImageEdit | undefined;
+  let undo: Decision | Batch | undefined;
+  for (const entry of entries) {
+    const version = field(entry.data, "v");
+    if (version === 4) {
+      imageUndo = replayImage(entry.data, images);
+      undo = undefined;
+      continue;
+    }
+    imageUndo = undefined;
+    undo = replayBash(entry, { active, groups, manual, undo });
+  }
+  return { active, undo, manual, groups, images, imageUndo };
 }
 
 export type ContextMessages = ContextEvent["messages"];
