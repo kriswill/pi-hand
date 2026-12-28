@@ -5,6 +5,7 @@ import type {
   SessionStats,
 } from "@earendil-works/pi-coding-agent";
 import { homedir } from "node:os";
+import { relation } from "./session-file.ts";
 import type { Origin } from "./session-file.ts";
 import { clean, lines, paint } from "./view.ts";
 
@@ -25,6 +26,7 @@ export function statusPanel(
   { id, origin }: { id?: string; origin?: Origin } = {},
 ) {
   const model = state.model;
+  const from = origin && relation(origin);
   const context = contextInfo(stats, model);
   const rows = [
     [
@@ -38,7 +40,7 @@ export function statusPanel(
       ? [["Title", state.sessionName.replaceAll(/\p{Cf}/gu, " ")] as const]
       : []),
     ...(id ? [["ID", id] as const] : []),
-    ...(origin ? [originRow(origin)] : []),
+    ...(from ? [[from.label, from.value] as const] : []),
     ["Frontend", `${frontend} · ${process.platform}-${process.arch}`],
     ["Account", profile.account || "not reported by Pi"],
     ["Credentials", profile.auth || "not reported by Pi"],
@@ -74,10 +76,6 @@ export function statusPanel(
   ]);
 }
 
-function originRow({ id = "another session", name, copied }: Origin) {
-  const label = copied ? "Fork of" : "Started from";
-  return [label, name ? `${id} · ${name}` : id] as const;
-}
 function contextInfo(stats: SessionStats, model: RpcSessionState["model"]) {
   const ctx = stats.contextUsage;
   const window = ctx?.contextWindow || model?.contextWindow;

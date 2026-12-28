@@ -2,17 +2,13 @@ import { interruption } from "./interruption.ts";
 import { historyFailed } from "../src/context/inspector.ts";
 import type { Client, Controls, Reply } from "./client.ts";
 
-import { trace } from "./session-file.ts";
 import { unchanged } from "./sessions.ts";
 import type { Target } from "./sessions.ts";
 import { handoffMark } from "./dev-handoff.ts";
 import { catalog } from "./commands.ts";
 import { header } from "./screen.ts";
 import { noModel, setupHint } from "./login.ts";
-import type {
-  RpcResponse,
-  RpcSessionState,
-} from "@earendil-works/pi-coding-agent";
+import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 
 type Prompts = Reply<"get_fork_messages">["data"]["messages"];
 const replacements = new Set([
@@ -36,11 +32,15 @@ export class SessionSync {
 
   private block(paste = false) {
     const { drafts, models, stats } = this.controls;
-    const { menu, session } = this.client;
+    const { editor, menu, session } = this.client;
     if (!paste) {
       drafts.cancelPaste();
     }
     models.cancelPicker();
+    if (menu.choosing) {
+      // The filter goes with its picker. Left here, Enter would send it.
+      editor.setText("");
+    }
     menu.dismiss();
     stats.cancelStatus();
     session.ready = false;
@@ -88,12 +88,9 @@ export class SessionSync {
     return true;
   }
   private arrived?: (text?: string) => void;
-  private asked?: {
-    id?: string;
-    answer: (messages?: Prompts) => Promise<void>;
-  };
+  private asked?: { id?: string; answer: (messages?: Prompts) => void };
   // Without messages, Pi could not list the prompts.
-  askPrompts(answer: (messages?: Prompts) => Promise<void>) {
+  askPrompts(answer: (messages?: Prompts) => void) {
     const id = this.client.api.send({ type: "get_fork_messages" });
     this.asked = { id, answer };
   }
@@ -103,7 +100,7 @@ export class SessionSync {
       return false;
     }
     this.asked = undefined;
-    void asked.answer(messages);
+    asked.answer(messages);
     return true;
   }
 
@@ -175,12 +172,11 @@ export class SessionSync {
     }
   }
 
-  private entered(state: RpcSessionState) {
+  // Without approval, another session took over before the receipt was shown.
+  private checkArrival() {
     if (!this.approved) {
-      // Another session took over before the receipt for this one was shown.
       this.arrived = undefined;
     }
-    trace(this.client.session, this.client.config.cwd, state);
   }
   private state(e: Reply<"get_state">) {
     const { drafts, models, stats } = this.controls;
@@ -206,7 +202,7 @@ export class SessionSync {
       session.observedSession = undefined;
       edit.finish();
       stats.pressure.reset();
-      this.entered(e.data);
+      this.checkArrival();
     }
     if (this.closed) {
       drafts.announce("history", this.closed);

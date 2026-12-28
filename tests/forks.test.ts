@@ -24,19 +24,16 @@ const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-fork-")));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 const uuid = (end: string) => `01a2bb0c-d00f-7354-8ea8-1a5f${end}`;
 let files = 0;
-function saved(...prompts: Array<{ text: string; pictures?: number }>) {
+function saved(...prompts: Array<{ text: string }>) {
   const file = join(home, `${++files}.jsonl`);
   const lines = [
     { type: "session", version: 3, id: uuid("1f578503") },
-    ...prompts.map(({ text, pictures = 0 }, i) => ({
+    ...prompts.map(({ text }, i) => ({
       type: "message",
       id: `e${i}`,
       message: {
         role: "user",
-        content: [
-          { type: "text", text },
-          ...Array.from({ length: pictures }, () => ({ type: "image" })),
-        ],
+        content: [{ type: "text", text }],
       },
     })),
   ];
@@ -75,11 +72,11 @@ function client(file: string | undefined, name = "Valve B") {
         () => {},
       ),
     // Pi's answers to the refresh after a change of session.
-    load(end: string, sessionName?: string) {
+    load(end: string, sessionName?: string, sessionFile?: string) {
       sync.response({
         ...state,
         id: last("get_state"),
-        data: { ...state.data, sessionId: uuid(end), sessionName },
+        data: { ...state.data, sessionId: uuid(end), sessionName, sessionFile },
       });
       sync.response({
         type: "response",
@@ -155,7 +152,7 @@ test("the receipt shows the name that the fork really has", () => {
 });
 
 test("/fork lists the prompts, newest first, and puts the chosen one back unsent", async () => {
-  const f = client(saved({ text: "One" }, { text: "Two\nlines", pictures: 2 }));
+  const f = client(saved({ text: "One" }, { text: "Two\nlines" }));
   await picker(f, [
     { entryId: "e0", text: "One" },
     { entryId: "e1", text: "Two\nlines" },
@@ -177,8 +174,7 @@ test("/fork lists the prompts, newest first, and puts the chosen one back unsent
   expect(f.text()).toEndWith(
     [
       " │  Now in      99923ccc · Valve B · fork 1",
-      " │  Stopped before this prompt. Edit it and press Enter.",
-      " │  It had 2 pictures. Pi returns only text, so attach them again.",
+      " │  Stopped before this prompt. Its text is back in the editor, pictures are not.",
     ].join("\n"),
   );
   expect(JSON.stringify(f.sent)).not.toContain('"prompt"');
@@ -196,16 +192,55 @@ test("the same prompt twice forks before the chosen one", async () => {
   expect(f.sent.at(-1)).toEqual({ type: "fork", entryId: "e0" });
 });
 
-test("pictures that cannot be counted are mentioned, never dropped silently", async () => {
-  const f = client(saved({ text: "One" }));
-  await picker(f, [{ entryId: "unknown", text: "One" }]);
+// Fork before the only prompt, for which Pi returns this text.
+async function before(text: string, file?: string) {
+  const f = client(saved({ text }));
+  await picker(f, [{ entryId: "e0", text }]);
+  const row = required(f.menu()[2]);
   f.key("\u001b[B");
   f.key("\r");
-  f.sync.response(forked(f.last("fork"), "One"));
-  f.load("99923ccc");
-  expect(f.text()).toEndWith(
-    "If it had pictures, attach them again: Pi returns only text.",
-  );
+  f.sync.response(forked(f.last("fork"), text));
+  f.load("99923ccc", undefined, file);
+  return { ...f, row };
+}
+test("returned text that Enter would run as a command is quoted, and the receipt says so", async () => {
+  for (const text of [
+    "!echo Hello",
+    "!!ls",
+    "/quit",
+    "/etc/hosts?",
+    "\n !ls",
+  ]) {
+    const f = await before(text);
+    expect(f.editor.getText()).toBe(`> ${text}`);
+    expect(f.text()).toEndWith(
+      `It starts with ${required(text.trim()[0])}, so > keeps it from running as a command.`,
+    );
+    f.submit(f.editor.getText());
+    expect(f.sent.at(-1)).toMatchObject({ type: "prompt" });
+  }
+  const f = await before("Say hi!");
+  expect(f.editor.getText()).toBe("Say hi!");
+  expect(f.text()).not.toContain("It starts with");
+});
+
+test("a skill prompt comes back as it was typed, with all its lines", async () => {
+  const block =
+    '<skill name="audit" location="/x/SKILL.md">\nReferences are relative to /x.\n\nSECRET\n</skill>';
+  const f = await before(`${block}\n\ncheck row 5\nand row 9`);
+  expect(f.row).toContain("Before: /skill:audit check row 5 and row 9");
+  expect(f.editor.getText()).toBe("/skill:audit check row 5\nand row 9");
+  expect(f.text()).not.toContain("It starts with");
+  const bare = await before(block);
+  expect(bare.editor.getText()).toBe("/skill:audit");
+});
+
+test("a fork without a file says that it is not saved yet", async () => {
+  const line = "Not saved until you send a message.";
+  const gone = await before("One", join(home, "gone.jsonl"));
+  expect(gone.text()).toEndWith(line);
+  const kept = await before("One", saved({ text: "One" }));
+  expect(kept.text()).not.toContain(line);
 });
 
 test("text typed while Pi forks stays, and the prompt waits for /recover", async () => {
@@ -241,6 +276,35 @@ test("what blocks a switch blocks a fork, before the list opens and on Enter", a
   f.key("\r");
   expect(JSON.stringify(f.sent)).not.toContain("clone");
   expect(f.text()).toContain("Before switching: wait for run.");
+});
+
+test("a list that cannot be read keeps what is typed until Esc", () => {
+  const f = client(saved({ text: "One" }));
+  f.submit("/fork");
+  expect(f.menu()).toEqual([" Loading prompts…", " Esc to cancel"]);
+  f.editor.setText("typed");
+  f.key("\r");
+  f.sync.response({
+    type: "response",
+    command: "get_fork_messages",
+    id: f.last("get_fork_messages"),
+    success: false,
+    error: "Gone",
+  });
+  expect(f.menu()[0]).toBe(" Could not list the prompts. Retry /fork.");
+  f.key("\r");
+  expect(f.sent).toHaveLength(1);
+  f.key("\u001b");
+  expect(f.editor.getText()).toBe("");
+});
+
+test("a picker's filter goes with it when Pi opens another session", () => {
+  const f = client(saved({ text: "One" }));
+  f.submit("/fork");
+  f.editor.setText("typed");
+  f.sync.refresh(true);
+  expect(f.client.menu.active).toBe(false);
+  expect(f.editor.getText()).toBe("");
 });
 
 test("a closed list stays closed when Pi answers late", async () => {

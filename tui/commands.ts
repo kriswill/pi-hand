@@ -299,8 +299,8 @@ export class CommandMenu {
   }
   choose(
     title: string,
-    items: Array<Item>,
-    choose: (name: string, item: Item) => void,
+    items: Array<Item> = [],
+    choose: (name: string, item: Item) => void = () => {},
     start?: Item,
   ) {
     this.choices = {
@@ -380,7 +380,9 @@ export class CommandMenu {
   private hint(count: number) {
     const { index, shown, choices } = this;
     if (!shown.length) {
-      return [" No matches · Esc to cancel"];
+      // While a list loads, or without one, the title says so.
+      const none = choices?.items.length === 0;
+      return [none ? " Esc to cancel" : " No matches · Esc to cancel"];
     }
     if (shown.length > count) {
       return [

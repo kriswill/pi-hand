@@ -115,11 +115,106 @@ export const forking: Record<string, Scene> = {
       await lab.sees("Before: ONE");
       lab.keys("Down", "Enter");
       await lab.sees("Stopped before this prompt.");
+      await lab.sees("Not saved until you send a message.");
       await lab.idle();
+      const saved = files().size;
       lab.keys(" MORE", "Enter");
       (await lab.turn(2)).end();
       await lab.sees("END-2");
       lab.got(["ONE MORE"]);
+      assert.equal(files().size, saved + 1);
+    },
+  },
+  "a returned prompt that looks like a command is sent, not run": {
+    async run(lab) {
+      await ask(lab, "ONE");
+      await ask(lab, "/bang Hello");
+      lab.got(["ONE", "!echo Hello"]);
+      lab.keys("/fork", "Enter");
+      await lab.sees("Before: !echo Hello");
+      lab.keys("Down", "Enter");
+      await lab.sees(
+        "It starts with !, so > keeps it from running as a command.",
+      );
+      await lab.sees(/^› > !echo Hello$/mu);
+      await lab.idle();
+      lab.keys("Enter");
+      (await lab.turn(3)).end();
+      await lab.sees("END-3");
+      lab.got(["ONE", "> !echo Hello"]);
+    },
+  },
+  "a skill prompt comes back as it was typed": {
+    async run(lab) {
+      await ask(lab, "ONE");
+      await ask(lab, "/skill:audit check row 5");
+      lab.keys("/fork", "Enter");
+      await lab.sees("Before: /skill:audit check row 5");
+      lab.keys("Down", "Enter");
+      await lab.sees(/^› \/skill:audit check row 5$/mu);
+      await lab.idle();
+      lab.keys(" and 9", "Enter");
+      (await lab.turn(3)).end();
+      await lab.sees("END-3");
+      const [, prompt] = lab.texts(lab.last.body);
+      assert.match(
+        required(prompt),
+        /Read the whole log\.[^]*check row 5 and 9$/u,
+      );
+    },
+  },
+  "a message typed right after Enter in /resume waits for that session": {
+    async run(lab) {
+      await ask(lab, "ONE");
+      await rename(lab, "Valve B");
+      const [original, fork] = await clone(lab, "Valve B", "Valve B · fork 1");
+      await ask(lab, "TWO");
+      const next = async (id: string, text: string, before: Array<string>) => {
+        const turns = lab.turns.length;
+        lab.keys("/resume", "Enter");
+        await lab.sees("Resume · type to filter");
+        lab.keys(id);
+        await lab.sees(` ❯ ${id}`);
+        lab.terminal.write(`\r${text}\r`);
+        await lab.sees(`Now in ${id}`);
+        await lab.sees(new RegExp(`^› ${text}$`, "mu"));
+        await lab.idle();
+        await lab.quiet("typed before the session was open");
+        lab.keys("Enter");
+        (await lab.turn(turns + 1)).end();
+        await lab.sees(`END-${turns + 1}`);
+        await lab.idle();
+        lab.got([...before, text]);
+      };
+      await next(original, "MAIN", ["ONE"]);
+      await next(fork, "DEEP", ["ONE", "TWO"]);
+      await next(original, "AGAIN", ["ONE", "MAIN"]);
+    },
+  },
+  "a filter typed before /resume has its list is never sent": {
+    async run(lab) {
+      lab.terminal.write("/resume\rGreen\r");
+      await lab.sees("No other saved sessions in this project.");
+      await lab.sees(/^› Green$/mu);
+      await lab.quiet("there is no list to filter");
+      lab.keys("Enter", "Escape");
+      await lab.gone("No other saved sessions");
+      await ask(lab, "ONE");
+      await rename(lab, "Green");
+      const [original, fork] = await clone(lab, "Green", "Green · fork 1");
+      await ask(lab, "TWO");
+      for (const id of [original, fork]) {
+        const turns = lab.turns.length;
+        lab.terminal.write(`/resume\r${id}\r`);
+        await lab.sees(` ❯ ${id}`);
+        await lab.quiet("it is a filter");
+        assert.equal(lab.turns.length, turns);
+        lab.keys("Enter");
+        await lab.sees(`Now in ${id}`);
+        await lab.idle();
+      }
+      await ask(lab, "THREE");
+      lab.got(["ONE", "TWO", "THREE"]);
     },
   },
   "a fork of a fork, and /resume to each": {
@@ -148,7 +243,7 @@ export const forking: Record<string, Scene> = {
         ),
       );
       lab.keys("Down");
-      await lab.sees("No new messages since the fork");
+      await lab.sees("No new prompts since the fork");
       lab.keys("Enter");
       await lab.gone("Resume · type to filter");
       await resume(
@@ -193,7 +288,7 @@ export const forking: Record<string, Scene> = {
 async function receiptWithNotes(lab: Lab) {
   const ids = await receipt(lab, "Valve B", "Valve B · fork 1");
   await lab.sees(
-    /Stopped before this prompt\. Edit it and press Enter\.\n │ {2}It had a picture\. Pi returns only text, so attach it again\./u,
+    "Stopped before this prompt. Its text is back in the editor, pictures are not.",
   );
   return ids;
 }

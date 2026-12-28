@@ -2,11 +2,10 @@ import { interruption } from "./interruption.ts";
 import type { Client } from "./client.ts";
 import { discoverProviders } from "./login.ts";
 import type { Provider } from "./login.ts";
-import { projectSessions, revalidate, unchanged } from "./sessions.ts";
+import { projectSessions, unchanged } from "./sessions.ts";
 import type { Drafts } from "./drafts.ts";
 import { Forks } from "./forks.ts";
 import { sessionItems } from "./session-list.ts";
-import type { Saved } from "./session-list.ts";
 import type { SessionSync } from "./session-sync.ts";
 
 export class SessionActions {
@@ -20,10 +19,6 @@ export class SessionActions {
   }
   readonly forks: Forks;
   login?: Provider;
-  private browsing = 0;
-  cancelBrowse() {
-    this.browsing++;
-  }
 
   signIn(input: string) {
     const { scripted, ui, chat } = this.client;
@@ -115,65 +110,49 @@ export class SessionActions {
       return chat.note("Session browsing requires saved sessions.", true);
     }
     const id = session.state?.sessionId;
-    const blocked = () =>
-      interruption("resume", this.client, this.drafts) ||
-      id !== session.state?.sessionId;
-    if (!id || blocked()) {
+    if (!id || interruption("resume", this.client, this.drafts)) {
       return chat.note(
         "Finish work, clear drafts and discard any checkpoint before switching.",
         true,
       );
     }
-    const current = ++this.browsing;
-    try {
-      const sessions = await projectSessions(config.cwd, id);
-      if (current !== this.browsing || blocked() || editor.getText()) {
-        return;
-      }
-      if (sessions.every(({ current }) => current)) {
-        chat.note("No other saved sessions in this project.");
-      } else {
-        const saved = sessionItems(sessions, redraw);
-        const others = Array.from(saved).filter(([, s]) => !s.current);
-        menu.choose(
-          "Resume · type to filter by name or ID",
-          Array.from(saved.keys()),
-          (_, item) => {
-            const target = saved.get(item);
-            if (target && !target.current) {
-              void this.open(id, target, blocked).catch(() => {
-                chat.note("Could not switch project sessions.", true);
-                redraw();
-              });
-            }
-          },
-          others.toSorted(([, a], [, b]) => b.at - a.at)[0]?.[0],
-        );
-      }
-    } catch {
-      chat.note("Could not list project sessions.", true);
+    // The picker takes the keys at once and keeps them until the user is done,
+    // so what they type to filter never becomes a message.
+    const open = menu.choose("Loading project sessions…");
+    const sessions = await projectSessions(config.cwd, id).catch(() => {});
+    if (!open()) {
+      return;
+    }
+    const saved = sessionItems(sessions ?? [], redraw);
+    const others = Array.from(saved).filter(([, s]) => !s.current);
+    if (others.length) {
+      menu.choose(
+        "Resume · type to filter by name or ID",
+        Array.from(saved.keys()),
+        (_, item) => {
+          const target = saved.get(item);
+          if (!target || target.current) {
+            return;
+          }
+          if (unchanged(target)) {
+            this.sync.replace(target, () => this.forks.resumed(target.origin));
+          } else {
+            chat.note(
+              "Session changed or missing. Refresh with /resume.",
+              true,
+            );
+          }
+        },
+        others.toSorted(([, a], [, b]) => b.at - a.at)[0]?.[0],
+      );
+      menu.change(editor.getText());
+    } else {
+      menu.choose(
+        sessions
+          ? "No other saved sessions in this project."
+          : "Could not list project sessions.",
+      );
     }
     redraw();
-  }
-  private async open(
-    id: string,
-    target: Saved,
-    blocked: () => string | boolean,
-  ) {
-    const { config, chat, editor, redraw } = this.client;
-    if (blocked()) {
-      return;
-    }
-    const ticket = ++this.browsing;
-    const valid = await revalidate(config.cwd, id, target).catch(() => false);
-    if (ticket !== this.browsing || blocked() || editor.getText()) {
-      return;
-    }
-    if (valid && unchanged(target)) {
-      this.sync.replace(target, () => this.forks.resumed(target.origin));
-    } else {
-      chat.note("Session changed or missing. Refresh with /resume.", true);
-      redraw();
-    }
   }
 }

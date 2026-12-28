@@ -17,7 +17,7 @@ export class Keys {
   ) {}
   private readonly pairedPaste = windowsPaste();
   bind() {
-    const { actions, drafts, models } = this.controls;
+    const { drafts, models } = this.controls;
     const { ui, editor, menu } = this.client;
     if (this.windows) {
       enableCtrlZ(ui);
@@ -28,7 +28,6 @@ export class Keys {
     }
     editor.onChange = (text) => {
       this.queue?.changed();
-      actions.cancelBrowse();
       drafts.justStaged = false;
       models.cancelPicker();
       menu.change(text);

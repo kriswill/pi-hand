@@ -4,20 +4,13 @@ import type { Client } from "./client.ts";
 import type { Item } from "./commands.ts";
 import type { Drafts } from "./drafts.ts";
 import { shortIds } from "./resume.ts";
-import {
-  oneLine,
-  promptPictures,
-  relation,
-  typedPrompt,
-} from "./session-file.ts";
+import { oneLine, promptLine, relation, typedPrompt } from "./session-file.ts";
 import type { Origin } from "./session-file.ts";
 import { middle } from "./session-list.ts";
 import type { SessionSync } from "./session-sync.ts";
 import { branch, indent, rail } from "./view-style.ts";
 
-type Prompt = { entryId: string; pictures?: number };
 type Place = { id: string; name?: string };
-const title = "Fork · the original stays, files are shared";
 
 // /fork, /clone and what the transcript says after them and after /resume.
 export class Forks {
@@ -35,103 +28,95 @@ export class Forks {
       name: sessionName && oneLine(sessionName),
     };
   }
-  // The file of a session that Pi can copy now.
-  private source() {
+  // Whether Pi can copy this session now. If not, say why.
+  private ready() {
     const { chat, session } = this.client;
     if (!this.sync.free()) {
-      return;
+      return false;
     }
     const file = session.state?.sessionFile;
     if (!file) {
       chat.note("Forking needs a saved session.", true);
     } else if (existsSync(file)) {
-      return file;
+      return true;
     } else {
       chat.note("Nothing to fork yet. Send a message first.");
     }
-    return undefined;
+    return false;
   }
 
   clone() {
-    if (this.source()) {
+    if (this.ready()) {
       this.start();
     }
   }
   open() {
-    const { chat, editor, menu, redraw } = this.client;
-    const file = this.source();
-    if (!file) {
+    const { editor, menu, redraw } = this.client;
+    if (!this.ready()) {
       return;
     }
-    // Take the keys now, while Pi and the file are read.
-    const current = menu.choose(title, [], () => {});
-    const counted = promptPictures(file).catch(() => undefined);
-    this.sync.askPrompts(async (messages) => {
-      const pictures = await counted;
+    // Take the keys now, while Pi reads its file.
+    const current = menu.choose("Loading prompts…");
+    this.sync.askPrompts((messages) => {
       if (!current()) {
         return;
       }
-      if (!messages) {
-        menu.dismiss();
-        editor.setText("");
-        chat.note("Could not list the prompts. Retry /fork.", true);
-        return redraw();
-      }
-      const prompts = messages.toReversed();
-      const items: Array<Item> = [
-        "Copy whole conversation",
-        ...prompts.map(({ text }) => `Before: ${typedPrompt(text)}`),
-      ].map((name) => ({ name, description: "", group: "Fork" }));
-      menu.choose(title, items, (_, item) => {
-        const entryId = prompts[items.indexOf(item) - 1]?.entryId;
-        this.start(
-          entryId ? { entryId, pictures: pictures?.get(entryId) } : undefined,
+      if (messages) {
+        const prompts = messages.toReversed();
+        const items: Array<Item> = [
+          "Copy whole conversation",
+          ...prompts.map(({ text }) => `Before: ${promptLine(text)}`),
+        ].map((name) => ({ name, description: "", group: "Fork" }));
+        menu.choose(
+          "Fork · the original stays, files are shared",
+          items,
+          (_, item) => this.start(prompts[items.indexOf(item) - 1]?.entryId),
         );
-      });
-      menu.change(editor.getText());
+        menu.change(editor.getText());
+      } else {
+        menu.choose("Could not list the prompts. Retry /fork.");
+      }
       redraw();
     });
   }
 
-  private start(prompt?: Prompt) {
+  private start(entryId?: string) {
     const from = this.place();
-    this.sync.replace(prompt ?? "clone", (text) =>
-      this.forked(from, prompt, text),
-    );
-  }
-  private forked(from: Place, prompt?: Prompt, text = "") {
-    this.client.session.origin = { ...from, copied: true };
-    this.receipt(
-      [
-        ["Forked from ", from],
-        ["Now in      ", this.place()],
-      ],
-      prompt ? this.back(text, prompt.pictures) : [],
-    );
+    this.sync.replace(entryId ? { entryId } : "clone", (text) => {
+      const file = this.client.session.state?.sessionFile;
+      this.receipt(
+        [
+          ["Forked from ", from],
+          ["Now in      ", this.place()],
+        ],
+        [
+          ...(text === undefined ? [] : this.back(text)),
+          ...(file && !existsSync(file)
+            ? ["Not saved until you send a message."]
+            : []),
+        ],
+      );
+    });
   }
   // The prompt is the user's again. Whatever they typed meanwhile comes first.
-  private back(text: string, pictures?: number) {
-    const placed = this.drafts.restore({ text });
+  private back(returned: string) {
+    const typed = typedPrompt(returned);
+    // A template's text can look like a command. A skill's is one again.
+    const mark = typed === returned && /^\s*([!/])/u.exec(typed)?.[1];
+    const placed = this.drafts.restore({ text: mark ? `> ${typed}` : typed });
     this.drafts.held.returned();
-    const notes = [
+    return [
       placed
-        ? "Stopped before this prompt. Edit it and press Enter."
+        ? "Stopped before this prompt. Its text is back in the editor, pictures are not."
         : "Stopped before a prompt that is held for /recover.",
+      ...(mark
+        ? [`It starts with ${mark}, so > keeps it from running as a command.`]
+        : []),
     ];
-    if (pictures === undefined) {
-      notes.push(
-        "If it had pictures, attach them again: Pi returns only text.",
-      );
-    } else if (pictures) {
-      notes.push(
-        `It had ${pictures === 1 ? "a picture" : `${pictures} pictures`}. Pi returns only text, so attach ${pictures === 1 ? "it" : "them"} again.`,
-      );
-    }
-    return notes;
   }
 
   resumed(origin?: Origin) {
-    const more = origin ? ` · ${relation(origin)}` : "";
+    const more = origin ? ` · ${relation(origin).short}` : "";
     this.receipt([["Now in ", this.place(), more]]);
   }
   private receipt(

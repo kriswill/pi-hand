@@ -165,20 +165,43 @@ test("no width wraps a row, cuts an ID or hides which fork it is", async () => {
     const text = rows.join("\n");
     for (const mark of [
       / 1f578503 {2}Valve B closes early/u,
-      / 99923ccc {2}└ V.* · fork 1 .*fork of 1f578503 · current$/mu,
+      / 99923ccc {2}└ Valve B .* · fork 1 .*current$/mu,
       / fde7ca96 {2}└ Try row 9 .*fork of 99923ccc$/mu,
       / 7be01c52 {2}└ Plan .*fork of 1f578503$/mu,
     ]) {
       expect(text).toMatch(mark);
     }
   }
-  // The time goes before a letter of the name does.
-  const { menu } = await picker();
-  const row = required(plain(menu.render(80))[2]);
-  expect(row).toContain("Valve B closes early · fork 1  fork of");
   expect(middle("Valve B closes early · fork 12", 16)).toBe("Valve… · fork 12");
   expect(middle("A long name without a number", 13)).toBe("A long n…mber");
   expect(visibleWidth(middle("水やり計画と収穫の予定 · fork 3", 17))).toBe(16);
+});
+
+async function forkRows(width: number) {
+  const { menu } = await picker();
+  const [, , open, next, other] = plain(menu.render(width));
+  // Rows by latest activity: the fork of the open one is between the two.
+  return [open, next, other].map((row) => required(row).slice(13).trimEnd());
+}
+test("a name keeps 16 columns: first the time makes room, then the relation", async () => {
+  orchard();
+  const long = "Compare the pump log with the weather ".repeat(4).slice(0, 120);
+  save("99923ccc", { name: long, parent: path("1f578503"), ago: 20 }, [
+    say(8, "Row 5."),
+  ]);
+  save("7be01c52", { name: long, parent: path("1f578503"), ago: 1500 }, [
+    say(3000, "Copied."),
+  ]);
+  const [wide] = await forkRows(100);
+  expect(wide).toMatch(
+    /^└ .{30,} {2}8 min ago · started from 1f578503 · current$/u,
+  );
+  const [middling] = await forkRows(66);
+  expect(middling).toMatch(/^└ .{16,} {2}started from 1f578503 · current$/u);
+  const [open, short, other] = await forkRows(44);
+  expect(open).toMatch(/^└ .{16,} {2}current$/u);
+  expect(short).toMatch(/^└ Try row 9 +fork of 99923ccc$/u);
+  expect(other).toMatch(/^└ .{16,}$/u);
 });
 
 test("filtering by name or ID shows matches only, in order, with their relation", async () => {
@@ -231,7 +254,7 @@ test("the selected fork shows its original and only a prompt of its own", async 
   ]);
   expect(await below("7be01c52")).toEqual([
     " Fork of 1f578503 · Valve B closes early",
-    " No new messages since the fork",
+    " No new prompts since the fork",
   ]);
   expect(await below("0d40c104")).toEqual([" Latest prompt: Plan."]);
 });
@@ -277,7 +300,7 @@ test("an original that is not listed is named by its ID, and never called delete
   rmSync(path("1f578503"));
   expect(await below("7be01c52")).toEqual([
     " Fork of 1f578503 · Original not in this project",
-    " No new messages since the fork",
+    " No new prompts since the fork",
   ]);
   const { menu } = await picker();
   const text = plain(menu.render(110)).join("\n");

@@ -164,6 +164,11 @@ async function profile(settings: object) {
     join(agent, "prompts/review.md"),
     "---\ndescription: Review\n---\nRead every changed file. $ARGUMENTS",
   );
+  write(join(agent, "prompts/bang.md"), "!echo $ARGUMENTS");
+  write(
+    join(agent, "skills/audit/SKILL.md"),
+    "---\nname: audit\ndescription: Audit\n---\nRead the whole log.",
+  );
   write(
     join(agent, "settings.json"),
     JSON.stringify({

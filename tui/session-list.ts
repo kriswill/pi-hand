@@ -12,8 +12,7 @@ export interface Saved extends Target {
   at: number;
   current: boolean;
   origin?: Origin;
-  // The file it was opened from, and that session if it is in the list.
-  parentPath?: string;
+  // The session it was opened from, if that is in the list.
   parent?: Saved;
   // The first of its family.
   root?: Saved;
@@ -108,22 +107,23 @@ export function sessionItems(sessions: Array<Saved>, redraw: () => void) {
         description: "",
         row(width, items) {
           const shown = new Set(items.map((item) => saved.get(item)));
-          const label = (x: Saved) =>
-            (x.root !== x && shown.has(x.root) ? "└ " : "") +
-            (x.name ?? unnamed);
+          const mark = (x: Saved) =>
+            x.root !== x && shown.has(x.root) ? "└ " : "";
           const names = Array.from(shown, (x) =>
-            x ? visibleWidth(label(x)) : 0,
+            x ? visibleWidth(mark(x) + (x.name ?? unnamed)) : 0,
           );
-          const id = `${s.short.padEnd(widest)}  `;
+          const head = `${s.short.padEnd(widest)}  ${mark(s)}`;
           const [name, facts] = columns(
             s,
-            label(s),
-            Math.max(...names),
-            width - visibleWidth(id),
+            Math.max(...names) - mark(s).length,
+            width - head.length,
           );
-          return [id + name, facts];
+          return [head + name, facts];
         },
-        detail: (width) => [...origin(s, width), cut(latest(s), width)],
+        detail: (width) => [
+          ...(s.origin ? [originLine(s.origin, width)] : []),
+          cut(latest(s), width),
+        ],
       },
       s,
     );
@@ -132,34 +132,25 @@ export function sessionItems(sessions: Array<Saved>, redraw: () => void) {
 }
 const unnamed = "Unnamed";
 
-// The time goes first, then the middle of the name. The IDs always stay.
-function columns(s: Saved, label: string, widest: number, width: number) {
-  const facts = [
-    ...(s.origin ? [relation(s.origin)] : []),
-    ...(s.current ? ["current"] : []),
-  ];
-  const timed = [when(s.at), ...facts].join(" · ");
-  const fits = visibleWidth(label) + 2 + visibleWidth(timed) <= width;
-  const tail = fits ? timed : facts.join(" · ");
-  const room = width - (tail ? visibleWidth(tail) + 2 : 0);
-  const name = middle(label, room);
-  const pad = Math.min(widest, room) - visibleWidth(name);
-  return [name + " ".repeat(Math.max(0, pad) + (tail ? 2 : 0)), tail] as const;
+// First the time makes room for the name, then the relation, which the line below
+// the list repeats. The ID and "current" always stay.
+function columns(s: Saved, widest: number, width: number) {
+  const name = s.name ?? unnamed;
+  const now = s.current ? ["current"] : [];
+  const from = s.origin ? [relation(s.origin).short] : [];
+  const tails = [[when(s.at), ...from, ...now], [...from, ...now], now].map(
+    (facts) => facts.join(" · "),
+  );
+  const room = (tail: string) => width - (tail ? visibleWidth(tail) + 2 : 0);
+  const least = Math.min(visibleWidth(name), 16);
+  const tail = tails.find((facts) => room(facts) >= least) ?? now.join("");
+  const shown = middle(name, room(tail));
+  const pad = Math.min(widest, room(tail)) - visibleWidth(shown);
+  return [shown + " ".repeat(Math.max(0, pad) + (tail ? 2 : 0)), tail] as const;
 }
-function origin(s: Saved, width: number) {
-  if (!s.origin) {
-    return [];
-  }
-  const { parent } = s;
-  const text = relation(s.origin);
-  const head = text.charAt(0).toUpperCase() + text.slice(1);
-  const name = parent ? parent.name : "Original not in this project";
-  return [
-    cut(
-      name ? `${head} · ${middle(name, width - head.length - 3)}` : head,
-      width,
-    ),
-  ];
+function originLine(origin: Origin, width: number) {
+  const { label, value } = relation(origin);
+  return middle(`${label} ${value}`, width);
 }
 
 // Read only for the selected row. An answer belongs to its own session, so a
