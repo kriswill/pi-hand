@@ -15,6 +15,9 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
     std.sys.Stdio.write_out(out)?
 }
 
+/// Longer than Git and a walk through the project together may take.
+const HELPER: u64 = 4_000_000_000
+
 /// Sends what the last change left to do.
 fn flush(mut a: App, outbox: std.sync.Channel<str>, sessions_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
     settle(mut a, sessions_at, jobs)
@@ -41,14 +44,16 @@ fn interactive(program: str, args: Vec<str>, site: Site, expected: str) -> i32 n
     let pid = std.sync.Atomic.new(0u64)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
+    let idle = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move idle)
     scope {
         let link = fork { run_pi(program, args, inbox, outbox, waker, pid, done) }
-        let helper = fork { work(site, jobs, inbox, waker) }
+        let helper = fork { work(site, jobs, inbox, waker, idle) }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v) },
-            { mut s, move m => { let next = update(mut s, move m); flush(mut s, outbox, at, jobs); next } },
-            { mut s, ev, rx => { let next = on_event(mut s, ev, rx); flush(mut s, outbox, at, jobs); next } },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = update(mut s, move m); flush(mut s, outbox, at, jobs); next } },
+            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = on_event(mut s, ev, rx); flush(mut s, outbox, at, jobs); next } },
         )
         std.sync.Channel.close(outbox)
         std.sync.Channel.close(jobs)
@@ -58,6 +63,8 @@ fn interactive(program: str, args: Vec<str>, site: Site, expected: str) -> i32 n
             if stuck != 0 && (try std.sys.Process.kill(stuck, std.sys.SIGKILL)).is_err() { status = 1 }
         }
         std.tasks.Task.join_ok(move link)
+        // Nothing can interrupt a read from a disk that is gone. Pi has ended by now.
+        if !idle.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
         std.tasks.Task.join_ok(move helper)
         status
     }

@@ -88,6 +88,7 @@ fn status(a: App) -> str {
     let quit = if a.windows { "/quit leaves" } else { "Ctrl+C quits" }
     if a.ended.is_some() { return "Pi stopped · $quit" }
     if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
+    if a.chat.mistaken() { return "Different session opened · $quit" }
     if a.chat.failed { return "Session not loaded · /sync retries · $quit" }
     if a.chat.busy() && a.chat.stopping { return "Stopping… · $quit" }
     if a.chat.busy() { return "Working… · Esc stops · ${a.chat.model}" }

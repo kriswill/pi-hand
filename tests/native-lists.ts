@@ -1,11 +1,17 @@
 // The native client must find, cut, sort and list exactly as the TypeScript client
 // does. Run by scripts/blood-build.ts.
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  chmodSync,
+  existsSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -296,6 +302,23 @@ for (let i = 0; i < 24; i++) {
   );
 }
 writeFileSync(join(dir, "broken.jsonl"), "not json\n");
+// Links are not Pi's files, and are not opened for an ID either.
+if (process.platform !== "win32") {
+  writeFileSync(join(temp, "far.jsonl"), readFileSync(file(2)));
+  symlinkSync(join(temp, "far.jsonl"), join(dir, "link.jsonl"));
+  linkSync(join(temp, "far.jsonl"), join(dir, "hard.jsonl"));
+  const child = {
+    type: "session",
+    id: uuid(90),
+    timestamp: iso(1),
+    cwd: project,
+    parentSession: join(dir, "link.jsonl"),
+  };
+  writeFileSync(
+    file(90),
+    `${JSON.stringify(child)}\n{"type":"message","message":{"role":"user"}}\n`,
+  );
+}
 writeFileSync(join(dir, "other.txt"), "x");
 async function rows(
   current: string,
@@ -359,11 +382,15 @@ for (const text of [
   same({ ask: "resume", text }, expected);
 }
 
-async function compare(list: Array<Case>, cwd: string) {
+async function compare(
+  list: Array<Case>,
+  cwd: string,
+  path = process.env.PATH,
+) {
   const run = Bun.spawn([client ?? "", "--check-lists"], {
     cwd,
     // Not the one that Bun started with.
-    env: { ...process.env },
+    env: { ...process.env, PATH: path },
     stdin: new TextEncoder().encode(
       list.map(({ ask }) => `${JSON.stringify(ask)}\n`).join(""),
     ),
@@ -385,6 +412,43 @@ async function compare(list: Array<Case>, cwd: string) {
     );
   }
   return list.length;
+}
+function script(at: string, text: string) {
+  mkdirSync(at, { recursive: true });
+  writeFileSync(join(at, "git"), `#!/bin/sh\n${text}\n`);
+  chmodSync(join(at, "git"), 0o755);
+}
+// A git in the project is never started. Another one learns not to fetch.
+async function planted() {
+  const cwd = join(temp, "planted");
+  mkdirSync(join(cwd, ".git"), { recursive: true });
+  mkdirSync(join(cwd, "sub/bin"), { recursive: true });
+  const ran = join(temp, "ran");
+  script(cwd, `: > '${ran}'`);
+  script(join(cwd, "sub/bin"), `: > '${ran}'`);
+  const trusted = join(temp, "trusted");
+  const env = join(temp, "env");
+  script(
+    trusted,
+    `echo "$GIT_NO_LAZY_FETCH $GIT_ALLOW_PROTOCOL $2" > '${env}'`,
+  );
+  const path = [cwd, `${cwd}/`, `${cwd}/sub/..`, `${cwd}/sub/bin`, "."];
+  const run = Bun.spawnSync([client ?? "", "--check-lists"], {
+    cwd: join(cwd, "sub"),
+    env: { ...process.env, PATH: [...path, trusted].join(":") },
+    stdin: new TextEncoder().encode('{"ask":"files"}\n'),
+  });
+  assert.equal(run.exitCode, 0);
+  assert.ok(!existsSync(ran), "the project's git ran");
+  assert.equal(readFileSync(env, "utf8"), "1 none core.fsmonitor=false\n");
+  // A linked folder is not walked.
+  const linked = join(temp, "linked");
+  mkdirSync(linked);
+  writeFileSync(join(linked, "a"), "x");
+  symlinkSync(trusted, join(linked, "out"));
+  const { paths } = await listFiles(linked, "");
+  assert.deepEqual(paths, ["a", "out"]);
+  await compare([{ ask: { ask: "files" }, expected: paths }], linked, "");
 }
 // A real folder, listed by Git, inside a repository that ignores it, and without Git.
 async function folders() {
@@ -436,6 +500,7 @@ try {
   const [answers, listed] = await Promise.all([
     compare(cases, project),
     folders(),
+    process.platform === "win32" ? undefined : planted(),
   ]);
   console.log(
     `Lists: ${answers} answers and ${listed} folders alike in both clients.`,

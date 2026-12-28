@@ -3,6 +3,7 @@
 // the TypeScript client. Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -53,6 +54,12 @@ function launch(home: string, cwd: string, agent: string, args: Array<string>) {
     { cols: 110, rows: 40 },
   );
 }
+function saved(sessions: string, id: string) {
+  const all = readdirSync(sessions).flatMap((dir) =>
+    readdirSync(join(sessions, dir)).map((name) => join(sessions, dir, name)),
+  );
+  return required(all.find((path) => path.endsWith(`${id}.jsonl`)));
+}
 type Lab = Awaited<ReturnType<typeof open>>;
 async function open(args: Array<string> = [], from?: { home: string }) {
   const home =
@@ -72,6 +79,7 @@ async function open(args: Array<string> = [], from?: { home: string }) {
     home,
     cwd,
     idle: () => terminal.waitFor("Enter sends"),
+    path: (id: string) => saved(sessions, id),
     /** Each saved session, by the end of its ID. */
     files: () =>
       new Map(
@@ -186,6 +194,14 @@ const scenes: Record<string, (lab: Lab) => Promise<void>> = {
     lab.keys("Enter");
     await lab.waitFor("END-MAIN");
     lab.got(["ONE", "MAIN"]);
+
+    // One that changes while it is listed is not opened.
+    await lab.command("resume", "Resume · type to filter");
+    lab.keys(fork);
+    await lab.waitFor(` ❯ ${fork}`);
+    appendFileSync(lab.path(fork), "\n");
+    lab.keys("Enter");
+    await lab.waitFor("Session changed or missing. Refresh with /resume.");
 
     await lab.command("resume", "Resume · type to filter");
     lab.keys(fork);

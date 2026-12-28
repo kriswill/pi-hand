@@ -2,6 +2,14 @@
 namespace client
 
 pub fn update(mut a: App, move msg: Msg) -> tui.Action {
+    let before = (a.chat.ready, a.chat.busy())
+    let next = receive(mut a, msg)
+    // What the hint waited for has come.
+    if before.0 != a.chat.ready || before.1 != a.chat.busy() { a.chat.hint = "" }
+    next
+}
+
+fn receive(mut a: App, move msg: Msg) -> tui.Action {
     match msg {
         .Record { kind, line } => {
             let reply = kind == "response"
@@ -22,15 +30,25 @@ pub fn update(mut a: App, move msg: Msg) -> tui.Action {
             return continue_with(mut a)
         }
         .Sessions { saved } => listed(mut a, saved)
-        .Picked { item } => if a.menu.mode == .Files && !reading(a.finder) { take(mut a, item) }
+        .Picked { item } => if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
     }
     if !a.chat.returned.is_empty() {
-        // Before anything typed since.
-        let typed = a.editor.text()
         let back = std.mem.take(mut a.chat.returned)
-        set_prompt(mut a, if typed.is_empty() { back } else { "$back\n$typed" })
+        if a.editor.is_empty() {
+            set_prompt(mut a, back)
+        } else {
+            // Joined, it could turn what was typed since from a command into a message.
+            a.chat.hold(a.chat.place.id.clone(), back)
+            tell(mut a, "Draft held in memory until you exit. Use /recover with an empty editor.")
+        }
     }
     .Redraw
+}
+
+/// What a list still waits for is late once the list has gone.
+fn leave_list(mut a: App) {
+    a.menu.close()
+    a.awaiting = .Nothing
 }
 
 /// What a reply of Pi means for the lists and the prompt.
@@ -39,7 +57,7 @@ fn answered(mut a: App) {
     if !a.chat.left.is_empty() {
         let owner = std.mem.take(mut a.chat.left)
         // The filter goes with its list. Left here, Enter would send it.
-        if a.menu.choosing() { a.menu.close() } else { a.chat.hold(owner, a.editor.text()) }
+        if a.menu.choosing() { leave_list(mut a) } else { a.chat.hold(owner, a.editor.text()) }
         set_prompt(mut a, "")
     }
     if std.mem.replace(mut a.chat.prompts, .None) is .Some(found) { prompts(mut a, found) }
@@ -72,8 +90,8 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     if kind == terminal.KEY_RELEASE { return .None }
     a.finder.waiting = .None
     // On Windows it only copies what the terminal has selected. Escape stops there, and
-    // /quit leaves.
-    if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return if a.windows { .None } else { interrupt(mut a) } }
+    // /quit leaves. The runtime would quit if this answered that nothing happened.
+    if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return if a.windows { .Redraw } else { interrupt(mut a) } }
     if code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN {
         a.list.scroll_by(if code == terminal.KEY_PAGE_UP { 1 - a.rows } else { a.rows - 1 }, a.rows)
         return .Redraw
@@ -86,7 +104,7 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
 /// too: Pi may never answer.
 fn interrupt(mut a: App) -> tui.Action {
     if a.menu.active() {
-        a.menu.close()
+        leave_list(mut a)
         a.finder.closed = true
         set_prompt(mut a, "")
         return .Redraw
@@ -119,7 +137,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
         .None => {}
         .Done => return .Redraw
         .Dismissed => {
-            a.browsing = false
+            a.awaiting = .Nothing
             set_prompt(mut a, "")
             return .Redraw
         }
@@ -162,6 +180,7 @@ fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
 
 /// The user changed the prompt. A paste does not open the list of files.
 fn edited(mut a: App, by_key: bool) {
+    a.chat.hint = ""
     a.recalled = .None
     if a.editor.is_empty() { a.finder.opened = .None }
     a.menu.change(a.editor.text())

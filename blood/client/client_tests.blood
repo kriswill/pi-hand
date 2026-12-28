@@ -113,13 +113,16 @@ test "a draft written after Pi stopped stays" {
     assert a.editor.text() == "kept" && a.chat.outbox.is_empty()
 }
 
-test "a prompt that comes back goes before what was typed since" {
+test "a prompt that comes back never joins what was typed since" {
     let a = ready()?
-    a.chat.starting = true
-    let _ = a.editor.insert("second")
     a.chat.returned = "first"
     say(mut a, "assistant", "x")?
-    assert a.editor.text() == "first\nsecond" && a.chat.returned.is_empty()
+    assert a.editor.text() == "first"
+    set_prompt(mut a, "!!cat secret")
+    a.chat.returned = "second"
+    say(mut a, "assistant", "y")?
+    assert a.editor.text() == "!!cat secret" && a.chat.held.len() == 1 && a.chat.held[0].text == "second"
+    assert !enter(mut a) && a.chat.outbox.is_empty()
 }
 
 fn key(code: u32) -> terminal.Event { .Key { code, mods: 0, kind: terminal.KEY_PRESS } }
@@ -282,7 +285,8 @@ test "on Windows Ctrl+C neither clears, stops nor quits, and /quit leaves" {
     let ctrl_c: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
     a.chat.running = true
     keys(mut a, "draft")
-    assert on_event(mut a, ctrl_c, []) is .None
+    // The runtime takes .None for this key as a wish to quit.
+    assert on_event(mut a, ctrl_c, []) is .Redraw
     assert a.editor.text() == "draft" && a.chat.outbox.is_empty()
     let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
     assert a.chat.stopping
@@ -313,4 +317,82 @@ test "a list fits its screen, and the prompt stays visible" {
     let t = tui.TestApp.new<Msg>(30, 12)
     t.draw { mut v => draw(mut a, mut v) }
     assert t.contains("❯ file-0") && t.contains("@fi") && t.contains("of 30")
+}
+
+test "a prompt put back closes the list for the text before" {
+    let a = ready()?
+    keys(mut a, "/re")
+    assert a.menu.mode == .Commands
+    set_prompt(mut a, "hello")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("hello")
+}
+
+test "what arrives late does not fill another list" {
+    let a = ready()?
+    let ctrl_c: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    can_fork(mut a, true, .UpToPrompt)
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    browse(mut a)
+    prompts(mut a, [chat.Prompt { entry: "e", text: "ONE" }])
+    assert a.menu.title == LOADING_SESSIONS
+    let _ = on_event(mut a, ctrl_c, [])
+    can_fork(mut a, true, .UpToPrompt)
+    listed(mut a, .Some([saved("bb", false)]))
+    assert a.menu.mode == .Choice
+    prompts(mut a, [chat.Prompt { entry: "e", text: "ONE" }])
+    assert a.menu.title.starts_with("Fork ")
+}
+
+test "a hint goes when what it waited for has come, or the prompt changes" {
+    let a = ready()?
+    a.chat.start()
+    set_prompt(mut a, "x")
+    assert !enter(mut a) && a.chat.hint.contains("busy")
+    reply(mut a, "hand-4", "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\"}")?
+    reply(mut a, "hand-5", "get_messages", "{\"messages\":[]}")?
+    reply(mut a, "hand-6", "get_commands", "{\"commands\":[]}")?
+    assert a.chat.ready && a.chat.hint.is_empty()
+    a.chat.hint = "Unsupported command."
+    keys(mut a, "y")
+    assert a.chat.hint.is_empty()
+}
+
+test "Enter waits one second for files, but longer for a list that is on screen" {
+    let a = ready()?
+    keys(mut a, "@pu")
+    a.now = 2_000_000_000
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.chat.outbox.len() == 1
+}
+
+test "a paste drops the waiting Enter, and a click waits for the list" {
+    let a = ready()?
+    keys(mut a, "@pu")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: 1 }), b"m")
+    let _ = list_files_in(mut a, ["src/pump.ts"])
+    assert a.editor.text() == "@pum"
+    let _ = on_event(mut a, key(terminal.KEY_BACKSPACE), [])
+    a.finder.loading = true
+    let _ = update(mut a, .Picked { item: 0 })
+    assert a.editor.text() == "@pu"
+    a.finder.loading = false
+    // One that is not a row any more takes nothing.
+    let _ = update(mut a, .Picked { item: 9 })
+    assert a.editor.text() == "@pu"
+    let _ = update(mut a, .Picked { item: 0 })
+    assert a.editor.text() == "src/pump.ts "
+}
+
+test "Windows paths: the session folder, case, and which git is trusted" {
+    let at = "C:\\Users\\me\\.pi\\agent\\sessions\\--C--work--"
+    assert session_folder(.Windows, "C:\\work", "C:\\Users\\me", "") == at
+    assert session_folder(.Windows, "D:\\work", "C:\\Users\\me", "C:\\agent") == "C:\\agent\\sessions\\--D--work--"
+    assert session_folder(.Posix, "/work", "/home", "~/a") == "/home/a/sessions/--work--"
+    assert same_path(.Windows, "c:\\Work", "C:/work") && !same_path(.Posix, "/Work", "/work")
+    for bad in ["C:\\work", "c:\\WORK\\bin", "bin", "\\bin", "C:bin", "."] { assert !outside(.Windows, bad, "C:\\work") }
+    assert outside(.Windows, "C:\\Git\\cmd", "C:\\work") && outside(.Windows, "C:\\work2", "C:\\work")
+    for bad in ["/work", "/work/", "/work/sub/..", "/work/bin", "bin", ""] { assert !outside(.Posix, bad, "/work") }
+    assert outside(.Posix, "/usr/bin", "/work")
 }

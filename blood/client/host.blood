@@ -18,25 +18,13 @@ pub fn Site.here() -> Site needs { std.sys.Env, std.sys.FsSys } fails { std.sys.
     // A prepared repository could name a program that fetches what it lacks.
     let env: Vec<str> = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"]
     for v in std.sys.Env.vars() { if v.0 != "GIT_NO_LAZY_FETCH" && v.0 != "GIT_ALLOW_PROTOCOL" { env.push("${v.0}=${v.1}") } }
-    Site { sessions_at: session_dir(cwd, home), path: std.sys.Env.var("PATH") ?? "", git_env: env, cwd, home }
-}
-
-/// Where Pi saves the sessions of a project.
-fn session_dir(cwd: str, home: str) -> str needs { std.sys.Env } {
-    let set = std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""
-    let agent = if set.is_empty() { std.path.join(home, ".pi/agent") } else if set == "~" { home.clone() } else if set.starts_with("~/") { std.path.join(home, set[2..].clone()) } else { std.path.join(cwd, set) }
-    std.path.normalize(std.path.join(std.path.join(agent, "sessions"), folder_name(cwd)))
-}
-
-fn folder_name(cwd: str) -> str {
-    let inside = if cwd.starts_with("/") || cwd.starts_with("\\") { cwd[1..].clone() } else { cwd.clone() }
-    "--${inside.replace("/", "-").replace("\\", "-").replace(":", "-")}--"
+    Site { sessions_at: session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""), path: std.sys.Env.var("PATH") ?? "", git_env: env, cwd, home }
 }
 
 /// Changes when the file does. Fails for a link: Pi's own files are not links.
 fn identity(path: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
     let s = std.sys.Fs.stat(path)?
-    if !(s.kind is .File) || s.nlink > 1 || std.sys.Fs.resolve(path)? != path { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
+    if !(s.kind is .File) || s.nlink > 1 || !same_path(std.path.host_flavor(), std.sys.Fs.resolve(path)?, path) { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
     "${s.dev}:${s.inode}:${s.inode_hi}:${s.changed.ns}:${s.modified.ns}:${s.len}"
 }
 
@@ -75,17 +63,16 @@ pub fn project_sessions(site: Site, current: str, stop: () -> bool) -> Option<Ve
     }
     let files = entries.map { e => e.name.clone() }
     let keys = sessions.keys(files)
-    let here = std.path.normalize(site.cwd)
     let now = std.sys.Clock.wall()
     let out: Vec<sessions.Saved> = []
     for f in files {
         if stop() { return .None }
         if !f.ends_with(".jsonl") { continue }
-        let path = std.path.join(dir, f)
+        let path = join(dir, f)
         let .Ok(stamp) = try identity(path) else { continue }
         let read: Option<sessions.Scan> = try scan(path, true, stop)
         let .Some(s) = read else { continue }
-        if s.foreign || s.id.is_empty() || s.cwd.is_empty() || std.path.normalize(s.cwd) != here { continue }
+        if s.foreign || s.id.is_empty() || s.cwd.is_empty() || !same_path(std.path.host_flavor(), s.cwd, site.cwd) { continue }
         if s.messages == 0 && s.id != current { continue }
         let file = match (try std.sys.Fs.stat(path)).ok() { .Some(st) => st.modified.ns / 1_000_000, .None => 0 }
         let at = s.used(file)
@@ -94,7 +81,7 @@ pub fn project_sessions(site: Site, current: str, stop: () -> bool) -> Option<Ve
             when: sessions.when(at, now.ns / 1_000_000, local(at), local(now.ns / 1_000_000)),
             current: s.id == current,
             origin: if s.parent.is_empty() { .None } else { .Some(sessions.Origin { id: "", name: "", copied: s.copied }) },
-            from: if s.parent.is_empty() { "" } else { std.path.normalize(s.parent) },
+            from: if s.parent.is_empty() { "" } else { normal(s.parent) },
             newest: s.newest(), root: "",
         })
     }
@@ -115,9 +102,9 @@ pub fn project_sessions(site: Site, current: str, stop: () -> bool) -> Option<Ve
 /// Pi's file names hold the ID, so a moved original still has one. For another name,
 /// open the file, but only beside the session.
 fn original(path: str, dir: str, stop: () -> bool) -> str needs { std.sys.Fs } {
-    let name = std.path.file_name(path) ?? ""
+    let name = std.path.file_name_in(std.path.host_flavor(), path) ?? ""
     if sessions.named(name) is .Some(id) { return id.clone() }
-    if (std.path.parent(path) ?? "") != dir { return "" }
+    if above(path) != dir { return "" }
     match (try scan(path, false, stop)).ok() { .Some(s) => s.id.clone(), .None => "" }
 }
 
@@ -130,10 +117,10 @@ fn local(ms: i64) -> i64 needs { std.sys.Clock } {
 /// The file and ID that `--resume` names, for the folder of this project.
 pub fn resolve_session(dir: str, cwd: str, wanted: str) -> (str, str) needs { std.sys.Fs } fails { sessions.NoMatch } {
     let file = sessions.matching(names_in(dir), wanted)?
-    let path = std.path.join(dir, file)
+    let path = join(dir, file)
     let id = sessions.named(file) ?? ""
     let s = scan(path, false, { => false }) catch { _ => fail sessions.NoMatch { why: sessions.NOT_HERE } }
-    if s.foreign || s.id != id || std.path.normalize(s.cwd) != std.path.normalize(cwd) { fail sessions.NoMatch { why: sessions.NOT_HERE } }
+    if s.foreign || s.id != id || !same_path(std.path.host_flavor(), s.cwd, cwd) { fail sessions.NoMatch { why: sessions.NOT_HERE } }
     (path, id)
 }
 
@@ -146,7 +133,7 @@ fn read_folder(dir: str, follow: bool) -> Vec<str> needs { std.sys.Fs } {
         if e.name == ".git" || !files.usable(e.name) { continue }
         let folder = match e.kind {
             .Dir => true
-            .Symlink => follow && is_dir(std.path.join(dir, e.name))
+            .Symlink => follow && is_dir(join(dir, e.name))
             _ => false
         }
         out.push(if folder { "${e.name}/" } else { e.name.clone() })
@@ -174,22 +161,18 @@ fn find_git(cwd: str, path: str) -> Option<str> needs { std.sys.Fs } {
     let project = cwd.clone()
     let at = cwd.clone()
     loop {
-        if std.sys.Fs.exists(std.path.join(at, ".git")) ?? false {
+        if std.sys.Fs.exists(join(at, ".git")) ?? false {
             project = at
             break
         }
-        let up = std.path.parent(at) ?? at.clone()
+        let up = above(at)
         if up == at || up.is_empty() { break }
         at = up
     }
-    let flavor = std.path.host_flavor()
-    let inside = if std.os.windows() { project.lower() } else { project }
     for dir in std.path.split_paths(path) {
-        let folder = std.path.normalize(dir)
-        let same = if std.os.windows() { folder.lower() } else { folder.clone() }
-        let fixed = if std.os.windows() { std.path.is_fully_qualified_win(dir) } else { std.path.is_abs(dir) }
-        if !fixed || std.path.is_under_in(flavor, same, inside) { continue }
-        let file = std.path.join(folder, if std.os.windows() { "git.exe" } else { "git" })
+        if !outside(std.path.host_flavor(), dir, project) { continue }
+        let folder = normal(dir)
+        let file = join(folder, if std.os.windows() { "git.exe" } else { "git" })
         if runs(file) { return .Some(file) }
     }
     .None
@@ -215,7 +198,7 @@ fn walk(cwd: str, stop: () -> bool) -> files.Listing needs { std.sys.Clock, std.
         let folder = found[at].clone()
         at += 1
         if !folder.is_empty() && !folder.ends_with("/") { continue }
-        for name in read_folder(std.path.join(cwd, folder), false) {
+        for name in read_folder(join(cwd, folder), false) {
             if name != "node_modules/" { found.push("$folder$name") }
         }
     }
@@ -228,14 +211,15 @@ pub fn list_files(site: Site, stop: () -> bool) -> files.Listing needs { std.sys
     if find_git(cwd, site.path) is .Some(git) {
         if run_git(git, site) is .Some(out) {
             // Empty also when a larger repository ignores this folder.
-            if !out.is_empty() || (std.sys.Fs.exists(std.path.join(cwd, ".git")) ?? false) { return files.parse_git(out) }
+            if !out.is_empty() || (std.sys.Fs.exists(join(cwd, ".git")) ?? false) { return files.parse_git(out) }
         }
     }
     walk(cwd, stop)
 }
 
 /// Answers the slow questions one after another until `jobs` closes.
-pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg>, waker: terminal.Waker) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, terminal.TermWakeSys } {
+pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg>, waker: terminal.Waker, idle: std.sync.WaitFlag) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, terminal.TermWakeSys } {
+    defer idle.notify_all()
     while (try jobs.recv()).ok() is .Some(job) {
         let answer: Msg = match job {
             .ListFiles => .Files { listing: list_files(site, { => jobs.is_closed() }) }

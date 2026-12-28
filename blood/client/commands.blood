@@ -58,12 +58,11 @@ fn help(a: App) -> str {
 /// Enter. Answers true to quit.
 fn enter(mut a: App) -> bool {
     let text = a.editor.text()
-    let input = text.trim()
+    let input = label.trim(text)
     if input == "/quit" || input == "/exit" { return true }
     if a.ended.is_some() || input.is_empty() { return false }
-    let words = input.split_whitespace()
-    let name = if input.starts_with("/") { words[0][1..].clone() } else { "" }
-    let rest = if name.is_empty() { "" } else { input[name.len() + 1..].trim() }
+    let name = if input.starts_with("/") { input[1..label.word_end(input)].clone() } else { "" }
+    let rest = if name.is_empty() { "" } else { label.trim(input[name.len() + 1..]) }
     let ours = name == "sync" || missing(name) || local_commands().any({ c => c.name == name })
     if !ours {
         // Keep the draft when Pi cannot take it now.
@@ -83,7 +82,9 @@ fn enter(mut a: App) -> bool {
         return false
     }
     if name == "sync" {
-        if a.chat.failed {
+        if a.chat.mistaken() {
+            a.chat.explain()
+        } else if a.chat.failed {
             set_prompt(mut a, "")
             a.chat.start()
         } else {
@@ -92,7 +93,7 @@ fn enter(mut a: App) -> bool {
         return false
     }
     if !a.chat.ready {
-        a.chat.hint = if a.chat.failed { "The session could not be loaded. Enter /sync first." } else { "Pi is busy preparing the session. Press Enter again when ready." }
+        a.chat.explain()
         return false
     }
     // Keep the command until the session can be left.
@@ -144,13 +145,13 @@ fn browse(mut a: App) {
     // The list takes the keys at once and keeps them until the user is done, so what
     // they type to filter never becomes a message.
     a.menu.choose(LOADING_SESSIONS, [])
-    a.browsing = true
+    a.awaiting = .Sessions
     a.asks.push(.ListSessions { current: a.chat.place.id.clone() })
 }
 
 fn listed(mut a: App, move saved: Option<Vec<sessions.Saved>>) {
-    if !a.browsing || !a.menu.choosing() { return }
-    a.browsing = false
+    if a.awaiting != .Sessions || !a.menu.choosing() { return }
+    a.awaiting = .Nothing
     match move saved {
         .None => a.menu.choose("Could not list project sessions.", [])
         .Some(all) => if all.any({ s => !s.current }) {
@@ -179,6 +180,7 @@ pub fn can_fork(mut a: App, saved: bool, kind: Copying) {
     } else {
         // Take the keys now, while Pi reads its file.
         a.menu.choose("Loading prompts…", [])
+        a.awaiting = .Prompts
         a.chat.ask_prompts()
     }
 }
@@ -186,7 +188,8 @@ pub fn can_fork(mut a: App, saved: bool, kind: Copying) {
 const COPY_ALL: str = "Copy whole conversation"
 
 fn prompts(mut a: App, found: Vec<chat.Prompt>) {
-    if a.menu.mode != .Choice { return }
+    if a.awaiting != .Prompts || !a.menu.choosing() { return }
+    a.awaiting = .Nothing
     if found.is_empty() { return a.menu.choose("Could not list the prompts. Retry /fork.", []) }
     let items: Vec<menu.Item> = [menu.Item.new(COPY_ALL, "")]
     for p in found { items.push(menu.Item.new("Before: ${sessions.prompt_line(p.text)}", "")) }
@@ -246,7 +249,7 @@ pub fn report(mut a: App, arrival: chat.Arrival, keys: Vec<str>, saved: bool) {
 /// The prompt is the user's again. Whatever they typed meanwhile stays.
 fn give_back(mut a: App, prompt: str) -> str {
     let typed = sessions.typed_prompt(prompt)
-    let first = typed.trim()
+    let first = label.trim(typed)
     // A template's text can look like a command. A skill's is one again.
     let mark = if typed != prompt { "" } else if first.starts_with("!") { "!" } else if first.starts_with("/") { "/" } else { "" }
     let text = if mark.is_empty() { typed } else { "> $typed" }

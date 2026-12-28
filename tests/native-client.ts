@@ -88,6 +88,11 @@ try {
 
   terminal.resize(50, 20);
   await terminal.waitFor("Interrupted");
+  if (process.platform === "win32") {
+    // It only copies there.
+    terminal.keys("C-c", "!");
+    await terminal.waitFor("later!");
+  }
   terminal.clear();
   await terminal.waitFor("later", true);
   await quit();

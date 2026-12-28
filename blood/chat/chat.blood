@@ -124,11 +124,11 @@ pub fn Chat.start(mut c: Chat) {
 
 /// Pi's command that `text` starts with, and the text as Pi knows it.
 fn command_in(c: Chat, text: str) -> Option<(Command, str)> {
-    let input = text.trim()
-    let end = std.text.find_byte_from(input, 0, { b => b == ' ' || b == '\n' || b == '\t' }) ?? input.len()
+    let input = label.trim(text)
+    let end = label.word_end(input)
     let .Some(found) = c.commands.find({ x => x.name == input[1..end] }) else { return .None }
     let name = if found.name == "hand" { "standalone-hand" } else { found.name.clone() }
-    let rest = input[end..].trim()
+    let rest = label.trim(input[end..])
     .Some((found, if rest.is_empty() { "/$name" } else { "/$name $rest" }))
 }
 
@@ -136,20 +136,21 @@ fn command_in(c: Chat, text: str) -> Option<(Command, str)> {
 /// cannot take one now.
 pub fn Chat.submit(mut c: Chat, text: str) -> bool {
     c.hint = ""
-    if text.trim().is_empty() || c.busy() { return false }
+    let input = label.trim(text)
+    if input.is_empty() || c.busy() { return false }
     if !c.ready {
-        c.hint = if c.failed { "The session could not be loaded. Enter /sync first." } else { "Pi is busy preparing the session. Press Enter again when ready." }
+        c.explain()
         return false
     }
     // Never send a command to the model instead: a private !! command must not reach a
     // provider.
-    if text.trim().starts_with("!") {
+    if input.starts_with("!") {
         c.hint = "This preview has no ! commands"
         return false
     }
     let wire = text.clone()
     c.sent_command = false
-    if text.trim().starts_with("/") {
+    if input.starts_with("/") {
         let .Some(found) = command_in(c, text) else {
             c.hint = "Unsupported command. Use /help for available controls."
             return false
@@ -165,6 +166,16 @@ pub fn Chat.submit(mut c: Chat, text: str) -> bool {
     c.sent_in = c.place.id.clone()
     true
 }
+
+/// Pi opened another session than the user chose. Reading it again does not help.
+pub fn Chat.mistaken(c: Chat) -> bool { c.failed && !c.expected.is_empty() }
+
+fn unready(c: Chat) -> str {
+    if c.mistaken() { "Pi opened a different session. Quit and choose the session again." } else if c.failed { "The session could not be loaded. Enter /sync first." } else { "Pi is busy preparing the session. Press Enter again when ready." }
+}
+
+/// Says why nothing can be sent yet.
+pub fn Chat.explain(mut c: Chat) { c.hint = unready(c) }
 
 /// Answers whether a run is starting or running.
 pub fn Chat.busy(c: Chat) -> bool { c.starting || c.running }
@@ -202,7 +213,7 @@ pub fn Chat.rename(mut c: Chat, name: str) { let _ = ask(mut c, "set_session_nam
 pub fn Chat.ask_prompts(mut c: Chat) { c.ask_prompts = ask(mut c, "get_fork_messages", "") }
 
 pub fn Chat.hold(mut c: Chat, session: str, text: str) {
-    if !text.trim().is_empty() { c.held.push(Held { session: session.clone(), text: text.clone(), uncertain: false }) }
+    if !label.is_blank(text) { c.held.push(Held { session: session.clone(), text: text.clone(), uncertain: false }) }
 }
 
 /// Takes the newest draft held for this session, or for another one with `parked`.
@@ -217,7 +228,7 @@ pub fn Chat.recover(mut c: Chat, parked: bool) -> Option<Held> {
 
 /// The prompt did not run: back to the editor, or to the session it was for.
 fn give_back(mut c: Chat) {
-    if !c.starting { return }
+    if !c.starting || c.sent.is_empty() { return }
     c.starting = false
     let text = std.mem.take(mut c.sent)
     if c.sent_in == c.place.id {
@@ -351,10 +362,9 @@ fn enter(mut c: Chat, place: Place) {
 fn state(mut c: Chat, data: std.json.Cursor) {
     let place = Place { id: text(data, "sessionId"), name: text(data, "sessionName"), file: text(data, "sessionFile") }
     let wrong = !c.expected.is_empty() && (c.expected != place.id || (!c.expected_file.is_empty() && c.expected_file != place.file))
-    c.expected = ""
-    c.expected_file = ""
     if wrong {
-        // Not the session the user chose: show none, and take no prompt for it.
+        // Not the session the user chose: show none, and take no prompt for it. It stays
+        // wrong when it is read again.
         c.entries.clear()
         c.changed = 0
         c.failed = true
@@ -362,6 +372,8 @@ fn state(mut c: Chat, data: std.json.Cursor) {
         note(mut c, "Pi opened a different session. Quit and choose the session again.", true)
         return
     }
+    c.expected = ""
+    c.expected_file = ""
     if c.place.id != place.id { enter(mut c, place) }
     c.place = move place
     c.approved = false
@@ -559,7 +571,9 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
             // A command that is still at work may have opened the session of this run.
             if c.starting && c.sent_command { c.start() }
             c.running = true
-            c.starting = c.starting && c.sent_command
+            // Pi answers a prompt before its run starts, so without an answer this is
+            // another's run, and the prompt can still be refused.
+            c.starting = !c.ask_prompt.is_empty()
             c.stop = ""
         }
         "message_update" => if field(r, "assistantMessageEvent") is .Some(e) {
@@ -568,6 +582,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
         "message_end" => if field(r, "message") is .Some(m) { message(mut c, m) }
         "agent_settled" => {
             c.running = false
+            c.starting = !c.ask_prompt.is_empty()
             c.stopping = false
             c.partial = ""
             if flag(r, "aborted") || c.stop == "aborted" { note(mut c, "Interrupted", false) }

@@ -251,3 +251,79 @@ test "every kind of question is cancelled" {
     }
     assert c.outbox.len() == 3
 }
+
+fn refuse(mut c: Chat, command: str) fails { pi.FrameError } {
+    let id = asked(c, command)
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$command\",\"success\":false,\"error\":\"no\"}")?
+}
+
+test "a private command behind any white space is not sent" {
+    let c = ready()?
+    for s in ["\u{a0}!!cat secret", "\u{feff}!!cat secret", "\u{3000}/nonsense"] { assert !c.submit(s) }
+    assert c.outbox.is_empty()
+}
+
+test "a wrong session stays wrong when it is read again" {
+    let c = ready()?
+    c.open("/t", "t")
+    reply(mut c, "switch_session", "{\"cancelled\":false}")?
+    reply(mut c, "get_state", "{\"sessionId\":\"u\",\"sessionFile\":\"/u\"}")?
+    assert c.mistaken()
+    c.start()
+    reply(mut c, "get_state", "{\"sessionId\":\"u\",\"sessionFile\":\"/u\"}")?
+    assert c.mistaken() && !c.submit("x")
+}
+
+test "a chosen session must also open from its own file" {
+    let c = ready()?
+    c.open("/t", "t")
+    reply(mut c, "switch_session", "{\"cancelled\":false}")?
+    reply(mut c, "get_state", "{\"sessionId\":\"t\",\"sessionFile\":\"/copy\"}")?
+    assert c.mistaken()
+}
+
+test "a prompt refused after another run started comes back" {
+    let c = ready()?
+    assert c.submit("hello")
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    refuse(mut c, "prompt")?
+    assert c.returned == "hello" && c.running
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert !c.busy()
+}
+
+test "after a cancelled switch, a session of an extension takes no draft with it" {
+    let c = ready()?
+    c.clone_all()
+    reply(mut c, "clone", "{\"cancelled\":true}")?
+    // The answer that says nothing changed was overtaken.
+    session(mut c, "t", "")?
+    assert c.left == "s"
+}
+
+test "nothing is read while a switch is on its way" {
+    let c = ready()?
+    c.fresh()
+    c.outbox.clear()
+    c.start()
+    assert c.outbox.is_empty() && !c.ready
+}
+
+test "a command refused in another session is held for its own" {
+    let c = ready()?
+    assert c.submit("/hand go")
+    let id = asked(c, "prompt")
+    // Its run in the new session is what tells us.
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    reply(mut c, "get_state", "{\"sessionId\":\"t\"}")?
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"prompt\",\"success\":false,\"error\":\"no\"}")?
+    assert c.returned.is_empty() && c.held.len() == 1 && c.held[0].session == "s" && c.held[0].text == "/hand go"
+}
+
+test "a session with a held draft is not left" {
+    let c = ready()?
+    c.hold("s", "mine")
+    assert !c.free(false) && c.hint.contains("/recover")
+    let _ = c.recover(false)
+    assert c.free(false)
+}

@@ -145,6 +145,9 @@ pub fn Menu.offer(mut m: Menu, paths: Vec<str>, waiting: bool) -> bool {
     true
 }
 
+/// Whether this is still a row to take.
+pub fn Menu.has(m: Menu, i: u64) -> bool { i < m.items.len() }
+
 pub fn Menu.path(m: Menu, i: u64) -> str { m.items[i].name.clone() }
 
 pub fn Menu.press(mut m: Menu, key: Key, text: str) -> Answer {

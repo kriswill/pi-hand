@@ -1,6 +1,8 @@
 /// `@` in the prompt. Agrees with FileList in tui/at-list.ts.
 namespace client
 
+const PATIENCE: u64 = 1_000_000_000
+
 /// The `@` that the cursor is in, or the folder taken last if the user goes on in it.
 fn token(a: App) -> Option<files.Token> {
     let whole = a.editor.text()
@@ -22,6 +24,8 @@ fn holds(mut a: App, key: menu.Key) -> bool {
     if key != .Enter && key != .Tab { return false }
     let .Some(t) = token(a) else { return false }
     if a.finder.id != .Some(t.before.clone()) { return false }
+    // With nothing on screen to wait for, Enter must not seem dead.
+    if a.menu.mode != .Files && a.now > a.finder.until { return false }
     a.finder.waiting = .Some(key)
     true
 }
@@ -39,6 +43,7 @@ fn look(mut a: App, typed: bool) {
         a.finder.closed = false
         if id.is_some() && !a.finder.loading {
             a.finder.loading = true
+            a.finder.until = a.now + PATIENCE
             a.asks.push(.ListFiles)
         }
     }
@@ -58,6 +63,7 @@ fn find(mut a: App, typed: str) -> Vec<str> {
             if a.finder.dir != dir {
                 a.finder.dir = dir.clone()
                 a.finder.folder = .None
+                a.finder.until = a.now + PATIENCE
                 a.asks.push(.ReadFolder { dir: dir.clone() })
             }
             match a.finder.folder {

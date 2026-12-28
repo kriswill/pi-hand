@@ -49,7 +49,12 @@ pub struct Finder {
     closed: bool,
     /// An Enter or Tab that waits for the files.
     waiting: Option<menu.Key>,
+    /// Until then Enter and Tab wait, even with no list on screen.
+    until: u64,
 }
+
+@derive(std.Eq, Copy)
+enum Awaited { Nothing, Sessions, Prompts }
 
 pub struct App {
     pub chat: chat.Chat,
@@ -66,8 +71,10 @@ pub struct App {
     pub cwd: str,
     pub home: str,
     pub windows: bool,
-    /// The /resume list is still loading.
-    browsing: bool,
+    /// The list on screen is empty until this arrives. Whatever else arrives is late.
+    awaiting: Awaited,
+    /// The host's clock, set before every change.
+    pub now: u64,
     /// Where the session that is being opened was forked from.
     origin: Option<sessions.Origin>,
     /// What the /fork list offers after "Copy whole conversation".
@@ -82,14 +89,16 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     m.commands = local_commands()
     App {
         chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
-        finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None },
+        finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], list: tui.VList.new(256), width: 0, rows: 0, ended: .None,
-        cwd: cwd.clone(), home: home.clone(), windows, browsing: false, origin: .None, forks: [], past: [], recalled: .None,
+        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], past: [], recalled: .None,
     }
 }
 
 /// Puts another text into the prompt. What `@` had opened belongs to the old one.
 fn set_prompt(mut a: App, text: str) {
+    // The list was for the text before.
+    if !a.menu.choosing() { a.menu.close() }
     a.editor.set_text(text.clone())
     a.finder.opened = .None
     a.finder.id = .None
@@ -100,7 +109,8 @@ fn tell(mut a: App, text: str) { a.chat.entries.push(.Note { text: text.clone(),
 
 fn remember(mut a: App, text: str) {
     // Private !! commands stay out of the history.
-    if text.trim().is_empty() || text.trim().starts_with("!!") { return }
+    let input = label.trim(text)
+    if input.is_empty() || input.starts_with("!!") { return }
     if a.past.is_empty() || a.past[a.past.len() - 1] != text { a.past.push(text.clone()) }
 }
 

@@ -22,3 +22,7 @@ test "a path is cut in the middle and keeps its name" {
     assert cut_path("src/very/long/folder/pump.ts", 16) == "src/ve…/pump.ts" || width(cut_path("src/very/long/folder/pump.ts", 16)) <= 16
     assert cut_path("src/very/long/folder/pump.ts", 16).ends_with("/pump.ts")
 }
+
+test "trimming leaves no kind of white space" {
+    assert trim("\u{a0}\u{feff} !!x \u{3000}\n") == "!!x" && trim(" \u{a0}") == "" && trim("é") == "é"
+}

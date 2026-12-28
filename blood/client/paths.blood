@@ -1,0 +1,30 @@
+/// Paths as the host spells them. `std.path` without a flavor means POSIX, also on
+/// Windows, so nothing here uses it.
+namespace client
+
+fn join(base: str, child: str) -> str { std.path.join_in(std.path.host_flavor(), base, child) }
+
+fn normal(path: str) -> str { std.path.normalize_in(std.path.host_flavor(), path) }
+
+fn above(path: str) -> str { std.path.parent_in(std.path.host_flavor(), path) ?? "" }
+
+/// Windows ignores case.
+fn same_path(flavor: std.path.PathFlavor, a: str, b: str) -> bool {
+    let left = std.path.normalize_in(flavor, a)
+    let right = std.path.normalize_in(flavor, b)
+    if flavor is .Windows { left.eq_fold(right) } else { left == right }
+}
+
+/// Where Pi saves the sessions of a project. `set` is PI_CODING_AGENT_DIR.
+fn session_folder(flavor: std.path.PathFlavor, cwd: str, home: str, set: str) -> str {
+    let agent = if set.is_empty() { std.path.join_in(flavor, home, ".pi/agent") } else if set == "~" { home.clone() } else if set.starts_with("~/") { std.path.join_in(flavor, home, set[2..].clone()) } else { std.path.join_in(flavor, cwd, set) }
+    let inside = if cwd.starts_with("/") || cwd.starts_with("\\") { cwd[1..].clone() } else { cwd.clone() }
+    let name = "--${inside.replace("/", "-").replace("\\", "-").replace(":", "-")}--"
+    std.path.normalize_in(flavor, std.path.join_in(flavor, std.path.join_in(flavor, agent, "sessions"), name))
+}
+
+/// Whether a folder of PATH can be trusted: absolute, and neither the project nor in it.
+fn outside(flavor: std.path.PathFlavor, dir: str, project: str) -> bool {
+    let fixed = if flavor is .Windows { std.path.is_fully_qualified_win(dir) } else { std.path.is_abs_in(flavor, dir) }
+    fixed && !same_path(flavor, dir, project) && !std.path.is_under_in(flavor, std.path.normalize_in(flavor, dir), std.path.normalize_in(flavor, project))
+}

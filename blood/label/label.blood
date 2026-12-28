@@ -29,6 +29,24 @@ pub fn is_blank(s: str) -> bool {
     true
 }
 
+/// Without white space of any kind around it. `str.trim` leaves some, and a command
+/// behind a no-break space would then pass for a prompt.
+pub fn trim(s: str) -> str {
+    let from: u64 = 0
+    while from < s.len() {
+        let next = std.text.decode_char(s, from)
+        if !is_space(next.c) { break }
+        from += next.len
+    }
+    let to = s.len()
+    while to > from {
+        let start = std.text.char_start_before(s, to)
+        if !is_space(std.text.decode_char(s, start).c) { break }
+        to = start
+    }
+    s[from..to].clone()
+}
+
 /// The terminal sequence that starts at `at`, or 0 for none.
 fn sequence(s: str, at: u64) -> u64 {
     if s.byte(at) != 27 || at + 1 >= s.len() { return 0 }
@@ -189,4 +207,15 @@ pub fn pad(s: str, size: u64) -> str {
     let out = s.clone()
     out.push(std.text.repeat(" ", less(size, width(s))))
     out
+}
+
+/// Where the first word of `s` ends.
+pub fn word_end(s: str) -> u64 {
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.decode_char(s, at)
+        if is_space(next.c) { break }
+        at += next.len
+    }
+    at
 }
