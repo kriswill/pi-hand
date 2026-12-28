@@ -1,0 +1,165 @@
+// A real terminal around the native client. On Windows Blood's emulator reads the
+// screen: SCREEN_WASM names blood/screen, compiled. Elsewhere, and to compare the
+// two, the emulator of the other terminal tests does.
+import { bridge, loader } from "../tui/blood.ts";
+
+type Reader = {
+  write(bytes: Uint8Array): void;
+  resize(cols: number, rows: number): void;
+  /** Undefined during a synchronized redraw. */
+  text(): string | undefined;
+};
+type Size = { cols: number; rows: number };
+
+function replay(module: string, size: Size): Reader {
+  const call = bridge(loader(module));
+  let { cols, rows } = size;
+  let input = new Uint8Array();
+  function add(bytes: Uint8Array) {
+    const next = new Uint8Array(input.length + 12 + bytes.length);
+    next.set(input);
+    const header = new DataView(next.buffer, input.length, 12);
+    header.setUint32(0, cols, true);
+    header.setUint32(4, rows, true);
+    header.setUint32(8, bytes.length, true);
+    next.set(bytes, input.length + 12);
+    input = next;
+  }
+  add(new Uint8Array());
+  return {
+    write: add,
+    resize(c, r) {
+      cols = c;
+      rows = r;
+      add(new Uint8Array());
+    },
+    text() {
+      const reply = call("screen_text", input, 65_536);
+      return reply[0]
+        ? undefined
+        : new TextDecoder()
+            .decode(reply.subarray(1))
+            .replaceAll(/ +$/gm, "")
+            .trimEnd();
+    },
+  };
+}
+async function emulator(size: Size): Promise<Reader> {
+  const { Screen } = await import("./terminal-screen.ts");
+  // The client asks the terminal about itself; the console answers on Windows.
+  const screen = new Screen(size.cols, size.rows, () => {});
+  return {
+    write: (bytes) => {
+      screen.vt.vtWrite(bytes);
+    },
+    resize: (cols, rows) => {
+      screen.vt.resize(cols, rows);
+    },
+    text: () => (screen.vt.mode("sync_output") ? undefined : screen.text()),
+  };
+}
+const keyCodes = new Map([
+  ["Enter", "\r"],
+  ["Escape", "\u001b"],
+  ["C-c", "\u0003"],
+]);
+
+function watch(readers: Array<Reader>, listeners: Set<() => void>) {
+  let last = "";
+  function screen() {
+    const [first, second] = readers.map((reader) => reader.text());
+    if (first !== undefined && second !== undefined && first !== second) {
+      throw Error(`The emulators disagree:\n${first}\n--- and ---\n${second}`);
+    }
+    last = first ?? last;
+    return last;
+  }
+  function waitFor(mark: string | RegExp, absent = false, timeout = 10_000) {
+    return new Promise<void>((resolve, reject) => {
+      function finish(error?: Error) {
+        clearTimeout(timer);
+        listeners.delete(check);
+        if (error) {
+          reject(error);
+        } else {
+          resolve();
+        }
+      }
+      function check() {
+        try {
+          const text = screen();
+          const found =
+            typeof mark === "string" ? text.includes(mark) : mark.test(text);
+          if (found !== absent) {
+            finish();
+          }
+        } catch (error) {
+          finish(error instanceof Error ? error : Error(String(error)));
+        }
+      }
+      const timer = setTimeout(
+        () =>
+          finish(Error(`Expected ${absent ? "no " : ""}${mark}:\n${screen()}`)),
+        timeout,
+      );
+      listeners.add(check);
+      check();
+    });
+  }
+  return { screen, waitFor };
+}
+export async function nativeTerminal(
+  command: Array<string>,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  size: Size = { cols: 80, rows: 24 },
+) {
+  const module = process.env.SCREEN_WASM;
+  const readers = [
+    ...(module ? [replay(module, size)] : []),
+    ...(process.platform === "win32" ? [] : [await emulator(size)]),
+  ];
+  const listeners = new Set<() => void>();
+  const child = Bun.spawn(command, {
+    cwd,
+    env: { TERM: "xterm-256color", ...env },
+    terminal: {
+      ...size,
+      data(_, bytes) {
+        for (const reader of readers) {
+          reader.write(bytes);
+        }
+        for (const listener of listeners) {
+          listener();
+        }
+      },
+    },
+  });
+  const pty = child.terminal;
+  if (!pty) {
+    throw Error("No terminal");
+  }
+  return {
+    ...watch(readers, listeners),
+    keys: (...input: Array<string>) => {
+      for (const key of input) {
+        pty.write(keyCodes.get(key) ?? key);
+      }
+    },
+    paste: (text: string) => {
+      pty.write(`\u001b[200~${text}\u001b[201~`);
+    },
+    resize: (cols: number, rows: number) => {
+      for (const reader of readers) {
+        reader.resize(cols, rows);
+      }
+      pty.resize(cols, rows);
+    },
+    exit: (limit: number) => Promise.race([child.exited, Bun.sleep(limit)]),
+    close: () => {
+      child.kill();
+      pty.close();
+    },
+  };
+}
+export type NativeTerminal = Awaited<ReturnType<typeof nativeTerminal>>;

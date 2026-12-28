@@ -10,6 +10,7 @@ on:
       - tests/native-client.ts
       - tests/native-failures.ts
       - tests/fake-pi.ts
+      - tests/native-terminal.ts
       - tests/pi-frames.ts
       - .github/workflows/windows-native.yml
 
@@ -71,6 +72,15 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           blood build client.main -o "$env:RUNNER_TEMP\pi-hand-native.exe"
           Get-Item "$env:RUNNER_TEMP\pi-hand-native.exe" | Select-Object Length
+      - name: Build the tests' screen reader
+        working-directory: blood
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:BLOOD_WASM_LD = Join-Path (Split-Path (Get-Command clang).Source) 'wasm-ld.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'screen.wasm'
+          blood build screen.screen_text --release --target wasm32-unknown-unknown --emit cdylib -o $out
+          "SCREEN_WASM=$out" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Compare Pi's records with the TypeScript client
         run: bun tests/pi-frames.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
       - name: Hold a conversation in a Windows console

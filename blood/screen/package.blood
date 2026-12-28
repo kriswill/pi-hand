@@ -1,0 +1,9 @@
+/// Reads the terminal screen for tests on Windows, where the tests' usual emulator
+/// has no build. Compiled to WebAssembly by tests; never shipped.
+Package {
+    name: "screen"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "vt", source: .Blood, caps: [] }]
+    ffi: Ffi { symbols: ["screen_text"] }
+}

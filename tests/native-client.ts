@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
 import { required } from "./required.ts";
-import { terminalDriver } from "./terminal-driver.ts";
+import { nativeTerminal } from "./native-terminal.ts";
 
 const [client] = process.argv.slice(2);
 if (!client) {
@@ -21,7 +21,7 @@ await mkdir(cwd);
 await mkdir(agent);
 await configure(agent);
 // Bun runs the pinned Pi directly: Windows cannot start its shell launcher.
-const terminal = terminalDriver(cwd, {
+const env = {
   ...isolatedEnv(home, agent),
   LANG: "C.UTF-8",
   PI_HAND_PI: process.execPath,
@@ -30,49 +30,41 @@ const terminal = terminalDriver(cwd, {
     "../node_modules/@earendil-works/pi-coding-agent/dist/bun/cli.js",
   ),
   PI_HAND_EXTENSION: join(import.meta.dir, "../src/standalone.ts"),
-});
-const native = client;
-function start() {
-  terminal.start(
-    [
-      native,
-      "--provider",
-      "localtest",
-      "--model",
-      "fixture",
-      "--no-mcp",
-      "--session",
-      join(home, "test.jsonl"),
-    ],
-    80,
-    24,
-  );
-}
-const { waitFor, keys, paste } = terminal;
+};
+const command = [
+  client,
+  "--provider",
+  "localtest",
+  "--model",
+  "fixture",
+  "--no-mcp",
+  "--session",
+  join(home, "test.jsonl"),
+];
+let terminal = await nativeTerminal(command, cwd, env);
 async function quit() {
-  const code = await Promise.race([terminal.exited, Bun.sleep(8000)]);
+  const code = await terminal.exit(8000);
   assert.equal(code, 0, `Expected the client to quit:\n${terminal.screen()}`);
 }
 try {
-  start();
-  await waitFor("Enter sends");
+  await terminal.waitFor("Enter sends");
   assert.equal(requests.length, 0);
 
   fixture.reply = "Grüße aus dem Fixture 你好";
-  paste("Say hello");
-  await waitFor("Say hello");
-  keys("Enter");
-  await waitFor("Grüße aus dem Fixture 你好");
-  await waitFor("Enter sends");
+  terminal.paste("Say hello");
+  await terminal.waitFor("Say hello");
+  terminal.keys("Enter");
+  await terminal.waitFor("Grüße aus dem Fixture 你好");
+  await terminal.waitFor("Enter sends");
   assert.equal(requests.length, 1);
 
   fixture.bashCall = { command: "echo NATIVE", description: "Print a word" };
   fixture.repeat = 2;
   fixture.reply = "Tool finished";
-  keys("run it", "Enter");
-  await waitFor("✓ Print a word");
-  await waitFor("Tool finished");
-  await waitFor("Enter sends");
+  terminal.keys("run it", "Enter");
+  await terminal.waitFor("✓ Print a word");
+  await terminal.waitFor("Tool finished");
+  await terminal.waitFor("Enter sends");
   assert.equal(requests.length, 3);
   fixture.bashCall = undefined;
 
@@ -81,31 +73,32 @@ try {
   fixture.hold = new Promise((resolve) => {
     release = resolve;
   });
-  keys("wait", "Enter");
-  await waitFor("Working…");
-  keys("later", "Enter");
-  await waitFor("later");
-  keys("Escape");
-  await waitFor("Interrupted");
+  terminal.keys("wait", "Enter");
+  await terminal.waitFor("Working…");
+  terminal.keys("later", "Enter");
+  await terminal.waitFor("later");
+  terminal.keys("Escape");
+  await terminal.waitFor("Interrupted");
   fixture.hold = undefined;
   required(release)();
-  await waitFor("Enter sends");
+  await terminal.waitFor("Enter sends");
   assert.match(terminal.screen(), /later/);
   assert.equal(requests.length, 4);
 
   terminal.resize(50, 20);
-  await waitFor("Interrupted");
+  await terminal.waitFor("Interrupted");
   // The first clears the draft, the second quits.
-  keys("C-c");
-  await waitFor("later", true);
-  keys("C-c");
+  terminal.keys("C-c");
+  await terminal.waitFor("later", true);
+  terminal.keys("C-c");
   await quit();
 
   // The saved session comes back without asking the model again.
-  start();
-  await waitFor("Tool finished");
+  terminal.close();
+  terminal = await nativeTerminal(command, cwd, env);
+  await terminal.waitFor("Tool finished");
   assert.equal(requests.length, 4);
-  keys("C-c");
+  terminal.keys("C-c");
   await quit();
   console.log(
     "Native client: streaming, tools, stop, resize, quit and resume passed.",

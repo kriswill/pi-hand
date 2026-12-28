@@ -6,9 +6,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
-import { terminalDriver } from "./terminal-driver.ts";
+import { nativeTerminal } from "./native-terminal.ts";
+import type { NativeTerminal } from "./native-terminal.ts";
 
-type Session = ReturnType<typeof terminalDriver> & {
+type Session = NativeTerminal & {
   quit: (limit: number) => Promise<void>;
   log: () => string;
 };
@@ -73,7 +74,7 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
 async function run(client: string, mode: string) {
   const home = await mkdtemp(join(tmpdir(), "hand-failure-"));
   const file = join(home, "log");
-  const terminal = terminalDriver(home, {
+  const terminal = await nativeTerminal([client], home, {
     ...isolatedEnv(home, home),
     LANG: "C.UTF-8",
     PI_HAND_PI: process.execPath,
@@ -85,13 +86,12 @@ async function run(client: string, mode: string) {
   const log = () => readFileSync(file, "utf8");
   async function quit(limit: number) {
     terminal.keys("C-c");
-    const code = await Promise.race([terminal.exited, Bun.sleep(limit)]);
+    const code = await terminal.exit(limit);
     assert.equal(code, 0, `${mode} did not quit:\n${terminal.screen()}`);
     const pid = Number(/^pid (\d+)$/m.exec(log())?.[1]);
     assert.throws(() => process.kill(pid, 0), `${mode} left Pi running`);
   }
   try {
-    terminal.start([client], 80, 24);
     await terminal.waitFor("READY");
     await modes[mode]?.({ ...terminal, quit, log });
   } finally {

@@ -35,8 +35,6 @@ export function fingerprint() {
   }
   return `${hash.update(readFileSync(target)).digest("hex")}\n`;
 }
-// Any export names the whole package: a cdylib holds every one of them.
-const entry = "hand.hand_wordmark";
 
 function blood(args: Array<string>, env: NodeJS.ProcessEnv = {}) {
   execFileSync("blood", args, {
@@ -45,21 +43,24 @@ function blood(args: Array<string>, env: NodeJS.ProcessEnv = {}) {
     stdio: "inherit",
   });
 }
-function build() {
+function wasm(entry: string, out: string) {
   // devenv.nix sets it: the shell's own clang cannot target WebAssembly.
   const compiler = process.env.BLOOD_WASM_CC;
   if (!compiler || !process.env.BLOOD_WASM_LD) {
     throw Error("Run this inside `devenv shell`");
   }
+  blood(
+    `build ${entry} --release --opt z --target wasm32-unknown-unknown --emit cdylib -o`
+      .split(" ")
+      .concat(out),
+    { BLOOD_CC: compiler },
+  );
+}
+function build() {
   const work = mkdtempSync(join(tmpdir(), "hand-wasm-"));
   try {
     const out = join(work, "hand.wasm");
-    blood(
-      `build ${entry} --release --opt z --target wasm32-unknown-unknown --emit cdylib -o`
-        .split(" ")
-        .concat(out),
-      { BLOOD_CC: compiler },
-    );
+    wasm("hand.hand_wordmark", out);
     return readFileSync(out);
   } finally {
     rmSync(work, { recursive: true });
@@ -71,6 +72,9 @@ function native() {
   try {
     const client = join(work, "client");
     blood(["build", "client.main", "-o", client]);
+    // Read each screen with both emulators, since Windows has only this one.
+    const screen = join(work, "screen.wasm");
+    wasm("screen.screen_text", screen);
     for (const test of [
       "tests/pi-frames.ts",
       "tests/native-client.ts",
@@ -79,7 +83,11 @@ function native() {
       execFileSync(
         process.execPath,
         ["--no-env-file", join(root, test), client],
-        { cwd: root, stdio: "inherit" },
+        {
+          cwd: root,
+          env: { ...process.env, SCREEN_WASM: screen },
+          stdio: "inherit",
+        },
       );
     }
   } finally {
