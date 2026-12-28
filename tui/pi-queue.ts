@@ -438,8 +438,15 @@ export class PiQueue {
   // Pi adds at the end of a lane, and removes the first of equal texts. After it
   // opens the same session again, its list starts anew and can be as long.
   private update(e: Update) {
+    const before = this.rows;
+    const listed = before.filter((row) => !row.hidden);
     const steering = this.lane("steer", e.steering);
     this.rows = [...steering, ...this.lane("followUp", e.followUp)];
+    // A prompt that Pi announces next is all that such an update changes.
+    const [gone, ...more] = listed.filter((row) => row.hidden);
+    if (gone && !more.length && this.rows.length === before.length) {
+      this.leaving = gone;
+    }
   }
   private lane(lane: Lane, texts: ReadonlyArray<string>) {
     const rows = this.rows.filter((row) => row.lane === lane);
@@ -450,7 +457,6 @@ export class PiQueue {
       const i = listed.findIndex(({ text }) => text === gone?.text);
       for (const row of listed.splice(i, 1)) {
         row.hidden = true;
-        this.leaving = row;
       }
     }
     const fresh = texts
@@ -474,12 +480,28 @@ export class PiQueue {
       }
     }
   }
+  // Pi lists every prompt that it queues. If no row is new, its list started anew
+  // and the last text there is this prompt's, not that of an older equal one.
+  private anew({ input, fresh }: Sent) {
+    const old = this.rows.findLast(
+      (row) => row.lane === input.lane && !row.hidden,
+    );
+    if (!old || fresh.some(({ lane }) => lane === input.lane)) {
+      return;
+    }
+    const row: Row = { text: old.text, lane: old.lane };
+    old.hidden = true;
+    this.leaving = undefined;
+    this.rows = this.rows.toSpliced(this.rows.indexOf(old) + 1, 0, row);
+    fresh.push(row);
+  }
   // Any other answer than "queued" means that Pi added no row for it.
   private acknowledge(e: Extract<Event, { type: "response" }>) {
     const { id = "" } = e;
     const sent = this.sending.get(id);
     this.sending.delete(id);
     if (sent && joined(e)) {
+      this.anew(sent);
       this.own(sent);
       const row = choose(sent, this.sending.values());
       if (row) {

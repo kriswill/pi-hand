@@ -16,7 +16,7 @@ type Host = {
   doubt: (left: Left) => void;
   // The session changed. Close the list and return its texts, by row, with what
   // was being typed.
-  leave: () => ReadonlyMap<number, string>;
+  leave: () => ReadonlyMap<number, string> | undefined;
   // First one first.
   park: (session: string, left: ReadonlyArray<Parked>) => void;
   // Pi has this prompt after all, in the session on screen.
@@ -190,7 +190,7 @@ export class QueueHandoff {
         : []),
       ...owner
         .leave(id)
-        .map((row) => ({ ...row, text: texts.get(row.id) ?? row.text })),
+        .map((row) => ({ ...row, text: texts?.get(row.id) ?? row.text })),
       ...this.astray.splice(0),
     ];
     this.crossed = pi.asking;

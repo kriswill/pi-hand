@@ -61,7 +61,7 @@ type Turn = {
 // While its file exists, the extension holds Pi before it accepts a prompt,
 // between taking one and announcing it, at the end of a run or at the start of one, or withdraws the
 // key that Pi needs to start a run.
-const extension = `import { existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
+const extension = `import { existsSync, readFileSync, rmSync, writeFileSync, writeSync } from "node:fs";
 const held = async (file) => {
   while (existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 20));
 };
@@ -132,6 +132,23 @@ export default function (pi) {
   pi.registerCommand("later", {
     description: "Open a new session after a while",
     handler: async (_, ctx) => { setTimeout(() => ctx.newSession(), 1000); },
+  });
+  // A question before the switch, or from the new session.
+  pi.registerCommand("asks", {
+    description: "Open a new session after a while, with a question",
+    handler: async (args, ctx) => {
+      const { ui } = ctx;
+      setTimeout(async () => {
+        if (args === "first") await ui.confirm("Switch now?", "Synthetic");
+        else writeFileSync(${JSON.stringify(at("greets"))}, "");
+        await ctx.newSession();
+      }, 1000);
+    },
+  });
+  pi.on("session_start", async (_, ctx) => {
+    if (!existsSync(${JSON.stringify(at("greets"))})) return;
+    rmSync(${JSON.stringify(at("greets"))});
+    await ctx.ui.confirm("Welcome?", "Synthetic");
   });
 ${late}  pi.registerCommand("leave", {
     description: "Open a new session",

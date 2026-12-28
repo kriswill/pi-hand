@@ -5,6 +5,37 @@ import type { Lab } from "./queue-lab.ts";
 import type { Scene } from "./queue-scenes.ts";
 
 // A Bash call that can be edited: nothing else is in its answer.
+// An extension opens another session while the list has a saved edit.
+async function changed(lab: Lab, command: string, question?: string) {
+  await lab.begin();
+  await lab.picture();
+  await lab.queue(later, "WAIT", "LATER");
+  lab.keys(command, "Enter");
+  await Bun.sleep(pause);
+  await lab.review("WAIT", "LATER");
+  lab.keys("Enter");
+  await lab.sees("Editing");
+  lab.keys(" do not publish", "Enter");
+  await lab.sees("1 edit");
+  if (question) {
+    await lab.sees(question);
+    // A question that took the keyboard from the list waits for F6.
+    lab.keys("\u001b[17~", "Enter");
+    await lab.gone(question);
+  } else {
+    lab.keys("Down");
+  }
+  await lab.sees("Drafts held in memory");
+  await lab.gone("1 edit");
+  lab.run();
+  // The notice of the closed list takes the keyboard until F6.
+  lab.keys("\u001b[17~");
+  await lab.idle();
+  lab.keys("/recover parked", "Enter");
+  await lab.sees(/›[^\n]* WAIT do not publish$/mu);
+  await lab.sees("picture-1.png");
+  lab.keys("C-c");
+}
 async function called(lab: Lab, command = "echo PRIVATE_OUTPUT") {
   lab.mute = true;
   lab.keys("START", "Enter");
@@ -142,29 +173,13 @@ export const owning: Record<string, Scene> = {
     },
   },
   "an edit saved in the open list survives a session change": {
-    async run(lab) {
-      await lab.begin();
-      await lab.picture();
-      await lab.queue(later, "WAIT", "LATER");
-      lab.keys("/later", "Enter");
-      await Bun.sleep(pause);
-      await lab.review("WAIT", "LATER");
-      lab.keys("Enter");
-      await lab.sees("Editing");
-      lab.keys(" do not publish", "Enter");
-      await lab.sees("1 edit");
-      lab.keys("Down");
-      await lab.sees("Drafts held in memory");
-      await lab.gone("1 edit");
-      lab.run();
-      // The notice of the closed list takes the keyboard until F6.
-      lab.keys("\u001b[17~");
-      await lab.idle();
-      lab.keys("/recover parked", "Enter");
-      await lab.sees(/›[^\n]* WAIT do not publish$/mu);
-      await lab.sees("picture-1.png");
-      lab.keys("C-c");
-    },
+    run: (lab) => changed(lab, "/later"),
+  },
+  "a saved edit survives a question before the session change": {
+    run: (lab) => changed(lab, "/asks first", "Switch now?"),
+  },
+  "a saved edit survives a question from the next session": {
+    run: (lab) => changed(lab, "/asks", "Welcome?"),
   },
   "an answer in the list after a reload gets one plain sentence": {
     async run(lab) {

@@ -38,6 +38,9 @@ export class QueueControls {
   }
   private returning?: OverlayHandle;
   private interrupted?: { id: number; text: string };
+  // The texts of a list that a question closed. The prompts here keep the old
+  // ones, but drafts of a session that is left get these.
+  private saved?: ReadonlyMap<number, string>;
   readonly handoff: QueueHandoff;
   private readonly now: QueueReady;
   // Prompts that only this client has. What Pi still holds is not at risk.
@@ -266,6 +269,7 @@ export class QueueControls {
       this.show();
       return;
     }
+    this.saved = undefined;
     editor.setText(item.text);
     this.drafts.pictures.show(item.pictures);
     this.holdUp = true;
@@ -333,7 +337,7 @@ export class QueueControls {
       return;
     }
     this.kept?.reopen();
-    this.kept = undefined;
+    this.kept = this.saved = undefined;
     this.notice = "";
     if (this.interrupted) {
       panel.restore(this.interrupted);
@@ -358,6 +362,7 @@ export class QueueControls {
       }
     } else {
       this.interrupted = panel.interrupted();
+      this.saved = panel.texts;
       panel.edit.abandon();
       this.notice = this.interrupted
         ? `Originals held · other edits lost${clickHint}recover typing`
@@ -391,11 +396,8 @@ export class QueueControls {
   }
   // The panel's rows go to the drafts of the session they came from.
   private left() {
-    const texts = (this.panel ?? this.kept)?.texts ?? new Map<number, string>();
-    if (this.interrupted) {
-      texts.set(this.interrupted.id, this.interrupted.text);
-    }
-    this.kept = this.interrupted = this.recovered = undefined;
+    const texts = (this.panel ?? this.kept)?.texts ?? this.saved;
+    this.kept = this.interrupted = this.recovered = this.saved = undefined;
     if (this.panel) {
       this.leave();
       this.protect();
