@@ -15,6 +15,7 @@ import { repeating } from "./queue-repeats.ts";
 import { ruled } from "./queue-rule.ts";
 import { reloading } from "./queue-reload.ts";
 import { switching } from "./queue-switch.ts";
+import { owning } from "./queue-owner.ts";
 import { doubting } from "./queue-doubt.ts";
 import type { Scene } from "./queue-scenes.ts";
 import { required } from "./required.ts";
@@ -27,6 +28,7 @@ const scenes: Record<string, Scene> = {
   ...ruled,
   ...reloading,
   ...switching,
+  ...owning,
   ...doubting,
   ...holding,
 };
