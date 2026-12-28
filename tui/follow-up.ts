@@ -35,7 +35,7 @@ function covered(client: Client, drafts: Drafts) {
   const { dialog, menu, ui, editor } = client;
   return (
     dialog.active ||
-    (menu.active && !menu.suggesting) ||
+    (menu.active && !menu.suggesting && !menu.take) ||
     drafts.paste.active ||
     drafts.readingClipboard ||
     ui.hasOverlay() ||

@@ -9,6 +9,8 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { cutMiddle } from "./at-list.ts";
+import type { FileList } from "./at-list.ts";
 import { filter } from "./filter.ts";
 import { keys } from "./shortcuts.ts";
 import { clean, lines, paint } from "./view.ts";
@@ -238,13 +240,12 @@ export class CommandMenu {
     start?: Item;
   };
   // Takes a row while the rows are files for an `@`.
-  private take?: (item: Item) => void;
-  private top = 0;
-  private rows = 0;
+  take?: (item: Item) => void;
+  // The user closed the list, until it is asked for again.
+  closed = false;
+  files?: FileList;
+  private visible: Array<Item> = [];
   constructor(private height: () => number) {}
-  get listing() {
-    return !!this.take;
-  }
   offer(items: Array<Item>, take: (item: Item) => void) {
     if (this.shortcuts || this.choices || !(items.length || this.take)) {
       return;
@@ -257,21 +258,23 @@ export class CommandMenu {
     this.take = items.length ? take : undefined;
     this.moved = index >= 0;
     this.index = Math.max(0, index);
+    this.closed = false;
   }
   click(y: number) {
-    const item = this.shown[this.top + y];
+    const item = this.take && this.visible[y];
+    return !!item && this.pick(item);
+  }
+  private pick(item: Item) {
     const { take } = this;
-    if (!take || !item || y >= this.rows) {
-      return false;
-    }
     this.dismiss();
-    take(item);
-    return true;
+    take?.(item);
+    return !!take;
   }
   get active() {
     return this.shortcuts || !!this.shown.length || !!this.choices;
   }
   dismiss() {
+    this.closed = true;
     this.take = undefined;
     this.shortcuts = false;
     this.choices = undefined;
@@ -342,12 +345,13 @@ export class CommandMenu {
       0,
       Math.min(this.index - Math.floor(count / 2), this.shown.length - count),
     );
-    this.top = start;
-    this.rows = count;
+    this.visible = this.shown.slice(start, start + count);
     const prefix = this.choices ? "" : "/";
-    const labels = this.shown
-      .slice(start, start + count)
-      .map((item) => prefix + item.name);
+    const labels = this.visible.map(({ name, description }) =>
+      this.take
+        ? cutMiddle(name, width - (description ? 11 : 5))
+        : prefix + name,
+    );
     const pad = Math.min(
       Math.floor(width / 2),
       Math.max(0, ...labels.map(visibleWidth)) + 3,
@@ -400,7 +404,7 @@ export class CommandMenu {
       return true;
     }
     if (!this.active) {
-      return false;
+      return !!this.files?.holds(data);
     }
     if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
       const clear = this.choosing || matchesKey(data, "ctrl+c");
@@ -445,10 +449,8 @@ export class CommandMenu {
       return true;
     }
     const name = choice.name;
-    const { take } = this;
-    if (take) {
-      this.dismiss();
-      take(choice);
+    if (this.take) {
+      this.pick(choice);
     } else if (this.choices) {
       if (matchesKey(data, "tab")) {
         set(name);

@@ -59,6 +59,17 @@ export const finding: Record<string, Scene> = {
       assert.ok(!existsSync(ran), "the project's git ran");
     },
   },
+  "@ and a fast Enter, before the folder is read": {
+    async run(lab) {
+      await lab.idle();
+      await find(lab, "Try @..", String.raw`\.\./`);
+      lab.terminal.write("/unp\r");
+      await lab.sees(/ ❯ \.\.\/unpacked\/ +folder$/mu);
+      await lab.quiet("the folder was being read");
+      lab.keys("Enter");
+      await lab.sees(/^› Try \.\.\/unpacked\/$/mu);
+    },
+  },
   "@ folder by folder, where Enter does not send": {
     async run(lab) {
       plant(lab, true);

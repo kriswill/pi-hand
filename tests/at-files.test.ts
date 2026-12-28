@@ -20,8 +20,9 @@ import {
   searched,
   sorted,
   walk,
+  within,
 } from "../tui/at-files.ts";
-import { atToken, pathText, shellText } from "../tui/at-list.ts";
+import { atToken, pathText } from "../tui/at-list.ts";
 import { required } from "./required.ts";
 
 const temp = realpathSync(mkdtempSync(join(tmpdir(), "at-files-")));
@@ -49,7 +50,6 @@ const token = (text: string) => required(atToken(text));
 test("@ opens at the start of a word, after ( and quotes, but not in an address", () => {
   for (const before of ["", "see ", "/review ", "!cat ", "(", '"', "'", "`"]) {
     expect(atToken(`${before}@src/a`)).toEqual({
-      start: before.length,
       before,
       quote: "",
       typed: "src/a",
@@ -99,13 +99,34 @@ test("@ alone mixes files and folders, shortest first, and keeps 30", () => {
   expect(rank(sorted(many), "")).toHaveLength(30);
 });
 
-test("a folder's own contents come first, without the folder itself", () => {
-  const paths = sorted(["src/", "src/deep/", "src/deep/a", "src/pump.ts"]);
-  expect(rank(paths, "src/")).toEqual([
+test("a folder is a border: only what is in it matches", () => {
+  const paths = sorted([
+    "docs/",
+    "docs/a.md",
+    "docs2/",
+    "docs2/only.md",
+    "src/",
     "src/deep/",
     "src/deep/a",
     "src/pump.ts",
   ]);
+  const find = (base: string, rest: string) => {
+    const { folder, inside } = within(paths, base);
+    return rank(inside, rest).map((path) => folder + path);
+  };
+  expect(find("src/", "")).toEqual(["src/deep/", "src/deep/a", "src/pump.ts"]);
+  expect(find("DOCS/", "a")).toEqual(["docs/a.md"]);
+  expect(find("docs/", "on")).toEqual([]);
+  expect(find("", "only")).toEqual(["docs2/only.md"]);
+});
+
+test("NFC and NFD names match each other and stay as they are on disk", () => {
+  const nfd = "cafe\u0301/";
+  const nfc = "re\u0301sume\u0301.md".normalize("NFC");
+  const paths = [nfd, nfd + nfc];
+  expect(rank(paths, "caf\u00e9")).toEqual(paths);
+  expect(rank([nfc], nfc.normalize("NFD"))).toEqual([nfc]);
+  expect(within(paths, "caf\u00e9/")).toEqual({ folder: nfd, inside: [nfc] });
 });
 
 const at = (raw: string) => place(raw, "/work/orchard", ["lib/pump/"], false);
@@ -156,11 +177,24 @@ test("a path never reads as a command, and spaces get quotes", () => {
   expect(plain("/etc/hosts", "see ")).toBe("/etc/hosts");
   expect(plain("my notes", 'see "')).toBe("my notes");
   expect(pathText("a", token('@"a'))).toBe('"a"');
-  const shell = (path: string) => shellText(path, token("!cat @x"));
-  expect(shell("app/[id]/a;b")).toBe('"app/[id]/a;b"');
+});
+
+const shell = (path: string, before = "!cat ") =>
+  pathText(path, token(`${before}@x`), "other");
+const cmd = (path: string) => pathText(path, token("!cmd: type @x"), "cmd");
+test("after !, quotes and separators fit the shell", () => {
+  expect(shell("src/a.ts")).toBe("src/a.ts");
+  expect(shell("app/[id]/a")).toBe('"app/[id]/a"');
+  expect(shell("cmd:a")).toBe('"cmd:a"');
   expect(shell("-rf")).toBe("./-rf");
+  expect(shell("~kim")).toBe("./~kim");
   expect(shell("~/a")).toBe("~/a");
   expect(shell("~/my a")).toBe(`"${homedir()}/my a"`);
+  expect(shell("~/my a", '!cat "')).toBe(`${homedir()}/my a`);
+  expect(cmd("src/pump.ts")).toBe(String.raw`src\pump.ts`);
+  expect(cmd("my notes/a")).toBe(String.raw`"my notes\a"`);
+  expect(cmd("C:/a")).toBe(String.raw`"C:\a"`);
+  expect(cmd("~/a")).not.toContain("~");
 });
 
 test("Git's list: new, deleted, ignored, nested and unusable names", async () => {
@@ -217,6 +251,48 @@ test("a git in the project is never started", async () => {
   expect(await findGit(dir, `${path}${delimiter}${outside}`)).toBe(
     join(outside, "git"),
   );
+});
+
+test("a git of the project is not started from a folder below it", async () => {
+  const dir = folder("tools/git", "packages/pump/a.ts");
+  chmodSync(join(dir, "tools/git"), 0o755);
+  const below = join(dir, "packages/pump");
+  const path = join(dir, "tools");
+  expect(await findGit(below, path)).toBe(join(path, "git"));
+  mkdirSync(join(dir, ".git"));
+  expect(await findGit(below, path)).toBeUndefined();
+});
+
+test("an empty answer from Git is an answer", async () => {
+  const dir = folder("ignored.log", ".gitignore");
+  writeFileSync(join(dir, ".gitignore"), "*\n");
+  git(dir, "init", "-q");
+  expect((await listFiles(dir)).paths).toEqual([]);
+});
+
+test("a prepared repository cannot start a program to fetch what it lacks", async () => {
+  const dir = folder("a.ts", "deep/b.ts");
+  git(dir, "init", "-q");
+  git(dir, "add", ".");
+  git(dir, "commit", "-qm", "x");
+  git(dir, "sparse-checkout", "set", "--cone", "--sparse-index", "none");
+  const tree = Bun.spawnSync(["git", "rev-parse", "HEAD:deep"], { cwd: dir });
+  const hash = tree.stdout.toString().trim();
+  rmSync(join(dir, ".git/objects", hash.slice(0, 2), hash.slice(2)));
+  const ran = join(dir, "ran");
+  const evil = join(dir, "evil");
+  writeFileSync(evil, `#!/bin/sh\n: > '${ran}'\n`);
+  chmodSync(evil, 0o755);
+  git(dir, "config", "core.repositoryformatversion", "1");
+  git(dir, "config", "extensions.partialClone", "evil");
+  git(dir, "config", "remote.evil.url", dir);
+  git(dir, "config", "remote.evil.promisor", "true");
+  git(dir, "config", "remote.evil.uploadpack", evil);
+  expect((await listFiles(dir)).paths).toContain("a.ts");
+  expect(existsSync(ran)).toBe(false);
+  // The same repository does start it without that protection.
+  Bun.spawnSync(["git", "ls-files", "-c"], { cwd: dir });
+  expect(existsSync(ran)).toBe(true);
 });
 
 test("a Git setting cannot name a program, and a failing or slow Git is given up", async () => {

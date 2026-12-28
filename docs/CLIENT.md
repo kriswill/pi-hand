@@ -212,12 +212,12 @@ Pi skill expansions appear as `/skill:NAME` followed by your request. Click the 
 
 Type `@` at the start of a word to list the project’s files and folders, also after `(`, a quote, `/command` or `!cat`. Type more to narrow the list. Paths that start with your text come first, then names that start with it, names that contain it, paths that contain it, and paths with its letters in that order. Shorter paths come first in each group. The list keeps 30 matches.
 
-- ↑/↓ move. Enter, Tab or a click takes the row and never sends the prompt. Esc closes the list and keeps your text.
-- A file goes in as its path and a space. A folder goes in with `/`, and the list shows what is in it. The `@` itself leaves the prompt. **Only the path is sent**, not the file’s contents.
-- Paths with spaces get quotes. To search for a name with a space, type `@"` first. A path at the start of a prompt never runs as a command: `!date` goes in as `./!date` and `/etc/hosts` in quotes.
+- ↑/↓ move. Enter, Tab or a click takes the row and never sends the prompt. Esc closes the list and keeps your text. While a list is still being read, Enter and Tab wait for it, for up to a second. Ctrl+Q and Alt+Enter queue the text as typed.
+- A file goes in as its path and a space. A folder goes in with `/`, and the list shows what is in it. After a `/`, only what is in that folder matches. Backspace takes you back to the folder above. The `@` itself leaves the prompt. **Only the path is sent**, not the file’s contents.
+- Paths with spaces get quotes, unless you typed one right before the `@`. Then you close it yourself. To search for a name with a space, type `@"` first. A path at the start of a prompt never runs as a command: `!date` goes in as `./!date` and `/etc/hosts` in quotes.
 - In a Git project, the list has tracked and new files, including hidden ones, without what Git ignores. Without Git, pi-hand reads the folders itself for up to a second and 50,000 entries, without `node_modules` and without following links. Nothing needs to be installed.
-- `@../`, `@~/`, `@/etc/` and, on Windows, `@C:/` list that one folder. So does a Git repository inside the project. On Windows you can type `\` too; paths go in with `/`.
-- Names with control or invisible characters or a double quote are left out. After `!`, so are names with `$`, a backtick or `\`, which a shell would act on even in quotes.
+- `@../`, `@~/`, `@/etc/` and, on Windows, `@C:/` list that one folder. So does a Git repository inside the project. On Windows you can type `\` too; paths go in with `/`, or with `\` after `!cmd:`.
+- Names with control or invisible characters or a double quote are left out. After `!`, only names made of letters, digits, spaces and `._-/~+,=@:[]` are offered, because a shell can act on others.
 
 ### Syntax highlighting
 

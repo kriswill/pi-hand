@@ -36,9 +36,6 @@ const recalls = (data: string) =>
   getKeybindings().matches(data, "tui.editor.cursorUp") ||
   getKeybindings().matches(data, "tui.editor.cursorDown");
 
-const isPaste = (data: string) =>
-  data.includes("\u001b[200~") || data.includes("\u001b[201~");
-
 type PendingReload = () => { reason: string; hint?: string } | undefined;
 export function makeEditor(
   ui: TUI,
@@ -89,7 +86,9 @@ class HandEditor extends Editor {
     ) {
       this.begin(before);
     }
-    this.onInput?.(after !== before && !recalls(data) && !isPaste(data));
+    this.onInput?.(
+      after !== before && !recalls(data) && !/\[20[01]~/.test(data),
+    );
   }
   // After each key or click: whether the user typed, or only moved the cursor.
   onInput?: (typed: boolean) => void;
@@ -98,21 +97,14 @@ class HandEditor extends Editor {
     this.onInput?.(false);
     return result;
   }
-  // Replace the text between `start` and the cursor, and a closing quote after
-  // it. setText would lose large pastes.
-  replace(start: number, text: string, closing: boolean) {
-    const { onChange } = this;
+  // For `size` characters before the cursor. setText would lose large pastes.
+  replace(size: number, text: string, closing: boolean) {
     const { line, col } = this.getCursor();
-    this.onChange = undefined;
-    try {
-      if (closing && this.getLines()[line]?.[col] === '"') {
-        super.handleInput("\u001b[3~");
-      }
-      for (let i = col; i > start && this.getCursor().col > start; i--) {
-        super.handleInput("\u007f");
-      }
-    } finally {
-      this.onChange = onChange;
+    if (closing && this.getLines()[line]?.[col] === '"') {
+      super.handleInput("\u001b[3~");
+    }
+    for (let i = 0; i < size && this.getCursor().col > col - size; i++) {
+      super.handleInput("\u007f");
     }
     this.insertTextAtCursor(text);
   }
@@ -156,9 +148,12 @@ class HandEditor extends Editor {
   }
   // Counts drafts: the next one begins when the text is emptied or replaced.
   draft = 0;
+  // Counts texts put here or emptied, also when the draft is the same again.
+  texts = 0;
   private last = { text: "", draft: 0 };
   private begin(text: string) {
     this.last = { text, draft: this.draft++ };
+    this.texts++;
   }
   // The same draft again, after an Enter that could not send it.
   putBack(text: string) {

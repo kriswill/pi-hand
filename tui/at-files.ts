@@ -6,6 +6,7 @@ import { posix, win32 } from "node:path";
 
 // Folders end with "/", on Windows too. Shortest first, then by the alphabet.
 type Paths = Array<string>;
+type Files = { paths: Paths; nested?: Paths };
 export const sorted = (paths: Iterable<string>) =>
   Array.from(paths).sort((a, b) => a.length - b.length || (a < b ? -1 : 1));
 
@@ -16,23 +17,30 @@ const usable = (path: string) =>
 
 // Never a bare name: Windows would look in the project first. A folder of PATH
 // inside the project is as untrusted as the project.
-export function searched(cwd: string, path: string, windows: boolean) {
+export function searched(project: string, path: string, windows: boolean) {
   const { delimiter, relative, isAbsolute } = windows ? win32 : posix;
   return path.split(delimiter).filter((dir) => {
     const absolute = windows ? /^[a-z]:[\\/]/i.test(dir) : isAbsolute(dir);
-    const to = absolute ? relative(cwd, dir) : "";
+    const to = absolute ? relative(project, dir) : "";
     return isAbsolute(to) || /^\.\.(?:[\\/]|$)/.test(to);
   });
 }
+const about = (path: string) => stat(path).catch(() => undefined);
 export async function findGit(
   cwd: string,
-  path = process.env.PATH ?? "",
+  path: string,
   windows = process.platform === "win32",
 ) {
-  const { join } = windows ? win32 : posix;
-  for (const dir of searched(cwd, path, windows)) {
-    const file = join(dir, windows ? "git.exe" : "git");
-    const found = await stat(file).catch(() => undefined);
+  const os = windows ? win32 : posix;
+  const parents: Paths = [];
+  for (let dir = cwd; !parents.includes(dir); dir = os.dirname(dir)) {
+    parents.push(dir);
+  }
+  const marks = parents.map((dir) => about(os.join(dir, ".git")));
+  const project = parents[(await Promise.all(marks)).findIndex(Boolean)] ?? cwd;
+  for (const dir of searched(project, path, windows)) {
+    const file = os.join(dir, windows ? "git.exe" : "git");
+    const found = await about(file);
     if (found?.isFile() && (windows || found.mode & 0o111)) {
       return file;
     }
@@ -41,17 +49,21 @@ export async function findGit(
 }
 
 const listing =
-  "-c core.fsmonitor=false ls-files -z -t --stage --cached --others --deleted --exclude-standard".split(
-    " ",
-  );
+  "-c core.fsmonitor=false ls-files -z -t -s -c -o -d --exclude-standard";
+// A prepared repository could name a program that fetches what it lacks.
+const offline = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "none" };
 function runGit(git: string, cwd: string) {
-  const limits = { timeout: 2000, maxBuffer: 2 ** 27 };
+  const options = {
+    cwd,
+    env: { ...process.env, ...offline },
+    timeout: 2000,
+    killSignal: "SIGKILL",
+    maxBuffer: 2 ** 27,
+    windowsHide: true,
+  } as const;
   return new Promise<string | undefined>((resolve) => {
-    execFile(
-      git,
-      listing,
-      { ...limits, cwd, killSignal: "SIGKILL", windowsHide: true },
-      (error, out) => resolve(error ? undefined : out),
+    execFile(git, listing.split(" "), options, (error, out) =>
+      resolve(error ? undefined : out),
     );
   });
 }
@@ -60,9 +72,7 @@ function runGit(git: string, cwd: string) {
 export function parseGit(out: string) {
   const found = new Set<string>();
   for (const row of out.split("\0")) {
-    const path = row.startsWith("?")
-      ? row.slice(2)
-      : row.slice(row.indexOf("\t") + 1);
+    const path = row.slice(row.startsWith("?") ? 2 : row.indexOf("\t") + 1);
     if (row.startsWith("R")) {
       found.delete(path);
     } else if (path && !row.startsWith("S") && usable(path)) {
@@ -70,35 +80,30 @@ export function parseGit(out: string) {
     }
   }
   const nested = Array.from(found).filter((path) => path.endsWith("/"));
+  // This also visits the folders that it adds.
   for (const path of found) {
-    let end = path.lastIndexOf("/", path.length - 2);
-    while (end > 0 && !found.has(path.slice(0, end + 1))) {
-      found.add(path.slice(0, end + 1));
-      end = path.lastIndexOf("/", end - 1);
-    }
+    found.add(path.slice(0, path.lastIndexOf("/", path.length - 2) + 1));
   }
+  found.delete("");
   return { paths: sorted(found), nested };
 }
 // Without Git: breadth first, and what was found when a limit is reached.
 export async function walk(cwd: string, limit = 50_000, ms = 1000) {
   const end = Date.now() + ms;
-  const found: Paths = [];
-  const folders = [""];
-  for (const folder of folders) {
-    if (found.length >= limit || Date.now() > end) {
+  const found = [""];
+  for (const folder of found) {
+    if (found.length > limit || Date.now() > end) {
       break;
     }
-    for (const name of await readFolder(posix.join(cwd, folder), false)) {
-      if (name === "node_modules/") {
-        continue;
-      }
-      found.push(folder + name);
-      if (name.endsWith("/")) {
-        folders.push(folder + name);
+    const inside = !folder || folder.endsWith("/");
+    const dir = posix.join(cwd, folder);
+    for (const name of inside ? await readFolder(dir, false) : []) {
+      if (name !== "node_modules/") {
+        found.push(folder + name);
       }
     }
   }
-  return { paths: sorted(found.slice(0, limit)), nested: new Array<string>() };
+  return { paths: sorted(found.slice(1, limit + 1)) };
 }
 export async function readFolder(dir: string, follow = true) {
   const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
@@ -107,53 +112,52 @@ export async function readFolder(dir: string, follow = true) {
       entry.isDirectory() ||
       (follow &&
         entry.isSymbolicLink() &&
-        (
-          await stat(posix.join(dir, entry.name)).catch(() => undefined)
-        )?.isDirectory());
+        (await about(posix.join(dir, entry.name)))?.isDirectory());
     return entry.name + (folder ? "/" : "");
   });
   return (await Promise.all(names)).filter(
     (name) => !/^\.git\/?$/.test(name) && usable(name),
   );
 }
-export async function listFiles(cwd: string, path = process.env.PATH) {
+export async function listFiles(
+  cwd: string,
+  path = process.env.PATH ?? "",
+): Promise<Files> {
   const git = await findGit(cwd, path);
   const out = git && (await runGit(git, cwd));
-  return out ? parseGit(out) : walk(cwd);
+  return out === undefined ? walk(cwd) : parseGit(out);
 }
 
-function inOrder(letters: string, path: string) {
-  let at = 0;
-  for (const letter of letters) {
-    at = path.indexOf(letter, at) + letter.length;
-    if (at < letter.length) {
-      return false;
-    }
-  }
-  return true;
-}
+// Without case, and an accent typed as one character finds the two of macOS.
+const plain = (text: string) => text.normalize("NFC").toLowerCase();
 export function rank(paths: Paths, typed: string, limit = 30) {
-  const q = typed.toLowerCase();
+  const q = plain(typed);
+  const letters = Array.from(q);
   const tiers: Array<Paths> = [[], [], [], [], []];
   for (const path of paths) {
-    const p = path.toLowerCase();
+    const p = plain(path);
     const last = p.slice(p.lastIndexOf("/", p.length - 2) + 1);
+    let at = -1;
     const tier = [
       p.startsWith(q),
       last.startsWith(q),
       last.includes(q),
       p.includes(q),
-      inOrder(q, p),
+      letters.every((letter) => (at = p.indexOf(letter, at + 1)) >= 0),
     ].indexOf(true);
-    // After "src/", its contents and not src/ itself.
-    if (!(p === q && q.endsWith("/"))) {
-      tiers[tier]?.push(path);
-    }
+    tiers[tier]?.push(path);
     if (tiers[0]?.length === limit) {
       break;
     }
   }
   return tiers.flat().slice(0, limit);
+}
+
+// A folder is a border: after "src/" only what is in it matches.
+export function within(paths: Paths, base: string) {
+  const folder = paths.find((path) => plain(path) === plain(base)) ?? "";
+  const inside = paths.filter((x) => x.startsWith(folder) && x !== folder);
+  return { folder, inside: inside.map((path) => path.slice(folder.length)) };
 }
 
 // Outside the project, or in a repository inside it, one folder is read.
@@ -170,7 +174,7 @@ export function place(
   const outside =
     /^(?:~?\/(?!\/)|(?:[^/]+\/)*\.\.\/)/.test(base) ||
     (windows && /^[a-z]:\//i.test(base)) ||
-    nested.some((folder) => base.startsWith(folder));
+    nested.some((folder) => plain(base).startsWith(plain(folder)));
   const dir = base.startsWith("~/")
     ? join(homedir(), base.slice(2))
     : resolve(cwd, base);
