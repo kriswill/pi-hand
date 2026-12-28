@@ -85,7 +85,9 @@ if (process.argv.length === 3 && process.argv[2] === "--doctor") {
     ),
   );
   if (!existsSync(cli)) {
-    throw Error("This pi-hand build requires the Pi 1.10.0 npm package.");
+    throw Error(
+      "Pi CLI missing from the installed @earendil-works/pi-coding-agent package.",
+    );
   }
   process.env.PI_HAND_NATIVE_ENTRY = cli;
   if (process.argv[2] === "--self-test") {

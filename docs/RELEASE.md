@@ -1,6 +1,6 @@
 # pi-hand 0.5.0 — Linux source release
 
-This guide covers building a local Linux archive from signed source. For the public npm installation, see the [client guide](CLIENT.md#install-from-npm). Tested on Linux x86-64 with Bash, Bun 1.5.0 and Pi 1.10.0. Keep `bun` and `pi` on PATH. The client imports pinned Pi libraries; the backend is the Pi CLI from PATH. Use matching versions. macOS and Windows are not qualified.
+This guide covers building a local Linux archive from signed source. For the public npm installation, see the [client guide](CLIENT.md#install-from-npm). The archive recipe was tested on Linux x86-64 with Bash and Bun 1.5.0. Keep `bun` and `pi` on PATH. The client imports pinned Pi libraries; the backend is the Pi CLI from PATH. Use the same Pi version as the checkout pin (1.12.0). This archive recipe is not qualified on macOS or Windows.
 
 For the separate npm package and stock-Pi CI baseline, see [Publishing](PUBLISHING.md). This page describes the signed-source workflow only.
 
@@ -73,4 +73,4 @@ All configurations passed the same oracle. The pinned CLI repeated all 20 exerci
 
 Run `bun run release:windows` and `bun run check:windows` from a trusted development checkout with Bun, the pinned dependencies, Node, zip and tmux. The `pi-hand-windows` CI artifact contains `pi-hand-windows.zip` and `pi-hand-windows.zip.sha256`.
 
-The [ZIP installer](WINDOWS.md#other-options) uses an existing Pi 1.10.x installation and Node. The host checks cover managed, npm and custom Pi layouts. Windows CI also extracts the ZIP, runs the PowerShell installer and tests Pi RPC.
+The [ZIP installer](WINDOWS.md#other-options) uses an existing Pi 1.12.x installation and Node. The host checks cover managed, npm and custom Pi layouts. Windows CI also extracts the ZIP, runs the PowerShell installer and tests Pi RPC.

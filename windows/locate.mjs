@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { delimiter, dirname, isAbsolute, join } from "node:path";
 
 const name = "@earendil-works/pi-coding-agent";
+const supportedVersion = /^1\.12\.\d+$/;
 const json = (file) =>
   JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
 
@@ -13,11 +14,11 @@ export function installedPi(root) {
   const pkg = json(join(physical, "package.json"));
   if (
     pkg.name !== name ||
-    !/^1\.10\.\d+$/.test(pkg.version) ||
+    !supportedVersion.test(pkg.version) ||
     pkg.bin?.pi !== "dist/bundle/cli.js"
   ) {
     throw Error(
-      "The Windows ZIP requires Pi 1.10.x with the official npm package layout.",
+      "The Windows ZIP requires Pi 1.12.x with the official npm package layout.",
     );
   }
   const cli = join(physical, pkg.bin.pi);
@@ -44,8 +45,8 @@ export function resolvePi(source) {
       throw Error("Unsupported managed Pi installation.");
     }
     const version = readFileSync(join(dir, "current-version"), "utf8").trim();
-    if (!/^1\.10\.\d+$/.test(version)) {
-      throw Error("The Windows ZIP requires managed Pi 1.10.x.");
+    if (!supportedVersion.test(version)) {
+      throw Error("The Windows ZIP requires managed Pi 1.12.x.");
     }
     const pi = installedPi(
       join(dir, "releases", version, "node_modules", name),
