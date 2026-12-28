@@ -71,16 +71,11 @@ function native() {
   try {
     const client = join(work, "client");
     blood(["build", "client.main", "-o", client]);
-    // The pinned Pi, not one that happens to be on PATH.
-    const env = {
-      ...process.env,
-      PI_HAND_TEST_BIN: join(root, "scripts/bun-bin/pi"),
-    };
     for (const test of ["tests/pi-frames.ts", "tests/native-client.ts"]) {
       execFileSync(
         process.execPath,
         ["--no-env-file", join(root, test), client],
-        { cwd: root, env, stdio: "inherit" },
+        { cwd: root, stdio: "inherit" },
       );
     }
   } finally {

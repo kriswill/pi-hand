@@ -11,6 +11,7 @@
 { pkgs, lib, ... }:
 
 let
+  # Its Windows archive is for .github/workflows/windows-native.yml.
   pin = lib.importJSON ./blood-toolchain.json;
   inherit (pin) version archives;
 

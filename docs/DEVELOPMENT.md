@@ -147,6 +147,8 @@ PI_HAND_PI="$PWD/scripts/bun-bin/pi" PI_HAND_EXTENSION="$PWD/src/standalone.ts" 
 
 It holds a conversation, shows tool calls, stops runs and resumes sessions. It has no commands, dialogs, settings, Markdown or pictures yet, and it cancels every question an extension asks. While editing, `blood test chat` runs only the tests a change can affect.
 
+The `Windows native client` workflow builds and tests the client on Windows for pull requests that touch it. It is not part of release qualification.
+
 Commit `tui/hand.wasm` and `blood/hand.sha256` with the source change. The unit tests compare that fingerprint, so they catch a forgotten rebuild without Blood. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` in `blood/`, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
 
 ## Checks and evaluations

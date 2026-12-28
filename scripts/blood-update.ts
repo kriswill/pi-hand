@@ -98,7 +98,8 @@ export async function latest(pin: Pin, get: Get): Promise<Pin | undefined> {
   );
   const archives: Record<string, Archive> = {};
   for (const [system, { host }] of Object.entries(pin.archives)) {
-    const name = `blood-${version}-${host}.tar.gz`;
+    const extension = host.startsWith("windows") ? "zip" : "tar.gz";
+    const name = `blood-${version}-${host}.${extension}`;
     const sha256 = sums.get(name);
     if (!sha256) {
       throw Error(`Blood ${version} has no ${name}; the pin is unchanged`);

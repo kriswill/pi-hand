@@ -13,6 +13,7 @@ import { newer, parsePin, update } from "../scripts/blood-update.ts";
 const hosts = {
   "aarch64-darwin": "macos-arm64",
   "x86_64-linux": "linux-x86_64",
+  "x86_64-windows": "windows-x86_64",
 };
 const pinned = {
   version: "0.0.9",
@@ -25,7 +26,7 @@ const pinned = {
 };
 function release(version: string, names = Object.values(hosts)) {
   const assets = names.map((host, i) => ({
-    name: `blood-${version}-${host}.tar.gz`,
+    name: `blood-${version}-${host}.${host.startsWith("windows") ? "zip" : "tar.gz"}`,
     sha256: `${i + 1}`.repeat(64),
   }));
   return {
@@ -84,6 +85,7 @@ test("pins the version and every platform's hash", async () => {
     archives: {
       "aarch64-darwin": { host: "macos-arm64", sha256: "1".repeat(64) },
       "x86_64-linux": { host: "linux-x86_64", sha256: "2".repeat(64) },
+      "x86_64-windows": { host: "windows-x86_64", sha256: "3".repeat(64) },
     },
   });
 });
@@ -106,7 +108,7 @@ test("refuses incomplete, conflicting or malformed releases", async () => {
   const cases = [
     [release("0.0.10", ["macos-arm64"]), "has no blood-0.0.10-linux-x86_64"],
     [
-      { ...good, sums: good.sums.replaceAll("2".repeat(64), "3".repeat(64)) },
+      { ...good, sums: good.sums.replaceAll("2".repeat(64), "4".repeat(64)) },
       "disagree",
     ],
     [{ ...good, assets: [] }, "disagree"],

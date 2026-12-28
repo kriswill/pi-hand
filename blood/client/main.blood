@@ -95,12 +95,15 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
             check_frames()?
             return 0
         }
-        // Until packaging chooses them, the caller names Pi and our extension.
+        // Until packaging chooses them, the caller names Pi and our extension. With an
+        // entry, the program is Bun, and the project's .env and bunfig.toml are not ours.
         let .Some(extension) = std.sys.Env.var("PI_HAND_EXTENSION") else {
             std.sys.Stdio.eprintln("The native client is a development preview. Use pi-hand.")
             return 1
         }
         let program = std.sys.Env.var("PI_HAND_PI") ?? "pi"
-        if interactive(program, pi_args(extension, args)) == 0 { 0 } else { 1 }
+        let command = pi_args(extension, args)
+        if std.sys.Env.var("PI_HAND_PI_ENTRY") is .Some(entry) { command = through_bun(entry, command) }
+        if interactive(program, command) == 0 { 0 } else { 1 }
     }
 }

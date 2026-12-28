@@ -12,6 +12,10 @@
     "x86_64-linux": {
       "host": "linux-x86_64",
       "sha256": "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84"
+    },
+    "x86_64-windows": {
+      "host": "windows-x86_64",
+      "sha256": "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914"
     }
   }
 }

@@ -3,8 +3,8 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
-import { configure, fixture, pi, requests, server } from "./fixture.ts";
+import { join } from "node:path";
+import { isolatedEnv } from "../tui/platform.ts";
 import { required } from "./required.ts";
 import { terminalDriver } from "./terminal-driver.ts";
 
@@ -12,30 +12,45 @@ const [client] = process.argv.slice(2);
 if (!client) {
   throw Error("usage: native-client.ts NATIVE_CLIENT");
 }
+process.env.PI_HAND_TEST_BIN = process.execPath;
+const { configure, fixture, requests, server } = await import("./fixture.ts");
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-native-")));
 const cwd = join(home, "project");
 const agent = join(home, "agent");
 await mkdir(cwd);
 await mkdir(agent);
 await configure(agent);
+// Bun runs the pinned Pi directly: Windows cannot start its shell launcher.
 const terminal = terminalDriver(cwd, {
-  HOME: home,
-  TMPDIR: home,
-  PATH: dirname(required(pi)) + delimiter + process.env.PATH,
-  PI_CODING_AGENT_DIR: agent,
-  PI_OFFLINE: "1",
+  ...isolatedEnv(home, agent),
   LANG: "C.UTF-8",
-  PI_HAND_PI: required(pi),
+  PI_HAND_PI: process.execPath,
+  PI_HAND_PI_ENTRY: join(
+    import.meta.dir,
+    "../node_modules/@earendil-works/pi-coding-agent/dist/bun/cli.js",
+  ),
   PI_HAND_EXTENSION: join(import.meta.dir, "../src/standalone.ts"),
-  CLIENT: client,
 });
-const { waitFor, keys, paste } = terminal;
-try {
+const native = client;
+function start() {
   terminal.start(
-    '"$CLIENT" --provider localtest --model fixture --no-mcp --session "$HOME/test.jsonl"; echo EXIT=$?; exec bash --norc',
+    [
+      native,
+      "--provider",
+      "localtest",
+      "--model",
+      "fixture",
+      "--no-mcp",
+      "--session",
+      join(home, "test.jsonl"),
+    ],
     80,
     24,
   );
+}
+const { waitFor, keys, paste } = terminal;
+try {
+  start();
   await waitFor("Enter sends");
   assert.equal(requests.length, 0);
 
@@ -77,18 +92,14 @@ try {
   terminal.resize(50, 20);
   await waitFor("Interrupted");
   keys("C-c");
-  await waitFor("EXIT=0");
+  assert.equal(await terminal.exited, 0);
 
   // The saved session comes back without asking the model again.
-  terminal.start(
-    '"$CLIENT" --provider localtest --model fixture --no-mcp --session "$HOME/test.jsonl"; echo EXIT=$?; exec bash --norc',
-    80,
-    24,
-  );
+  start();
   await waitFor("Tool finished");
   assert.equal(requests.length, 4);
   keys("C-c");
-  await waitFor("EXIT=0");
+  assert.equal(await terminal.exited, 0);
   console.log(
     "Native client: streaming, tools, stop, resize, quit and resume passed.",
   );

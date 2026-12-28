@@ -15,6 +15,13 @@ pub fn pi_args(extension: str, own: Vec<str>) -> Vec<str> {
     out
 }
 
+pub fn through_bun(entry: str, args: Vec<str>) -> Vec<str> {
+    let config = if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }
+    let out: Vec<str> = ["--no-env-file", config, entry.clone()]
+    for arg in args { out.push(arg.clone()) }
+    out
+}
+
 fn forward(mut lines: pi.Lines, chunk: [u8], inbox: std.sync.Channel<Msg>, waker: terminal.Waker) -> Option<str> needs { terminal.TermWakeSys } {
     let .Some(records) = (try lines.feed(chunk)).ok() else { return .Some("Pi sent text that is not UTF-8") }
     for line in records {

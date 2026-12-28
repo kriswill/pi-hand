@@ -1,0 +1,74 @@
+name: Windows native client
+# The native client in blood/ is a preview. This job is not part of the release
+# qualification in ci.yml, so a failure is visible without blocking a release.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - blood/**
+      - blood-toolchain.json
+      - tests/native-client.ts
+      - tests/pi-frames.ts
+      - .github/workflows/windows-native.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  client:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      BLOOD_TOOLCHAIN: local
+      BLOOD_TOOLCHAIN_AUTO: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.5.0
+      - name: Install the pinned Blood compiler
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $pin = Get-Content blood-toolchain.json -Raw | ConvertFrom-Json
+          $archive = $pin.archives.'x86_64-windows'
+          $name = "blood-$($pin.version)-$($archive.host).zip"
+          $zip = Join-Path $env:RUNNER_TEMP $name
+          $dest = Join-Path $env:RUNNER_TEMP 'blood'
+          curl.exe -fsSL --retry 3 -o $zip "https://github.com/anomalyco/blood/releases/download/v$($pin.version)/$name"
+          $actual = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($actual -ne $archive.sha256) { throw "SHA-256 mismatch for $name" }
+          New-Item -ItemType Directory $dest | Out-Null
+          tar.exe -xf $zip -C $dest
+          Join-Path $dest 'bin' | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check, lint and test
+        working-directory: blood
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          blood --version
+          clang --version
+          blood check
+          blood lint
+          blood test
+      - name: Build the client
+        working-directory: blood
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          blood build client.main -o "$env:RUNNER_TEMP\pi-hand-native.exe"
+          Get-Item "$env:RUNNER_TEMP\pi-hand-native.exe" | Select-Object Length
+      - name: Compare Pi's records with the TypeScript client
+        run: bun tests/pi-frames.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Hold a conversation in a Windows console
+        run: bun tests/native-client.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
