@@ -129,11 +129,13 @@ for (const windows of [false, true]) {
     expect(n.session.closing).toBe(true);
   });
 }
-test("Windows console keys do not quit, busy interrupt still aborts", () => {
+test("Windows console keys do not quit, Escape still aborts", () => {
   using h = host(92, true, true);
   h.key("one", enter);
   h.owner.revoke();
   h.key("\u0003");
+  expect(h.sent).toEqual([]);
+  h.key(esc);
   expect(h.sent.splice(0)).toEqual([{ type: "abort" }]);
   settled(h);
   h.key("\u0003", "\u0004", "\u0018");

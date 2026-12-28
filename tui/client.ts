@@ -27,6 +27,7 @@ import { Conversation } from "./view.ts";
 import { Run } from "./run.ts";
 import { makeEditor } from "./input.ts";
 import { CommandMenu } from "./commands.ts";
+import { FileList } from "./at-list.ts";
 import { Checkpoint } from "./checkpoint.ts";
 import { dialogs } from "./dialog.ts";
 import type { Options, connect } from "./rpc.ts";
@@ -205,6 +206,8 @@ export function wire(
   const { session } = client;
   client.menu.followUpKey = followUp;
   client.chat.copy = allowSubmit ? undefined : new CopyControls(client.redraw);
+  // The isolated guest never asks the filesystem for matches.
+  client.menu.files = allowSubmit ? undefined : new FileList(client);
   const drafts = new Drafts(client);
   const stats = new SessionStats(client);
   const playback = new Playback(client);
@@ -213,7 +216,7 @@ export function wire(
   // The scripted demo submits its own prompts, so there is nothing to review.
   const queue = scripted
     ? undefined
-    : new QueueControls(client, drafts, new WaitingQueue(), shutdown);
+    : new QueueControls(client, drafts, new WaitingQueue(), shutdown, windows);
   const shared = { drafts, models, stats, restart, playback };
   const sync = new SessionSync(client, shared, signedIn);
   const actions = new SessionActions(client, drafts, sync, exit);

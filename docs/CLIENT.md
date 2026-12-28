@@ -195,7 +195,7 @@ Check the installer, destination and exact version. Type `yes` to install or pre
 
 ## Command discovery
 
-Type `/` to browse up to eight commands at a time. Names match case-insensitively: exact, prefix, then substring. ↑/↓ move, Tab completes, Enter runs an exact or deliberately selected command. Unselected partial names complete first except for help and status. On Windows and WSL, [Ctrl+Q](WINDOWS.md#follow-ups-and-new-lines) during a run queues a template or skill only if you typed its exact name. Esc dismisses the menu without dropping the draft. `?` on an empty line toggles shortcuts. `/help` groups the same catalog, including commands Pi reports; prompts and skills can invoke a model. `@` still uses Pi file completion.
+Type `/` to browse up to eight commands at a time. Names match case-insensitively: exact, prefix, then substring. ↑/↓ move, Tab completes, Enter runs an exact or deliberately selected command. Unselected partial names complete first except for help and status. On Windows and WSL, [Ctrl+Q](WINDOWS.md#follow-ups-and-new-lines) during a run queues a template or skill only if you typed its exact name. Esc dismisses the menu without dropping the draft. `?` on an empty line toggles shortcuts. `/help` groups the same catalog, including commands Pi reports; prompts and skills can invoke a model. `@` [finds a file](#find-a-file).
 
 Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 
@@ -207,6 +207,17 @@ Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 - Setup: [`/theme`](#theme-and-highlight) changes the appearance, `/skills` lists registered skill commands and `/help` shows supported keys. Use `/login` for [provider setup](#connect-a-provider). No local `/logout`, `/mcp`, `/vim`, `/mouse`, `/init` or `/review`. A Pi extension can supply additional commands. Use Pi for other authentication and trust settings.
 
 Pi skill expansions appear as `/skill:NAME` followed by your request. Click the row or use Ctrl+O to inspect the instructions, including on resume. This only changes presentation: Pi still sends and records the complete skill. Failed calls show validation reasons or exit status before the command. Click to see the full submitted arguments and output.
+
+### Find a file
+
+Type `@` at the start of a word to list the project’s files and folders, also after `(`, a quote, `/command` or `!cat`. Type more to narrow the list. Paths that start with your text come first, then names that start with it, names that contain it, paths that contain it, and paths with its letters in that order. Shorter paths come first in each group. The list keeps 30 matches.
+
+- ↑/↓ move. Enter, Tab or a click takes the row and never sends the prompt. Esc closes the list and keeps your text. While a list is still being read, Enter and Tab wait for it and then do what they do with the list there. If a row is already marked, they are for that row only. Any other key cancels that. If the first list takes longer than a second, Enter and Tab no longer wait. Ctrl+Q and Alt+Enter queue the text as typed.
+- A file goes in as its path and a space. A folder goes in with `/`, and the list shows what is in it. After a `/`, only what is in that folder matches. Backspace takes you back to the folder above. The `@` itself leaves the prompt. **Only the path is sent**, not the file’s contents.
+- Paths with spaces get quotes, unless you typed one right before the `@`. Then you close it yourself. To search for a name with a space, type `@"` first. A path at the start of a prompt never runs as a command: `!date` goes in as `./!date` and `/etc/hosts` in quotes.
+- In a Git project, the list has tracked and new files, including hidden ones, without what Git ignores. Without Git, or in a folder that a larger repository ignores, pi-hand reads the folders itself for up to a second and 50,000 entries, without `node_modules` and without following links. Nothing needs to be installed.
+- `@../`, `@~/`, `@/etc/` and, on Windows, `@C:/` list that one folder. So does a Git repository inside the project. On Windows you can type `\` too; paths go in with `/`, or with `\` after `!cmd:`.
+- Names with control or invisible characters or a double quote are left out, and so is a project folder named `~`. After `!`, only names made of letters, digits, spaces and `._-/~+,=@:[]` are offered, because a shell can act on others.
 
 ### Syntax highlighting
 
@@ -310,7 +321,7 @@ The hints shorten to `! shared` or `!! private` on narrow terminals and still wo
 
 A shared `!` result enters the session immediately. If you explicitly compact the session before sending a message, Pi can include that result in the model request for the summary. Use `!!` from the start to exclude it from model context.
 
-Run one command at a time while idle, outside the demo. Press Esc or Ctrl+C to cancel. Output and exit status appear when Pi finishes; this is not an interactive shell. Staged images stay attached to your next prompt. Both forms run with your permissions, independently of which tools the model can use.
+Run one command at a time while idle, outside the demo. Press Esc to cancel, or Ctrl+C except on Windows. Output and exit status appear when Pi finishes; this is not an interactive shell. Staged images stay attached to your next prompt. Both forms run with your permissions, independently of which tools the model can use.
 
 ### Choose a shell for one command
 
@@ -337,7 +348,8 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Queue a follow-up | Alt+Enter (terminal support varies); [Ctrl+Q on Windows and WSL](WINDOWS.md#follow-ups-and-new-lines) |
 | Review, cancel, edit or reorder waiting prompts | ↑ with an empty editor, or click the count ([details](#waiting-prompts)) |
 | Open the [Context Studio](#review-working-context) and keep the draft | F7, or click the `context` meter |
-| Get back a draft cleared with Ctrl+C | ↑ with an empty editor |
+| Copy selected text | Release the mouse after dragging. On Windows, Ctrl+C copies it again and [does nothing else](WINDOWS.md#copy-and-stop) |
+| Get back a draft cleared with Ctrl+C (not on Windows) | ↑ with an empty editor |
 | Add a line | Ctrl+J, or Shift+Enter if your terminal distinguishes it from Enter (otherwise it submits) |
 | Copy original content | Click ⧉ or type `/copy` |
 | Expand a tool group or long script | Click its row; Ctrl+O toggles all |
@@ -388,7 +400,7 @@ Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review
 The Esc hint says what closing does:
 
 - **Esc done, resumes:** the rest go back to Pi in order, with their pictures. This also applies if the reply ended while the list was open, so closing the list can start the next prompt. That one gets a request of its own, even if Pi is set to send all follow-ups together.
-- **Esc done, waits for your next prompt:** nothing starts. The prompts follow behind the next one you send. This applies after a Stop (Esc, Ctrl+C or **Stop**), and whenever you open the list while Pi is idle. The count then says `wait for your next prompt`. If prompts already wait, a new one that you send before Pi has finished stopping returns to the editor with `Not queued · Pi is stopping`; send it again a moment later.
+- **Esc done, waits for your next prompt:** nothing starts. The prompts follow behind the next one you send. This applies after a Stop (Esc, **Stop**, or Ctrl+C except on Windows), and whenever you open the list while Pi is idle. The count then says `wait for your next prompt`. If prompts already wait, a new one that you send before Pi has finished stopping returns to the editor with `Not queued · Pi is stopping`; send it again a moment later.
 
 If you stop just after closing the list, a prompt that is already on its way to Pi can still start, like any prompt that you have just sent. Input handlers of extensions run again for each prompt that goes back.
 

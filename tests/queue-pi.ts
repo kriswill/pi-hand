@@ -262,8 +262,12 @@ class StandIn {
 }
 
 // The client with Pi's queue behind it, during a reply.
-export function connected(cols = 92, followUp: FollowUpKey = "Alt+Enter") {
-  const h = host(cols, true, false, followUp, false);
+export function connected(
+  cols = 92,
+  followUp: FollowUpKey = "Alt+Enter",
+  windows = false,
+) {
+  const h = host(cols, true, windows, followUp, false);
   const pi = new StandIn(h.sent, (event) => {
     h.events.receive(event);
     h.frame();
