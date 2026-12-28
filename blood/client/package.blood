@@ -3,6 +3,11 @@ Package {
     name: "client"
     version: "0.1.0"
     entry: "client.main"
-    caps: [.Env, .Process, .Stdio]
-    deps: [Dep { name: "pi" }]
+    caps: [.Env, .Process, .Scheduler, .Stdio]
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "pi" }
+        Dep { name: "chat" }
+        Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
+    ]
 }

@@ -1,0 +1,204 @@
+namespace chat
+
+@derive(std.Eq, Copy)
+pub enum Outcome { Running, Done, Failed }
+
+@derive(std.Eq)
+pub enum Entry {
+    You { text: str },
+    Reply { text: str },
+    Tool { id: str, title: str, output: str, outcome: Outcome },
+    Note { text: str, error: bool },
+}
+
+pub struct Chat {
+    pub entries: Vec<Entry>,
+    /// Entries before this index look as they did when the screen last set it.
+    pub changed: u64,
+    /// The reply being written, before its record is complete.
+    pub partial: str,
+    pub busy: bool,
+    /// Pi has answered the first `get_state`.
+    pub ready: bool,
+    pub model: str,
+    /// Lines for Pi. The caller sends and clears them.
+    pub outbox: Vec<str>,
+    priv stop: str,
+}
+
+pub fn Chat.new() -> Chat {
+    Chat { entries: [], changed: 0, partial: "", busy: false, ready: false, model: "", outbox: [], stop: "" }
+}
+
+fn quoted(s: str) -> str { std.json.encode<str>(s) }
+
+/// Asks for the state and history of the session Pi opened.
+pub fn Chat.start(mut c: Chat) {
+    c.outbox.push("{\"id\":\"start-state\",\"type\":\"get_state\"}")
+    c.outbox.push("{\"id\":\"start-history\",\"type\":\"get_messages\"}")
+}
+
+/// Sends a prompt. Answers false, and sends nothing, when Pi cannot take one now.
+pub fn Chat.submit(mut c: Chat, text: str) -> bool {
+    if !c.ready || c.busy || text.trim().is_empty() { return false }
+    c.outbox.push("{\"type\":\"prompt\",\"message\":${quoted(text)}}")
+    // Pi reports the start later. A second Enter must not send twice.
+    c.busy = true
+    true
+}
+
+pub fn Chat.abort(mut c: Chat) {
+    if c.busy { c.outbox.push("{\"type\":\"abort\"}") }
+}
+
+fn field(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    (try std.json.Cursor.opt_field(c, key)).ok() ?? .None
+}
+
+fn text(c: std.json.Cursor, key: str) -> str {
+    match field(c, key) {
+        .Some(v) => std.json.Cursor.as_str(v) ?? ""
+        .None => ""
+    }
+}
+
+fn flag(c: std.json.Cursor, key: str) -> bool {
+    match field(c, key) {
+        .Some(v) => std.json.Cursor.as_bool(v) ?? false
+        .None => false
+    }
+}
+
+/// The text of a message whose content is a string or a list of parts.
+fn content(message: std.json.Cursor) -> str {
+    let .Some(parts) = field(message, "content") else { return "" }
+    let whole = (try std.json.Cursor.as_str(parts)).ok()
+    if whole is .Some(s) { return s.clone() }
+    let out = ""
+    while ((try std.json.Cursor.next_elem(mut parts)).ok() ?? .None) is .Some(part) {
+        if text(part, "type") == "text" {
+            if !out.is_empty() { out.push("\n") }
+            out.push(text(part, "text"))
+        }
+    }
+    out
+}
+
+fn note(mut c: Chat, s: str, error: bool) {
+    c.entries.push(.Note { text: s.clone(), error })
+}
+
+fn assistant(mut c: Chat, message: std.json.Cursor) {
+    c.partial = ""
+    c.stop = text(message, "stopReason")
+    if field(message, "content") is .Some(found) {
+        let parts = found
+        while ((try std.json.Cursor.next_elem(mut parts)).ok() ?? .None) is .Some(part) {
+            let kind = text(part, "type")
+            if kind == "text" {
+                let s = text(part, "text")
+                if !s.trim().is_empty() { c.entries.push(.Reply { text: s }) }
+            }
+            if kind == "toolCall" {
+                let name = text(part, "name")
+                let title = match field(part, "arguments") {
+                    .Some(a) => text(a, "description")
+                    .None => ""
+                }
+                c.entries.push(.Tool {
+                    id: text(part, "id"),
+                    title: if title.is_empty() { name } else { title },
+                    output: "",
+                    outcome: .Running,
+                })
+            }
+        }
+    }
+    let error = text(message, "errorMessage")
+    if !error.is_empty() { note(mut c, error, true) }
+}
+
+fn result(mut c: Chat, message: std.json.Cursor) {
+    let id = text(message, "toolCallId")
+    let said = content(message)
+    let failed = flag(message, "isError")
+    let i = c.entries.len()
+    while i > 0 {
+        i -= 1
+        let title = match c.entries[i] {
+            .Tool { id: other, title, .. } if other == id => title.clone()
+            _ => continue
+        }
+        c.changed = std.num.min(c.changed, i)
+        c.entries[i] = .Tool { id, title, output: said, outcome: if failed { .Failed } else { .Done } }
+        return
+    }
+}
+
+fn message(mut c: Chat, m: std.json.Cursor) {
+    match text(m, "role") {
+        "user" => c.entries.push(.You { text: content(m) })
+        "assistant" => assistant(mut c, m)
+        "toolResult" => result(mut c, m)
+        "custom" => if flag(m, "display") { note(mut c, content(m), false) }
+        _ => {}
+    }
+}
+
+fn response(mut c: Chat, r: std.json.Cursor) {
+    let command = text(r, "command")
+    if !flag(r, "success") {
+        if command == "prompt" { c.busy = false }
+        note(mut c, "$command: ${text(r, "error")}", true)
+        return
+    }
+    let .Some(data) = field(r, "data") else { return }
+    if command == "get_state" {
+        c.ready = true
+        if field(data, "model") is .Some(m) { c.model = text(m, "id") }
+    }
+    if command == "get_messages" {
+        c.entries.clear()
+        c.changed = 0
+        if field(data, "messages") is .Some(found) {
+            let all = found
+            while ((try std.json.Cursor.next_elem(mut all)).ok() ?? .None) is .Some(m) { message(mut c, m) }
+        }
+    }
+    // A command that Pi or an extension handled starts no run to settle.
+    if command == "prompt" && text(data, "disposition") == "handled" { c.busy = false }
+}
+
+/// This client has no dialogs yet. Cancel every question, never answer one: an
+/// unanswered request would leave the extension waiting.
+fn dialog(mut c: Chat, r: std.json.Cursor) {
+    match text(r, "method") {
+        "notify" => note(mut c, text(r, "message"), text(r, "notifyType") == "error")
+        "select" | "confirm" | "input" | "editor" => {
+            let id = quoted(text(r, "id"))
+            c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":$id,\"cancelled\":true}")
+            note(mut c, "Cancelled: ${text(r, "title")}", false)
+        }
+        _ => {}
+    }
+}
+
+pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
+    let r = std.json.Cursor.new(frame.line)
+    match frame.kind {
+        "agent_start" => c.busy = true
+        "message_update" => if field(r, "assistantMessageEvent") is .Some(e) {
+            if text(e, "type") == "text_delta" { c.partial.push(text(e, "delta")) }
+        }
+        "message_end" => if field(r, "message") is .Some(m) { message(mut c, m) }
+        "agent_settled" => {
+            c.busy = false
+            c.partial = ""
+            if flag(r, "aborted") || c.stop == "aborted" { note(mut c, "Interrupted", false) }
+        }
+        "response" => response(mut c, r)
+        "extension_ui_request" => dialog(mut c, r)
+        "extension_error" => note(mut c, text(r, "error"), true)
+        _ => {}
+    }
+}

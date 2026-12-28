@@ -2,4 +2,7 @@
 /// terminal client that is replacing it. Everything that can be decided without a
 /// host lives in packages with `caps: []`, so one edit re-checks and re-tests only
 /// the code that reaches it.
-Workspace { members: ["hand", "pi", "client"] }
+Workspace {
+    members: ["hand", "pi", "chat", "client"]
+    grants: [Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }]
+}

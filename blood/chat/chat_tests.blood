@@ -1,0 +1,58 @@
+namespace chat
+
+fn feed(mut c: Chat, line: str) fails { pi.FrameError } {
+    if pi.parse(line)? is .Some(f) { c.apply(f) }
+}
+
+fn ready() -> Chat fails { pi.FrameError } {
+    let c = Chat.new()
+    feed(mut c, "{\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionId\":\"s\",\"model\":{\"id\":\"m1\"}}}")?
+    move c
+}
+
+test "nothing is sent before Pi is ready, and a prompt is sent once" {
+    let c = Chat.new()
+    assert !c.submit("hello")
+    let c = ready()?
+    assert c.model == "m1"
+    assert !c.submit("  ")
+    assert c.submit("say \"hi\"\n")
+    assert !c.submit("again")
+    assert c.outbox.len() == 1
+    assert c.outbox[0] == "{\"type\":\"prompt\",\"message\":\"say \\\"hi\\\"\\n\"}"
+}
+
+test "a streamed reply is replaced by its finished message" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"Hel\"}}")?
+    assert c.partial == "Hel"
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"Hello\"}]}}")?
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert c.partial.is_empty() && !c.busy
+    assert c.entries.len() == 1 && c.entries[0] == .Reply { text: "Hello" }
+}
+
+test "a result lands on its own call" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"a\",\"name\":\"bash\",\"arguments\":{\"description\":\"List files\"}},{\"type\":\"toolCall\",\"id\":\"b\",\"name\":\"bash\",\"arguments\":{}}]}}")?
+    c.changed = c.entries.len()
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"a\",\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no\"}]}}")?
+    assert c.entries[0] == .Tool { id: "a", title: "List files", output: "no", outcome: .Failed }
+    assert c.changed == 0
+    assert c.entries[1] == .Tool { id: "b", title: "bash", output: "", outcome: .Running }
+}
+
+test "questions are cancelled, never answered" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"confirm\",\"title\":\"Delete?\",\"message\":\"m\"}")?
+    assert c.outbox.len() == 1
+    assert c.outbox[0] == "{\"type\":\"extension_ui_response\",\"id\":\"q\",\"cancelled\":true}"
+}
+
+test "a refused prompt can be sent again" {
+    let c = ready()?
+    assert c.submit("x")
+    feed(mut c, "{\"type\":\"response\",\"command\":\"prompt\",\"success\":false,\"error\":\"No model\"}")?
+    assert c.submit("x")
+}

@@ -1,0 +1,68 @@
+namespace client
+
+fn feed(mut a: App, line: str) fails { pi.FrameError } {
+    if pi.parse(line)? is .Some(f) { let _ = update(mut a, .Record { kind: f.kind.clone(), line: f.line.clone() }) }
+}
+
+fn say(mut a: App, role: str, text: str) fails { pi.FrameError } {
+    let body = std.json.encode<str>(text)
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"$role\",\"content\":[{\"type\":\"text\",\"text\":$body}]}}")?
+}
+
+fn ready() -> App fails { pi.FrameError } {
+    let a = App.new()
+    feed(mut a, "{\"type\":\"response\",\"command\":\"get_state\",\"success\":true,\"data\":{\"sessionId\":\"s\"}}")?
+    move a
+}
+
+test "the end of a long history stays in view until the user scrolls up" {
+    let a = ready()?
+    let t = tui.TestApp.new<Msg>(30, 10)
+    for i in 0..40u64 { say(mut a, "assistant", "reply $i")? }
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("reply 39") && !t.contains("reply 20")
+    let _ = on_event(mut a, .Key { code: terminal.KEY_PAGE_UP, mods: 0, kind: terminal.KEY_PRESS }, [])
+    t.draw { mut v => draw(mut a, mut v) }
+    assert !t.contains("reply 39")
+    say(mut a, "assistant", "reply 40")?
+    t.draw { mut v => draw(mut a, mut v) }
+    assert !t.contains("reply 40")
+}
+
+test "wrapped and wide text is measured as it is drawn" {
+    let a = ready()?
+    let t = tui.TestApp.new<Msg>(20, 12)
+    say(mut a, "assistant", "one two three four five six seven")?
+    say(mut a, "assistant", "你好你好你好你好你好你好")?
+    say(mut a, "assistant", "last")?
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("seven") && t.contains("last")
+    t.resize(12, 12)
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("last")
+}
+
+test "escape sequences from Pi cannot reach the terminal" {
+    let a = ready()?
+    let t = tui.TestApp.new<Msg>(40, 8)
+    say(mut a, "assistant", "a\x1b]0;evil\x07b\x1b[2Jc")?
+    t.draw { mut v => draw(mut a, mut v) }
+    assert !t.ansi_str().contains("evil\x07") && !t.ansi_str().contains("\x1b[2Jc")
+}
+
+test "enter keeps the draft while Pi is busy" {
+    let a = ready()?
+    let enter: terminal.Event = .Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_PRESS }
+    let _ = a.editor.insert("first")
+    let _ = on_event(mut a, enter, [])
+    assert a.editor.is_empty() && a.chat.outbox.len() == 1
+    let _ = a.editor.insert("second")
+    let _ = on_event(mut a, enter, [])
+    assert a.editor.text() == "second" && a.chat.outbox.len() == 1
+}
+
+test "our flags reach the extension under its own prefix" {
+    let args = pi_args("/x.ts", ["--hand-read-only", "--model", "m"])
+    assert args.contains("--standalone-hand-read-only") && args.contains("/x.ts")
+    assert !args.contains("--hand-read-only")
+}

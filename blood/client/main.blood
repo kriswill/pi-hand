@@ -15,14 +15,92 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
     std.sys.Stdio.write_out(out)?
 }
 
+pub fn update(mut a: App, move msg: Msg) -> tui.Action {
+    match msg {
+        .Record { kind, line } => a.chat.apply(pi.Frame { kind, line })
+        .Ended { reason } => a.ended = .Some(reason)
+    }
+    .Redraw
+}
+
+pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    if ev is .Paste(span) {
+        let pasted = std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? ""
+        return if a.editor.paste(pasted) { .Redraw } else { .None }
+    }
+    if ev is .Mouse { kind, .. } {
+        if kind == terminal.MOUSE_SCROLL_UP { a.list.scroll_by(-3, a.rows) }
+        if kind == terminal.MOUSE_SCROLL_DOWN { a.list.scroll_by(3, a.rows) }
+        return if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { .Redraw } else { .None }
+    }
+    let .Key { code, mods, kind, .. } = ev else { return .None }
+    if kind == terminal.KEY_RELEASE { return .None }
+    if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return .Quit }
+    if code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN {
+        a.list.scroll_by(if code == terminal.KEY_PAGE_UP { 1 - a.rows } else { a.rows - 1 }, a.rows)
+        return .Redraw
+    }
+    if code == terminal.KEY_ESCAPE {
+        a.chat.abort()
+        return .Redraw
+    }
+    if code == terminal.KEY_ENTER && mods == 0 {
+        // Keep the draft when Pi cannot take it now.
+        if a.ended.is_none() && a.chat.submit(a.editor.text()) { a.editor.clear() }
+        return .Redraw
+    }
+    match a.editor.handle_key(tui.KeyEvent { code, mods, kind }) {
+        .None => .None
+        _ => .Redraw
+    }
+}
+
+fn flush(mut a: App, outbox: std.sync.Channel<str>) {
+    for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
+    a.chat.outbox.clear()
+}
+
+fn interactive(program: str, args: Vec<str>) -> i32 needs { std.sys.Env, std.sys.Process, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+    let config = tui.RunConfig { title: "pi-hand" }
+    let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
+    let wake = terminal.WakeChannel.open()
+    defer terminal.WakeChannel.close(move wake)
+    let waker = wake.waker()
+    let inbox = std.sync.Channel.new<Msg>(1024)
+    defer std.sync.Channel.release(move inbox)
+    let outbox = std.sync.Channel.new<str>(0)
+    defer std.sync.Channel.release(move outbox)
+    let app = App.new()
+    app.chat.start()
+    flush(mut app, outbox)
+    scope {
+        let link = fork { run_pi(program, args, inbox, outbox, waker) }
+        let status = tui.run(
+            mut rt, mut app, config, wake, inbox,
+            { mut s, mut v => draw(mut s, mut v) },
+            { mut s, move m => { let next = update(mut s, move m); flush(mut s, outbox); next } },
+            { mut s, ev, rx => { let next = on_event(mut s, ev, rx); flush(mut s, outbox); next } },
+        )
+        std.sync.Channel.close(outbox)
+        std.sync.Channel.close(inbox)
+        std.tasks.Task.join_ok(move link)
+        status
+    }
+}
+
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
-    provide { std.sys.Host } {
+    provide { std.sys.SystemEnv, std.sys.SystemProcess, std.sys.SystemStdio, std.os.Libc, std.os.ExitCleanup, std.tasks.PoolTasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "--check-frames" {
             check_frames()?
             return 0
         }
-        std.sys.Stdio.eprintln("The native client is not ready. Use pi-hand.")
-        1
+        // Until packaging chooses them, the caller names Pi and our extension.
+        let .Some(extension) = std.sys.Env.var("PI_HAND_EXTENSION") else {
+            std.sys.Stdio.eprintln("The native client is a development preview. Use pi-hand.")
+            return 1
+        }
+        let program = std.sys.Env.var("PI_HAND_PI") ?? "pi"
+        if interactive(program, pi_args(extension, args)) == 0 { 0 } else { 1 }
     }
 }

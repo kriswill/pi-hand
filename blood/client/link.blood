@@ -1,0 +1,84 @@
+/// Owns the Pi process. The screen never waits for it: records come in through one
+/// channel and commands go out through another.
+namespace client
+
+const POLL: u64 = 10_000_000
+const GRACE: u64 = 5_000_000_000
+
+/// Pi's command line: RPC mode, our extension, and the user's own options. The
+/// extension sees its flags under a `standalone-` prefix, like tui/launch.ts does it.
+pub fn pi_args(extension: str, own: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = ["--mode", "rpc", "-e", extension.clone(), "--standalone-hand", "--standalone-hand-client", "--standalone-hand-review-v1", "--standalone-hand-telemetry"]
+    for arg in own {
+        out.push(if arg == "--hand" || arg.starts_with("--hand-") { "--standalone-${arg[2..arg.len()]}" } else { arg.clone() })
+    }
+    out
+}
+
+fn forward(mut lines: pi.Lines, chunk: [u8], inbox: std.sync.Channel<Msg>, waker: terminal.Waker) -> Option<str> needs { terminal.TermWakeSys } {
+    let .Some(records) = (try lines.feed(chunk)).ok() else { return .Some("Pi sent text that is not UTF-8") }
+    for line in records {
+        match try pi.parse(line) {
+            .Ok(.Some(f)) => {
+                let sent = inbox.send(.Record { kind: f.kind.clone(), line: f.line.clone() })
+                if sent.is_err() { return .Some("closed") }
+            }
+            .Ok(.None) => {}
+            .Err(_) => return .Some("Pi sent a malformed record")
+        }
+    }
+    let _ = waker.wake()
+    .None
+}
+
+/// Moves records and commands until Pi exits or `outbox` closes. Answers why it ended.
+fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker) -> str needs { terminal.TermWakeSys } {
+    let lines = pi.Lines.new()
+    let errors = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.new()
+    loop {
+        chunk.clear()
+        let got = try std.sys.IoChild.read_stdout_within(mut child, mut chunk, POLL)
+        match got {
+            .Ok(0) => {
+                let _ = std.sys.IoChild.read_stderr_within(mut child, mut errors, POLL) ?? 0
+                let said = errors.to_str() ?? ""
+                return if said.trim().is_empty() { "it exited" } else { said.trim() }
+            }
+            .Ok(_) => if forward(mut lines, chunk.view_of(), inbox, waker) is .Some(why) { return why }
+            .Err(e) => if e.kind is .TimedOut | .WouldBlock {} else { return "its output failed" }
+        }
+        let _ = std.sys.IoChild.read_stderr_within(mut child, mut errors, 0) ?? 0
+        loop {
+            match outbox.try_recv() {
+                .Ok(line) => {
+                    let written = try std.sys.IoChild.write_all(mut child, std.bytes.of_str("$line\n"))
+                    if written.is_err() { return "it stopped reading" }
+                }
+                .Err(.Empty) => break
+                .Err(.Closed) => return "closed"
+            }
+        }
+    }
+}
+
+/// Runs Pi to its end. Closing its input asks it to finish; it is killed only if it
+/// does not within the grace period.
+pub fn run_pi(program: str, args: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker) needs { std.sys.Process, terminal.TermWakeSys } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    let started = try std.sys.spawn_io(command, std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: false,
+    })
+    match started {
+        .Ok(child) => {
+            let reason = exchange(mut child, inbox, outbox, waker)
+            std.sys.IoChild.close_stdin(mut child)
+            let _ = std.sys.IoChild.wait_within(mut child, GRACE) ?? .None
+            std.sys.IoChild.abort(move child)
+            let _ = inbox.send(.Ended { reason })
+        }
+        .Err(_) => { let _ = inbox.send(.Ended { reason: "could not start $program" }) }
+    }
+    let _ = waker.wake()
+}
