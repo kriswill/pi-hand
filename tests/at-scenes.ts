@@ -1,6 +1,6 @@
 // `@` on real Pi: the list on the screen and the path in the next request.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { at, write } from "./packaged-workspace.ts";
 import type { Lab } from "./queue-lab.ts";
@@ -66,6 +66,22 @@ export const finding: Record<string, Scene> = {
       lab.terminal.write("Summarize this for @Nadia\r");
       (await lab.turn(1)).end();
       lab.got(["Summarize this for @Nadia"]);
+    },
+  },
+  "@ and a fast Enter on a file that is gone": {
+    async run(lab) {
+      plant(lab, true);
+      await lab.idle();
+      await find(lab, "Compare @pump", String.raw`src/pump\.ts`);
+      lab.keys("Tab");
+      await lab.sees(/^› Compare src\/pump\.ts$/mu);
+      rmSync(join(lab.dir, "src/pump.ts"));
+      lab.terminal.write("with @pump\r");
+      await lab.sees(/^› Compare src\/pump\.ts with @pump$/mu);
+      await lab.quiet("the marked file is gone");
+      lab.keys("Enter");
+      (await lab.turn(1)).end();
+      lab.got(["Compare src/pump.ts with @pump"]);
     },
   },
   "@ and a fast Enter, before the folder is read": {

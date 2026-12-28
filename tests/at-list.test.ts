@@ -346,6 +346,24 @@ test("Enter does not wait for a folder that the text has left", async () => {
   expect(t.text()).toBe("src/pump.ts ");
 });
 
+for (const [name, now, text] of [
+  ["sends nothing when nothing matches now", ["b.md"], "now @x @alp"],
+  ["takes no other row", ["alp.md"], "now @x @alp"],
+  ["takes its own row", ["alp.md", "alpha.ts"], "now @x alpha.ts "],
+] as const) {
+  test(`a waiting Enter on a marked row that nobody moved ${name}`, async () => {
+    const t = await start(["alpha.ts"]);
+    idle(t.h);
+    t.type("now @x");
+    await t.answer();
+    t.type(" @alp");
+    expect(t.screen()).toContain(" ❯ alpha.ts");
+    t.key(enter);
+    await t.answer([...now]);
+    expect([prompts(t.h), t.text()]).toEqual([[], text]);
+  });
+}
+
 test("a folder that differs from another only in case shows its own files", async () => {
   const t = await start(["Docs/", "Docs/b.md", "docs/", "docs/a.md"]);
   t.type("@docs");

@@ -253,11 +253,12 @@ export class CommandMenu {
     if (this.shortcuts || this.choices || !(items.length || this.take)) {
       return;
     }
-    // For the same text, stay on the row that the user moved to.
-    const kept = this.moved ? this.shown[this.index]?.name : undefined;
+    // For the same text, stay on the row that the user moved to, or that a
+    // waiting key is for. If it is gone, so is the key.
+    const stay = this.moved || this.waiting;
+    const kept = stay ? this.shown[this.index]?.name : undefined;
     const index = items.findIndex(({ name }) => name === kept);
-    // The row that the user moved to can be gone.
-    this.waiting = this.moved && index < 0 ? undefined : this.waiting;
+    this.waiting = kept && index < 0 ? undefined : this.waiting;
     this.dismiss();
     this.shown = items;
     this.take = items.length ? take : undefined;
