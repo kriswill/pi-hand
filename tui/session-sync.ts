@@ -18,6 +18,7 @@ export class SessionSync {
   ) {}
   private readonly outstanding = new Map<string, string>();
   private replayPending = false;
+  private closed?: string;
   private replacing?: string;
   private approved = false;
 
@@ -54,6 +55,11 @@ export class SessionSync {
     return true;
   }
 
+  // Pi has just opened another session, and what is on screen belongs to the one
+  // before. The note waits, because verifying the session clears the chat.
+  leave() {
+    this.closed ??= this.client.dialog.leaveContext();
+  }
   // An awaited extension command can start a different session's run long
   // before its handled reply. Reuse refresh ownership and stale-reply checks.
   checkCommandOwner() {
@@ -134,9 +140,6 @@ export class SessionSync {
       this.client.chat.clear();
       this.client.run.earlier.expect();
       header(this.client);
-      if (this.client.dialog.leaveHistory()) {
-        drafts.announce("history", historyClosed);
-      }
       devHandoff?.reset();
       checkpoint?.clear();
       drafts.changeSession(e.data.sessionId, this.approved);
@@ -145,6 +148,10 @@ export class SessionSync {
       session.observedSession = undefined;
       edit.finish();
       stats.pressure.reset();
+    }
+    if (this.closed) {
+      drafts.announce("history", this.closed);
+      this.closed = undefined;
     }
     session.checkingOwner = false;
     this.approved = false;

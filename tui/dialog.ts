@@ -5,6 +5,7 @@ import { Confirmation } from "./confirmation.ts";
 import type { Backdrop } from "./confirmation.ts";
 import { inspectorHost } from "./inspector.ts";
 import {
+  contextClosed,
   draftProgress,
   historyClosed,
   inspectorTitle,
@@ -114,8 +115,9 @@ export function dialogs(
     cancel,
     escape: host.escape,
     discardHistory: host.discard,
-    // A page of a session that was left shows nothing any more.
-    leaveHistory: () => leave(pending, cancel) || host.discard(),
+    // The list or a page of a session that was left shows nothing any more, and
+    // takes no answer. Returns what to tell the user.
+    leaveContext: () => leave(pending, host, cancel),
     readable: view.readable,
     get active() {
       return !!pending;
@@ -125,12 +127,16 @@ export function dialogs(
 
 const isHistory = (q: Question) =>
   q.method === "select" && q.title === inspectorTitle && historyPage(q.options);
-function leave(q: Question | undefined, cancel: () => void) {
-  const open = !!q && isHistory(q);
-  if (open) {
-    cancel();
+function leave(
+  q: Question | undefined,
+  host: ReturnType<typeof inspectorHost>,
+  cancel: () => void,
+) {
+  if (q?.method !== "select" || q.title !== inspectorTitle) {
+    return host.discard() ? historyClosed : undefined;
   }
-  return open;
+  cancel();
+  return isHistory(q) ? historyClosed : contextClosed;
 }
 interface DialogContext {
   tell: (text: string) => void;

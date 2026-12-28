@@ -26,8 +26,9 @@ export class Events {
   }
   receive(e: Event) {
     const { queue } = this.controls;
+    const { arrival } = this.hold;
     if (this.hold.receive(e)) {
-      this.follow(this.hold.session);
+      this.follow(this.hold.session, arrival !== this.hold.arrival);
       if (queue) {
         queue.observe(undefined);
       } else {
@@ -41,9 +42,12 @@ export class Events {
   }
   // An extension can open another session at any time, and Pi does not say so.
   // Nothing may go there before the client has left the old one.
-  private follow(id?: string) {
+  private follow(id: string | undefined, arrived: boolean) {
     const { state } = this.client.session;
     if (id && state && id !== state.sessionId) {
+      if (arrived) {
+        this.sync.leave();
+      }
       this.sync.refresh(true);
     }
   }

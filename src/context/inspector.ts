@@ -4,6 +4,8 @@ import { localText } from "./browser.ts";
 export const draftProgress = "pi-hand:drafting-v1";
 export const inspectorTitle = "pi-hand:inspector-v1";
 // Never names anything from the session: it may already have been left.
+export const contextClosed =
+  "Context closed: its session was left. Enter /context to look again.";
 export const historyClosed =
   "History closed: the session or its settings changed. Enter /context to look again.";
 export interface Block {

@@ -224,6 +224,32 @@ test("History with nothing to show says so over the list", async () => {
     "History is empty: no model response here yet. Send a prompt first.",
   ]);
 });
+test("History that cannot trust the records says so over the list", async () => {
+  const { sm } = complete();
+  const h = host(sm);
+  const project = sm.buildSessionProjection.bind(sm);
+  const path = await h.run(
+    () => {
+      // Copies: nothing shows any more that they are the branch's own entries.
+      sm.buildSessionProjection = () => {
+        const projection = project();
+        return {
+          ...projection,
+          entries: projection.entries.map((e) => ({
+            ...e,
+            sourceEntry: { ...e.sourceEntry },
+          })),
+        };
+      };
+    },
+    "all",
+    "list",
+  );
+  expect(path).toEqual(["list", "resume"]);
+  expect(h.said()).toEqual([
+    "History can't confirm the order of these records. The list still works.",
+  ]);
+});
 test("closing the list or History yourself says nothing", async () => {
   const h = host(complete().sm);
   await h.run(undefined, "cancel");

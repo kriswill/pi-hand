@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { stripTerminalSequences as plain } from "@earendil-works/pi-tui";
-import { historyClosed, inspectorTitle } from "../src/context/inspector.ts";
+import {
+  contextClosed,
+  historyClosed,
+  inspectorTitle,
+} from "../src/context/inspector.ts";
 import { ctrlQ } from "./keyboard-fixture.ts";
-import { altEnter, esc, host, up } from "./queue-fixture.ts";
+import { altEnter, enter, esc, host, up } from "./queue-fixture.ts";
 import { connected } from "./queue-pi.ts";
 import { state } from "./session-fixture.ts";
 import {
@@ -126,6 +130,20 @@ describe("a command that opens another session", () => {
   });
 });
 const heldCommand = "Rejected command held in memory. Use /recover parked.";
+test("after a parked command, Ctrl+Q works at once, because nothing came back to the editor", () => {
+  using h = queued();
+  h.client.menu.followUpKey = "Ctrl+Q";
+  h.editor.setText("/jump");
+  h.client.menu.dismiss();
+  h.key(ctrlQ);
+  const id = String(h.sent.length);
+  opens(h, "next");
+  verify(h, "next");
+  answer(h, id, false);
+  h.editor.setText("next one");
+  h.key(ctrlQ);
+  expect(h.sent.at(-1)).toMatchObject({ message: "next one" });
+});
 describe("a command that Pi rejects after it switched", () => {
   test("its note is there once after the history has loaded", () => {
     using h = queued("A");
@@ -265,7 +283,7 @@ describe("prompts in the session that a command opened", () => {
 });
 
 const flags = { edit: false, checkpoint: false };
-function studio(h: Host) {
+function studio(h: Host, chart = true) {
   const ask = (id: string, ...options: Array<object>) =>
     h.pi.emit({
       type: "extension_ui_request",
@@ -297,6 +315,9 @@ function studio(h: Host) {
       omitted: false,
     },
   );
+  if (!chart) {
+    return () => undefined;
+  }
   h.key("H");
   ask("chart", {
     page: "history",
@@ -345,6 +366,38 @@ describe("History says why it closes", () => {
       expect(noted(h, historyClosed)).toBe(1);
     });
   }
+});
+describe("the /context list of a session that was left", () => {
+  test("closes with one sentence, and no key of it reaches Pi", () => {
+    using h = queued("A");
+    studio(h, false);
+    expect(h.client.dialog.active).toBe(true);
+    opens(h, "next");
+    // At once: the next session is not even verified.
+    expect(h.client.dialog.active).toBe(false);
+    expect(h.sent).toContainEqual(
+      expect.objectContaining({ id: "list", cancelled: true }),
+    );
+    const { length } = h.sent;
+    h.key("d", "H", enter);
+    verify(h, "next");
+    h.key("d", "H", enter);
+    expect(JSON.stringify(h.sent.slice(length))).not.toContain(
+      "extension_ui_response",
+    );
+    expect(noted(h, contextClosed)).toBe(1);
+    h.pi.emit({ type: "agent_settled", aborted: false });
+    verify(h, "next");
+    expect(noted(h, contextClosed)).toBe(1);
+  });
+  test("a question of the next session stays open", () => {
+    using h = queued();
+    opens(h, "next");
+    studio(h, false);
+    verify(h, "next");
+    expect(h.client.dialog.active).toBe(true);
+    expect(noted(h, contextClosed)).toBe(0);
+  });
 });
 describe("keys in the Studio", () => {
   test("each Escape closes one level and none reaches the run", () => {
