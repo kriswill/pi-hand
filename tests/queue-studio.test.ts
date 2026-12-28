@@ -133,13 +133,13 @@ const heldCommand = "Rejected command held in memory. Use /recover parked.";
 test("after a parked command, Ctrl+Q works at once, because nothing came back to the editor", () => {
   using h = queued();
   h.client.menu.followUpKey = "Ctrl+Q";
-  h.editor.setText("/jump");
-  h.client.menu.dismiss();
-  h.key(ctrlQ);
-  const id = String(h.sent.length);
+  const id = jump(h);
   opens(h, "next");
   verify(h, "next");
+  // Too early, and perhaps still down when the reply comes.
+  h.key(ctrlQ);
   answer(h, id, false);
+  expect(h.drafts.hasParked).toBe(true);
   h.editor.setText("next one");
   h.key(ctrlQ);
   expect(h.sent.at(-1)).toMatchObject({ message: "next one" });
