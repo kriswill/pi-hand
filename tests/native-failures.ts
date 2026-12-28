@@ -93,6 +93,8 @@ async function run(client: string, mode: string) {
   }
   try {
     await terminal.waitFor("READY");
+    // Before that, Enter keeps the prompt.
+    await terminal.waitFor("Enter sends");
     await modes[mode]?.({ ...terminal, quit, log });
   } finally {
     await terminal.close();
