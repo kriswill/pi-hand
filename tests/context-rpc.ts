@@ -1,3 +1,5 @@
+import { pinFlag } from "../src/config/source.ts";
+import { pinFor } from "./pins.ts";
 import { required } from "./required.ts";
 // Real Pi RPC, disposable session and a loopback-only provider.
 import assert from "node:assert/strict";
@@ -131,6 +133,8 @@ export function createClient(
           probe,
           ...(guarded ? ["--hand-pictx"] : []),
           "--hand-telemetry",
+          pinFlag,
+          pinFor(cwd, env),
           ...extra,
         ],
       },

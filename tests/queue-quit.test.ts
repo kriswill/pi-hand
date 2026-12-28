@@ -5,17 +5,13 @@ function settled(h: ReturnType<typeof host>) {
 }
 const confirm = Array.from("discard").concat(enter);
 for (const windows of [false, true]) {
-  for (const mode of ["revoked", "switch", "not ready", "pending"]) {
+  for (const mode of ["revoked", "not ready", "pending"]) {
     test(`quit ${mode} windows=${windows}`, () => {
       using h = host(36, true, windows);
       h.key("secret", enter);
       settled(h);
       if (mode === "revoked") {
         h.owner.revoke();
-      }
-      if (mode === "switch" && h.session.state) {
-        h.session.state = { ...h.session.state, sessionId: "elsewhere" };
-        h.events.receive({ type: "queue_update", steering: [], followUp: [] });
       }
       if (mode === "not ready") {
         h.session.ready = false;
@@ -61,7 +57,7 @@ test("interrupted single edit and both attachment sets survive cancelling unavai
   h.key("original", enter);
   h.drafts.pictures.add(pixel, "private");
   const draft = h.drafts.pictures.current;
-  h.click("queued here");
+  h.click("queued");
   h.key(enter, " unfinished");
   question(h);
   h.key(f6, enter);
@@ -75,7 +71,7 @@ test("interrupted single edit and both attachment sets survive cancelling unavai
   expect(h.drafts.pictures.current).toBe(draft);
   expect(h.owner.paused).toBe(true);
   h.session.ready = true;
-  h.click("queued here");
+  h.click("queued");
   expect(h.capture("recovered")).toContain("original unfinished");
   h.key(esc);
   h.click("Done");
@@ -161,7 +157,7 @@ test("Unix EOF, repeated keys and clicks do not discard; cancel preserves editor
 test("revoked during one inline edit: no disclosure, cancel then deliberate enhanced quit", () => {
   using h = host(36, true, true);
   h.key("private", enter);
-  h.click("queued here");
+  h.click("queued");
   h.key(enter, " typing");
   h.owner.revoke();
   h.events.receive({ type: "agent_settled", aborted: false });

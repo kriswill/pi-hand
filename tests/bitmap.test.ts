@@ -1,6 +1,10 @@
 import { required } from "./required.ts";
 import { expect, test } from "bun:test";
-import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import {
+  getCellDimensions,
+  setCellDimensions,
+  stripTerminalSequences,
+} from "@earendil-works/pi-tui";
 import { PhotonImage } from "@silvia-odwyer/photon-node";
 import { clipboardPng, pngPreview } from "../tui/bitmap.ts";
 import { imageBytes, maxImageBytes } from "../tui/input.ts";
@@ -72,23 +76,30 @@ test("Windows thumbnail respects width, height and invalid input fallback on res
     new URL("./assets/checks.png", import.meta.url),
   ).toString("base64");
   const fallback = { render: () => ["label"], invalidate() {} };
-  const full = pngPreview(data, 40, fallback, Infinity).render(160);
-  expect(full).toHaveLength(6);
-  expect(stripTerminalSequences(required(full[0]))).toBe("▀".repeat(42));
-  expect(
-    stripTerminalSequences(
-      required(pngPreview(data, 40, fallback).render(160)[0]),
-    ),
-  ).toBe("▀".repeat(42));
-  const preview = pngPreview(data, 6, fallback);
-  const frame = preview.render(80);
-  expect(frame.length).toBe(6);
-  expect(frame[0]).toContain("\u001b[38;2;");
-  expect(preview.render(80)).toBe(frame);
-  for (const row of preview.render(12)) {
-    expect(stripTerminalSequences(row)).toBe("▀".repeat(12));
+  const original = getCellDimensions();
+  // Pi shares terminal-reported cell dimensions across TUI instances.
+  setCellDimensions({ widthPx: 9, heightPx: 18 });
+  try {
+    const full = pngPreview(data, 40, fallback, Infinity).render(160);
+    expect(full).toHaveLength(6);
+    expect(stripTerminalSequences(required(full[0]))).toBe("▀".repeat(42));
+    expect(
+      stripTerminalSequences(
+        required(pngPreview(data, 40, fallback).render(160)[0]),
+      ),
+    ).toBe("▀".repeat(42));
+    const preview = pngPreview(data, 6, fallback);
+    const frame = preview.render(80);
+    expect(frame.length).toBe(6);
+    expect(frame[0]).toContain("\u001b[38;2;");
+    expect(preview.render(80)).toBe(frame);
+    for (const row of preview.render(12)) {
+      expect(stripTerminalSequences(row)).toBe("▀".repeat(12));
+    }
+    expect(preview.render(4)).toEqual(["label"]);
+    expect(preview.render(80)).toEqual(frame);
+    expect(pngPreview("invalid", 6, fallback).render(80)).toEqual(["label"]);
+  } finally {
+    setCellDimensions(original);
   }
-  expect(preview.render(4)).toEqual(["label"]);
-  expect(preview.render(80)).toEqual(frame);
-  expect(pngPreview("invalid", 6, fallback).render(80)).toEqual(["label"]);
 });

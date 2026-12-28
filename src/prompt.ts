@@ -1,5 +1,8 @@
 import type { Profile } from "./index.ts";
-import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+  ContextWithSystemEvent,
+  ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { canReview } from "./context/batch.ts";
 import { recallDestination } from "./context/recall.ts";
 import { showHint } from "./show-image.ts";
@@ -30,6 +33,7 @@ type ContextHints = {
 export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
   return options.forceSystemPrompt !== undefined;
 }
+const liveSource = "\nDevelopment mode: pi-hand is running live TypeScript.";
 function base(
   standalone: boolean,
   dev: boolean,
@@ -42,7 +46,8 @@ function base(
   }
   if (dev) {
     text +=
-      "\nDevelopment mode: pi-hand is running live TypeScript. Changes under src/, tui/ or dev/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
+      liveSource +
+      " Changes under src/, tui/ or dev/ automatically reload the harness when idle, resuming this saved session without replaying the turn.";
     if (reload) {
       text +=
         " To request a reload without an edit, use the Bash tool with exactly `pi-hand:reload` and finish your turn. The restart is deferred; do not retry or kill processes. If work must continue after a pending dev reload, start your final reply with exactly `Handoff after reload:` and state the objective, completed work and constraints. List outstanding tasks with observable acceptance criteria. Separate prior verification from checks required after restart. This requests one automatic follow-up. Omit it when done or awaiting user input.";
@@ -179,13 +184,87 @@ export function promptHints(profile: Profile, ctx: ExtensionContext) {
       pictx() && feedback.active() ? pi.getFlag("hand-strategy") : "passive",
   };
 }
-// Every complete preamble this version can generate for a source session.
-// Never match substrings of user, project or extension text.
-export function guideBases(driver: string) {
-  const values = new Set<string>();
-  for (const ask of [true, false]) {
-    values.add(base(true, false, false, ask));
-    values.add(base(true, true, true, ask) + "\n" + driver);
+// Also needed by installed clients to recognize a complete source preamble on resume.
+export const driverHint =
+  'Development UI: Bash pi-hand:drive {"start":true} opens a disposable offline child. Use {"present":true} instead to show the user a live walkthrough. Use {"note":{"text":"Short explanation","target":"visible label"}} for a caption; add "at":"bottom-right" for a corner bubble. Clears on next action. During a presentation ask for explicit feedback via {"ask":{"text":"Which layout?","choices":["First","Second"]}} or omit choices for free text. Use {"screenshot":"presentation"} for the visible composed preview, or {"screenshot":"question"} for the last blank feedback form after ask, without user input. One JSON action per call: {"submit":"hello"}, {"type":"/"}, {"key":"Enter"}, {"wait":"text"}, {"click":"label"}, {"observe":true}, {"screenshot":true}, {"stop":true}. See docs/DEVELOPMENT.md. Synthetic data only.';
+
+// Generate --hand-pictx variants with the same formatter as composePrompt.
+function accessHints() {
+  const hints = new Set([simpleHint(true), simpleHint(false)]);
+  const modes = [
+    { edit: false, batches: false },
+    { edit: true, batches: false },
+    { edit: true, batches: true },
+  ];
+  for (const strategy of ["passive", "instructed"]) {
+    for (const recall of [false, true]) {
+      for (const mode of modes) {
+        const features = {
+          ...mode,
+          recall,
+          proactive: false,
+          automatic: false,
+          review: true,
+          strategy,
+        };
+        hints.add(contextHints(features, false));
+      }
+    }
   }
-  return values;
+  return hints;
+}
+function generatedPreambles() {
+  // Every standalone client can be guided: installed, or a checkout with or
+  // without its driver. pi --hand never is, but it must recognize the others.
+  const clients = [true, false].flatMap((ask) => {
+    const live = base(true, true, true, ask);
+    return [
+      base(true, false, false, ask),
+      base(true, true, false, ask),
+      live,
+      live + "\n" + driverHint,
+    ];
+  });
+  const guided = new Map(
+    clients.map((prefix) => [prefix + "\n" + protections, prefix]),
+  );
+  // Without hints or a guide, only live source text is wrong elsewhere.
+  const known = new Set([
+    ...guided.keys(),
+    ...clients.filter((prefix) => prefix.includes(liveSource)),
+  ]);
+  for (const suffix of accessHints()) {
+    for (const prefix of [PREAMBLE, ...clients]) {
+      known.add(prefix + suffix);
+    }
+  }
+  return { known, guided };
+}
+const { known, guided } = generatedPreambles();
+// Pi may retain multiple system updates. Only replace whole generated
+// preambles, never search other sections, history or arbitrary prompt text.
+export function projectGuide(
+  messages: ContextWithSystemEvent["messages"],
+  block?: string,
+) {
+  const active = messages.findLastIndex(
+    (m) => m.role === "system" && m.sections?.preamble !== undefined,
+  );
+  return messages.map((m, i) => {
+    if (m.role !== "system" || !m.sections?.preamble) {
+      return m;
+    }
+    const text = m.sections.preamble;
+    const prefix = guided.get(text);
+    if (i !== active && known.has(text)) {
+      return { ...m, sections: { ...m.sections, preamble: protections } };
+    }
+    if (i === active && block && prefix) {
+      return {
+        ...m,
+        sections: { ...m.sections, preamble: prefix + "\n" + block },
+      };
+    }
+    return m;
+  });
 }

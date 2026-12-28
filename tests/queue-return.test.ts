@@ -25,7 +25,7 @@ for (const seq of [
     using h = host();
     h.key("first", enter, "two", enter, "private", "\u001b[D");
     const pos = h.editor.getCursor();
-    h.click("queued here");
+    h.click("queued");
     h.key(enter, " unfinished");
     interrupt(h);
     h.key(...seq);
@@ -42,7 +42,7 @@ for (const seq of [
     expect(h.sent).toEqual([
       { type: "extension_ui_response", id: "question", confirmed: true },
     ]);
-    h.click("queued here");
+    h.click("queued");
     expect(h.capture("recover")).toContain("first unfinished");
     h.key(esc);
     h.click("Done");
@@ -53,7 +53,7 @@ for (const seq of [[altEnter], [up, enter]]) {
   test("correction: revoked while busy " + JSON.stringify(seq), () => {
     using h = host();
     h.key("a", enter, "b", enter, "draft");
-    h.click("queued here");
+    h.click("queued");
     h.key(enter, " pending");
     h.owner.revoke();
     h.events.receive({ type: "queue_update", steering: [], followUp: [] });
@@ -110,14 +110,14 @@ test("correction: busy interrupt with older work", () => {
   using h = host();
   append(h.owner);
   h.owner.stop();
-  h.click("queued here");
+  h.click("queued");
   h.key("\u0003");
   expect(h.sent).toEqual([{ type: "abort" }]);
 });
 test("single interrupted hold recovered intentionally, never released by focus return", () => {
   using h = host();
   append(h.owner);
-  h.click("queued here");
+  h.click("queued");
   h.key(enter, " unfinished");
   interrupt(h);
   h.key(f6, enter);
@@ -139,7 +139,7 @@ test("reload, resume and quit protect local work until explicitly resolved", () 
   }
   h.exit();
   expect(h.session.closing).toBe(false);
-  h.click("1 queued here");
+  h.click("1 queued");
   h.click("[Remove]");
   h.click("[Done]");
   h.exit();

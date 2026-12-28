@@ -1,10 +1,9 @@
 // Choose configuration paths once per launch. Nothing here opens a config file.
-// A checkout session always works in its own checkout, so that folder is also
-// the only project whose settings it can use.
+// The project is the folder pi-hand was started in, never one of its parents.
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, resolve, win32 } from "node:path";
-import { field, objectJSON } from "../src/values.ts";
+import { field, objectJSON } from "../values.ts";
 
 export type Host = {
   platform: string;
@@ -20,19 +19,32 @@ export type Explicit = {
   explicit: string;
   via: "--config" | "PI_HAND_CONFIG";
 };
-export type Layered = { personal?: string; project?: string };
-// Paths only. A later run rereads these files but never selects others.
-export type Pin = Explicit | Layered;
+// trust says how to save Pi trust, where that is not just a pi command.
+export type Layered = { personal?: string; project?: string; trust?: string };
+// Settings were not safe to read at launch. Holds the reason, for the user.
+export type Unread = { unread: string };
+export type Files = Explicit | Layered;
+// Where the launcher keeps approvals and finds Pi's profile. Pi must not work
+// these out again: Bun may have read a project's .env for the pi on PATH.
+export type Places = { state?: string; agent: string };
+// A later run rereads these files but never selects others.
+export type Pin = (Files & Places) | Unread;
 
 // Drive-absolute or a real UNC share. Rooted (\x), drive-relative (C:x) and
 // device paths depend on process state, so they cannot identify a user folder.
 const windowsRoot = (path: string) =>
   /^[a-z]:[\\/]/iu.test(path) || /^\\\\[^\\/?.][^\\/]*\\[^\\/]+/u.test(path);
-function userDirectory(host: Host, windows: string, xdg: string, dir: string) {
+function userDirectory(
+  host: Host,
+  windows: string,
+  xdg: string,
+  dir: string,
+  name = "pi-hand",
+) {
   const { platform, home, env } = host;
   if (platform === "win32") {
     const root = env[windows];
-    return root && windowsRoot(root) ? win32.join(root, "pi-hand") : undefined;
+    return root && windowsRoot(root) ? win32.join(root, name) : undefined;
   }
   // The XDG specification says to ignore relative values.
   const root = env[xdg];
@@ -46,8 +58,16 @@ export function personalFile(host: Host) {
   const path = host.platform === "win32" ? win32 : posix;
   return dir && path.join(dir, "config.toml");
 }
+// %LOCALAPPDATA%\pi-hand is the Windows ZIP's install folder. State there would
+// block an installation and vanish with an uninstall.
 export const stateHome = (host: Host) =>
-  userDirectory(host, "LOCALAPPDATA", "XDG_STATE_HOME", ".local/state");
+  userDirectory(
+    host,
+    "LOCALAPPDATA",
+    "XDG_STATE_HOME",
+    ".local/state",
+    "pi-hand-state",
+  );
 
 function entry(path: string) {
   try {
@@ -69,12 +89,12 @@ export function repository(dir: string): string | undefined {
 export function explicitPin(
   value: string,
   via: Explicit["via"],
-  checkout: string,
+  launch: string,
 ): Explicit {
   if (!value.trim() || value.includes("\0")) {
     throw Error(`${via} needs a file path.`);
   }
-  const path = resolve(checkout, value);
+  const path = resolve(launch, value);
   try {
     // A later directory link change must not redirect this session.
     return { explicit: join(realpathSync(dirname(path)), basename(path)), via };
@@ -82,8 +102,8 @@ export function explicitPin(
     return { explicit: path, via };
   }
 }
-export function layeredPin(checkout: string, host = currentHost()): Layered {
-  const project = join(checkout, ".pi-hand", "config.toml");
+export function layeredPin(folder: string, host = currentHost()): Layered {
+  const project = join(folder, ".pi-hand", "config.toml");
   return {
     personal: personalFile(host),
     // A file that appears later must not join a running session.
@@ -96,6 +116,22 @@ const isPath = (value: unknown): value is string =>
   typeof value === "string" && resolve(value) === value;
 export function readPin(text: string): Pin {
   const value = objectJSON(text);
+  const unread = field(value, "unread");
+  if (typeof unread === "string" && Object.keys(value).length === 1) {
+    return { unread };
+  }
+  const state = field(value, "state"),
+    agent = field(value, "agent");
+  if (
+    unread !== undefined ||
+    !isPath(agent) ||
+    (state !== undefined && !isPath(state))
+  ) {
+    throw Error("Invalid pinned configuration.");
+  }
+  return { ...readFiles(value), state, agent };
+}
+function readFiles(value: object): Files {
   const get = (key: string) => {
     const path = field(value, key);
     if (path !== undefined && !isPath(path)) {
@@ -106,9 +142,14 @@ export function readPin(text: string): Pin {
   const explicit = get("explicit"),
     personal = get("personal"),
     project = get("project");
-  const via = field(value, "via");
-  if (!explicit && via === undefined) {
-    return { personal, project };
+  const via = field(value, "via"),
+    trust = field(value, "trust");
+  if (
+    !explicit &&
+    via === undefined &&
+    (trust === undefined || typeof trust === "string")
+  ) {
+    return { personal, project, trust };
   }
   if (
     explicit &&

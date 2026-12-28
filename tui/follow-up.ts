@@ -59,9 +59,8 @@ function suggestionHint({ menu }: Client, text: string) {
 }
 
 // These checks run before touching the editor. A later refusal by the image
-// check puts the text and pictures back but moves the cursor to the end. The
-// isolated guest's command filter does not restore text. Alt+Enter keeps its
-// existing route.
+// check or the isolated guest's filter puts the text and pictures back but moves
+// the cursor to the end. Alt+Enter keeps its existing route.
 export function sendFollowUp(
   client: Client,
   drafts: Drafts,
@@ -90,5 +89,8 @@ export function sendFollowUp(
   } else {
     editor.setText("");
     submit(text, true);
+    if (editor.getText()) {
+      drafts.held.returned();
+    }
   }
 }

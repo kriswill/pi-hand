@@ -34,6 +34,7 @@ try {
     keywords,
     publishConfig,
     pi,
+    dependencies,
   } = pkg;
   const manifest = {
     name,
@@ -50,6 +51,7 @@ try {
     type: "module",
     engines: { node: ">=22.19.0 <23 || >=24" },
     bin: { "pi-hand": "bin/pi-hand.mjs" },
+    dependencies,
     peerDependencies: Object.fromEntries(
       Object.keys(pkg.peerDependencies).map((key) => [
         key,

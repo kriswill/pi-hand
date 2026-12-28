@@ -135,7 +135,7 @@ Bun lint runs the pinned Cloudflare Oxlint preset with type-aware rules. Bun 1.5
 
 Use the same typing standard in fixtures and production. TypeScript strict mode is supplemented by checked indexed access, explicit returns and overrides, switch fallthrough checks, and errors for unreachable code and unused declarations. Prefer a discriminated union for mutually exclusive states and a narrow interface for a dependency. Treat external data as `unknown` until checked. Validate every field the declared type promises, not just a tag. Do not use `any`, chained casts, non-null assertions or suppressions to satisfy the checker. Construct complete test values or use real in-memory Pi services.
 
-Run these from the repository root with Bun 1.5.0 and Pi 1.10.0. Compiled executables are built and tested only on `native-bun`.
+Run these from the repository root with Bun 1.5.0 and Pi 1.12.0. Compiled executables are built and tested only on `native-bun`.
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
@@ -176,6 +176,41 @@ bun run ci                       # main qualification only; excludes PR checks
 - [M3e local evaluations](M3e.md) — measurements, controls and limitations.
 - [Release checks and publication](PUBLISHING.md) — stock Pi baseline, npm artifacts and release gates.
 
+### Waiting prompts
+
+Prompts go straight to Pi's queue, unless earlier ones are held here. Only when the user asks does the client send `clear_queue`, keep the rows and return what is left, one `prompt` at a time, each after the reply to the one before. `tui/pi-queue.ts` follows Pi's queue, `tui/queue-handoff.ts` moves prompts in and out, `tui/waiting.ts` holds them and `tui/queue-controls.ts` owns the keys and the list.
+
+**The unknown stretch.** Pi takes prompts out of its queue right after `turn_end`, after `agent_end` and as a run starts, but announces each only later, with its `message_start`. In between, `clear_queue` can return a prompt that the model gets anyway. So the client asks only when nothing is in that state, and removes from the reply whatever Pi announces after its queue was emptied. The stretch ends with an assistant `message_start`, `agent_settled` or the status `pi-hand:announced`. The bundled extension publishes that status from its context hook, which Pi runs after all announcements of a turn and before the request. Without it, the user would wait for the provider's first response. `agent_end` does not end it: if prompts wait, Pi's `continue()` takes one before `agent_start`, and an extension with a slow `agent_start` handler delays that event. A compaction between `agent_end` and `agent_start` is safe from its start to its end, because Pi goes on only afterwards. A compaction in mid-run is not, because Pi may have a prompt in hand. Nor is the wait before an automatic retry, because no event marks its end.
+
+**Pi's list is not its queue.** `queue_update` and the reply to `clear_queue` carry a list for display. The loop drains other queues, in `agent.js`. For every user `message_start`, `agent-session.js` removes the first equal text from the list, also when that message opened a run and was never queued. An equal prompt then waits in the queue, unseen, and `clear_queue` removes it without returning it. So `PiQueue` keeps a row that leaves the list, counts it and brings it back with the next clear. Only the row's own announcement removes it. If a steered prompt and a follow-up have the same text, the row that left the list may not be the one announced. Their pictures tell. If Pi resized them, nothing does. The first user message of a run that starts from idle announces no row.
+
+**Two prompts can be on their way to Pi at once,** because an extension command does not wait behind a returned prompt. `PiQueue` remembers each until its own reply, by ID, and only then decides which new row is its own. A row without an owner counts as an extension's and has no pictures.
+
+**In doubt, leave Pi's queue alone.** Pi sends what stays there once, with its own pictures. So `PiQueue.doubt` gives a reason, and the client sends no `clear_queue`, while a row is left of which nobody can tell whose pictures it has. That happens if a prompt with pictures got one of several new rows, because an input hook can change its text and queue an equal one, if one of several equal prompts with different pictures was announced after Pi had resized them, and if the picture of the announced one waits in both lanes beside a different one. Prompts without pictures need no such rule. If the doubt arises after `clear_queue`, every candidate becomes an uncertain draft.
+
+**One question keeps the context rules strict.** While prompts wait, the model may not change its own context, and Pi's `hasPendingMessages` cannot see the ones held by the client. So the bundled extension (`src/hold.ts`) keeps one question open over RPC, `ctx.ui.input` with the title `pi-hand:waiting` and a placeholder of that mark again, the state and the session ID. Any other question goes to the user. `tui/queue-hold.ts` answers `waiting` or `clear` when that changes, before the dialog code sees the question. The next question confirms the answer, and only then does the client send `clear_queue`. A command would not do: anyone can type one, and Pi sends an unknown one to the model. Pi drops an answer whose question is gone. `promptsWait` is the one answer for every rule: ask it, never `hasPendingMessages`. It can only add to what Pi says.
+
+The question belongs to one instance of the extension and names its session. At `session_shutdown` it ends, and the status `pi-hand:over` tells the client, which then moves no prompt until the next instance asks. An instance that replaces another counts as `waiting` until it has an answer. If it names another session, which an extension can open at any time, the client first refreshes its session and parks what waited as drafts of the old one. The scripted demo has no list and always answers `clear`.
+
+**After a Stop** Pi keeps its queue and sends it along with the next prompt. Prompts held by the client do the same: `QueueHandoff` releases them only when a prompt of the user's own has started or joined a run. A prompt without a reply when the session changes becomes an uncertain draft, which pi-hand never sends again by itself.
+
+**The list** (`tui/queue-panel.ts`, `tui/queue-layout.ts`). [CLIENT.md](CLIENT.md#waiting-prompts) has the keys. The rules behind them:
+
+- **Place.** The list sits directly above the prompt and takes only the rows it needs, up to about half the screen. A read-only copy replaces the prompt, so clicks cannot reach the draft. A tall draft is summarized if the list needs its rows. Transcript search is off while the list is open.
+- **Too little room.** Below 32 columns or 10 rows, or when other content leaves too little, one line remains and only Escape works. With an open edit, changes, or an Escape just used to cancel, it closes the list and keeps everything as it was. The same applies if the line cannot show what Escape would do. The count reopens it. Scrolling the conversation up during a run can cause this too, because the busy line then moves next to the prompt.
+- **Clicks.** Buttons keep their columns, Stop at the right edge. Save and Cancel sit above the text, away from Done. Repeating the click that opened the list, or that pressed Save, presses nothing else. If the rows move during a drag, the drag is cancelled.
+- **Keys.** Plain K/J also selects and Alt+K/J reorders, but letters stay literal in an edit. In an edit, Ctrl+Z on native Windows undoes typing, not list changes.
+- **Nothing unseen goes out.** Prompts sent while a list with kept edits is closed are not in it when it reopens. A hint counts them and says whether Done sends them. If one arrives after the last frame, Done asks the user to look first.
+- **Escape acts on one surface per press.** Terminals may not mark repeats, so after Escape closes the list, a question ignores it until its release or another key.
+- **Loss of the keyboard,** for example to a question, drops list changes and keeps the prompts held. Until F6, keys reach nothing else, so none can answer the question by accident. The count then brings back an unfinished edit.
+- **Quitting** is refused while prompts are held. If the list cannot be opened, for example while the session is not ready, `/quit` asks the user to type `discard`. SIGTERM, and SIGINT outside Windows, quit at once.
+
+`tests/queue-fixture.ts` shows the list alone with a synthetic terminal. `tests/queue-pi.ts` adds a stand-in for Pi's queue.
+
+`bun run pack:npm && bun tests/packaged-queue.ts` plays every scene on Node and Bun, with the npm package in a terminal, real Pi and captured request bodies. Add `node` or `bun` and a scene name to run one. `bun run release:windows && bun tests/packaged-queue.ts zip` starts the installed Windows ZIP with Node on this system.
+
+**When Pi is upgraded,** run those two commands. Also read Pi's `agent-loop.js` for each `getSteeringMessages` and `getFollowUpMessages` call: every one must come after `turn_end` or `agent_start`, with every taken message announced before `transformContext`. Look for every other `drain()` in `agent.js`: only `continue()` may take a prompt before the client sees an event, and only after `agent_end`. In `_handlePostAgentRun`, compaction must still finish before `continue()`. In `agent-session.js`, check that `clearQueue` still empties both of Pi's queues and emits an empty `queue_update` before its reply, and that `_handleAgentEvent` still removes the first equal text, steering first, for every user message. If Pi stops doing that for a message that was not queued, hidden rows are no longer needed. In `prompt()`, an extension command must still run at once, before input hooks and during a compaction, and without a session entry.
+
 The root package is private to prevent accidental publication. `bun run pack:npm` prepares the isolated distribution.
 
 ## Standalone stream experiment
@@ -194,7 +229,15 @@ This project was developed with substantial AI assistance. Coding agents wrote a
 
 `bash scripts/check-upstream.sh latest` packs the current extension, installs the npm stable Pi CLI in a temporary directory and tests actual loopback requests against that host. This checks extension loading, off/on behavior, prompts, tool restrictions and Bash output, not standalone UI or full upstream compatibility. `bash scripts/check-upstream.sh next` tests a published preview if available, otherwise prints a skip notice.
 
-The separate **Pi extension compatibility** workflow runs weekly and on manual dispatch. Investigate stable failures; the preview job is advisory. Neither changes dependency pins, publishes a package or gates the release. `bun run ci` still qualifies the packaged standalone runtime against pinned Pi 1.10.0.
+The separate **Pi extension compatibility** workflow runs weekly and on manual dispatch. Investigate stable failures; the preview job is advisory. Neither changes dependency pins, publishes a package or gates the release. `bun run ci` still qualifies the packaged standalone runtime against pinned Pi 1.12.0.
+
+### Pi 1.12.0 upgrade
+
+Pi 1.10.0 and 1.12.0 ship the same RPC server implementation, RPC declarations and RPC documentation. There is no command, reply or event migration for the standalone terminal. Pi still owns queue delivery, session changes and settlement; the frontend still waits for `agent_settled`. The extension hooks pi-hand uses are unchanged, so `pi --hand` and its flags work as before.
+
+Pi now supports image and decision models in `models.json`, separate from chat models. Pi also chooses Radius's recommended model when no explicit, resumed or saved selection takes precedence, and handles credential refreshes across session replacement. The Radius billing badge and the `@` file completion change are native Pi UI features; pi-hand does not add the badge or change its input handling in this upgrade. Pi 1.12.0 also carries a semver parsing fix and corrects timing in a Bash timeout message. TypeBox stays at 1.3.27 to match Pi.
+
+On macOS, the Pi 1.12.0 qualification passed all 51 packaged queue scenes on each of Node and Bun. The installed Windows ZIP passed follow-up cancellation and the small-terminal queue scene on the same host. These loopback tests check which prompts actually reached Pi's provider, including cancellation and exactly-once delivery. The ZIP checks do not exercise Windows ConPTY.
 
 ### Working checkpoints in development
 
@@ -206,7 +249,7 @@ For a comparison, start a separate session with `PI_HAND_DEV_CHECKPOINTS=0 bun s
 
 ### Settled edit receipts and script edits (development candidate)
 
-These run only in a trusted saved `bun start --hand-confirm-edits` session at its own checkout root on Linux or macOS, with the default prompt and Bash enabled. Installed clients, the extension, `--hand-pictx` and the default automatic mode are unchanged.
+These run only in a trusted saved `bun start --hand-confirm-edits` session at its own checkout root on Linux or macOS, with the default prompt and Bash enabled. For installed clients, the extension, `--hand-pictx` and the default automatic mode, receipts and export are unchanged. Installed clients and the `pi --hand` extension also get the shared evidence list from bare `pictx`.
 
 After you confirm `pictx summarize ID TEXT`, every later request shows the current state in place of that call’s saved “Proposal queued” text:
 
@@ -228,141 +271,17 @@ Each export allows one apply. The copy is deleted after that attempt, when the r
 
 In these sessions, an empty `pictx` also lists export and apply. Run `bun tests/dev-receipts.ts` for the loopback wire checks.
 
-### Context reference and settings (development candidate)
+### Context reference and settings
 
-In a trusted, saved `bun start` session on Linux or macOS, with Bash, the default prompt and context edits available, the model sees a short pictx reference in the request copy of its system prompt. It lists only the commands this session can use now. No tool call, message or history entry is added. Installed clients, the extension and Windows source sessions do not have it.
+`bun start` reads the same [settings files](CLIENT.md#settings) as an installed client, with the same code in `src/config/`. Only these points differ:
 
-`pictx system-prompt` in Bash prints **only** that block, never the rest of the prompt or your settings files. Like any command, it stays in history. The reference grants nothing: edits, export and recall keep their own approvals.
+- **The project is the checkout.** Its `.pi-hand/config.toml` is the project file. On Linux and macOS, start new sessions and `bun start config show` from the checkout’s root. pi-hand refuses other starting directories: Bun can load code and environment files from the directory it starts in before pi-hand runs. `--help`, `--version` and a live reload are exempt. On Windows, a start from elsewhere runs with settings off instead, and says so. **Never run Bun from a directory you do not trust.**
+- **Isolation.** The checkout’s own `bunfig.toml` turns automatic `.env` loading off for `bun start`. `./pi-hand` works in any project, so it passes `--no-env-file --config=/dev/null` to Bun, like the npm launcher. `./pi-hand` starts the `pi` on your PATH: if that is itself a Bun program without those flags, Bun reads the project’s files for it. Approvals and saved trust stay out of the project’s reach, but [other effects do not](CLIENT.md#launchers-and-the-project-folder).
+- **Live reloads** keep the session’s chosen files. A project version you declined may be offered again after one.
+- **Export and settled receipts** stay in `bun start --hand-confirm-edits` sessions.
 
-```toml
-[pictx]
-guide = "inline" # inline | first-call | off
-introduction = "Retain the measurements you still need."
+The `pi --hand` extension reads no settings files. Every client replaces superseded pi-hand preambles when a session is resumed under another profile.
 
-# Omit this table to inherit. An empty table turns inherited reminders off.
-[pictx.reminders]
-"20" = "Keep new observations focused."
-"40" = "At a natural break, review earlier results with pictx."
-"80" = "Before more large reads, use pictx to review earlier results."
-```
-
-- `inline` is the default, without reminders. No file is needed.
-- `first-call` asks the model to run `pictx` first instead. It is a request, not an enforced call. If an edit is declined or input is queued, the instruction is withdrawn until edits are available again.
-- `off` keeps only the fixed protections, which appear in every mode.
-
-#### Settings files
-
-| Start | Settings |
-|---|---|
-| `bun start --config PATH` | Built-in values plus **only** this file |
-| `PI_HAND_CONFIG=PATH bun start` | The same, when `--config` is absent |
-| `bun start` | Built in, then your personal file, then this checkout’s approved `.pi-hand/config.toml` |
-
-Start from the checkout’s root, as for every `bun start` session. The session works there, so this is also the only project whose settings apply. pi-hand refuses other starting directories: Bun can load code and environment files from the directory it starts in before pi-hand runs. **Never run Bun from a directory you do not trust.**
-
-- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative.
-- **Safe files only:** personal and selected files must be regular files that other users cannot change. If your umask is 002, run `chmod go-w` on them. Links are refused, including those made by Home Manager; use `--config` with the link’s target.
-- **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders.
-- **Limits:** 8 KiB, known keys only, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. This does not judge meaning. Do not put secrets here.
-
-**Checkout settings need two decisions.** Pi must have a saved trust decision for the checkout (run `pi` there, then `/trust`; trust by default does not count). You must then approve the exact contents, shown before the first request with No selected. Any change asks again. A decline keeps your other settings and lasts for the session, until a live reload. Removing Pi’s trust applies from your next message.
-
-**While a session runs,** the chosen files stay fixed, including across live reloads. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. If a session has never had valid settings, nothing is sent and your text and images return to the editor. Changed settings can cost cache reuse.
-
-`bun start config show` lists the files used or ignored, each value’s source and a 12-character identifier. It never prints your wording, contacts a model or starts a session. It predicts from saved trust and approvals; compare its identifier with `/hand` in the session.
-
-Approvals and reminder markers live in `$XDG_STATE_HOME/pi-hand` (default `~/.local/state/pi-hand`), never beside a settings file. Delete a file under `approvals` there to withdraw that approval. Installed clients reject `--config` and ignore `PI_HAND_CONFIG`. Windows source sessions refuse both.
-
-#### Reminders
-
-Milestones require compatible, enabled per-call telemetry. Pi’s estimate is not an edit target. The first reading establishes a baseline. A jump uses the highest new level, not a backlog. Insufficient headroom, disabled compaction, no eligible originals or a paused edit path substitutes a narrow-read cue. While configured, cues replace overlapping simple pressure prompts, not reserve checks. Each reached configured level (including skipped levels) claims a private empty file in the personal state directory before dispatch. The hash scopes it to session, latest compaction entry and level. Branches sharing a session and compaction share claims conservatively. Reopening, dips and retries cannot replay a claimed level while these files remain. They persist until removed; no automatic cleanup. A failed claim skips the cue. This is at-most-once scheduling, not proof the provider received anything.
-
-Results become eligible only after a later message from you. During one long task, a cue is therefore usually the narrow-read text, and its level is still used up. After switching branches in a session, a level reached on the other branch stays silent.
+`Bun.TOML.parse` reads the file where it exists. Node loads [`smol-toml`](https://github.com/squirrelchat/smol-toml) when it first has a file to parse, and never otherwise. An error from either is final. pi-hand checks the parsed values itself, so both give the same settings and identifier.
 
 Run `bun tests/inline-guide.ts`, `bun tests/inline-lifecycle.ts`, `bun tests/config-wire.ts` and `bun tests/config-terminal.ts` for the loopback checks. The responder scripts every call and reports synthetic usage, so these checks show delivery, not model behavior or cache use.
-
-### Local waiting-list component (unbound)
-
-`wire` can accept a `WaitingQueue` for one exclusively owned assignment.
-**No launcher supplies one, so users cannot open this list.** Without it,
-Pi's counts, submissions and history are unchanged. `tests/queue-fixture.ts`
-supplies the owner and a synthetic terminal; no real prompt is sent. This is
-an editor, not a delivery adapter. It cannot withdraw a prompt from Pi.
-
-- While busy, Enter stages plain text for steering. Alt+Enter, or Ctrl+Q on
-  Windows and WSL, stages it for later. Ctrl+Q does nothing when idle.
-  Templates and skills still go straight to Pi, which expands them.
-- The local count is separate from Pi's. Click it to open the list; your
-  draft stays. Empty-prompt Up uses history for zero, withdraws one unsent
-  item, or opens the list for several. Check the lane hint before requeueing.
-- The list opens directly above the prompt and takes only the rows it needs,
-  up to about half the screen (seven rows on short terminals). Inline editing
-  can use more. The conversation and busy line stay visible when there is
-  room. The prompt below becomes a read-only copy, so clicks cannot reach the
-  draft.
-- The heading separates paused delivery from the agent, which keeps working.
-  Text appears below the list only when a row cannot show it all; scroll it
-  with the wheel or press Enter. Below 32 columns or 10 rows, or when other
-  content leaves too little room, the list collapses to one line where only
-  Escape works. With an open edit, changes to the list, or an Escape just used
-  to cancel, it closes the list and keeps everything as it was. The queue stays
-  held; click its count to reopen, and use Save or Done once there is room.
-  Otherwise Escape is Done if its effect fits. If the count would be cut off,
-  Escape keeps the hold. Widen the terminal and reopen the count to review.
-- During a job, scrolling the conversation up moves the busy status next to the
-  prompt, which takes room from the list. On short terminals with a tall draft,
-  a list opened after scrolling up stays collapsed until you scroll back down or
-  enlarge the terminal. With the list already open, a wheel step can flash the
-  one-line view and return without scrolling. Edits are kept in both cases.
-- Buttons keep fixed columns, with Stop at the right edge. Save and Cancel sit
-  above the text, away from Done, so repeated clicks cannot resume delivery.
-  Repeating the click that opened the list presses nothing: the draft keeps its
-  height, so only key hints replace the count. If a tall draft leaves too little
-  room, it is summarized and the list opens below the count instead. If the
-  layout moves during a drag, the drag is cancelled. Transcript search is
-  unavailable while the list is open.
-- Opening synchronously holds both local lanes. Select with ↑/↓ or plain k/j,
-  edit with Enter, remove with Delete and undo with Ctrl+Z. During an inline
-  edit on native Windows, Ctrl+Z undoes typing, back to the original prompt,
-  instead of list changes. To reorder within a lane, drag the handle or use
-  Alt+↑/↓ or Alt+K/J. Letters stay literal while editing text. Arrivals during
-  editing keep their lane and follow the original group. Taken work is not
-  editable.
-- Prompts queued after the list opened are not in it. The last hint row counts
-  them and says whether Done sends them too or Stop keeps them held. An inline
-  editor is not that notice: after Save or Cancel, the current list must appear
-  before new arrivals can resume. If one arrives between the last frame and
-  Done, the queue stays held and the list asks you to check first.
-- One physical Escape acts on one surface. After Escape closes the list, a new
-  question ignores it until the key is released or another key is pressed, and
-  says so. While prompts wait here, the Escape that cancels a question does not
-  go on to stop the job either. Ctrl+C still stops it.
-- In the full list, Escape cancels an edit or drag first. After an ambiguous
-  legacy Escape, move first or click Done. Done or list Escape applies the full
-  batch once. Click Stop in the list, even after apparent completion. Busy
-  Ctrl+C still interrupts. Stopped or closed work stays held; return through its
-  count to review it. Loss of focus discards staged edits and holds originals,
-  not an implicit resume. No private queue on disk.
-
-The owner must revoke on scope or authority loss and explicitly signal Stop
-or permanent closure. `finish` means the assignment can still continue; it
-never starts work. `take` is an irreversible local transfer, not evidence of
-model delivery. No automatic retry, native queue control, background wake,
-permission change or recovery across process loss is provided. A future
-binding must qualify lifecycle, scope, images, pending input and restart
-safety before any launcher supplies this capability.
-
-On forced loss only, F6 returns input to the visible surface without answering
-or submitting. Reopen the count in the same owned session to recover an
-interrupted inline edit; save or cancel it deliberately. The original item
-remains held. Resolve waiting work by withdrawing it or removing it and
-choosing Done before changing sessions or quitting. Revocation fails closed;
-there is no cross-owner restore. Edited recalls keep their lane reminder until
-clear or submission; Enter still steers and the follow-up key still follows up.
-
-In the isolated owner fixture, if the queue is inaccessible, `/quit` or
-`/exit` warns about unsent work. Esc cancels. To leave anyway, type `discard`
-then Enter in the local warning. A changed queue or an arriving question
-invalidates that decision. This is not a recovery path for revoked work.
-Process termination does not ask: SIGTERM and external Unix SIGINT shut down
-immediately. Windows console Ctrl+C retains its interrupt-only behavior.

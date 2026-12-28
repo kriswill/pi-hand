@@ -31,7 +31,7 @@ for (const [cols, rows] of [
       "Thinking…",
       "Queue paused · agent still working",
       "Close the queue to write",
-      "Esc done · Enter edit · Del remove",
+      "Esc done, resumes · Enter edit · Del remove",
     ]) {
       expect(view).toContain(part);
     }
@@ -55,7 +55,7 @@ test("long and multiline prompts show details that scroll without moving the lis
   h.owner.append({ text: long, lane: "steer", pictures: [] });
   h.owner.append({ text: "one\ntwo\nthree", lane: "steer", pictures: [] });
   h.owner.append({ text: "short", lane: "followUp", pictures: [] });
-  h.click("queued here");
+  h.click("queued");
   const first = h.row("#1 Steer");
   const detail = h.row("│ Compare the export");
   expect(text(h)).toContain("↓");
@@ -73,7 +73,7 @@ test("clicks on the paused draft reach neither it nor the list", () => {
   using h = sized(56, 24);
   h.key("one", enter, "two", enter, "private draft", "\u001b[D");
   const at = h.editor.getCursor();
-  h.click("queued here");
+  h.click("queued");
   h.click("private draft");
   h.key("typed", " ");
   expect(h.editor.getText()).toBe("private draft");
@@ -96,7 +96,7 @@ test("a staged picture and tall draft are summarized, then return unchanged", ()
     lane: "steer",
     pictures: [{ picture: pixel, id: 1, name: "/private/dir/first.png" }],
   });
-  h.click("queued here");
+  h.click("queued");
   h.key(down);
   expect(text(h)).toContain("Images: first.png");
   expect(text(h)).not.toContain("private/dir");
@@ -104,7 +104,7 @@ test("a staged picture and tall draft are summarized, then return unchanged", ()
   h.drafts.pictures.add(pixel, "draft.png");
   const staged = h.drafts.pictures.current;
   h.editor.setText("a\nb\nc\nd\ne");
-  h.click("queued here");
+  h.click("queued");
   expect(text(h)).toContain("› a · +4 lines · 1 image");
   h.key(esc);
   expect(h.drafts.pictures.current).toBe(staged);
@@ -128,7 +128,7 @@ test("no burst or drift near Save or Cancel finishes the list or drops a prompt"
   for (const { cols, label, dx, dy } of nearby) {
     using h = sized(cols, 14);
     // An earlier saved edit gives narrow lists their second row of buttons.
-    h.key("one", enter, "two", enter, up, down, enter, "!", enter, enter);
+    h.key("one", enter, "two", enter, up, down, enter, "!", enter, down, enter);
     const x = column(h, label),
       y = h.row(label);
     burst(h, x + 1, y, 1);
@@ -166,7 +166,7 @@ test("buttons keep their columns while others come and go", () => {
     burst(h, undo, y, 3);
     h.key(esc, "\u001b[27u");
     expect(h.sent).toEqual([]);
-    h.click("queued here");
+    h.click("queued");
     h.key(del, del);
     expect(text(h)).toContain("No prompts left");
     expect(text(h)).not.toContain("[Edit]");
@@ -180,7 +180,7 @@ test("repeated clicks that open the list never act inside it", () => {
   h.key("one", enter, "two", enter, up, esc, esc);
   // The second Escape leaves a notice beside the count.
   expect(text(h)).toContain("Ctrl+C stops the job");
-  const y = h.row("queued here");
+  const y = h.row("queued");
   for (let x = 1; x < 15; x += 3) {
     burst(h, x, y, 4);
     expect(text(h)).toContain("Queue paused");
@@ -263,7 +263,7 @@ for (const [mode, { j, k, altJ, altK }] of Object.entries(letters)) {
       // The prompt itself has no new shortcuts.
       h.key(j, k);
       expect(h.editor.getText()).toBe("jk");
-      h.click("queued here");
+      h.click("queued");
       h.key(j, enter, j, k, "J", "K");
       expect(text(h)).toContain("Editing #2");
       expect(text(h)).toContain("twojkJK");
@@ -281,20 +281,20 @@ test("hints separate selecting from reordering and keep whole phrases", () => {
   for (const [cols, first, second] of [
     [
       94,
-      "Esc done · Enter edit · Del remove",
+      "Esc done, resumes · Enter edit · Del remove",
       "↑↓ select · Alt+↑↓ reorder · drag ⠿",
     ],
     [
       56,
-      "Esc done · Enter edit · Del remove",
+      "Esc done, resumes · Enter edit · Del remove",
       "↑↓ select · Alt+↑↓ reorder · drag ⠿",
     ],
     [
       36,
-      "Esc done · Enter edit · Del remove",
+      "Esc done, resumes · Enter edit",
       "↑↓ select · Alt+↑↓ reorder · drag ⠿",
     ],
-    [32, "Esc done · Enter edit", "↑↓ select · Alt+↑↓ reorder"],
+    [32, "Esc done, resumes · Enter edit", "↑↓ select · Alt+↑↓ reorder"],
   ] as const) {
     using h = sized(cols, 14);
     h.key("one", enter, "two", enter, up);
@@ -382,7 +382,7 @@ test("hidden edit text is reported in the direction it is hidden", () => {
   using h = sized(56, 14);
   h.owner.append({ text: "short", lane: "steer", pictures: [] });
   h.owner.append({ text: `${long} ${long}`, lane: "steer", pictures: [] });
-  h.click("queued here");
+  h.click("queued");
   h.key(enter);
   expect(text(h)).not.toContain("more");
   h.key(esc, down, enter);
@@ -441,7 +441,7 @@ test("every size shows a way out; visible buttons sit where they are drawn", () 
 test("a long inline edit keeps its cursor visible and survives resizing", () => {
   using h = sized(56, 24);
   h.owner.append({ text: long, lane: "steer", pictures: [] });
-  h.click("queued here");
+  h.click("queued");
   h.key(enter, " END");
   for (const [cols, rows] of [
     [56, 14],
@@ -471,6 +471,6 @@ test("the conversation still scrolls while the list keeps the keyboard", () => {
   expect(text(h)).toContain("› ⠿ #2");
   h.click("[Stop]");
   expect(h.sent).toEqual([{ type: "abort" }]);
-  expect(text(h)).toContain("Stopped · no resume · queue held");
+  expect(text(h)).toContain("Queue held · waits for your next prompt");
   expect(text(h)).not.toContain("[Stop]");
 });

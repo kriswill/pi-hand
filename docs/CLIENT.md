@@ -19,28 +19,34 @@ Keep `--ignore-scripts` for npm and Bun installs and upgrades. pi-hand does not 
 
 `main` ships one JavaScript package for Node and Bun. No platform-specific frontend is required. Compiled builds live on the [experimental native-bun branch](https://github.com/kriswill/pi-hand/tree/native-bun). They are tested on demand, not published alongside every JavaScript release.
 
-**Switching from `0.2.0-rc.2`:** That published release included native packages and its updater knows only `latest` and `next`. Close all sessions first. To return to stable JavaScript, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest` or `bun add -g --ignore-scripts @kriswill/pi-hand@latest` with your existing package manager. The `next` channel can lag behind `latest`.
+**Switching from `0.2.0-rc.2`:** That published release included native packages and its updater knows only `latest` and `next`. Close all sessions first. To return to stable JavaScript, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest` or `bun add -g --ignore-scripts @kriswill/pi-hand@latest && bun run pi-hand --setup` with your existing package manager. The `next` channel can lag behind `latest`.
 
 The optional `@native` npm channel is only available after an explicit experimental publication. It uses the same package name and `pi-hand` executable, so switching channels replaces the installed variant. It is not a side-by-side install. `0.2.0-native` sorts below `0.2.0-rc.2`; do not expect an automatic switch.
 
 ### Bun global installs
 
-Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or macOS.
+Install with Bun **instead of** npm. Use Bash and Bun 1.5.0 or later on Linux or macOS. Node is not needed. Run this from your home folder:
 
 ```sh
-bun add -g --ignore-scripts @kriswill/pi-hand
+bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
-With `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. In a standard Bun global install, the shared `pi-hand` command starts with Node and hands off to Bun before loading Pi. The terminal and Pi then use Bun.
+The published launcher names Node in its first line, because npm and Bun build their Windows launchers from it. `--setup` changes that line to `#!/bin/sh` in your installed copy. `pi-hand` then starts with Bun, or with Node if Bun is missing. It looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` and `~/.bun/bin`, then on PATH, and after that for Node in the same places. It skips relative folders and folders inside `node_modules`, so a project’s packages cannot supply Bun or Node. Other folders that you put on PATH are trusted.
 
-To skip Node entirely, run the installed file directly. From a trusted directory, `bun pm bin -g` locates Bun’s configured global bin directory; without `-g` it reports the project bin directory. These flags prevent Bun from loading the project’s `.env` or `bunfig.toml` at startup.
+- **After a manual `bun add -g`**, run `bun run pi-hand --setup` again: Bun installs the published file. `pi-hand --update` repeats the setup for you.
+- **After updating from 0.4.2 or earlier with `--update`**, run `bun run pi-hand --setup` once. The old updater does not know this step.
+- Running it twice is harmless. On npm installs, Windows, the ZIP and checkouts it changes nothing.
+- **Custom folders** set with `BUN_INSTALL_GLOBAL_DIR`, `BUN_INSTALL_BIN` or Bun’s config work too, as do linked folders. Setup looks beside `node_modules` for a Bun lock file that names pi-hand. If it cannot tell who installed pi-hand, it changes nothing and prints the command that starts it directly.
+
+For [self-update](#updates) and the handoff from Node, with `BUN_INSTALL` unset, pi-hand recognizes `~/.bun`, `~/.cache/.bun` and an absolute `$XDG_CACHE_HOME/.bun` by the location of the running package. An explicit `BUN_INSTALL` takes precedence. Without the setup, `pi-hand` needs Node to start and then hands off to Bun before loading Pi.
+
+`bun run pi-hand` picks a script, file or local package named `pi-hand` in the current folder first, and it needs Bun’s global bin directory on PATH. Setup names the file it looked at. If that is another copy, or you see `Script not found`, name the installed file:
 
 ```sh
-launcher="$(bun pm bin -g)/pi-hand"
-bun --no-env-file --config=/dev/null "$launcher" --self-test
-bun --no-env-file --config=/dev/null "$launcher" --demo
-bun --no-env-file --config=/dev/null "$launcher"
+bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --setup
 ```
+
+The two flags keep Bun from loading the current folder’s `.env` or `bunfig.toml`.
 
 ### Switching between npm and Bun
 
@@ -51,7 +57,7 @@ Installing twice can leave two `pi-hand` commands. **PATH order, not installatio
 ```sh
 # npm → Bun
 npm uninstall -g @kriswill/pi-hand
-bun add -g --ignore-scripts @kriswill/pi-hand
+bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
 ```sh
@@ -74,7 +80,7 @@ If both a checkout and a catalog copy register `--hand`, updated public copies s
 
 The installed client runs as `pi-hand` (PowerShell: `pi-hand.cmd`) and includes its own Pi runtime. No global Pi is needed. From a [source checkout](RELEASE.md), run `./pi-hand` with Bun and `pi` on PATH instead.
 
-Existing Pi profiles and [provider environment variables](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/docs/providers.md) work as before. With no model selected, use `/login` in a fresh empty session. Type to filter by provider name or ID, model family or sign-in method (for example `github-copilot oauth`, `Gemini` or `subscription`). **Saved** marks a method stored in Pi’s profile, not a verified connection. Choose **Anthropic Claude Pro/Max** to sign in through your browser with a Claude subscription, or **Anthropic API key** for a [Console key](https://console.anthropic.com/settings/keys). ChatGPT uses browser sign-in; OpenAI and Google also have API-key options. Press Esc to dismiss. The client closes its empty RPC session, lets Pi’s `auth login` command take over the terminal and reopens with the same options. Only enter keys at Pi’s hidden prompt, never in chat. Pi manages its own credential store.
+Existing Pi profiles and [provider environment variables](https://github.com/earendil-works/pi/blob/v1.12.0/packages/coding-agent/docs/providers.md) work as before. With no model selected, use `/login` in a fresh empty session. Type to filter by provider name or ID, model family or sign-in method (for example `github-copilot oauth`, `Gemini` or `subscription`). **Saved** marks a method stored in Pi’s profile, not a verified connection. Choose **Anthropic Claude Pro/Max** to sign in through your browser with a Claude subscription, or **Anthropic API key** for a [Console key](https://console.anthropic.com/settings/keys). ChatGPT uses browser sign-in; OpenAI and Google also have API-key options. Press Esc to dismiss. The client closes its empty RPC session, lets Pi’s `auth login` command take over the terminal and reopens with the same options. Only enter keys at Pi’s hidden prompt, never in chat. Pi manages its own credential store.
 
 Use `/model` to select a model, then `/status` to check your selection locally. Neither verifies account access with the provider. After Ctrl+C or an empty model list, check your Pi profile and retry `/login`. With existing work, open a fresh session in another terminal to sign in, then restart the original client. The picker reads the local `pi auth login` registry, not just providers with available chat models. External-only entries explain setup instead of starting login. Providers registered only by interactive extensions are outside this CLI registry; use Pi directly for those, logout and trust settings. A source checkout uses its SDK version for discovery; keep `pi` on PATH at the matching version.
 
@@ -84,11 +90,80 @@ In the standalone client, choosing a model with `/model` also sets the default f
 
 If the saved model is unavailable, check `/status` before sending a prompt. Choose another model with `/model` or reconnect with `/login`. To reset the preference, remove only `pi-hand-model.json` from the Pi agent directory (`~/.pi/agent` or `PI_CODING_AGENT_DIR`). It contains just the provider and model IDs.
 
+## Settings
+
+pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands it can use now. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it.
+
+To change it, create `~/.config/pi-hand/config.toml` (on Windows, `%APPDATA%\pi-hand\config.toml`):
+
+```toml
+[pictx]
+guide = "inline" # inline | first-call | off
+introduction = "Retain the measurements you still need."
+
+# Reminders are off unless you list them. Keys are context percentages.
+[pictx.reminders]
+"40" = "At a natural break, review earlier results with pictx."
+"80" = "Before more large reads, use pictx to review earlier results."
+```
+
+- `inline` is the default. `first-call` asks the model to run `pictx` first instead; it is a request, not an enforced call. `off` keeps only the fixed protections, which appear in every mode.
+- Every key is optional. Settings change no tool, edit mode, recall or approval.
+- **Limits:** 8 KiB, known keys only, up to 12 whole percentages (1–99), and one line of up to 240 characters per text. Text may mention pictx but not name its commands. It must be fully visible: control characters, characters that draw nothing and blanks other than an ordinary space are refused, and the error names the code point. Some emoji contain one, usually `U+FE0F`; use an emoji without it. Do not put secrets here: your wording is sent to the model.
+
+Run `pi-hand config show` to see which files are used or ignored and why, where each value comes from and a 12-character identifier. It never prints your wording, contacts a model or starts a session. It predicts from saved trust and approvals; compare its identifier with `/hand` in the session.
+
+### Which file applies
+
+| Start | Settings |
+|---|---|
+| `pi-hand --config PATH` | Built-in values plus **only** this file |
+| `PI_HAND_CONFIG=PATH pi-hand` | The same, when `--config` is absent |
+| `pi-hand` | Built in, then your personal file, then the project’s approved `.pi-hand/config.toml` |
+
+- **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`), but not one with a selected file or `--no-session`. So does a `~/.config` that pi-hand cannot read. Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
+- **Project file:** only in the folder where you start pi-hand. Parent folders are not searched. It applies only while the session works in that folder: a session resumed or switched to from another folder runs without it.
+- **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file. `PI_HAND_CONFIG` set to nothing stops the launch; unset it instead. A selected file needs a saved session, so `--no-session` refuses it. `--no-session` and the demo read no settings.
+- **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders. An empty table turns them off.
+- **Safe files only:** personal and selected files must be regular files, not links, that other users cannot change. For personal settings and private state, you must also own the directories from your home (or external configuration or state root) down, and other users must not be able to write to them. With umask 002, check both files and directories. Run `chmod go-w` on the affected file or named directory if it should be private; do not change shared directories. Home Manager makes links; use `--config` with the link’s target. [Windows](WINDOWS.md#settings) has different rules.
+
+### Project settings need two decisions
+
+Pi must have a saved trust decision for the folder or one of its parent folders; the nearest one counts. Trust by default does not. Without a decision, the session tells you, and `pi-hand config show` prints what to run in that folder. For an npm or Bun install, that is the full command for the Pi that pi-hand brought along, with the same runtime and Pi profile, so you need no separate `pi`. If a path in it contains a character that a terminal could misread, `config show` says so instead of printing it: install pi-hand, or keep the Pi profile, under a plain path. From a source checkout or the Windows ZIP, run your own `pi`. In Pi, use `/trust`, choose **Trust** and quit. It applies from your next message; pi-hand never saves trust itself. You must then approve the exact contents, shown before the first request:
+
+- **Yes** uses the file. If the approval cannot be saved, or the file changed while the dialog was open, pi-hand says why, sends nothing and returns your text and images.
+- **No** still sends your message with your other settings. Until a new session, the last version you declined is skipped without asking. Any other version asks, unless it is the one you last approved.
+- **Esc**, a closed dialog or a timeout sends nothing, returns your draft and images, and asks again on the next send.
+
+An approval taller than the terminal cannot be answered until you enlarge the window. Removing Pi’s trust applies from your next message.
+
+Approvals and reminder markers live in `$XDG_STATE_HOME/pi-hand` (default `~/.local/state/pi-hand`), never beside a settings file. Delete a file under `approvals` there to withdraw that approval.
+
+### While a session runs
+
+The chosen files stay fixed. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. A project file whose trust or approval is gone is dropped even then. If a session has never had valid settings, nothing is sent and your text and images return to the editor.
+
+The reference follows current access. While a message is queued or after a declined edit, it drops your introduction and the edit commands. These changes, like a changed guide or introduction, alter the system prompt and may cost cache reuse; this has not been measured.
+
+When you resume a session under a different profile, with a model that accepts system messages mid-conversation, pi-hand replaces each superseded preamble of its own that carries access hints or a guide. It does so in the request copy, with the fixed protections. Plain development preambles from `bun start` are replaced too. Plain installed ones, for example from a `--no-tools` session, stay. Saved history is unchanged. This may also cost cache reuse once. Sessions saved by 0.4.0 or earlier may keep their old hints.
+
+### Reminders
+
+Results become eligible only after a later message from you. During one long task, a cue is therefore usually a request to keep reads narrow, and its level is still used up. After switching branches in a session, a level reached on the other branch stays silent.
+
+Milestones require compatible, enabled per-call telemetry. Pi’s estimate is not an edit target. The first reading establishes a baseline. A jump uses the highest new level, not a backlog. Insufficient headroom, disabled compaction, no eligible originals or a paused edit path substitutes a narrow-read cue. While configured, cues replace overlapping simple pressure prompts, not reserve checks. Each reached configured level (including skipped levels) claims a private empty file in the personal state directory before dispatch. The hash scopes it to session, latest compaction entry and level. Branches sharing a session and compaction share claims conservatively. Reopening, dips and retries cannot replay a claimed level while these files remain. They persist until removed; no automatic cleanup. A failed claim skips the cue. If telemetry is off, the model or prompt is incompatible, or a private marker cannot be written, pi-hand warns locally once per session. Already claimed levels stay silent. This is at-most-once scheduling, not proof the provider received anything.
+
+### Launchers and the project folder
+
+Bun reads `.env` and `bunfig.toml` from the current folder before a program starts. The installed `pi-hand` command turns that off for itself and for the Pi process it starts, so a project cannot redirect your settings, state or Pi profile. The `./pi-hand` script turns it off only for itself. If you run Bun on the installed file directly, pass `--no-env-file --config=/dev/null` as in the [update command](#updates). Without them the session starts with settings off and no reference, and tells you why; `--config`, `PI_HAND_CONFIG` and `config show` are refused. pi-hand cannot undo environment changes Bun has already made in such a start.
+
+From a source checkout, `./pi-hand` starts the `pi` on your PATH. If that is a Bun program that reads the project’s `.env`, the project still cannot supply approvals or saved trust: pi-hand decides both locations before Pi starts, and leaves the project file out if that Pi uses another profile folder. It cannot stop such a `pi` from obeying the project in other ways. A `bunfig.toml` can run code inside it before pi-hand loads, and an `.env` can point it to another Pi profile. In folders you do not trust, use the npm client or a `pi` that runs on Node.
+
 ## Updates
 
 The installed client checks public npm tags once at startup and shows newer versions in the idle footer. `/update` checks again without installing anything, sending credentials or calling the model. The demo and extension never check. Source builds check only on request.
 
-Close all sessions. With [multiple installations](#switching-between-npm-and-bun), use the absolute path to the intended launcher instead of relying on PATH. For a single standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). To update directly under Bun without Node on Linux/macOS:
+Close all sessions. With [multiple installations](#switching-between-npm-and-bun), use the absolute path to the intended launcher instead of relying on PATH. For a single standard global install, run `pi-hand --update` (`pi-hand.cmd --update` on Windows with npm). If a Bun install was never [set up](#bun-global-installs) and Node is missing, start the updater with Bun:
 
 ```sh
 bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --update
@@ -96,7 +171,7 @@ bun --no-env-file --config=/dev/null "$(bun pm bin -g)/pi-hand" --update
 
 Check the installer, destination and exact version. Type `yes` to install or press Enter to cancel. The updater disables lifecycle scripts and verifies the new launcher. Restart pi-hand yourself. There is no automatic rollback.
 
-- **Bun self-update** requires `~/.bun`, `~/.cache/.bun`, `$XDG_CACHE_HOME/.bun` or an absolute `BUN_INSTALL`. The launcher looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` or at the NixOS system path, not on PATH. Without a recognized Bun executable, installs with `BUN_INSTALL` unset run under Node and need a manual upgrade. For cache installs on 0.2.0 or 0.2.1, verify `bun pm bin -g` points to the intended directory and run `bun add -g --ignore-scripts @kriswill/pi-hand@latest`. The updater uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g --ignore-scripts @kriswill/pi-hand@latest`.
+- **Bun self-update** requires `~/.bun`, `~/.cache/.bun`, `$XDG_CACHE_HOME/.bun` or an absolute `BUN_INSTALL`. The updater looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` or at the NixOS system path, not on PATH. Without a Bun there, upgrade manually. After any manual upgrade below, run `bun run pi-hand --setup`. For cache installs on 0.2.0 or 0.2.1, verify `bun pm bin -g` points to the intended directory and run `bun add -g --ignore-scripts @kriswill/pi-hand@latest`. The updater uses public npm in a clean environment, not your personal registry configuration. For 0.1.2 and earlier, Windows or a custom Bun layout, upgrade manually with `bun add -g --ignore-scripts @kriswill/pi-hand@latest`.
 - **npm** needs Node’s adjacent npm CLI and the public registry. For split Node/npm installs or RC.4 and earlier, use `npm install -g --ignore-scripts @kriswill/pi-hand@latest`.
 - For linked checkouts, local dependencies, ZIP installs or custom registries, use your original installer. If an update fails, check `pi-hand --version` before retrying.
 - Both installers default to `latest`. Set `PI_HAND_UPDATE_CHANNEL=next` in the session and upgrade shell for prerelease checks. `next` can lag behind `latest`; the updater never downgrades.
@@ -115,7 +190,7 @@ Check the installer, destination and exact version. Type `yes` to install or pre
 - `--hand-strategy passive|instructed|pressure-aware|size-aware|adaptive|actionable` selects [review guidance](M3e.md#review-guidance). Add `--hand-feedback --hand-pictx` to activate it. Proposals remain a separate choice.
 - `pi-hand` and `bun start` send [per-call branch counters](M2.md#m2c--per-call-telemetry) to compatible models by default in trusted projects. Start with `--no-hand-telemetry` to disable them, including across dev reloads. `/hand telemetry` checks availability. `/hand telemetry on` and `/hand telemetry off` override the launch setting only until session replacement or reload. On a default launch, that means **off resets to on**.
 - `./pi-hand --hand-feedback` enables [Bash feedback](M2.md#m2b--optional-model-feedback). When per-call telemetry is active, the estimate appears only in telemetry; strategy guidance can still appear on Bash results. Use `--hand-feedback --no-hand-telemetry` to test the Bash estimate alone. Neither flag changes `/status` or `/hand stats`.
-- Enter `/quit` or `/exit` to restore the previous shell screen without printing the transcript. These are the only quit controls on Windows. On other platforms, Ctrl+D on empty input also quits. For a saved project conversation, a clean exit prints a command like `pi-hand --resume deadbeef` or `bun start --resume deadbeef`. Run it in the same project and Pi profile. The short ID is the last eight hex digits of Pi’s session UUID, extended as needed for uniqueness. You can also pass the full dashed UUID to `--resume`. In PowerShell, installed launcher hints name the `.cmd` launcher explicitly. Missing or ambiguous IDs are rejected rather than opening another project or guessing. Custom files and sessions without a unique short ID keep the quoted `--session PATH` form. The hint preserves live source mode and explicit `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` flags. With `--hand-pictx`, it also preserves that mode and its experiment flags. It retains `--no-tools`, `--no-mcp`, `--no-extensions` and safe `--tools` lists. Unsafe tool lists suppress the hint. Reapply your model and any other options not shown. No hint is printed for the demo, `--no-session`, empty or missing files, unsafe path characters, failed shutdown or an unresolved session change.
+- Enter `/quit` or `/exit` to restore the previous shell screen without printing the transcript. These are the only quit controls on Windows. While [prompts are held here](#waiting-prompts), pi-hand asks you to deal with them first. On other platforms, Ctrl+D on empty input also quits. For a saved project conversation, a clean exit prints a command like `pi-hand --resume deadbeef` or `bun start --resume deadbeef`. Run it in the same project and Pi profile. The short ID is the last eight hex digits of Pi’s session UUID, extended as needed for uniqueness. You can also pass the full dashed UUID to `--resume`. In PowerShell, installed launcher hints name the `.cmd` launcher explicitly. Missing or ambiguous IDs are rejected rather than opening another project or guessing. Custom files and sessions without a unique short ID keep the quoted `--session PATH` form. The hint preserves live source mode and explicit `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` flags. With `--hand-pictx`, it also preserves that mode and its experiment flags. It retains `--no-tools`, `--no-mcp`, `--no-extensions` and safe `--tools` lists. Unsafe tool lists suppress the hint. Reapply your model and any other options not shown. No hint is printed for the demo, `--no-session`, empty or missing files, unsafe path characters, failed shutdown or an unresolved session change.
 - Esc aborts a run. The app asks Pi to abort outstanding work and closes RPC input. After three seconds the client requests termination; after five it forces exit and reports a failure. This does not undo prior commands.
 
 ## Command discovery
@@ -246,6 +321,7 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | --- | --- |
 | Submit, or steer an active run | Enter |
 | Queue a follow-up | Alt+Enter (terminal support varies); [Ctrl+Q on Windows and WSL](WINDOWS.md#follow-ups-and-new-lines) |
+| Review, cancel, edit or reorder waiting prompts | ↑ with an empty editor, or click the count ([details](#waiting-prompts)) |
 | Add a line | Ctrl+J, or Shift+Enter if your terminal distinguishes it from Enter (otherwise it submits) |
 | Copy original content | Click ⧉ or type `/copy` |
 | Expand a tool group or long script | Click its row; Ctrl+O toggles all |
@@ -257,7 +333,7 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Review a pasted image path | Ctrl+A to stage, Ctrl+T for literal text, Esc to discard |
 | Discard staged images | `/detach N` removes image #N, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition ([Ctrl+Z on native Windows](WINDOWS.md#undo)) |
 | Undo an edit in the prompt | Ctrl+_ or Ctrl+-; [Ctrl+Z on native Windows](WINDOWS.md#undo) |
-| Recover a draft held while you were typing | `/recover` with an empty editor and no staged image |
+| Recover a draft held while you were typing | `/recover` with an empty editor and no staged image; `/recover parked` for one from another session |
 | Start another session when idle | `/new` |
 | Session overview, including while busy | `/status` |
 | Last call, run and branch accounting | `/hand stats` |
@@ -279,6 +355,43 @@ Collapsed Bash failures show the final status first. When later output would hid
 After handled commands the client reconciles Pi’s active messages, even for branch changes within one session. If that refresh fails, submission stays blocked. Use `/sync` to retry.
 
 Pi extension commands returned by `get_commands` are available. Input hints are not prefilled text. The client keeps Pi’s above/below-editor widget rows separate from status entries and limits each area to six rows or a sixth of terminal height, whichever is smaller. Pi RPC exposes string widgets, not component factories or custom panels. Confirmation requires typing `yes`; Esc cancels a dialog. While a dialog is open, the normal editor, progress, staged previews and footer give it room. If the whole prompt and its input cannot fit, the client shows a resize notice and ignores typing, including Enter. Enlarge the terminal to review the full prompt or press Esc to cancel. The separate input panel is not a password manager. Use native Pi for secrets, full interactive slash commands, custom extension panels and remapped shortcuts. This client has its own fixed keys. Resume rebuilds user, assistant, Bash and tool rows, not the previous screen's timings or all Pi-specific entries. Long histories and multiple platforms still need evaluation.
+
+### Waiting prompts
+
+Prompts you send during a run wait in Pi. A count such as `[3 queued] ↑ review` appears above the editor. Press ↑ with an empty editor, or click the count, to take them back. If only one of your own waits and the editor is empty, ↑ returns it there with its pictures, unsent. A click does the same while Pi still holds the prompt. If pi-hand already holds it, for example because you closed the list after a Stop, a click opens a list with that one row. In all other cases a list opens and any draft stays in the editor; nothing in the list reaches the model while it is open. A prompt that an extension sends meanwhile still goes to Pi.
+
+| In the list | Control |
+| --- | --- |
+| Select | ↑/↓ or click |
+| Cancel a prompt | Delete, or **Remove** |
+| Edit a prompt | Enter, then Enter to save or Esc to leave it as it was |
+| Reorder | Alt+↑/↓, or drag ⠿. Steering prompts always go before follow-ups |
+| Undo a change | Ctrl+Z, or **Undo** |
+| Close and keep the changes | Esc, or **Done** |
+
+The Esc hint says what closing does:
+
+- **Esc done, resumes:** the rest go back to Pi in order, with their pictures. This also applies if the reply ended while the list was open, so closing the list can start the next prompt. That one gets a request of its own, even if Pi is set to send all follow-ups together.
+- **Esc done, waits for your next prompt:** nothing starts. The prompts follow behind the next one you send. This applies after a Stop (Esc, Ctrl+C or **Stop**), and whenever you open the list while Pi is idle. The count then says `wait for your next prompt`. If prompts already wait, a new one that you send before Pi has finished stopping returns to the editor with `Not queued · Pi is stopping`; send it again a moment later.
+
+If you stop just after closing the list, a prompt that is already on its way to Pi can still start, like any prompt that you have just sent. Input handlers of extensions run again for each prompt that goes back.
+
+While prompts wait, in Pi or in the list, the model cannot change its own context, and `/hand context` changes wait too. If pi-hand cannot make sure of that, the list stays closed and a note says `Queue unchanged · pi-hand could not pause context changes`. The rule for prompts in Pi relies on Pi's own count, which misses a waiting prompt when an equal one starts the next run.
+
+Sometimes pi-hand cannot tell which picture belongs to which prompt, for example if two have the same text and Pi had to resize their pictures, if the same picture waits twice beside another, or if an extension queued the same text. It then leaves Pi's queue alone until those prompts have gone out, each once and with its own pictures, and a note such as `Queue unchanged · two equal prompts wait` says so. After a Stop they go out only with your next prompt, and the note says that instead; `/new` keeps them as drafts of the session you leave. If that becomes unclear only while Pi hands its queue back, none of them is sent by itself: one returns to the editor and `/recover` brings the others.
+
+If Pi has just taken a prompt, pi-hand waits until it knows which one. Esc cancels the wait. If you write or attach something meanwhile, the list stays closed, the prompts go back unchanged and a note says `Queue unchanged · open it again when ready`. *Already sent* means that the model has that prompt or is about to get it, so it cannot be cancelled. Press Esc to stop the run instead.
+
+`held` in the count gives the reason that prompts have not gone back: Pi is compacting, Pi refused one, the selected model takes no images, or pi-hand's extension in Pi has not come back after a reload. Pi-hand tries again after a compaction, when the extension is back, when you send another prompt, or when you select a model that takes the pictures. Prompts held here must be sent or removed before `/new`, `/fork`, `/resume`, `/login` or `/quit`.
+
+Limits:
+
+- Prompts taken back exist only in memory. They are lost if pi-hand or Pi is killed.
+- While an extension command runs or a session's history is still loading, input is paused: the count stays, without `↑ review`, and no prompt is taken back or returned.
+- If the session changes, also if an extension opens another one by itself, prompts that had not gone out become drafts of the session they came from. Use `/recover parked` for each. If Pi may already have accepted one, a note says so and pi-hand never sends it again by itself.
+- If an extension opens the same session file again while prompts wait in Pi, Pi drops them. The count stays, and ↑ brings back those that pi-hand can tell apart. For those in doubt, use `/new` and then `/recover parked`. Until then the rule about context changes does not cover them.
+- Opening the list drops messages that another extension queued without showing them, as Pi's own Alt+↑ does. A prompt that an extension queued can be moved or removed, not edited, and loses its pictures. If one starts with `/`, the list stays closed because returning it would run a command.
+- A template or skill is expanded again when it goes back.
 
 ## Client structure
 

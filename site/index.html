@@ -138,12 +138,13 @@
     </section>
     <section id="install">
       <h2>Install the standalone terminal</h2>
-      <p>Use Node.js 24 and Bash. Pi comes with the terminal. Choose one installer and keep <code>--ignore-scripts</code> to skip dependency install scripts.</p>
+      <p>Use Bash. npm needs Node.js 24; Bun on Linux and macOS does not. Pi comes with the terminal. Choose one installer and keep <code>--ignore-scripts</code> to skip dependency install scripts.</p>
       <div class="split options">
         <div>
           <h3>npm or Bun</h3>
           <pre><code>npm install -g --ignore-scripts @kriswill/pi-hand</code></pre>
-          <pre><code>bun add -g --ignore-scripts @kriswill/pi-hand</code></pre>
+          <p>With Bun, run this from your home folder:</p>
+          <pre><code>bun add -g --ignore-scripts @kriswill/pi-hand &amp;&amp; bun run pi-hand --setup</code></pre>
           <p>Check the install, then run the account-free demo in a temporary project.</p>
           <pre><code>pi-hand --self-test
 pi-hand --demo</code></pre>

@@ -4,7 +4,7 @@ import type { Client, Controls } from "./client.ts";
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
 import { windowsPaste } from "./paste.ts";
 import { isCtrlQ, sendFollowUp } from "./follow-up.ts";
-import { enableCtrlZ, isCtrlZ } from "./input.ts";
+import { enableCtrlZ, enableUndoFloor, isCtrlZ } from "./input.ts";
 
 export class Keys {
   constructor(
@@ -20,6 +20,10 @@ export class Keys {
     const { ui, editor, menu } = this.client;
     if (this.windows) {
       enableCtrlZ(ui);
+    }
+    // Windows and WSL.
+    if (menu.followUpKey === "Ctrl+Q") {
+      enableUndoFloor(ui);
     }
     editor.onChange = (text) => {
       this.queue?.changed();
@@ -65,7 +69,7 @@ export class Keys {
   }
 
   handle(data: string) {
-    if (this.queue?.handle(data)) {
+    if (this.controls.drafts.held.blocks(data) || this.queue?.handle(data)) {
       return { consume: true };
     }
     return this.ordinary(data);

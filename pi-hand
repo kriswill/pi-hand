@@ -13,4 +13,5 @@ if [ ! -d "$root/node_modules/@earendil-works/pi-tui" ]; then
   echo 'Missing local dependencies. From the package directory run: bun install --frozen-lockfile --ignore-scripts' >&2
   exit 1
 fi
-exec bun "$root/tui/main.ts" "$@"
+# The current folder is someone's project. Its .env and bunfig.toml are not ours.
+exec bun --no-env-file --config=/dev/null "$root/tui/main.ts" "$@"

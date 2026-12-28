@@ -10,14 +10,14 @@ import {
   readFileSync,
   lstatSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { randomUUID } from "node:crypto";
-import { checkOwned, ConfigProblem, sha256 } from "./config-file.ts";
-import { currentHost, repository, stateHome } from "./config-source.ts";
+import { checkOwned, ConfigProblem, sha256 } from "./file.ts";
+import { currentHost, repository } from "./source.ts";
+import { field } from "../values.ts";
 
-export function personalState(host = currentHost()) {
+export function personalState(home: string | undefined, host = currentHost()) {
   function directory(name: string, create: boolean) {
-    const home = stateHome(host);
     if (!home) {
       throw new ConfigProblem("no personal state directory");
     }
@@ -30,11 +30,11 @@ export function personalState(host = currentHost()) {
     if (owner && owner !== realpathSync(host.home)) {
       throw new ConfigProblem("the personal state directory is in a project");
     }
-    const dir = join(base, "pi-hand", name);
+    const dir = join(base, basename(home), name);
     if (create) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
-    checkOwned(dir);
+    checkOwned(dir, base, host.platform);
     return dir;
   }
   const record = (file: string, create = false) =>
@@ -60,13 +60,16 @@ export function personalState(host = currentHost()) {
       renameSync(next, path);
     },
     // Consume before use. Losing a cue is safer than repeating it.
-    claim(key: string) {
+    claim(key: string): "new" | "existing" | "failed" {
+      let path;
       try {
-        const path = join(directory("reminders", true), sha256(key));
+        path = join(directory("reminders", true), sha256(key));
         closeSync(openSync(path, "wx", 0o600));
-        return true;
-      } catch {
-        return false;
+        return "new";
+      } catch (error) {
+        return path && field(error, "code") === "EEXIST"
+          ? "existing"
+          : "failed";
       }
     },
   };

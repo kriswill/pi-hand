@@ -1,5 +1,13 @@
 # pi-hand changelog
 
+## 0.5.0
+
+- Take back prompts that wait while Pi is busy. Press ↑ with an empty editor, or click the count, to cancel, edit or reorder them. The rest go to Pi in order, with their pictures. After a Stop they wait for your next prompt; send or remove them before you change sessions. If an extension changes the session, they become drafts that `/recover parked` brings back. [#66](https://github.com/kriswill/pi-hand/pull/66)
+- On Windows and WSL, Ctrl+Q also queues a follow-up while Pi is busy, like Alt+Enter. On native Windows, Ctrl+Z now undoes prompt edits and a freshly added picture. [#66](https://github.com/kriswill/pi-hand/pull/66)
+- Global Bun installs on Linux and macOS no longer need Node. Install with `bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup`. After updating from 0.4.2 or earlier, run `bun run pi-hand --setup` once from your home folder; later `pi-hand --update` runs do it for you. Repeat it after a manual `bun add -g`. [#68](https://github.com/kriswill/pi-hand/pull/68)
+- The standalone terminal reads settings files: `~/.config/pi-hand/config.toml` for you, `.pi-hand/config.toml` for a project that you trust in Pi, after you approve the file, or `--config FILE`. `pi-hand config show` lists what applies and why. See [Settings](https://github.com/kriswill/pi-hand/blob/v0.5.0/docs/CLIENT.md#settings). [#65](https://github.com/kriswill/pi-hand/pull/65)
+- In trusted, saved sessions with Bash and the default prompt, the standalone terminal now shows the model a short reference to the `pictx` commands it can use. Set `guide = "off"` under `[pictx]` to remove it. Optional reminders at context percentages are off by default. [#65](https://github.com/kriswill/pi-hand/pull/65)
+
 ## 0.4.2
 
 - In the standalone terminal, click ⧉ or use `/copy` to copy a completed reply’s Markdown, a top-level code block or table, or an expanded command or its output without the transcript rail. Image copying requires `wl-copy` on Wayland or `xclip` on X11. These controls copy transcript content, not a Windows Terminal selection. [#60](https://github.com/kriswill/pi-hand/pull/60)

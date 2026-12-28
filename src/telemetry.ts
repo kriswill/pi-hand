@@ -62,6 +62,7 @@ export function setupTelemetry(
   const clearReceipt = observe(pi, enabled, active, details, state, cue);
   return {
     active,
+    requested,
     set(value: boolean) {
       if (!value) {
         clearReceipt();

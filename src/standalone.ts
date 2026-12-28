@@ -1,5 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { DevCommand } from "./bash.ts";
+import { installGuide } from "./config/guide.ts";
+import { pinFlag } from "./config/source.ts";
 import { registerProfile } from "./index.ts";
 
 // Only the RPC launcher loads this entry. Pi can discover another version of
@@ -22,5 +24,9 @@ export function setupStandalone(
     registerCommand: (name, options) =>
       pi.registerCommand(`standalone-${name}`, options),
   };
-  registerProfile(client, true, dev, extra);
+  client.registerFlag(pinFlag.slice(2), {
+    type: "string",
+    description: "Pinned settings files, set by the pi-hand launcher",
+  });
+  registerProfile(client, true, dev, extra, installGuide);
 }

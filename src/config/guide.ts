@@ -1,14 +1,11 @@
-import { milestones } from "./guide-milestones.ts";
-import type {
-  ContextWithSystemEvent,
-  ExtensionContext,
-} from "@earendil-works/pi-coding-agent";
-import type { Profile } from "../src/index.ts";
-import { guideBases, protections, simpleHint } from "../src/prompt.ts";
-import { reference, simpleAccess } from "../src/context/simple.ts";
-import type { Access } from "../src/context/simple.ts";
-import type { Guide } from "./guide-config.ts";
-import { GuideSettings } from "./guide-settings.ts";
+import { milestones } from "./milestones.ts";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { Profile } from "../index.ts";
+import { protections } from "../prompt.ts";
+import { reference, simpleAccess } from "../context/simple.ts";
+import type { Access } from "../context/simple.ts";
+import type { Guide } from "./schema.ts";
+import { GuideSettings } from "./settings.ts";
 
 // The comparison arm: asks for a first look instead of showing the reference.
 export const opening =
@@ -40,43 +37,11 @@ export function renderGuide(config: Guide, access: Access) {
     .filter(Boolean)
     .join("\n");
 }
-type Messages = ContextWithSystemEvent["messages"];
-// Replace only complete preambles this version generates, in the request copy.
-// The current one gains the guide. Superseded ones from an installed client
-// lose their own pictx sentence, so a request never carries both.
-export function projectGuide(
-  messages: Messages,
-  bases: Set<string>,
-  block?: string,
-) {
-  const active = messages.findLastIndex(
-    (m) => m.role === "system" && m.sections?.preamble !== undefined,
-  );
-  return messages.map((m, i) => {
-    if (m.role !== "system" || !m.sections?.preamble) {
-      return m;
-    }
-    const text = m.sections.preamble;
-    for (const base of bases) {
-      const fixed = base + "\n" + protections;
-      const preamble =
-        i !== active && text === base + simpleHint(true)
-          ? fixed
-          : i === active && block && text === fixed
-            ? base + "\n" + block
-            : undefined;
-      if (preamble !== undefined) {
-        return { ...m, sections: { ...m.sections, preamble } };
-      }
-    }
-    return m;
-  });
-}
 export function installGuide(p: Profile) {
-  const bases = guideBases(p.extra?.hint ?? ""),
-    settings = new GuideSettings(p);
-  const remind = milestones(p, (key) => settings.claim(key));
+  const settings = new GuideSettings(p);
+  const remind = milestones(p, (ctx, key) => settings.claim(ctx, key));
   p.state.settings = () => settings.label();
+  p.state.guided = (ctx) => settings.guided(ctx);
   p.state.cue = (ctx) => {
     const config = settings.current(ctx);
     return remind(
@@ -93,13 +58,13 @@ export function installGuide(p: Profile) {
     return access && renderGuide(config, access);
   }
   p.state.preview = block;
-  p.pi.on("context_with_system", ({ messages }, ctx) => {
+  p.pi.on("context_with_system", (_event, ctx) => {
     if (!p.enabled()) {
       return;
     }
+    settings.checkReminders(ctx);
     if (!p.telemetry.active(ctx)) {
       remind(ctx, undefined);
     }
-    return { messages: projectGuide(messages, bases, block(ctx)) };
   });
 }

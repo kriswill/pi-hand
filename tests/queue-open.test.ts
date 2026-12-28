@@ -24,7 +24,7 @@ for (const [name, start] of [
       const width = name === "held" ? Math.min(cols, 33) : 16;
       for (let x = 0; x < width; x++) {
         using h = start(cols);
-        const y = h.row("queued here");
+        const y = h.row("queued");
         burst(h, x, y, 1);
         expect(text(h)).toContain("Queue paused");
         const before = text(h);
@@ -48,7 +48,7 @@ test("deliberate buttons work straight after opening a held list", () => {
       ["[Stop]", [{ type: "abort" }], []],
     ] as const) {
       using h = interrupted(cols);
-      burst(h, Math.min(cols, 33) - 2, h.row("queued here"), 1);
+      burst(h, Math.min(cols, 33) - 2, h.row("queued"), 1);
       h.click(label);
       if (label === "[Edit]") {
         h.key("!");
@@ -77,7 +77,7 @@ test("recovered typing reopens in the editor clear of the opening click", () => 
     h.frame();
     h.key("\u001b[17~", esc);
     h.sent.length = 0;
-    const y = h.row("queued here");
+    const y = h.row("queued");
     burst(h, 3, y, 1);
     expect(text(h)).toContain("Recovered");
     // Any later input replaces that one-time message with the usual keys.
@@ -103,7 +103,7 @@ const undrawn = [32, 38, 56, 94].flatMap((cols) =>
 test("a second click before the next redraw cannot reach the old frame", () => {
   for (const { cols, start, dx, dy } of undrawn) {
     using h = start(cols);
-    const y = h.row("queued here");
+    const y = h.row("queued");
     const click = (x: number, row: number) => {
       h.raw(`\u001b[<0;${x + 1};${row + 1}M`);
       h.raw(`\u001b[<0;${x + 1};${row + 1}m`);

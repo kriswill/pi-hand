@@ -1,6 +1,7 @@
 import {
   CURSOR_MARKER,
   matchesKey,
+  parseKey,
   stripTerminalSequences,
   truncateToWidth,
   visibleWidth,
@@ -47,10 +48,34 @@ export function oneLine(
   return {
     keep: unseen,
     text: phrases(
-      [unseen ? close : done, "queue paused", "enlarge to edit"],
+      [
+        unseen ? close : done,
+        blocked ? "waits for your next prompt" : "queue paused",
+        "enlarge to edit",
+      ],
       width,
     ),
   };
+}
+// Delivery is paused here even though the agent itself may carry on.
+export function paused(blocked: boolean, finished: boolean, width: number) {
+  if (blocked) {
+    return ["Queue held", "waits for your next prompt"];
+  }
+  const working = width < 40 ? "working" : "still working";
+  return ["Queue paused", `agent ${finished ? "finished" : working}`];
+}
+// What closing the list does. After a Stop nothing goes until the user sends.
+export function closing(left: number, blocked: boolean, width: number) {
+  if (!left) {
+    return "Esc done";
+  }
+  if (!blocked) {
+    return "Esc done, resumes";
+  }
+  return width < 40
+    ? "Esc done, stays held"
+    : "Esc done, waits for your next prompt";
 }
 // Prompts queued after the list opened are not in it, but Done releases them.
 export function arrivals(count: number, blocked: boolean, width: number) {
@@ -90,6 +115,14 @@ export function aroundCursor(rows: ReadonlyArray<string>, room: number) {
   };
 }
 
+// Something the operator pressed, not a pointer move or a terminal's report.
+export function pressed(data: string) {
+  return (
+    parseKey(data) !== undefined ||
+    /^[^\p{Cc}]/u.test(data) ||
+    data.startsWith("\u001b[200~")
+  );
+}
 export function motion(key: string) {
   if (matchesKey(key, "alt+up") || matchesKey(key, "alt+k")) {
     return -1;
@@ -101,7 +134,8 @@ export function motion(key: string) {
 }
 export function title(item: WaitingItem) {
   const lane = item.lane === "steer" ? "Steer" : "Later";
-  return `#${item.id} ${lane}${item.pictures.length ? ` +${item.pictures.length} img` : ""}`;
+  const source = item.foreign ? " (extension)" : "";
+  return `#${item.id} ${lane}${source}${item.pictures.length ? ` +${item.pictures.length} img` : ""}`;
 }
 const label = (item: WaitingItem) =>
   `⠿ ${title(item)}  ${clean(item.text).trim().replaceAll(/\s+/gu, " ")}`;
@@ -186,6 +220,14 @@ export function detailView(
 // Rows the list may use, the rows drawn beneath it, and the size of its slot
 // when that is fixed. The draft below is summarized only in the last case.
 export type Room = { height: number; below: number; slot?: number };
+export type PanelHost = {
+  valid: () => boolean;
+  done: () => void;
+  // Close without applying anything. The same list returns when reopened.
+  keep: () => void;
+  stop: () => void;
+  room: (width: number) => Room;
+};
 export const minimumRows = 6;
 const summaryRows = 3;
 // The queue count is drawn directly above the prompt. After the click that

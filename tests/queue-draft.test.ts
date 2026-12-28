@@ -59,9 +59,9 @@ const around = [-1, 0, 1].flatMap((dy) =>
 test("over any draft, repeated opening clicks press nothing", () => {
   for (const c of cases) {
     // One cell under each list button, wherever the label reaches.
-    for (const x of c.kind === "ordinary" ? [3, 11] : [3, 11, 20, 27]) {
+    for (const x of c.kind === "ordinary" ? [3, 10] : [3, 11, 20, 27]) {
       using h = start(c);
-      const y = h.row("queued here"),
+      const y = h.row("queued"),
         cursor = h.editor.getCursor(),
         staged = h.drafts.pictures.current;
       burst(h, x, y, 1);
@@ -86,7 +86,7 @@ test("over any draft, repeated opening clicks press nothing", () => {
 test("over any draft, a second click before a redraw reaches nothing", () => {
   for (const c of cases) {
     using h = start(c);
-    const y = h.row("queued here");
+    const y = h.row("queued");
     for (const [dx, dy] of [[0, 0], ...around] as const) {
       h.raw(`\u001b[<0;${12 + dx};${y + dy + 1}M`);
       h.raw(`\u001b[<0;${12 + dx};${y + dy + 1}m`);
@@ -108,7 +108,7 @@ test("over any draft, deliberate buttons work straight after opening", () => {
     ] as const) {
       using h = start(c);
       const cursor = h.editor.getCursor();
-      burst(h, 20, h.row("queued here"), 1);
+      burst(h, 20, h.row("queued"), 1);
       h.click(label);
       if (label === "[Edit]") {
         h.key("!");
@@ -131,7 +131,7 @@ test("the draft keeps its rows, or the conversation does", () => {
   for (const c of cases.filter(({ kind }) => kind === "ordinary")) {
     using h = start(c);
     const before = h.frame(),
-      y = h.row("queued here");
+      y = h.row("queued");
     burst(h, 3, y, 1);
     const after = h.frame();
     expect(after.length).toBe(c.rows);
@@ -156,7 +156,7 @@ test("keyboard, drag and wheel stay aligned below a summarized draft", () => {
   h.key("one", enter, "two", enter, "three", enter);
   h.editor.setText(lines(12));
   h.drafts.pictures.add(pixel, "draft.png");
-  h.click("queued here");
+  h.click("queued");
   expect(text(h)).toContain("+11 lines · 1 image");
   h.key("j", down);
   expect(text(h)).toContain("› ⠿ #3");
@@ -188,7 +188,7 @@ test("when neither place fits, one line says how to leave and hides no buttons",
       h.drafts.pictures.add(pixel, "draft.png");
     }
     h.frame();
-    const y = h.row("queued here");
+    const y = h.row("queued");
     burst(h, 3, y, 1);
     expect(h.row("Esc done")).toBe(y);
     expect(text(h)).not.toMatch(/\[(?:Edit|Remove|Done|Undo|Stop|Save)\]/u);

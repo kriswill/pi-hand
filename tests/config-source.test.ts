@@ -1,15 +1,21 @@
 import { afterAll, expect, test } from "bun:test";
-import { linkSync, realpathSync, symlinkSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  readdirSync,
+  realpathSync,
+  symlinkSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
-import { readConfig } from "../dev/config-file.ts";
+import { readConfig } from "../src/config/file.ts";
 import {
   explicitPin,
   layeredPin,
   personalFile,
   readPin,
   stateHome,
-} from "../dev/config-source.ts";
-import { parseLaunch } from "../tui/launch.ts";
+} from "../src/config/source.ts";
+import { personalState } from "../src/config/state.ts";
 import { tree } from "./config-fixture.ts";
 
 const t = tree();
@@ -54,6 +60,22 @@ test("Windows path rules (synthetic; no native Windows run)", () => {
   ).toBeUndefined();
   expect(personalFile(host({ APPDATA: "C:\\x" }))).toStartWith("/home/user");
 });
+test("Windows state stays out of the ZIP's install folder (synthetic)", () => {
+  const LOCALAPPDATA = String.raw`C:\Users\k\AppData\Local`;
+  const windows = host({ LOCALAPPDATA }, "win32");
+  expect(stateHome(windows)).toBe(LOCALAPPDATA + String.raw`\pi-hand-state`);
+  // The records really go there. Here a Windows path is just one odd name.
+  const here = process.cwd();
+  process.chdir(t.dir("windows"));
+  try {
+    personalState(stateHome(windows), windows).approve("/a", "a".repeat(64));
+    expect(readdirSync(".")).toEqual([
+      LOCALAPPDATA + String.raw`\pi-hand-state`,
+    ]);
+  } finally {
+    process.chdir(here);
+  }
+});
 test("the checkout is the only project; ancestors and nested folders are not", () => {
   const config = ".pi-hand/config.toml";
   t.write(`outer/${config}`, "");
@@ -77,20 +99,32 @@ test("explicit paths start at the checkout and survive a link change", () => {
   }
 });
 test("a pin round-trips and rejects anything but absolute paths", () => {
-  const pin = layeredPin(t.at("outer/checkout"));
+  const places = { state: "/state", agent: "/agent" };
+  const pin = { ...layeredPin(t.at("outer/checkout")), ...places };
   expect(readPin(JSON.stringify(pin))).toEqual(pin);
-  const chosen = { explicit: "/x.toml", via: "--config" as const };
-  expect(readPin(JSON.stringify(chosen))).toEqual(chosen);
-  for (const bad of [
-    "[]",
-    '{"explicit":"x.toml","via":"--config"}',
-    '{"explicit":"/x.toml"}',
-    '{"explicit":"/x.toml","via":"--config","personal":"/y.toml"}',
-    '{"personal":"/a/../b"}',
-    '{"project":1}',
+  for (const good of [
+    { explicit: "/x.toml", via: "--config" as const, ...places },
+    { personal: "/y.toml", project: "/z.toml", trust: "how", ...places },
+    { agent: "/agent" },
   ]) {
-    expect(() => readPin(bad)).toThrow();
+    expect(readPin(JSON.stringify(good))).toEqual(good);
   }
+  for (const bad of [
+    { explicit: "x.toml", via: "--config" },
+    { explicit: "/x.toml" },
+    { explicit: "/x.toml", via: "--config", personal: "/y.toml" },
+    { personal: "/a/../b" },
+    { project: 1 },
+    { trust: 1 },
+    { unread: "why" },
+    { state: "state" },
+    { agent: "agent" },
+    { agent: undefined },
+  ]) {
+    const text = JSON.stringify({ ...places, ...bad });
+    expect(() => readPin(text)).toThrow("Invalid pinned configuration");
+  }
+  expect(() => readPin("[]")).toThrow();
 });
 const reason = (path: string, kind: "selected" | "personal" | "project") => {
   try {
@@ -100,6 +134,15 @@ const reason = (path: string, kind: "selected" | "personal" | "project") => {
   }
 };
 
+test("personal refusal identifies the writable ancestor, not the safe file", () => {
+  const path = t.write("shared/pi-hand/config.toml", "ok");
+  for (const dir of [t.at("shared"), dirname(path)]) {
+    chmodSync(dir, 0o775);
+    expect(reason(path, "personal")).toContain(`directory ${dir} `);
+    chmodSync(dir, 0o755);
+  }
+  expect(readConfig(path, "personal")).toBe("ok");
+});
 test("reads are bounded to one safe regular file and never quote it", () => {
   const good = t.write("cfg/pi-hand/config.toml", "ok");
   expect(readConfig(good, "personal")).toBe("ok");
@@ -132,13 +175,38 @@ test("reads are bounded to one safe regular file and never quote it", () => {
   expect(readConfig(shared, "project")).toBe("ok");
   expect(dirname(realpathSync(shared))).toBe(join(t.at("team"), ".pi-hand"));
 });
-test("clients other than the checkout launcher reject configuration options", () => {
-  for (const args of [
-    ["--config", "x.toml"],
-    ["--config=x.toml"],
-    ["--hand-settings", "{}"],
-    ["config", "show"],
-  ]) {
-    expect(() => parseLaunch(args, "")).toThrow("Unsupported option");
+const onWindows = (path: string, kind: "personal" | "project") => {
+  try {
+    return readConfig(path, kind, "win32");
+  } catch (error) {
+    return error instanceof Error ? error.message : "";
+  }
+};
+test("Windows keeps the link, size and type rules without owners or modes (synthetic)", () => {
+  const open = t.write("win/pi-hand/config.toml", "ok", 0o666);
+  chmodSync(dirname(open), 0o777);
+  expect(reason(open, "personal")).toContain("changed by other users");
+  expect(onWindows(open, "personal")).toBe("ok");
+  linkSync(open, t.at("win/second"));
+  expect(onWindows(open, "personal")).toContain("hard link");
+  const big = t.write("win-big/.pi-hand/config.toml", "x".repeat(8193));
+  expect(onWindows(big, "project")).toContain("larger than 8 KiB");
+  symlinkSync(big, t.at("win-big/pi-hand"));
+  expect(onWindows(t.at("win-big/pi-hand"), "personal")).toContain("is a link");
+  t.write("win-cfg/pi-hand/config.toml", "ok");
+  symlinkSync(t.at("win-cfg"), t.at("win-linked"));
+  const linked = t.at("win-linked/pi-hand/config.toml");
+  symlinkSync(t.at("win-cfg/pi-hand"), join(t.dir("win-real"), "pi-hand"));
+  expect(onWindows(linked, "personal")).toBe("ok");
+  const inside = t.at("win-real/pi-hand/config.toml");
+  expect(onWindows(inside, "personal")).toContain("is a link or special file");
+  expect(onWindows(t.dir("win-dir/pi-hand/config.toml"), "personal")).toContain(
+    "not a regular file",
+  );
+});
+test("the settings reason in a pin is text and stands alone", () => {
+  expect(readPin('{"unread":"why"}')).toEqual({ unread: "why" });
+  for (const bad of ['{"unread":1}', '{"unread":"why","personal":"/x"}']) {
+    expect(() => readPin(bad)).toThrow();
   }
 });

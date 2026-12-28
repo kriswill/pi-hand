@@ -26,6 +26,13 @@ afterEach(() => {
 async function unused(): Promise<never> {
   throw Error("Unexpected route");
 }
+// A confirmed model edit, unlike an operator's, stays eligible evidence.
+const confirmed = {
+  v: 1,
+  action: "summary",
+  origin: "model",
+  authorization: "confirmed",
+} as const;
 function setup(answer = "yes", during: () => void = () => {}) {
   const manager = state([
     user,
@@ -39,6 +46,10 @@ function setup(answer = "yes", during: () => void = () => {}) {
     required(readView(manager).pairs.get(id)).digest;
   const decide = (id: string, action: string) => {
     const data = { v: 1, id, digest: digest(id), action };
+    manager.append({ type: "custom", customType: kind, data });
+  };
+  const summarize = (id: string, text: string) => {
+    const data = { ...confirmed, id, digest: digest(id), text };
     manager.append({ type: "custom", customType: kind, data });
   };
   decide("id-5", "exclude");
@@ -69,6 +80,7 @@ function setup(answer = "yes", during: () => void = () => {}) {
   };
   return {
     decide,
+    summarize,
     listeners,
     gate,
     ctx,
@@ -104,6 +116,17 @@ test("only visible unedited originals reach a private copy, for one attempt", as
   expect(s.apply()).toBe('pictx tidy [["id-1","Fact"],["id-3","Fact"]]');
   expect(existsSync(dirname(path))).toBe(false);
   expect(s.apply()).toBe("");
+});
+
+test("an already summarized result is not offered for export again", async () => {
+  const s = setup();
+  s.summarize("id-1", "Kept fact");
+  const { path = "", text } = await s.issue();
+  expect(text).toContain("1 of 1 originals");
+  const { slots } = objectJSON(readFileSync(path, "utf8"));
+  expect(slots).toEqual([
+    { id: "id-3", description: "Second", output: "ONE", summary: null },
+  ]);
 });
 
 test("each lifecycle event ends the approval and deletes the copy", async () => {

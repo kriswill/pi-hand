@@ -5,6 +5,8 @@ import { copyFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { pinFor } from "./pins.ts";
+import type { Files } from "../src/config/source.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
 import { required } from "./required.ts";
@@ -40,6 +42,9 @@ const extra = {
   source: ["--standalone-hand-confirm-edits"],
   ordinary: ["--standalone-hand-confirm-edits"],
   automatic: [],
+  "source-no-tools": ["--no-tools"],
+  "source-untrusted": ["--no-approve"],
+  pictx: ["--standalone-hand-pictx"],
   readonly: ["--standalone-hand-confirm-edits", "--standalone-hand-read-only"],
   installed: [],
   "installed-readonly": ["--standalone-hand-read-only"],
@@ -47,6 +52,8 @@ const extra = {
   "installed-untrusted": ["--no-approve"],
   "installed-no-tools": ["--no-tools"],
   "installed-pictx": ["--standalone-hand-pictx"],
+  extension: [],
+  "extension-pictx": ["--hand-pictx"],
 };
 export type Profile = keyof typeof extra;
 const installed = (profile: Profile) =>
@@ -58,7 +65,13 @@ const env = {
   PI_CODING_AGENT_DIR: agent,
   PI_OFFLINE: "1",
 };
+export const pinned = (files?: Files, more: NodeJS.ProcessEnv = {}) =>
+  pinFor(root, { ...env, ...more }, files);
 function launch(profile: Profile) {
+  // Ordinary Pi with the packaged extension: `pi --hand`.
+  if (profile === "extension" || profile === "extension-pictx") {
+    return ["-e", join(root, "src/index.ts"), "--hand", ...extra[profile]];
+  }
   const entry = installed(profile)
     ? "src/standalone.ts"
     : "scripts/dev-profile.ts";
@@ -68,6 +81,8 @@ function launch(profile: Profile) {
     "--standalone-hand",
     "--standalone-hand-client",
     "--standalone-hand-review-v1",
+    "--standalone-hand-settings",
+    pinned(),
     ...extra[profile],
   ];
 }

@@ -2,12 +2,12 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { currentHost } from "./config-source.ts";
-import type { Host, Pin } from "./config-source.ts";
-import { printable, resolvePin } from "./config-resolve.ts";
-import type { Access, Row } from "./config-resolve.ts";
-import { merge } from "./guide-config.ts";
-import type { Guide, Origin } from "./guide-config.ts";
+import { currentHost } from "./source.ts";
+import type { Files, Host } from "./source.ts";
+import { printable, resolvePin } from "./resolve.ts";
+import type { Access, Row } from "./resolve.ts";
+import { merge } from "./schema.ts";
+import type { Guide, Origin } from "./schema.ts";
 
 function sources(rows: Array<Row>) {
   return rows.flatMap(({ name, state, path, note }) => [
@@ -33,7 +33,7 @@ function values({ config, origins }: ReturnType<typeof merge>) {
     ([key, text]) => `  ${key.padEnd(13)} ${text.padEnd(24)} ${origins[key]}`,
   );
 }
-function environment(pin: Pin, host: Host) {
+function environment(pin: Files, host: Host) {
   const notes = [];
   const { XDG_CONFIG_HOME: xdg, PI_HAND_CONFIG: selected } = host.env;
   if (host.platform !== "win32" && xdg && !xdg.startsWith("/")) {
@@ -49,8 +49,8 @@ function environment(pin: Pin, host: Host) {
   }
   return notes;
 }
-export function report(pin: Pin, access: Access, host = currentHost()) {
-  const { rows, layers, problem, pending } = resolvePin(pin, access);
+export async function report(pin: Files, access: Access, host = currentHost()) {
+  const { rows, layers, problem, pending } = await resolvePin(pin, access);
   const effective = problem ? undefined : merge(layers);
   const outcome = effective
     ? [
@@ -60,7 +60,7 @@ export function report(pin: Pin, access: Access, host = currentHost()) {
         ...(pending
           ? ["The next session asks before using the project file."]
           : []),
-        "Predicted from saved Pi trust and approvals. A trusted, saved bun start session with editable context confirms and applies them.",
+        "Predicted from saved Pi trust and approvals. A trusted, saved session in this folder with editable context confirms and applies them.",
       ]
     : [problem, "A new session would stop before contacting a model."];
   const lines = ["Sources", ...sources(rows), "", ...outcome];

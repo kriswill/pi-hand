@@ -52,6 +52,8 @@ Staged pictures go with an ordinary prompt. Templates and skills leave them stag
 
 If Pi refuses a follow-up, its text and pictures return to the editor, or wait for `/recover` if you have started something else. Nothing marks the draft as a follow-up. During a run, press Ctrl+Q to queue it again; Enter would steer.
 
+Holding Ctrl+Q makes one attempt. Some terminals do not report that a key is still down, so after a refusal Ctrl+Q does nothing until you press another key, and a note says so. After any edit it works at once. Enter and Alt+Enter can try again without another key.
+
 A draft that comes back may carry one of these messages:
 
 - **Not sent:** the connection to Pi was closing and nothing was written. Copy the draft before pi-hand exits.
@@ -60,6 +62,12 @@ A draft that comes back may carry one of these messages:
 If you forward Alt+Enter to the terminal app, it still queues follow-ups, but without these limits: it also submits when idle and can run commands, including `/quit`.
 
 To add a line, use **Ctrl+J**. **Shift+Enter** also works when the terminal reports it separately. If it doesn't, which can happen over SSH or in WSL, Shift+Enter submits like Enter.
+
+### Waiting prompts
+
+Press ↑ with an empty editor, or click the count above it, to review, cancel, edit or reorder prompts that wait. The keys are the same as [on other systems](CLIENT.md#waiting-prompts), including Ctrl+Z for undo **inside the list**, also in WSL. If a single prompt returns to the editor, a note says whether Ctrl+Q or Enter sends it as before during a run. When Pi is idle, use Enter; Ctrl+Q does nothing.
+
+After Esc or Ctrl+C stops a run, waiting prompts stay until you send your next one.
 
 ### Undo
 
@@ -72,11 +80,9 @@ Undo stops at text pi-hand put there for you, such as a draft from `/recover` or
 
 Windows Terminal uses Ctrl+Minus to zoom out, so pi-hand's other undo key, Ctrl+-, only works if you forward it.
 
-WSL keeps Ctrl+- and does not use Ctrl+Z. Undo there has weaker limits:
+WSL keeps Ctrl+- and does not use Ctrl+Z in the prompt. Undo stops at the same places as on native Windows.
 
-- It won't bring back a follow-up you sent, including a template or skill.
-- It can bring back a template, skill or command you sent by pressing Enter while its suggestions were open. Check before sending it again.
-- It can clear a draft pi-hand put back. Press ↑ in the empty editor to find a prompt you had submitted.
+The key rules in these three sections are tested on Linux with the Windows and WSL settings selected, not on a Windows desktop or in WSL.
 
 ### Windows Terminal shortcuts and pictures
 
@@ -113,6 +119,16 @@ On a normal launch, `/model` remembers your choice for future pi-hand sessions i
 Ctrl+C cancels Pi’s prompt. Retry `/login` in an empty session. If `/model` is empty, check your profile directory, retry sign-in and check `/model` again. For a session with work in progress, open a new PowerShell tab and run `pi-hand.cmd` there for setup. Restart the original client to reload the profile. The demo never signs you in.
 
 Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects history and keeps `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` when supplied. In explicit `--hand-pictx` mode it also keeps that flag and its experiment options. Reapply other launch restrictions yourself. `--workspace` file recovery is unavailable on Windows.
+
+## Settings
+
+[Settings](CLIENT.md#settings) work as on other systems. On Windows:
+
+- Your personal file is `%APPDATA%\pi-hand\config.toml`. Approvals and reminder markers live in `%LOCALAPPDATA%\pi-hand-state`, apart from a [ZIP installation](#other-options), so uninstalling keeps them.
+- pi-hand still refuses links, oversized files and files that change while being read. It does **not** check who owns or can write to a file or folder. Keep other accounts out of these folders yourself; the defaults inside your user profile normally do.
+- To select one file for a session, use `pi-hand.cmd --config .\trial.toml`, or set `$env:PI_HAND_CONFIG`.
+
+These rules are tested with simulated Windows paths, not on a Windows desktop.
 
 ## Update or remove
 
@@ -162,7 +178,7 @@ For a permanent fix, add the directory printed by `npm.cmd prefix -g` to your **
 
 **Keep Pi's own terminal.** In a trusted project use `pi install -l npm:@kriswill/pi-hand` and launch `pi --hand`. This registers the extension locally; it doesn't install the standalone command. Avoid loading the same extension twice.
 
-**Use an existing Pi 1.10.x runtime with the standalone client.** If you have the separate `pi-hand-windows.zip` and its checksum from a trusted build, verify the archive, extract it and open PowerShell in the extracted `pi-hand` folder. The ZIP installer downloads nothing and requires an existing Pi installation. Do not use the GitHub source ZIP for this method.
+**Use an existing Pi 1.12.x runtime with the standalone client.** If you have the separate `pi-hand-windows.zip` and its checksum from a trusted build, verify the archive, extract it and open PowerShell in the extracted `pi-hand` folder. The ZIP installer downloads nothing and requires an existing Pi installation. Do not use the GitHub source ZIP for this method.
 
 ```powershell
 .\install.ps1
@@ -173,7 +189,7 @@ $hand = "$env:LOCALAPPDATA\pi-hand\pi-hand.ps1"
 
 If PowerShell blocks scripts, use `node .\install.mjs` instead, then `node "$env:LOCALAPPDATA\pi-hand\windows\start.mjs" --self-test`. If needed, invoke the managed Node executable with `& "$env:LOCALAPPDATA\pi-node\current\node.exe"` in place of `node`.
 
-The ZIP installer detects Pi's managed and global npm layouts. For a custom installation, `-PiRoot` selects the Pi SDK package folder and `-NodePath` selects `node.exe`. Wrappers and standalone executables without the SDK aren't supported. The installer refuses to overwrite an existing directory. For upgrades choose a new `-Destination` (`--destination` with Node); uninstall by deleting only that installation folder.
+The ZIP installer detects Pi's managed and global npm layouts. For a custom installation, `-PiRoot` selects the Pi SDK package folder and `-NodePath` selects `node.exe`. Wrappers and standalone executables without the SDK aren't supported. The installer refuses to overwrite an existing directory. For upgrades choose a new `-Destination` (`--destination` with Node); uninstall by deleting only that installation folder. The ZIP includes `smol-toml`, which reads settings files.
 
 ## What the automated tests cover
 

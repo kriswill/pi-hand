@@ -176,6 +176,8 @@ jobs:
         run: bash scripts/ci.sh task login
       - name: npm and Bun updates
         run: bash scripts/ci.sh task update
+      - name: Installed settings on Node and Bun
+        run: bash scripts/ci.sh task settings
 
   packages:
     needs: build

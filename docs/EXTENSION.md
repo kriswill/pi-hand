@@ -5,7 +5,7 @@ The [Pi catalog](https://pi.dev/packages/@kriswill/pi-hand) installs the extensi
 To install for one trusted project only, use `-l` instead of the catalog command:
 
 ```sh
-pi install -l npm:@kriswill/pi-hand@0.4.2
+pi install -l npm:@kriswill/pi-hand@0.5.0
 pi --hand
 ```
 
@@ -14,6 +14,8 @@ Alternatively, after `npm install --ignore-scripts @kriswill/pi-hand` in the pro
 ## Tools and prompts
 
 `--hand` narrows the active tool list to Bash if already enabled and uses a short default preamble. Pi still supplies trusted project files, skills, appended instructions and the working directory. Explicit custom or forced prompts win. `/hand` shows mode, active tools and context usage, without calling a model. Without the flag, the extension registers the flag and command but does not change tools or prompts.
+
+`pi --hand` reads no pi-hand settings files. The [context reference and its settings](CLIENT.md#settings) belong to the standalone client. If you resume one of its sessions here, the extension replaces a superseded reference with the fixed protections.
 
 ## Usage and context
 
@@ -59,7 +61,7 @@ The result shows combined stdout/stderr, exit code or termination reason, and el
 
 ## Run from a source checkout
 
-Run commands from this checkout in a normal shell. Tested with Pi 1.10.0, Bun 1.4.5 on Linux. Pi loads TypeScript directly; the extension has no runtime dependencies beyond Pi and its bundled pi-tui and TypeBox.
+Run commands from this checkout in a normal shell. The source extension is tested offline against Pi 1.12.0; see [compatibility checks](DEVELOPMENT.md#rolling-pi-compatibility). Pi loads TypeScript directly; the extension has no runtime dependencies beyond Pi and its bundled pi-tui and TypeBox.
 
 ```sh
 # One session, no settings changes. Explicitly load just this extension.

@@ -110,5 +110,5 @@ export function notes(version: string, previous: string, entry: string) {
     ?.split("\n## ")[0]
     ?.trim();
   requireThat(section, "Missing release changelog section");
-  return `${section}\n\n### Installation\n\n\`\`\`sh\nnpm install --global --ignore-scripts @kriswill/pi-hand@${version}\n# Or with Bun:\nbun add --global --ignore-scripts @kriswill/pi-hand@${version}\npi-hand --self-test\n\`\`\`\n\n[Guide](${url}/blob/v${version}/README.md) · [Full comparison](${url}/compare/v${previous}...v${version})\n`;
+  return `${section}\n\n### Installation\n\n\`\`\`sh\nnpm install --global --ignore-scripts @kriswill/pi-hand@${version}\n# Or with Bun:\nbun add --global --ignore-scripts @kriswill/pi-hand@${version} && bun run pi-hand --setup\npi-hand --self-test\n\`\`\`\n\n[Guide](${url}/blob/v${version}/README.md) · [Full comparison](${url}/compare/v${previous}...v${version})\n`;
 }

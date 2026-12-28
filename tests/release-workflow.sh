@@ -24,7 +24,7 @@ export PATH="$work:$PATH"
 mkdir package
 export GITHUB_EVENT_NAME=push LATEST_TAG='' GITHUB_RUN_ATTEMPT=1 CHANNEL=latest
 manifest() {
-  printf '{"name":"@kriswill/pi-hand","version":"%s","license":"MIT","repository":{"url":"git+https://github.com/kriswill/pi-hand.git"}}' "$1" > package/package.json
+  printf '{"name":"@kriswill/pi-hand","version":"%s","license":"MIT","dependencies":{"smol-toml":"1.9.1"},"repository":{"url":"git+https://github.com/kriswill/pi-hand.git"}}' "$1" > package/package.json
   tar -czf pi-hand.tgz package/package.json
   export GITHUB_REF_NAME="v$1" APPROVED_TAG="v$1"
   : > "$GITHUB_OUTPUT"

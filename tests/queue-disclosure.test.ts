@@ -28,7 +28,7 @@ function recovered() {
   h.key(enhanced, release);
   arrive(h);
   resize(h, 32, 16);
-  h.click("queued here");
+  h.click("queued");
   expect(text(h)).toContain("[Save]");
   expect(text(h)).not.toContain(notice);
   return h;
@@ -112,7 +112,7 @@ for (const width of [16, 20, 24]) {
       expect(take(h)).toEqual([]);
       expect(h.editor.focused).toBe(true);
       resize(h, 32, 16);
-      h.click("queued here");
+      h.click("queued");
       expect(text(h)).toContain(notice);
       h.key(esc);
     } else {

@@ -21,7 +21,7 @@ Text uses Pi’s clipboard support. `image ⧉` copies the original displayed at
 
 > pi-hand does not require installation scripts. Our installation, update and release tests run with dependency lifecycle scripts disabled.
 
-Choose **one** installer and keep `--ignore-scripts`. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)) and Node.js 24 for the shared launcher.
+Choose **one** installer and keep `--ignore-scripts`. Use Bash ([Git Bash on Windows](docs/WINDOWS.md)). npm installs need Node.js 24. Bun installs on Linux and macOS do not need Node.
 
 **npm**
 
@@ -29,11 +29,13 @@ Choose **one** installer and keep `--ignore-scripts`. Use Bash ([Git Bash on Win
 npm install -g --ignore-scripts @kriswill/pi-hand
 ```
 
-**Bun**
+**Bun** (Linux and macOS, from your home folder)
 
 ```sh
-bun add -g --ignore-scripts @kriswill/pi-hand
+bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
+
+The second command lets `pi-hand` start without Node. Repeat it after every manual `bun add -g`. [More about Bun installs](docs/CLIENT.md#bun-global-installs).
 
 **Windows PowerShell**
 
@@ -47,7 +49,7 @@ Run `pi-hand --demo` (`pi-hand.cmd --demo` in PowerShell) for an offline demo wi
 
 Type `!` to see the shell prompt and its privacy hint before you run anything. Use `!git status` to run Bash now and share the result with your next message, or `!!git status` to keep it out of model context. Pick a shell for one command with `!zsh: pwd` or `!!pwsh: Get-Location`. [Both forms can be saved in the local session.](docs/CLIENT.md#running-bash-yourself)
 
-Run `pi-hand` in a trusted project. Bash can change files. See [running directly with Bun](docs/CLIENT.md#bun-global-installs) and [updating pi-hand](docs/CLIENT.md#updates). [Installed both?](docs/CLIENT.md#switching-between-npm-and-bun)
+Run `pi-hand` in a trusted project. Bash can change files. See [updating pi-hand](docs/CLIENT.md#updates). [Installed both?](docs/CLIENT.md#switching-between-npm-and-bun)
 
 `main` ships JavaScript for Node and Bun. Compiled frontends are an [opt-in experiment on `native-bun`](docs/CLIENT.md#javascript-and-experimental-releases).
 
