@@ -27,7 +27,7 @@ export function runtimeFiles(root = process.cwd()) {
     for (const path of readdirSync(join(root, directory), {
       recursive: true,
     })) {
-      if (path.endsWith(suffix)) {
+      if (path.endsWith(suffix) || path === "hand.wasm") {
         files.push(`${directory}/${path.replaceAll("\\", "/")}`);
       }
     }
@@ -164,6 +164,11 @@ const archiveExtras = [
   "scripts/pack-npm.mjs",
   "scripts/runtime.mjs",
   "start.ts",
+  "blood-toolchain.json",
+  "blood/*.blood",
+  "devenv.*",
+  "scripts/blood-build.ts",
+  "scripts/blood-update.ts",
   "bunfig.toml",
   "scripts/worktree.ts",
   "scripts/worktree-config.ts",

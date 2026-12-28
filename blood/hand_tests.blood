@@ -1,0 +1,13 @@
+namespace hand
+
+test "echo replies with its input" {
+    let out = std.Vec.filled<u8>(4, 0)
+    assert hand_echo(std.bytes.of_str("abc"), mut out.items.slice_mut(0, 4)) == 3
+    assert out[0] == 'a' && out[2] == 'c' && out[3] == 0
+}
+
+test "echo asks for room and writes nothing" {
+    let out = std.Vec.filled<u8>(2, 0)
+    assert hand_echo(std.bytes.of_str("abc"), mut out.items.slice_mut(0, 2)) == 3
+    assert out[0] == 0 && out[1] == 0
+}

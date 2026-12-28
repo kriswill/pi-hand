@@ -46,6 +46,8 @@
   "scripts": {
     "worktree": "bun --no-env-file scripts/worktree.ts",
     "test": "bun test",
+    "blood:build": "bun --no-env-file scripts/blood-build.ts",
+    "blood:check": "bun --no-env-file scripts/blood-build.ts --check",
     "typecheck": "bun check --no-script",
     "lint": "bun scripts/lint.ts",
     "lint:prune": "bun scripts/lint.ts --prune",

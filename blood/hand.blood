@@ -1,0 +1,13 @@
+/// Every export has one shape: read `input`, write the reply to `output` and return
+/// the reply's length. If `output` is too short, write nothing: the caller retries
+/// with the returned length.
+namespace hand
+
+/// Replies with its input. It checks the bridge until the first drawing export does.
+@export("hand_echo")
+pub fn hand_echo(input: [u8], mut output: [u8]) -> u32 {
+    if output.len() >= input.len() {
+        for i in 0..input.len() { output[i] = input[i] }
+    }
+    input.len().to_u32()
+}

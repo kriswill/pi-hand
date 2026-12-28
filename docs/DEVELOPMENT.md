@@ -125,6 +125,21 @@ Reload normally stops at the restored prompt. In a trusted saved dev session wit
 
 Every nonempty submission clears the previous handoff, even a local command such as `/status` or a rejected input. A plain message sent before a reload is pending can arm a new handoff, including when steering a run. Manual `/reload`, other slash commands, interrupted or truncated replies and automatic continuations cannot arm it. A failed reload check, session change or five-minute delay after settlement also cancels it. The client passes only a fingerprint across the restart and checks the restored session, message count, final response, model and project trust. If the checks fail, continue manually. No handoff is queued on disk or recovered on ordinary resume.
 
+## Blood and WebAssembly
+
+Pure drawing and layout code can live in `blood/`, written in [Blood](https://github.com/anomalyco/blood) and built to `tui/hand.wasm`. The client calls it through `tui/blood.ts`. The module has no imports, so it cannot reach files, the network, the clock or the terminal. The built file is committed: running pi-hand from a checkout does not need Blood.
+
+To change `blood/`, install [devenv](https://devenv.sh) and Bun, then:
+
+```sh
+devenv shell            # the pinned Blood compiler and WebAssembly tools
+bun run blood:build     # check, lint, test, then write tui/hand.wasm
+bun run blood:check     # the same, but fail if tui/hand.wasm is stale
+blood update --check    # look for a newer Blood; without --check, pin it
+```
+
+Commit `tui/hand.wasm` with the source change. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading` and rebuild. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
+
 ## Checks and evaluations
 
 Bun provides the checker, linter and formatter. `@types/bun` supplies declarations for the `Bun` global and `bun:test`. Use `bun check --no-script` to run just the checker: bare `bun check` runs the repository’s full `check` script.
