@@ -38,14 +38,15 @@ const cell = () =>
     "你好",
     "supercalifragilisticexpialidocious",
   ]);
+// Pi forgets that an empty column has a width, so none is empty here.
 function table() {
   const columns = 1 + random(4);
-  const row = () =>
-    `| ${Array.from({ length: columns }, () => cell()).join(" | ")} |`;
+  const row = (empty = "") =>
+    `| ${Array.from({ length: columns }, () => cell() || empty).join(" | ")} |`;
   return [
-    row(),
+    row("x"),
     `|${" --- |".repeat(columns)}`,
-    ...Array.from({ length: random(4) }, row),
+    ...Array.from({ length: random(4) }, () => row()),
   ].join("\n");
 }
 function list(depth = 0): string {

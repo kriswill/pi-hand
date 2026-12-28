@@ -22,6 +22,7 @@ const HELPER: u64 = 4_000_000_000
 fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs, std.sys.Stdio } {
     want_pictures(mut a)
     settle(mut a, sessions_at, theme_at, jobs)
+    place_pictures(mut a)
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
     if !a.for_terminal.is_empty() {
@@ -31,7 +32,26 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     }
     let next = if a.deadline == 0 { std.u64.MAX } else { a.deadline }
     if a.copied_until != 0 { next = std.num.min(next, a.copied_until) }
+    if a.resting_at != 0 { next = std.num.min(next, a.resting_at) }
     alarm.store(if next == std.u64.MAX { 0 } else { next }, .Release)
+}
+
+/// Drawing cannot place pictures. Wakes the screen to do it now, and to prepare them for
+/// the new size once the window rests.
+fn after_resize(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, std.os.Libc } {
+    a.resized = false
+    a.placed_again = true
+    a.canvas = canvas(a.canvas)
+    let now = std.sys.Clock.now()
+    a.resting_at = now + REST
+    alarm.store(now, .Release)
+}
+
+/// Many terminals say how large their window is in pixels, and so how large a cell is.
+fn canvas(usual: Canvas) -> Canvas needs { std.os.Libc } {
+    let .Ok(w) = try std.os.term_winsize(1) else { return usual }
+    if w.cols == 0 || w.rows == 0 || w.x_pixels < w.cols || w.y_pixels < w.rows { return usual }
+    Canvas { kitty: usual.kitty, cell_w: (w.x_pixels / w.cols).to_u64(), cell_h: (w.y_pixels / w.rows).to_u64() }
 }
 
 /// One run of the client with one Pi.
@@ -39,7 +59,12 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
     let config = tui.RunConfig { title: "pi-hand" }
     let caps = terminal.caps_from_env()
     app.mux = caps.mux
+    app.canvas = canvas(Canvas { kitty: takes_kitty({ name => std.sys.Env.var(name) ?? "" }), ..Canvas.usual() })
+    // Not the same numbers as another client that shares this terminal.
+    app.next_picture = (std.sys.Clock.now() % 0x7fff_0000).to_u32() + 0x1_0000
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, caps, config)
+    // A terminal that scrolls rows itself would take the pictures on them along.
+    if app.canvas.kitty { rt.enc.hard_scroll = false }
     let wake = terminal.WakeChannel.open()
     defer terminal.WakeChannel.close(move wake)
     let waker = wake.waker()
@@ -66,10 +91,11 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
         let helper = fork { work(site, jobs, inbox, waker, idle) }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
-            { mut s, mut v => draw(mut s, mut v) },
+            { mut s, mut v => draw(mut s, mut v); if s.resized { after_resize(mut s, alarm) } },
             { mut s, move m => { s.now = std.sys.Clock.now(); let next = update(mut s, move m); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
             { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = on_event(mut s, ev, rx); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
         )
+        if (try std.sys.Stdio.write_out(forget_pictures(app).view_of())).is_err() { status = 1 }
         std.sync.Channel.close(outbox)
         std.sync.Channel.close(jobs)
         std.sync.Channel.close(inbox)

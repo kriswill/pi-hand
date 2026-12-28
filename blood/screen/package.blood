@@ -5,5 +5,5 @@ Package {
     version: "0.1.0"
     caps: []
     deps: [Dep { name: "vt", source: .Blood, caps: [] }]
-    ffi: Ffi { symbols: ["screen_text"] }
+    ffi: Ffi { symbols: ["screen_text", "screen_images"] }
 }

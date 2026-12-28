@@ -101,11 +101,10 @@ test "a picture is asked for once, and shown when it is drawn" {
     assert seen_at(mut a, 60, 20).contains("Loading picture")
     want_pictures(mut a)
     want_pictures(mut a)
-    assert a.asks.len() == 1 && a.asks[0] is .Draw { key, width, .. } && width == 56
-    let key: u64 = 7
-    let _ = update(mut a, .Drawn { picture: Drawn { key, width: 56, columns: 2, cells: [(1, 2), (1, 2), (3, 4), (5, 6)] } })
+    assert a.asks.len() == 1 && a.asks[0] is .Draw { key: 7, room, .. } && room.width == 56
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 2, rows: 2, w: 2, h: 4, png: "", cells: [(1, 2), (1, 2), (3, 4), (5, 6)] } })
     assert seen_at(mut a, 60, 20).contains("├─ ▀▀")
-    let _ = update(mut a, .Drawn { picture: Drawn { key, width: 56, columns: 0, cells: [] } })
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 0, rows: 0, w: 0, h: 0, png: "", cells: [] } })
     assert seen_at(mut a, 60, 20).contains("cannot be shown")
 }
 
@@ -130,4 +129,44 @@ test "folding and resizing stay with what the user reads, and sending goes to th
     let _ = a.editor.insert("next")
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert seen_at(mut a, 60, 20).contains("reply 39")
+}
+
+test "a table with empty columns stays inside its window" {
+    let a = ready()?
+    say(mut a, "assistant", "|  | ${std.text.repeat("x", 34)} |  | ${std.text.repeat("y", 34)} |\n|---|---|---|---|")?
+    let _ = seen_at(mut a, 85, 30)
+    for u in a.units { for r in u.sheet.rows { assert r.width() <= 85 } }
+}
+
+fn placed(a: App) -> Vec<Option<Spot>> { a.sent.map { s => s.at } }
+
+test "a picture is sent once, cut where the history ends, and freed when it has gone" {
+    let a = ready()?
+    a.canvas = Canvas { kitty: true, cell_w: 10, cell_h: 20 }
+    for i in 0..20u64 { say(mut a, "assistant", "before $i")? }
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    let _ = seen_at(mut a, 60, 20)
+    want_pictures(mut a)
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 20, rows: 10, w: 200, h: 200, png: "QUJD", cells: [] } })
+    place_pictures(mut a)
+    let said = std.text.from_utf8_lossy(a.for_terminal.view_of())
+    assert said.contains("a=t,f=100") && said.contains("QUJD") && placed(a) == [.Some(Spot { line: 8, skip: 0, rows: 10 })]
+    a.for_terminal.clear()
+    place_pictures(mut a)
+    assert a.for_terminal.is_empty()
+    a.list.scroll_by(-6, a.rows)
+    place_pictures(mut a)
+    let said = std.text.from_utf8_lossy(a.for_terminal.view_of())
+    assert !said.contains("a=t") && said.contains("y=0,w=200,h=80") && placed(a) == [.Some(Spot { line: 14, skip: 0, rows: 4 })]
+    // Under a question there is none.
+    confirm(mut a, "m", 0)?
+    place_pictures(mut a)
+    assert placed(a) == [.None]
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    a.for_terminal.clear()
+    a.chat.entries.clear()
+    a.chat.changed = 0
+    a.pictures.clear()
+    place_pictures(mut a)
+    assert a.sent.is_empty() && std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=d,d=I")
 }

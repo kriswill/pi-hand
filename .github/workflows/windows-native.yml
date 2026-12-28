@@ -17,6 +17,7 @@ on:
       - tests/native-history.ts
       - tests/native-lists.ts
       - tests/native-options.ts
+      - tests/native-pictures.ts
       - tests/native-random.ts
       - tests/native-reading.ts
       - tests/native-samples.ts

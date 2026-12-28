@@ -123,6 +123,12 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             for i in 1..a.units.len() { for r in a.units[i].sheet.rows { out.push(std.text.trim_end(r.text())) } }
             out
         }
+        "kitty" => [if takes_kitty({ name => string(c, name) }) { "yes" } else { "no" }]
+        "picture" => {
+            let room = Room { width: count(c, "width"), rows: count(c, "rows"), canvas: Canvas { kitty: true, cell_w: 10, cell_h: 20 } }
+            let p = draw_picture(1, text, room)
+            ["${p.w} ${p.h}", "${p.columns} ${p.rows}", p.png]
+        }
         "again" => [launch.again("pi-hand", string(c, "key"), text, yes(c, "windows")) ?? "none"]
         "resume" => match try resolve_session(site.sessions_at, site.cwd, text) {
             .Ok(found) => [found.0, found.1]

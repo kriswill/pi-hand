@@ -46,6 +46,9 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
                 a.chat.asked = .None
                 close_question(mut a)
             }
+            if a.resting_at != 0 && a.now >= a.resting_at {
+                a.resting_at = 0
+            }
             if a.copied_until != 0 && a.now >= a.copied_until {
                 a.copied = .None
                 a.copied_until = 0
@@ -104,8 +107,9 @@ fn continue_with(mut a: App) -> tui.Action {
 }
 
 pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
-    if ev is .Resize { cols, .. } {
-        a.columns = cols.to_u16()
+    if ev is .Resize { cols, rows, width, height, .. } {
+        // Some terminals say here how large they are in pixels.
+        if cols > 0 && rows > 0 && width >= cols && height >= rows { a.canvas = Canvas { cell_w: (width / cols).to_u64(), cell_h: (height / rows).to_u64(), ..a.canvas } }
         return .Redraw
     }
     if ev is .Background { light, rgb } {

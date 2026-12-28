@@ -22,6 +22,7 @@ if (fs.readFileSync(process.env.FAKE_LOG, "utf8").includes("auth ")) {
   console.log(JSON.stringify({ name: "Acme key", args: ["acme"] }));
 }
 `;
+const picture = join(import.meta.dir, "assets/footer.png");
 const modes: Record<string, (session: Session) => Promise<void>> = {
   async refuse({ keys, clear, waitFor, quit }) {
     keys("hello", "Enter");
@@ -79,6 +80,58 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     await waitFor("▀▀▀");
     await quit(4000);
   },
+  // A terminal with the Kitty graphics protocol gets the file itself.
+  async kitty(session) {
+    const { keys, waitFor, screen, resize, images, raw, quit } = session;
+    /** Waits until the terminal shows the picture beside its rail. */
+    async function shown(columns: number, whole: boolean) {
+      for (let i = 0; i < 100; i++) {
+        const [at] = images().placed;
+        const rail = screen()
+          .split("\n")
+          .findIndex((row) => /^ ├─$/u.test(row));
+        if (
+          at?.columns === columns &&
+          (at.height === 168) === whole &&
+          rail === at.row
+        ) {
+          assert.equal(at.column, 4);
+          assert.equal(images().placed.length, 1);
+          return at;
+        }
+        await Bun.sleep(50);
+      }
+      throw Error(`Not shown: ${JSON.stringify(images())}\n${screen()}`);
+    }
+    keys("look", "Enter");
+    await waitFor("[Image: it cannot be shown here]");
+    // 640 pixels, as many as it has, in cells of 10.
+    const { id, width } = await shown(64, true);
+    assert.equal(width, 640);
+    assert.ok(!screen().includes("▀"));
+    const sent = raw()
+      .split("\u001b_G")
+      .slice(1)
+      .map((command) => command.split("\u001b\\")[0]?.split(";")[1] ?? "");
+    assert.equal(sent.join(""), readFileSync(picture, "base64"));
+    resize(50, 14);
+    await shown(46, true);
+    assert.deepEqual(
+      images().known.map((image) => image.id),
+      [id],
+    );
+    keys("\u001b[5~");
+    await shown(46, false);
+    // A list covers it.
+    keys("/");
+    await waitFor("/fork");
+    assert.deepEqual(images().placed, []);
+    keys("\u007f");
+    await waitFor("/fork", true);
+    await shown(46, false);
+    await quit(4000);
+    assert.ok(raw().includes(`\u001b_Ga=d,d=I,i=${id},q=2\u001b\\`));
+  },
   async login({ keys, waitFor, quit, log }) {
     keys("/login");
     await waitFor("/login ");
@@ -126,8 +179,9 @@ async function run(client: string, mode: string) {
     PI_HAND_PI_ENTRY: join(import.meta.dir, "fake-pi.ts"),
     PI_HAND_EXTENSION: "unused",
     PI_HAND_PROVIDERS: providers,
-    FAKE_PI: mode,
-    FAKE_PICTURE: join(import.meta.dir, "assets/footer.png"),
+    FAKE_PI: mode === "kitty" ? "picture" : mode,
+    FAKE_PICTURE: picture,
+    TERM_PROGRAM: mode === "kitty" ? "ghostty" : "",
     FAKE_LOG: file,
   });
   const log = () => readFileSync(file, "utf8");
@@ -159,7 +213,10 @@ const [client] = process.argv.slice(2);
 if (!client) {
   throw Error("usage: native-failures.ts NATIVE_CLIENT");
 }
-const names = Object.keys(modes);
+// Only the emulator in SCREEN_WASM knows pictures.
+const names = Object.keys(modes).filter(
+  (mode) => mode !== "kitty" || process.env.SCREEN_WASM,
+);
 const results = await Promise.allSettled(
   names.map((mode) => run(client, mode)),
 );

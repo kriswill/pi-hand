@@ -55,6 +55,8 @@ fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
 fn picture_row(a: App, mut v: tui.View<Msg>, picture: u64, line: u64) {
     v.rich(.{ width: .Fill }) { mut v =>
         v.span(if line == 0 { " ├─ " } else { " │  " }, styled(a, ink.plain(.Dim)))
+        // The terminal draws over blank cells.
+        if a.pictures[picture].cells.is_empty() { return }
         let at: u64 = line * a.pictures[picture].columns
         let end = at + a.pictures[picture].columns
         while at < end {
@@ -77,16 +79,28 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
     }
 }
 
-fn draw_all(mut a: App, mut v: tui.View<Msg>) {
-    if a.chat.asked.clone() is .Some(q) { return draw_question(mut a, mut v, q) }
-    let editor = std.num.clamp(a.editor.line_count(), 1, std.num.max(v.height().to_u64() / 3, 1))
+fn editor_rows(a: App, height: u16) -> u64 { std.num.clamp(a.editor.line_count(), 1, std.num.max(height.to_u64() / 3, 1)) }
+
+/// Lays out the history for a window, and decides what of it is on screen.
+fn arrange(mut a: App, width: u16, height: u16) {
+    let editor = editor_rows(a, height)
     let following = a.list.is_following_tail() || a.width == 0
-    let listed = a.menu.rows(v.width().to_u64(), v.height().to_u64() - std.num.min(editor, v.height().to_u64()))
-    a.rows = std.num.max(v.height().to_i64() - editor.to_i64() - listed.len().to_i64() - 2, 1)
+    let listed = a.menu.rows(width.to_u64(), height.to_u64() - std.num.min(editor, height.to_u64()))
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
-    lay_out(mut a, v.width())
+    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - 2, 1)
+    // What the terminal showed may be gone or elsewhere now.
+    if a.width != 0 && (width != a.width || height != a.height) { a.resized = true }
+    a.height = height
+    lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
+}
+
+fn draw_all(mut a: App, mut v: tui.View<Msg>) {
+    if a.chat.asked.clone() is .Some(q) { return draw_question(mut a, mut v, q) }
+    arrange(mut a, v.width(), v.height())
+    let editor = editor_rows(a, v.height())
+    let listed = a.menu.rows(v.width().to_u64(), v.height().to_u64() - std.num.min(editor, v.height().to_u64()))
     let shown = a.list.visible_range(a.rows, 0)
     v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
         v.col(tui.Box { width: .Fill, height: .Fixed(a.rows.to_u16()), clip: true }) { mut v =>

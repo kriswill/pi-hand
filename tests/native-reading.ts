@@ -12,6 +12,7 @@ import type { Mark } from "../tui/copy.ts";
 import { callCases } from "./native-calls.ts";
 import { colorCases } from "./native-colors.ts";
 import { historyCases } from "./native-history.ts";
+import { checkFile, files, terminalCases } from "./native-pictures.ts";
 import { random } from "./native-random.ts";
 import { samples } from "./native-samples.ts";
 
@@ -44,6 +45,7 @@ colorCases((ask, expected) => cases.push({ ask, expected }));
 historyCases((ask, expected) =>
   cases.push({ ask, expected: expected.map(bare) }),
 );
+terminalCases((ask, expected) => cases.push({ ask, expected }));
 callCases((ask, draw) => cases.push({ ask, expected: drawn(draw) }));
 for (const text of samples()) {
   // In a column of one, Pi breaks the frame around a wide character.
@@ -52,16 +54,22 @@ for (const text of samples()) {
   }
 }
 
-const run = Bun.spawn([client, "--check-lists"], {
-  stdin: new Blob([
-    cases.map(({ ask }) => `${JSON.stringify(ask)}\n`).join(""),
-  ]),
-  stdout: "pipe",
-  stderr: "inherit",
-});
-const answers = (await new Response(run.stdout).text()).trimEnd().split("\n");
-assert.equal(await run.exited, 0);
-assert.equal(answers.length, cases.length);
+async function answersTo(asks: Array<JsonObject>) {
+  const run = Bun.spawn([client ?? "", "--check-lists"], {
+    stdin: new Blob([asks.map((ask) => `${JSON.stringify(ask)}\n`).join("")]),
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const said = (await new Response(run.stdout).text()).trimEnd().split("\n");
+  assert.equal(await run.exited, 0);
+  assert.equal(said.length, asks.length);
+  return said.map((line) => {
+    const answer: unknown = JSON.parse(line);
+    assert.ok(Array.isArray(answer));
+    return answer.map(String);
+  });
+}
+const answers = await answersTo(cases.map(({ ask }) => ask));
 // Pi leaves an empty row before a coloured word that is too long for its row. The
 // native client does not.
 const long = /^[ │]*(?:\(?ht|\(d|su)/u;
@@ -71,11 +79,11 @@ const same = (got: Array<string>, expected: Array<string>) =>
   Bun.deepEquals(got, expected) ||
   Bun.deepEquals(closed(got), closed(expected));
 const wrong = cases.flatMap(({ ask, expected }, i) => {
-  const got: unknown = JSON.parse(answers[i] ?? "");
-  return Array.isArray(got) && same(got.map(String), expected)
+  const got = answers[i];
+  return got && same(got, expected)
     ? []
     : [
-        `${JSON.stringify(ask)}\nTYPESCRIPT\n${expected.join("\n")}\nNATIVE\n${Array.isArray(got) ? got.join("\n") : String(got)}`,
+        `${JSON.stringify(ask)}\nTYPESCRIPT\n${expected.join("\n")}\nNATIVE\n${got?.join("\n")}`,
       ];
 });
 if (wrong.length) {
@@ -85,6 +93,19 @@ if (wrong.length) {
       .slice(0, Number(process.env.SHOW ?? 3))
       .join("\n\n")}`,
   );
+}
+const pictures = files();
+const prepared = await answersTo(
+  pictures.map(({ file, width, rows }) => ({
+    ask: "picture",
+    text: Buffer.from(file).toString("base64"),
+    width,
+    rows,
+  })),
+);
+for (const [i, picture] of pictures.entries()) {
+  const answer = prepared[i];
+  checkFile(picture, answer ?? []);
 }
 console.log(
   `Reading: ${cases.length} replies, commands and colours are alike in both clients.`,

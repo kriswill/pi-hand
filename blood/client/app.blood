@@ -66,7 +66,7 @@ pub enum Ask {
     ListSessions { current: str },
     ListProviders,
     Copy { text: str },
-    Draw { key: u64, data: str, width: u64, rows: u64 },
+    Draw { key: u64, data: str, room: Room },
     /// Quick, like the first three.
     SaveTheme { text: str },
 }
@@ -107,13 +107,22 @@ pub struct App {
     folds: Folds,
     shown_entries: u64,
     pictures: Vec<Drawn>,
-    /// Those that were asked for, by key and width.
-    drawing: Vec<(u64, u64)>,
-    /// What the terminal says its width is, before anything is drawn for it.
-    columns: u16,
+    /// Those that were asked for, and for which window.
+    drawing: Vec<(u64, Room)>,
+    /// Those that the terminal has.
+    sent: Vec<Sent>,
+    pub next_picture: u32,
+    /// A resized terminal may have dropped what it showed.
+    placed_again: bool,
+    pub canvas: Canvas,
+    /// The last frame was for another window than the one before. Only drawing shows it.
+    pub resized: bool,
+    /// When the window has been still for long enough. 0 while nothing moves.
+    pub resting_at: u64,
     /// Heights of the units, for `width` columns.
     pub list: tui.VList,
     pub width: u16,
+    pub height: u16,
     pub rows: i64,
     /// Why the link to Pi ended, once it has.
     pub ended: Option<str>,
@@ -175,7 +184,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     App {
         chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
-        asks: [], units: [], folds: Folds.new(), shown_entries: 0, pictures: [], drawing: [], columns: 0, list: tui.VList.new(256), width: 0, rows: 0, ended: .None,
+        asks: [], units: [], folds: Folds.new(), shown_entries: 0, pictures: [], drawing: [], sent: [], next_picture: 0, placed_again: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, picked: .None, typed: "", readable: false, deadline: 0,
         offer: .None, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], copy_next: .None, copied: .None, copy_ok: false, copy_far: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
     }

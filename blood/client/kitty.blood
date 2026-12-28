@@ -1,0 +1,156 @@
+/// Real pictures with the Kitty graphics protocol, like pi-tui uses it: a picture is sent
+/// once, then only placed. Its cells stay blank, and a part of it is placed when the
+/// history cuts it off.
+namespace client
+
+/// Which terminals take it. The same answer as pi-tui's detectCapabilities, because each
+/// of these is known to work. `get` reads the environment.
+pub fn takes_kitty(get: str -> str) -> bool {
+    match get("PI_IMAGE_PROTOCOL").lower() {
+        "kitty" => return true
+        "iterm2" | "none" | "0" => return false
+        _ => {}
+    }
+    let program = get("TERM_PROGRAM").lower()
+    let term = get("TERM").lower()
+    // A multiplexer is between us and the terminal, whatever else is set.
+    if !get("TMUX").is_empty() || term.starts_with("tmux") || term.starts_with("screen") { return false }
+    if program == "herdr" || program == "rex" || program == "kitty" || program == "ghostty" || program == "wezterm" || program == "warpterminal" { return true }
+    if program == "orca" && get("ORCA_IMAGE_PROTOCOL") == "kitty" { return true }
+    if term.contains("ghostty") { return true }
+    for name in ["KITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR", "WEZTERM_PANE", "WARP_SESSION_ID", "WARP_TERMINAL_SESSION_UUID"] { if !get(name).is_empty() { return true } }
+    false
+}
+
+/// A picture the terminal has, and where it shows it.
+struct Sent { key: u64, room: Room, bytes: u64, id: u32, at: Option<Spot> }
+
+/// Which rows of a picture are where on the screen, from 1.
+@derive(std.Eq, Copy)
+struct Spot { line: u64, skip: u64, rows: u64 }
+
+const CHUNK: u64 = 4096
+/// Decoded, together. Kitty keeps 320 MB.
+const PICTURES: u64 = 200_000_000
+
+fn command(mut out: std.bytes.Bytes, controls: str, payload: str) {
+    out.push_str("\x1b_G")
+    out.push_str(controls)
+    if !payload.is_empty() {
+        out.push_str(";")
+        out.push_str(payload)
+    }
+    out.push_str("\x1b\\")
+}
+
+fn transmit(mut out: std.bytes.Bytes, id: u32, png: str) {
+    let at: u64 = 0
+    while at < png.len() {
+        let end = std.num.min(at + CHUNK, png.len())
+        let more: u64 = if end < png.len() { 1 } else { 0 }
+        // Quiet: an answer would arrive as keys.
+        command(mut out, if at == 0 { "a=t,f=100,q=2,i=$id,m=$more" } else { "m=$more,q=2" }, png[at..end])
+        at = end
+    }
+}
+
+/// Shows these rows of the picture there. Without a size the terminal draws it pixel by
+/// pixel. With only columns it finds the height itself, so nothing is stretched.
+fn put(mut out: std.bytes.Bytes, id: u32, p: Drawn, s: Spot) {
+    let full = p.w <= p.columns * p.room.canvas.cell_w && p.h <= p.rows * p.room.canvas.cell_h
+    // The pixels of the file that a row covers.
+    let per = if full { p.room.canvas.cell_h.to_f64() } else { p.room.canvas.cell_h.to_f64() * p.w.to_f64() / (p.columns * p.room.canvas.cell_w).to_f64() }
+    let y = std.num.min((s.skip.to_f64() * per + 0.5).floor().to_u64(), p.h - 1)
+    let to = if s.skip + s.rows >= p.rows { p.h } else { std.num.clamp(((s.skip + s.rows).to_f64() * per + 0.5).floor().to_u64(), y + 1, p.h) }
+    let size = if full { "" } else { ",c=${p.columns}" }
+    out.push_str("\x1b[${s.line};${HANGING}H")
+    command(mut out, "a=p,q=2,i=$id,p=1,C=1,x=0,y=$y,w=${p.w},h=${to - y}$size", "")
+}
+
+/// The column after ` ├─ `.
+const HANGING: u64 = 5
+
+fn forget(mut out: std.bytes.Bytes, id: u32) { command(mut out, "a=d,d=I,i=$id,q=2", "") }
+
+/// Where each picture is on the screen now.
+fn spots(a: App) -> Vec<(u64, Spot)> {
+    let out: Vec<(u64, Spot)> = []
+    if a.chat.asked.is_some() { return out }
+    let shown = a.list.visible_range(a.rows, 0)
+    for i in shown.first..shown.end {
+        let .Some(p) = a.units[i].picture else { continue }
+        // The first row of the unit is the rail.
+        let top = a.list.top(i) + 1 - shown.offset_y
+        let rows = a.pictures[p].rows.to_i64()
+        let from = std.num.max(top, 0)
+        let to = std.num.min(top + rows, a.rows)
+        if to > from { out.push((i, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64() })) }
+    }
+    out
+}
+
+/// Tells the terminal what changed since the last frame. The host calls it right before
+/// the next one is drawn.
+pub fn place_pictures(mut a: App) {
+    if !a.canvas.kitty || a.width == 0 { return }
+    if a.sent.is_empty() && a.pictures.is_empty() { return }
+    arrange(mut a, a.width, a.height)
+    let out = std.bytes.Bytes.new()
+    let kept: Vec<Sent> = []
+    let seen = spots(a)
+    let taken: Vec<u64> = []
+    for s in std.mem.take(mut a.sent) {
+        // The same picture can be in the history twice. Each place has its own copy.
+        let spot = seen.find { x => !taken.contains(x.0) && match a.units[x.0].picture { .Some(p) => a.pictures[p].key == s.key , .None => false } }
+        let .Some(x) = spot else {
+            let ready = a.pictures.any { p => p.key == s.key }
+            if !ready {
+                forget(mut out, s.id)
+            } else {
+                if s.at.is_some() { command(mut out, "a=d,d=i,i=${s.id},p=1,q=2", "") }
+                kept.push(Sent { key: s.key, room: s.room, bytes: s.bytes, id: s.id, at: .None })
+            }
+            continue
+        }
+        taken.push(x.0)
+        let .Some(p) = a.units[x.0].picture else { continue }
+        // For another window only its size changes. The terminal has the file.
+        if s.at != .Some(x.1) || a.placed_again || s.room != a.pictures[p].room { put(mut out, s.id, a.pictures[p], x.1) }
+        kept.push(Sent { key: s.key, room: a.pictures[p].room, bytes: s.bytes, id: s.id, at: .Some(x.1) })
+    }
+    for x in seen {
+        if taken.contains(x.0) { continue }
+        let .Some(i) = a.units[x.0].picture else { continue }
+        a.next_picture = if a.next_picture >= 0xffff_fff0 { 1 } else { a.next_picture + 1 }
+        let id = a.next_picture
+        transmit(mut out, id, a.pictures[i].png)
+        put(mut out, id, a.pictures[i], x.1)
+        kept.push(Sent { key: a.pictures[i].key, room: a.pictures[i].room, bytes: a.pictures[i].w * a.pictures[i].h * 4, id, at: .Some(x.1) })
+    }
+    // Terminals drop what they have too much of, and do not say so. Free the oldest that is
+    // not on screen instead. It is sent again when it comes back.
+    let all: u64 = 0
+    for s in kept { all += s.bytes }
+    a.sent = []
+    for s in move kept {
+        if all > PICTURES && s.at.is_none() {
+            all -= s.bytes
+            forget(mut out, s.id)
+        } else {
+            a.sent.push(move s)
+        }
+    }
+    a.placed_again = false
+    if out.is_empty() { return }
+    // The renderer knows where it left the cursor. Put it back there.
+    a.for_terminal.push_str("\x1b7")
+    a.for_terminal.push_bytes(out.view_of())
+    a.for_terminal.push_str("\x1b8")
+}
+
+/// The terminal keeps pictures until it is told, also after the client has gone.
+pub fn forget_pictures(a: App) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for s in a.sent { forget(mut out, s.id) }
+    out
+}

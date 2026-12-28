@@ -299,7 +299,7 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg
             .ListSessions { current } => .Sessions { saved: project_sessions(site, current, { => jobs.is_closed() }) }
             .ListProviders => .Providers { found: list_providers(site, { => jobs.is_closed() }) }
             .Copy { text } => .Copied { ok: copy_text(site, text), text: text.clone() }
-            .Draw { key, data, width, rows } => .Drawn { picture: draw_picture(key, data, width, rows) }
+            .Draw { key, data, room } => .Drawn { picture: draw_picture(key, data, room) }
             _ => continue
         }
         if inbox.send(move answer).is_err() { return }

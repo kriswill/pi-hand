@@ -9,6 +9,8 @@ type Reader = {
   resize(cols: number, rows: number): void;
   /** Undefined during a synchronized redraw. */
   text(): string | undefined;
+  /** What the terminal knows of pictures. Only Blood's emulator does. */
+  images?: () => string;
 };
 type Size = { cols: number; rows: number };
 
@@ -43,6 +45,8 @@ function replay(module: string, size: Size): Reader {
             .replaceAll(/ +$/gm, "")
             .trimEnd();
     },
+    images: () =>
+      new TextDecoder().decode(call("screen_images", input, 65_536)),
   };
 }
 async function emulator(size: Size): Promise<Reader> {
@@ -114,6 +118,32 @@ function watch(readers: Array<Reader>, listeners: Set<() => void>) {
   }
   return { screen, waitFor };
 }
+/** The rows on screen, from the top, that each picture covers, and of what part. */
+function pictures(text: string) {
+  const lines = text.split("\n").map((line) => line.split(" "));
+  const of = (kind: string) =>
+    lines.filter(([name]) => name === kind).map((l) => l.slice(1).map(Number));
+  return {
+    known: of("image").map(([id = 0, width = 0, height = 0]) => ({
+      id,
+      width,
+      height,
+    })),
+    placed: of("place").map(
+      ([
+        id = 0,
+        row = 0,
+        column = 0,
+        columns = 0,
+        rows = 0,
+        x = 0,
+        y = 0,
+        width = 0,
+        height = 0,
+      ]) => ({ id, row, column, columns, rows, x, y, width, height }),
+    ),
+  };
+}
 function typing(pty: Bun.Terminal) {
   const windows = process.platform === "win32";
   function keys(...input: Array<string>) {
@@ -173,6 +203,7 @@ export async function nativeTerminal(
   return {
     ...watch(readers, listeners),
     ...typing(pty),
+    images: () => pictures(readers.find((r) => r.images)?.images?.() ?? ""),
     /** Everything the client has written, as bytes. */
     raw: () => written,
     paste: (text: string) => {

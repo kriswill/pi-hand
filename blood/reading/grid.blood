@@ -25,7 +25,8 @@ fn share(part: u64, whole: u64, of: u64) -> u64 {
 fn columns(head: Vec<ink.Styled>, body: Vec<Vec<ink.Styled>>, width: u64) -> Vec<u64> {
     let n = head.len()
     let room = width - 3 * n - 1
-    let natural = head.map { c => c.width() }
+    // An empty column takes one, or the frame would not fit.
+    let natural = head.map { c => std.num.max(c.width(), 1) }
     let words = head.map { c => std.num.max(longest_word(c.text()), 1) }
     for row in body {
         for i in 0..n {
