@@ -125,7 +125,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         }
         "kitty" => [if takes_kitty({ name => string(c, name) }) { "yes" } else { "no" }]
         "picture" => {
-            let room = Room { width: count(c, "width"), rows: count(c, "rows"), canvas: Canvas { kitty: true, cell_w: 10, cell_h: 20 } }
+            let room = Room { width: count(c, "width"), rows: count(c, "rows"), canvas: Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() } }
             let p = draw_picture(1, text, room)
             ["${p.w} ${p.h}", "${p.columns} ${p.rows}", p.png]
         }

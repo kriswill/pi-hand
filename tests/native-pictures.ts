@@ -96,8 +96,15 @@ export function files() {
   try {
     return [
       { file: png, width: 60, rows: 20, cells: "41 6" },
+      // Some programs leave something behind the end.
+      {
+        file: Buffer.concat([png, Buffer.from([0])]),
+        width: 60,
+        rows: 20,
+        cells: "41 6",
+      },
       { file: png, width: 20, rows: 20, cells: "20 3" },
-      { file: png, width: 60, rows: 2, cells: "14 2" },
+      { file: png, width: 60, rows: 2, cells: "15 2" },
       { file: image.get_bytes_webp(), width: 60, rows: 20, cells: "41 6" },
       { file: image.get_bytes_jpeg(100), width: 60, rows: 20, cells: "41 6" },
     ];
@@ -112,8 +119,8 @@ export function checkFile(
   const before = pixels(file);
   assert.equal(size, before.size);
   assert.equal(shown, cells);
-  if (file === png) {
-    assert.equal(sent, png.toString("base64"));
+  if (file[0] === 0x89) {
+    assert.equal(sent, Buffer.from(file).toString("base64"));
     return;
   }
   // Another format becomes a PNG of the same pixels. Decoders of JPEG round differently.

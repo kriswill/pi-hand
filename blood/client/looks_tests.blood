@@ -142,7 +142,7 @@ fn placed(a: App) -> Vec<Option<Spot>> { a.sent.map { s => s.at } }
 
 test "a picture is sent once, cut where the history ends, and freed when it has gone" {
     let a = ready()?
-    a.canvas = Canvas { kitty: true, cell_w: 10, cell_h: 20 }
+    a.canvas = Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() }
     for i in 0..20u64 { say(mut a, "assistant", "before $i")? }
     a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
     let _ = seen_at(mut a, 60, 20)
@@ -296,4 +296,110 @@ test "/reload and the model ask for a build only where one can be made" {
     let b = ready()?
     run(mut b, "/reload")
     assert b.for_parent.is_empty() && b.chat.hint.contains("preview")
+}
+
+test "a row of marks is not deep nesting" {
+    let a = ready()?
+    say(mut a, "assistant", "**bold**\n\n${std.text.repeat("-", 120)}\n\n${std.text.repeat("- ", 120)}\n\n```\n${std.text.repeat("*", 120)}\n```\n\nend")?
+    let seen = seen_at(mut a, 60, 40)
+    assert seen.contains("bold") && !seen.contains("**bold") && !seen.contains("- - -")
+    say(mut a, "assistant", "**raw** ok\n\n${std.text.repeat("-\t", 200)}a")?
+    assert seen_at(mut a, 60, 4000).contains("**raw** ok")
+}
+
+test "a note during a reply keeps what the user opened in it" {
+    let a = ready()?
+    let text = "start\n\n```\n${std.text.repeat("code\n", 30)}```\n\ntail"
+    delta(mut a, text)?
+    let _ = seen_at(mut a, 60, 60)
+    let block = a.units.find_index({ u => u.sheet.folds })
+    let _ = update(mut a, .Fold { unit: block ?? 0 })
+    tell(mut a, "a note")
+    assert !seen_at(mut a, 60, 60).contains("more lines")
+    say(mut a, "assistant", text)?
+    assert !seen_at(mut a, 60, 60).contains("more lines")
+}
+
+/// A picture of 200 by 200 pixels in the history of a terminal that takes it.
+fn pictured(png: str) -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.canvas = Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() }
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    let _ = seen_at(mut a, 60, 20)
+    want_pictures(mut a)
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 20, rows: 10, w: 200, h: 200, png: png.clone(), cells: [] } })
+    a
+}
+
+fn written(mut a: App) -> str {
+    let out = std.text.from_utf8_lossy(a.for_terminal.view_of())
+    a.for_terminal.clear()
+    out
+}
+
+test "pictures of a session that was left are let go" {
+    let a = pictured("QUJD")?
+    place_pictures(mut a)
+    a.chat.entries.clear()
+    a.chat.changed = 0
+    let _ = seen_at(mut a, 60, 20)
+    want_pictures(mut a)
+    place_pictures(mut a)
+    assert a.pictures.is_empty() && a.drawing.is_empty() && a.sent.is_empty()
+}
+
+test "a large picture is sent in parts, and nothing else comes between" {
+    let a = pictured(std.text.repeat("A", SLICE * 2 + 5))?
+    place_pictures(mut a)
+    assert a.upload.is_some() && !written(mut a).contains("a=p") && placed(a) == [.None]
+    place_pictures(mut a)
+    assert a.upload.is_some() && !written(mut a).contains("a=")
+    place_pictures(mut a)
+    let last = written(mut a)
+    assert a.upload.is_none() && last.contains("m=0") && last.contains("a=p") && placed(a)[0].is_some()
+    // Leaving ends one that is on its way before it forgets it.
+    let a = pictured(std.text.repeat("A", SLICE * 2))?
+    place_pictures(mut a)
+    let _ = written(mut a)
+    forget_pictures(mut a)
+    let end = written(mut a)
+    assert end.contains("m=0") && end.contains("a=d,d=I") && a.sent.is_empty()
+}
+
+test "pictures are sent again after the client was stopped" {
+    let a = pictured("QUJD")?
+    place_pictures(mut a)
+    let _ = written(mut a)
+    let _ = update(mut a, .Resumed)
+    place_pictures(mut a)
+    assert written(mut a).contains("a=t") && a.resting_at != 0
+    a.now = a.resting_at
+    let _ = update(mut a, .Alarm)
+    place_pictures(mut a)
+    let again = written(mut a)
+    assert again.contains("a=p") && !again.contains("a=t")
+}
+
+test "a picture is sized by the side that limits it" {
+    let c = Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() }
+    let r = Room { width: 76, rows: 19, canvas: c }
+    assert fitted(10, 4000, r) == (1, 19) && fitted(400, 4000, r) == (4, 19)
+    assert fitted(1520, 100, r) == (76, 3) && fitted(20, 20, r) == (2, 1)
+    let p = Drawn { key: 1, room: r, columns: 4, rows: 19, w: 400, h: 3800, png: "", cells: [] }
+    let out = std.bytes.Bytes.new()
+    put(mut out, 1, p, Spot { line: 1, skip: 2, rows: 5 })
+    assert std.text.from_utf8_lossy(out.view_of()).contains("y=400,w=400,h=1000,r=5")
+    p.room.canvas.coarse = true
+    put(mut out, 1, p, Spot { line: 1, skip: 0, rows: 19 })
+    assert std.text.from_utf8_lossy(out.view_of()).contains("y=0,w=400,h=3800,c=4,r=19")
+}
+
+test "pictures are placed again after a frame, without another one" {
+    let a = pictured("QUJD")?
+    place_pictures(mut a)
+    let _ = written(mut a)
+    a.overwritten = true
+    assert update(mut a, .Alarm) is .None
+    place_pictures(mut a)
+    assert written(mut a).contains("a=p") && !a.overwritten
 }

@@ -19,10 +19,11 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs, std.sys.Stdio } {
-    want_pictures(mut a)
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+    if !leaving { want_pictures(mut a) }
     settle(mut a, sessions_at, theme_at, jobs)
-    place_pictures(mut a)
+    // While the terminal still shows this screen: the pictures belong to it.
+    if leaving { forget_pictures(mut a) } else { place_pictures(mut a) }
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
     if std.mem.replace(mut a.chat.wants_reload, false) && a.dev { a.for_parent.push("{\"type\":\"build\"}") }
@@ -30,13 +31,48 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     a.for_parent.clear()
     if !a.for_terminal.is_empty() {
         // On the screen's thread, so it cannot land inside a frame.
-        if (try std.sys.Stdio.write_out(a.for_terminal.view_of())).is_err() { a.copy_ok = false }
+        if !write_terminal(a.for_terminal.view_of()) {
+            a.copy_ok = false
+            lost(mut a)
+        }
         a.for_terminal.clear()
     }
     let next = if a.deadline == 0 { std.u64.MAX } else { a.deadline }
     if a.copied_until != 0 { next = std.num.min(next, a.copied_until) }
     if a.resting_at != 0 { next = std.num.min(next, a.resting_at) }
+    if a.upload.is_some() || a.overwritten { next = std.num.max(a.now, 1) }
     alarm.store(if next == std.u64.MAX { 0 } else { next }, .Release)
+}
+
+/// How long the terminal may read nothing before it counts as gone.
+const TAKES: i32 = 5000
+
+/// All of it, or false. Whoever started us may have left the terminal so that a write
+/// stops when it cannot take more. Half a picture would swallow what comes after it.
+fn write_terminal(bytes: [u8]) -> bool needs { std.sys.Stdio, std.os.Libc } {
+    if std.os.windows() { return (try std.sys.Stdio.write_out(bytes)).is_ok() }
+    let at: u64 = 0
+    while at < bytes.len() {
+        match try std.os.Libc.write(1, bytes[at..bytes.len()]) {
+            .Ok(n) => {
+                if n <= 0 { return false }
+                at += n.to_u64()
+            }
+            .Err(e) => {
+                if e.code == std.os.EINTR { continue }
+                if e.code != std.os.EAGAIN || std.os.term_poll(1, std.os.POLLOUT, TAKES) == 0 { return false }
+            }
+        }
+    }
+    true
+}
+
+/// Ends the command that was cut off, and starts again with the pictures.
+fn lost(mut a: App) needs { std.sys.Stdio, std.os.Libc } {
+    a.for_terminal.clear()
+    a.for_terminal.push_str("\x1b\\\x1b8")
+    forget_pictures(mut a)
+    let _ = write_terminal(a.for_terminal.view_of())
 }
 
 /// Drawing cannot place pictures. Wakes the screen to do it now, and to prepare them for
@@ -50,11 +86,21 @@ fn after_resize(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, 
     alarm.store(now, .Release)
 }
 
+fn after_frame(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, std.os.Libc } {
+    if a.resized { return after_resize(mut a, alarm) }
+    // A frame may write over them: WezTerm clears what is under text, and after a stop the
+    // runtime starts with an empty screen. Placing them again costs little.
+    if a.shows_pictures() {
+        a.overwritten = true
+        alarm.store(std.sys.Clock.now(), .Release)
+    }
+}
+
 /// Many terminals say how large their window is in pixels, and so how large a cell is.
 fn canvas(usual: Canvas) -> Canvas needs { std.os.Libc } {
     let .Ok(w) = try std.os.term_winsize(1) else { return usual }
     if w.cols == 0 || w.rows == 0 || w.x_pixels < w.cols || w.y_pixels < w.rows { return usual }
-    Canvas { kitty: usual.kitty, cell_w: (w.x_pixels / w.cols).to_u64(), cell_h: (w.y_pixels / w.rows).to_u64() }
+    Canvas { cell_w: (w.x_pixels / w.cols).to_u64(), cell_h: (w.y_pixels / w.rows).to_u64(), ..usual }
 }
 
 /// One run of the client with one Pi.
@@ -62,7 +108,7 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
     let config = tui.RunConfig { title: "pi-hand" }
     let caps = terminal.caps_from_env()
     app.mux = caps.mux
-    app.canvas = canvas(Canvas { kitty: takes_kitty({ name => std.sys.Env.var(name) ?? "" }), ..Canvas.usual() })
+    app.canvas = canvas(Canvas { kitty: takes_kitty({ name => std.sys.Env.var(name) ?? "" }), coarse: is_coarse({ name => std.sys.Env.var(name) ?? "" }), ..Canvas.usual() })
     // Not the same numbers as another client that shares this terminal.
     app.next_picture = (std.sys.Clock.now() % 0x7fff_0000).to_u32() + 0x1_0000
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, caps, config)
@@ -85,7 +131,7 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
     let alarm = std.sync.Atomic.new(0u64)
     let env = site.env.clone()
     let dev = app.dev
-    flush(mut app, alarm, outbox, at, theme_at, jobs)
+    flush(mut app, alarm, outbox, at, theme_at, jobs, false)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
     let idle = std.sync.WaitFlag.new()
@@ -96,11 +142,13 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
         let ear = fork { if dev { hear_parent(inbox, waker, outbox) } }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
-            { mut s, mut v => draw(mut s, mut v); if s.resized { after_resize(mut s, alarm) } },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
-            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
+            { mut s, mut v => draw(mut s, mut v); after_frame(mut s, alarm) },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, jobs, next is .Quit); next } },
+            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, jobs, next is .Quit); next } },
         )
-        if (try std.sys.Stdio.write_out(forget_pictures(app).view_of())).is_err() { status = 1 }
+        // Only if the terminal ended it: nobody could tell the pictures to go before.
+        forget_pictures(mut app)
+        if !app.for_terminal.is_empty() && !write_terminal(app.for_terminal.view_of()) { status = 1 }
         std.sync.Channel.close(outbox)
         std.sync.Channel.close(jobs)
         std.sync.Channel.close(inbox)

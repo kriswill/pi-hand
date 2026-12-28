@@ -42,18 +42,24 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Providers { found } => offer_providers(mut a, found)
         // Pi stopped waiting too.
         .Alarm => {
+            let due = (a.deadline != 0 && a.now >= a.deadline) || (a.resting_at != 0 && a.now >= a.resting_at) || (a.copied_until != 0 && a.now >= a.copied_until)
+            if std.mem.replace(mut a.overwritten, false) { a.placed_again = true }
+            // Only pictures wait for it. Another frame would write over them again.
+            if !due && !a.resized { return .None }
             if a.deadline != 0 && a.now >= a.deadline {
                 a.chat.asked = .None
                 close_question(mut a)
             }
             if a.resting_at != 0 && a.now >= a.resting_at {
                 a.resting_at = 0
+                a.placed_again = true
             }
             if a.copied_until != 0 && a.now >= a.copied_until {
                 a.copied = .None
                 a.copied_until = 0
             }
         }
+        .Resumed => resumed(mut a)
         .Parent { line } => heed(mut a, line)
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)

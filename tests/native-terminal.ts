@@ -203,6 +203,7 @@ export async function nativeTerminal(
   return {
     ...watch(readers, listeners),
     ...typing(pty),
+    pid: child.pid,
     images: () => pictures(readers.find((r) => r.images)?.images?.() ?? ""),
     /** Everything the client has written, as bytes. */
     raw: () => written,

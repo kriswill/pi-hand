@@ -69,6 +69,37 @@ fn write(mut child: std.sys.IoChild, mut p: Pending) -> bool {
     true
 }
 
+/// Wakes the screen when it asked for that. Answers whether it still listens.
+fn ring(alarm: std.sync.Atomic<u64>, inbox: std.sync.Channel<Msg>, waker: terminal.Waker) -> bool needs { std.sys.Clock, terminal.TermWakeSys } {
+    let due = alarm.load(.Acquire)
+    if due == 0 || std.sys.Clock.now() < due { return true }
+    // The screen may have asked for another time by now.
+    let _ = alarm.compare_exchange(due, 0, .AcqRel, .Acquire)
+    if inbox.send(.Alarm).is_err() { return false }
+    let _ = waker.wake()
+    true
+}
+
+/// A wait of POLL that took so long: the whole process had been stopped. The runtime only
+/// draws again then, and does not say so.
+const STOPPED: u64 = 400_000_000
+
+fn notice(since: u64, inbox: std.sync.Channel<Msg>, waker: terminal.Waker) needs { std.sys.Clock, terminal.TermWakeSys } {
+    if std.sys.Clock.now() - since < STOPPED { return }
+    let _ = inbox.send(.Resumed)
+    let _ = waker.wake()
+}
+
+/// Pi has gone, but the screen goes on until the user quits.
+fn stay(inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, terminal.TermWakeSys } {
+    loop {
+        let since = std.sys.Clock.now()
+        if outbox.recv_timeout(POLL) is .Err(.Closed) { return }
+        notice(since, inbox, waker)
+        if !ring(alarm, inbox, waker) { return }
+    }
+}
+
 /// Moves records and commands until Pi exits or `outbox` closes. Answers why it ended.
 fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) -> str needs { std.sys.Clock, terminal.TermWakeSys } {
     let lines = pi.Lines.new()
@@ -77,6 +108,7 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
     let pending = Pending { bytes: std.bytes.Bytes.new(), at: 0 }
     loop {
         chunk.clear()
+        let since = std.sys.Clock.now()
         let got = try std.sys.IoChild.read_stdout_within(mut child, mut chunk, POLL)
         match got {
             .Ok(0) => {
@@ -87,14 +119,9 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
             .Ok(_) => if forward(mut lines, chunk.view_of(), inbox, waker) is .Some(why) { return why }
             .Err(e) => if e.kind is .TimedOut | .WouldBlock {} else { return "its output failed" }
         }
+        notice(since, inbox, waker)
         listen(mut child, mut errors, 0)
-        let due = alarm.load(.Acquire)
-        if due != 0 && std.sys.Clock.now() >= due {
-            // The screen may have asked for another time by now.
-            let _ = alarm.compare_exchange(due, 0, .AcqRel, .Acquire)
-            if inbox.send(.Alarm).is_err() { return "closed" }
-            let _ = waker.wake()
-        }
+        if !ring(alarm, inbox, waker) { return "closed" }
         let open = loop {
             match outbox.try_recv() {
                 .Ok(line) => {
@@ -137,5 +164,6 @@ pub fn run_pi(program: str, args: Vec<str>, env: Vec<str>, inbox: std.sync.Chann
         .Err(_) => { let _ = inbox.send(.Ended { reason: "could not start $program" }) }
     }
     let _ = waker.wake()
+    stay(inbox, outbox, waker, alarm)
     done.notify_all()
 }

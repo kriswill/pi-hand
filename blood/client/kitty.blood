@@ -22,6 +22,9 @@ pub fn takes_kitty(get: str -> str) -> bool {
     false
 }
 
+/// WezTerm takes them too, but in its own way: see Canvas.coarse.
+pub fn is_coarse(get: str -> str) -> bool { get("TERM_PROGRAM").lower() == "wezterm" || !get("WEZTERM_PANE").is_empty() }
+
 /// A picture the terminal has, and where it shows it.
 struct Sent { key: u64, room: Room, bytes: u64, id: u32, at: Option<Spot> }
 
@@ -43,26 +46,49 @@ fn command(mut out: std.bytes.Bytes, controls: str, payload: str) {
     out.push_str("\x1b\\")
 }
 
-fn transmit(mut out: std.bytes.Bytes, id: u32, png: str) {
-    let at: u64 = 0
-    while at < png.len() {
+/// A picture that is on its way, and how much of it has gone. Until it is there the
+/// terminal takes no other command for pictures, but text may come between its parts.
+struct Upload { id: u32, png: str, at: u64 }
+
+/// As much at once, so that a key never waits long behind a large picture.
+const SLICE: u64 = 131_072
+
+/// Sends the next part, and answers whether that was the last.
+fn transmit(mut out: std.bytes.Bytes, mut u: Upload, most: u64) -> bool {
+    let png = u.png
+    let id = u.id
+    let at = u.at
+    let stop = std.num.min(png.len() - at, most) + at
+    while at < stop {
         let end = std.num.min(at + CHUNK, png.len())
         let more: u64 = if end < png.len() { 1 } else { 0 }
         // Quiet: an answer would arrive as keys.
         command(mut out, if at == 0 { "a=t,f=100,q=2,i=$id,m=$more" } else { "m=$more,q=2" }, png[at..end])
         at = end
     }
+    u.at = at
+    at >= png.len()
 }
 
 /// Shows these rows of the picture there. Without a size the terminal draws it pixel by
-/// pixel. With only columns it finds the height itself, so nothing is stretched.
+/// pixel. With only columns or only rows it finds the other itself, so nothing is stretched.
 fn put(mut out: std.bytes.Bytes, id: u32, p: Drawn, s: Spot) {
-    let full = p.w <= p.columns * p.room.canvas.cell_w && p.h <= p.rows * p.room.canvas.cell_h
+    let by = limit(p.w, p.h, p.room)
+    let coarse = p.room.canvas.coarse
     // The pixels of the file that a row covers.
-    let per = if full { p.room.canvas.cell_h.to_f64() } else { p.room.canvas.cell_h.to_f64() * p.w.to_f64() / (p.columns * p.room.canvas.cell_w).to_f64() }
+    let per = match by {
+        .None => p.room.canvas.cell_h.to_f64()
+        .Width if !coarse => p.room.canvas.cell_h.to_f64() * p.w.to_f64() / (p.columns * p.room.canvas.cell_w).to_f64()
+        _ => p.h.to_f64() / p.rows.to_f64()
+    }
     let y = std.num.min((s.skip.to_f64() * per + 0.5).floor().to_u64(), p.h - 1)
     let to = if s.skip + s.rows >= p.rows { p.h } else { std.num.clamp(((s.skip + s.rows).to_f64() * per + 0.5).floor().to_u64(), y + 1, p.h) }
-    let size = if full { "" } else { ",c=${p.columns}" }
+    let size = match by {
+        .None => ""
+        _ if coarse => ",c=${p.columns},r=${s.rows}"
+        .Width => ",c=${p.columns}"
+        .Height => ",r=${s.rows}"
+    }
     out.push_str("\x1b[${s.line};${HANGING}H")
     command(mut out, "a=p,q=2,i=$id,p=1,C=1,x=0,y=$y,w=${p.w},h=${to - y}$size", "")
 }
@@ -71,6 +97,8 @@ fn put(mut out: std.bytes.Bytes, id: u32, p: Drawn, s: Spot) {
 const HANGING: u64 = 5
 
 fn forget(mut out: std.bytes.Bytes, id: u32) { command(mut out, "a=d,d=I,i=$id,q=2", "") }
+
+pub fn App.shows_pictures(a: App) -> bool { a.sent.any { s => s.at.is_some() } }
 
 /// Where each picture is on the screen now.
 fn spots(a: App) -> Vec<(u64, Spot)> {
@@ -98,6 +126,15 @@ pub fn place_pictures(mut a: App) {
     let out = std.bytes.Bytes.new()
     let kept: Vec<Sent> = []
     let seen = spots(a)
+    if std.mem.take(mut a.upload) is .Some(u) {
+        // One that has to move or go now cannot wait for the rest.
+        let still = !a.placed_again && a.sent.all { s => s.at.is_none() || seen.any { x => s.at == .Some(x.1) } }
+        if !transmit(mut out, mut u, if still { SLICE } else { std.u64.MAX }) {
+            a.upload = .Some(move u)
+            a.for_terminal.push_bytes(out.view_of())
+            return
+        }
+    }
     let taken: Vec<u64> = []
     for s in std.mem.take(mut a.sent) {
         // The same picture can be in the history twice. Each place has its own copy.
@@ -123,17 +160,24 @@ pub fn place_pictures(mut a: App) {
         let .Some(i) = a.units[x.0].picture else { continue }
         a.next_picture = if a.next_picture >= 0xffff_fff0 { 1 } else { a.next_picture + 1 }
         let id = a.next_picture
-        transmit(mut out, id, a.pictures[i].png)
-        put(mut out, id, a.pictures[i], x.1)
-        kept.push(Sent { key: a.pictures[i].key, room: a.pictures[i].room, bytes: a.pictures[i].w * a.pictures[i].h * 4, id, at: .Some(x.1) })
+        let u = Upload { id, png: a.pictures[i].png.clone(), at: 0 }
+        let there = transmit(mut out, mut u, SLICE)
+        if there { put(mut out, id, a.pictures[i], x.1) }
+        kept.push(Sent { key: a.pictures[i].key, room: a.pictures[i].room, bytes: a.pictures[i].w * a.pictures[i].h * 4, id, at: if there { .Some(x.1) } else { .None } })
+        if !there {
+            a.upload = .Some(move u)
+            break
+        }
     }
     // Terminals drop what they have too much of, and do not say so. Free the oldest that is
     // not on screen instead. It is sent again when it comes back.
     let all: u64 = 0
     for s in kept { all += s.bytes }
     a.sent = []
+    let coming = match a.upload { .Some(u) => u.id, .None => 0 }
+    // No other command may follow the first part of one.
     for s in move kept {
-        if all > PICTURES && s.at.is_none() {
+        if all > PICTURES && s.at.is_none() && coming == 0 {
             all -= s.bytes
             forget(mut out, s.id)
         } else {
@@ -149,8 +193,14 @@ pub fn place_pictures(mut a: App) {
 }
 
 /// The terminal keeps pictures until it is told, also after the client has gone.
-pub fn forget_pictures(a: App) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.new()
-    for s in a.sent { forget(mut out, s.id) }
-    out
+pub fn forget_pictures(mut a: App) {
+    // The end of one that was on its way. The rest of it never comes.
+    if std.mem.take(mut a.upload).is_some() { command(mut a.for_terminal, "m=0,q=2", "") }
+    for s in std.mem.take(mut a.sent) { forget(mut a.for_terminal, s.id) }
+}
+
+/// The terminal belonged to others for a while, and has dropped the pictures.
+fn resumed(mut a: App) {
+    forget_pictures(mut a)
+    a.resting_at = a.now + REST
 }

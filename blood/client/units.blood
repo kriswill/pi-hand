@@ -105,9 +105,11 @@ fn add_entry(mut a: App, i: u64) -> u64 {
 /// whoever reads it stays there.
 fn land(mut a: App) {
     let .Some(at) = a.live_at else { return }
-    if a.chat.entries.len() <= at && !a.chat.partial.is_empty() { return }
+    // Notes may have come before it.
+    while at < a.chat.entries.len() && !(a.chat.entries[at] is .Reply { .. }) { at += 1 }
+    let landed = at < a.chat.entries.len()
+    if !landed && !a.chat.partial.is_empty() { return }
     a.live_at = .None
-    let landed = at < a.chat.entries.len() && a.chat.entries[at] is .Reply { .. }
     let kept: Vec<(u64, u64)> = []
     for f in a.folds.other { if f.0 != LIVE { kept.push(f) } else if landed { kept.push((at, f.1)) } }
     a.folds.other = move kept

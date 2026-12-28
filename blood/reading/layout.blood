@@ -181,25 +181,38 @@ const DEEP: u64 = 100
 fn too_deep(s: str) -> bool {
     let at: u64 = 0
     while at < s.len() {
+        let start = at
         let n: u64 = 0
         while at < s.len() && s.byte(at) != '\n' {
             let c = s.byte(at)
             let from = at
-            if c == ' ' {
+            if c == ' ' || c == '\t' {
                 at += 1
                 continue
             }
             while at < s.len() && std.text.is_ascii_digit(s.byte(at)) { at += 1 }
-            let mark = at < s.len() && (if at > from { s.byte(at) == '.' || s.byte(at) == ')' } else { s.byte(at) == '>' || s.byte(at) == '-' || s.byte(at) == '*' || s.byte(at) == '+' })
-            if !mark { break }
+            if at == s.len() { break }
+            let quote = at == from && c == '>'
+            let bullet = if at > from { s.byte(at) == '.' || s.byte(at) == ')' } else { c == '-' || c == '*' || c == '+' }
+            // A bullet needs a space after it. A row of dashes has none.
+            let ends = at + 1 == s.len() || s.byte(at + 1) == ' ' || s.byte(at + 1) == '\t' || s.byte(at + 1) == '\n'
+            if !quote && !(bullet && ends) { break }
             n += 1
             at += 1
         }
-        if n > DEEP { return true }
-        while at < s.len() && s.byte(at) != '\n' { at += 1 }
+        let to = at
+        while to < s.len() && s.byte(to) != '\n' { to += 1 }
+        if n > DEEP && !only_marks(s[start..to]) { return true }
+        at = to
         at += 1
     }
     false
+}
+
+/// `- - -` is a line across, however long.
+fn only_marks(line: str) -> bool {
+    let row = line.replace(" ", "").replace("\t", "")
+    row == std.text.repeat("-", row.len()) || row == std.text.repeat("*", row.len())
 }
 
 /// While a reply is written, the first characters of a closing fence are not code.
