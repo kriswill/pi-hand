@@ -9,6 +9,7 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 | 1 | `tui/at-list.ts`, `cutMiddle` | cosmetic | open |
 | 2 | `tui/confirmation.ts`, `handleInput` | consent: can approve an edit unread | fixed in #77 |
 | 3 | `tui/keys.ts`, `interrupt` | privacy: stays in memory only | open |
+| 4 | `src/show-image.ts`, `showImage` | the message does not say what to do | open |
 
 ## 1. A name’s last character disappears in a very narrow file list
 
@@ -30,6 +31,13 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 - **Shows:** type `/login sk-…`, notice the mistake and press Ctrl+C. The text is cleared but kept, and ↑ shows it again. After Enter it is kept nowhere.
 - **Cause:** found by reading. The clearing step in `tui/keys.ts` leaves out only `!!` commands.
 - **In Blood:** `remember` in `blood/client/app.blood` leaves out `/login` too.
+
+## 4. A picture that needs trust fails without saying so
+
+- **Shows:** in a project that Pi does not trust, `pi-hand:show` ends with “Local display unavailable.” Neither the user nor the model learns that trusting the project would help. A model that then writes `![](chart.png)` leaves an empty reply, because a picture without a description shows nothing.
+- **To see it:** start in a folder with `.agents/skills` that is not in Pi’s `trust.json`, and let the model use `pi-hand:show`.
+- **Cause:** one message covers every reason. The usual one is `isProjectTrusted()` in `questions` in `src/index.ts`.
+- **In Blood:** the same, since the message comes from the extension in `src/`, which stays TypeScript. With trust, the native client shows the pictures.
 
 ## In Pi, not here
 
