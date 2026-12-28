@@ -1,7 +1,13 @@
 // One terminal, one real Pi and a model that answers only when told to. Each
 // scene has a process of its own, so scenes can run side by side.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import {
@@ -13,6 +19,7 @@ import {
   write,
 } from "./packaged-workspace.ts";
 import { configure, fixture } from "./fixture.ts";
+import { late } from "./queue-late.ts";
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
 import { terminalDriver } from "./terminal-driver.ts";
@@ -37,6 +44,10 @@ const gates = [
   "twist",
   "state",
   "answer",
+  "output",
+  "lag",
+  "timer",
+  "arrived",
 ] as const;
 type Gate = (typeof gates)[number];
 type End = { tool?: string; tokens?: number };
@@ -50,7 +61,7 @@ type Turn = {
 // While its file exists, the extension holds Pi before it accepts a prompt,
 // between taking one and announcing it, at the end of a run or at the start of one, or withdraws the
 // key that Pi needs to start a run.
-const extension = `import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const extension = `import { existsSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 const held = async (file) => {
   while (existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 20));
 };
@@ -122,39 +133,7 @@ export default function (pi) {
     description: "Open a new session after a while",
     handler: async (_, ctx) => { setTimeout(() => ctx.newSession(), 1000); },
   });
-  // Read the client's next get_state late. All later input waits behind it.
-  const state = ${JSON.stringify(at("state"))};
-  const { stdin } = process;
-  if (!stdin.labHeld) {
-    stdin.labHeld = [];
-    const emit = stdin.emit.bind(stdin);
-    stdin.emit = (name, ...args) => {
-      const asks = name === "data" && String(args[0]).includes('"get_state"');
-      if (stdin.labHeld.length || (asks && existsSync(state))) {
-        stdin.labHeld.push([name, ...args]);
-        return true;
-      }
-      return emit(name, ...args);
-    };
-    setInterval(() => {
-      if (!existsSync(state)) {
-        for (const event of stdin.labHeld.splice(0)) emit(...event);
-      }
-    }, 10).unref();
-  }
-  // Start a run in a new session. Pi answers the command when the gate opens,
-  // and rejects it if it was called with "refused": the error has no text.
-  pi.registerCommand("jump", {
-    description: "Start a run in a new session",
-    handler: async (args, ctx) => {
-      await ctx.newSession({
-        withSession: async (next) => { void next.sendUserMessage("IN NEW"); },
-      });
-      await held(${JSON.stringify(at("answer"))});
-      if (args === "refused") throw { toString() { throw new Error("Refused after the switch"); } };
-    },
-  });
-  pi.registerCommand("leave", {
+${late}  pi.registerCommand("leave", {
     description: "Open a new session",
     handler: async (_, ctx) => { await ctx.newSession(); },
   });
@@ -424,6 +403,8 @@ export class Lab {
   }
   block = (name: Gate, only = "") => writeFileSync(at(name), only);
   allow = (name: Gate) => rmSync(at(name), { force: true });
+  // The extension has made this one.
+  made = (name: Gate) => this.until(() => existsSync(at(name)), name);
   // The prompts in the open list, from the top.
   get listed() {
     const rows = this.terminal.screen().matchAll(/⠿ #\d+ \w+ {2}(\S+)/gu);

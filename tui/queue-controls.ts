@@ -8,7 +8,7 @@ import {
 import type { OverlayHandle } from "@earendil-works/pi-tui";
 import type { Client } from "./client.ts";
 import type { Drafts } from "./drafts.ts";
-import { queueBadge } from "./queue-badge.ts";
+import { clickHint, queueBadge, shown, unsent } from "./queue-badge.ts";
 import { QueuePanel } from "./queue-panel.ts";
 import { QueueReady } from "./queue-ready.ts";
 import { pressed } from "./queue-layout.ts";
@@ -160,6 +160,7 @@ export class QueueControls {
       leave: () => this.left(),
       park: (session, rows) => drafts.park(session, rows),
       doubt: (row) => drafts.restore(row),
+      claim: (id) => drafts.claim(id),
       ready: () => this.now.reachable,
       open: (sent) => this.returned(sent),
       notice: (text) => {
@@ -359,7 +360,7 @@ export class QueueControls {
       this.interrupted = panel.interrupted();
       panel.edit.abandon();
       this.notice = this.interrupted
-        ? "Originals held · other edits lost · click count to recover typing"
+        ? `Originals held · other edits lost${clickHint}recover typing`
         : "Queue held · staged edits discarded";
     }
     this.leave();
@@ -370,7 +371,7 @@ export class QueueControls {
     if (this.live()) {
       this.kept = this.panel;
       const what = this.panel?.edited ? "Edit kept" : "Queue held";
-      this.notice = `${what} · click count to open`;
+      this.notice = `${what}${clickHint}open`;
       this.leave();
     }
   };
@@ -505,19 +506,16 @@ export class QueueControls {
     return true;
   }
   private text() {
-    const { handoff, notice, recovered, client } = this;
-    if (!this.now.valid) {
+    const { handoff, recovered, client, now } = this;
+    if (!now.valid) {
       return;
     }
-    const lane =
-      recovered === "followUp"
-        ? `${client.menu.followUpKey} later`
-        : "Enter steers";
     return {
-      count: handoff.label(this.now.open && !this.now.drafted),
+      count: handoff.label(now.open && !now.drafted, now.open),
       notice: handoff.waiting
-        ? " Waiting for Pi to finish this step · Esc cancels"
-        : notice || (recovered ? ` Unsent · ${lane}` : ""),
+        ? handoff.awaited
+        : shown(this.notice, now.open) ||
+          unsent(recovered, client.menu.followUpKey),
     };
   }
   readonly badge = queueBadge({

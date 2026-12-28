@@ -1,6 +1,6 @@
 import { readStatus } from "../src/client-channel.ts";
 import type { Client } from "./client.ts";
-import { PiQueue } from "./pi-queue.ts";
+import { matters, PiQueue } from "./pi-queue.ts";
 import { QueueHold } from "./queue-hold.ts";
 import type { Left, Queued } from "./pi-queue.ts";
 import type { Event } from "./rpc.ts";
@@ -17,10 +17,22 @@ type Host = {
   // The session changed. Close the list and return what was being typed in it.
   leave: () => { id: number; text: string } | undefined;
   // First one first.
-  park: (session: string, left: ReadonlyArray<Left>) => void;
+  park: (session: string, left: ReadonlyArray<Parked>) => void;
+  // Pi has this prompt after all, in the session on screen.
+  claim: (id: string) => void;
+};
+type Parked = Left & { readonly sent?: string };
+// What the next session's queue did before the client knew that session, with
+// the replies that Pi gave there in their places.
+type Ahead = {
+  readonly session: string;
+  readonly arrival: number;
+  readonly events: Array<Event>;
 };
 const runsCommand = (row: { text: string; foreign?: boolean }) =>
   !!row.foreign && row.text.startsWith("/");
+const kept = (count: number, open: boolean) =>
+  ` [${count} queued here] · held${open ? " · Recover" : ""}`;
 const unheld = "pi-hand could not pause context changes";
 const restarting = "waiting for pi-hand's extension in Pi";
 const unsure = "Some may have been sent · review before resending";
@@ -45,8 +57,12 @@ export class QueueHandoff {
   private returning?: { id: string; item: WaitingItem; refused?: string };
   private retried?: WaitingItem;
   private refusal = "";
-  // What the next session's queue did before the client knew that session.
-  private ahead?: { readonly session: string; readonly events: Array<Event> };
+  private ahead?: Ahead;
+  // Queued in a session that was left before the client knew it.
+  private astray: Array<Left> = [];
+  // The answer to clear_queue comes from the next session. Nobody asked there,
+  // so everything goes straight back.
+  private crossed = false;
   readonly hold: QueueHold;
   constructor(
     private readonly client: Client,
@@ -54,6 +70,12 @@ export class QueueHandoff {
     private readonly host: Host,
   ) {
     this.hold = new QueueHold(client);
+  }
+  // What a review that the user asked for waits for.
+  get awaited() {
+    const command = this.wanted && this.client.session.commandPending;
+    const what = command ? "the command to finish" : "Pi to finish this step";
+    return ` Waiting for ${what} · Esc cancels`;
   }
   get waiting() {
     return this.wanted || this.pi.asking;
@@ -97,7 +119,7 @@ export class QueueHandoff {
 
   request() {
     if (this.pi.asking) {
-      this.abandoned = false;
+      this.abandoned = this.crossed = false;
       return;
     }
     if (
@@ -134,52 +156,87 @@ export class QueueHandoff {
     const { owner, client, pi, returning } = this;
     const id = client.session.state?.sessionId;
     const from = owner.sessionId;
-    if (!id || id === from) {
+    this.look();
+    if (!id) {
       return;
     }
+    if (id === from) {
+      if (!this.elsewhere) {
+        this.astray.splice(0).forEach(this.host.doubt);
+      }
+      return;
+    }
+    const ahead = this.ahead?.session === id ? this.ahead.events : [];
+    if (!ahead.length) {
+      this.lose();
+    }
+    this.ahead = undefined;
     // Before the first session there was nothing to leave behind.
     if (!from) {
       owner.leave(id);
-      this.arrive(id);
+      this.arrive(ahead);
       return;
     }
     const typed = this.host.leave();
     const left = [
       ...pi.leave(),
-      ...(returning ? [{ ...returning.item, uncertain: true }] : []),
+      ...(returning
+        ? [{ ...returning.item, uncertain: true, sent: returning.id }]
+        : []),
       ...owner
         .leave(id)
         .map((row) =>
           row.id === typed?.id ? { ...row, text: typed.text } : row,
         ),
+      ...this.astray.splice(0),
     ];
+    this.crossed = pi.asking;
     this.wanted = this.abandoned = this.aborting = false;
     this.returning = this.own = undefined;
     this.release();
-    this.arrive(id);
+    this.arrive(ahead);
     if (left.length) {
       this.host.park(from, left);
     }
   }
-  private arrive(id: string) {
-    const { ahead } = this;
-    this.ahead = undefined;
-    for (const e of ahead?.session === id ? ahead.events : []) {
+  private arrive(events: ReadonlyArray<Event>) {
+    for (const e of events) {
       this.pi.receive(e);
+    }
+  }
+  // Pi has left that session too. Its queue is gone, with the prompts in it.
+  private lose() {
+    for (const e of this.ahead?.events ?? []) {
+      if (e.type === "response") {
+        this.astray.push(...this.pi.missed(e));
+      }
+    }
+  }
+  // Keep one buffer for each visit to a session that the client does not know.
+  private look() {
+    const { elsewhere: session, hold } = this;
+    const { arrival } = hold;
+    if (this.ahead && (!session || this.ahead.arrival !== arrival)) {
+      this.lose();
+      this.ahead = undefined;
+    }
+    if (session) {
+      this.ahead ??= { session, arrival, events: [] };
     }
   }
   // Pi is in another session already. The extension there says so before
   // anything can run, and the client may ask Pi more than once to verify it.
   private get elsewhere() {
-    const { session } = this.hold;
-    return session === this.owner.sessionId ? undefined : session;
+    const { latest } = this.hold;
+    return latest === this.owner.sessionId ? undefined : latest;
   }
   // Say what the prompts wait for: the user, a reason, or only their turn.
-  label(free: boolean) {
+  // Free: ↑ works. Open: a click on the count does.
+  label(free: boolean, open: boolean) {
     const { owner, reason, total } = this;
     const { count } = owner;
     if (count && owner.editing) {
-      return ` [${count} queued here] · held · Recover`;
+      return kept(count, open);
     }
     if (count ? owner.blocked && !this.hold.ended : this.stranded) {
       // Some may be back in Pi already.
@@ -207,17 +264,19 @@ export class QueueHandoff {
   }
 
   receive(e: Event) {
-    // Replies still belong to what this client sent. Nothing here needs deltas.
-    const session = this.elsewhere;
-    if (this.ahead?.session !== session) {
-      this.ahead = session ? { session, events: [] } : undefined;
-    }
-    if (e.type === "response" || !this.ahead) {
+    this.look();
+    const events = this.ahead?.events;
+    if (!events || this.belongs(e, events)) {
       this.pi.receive(e);
-    } else if (e.type !== "message_update") {
-      this.ahead.events.push(e);
+    } else if (matters(e)) {
+      events.push(e);
     }
     this.track(e);
+  }
+  // A reply that Pi gave before it opened the next session came before that
+  // session's question. Only a prompt that the old queue lists is an exception.
+  private belongs(e: Event, later: ReadonlyArray<Event>) {
+    return e.type === "response" && !!e.id && this.pi.took(e.id, later);
   }
   private track(e: Event) {
     switch (e.type) {
@@ -233,7 +292,7 @@ export class QueueHandoff {
         this.retry();
         break;
       case "response":
-        this.answered(e);
+        this.replied(e);
         break;
       case "extension_ui_request":
         // The profile stopped it before any request, yet Pi reports success.
@@ -248,6 +307,12 @@ export class QueueHandoff {
       default:
         break;
     }
+  }
+  private replied(e: Extract<Event, { type: "response" }>) {
+    if (e.id && this.pi.owns(e.id)) {
+      this.host.claim(e.id);
+    }
+    this.answered(e);
   }
   // What a Stop left here follows the user's next prompt, never leads it.
   private answered(e: Extract<Event, { type: "response" }>) {
@@ -341,10 +406,12 @@ export class QueueHandoff {
     if (!taken) {
       return;
     }
-    const { abandoned } = this;
-    this.abandoned = false;
+    const { abandoned, crossed } = this;
+    this.abandoned = this.crossed = false;
     if (taken.refused !== undefined) {
-      this.host.notice(`Queue unchanged · ${taken.refused}`);
+      if (!crossed) {
+        this.host.notice(`Queue unchanged · ${taken.refused}`);
+      }
       return;
     }
     const unclear = taken.rows.filter((row) => row.uncertain);
@@ -354,13 +421,18 @@ export class QueueHandoff {
     if (this.halted) {
       this.owner.stop();
     }
-    if (!this.owner.count) {
-      this.host.notice("Nothing left to review · already sent");
-    } else if (!abandoned) {
-      this.host.open(taken.sent);
+    if (!crossed) {
+      this.present(abandoned, taken.sent);
     }
     if (unclear.length) {
       this.host.notice(unsure);
+    }
+  }
+  private present(abandoned: boolean, sent: number) {
+    if (!this.owner.count) {
+      this.host.notice("Nothing left to review · already sent");
+    } else if (!abandoned) {
+      this.host.open(sent);
     }
   }
   private giveBack() {

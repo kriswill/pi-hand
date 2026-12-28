@@ -10,6 +10,8 @@ import { imagePath, imageProblem } from "../src/local-image.ts";
 type Draft = {
   // Submitted, but the session changed before Pi replied.
   uncertain?: boolean;
+  // The ID of that submission. Its reply may still come.
+  sent?: string;
   // Submitted locally, but never written to Pi.
   unsent?: boolean;
   text: string;
@@ -129,6 +131,17 @@ export class Drafts {
     this.parked.delete(session);
     this.parked.set(session, drafts);
   }
+  // Parked without a reply, and now Pi's queue has it in the session on screen.
+  claim(id: string) {
+    for (const [session, drafts] of this.parked) {
+      const rest = drafts.filter((draft) => draft.sent !== id);
+      if (rest.length) {
+        this.parked.set(session, rest);
+      } else {
+        this.parked.delete(session);
+      }
+    }
+  }
   // The command had switched sessions before Pi rejected it.
   private refuse(owner: string, draft: Draft) {
     this.hold(owner, [...(this.parked.get(owner) ?? []), draft]);
@@ -151,8 +164,8 @@ export class Drafts {
     // A pending command may itself have switched sessions. Keep its receipt
     // bound to its original owner until Pi acknowledges it.
     if (this.submitting && !this.client.session.commandPending) {
-      const { blocked, ...draft } = this.submitting;
-      work.push({ ...draft, uncertain: !blocked });
+      const { blocked, id, text, pictures } = this.submitting;
+      work.push({ text, pictures, sent: id, uncertain: !blocked });
       this.submitting = undefined;
     }
     return work;

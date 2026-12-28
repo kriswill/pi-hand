@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { pause } from "./queue-lab.ts";
+import { pause, prompts } from "./queue-lab.ts";
 import type { Lab } from "./queue-lab.ts";
 import type { Scene } from "./queue-scenes.ts";
 
@@ -13,6 +13,56 @@ const count = (lab: Lab, text: string) =>
   lab.terminal.screen().split(text).length - 1;
 
 export const switching: Record<string, Scene> = {
+  "the context list closes when another session opens": {
+    async run(lab) {
+      await lab.begin();
+      lab.last.end();
+      await lab.sees("END-1");
+      lab.keys("/later", "Enter");
+      await Bun.sleep(pause);
+      lab.keys("/context", "Enter");
+      await lab.sees("[All]");
+      await lab.sees("Context closed: its session was left.");
+      assert.doesNotMatch(lab.terminal.screen(), /\[All\]/u);
+      lab.keys("AFTER", "Enter");
+      await lab.sees("REPLY-2");
+      lab.last.end();
+      await lab.settled();
+      lab.got(["AFTER"]);
+    },
+  },
+  "a prompt sent before the client knew the session keeps its picture": {
+    async run(lab) {
+      await lab.begin();
+      // Pi would wait for its own output before it stops a run.
+      lab.last.end();
+      await lab.sees("END-1");
+      const picture = await lab.picture();
+      lab.block("timer");
+      lab.keys("/soon", "Enter");
+      // Answered, and the client has read the session again.
+      await Bun.sleep(pause);
+      lab.block("lag");
+      lab.block("output");
+      lab.allow("timer");
+      await lab.made("arrived");
+      // Pi is in the new session, and the client cannot know it.
+      lab.keys("MINE", later);
+      await Bun.sleep(pause);
+      lab.allow("output");
+      await lab.sees("[1 queued]");
+      await lab.sees("↑ review");
+      lab.allow("lag");
+      lab.keys("Up");
+      await lab.sees(/›[^\n]* MINE$/mu);
+      await lab.sees("picture-1.png");
+      lab.keys(later);
+      await lab.sees("[1 queued]");
+      await lab.settled();
+      lab.got(["IN NEW", "MINE"]);
+      assert.deepEqual(prompts(lab.last.body).at(-1)?.pictures, [picture]);
+    },
+  },
   "prompts go into a busy session before its history has loaded": {
     async run(lab) {
       await lab.begin();
