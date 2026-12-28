@@ -1,0 +1,17 @@
+# TypeScript bugs found by the Blood port
+
+Bugs in `src/` and `tui/` that turned up while porting to `blood/`. The port does the right thing; the TypeScript is left alone until the port is complete. Then fix each one that still matters, or delete the entry if its file is gone.
+
+Add an entry when the two clients differ and the TypeScript is wrong. Say how to see it, not only what the code does. A deliberate difference is not a bug.
+
+| # | Where | Severity | Status |
+| --- | --- | --- | --- |
+| 1 | `tui/at-list.ts`, `cutMiddle` | cosmetic | open |
+
+## 1. A name’s last character disappears in a very narrow file list
+
+- **Shows:** in the `@` list, a file with no folder loses its last character when that character is an emoji, or is stored as several code points like a decomposed `한`, and the name is cut to 4 columns or fewer. The list gives names all but 5 columns, so the terminal has to be about 9 columns wide.
+- **To see it:** `cutMiddle("abcdefghij😀", 4)` gives `ab…` (3 columns). `a…😀` fits. With `你` as the last character it gives `a…你`, as it should.
+- **Cause:** without a `/`, `lastIndexOf` is -1 and `path.slice(-1)` takes only the last code unit, which measures 1 column or none. Too little room is kept for the end.
+- **In Blood:** `cut_path` in `blood/label/label.blood` takes the last whole character.
+- **When fixed:** drop the condition around `cut_path` in `tests/native-lists.ts`.
