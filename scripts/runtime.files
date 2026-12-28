@@ -115,7 +115,9 @@ tui/earlier-calls.ts
 tui/edit-stage.ts
 tui/events.ts
 tui/feedback.ts
+tui/filter.ts
 tui/follow-up.ts
+tui/forks.ts
 tui/held-keys.ts
 tui/highlight.ts
 tui/history-dialog.ts
@@ -166,6 +168,8 @@ tui/screen.ts
 tui/sections.ts
 tui/self-update.ts
 tui/session-actions.ts
+tui/session-file.ts
+tui/session-list.ts
 tui/session-stats.ts
 tui/session-sync.ts
 tui/sessions.ts

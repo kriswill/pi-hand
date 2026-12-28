@@ -1,7 +1,10 @@
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { clean } from "./view.ts";
+import { sessionPath, shortIds } from "./resume.ts";
+import { oneLine, parentId, startedFrom } from "./session-file.ts";
+import { families } from "./session-list.ts";
+import type { Saved } from "./session-list.ts";
 
 export interface Target {
   path: string;
@@ -26,42 +29,60 @@ export async function revalidate(cwd: string, active: string, target: Target) {
   if (!unchanged(target)) {
     return false;
   }
-  const current = await projectSessions(cwd, active);
+  const current = await savedSessions(cwd, active);
   return current.some(
     (s) =>
       s.path === target.path && s.id === target.id && s.stamp === target.stamp,
   );
 }
 
-// Pi owns the directory layout. Do not display prompt text or search across projects.
-export async function projectSessions(cwd: string, active: string) {
+// Pi owns the directory layout. Do not search across projects.
+async function savedSessions(cwd: string, active: string) {
   const sessions = await SessionManager.list(cwd);
-  return sessions.flatMap((s, i) => {
+  const short = shortIds(cwd);
+  return sessions.flatMap((s): Array<Saved> => {
+    const current = s.id === active;
     if (
       !s.cwd ||
       resolve(s.cwd) !== resolve(cwd) ||
-      s.id === active ||
-      !s.messageCount
+      !(s.messageCount || current)
     ) {
       return [];
     }
     try {
-      const stamp = identity(s.path);
-      const title = clean(s.name || `Session ${s.id.slice(-8)}`)
-        .replaceAll(/[\p{Cf}\s]+/gu, " ")
-        .slice(0, 60);
       return [
         {
-          stamp,
+          stamp: identity(s.path),
           id: s.id,
           path: s.path,
-          name: `${i + 1}. ${title}`,
-          group: "Session",
-          description: `${s.modified.toISOString().slice(0, 16)} UTC · ${s.messageCount} messages`,
+          short: short(s.id),
+          name: oneLine(s.name ?? "") || undefined,
+          // A fork without a message of its own still has the copied times.
+          at: Math.max(
+            Number(s.modified) || 0,
+            (s.parentSessionPath && Number(s.created)) || 0,
+          ),
+          current,
+          parentPath: s.parentSessionPath,
         },
       ];
     } catch {
       return [];
     }
   });
+}
+export async function projectSessions(cwd: string, active: string) {
+  const sessions = await savedSessions(cwd, active);
+  const short = shortIds(cwd);
+  const paths = new Map(sessions.map((s) => [sessionPath(s.path), s]));
+  for (const s of sessions) {
+    if (!s.parentPath) {
+      continue;
+    }
+    const start = await startedFrom(s.path).catch(() => undefined);
+    s.parent = paths.get(sessionPath(s.parentPath));
+    const id = s.parent?.id ?? parentId(s.parentPath, s.path);
+    s.origin = { id: id && short(id), copied: start?.copied ?? false };
+  }
+  return families(sessions);
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
-import { catalog, CommandMenu, filter, helpPanel } from "../tui/commands.ts";
+import { catalog, CommandMenu, helpPanel } from "../tui/commands.ts";
+import { filter } from "../tui/filter.ts";
 
 test("matches complete names before prefixes, then substrings; no pretend commands", () => {
   const items = catalog([]);
@@ -33,7 +34,7 @@ test("picker completes partial changes without executing; choice queries never s
   set("/");
   key("\u001b[B");
   expect(menu.render(30).map(stripTerminalSequences).join("")).toContain(
-    "❯ /image",
+    "❯ /clone",
   );
   key("\u001b");
   expect(input).toBe("/");

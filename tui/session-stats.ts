@@ -5,6 +5,7 @@ import type {
   RpcResponse,
 } from "@earendil-works/pi-coding-agent";
 import { pressureNotice, pressureWatch } from "./pressure.ts";
+import { shortIds } from "./resume.ts";
 import { statusPanel } from "./status.ts";
 
 export class SessionStats {
@@ -29,6 +30,11 @@ export class SessionStats {
   }
 
   show(command: "/status" | "/usage") {
+    const { tracing } = this.client.session;
+    if (tracing) {
+      void tracing.then(() => this.show(command));
+      return;
+    }
     this.statusRequest = {
       command,
       id: this.client.api.send({ type: "get_state" }),
@@ -80,7 +86,7 @@ export class SessionStats {
   }
 
   receive(e: Reply<"get_session_stats">) {
-    const { ui, chat, session } = this.client;
+    const { config, ui, chat, session } = this.client;
     if (this.statusRequest && e.id === this.statusRequest.id) {
       const { state: snapshot, command } = this.statusRequest;
       this.statusRequest = undefined;
@@ -96,6 +102,12 @@ export class SessionStats {
             e.data,
             session.profile,
             session.skills,
+            {
+              id:
+                snapshot.sessionFile &&
+                shortIds(config.cwd)(snapshot.sessionId),
+              origin: session.origin,
+            },
           ),
         );
         ui.scrollToBottom();

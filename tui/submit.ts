@@ -221,7 +221,12 @@ export class Submission {
     }
   }
   private mutate(cmd: string, arg: string) {
+    const { forks } = this.controls.actions;
     switch (cmd) {
+      case "/fork":
+        return forks.open();
+      case "/clone":
+        return forks.clone();
       case "/help":
         return this.client.chat.addChild(
           helpPanel(this.client.menu.items, this.client.menu.followUpKey),
@@ -229,7 +234,6 @@ export class Submission {
       case "/model":
       case "/effort":
       case "/rename":
-      case "/fork":
       case "/new":
         return this.sessionCommand(cmd, arg);
       default:
@@ -305,13 +309,13 @@ export class Submission {
   }
 
   private sessionCommand(
-    cmd: "/model" | "/effort" | "/new" | "/fork" | "/rename",
+    cmd: "/model" | "/effort" | "/new" | "/rename",
     name: string,
   ) {
     const { models } = this.controls;
     const { api, chat, session, editor } = this.client;
-    if (cmd === "/fork" || cmd === "/new") {
-      this.sync.replace(cmd === "/fork" ? "clone" : "new_session");
+    if (cmd === "/new") {
+      this.sync.replace("new_session");
       return;
     }
     const blocker = exclusive(this.client);

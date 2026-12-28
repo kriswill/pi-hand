@@ -4,6 +4,9 @@ import { discoverProviders } from "./login.ts";
 import type { Provider } from "./login.ts";
 import { projectSessions, revalidate, unchanged } from "./sessions.ts";
 import type { Drafts } from "./drafts.ts";
+import { Forks } from "./forks.ts";
+import { sessionItems } from "./session-list.ts";
+import type { Saved } from "./session-list.ts";
 import type { SessionSync } from "./session-sync.ts";
 
 export class SessionActions {
@@ -12,7 +15,10 @@ export class SessionActions {
     private readonly drafts: Drafts,
     private readonly sync: SessionSync,
     private readonly exit: () => void,
-  ) {}
+  ) {
+    this.forks = new Forks(client, drafts, sync);
+  }
+  readonly forks: Forks;
   login?: Provider;
   private browsing = 0;
   cancelBrowse() {
@@ -124,41 +130,50 @@ export class SessionActions {
       if (current !== this.browsing || blocked() || editor.getText()) {
         return;
       }
-      if (!sessions.length) {
+      if (sessions.every(({ current }) => current)) {
         chat.note("No other saved sessions in this project.");
       } else {
-        const select = async (name: string) => {
-          const target = sessions.find((s) => s.name === name);
-          if (!target || blocked()) {
-            return;
-          }
-          const ticket = ++this.browsing;
-          const valid = await revalidate(config.cwd, id, target).catch(
-            () => false,
-          );
-          if (ticket !== this.browsing || blocked() || editor.getText()) {
-            return;
-          }
-          if (!valid || !unchanged(target)) {
-            chat.note(
-              "Session changed or missing. Refresh with /resume.",
-              true,
-            );
-            redraw();
-            return;
-          }
-          this.sync.replace(target);
-        };
-        menu.choose("Resume project session", sessions, (name) => {
-          void select(name).catch(() => {
-            chat.note("Could not switch project sessions.", true);
-            redraw();
-          });
-        });
+        const saved = sessionItems(sessions, redraw);
+        const others = Array.from(saved).filter(([, s]) => !s.current);
+        menu.choose(
+          "Resume · type to filter by name or ID",
+          Array.from(saved.keys()),
+          (_, item) => {
+            const target = saved.get(item);
+            if (target && !target.current) {
+              void this.open(id, target, blocked).catch(() => {
+                chat.note("Could not switch project sessions.", true);
+                redraw();
+              });
+            }
+          },
+          others.toSorted(([, a], [, b]) => b.at - a.at)[0]?.[0],
+        );
       }
     } catch {
       chat.note("Could not list project sessions.", true);
     }
     redraw();
+  }
+  private async open(
+    id: string,
+    target: Saved,
+    blocked: () => string | boolean,
+  ) {
+    const { config, chat, editor, redraw } = this.client;
+    if (blocked()) {
+      return;
+    }
+    const ticket = ++this.browsing;
+    const valid = await revalidate(config.cwd, id, target).catch(() => false);
+    if (ticket !== this.browsing || blocked() || editor.getText()) {
+      return;
+    }
+    if (valid && unchanged(target)) {
+      this.sync.replace(target, () => this.forks.resumed(target.origin));
+    } else {
+      chat.note("Session changed or missing. Refresh with /resume.", true);
+      redraw();
+    }
   }
 }

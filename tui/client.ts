@@ -31,6 +31,7 @@ import { Checkpoint } from "./checkpoint.ts";
 import { dialogs } from "./dialog.ts";
 import type { Options, connect } from "./rpc.ts";
 import type { Target } from "./sessions.ts";
+import type { Origin } from "./session-file.ts";
 import type { Profile } from "./status.ts";
 import { DevHandoff } from "./dev-handoff.ts";
 
@@ -73,6 +74,8 @@ class Session {
   trustedSession?: Workspace;
   setting?: string;
   switching?: Target;
+  origin?: Origin;
+  tracing?: Promise<void>;
   syncing?: string;
   syncFailed = false;
   firstSync = true;

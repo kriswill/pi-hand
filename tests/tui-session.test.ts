@@ -481,12 +481,12 @@ test("launch policy preserves restrictions, not session selectors or arbitrary v
 
 for (const [cmd, type] of [
   ["/new", "new_session"],
-  ["/fork", "clone"],
+  ["/fork", "get_fork_messages"],
 ] as const) {
   test(`${cmd} requires resolving rejected work and staged images before leaving`, () => {
     for (const held of ["text", "image", "both"]) {
       const { submit, session, editor, drafts, sent } = fixture();
-      session.state = { ...state.data };
+      session.state = { ...state.data, sessionFile: import.meta.path };
       session.ready = true;
       if (held !== "image") {
         editor.setText("occupied");

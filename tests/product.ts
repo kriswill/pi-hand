@@ -115,14 +115,14 @@ try {
   );
   // Never edit a session. Simulate a removed and a replaced directory entry.
   for (const replace of [false, true]) {
-    await enter("/resume", "Resume project session");
+    await enter("/resume", "Resume · type to filter");
     await wait("First");
     await rename(first, first + ".away");
     if (replace) {
       await writeFile(first, "unrelated file");
     }
     key("Enter");
-    await wait("Resume project session", true);
+    await wait("Resume · type to filter", true);
     await wait("Session changed or missing");
     await Bun.sleep(160);
     await wait("SECOND ANSWER");
@@ -131,7 +131,7 @@ try {
     }
     await rename(first + ".away", first);
   }
-  await enter("/resume", "Resume project session");
+  await enter("/resume", "Resume · type to filter");
   await wait("First");
   key("Enter");
   await wait("ORIGINAL ANSWER");
