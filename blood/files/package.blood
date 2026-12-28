@@ -1,7 +1,7 @@
 /// The files that `@` finds, and the text each puts into the prompt. No host.
 Package {
     name: "files"
-    version: "0.6.0"
+    version: "0.1.0"
     caps: []
     deps: [Dep { name: "label" }]
 }

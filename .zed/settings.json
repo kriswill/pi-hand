@@ -4,7 +4,7 @@
   "lsp": {
     "blood": {
       "binary": {
-        "path": ".devenv/profiles/zed/profile/bin/blood-lsp",
+        "path": ".devenv/profile/bin/blood-lsp",
         "arguments": []
       }
     }

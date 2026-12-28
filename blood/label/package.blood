@@ -1,6 +1,6 @@
 /// Text on one line: what is invisible in it, how wide it is, and how to cut it. No host.
 Package {
     name: "label"
-    version: "0.6.0"
+    version: "0.1.0"
     caps: []
 }

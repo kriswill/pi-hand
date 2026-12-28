@@ -85,6 +85,14 @@ in
     BLOOD_WASM_LD = "${pkgs.llvmPackages.lld}/bin/wasm-ld";
   };
 
+  # What .zed/settings.json starts. Without the zed profile, or on ARM Linux, where
+  # upstream has no analyzer yet, the compiler's own server has to do.
+  scripts.blood-lsp.exec = ''
+    analyzer="${config.devenv.root}/.devenv/profiles/zed/profile/bin/blood-analyzer"
+    if [ -x "$analyzer" ]; then exec "$analyzer"; fi
+    exec ${wrapper}/bin/blood lsp
+  '';
+
   # Only Zed's dev-extension builder needs Rust, not the Blood build or CI.
   profiles.zed.module =
     let
@@ -133,12 +141,6 @@ in
     in
     {
       packages = [ rust ] ++ lib.optional (analyzerArchives ? ${system}) analyzer;
-      # Upstream doesn't publish an ARM Linux analyzer yet.
-      scripts.blood-lsp.exec = if analyzerArchives ? ${system} then ''
-        exec ${analyzer}/bin/blood-analyzer
-      '' else ''
-        exec ${wrapper}/bin/blood lsp
-      '';
       env.CARGO_HOME = "${config.devenv.root}/.devenv/zed/cargo";
       # Without a terminal on stdout, Zed reloads the login shell's PATH and loses Rust.
       scripts.zed-blood.exec = ''
@@ -148,6 +150,8 @@ in
         set -eu
         dest="$DEVENV_ROOT/.devenv/zed/blood"
         mkdir -p "$dest"
+        # Keep what cargo and Zed made there, and none of the older sources.
+        find "$dest" -mindepth 1 -maxdepth 1 ! -name target ! -name grammars ! -name extension.wasm -exec rm -rf {} +
         cp -R ${extension}/. "$dest/"
         chmod -R u+w "$dest"
         cargo build --locked --target wasm32-wasip2 --manifest-path "$dest/Cargo.toml"

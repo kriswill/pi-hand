@@ -160,7 +160,7 @@ Leave the terminal open and don't pipe or redirect its output. The launcher uses
 
 Run `zed: install dev extension` and select the absolute directory printed by `setup-zed` (`.devenv/zed/blood`, not the `blood/` source directory). On macOS, press Cmd+Shift+G in the picker to enter the path. Zed fetches the pinned Tree-sitter grammar and, if needed, the WASI SDK. The extension stays registered until removed; rerun setup and rebuild the extension if you clear `.devenv/`.
 
-Open the repository root in Zed (`zed .` after installation). Blood uses the editor's workspace root to find `workspace.blood` and `package.lock`. The existing extension handles highlighting; `.zed/settings.json` runs `blood-lsp` from the `zed` profile. On Apple Silicon and x86-64 Linux this uses [Blood Analyzer 0.4.0](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.4.0) for references, completion and rename. Its bundled compiler stays private to the server. Builds and tests still use the official Blood compiler. ARM Linux falls back to `blood lsp`, which supports definitions but not references in 0.0.25.
+Open the repository root in Zed (`zed .` after installation). Blood uses the editor's workspace root to find `workspace.blood` and `package.lock`. The existing extension handles highlighting; `.zed/settings.json` runs `blood-lsp`, which direnv or `devenv shell` puts in `.devenv/profile`. Once the `zed` profile has been built on Apple Silicon or x86-64 Linux, it uses [Blood Analyzer 0.4.0](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.4.0) for references, completion and rename. Its bundled compiler stays private to the server. Builds and tests still use the official Blood compiler. Without that profile, and on ARM Linux, it falls back to `blood lsp`, which supports definitions but not references in 0.0.25.
 
 If the extension is already installed, refresh the profile with `devenv --profile zed shell -- true` and restart the language server in Zed. No extension rebuild is needed for a server-only change. To check Find All References, try `empty_session` in `blood/client/login.blood`: there are two calls and one definition.
 
@@ -179,7 +179,7 @@ The native client opens, resumes, forks, clones and renames sessions, takes `--r
 
 The `Windows native client` workflow builds and tests the client on Windows for pull requests that touch it. It is not part of release qualification.
 
-Commit `tui/hand.wasm` and `blood/hand.sha256` with the source change. The unit tests compare that fingerprint, so they catch a forgotten rebuild without Blood. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` at the repository root, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
+Commit `tui/hand.wasm` and `blood/hand.sha256` with the source change. The unit tests compare that fingerprint, so they catch a forgotten rebuild without Blood. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` at the repository root, move the analyzer version and hashes in `devenv.nix` to a release for the same Blood version, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
 
 ## Checks and evaluations
 

@@ -1,6 +1,6 @@
 /// Pi's RPC protocol: records in, records out. No process, clock or terminal.
 Package {
     name: "pi"
-    version: "0.6.0"
+    version: "0.1.0"
     caps: []
 }
