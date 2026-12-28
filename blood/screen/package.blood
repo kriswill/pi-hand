@@ -2,7 +2,7 @@
 /// has no build. Compiled to WebAssembly by tests; never shipped.
 Package {
     name: "screen"
-    version: "0.1.0"
+    version: "0.6.0"
     caps: []
     deps: [Dep { name: "vt", source: .Blood, caps: [] }]
     ffi: Ffi { symbols: ["screen_text"] }

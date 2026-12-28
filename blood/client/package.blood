@@ -1,7 +1,7 @@
 /// The native terminal client. The only package that touches the host.
 Package {
     name: "client"
-    version: "0.1.0"
+    version: "0.6.0"
     entry: "client.main"
     caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     ffi: Ffi {}
