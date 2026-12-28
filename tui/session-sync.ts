@@ -1,5 +1,5 @@
 import { interruption } from "./interruption.ts";
-import { historyClosed } from "../src/context/inspector.ts";
+import { historyFailed } from "../src/context/inspector.ts";
 import type { Client, Controls, Reply } from "./client.ts";
 
 import { unchanged } from "./sessions.ts";
@@ -296,7 +296,7 @@ export class SessionSync {
     const { drafts } = this.controls;
     // The command ended while a History page was still expected.
     if (e.command === "prompt" && this.client.dialog.discardHistory()) {
-      this.client.chat.note(historyClosed);
+      this.client.chat.note(historyFailed);
     }
     drafts.acknowledge(e.id, e.success);
     if (!e.success) {

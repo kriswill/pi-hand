@@ -8,7 +8,7 @@ import { liveContext } from "./capabilities.ts";
 import { retainedSeries } from "./retained-series.ts";
 import type { readView } from "./projection.ts";
 import type { Entry } from "./inspector.ts";
-import { historyClosed, inspectorTitle } from "./inspector.ts";
+import { historyClosed, historyFailed, inspectorTitle } from "./inspector.ts";
 
 export function historyAllowed(ctx: ExtensionContext, pi: ExtensionAPI) {
   const m = ctx.sessionManager;
@@ -112,7 +112,8 @@ const reasons = {
   empty: "History is empty: no model response here yet. Send a prompt first.",
   order:
     "History can't confirm the order of these records. The list still works.",
-  list: "History could not read this list. Press H to try again.",
+  retired: "No model responses left to chart.",
+  load: "History could not load. Press H to try again.",
   reading: "That reading can't be opened. Press H to load History again.",
 };
 type Reason = keyof typeof reasons;
@@ -140,7 +141,7 @@ async function historyDialog(
   try {
     original = build(ctx, view, fresh, filter, current, joins);
   } catch {
-    return "list";
+    return "load";
   }
   const { series, targets } = original;
   function valid() {
@@ -155,7 +156,10 @@ async function historyDialog(
     return "order";
   }
   if (!series.samples.length) {
-    return "empty";
+    // A checkpoint retires the responses before it.
+    return ctx.sessionManager.getBranch().some((e) => e.type === "compaction")
+      ? "retired"
+      : "empty";
   }
   return browse(ctx, valid, series, targets, parent);
 }
@@ -194,9 +198,9 @@ async function browse(
   }
   return "changed";
 }
-function close(ctx: ExtensionContext) {
+function close(ctx: ExtensionContext, why = historyClosed) {
   try {
-    ctx.ui.notify(historyClosed, "warning");
+    ctx.ui.notify(why, "warning");
   } catch {
     // Pi refuses a context whose session was replaced. The client says it then.
   }
@@ -215,14 +219,12 @@ async function visit(
   filter: string,
   { token, current, unchanged }: Trip,
 ) {
-  const outcome = await historyDialog(
-    ctx,
-    view,
-    filter,
-    current,
-    unchanged,
-    token,
-  );
+  let outcome: Outcome;
+  try {
+    outcome = await historyDialog(ctx, view, filter, current, unchanged, token);
+  } catch {
+    outcome = "load";
+  }
   if (!outcome || outcome === "changed") {
     return outcome;
   }
@@ -236,6 +238,14 @@ async function visit(
     { signal: ctx.signal },
   );
   return !response || unchanged() ? response : "changed";
+}
+// Pi refuses every question about a session that it has replaced.
+function still({ unchanged }: Trip) {
+  try {
+    return !!unchanged();
+  } catch {
+    return false;
+  }
 }
 // The inspector's own reply, once the user has come back from History.
 export async function historyTrips(
@@ -251,7 +261,7 @@ export async function historyTrips(
       response = await visit(ctx, view, response.slice(prefix.length), trip);
     }
   } catch {
-    return close(ctx);
+    return close(ctx, still(trip) ? historyFailed : historyClosed);
   }
   return response === "changed" || response?.startsWith("history:")
     ? close(ctx)

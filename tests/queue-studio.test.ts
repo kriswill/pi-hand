@@ -3,6 +3,7 @@ import { stripTerminalSequences as plain } from "@earendil-works/pi-tui";
 import {
   contextClosed,
   historyClosed,
+  historyFailed,
   inspectorTitle,
 } from "../src/context/inspector.ts";
 import { ctrlQ } from "./keyboard-fixture.ts";
@@ -311,7 +312,7 @@ function studio(h: Host, chart = true) {
       bytes: 4,
       summary: "",
       command: "",
-      actions: "",
+      actions: "e",
       omitted: false,
     },
   );
@@ -325,11 +326,42 @@ function studio(h: Host, chart = true) {
     token: "f",
     series: {
       pending: flags,
-      samples: [{ ...flags, input: 100, link: null, change: null }],
+      samples: [{ ...flags, input: 100, link: 1, change: null }],
     },
   });
   return () => ask("again", { page: "resume", token: "t" });
 }
+test("a working preview is gone before the client has verified the next session", () => {
+  using h = queued();
+  studio(h);
+  h.key(enter);
+  h.pi.emit({
+    type: "extension_ui_request",
+    method: "select",
+    title: inspectorTitle,
+    id: "working",
+    options: [
+      JSON.stringify({
+        page: "working",
+        token: "f",
+        preview: {
+          title: "Read it",
+          working: "PRIVATE_OUTPUT",
+          summary: false,
+          protected: false,
+          tokens: 5,
+          original: 5,
+        },
+      }),
+    ],
+  });
+  expect(h.screen()).toContain("PRIVATE_OUTPUT");
+  opens(h, "next");
+  expect(h.session.state?.sessionId).toBe(state.data.sessionId);
+  expect(h.screen()).not.toContain("PRIVATE_OUTPUT");
+  verify(h, "next");
+  expect(noted(h, historyClosed)).toBe(1);
+});
 describe("History says why it closes", () => {
   test("an open page goes with its session, and the note outlives the history", () => {
     using h = queued("A");
@@ -363,7 +395,7 @@ describe("History says why it closes", () => {
         });
       }
       answer(h, id);
-      expect(noted(h, historyClosed)).toBe(1);
+      expect(noted(h, said ? historyClosed : historyFailed)).toBe(1);
     });
   }
 });
@@ -397,6 +429,47 @@ describe("the /context list of a session that was left", () => {
     verify(h, "next");
     expect(h.client.dialog.active).toBe(true);
     expect(noted(h, contextClosed)).toBe(0);
+  });
+});
+describe("a confirmation that the /context list opened", () => {
+  test("closes when its session is left", () => {
+    using h = queued();
+    studio(h, false);
+    h.key("e");
+    expect(h.sent.at(-1)).toMatchObject({ id: "list", value: "e:0" });
+    const ask = (id: string, method: "editor" | "confirm") =>
+      h.pi.emit({
+        type: "extension_ui_request",
+        id,
+        method,
+        title: "Shorten ‹Read it›?",
+        message: "Original stays on branch.",
+      });
+    ask("text", "editor");
+    h.key("x", enter);
+    ask("save", "confirm");
+    expect(h.client.dialog.active).toBe(true);
+    opens(h, "next");
+    expect(h.client.dialog.active).toBe(false);
+    expect(h.sent).toContainEqual(
+      expect.objectContaining({ id: "save", cancelled: true }),
+    );
+    verify(h, "next");
+    expect(noted(h, contextClosed)).toBe(1);
+  });
+  test("leaves another extension's question alone", () => {
+    using h = queued();
+    studio(h, false);
+    h.key(esc);
+    h.pi.emit({
+      type: "extension_ui_request",
+      id: "other",
+      method: "confirm",
+      title: "Deploy?",
+      message: "Synthetic",
+    });
+    opens(h, "next");
+    expect(h.client.dialog.active).toBe(true);
   });
 });
 describe("keys in the Studio", () => {

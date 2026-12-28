@@ -1,11 +1,9 @@
 import { expect, test } from "bun:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { setupContext } from "../src/context/commands.ts";
-import { historyClosed } from "../src/context/inspector.ts";
+import { historyClosed, historyFailed } from "../src/context/inspector.ts";
 import { kind, readView } from "../src/context/projection.ts";
-import { field, objectJSON } from "../src/values.ts";
-import { api, context } from "./pi-fixture.ts";
-import { hooks } from "./pi-hooks.ts";
+import { field } from "../src/values.ts";
+import { host } from "./history-host-fixture.ts";
 import { required } from "./required.ts";
 import {
   complete,
@@ -18,108 +16,9 @@ import {
 } from "./retained-fixture.ts";
 import { user } from "./context-fixture.ts";
 
-function select(
-  pages: Array<ReturnType<typeof objectJSON>>,
-  change: () => void,
-  mode: string,
-  at: string,
-): ReturnType<typeof context>["ui"]["select"] {
-  return async (_title, options) => {
-    const meta = objectJSON(required(options[0]));
-    pages.push(meta);
-    if ((meta.page ?? "list") === at) {
-      change();
-    }
-    if (!meta.page) {
-      const rows = options.slice(1).map((_, i) => i);
-      return mode === "cancel"
-        ? undefined
-        : `history:${mode === "stale" ? "old" : meta.token}:${mode === "all" ? JSON.stringify(rows) : mode}`;
-    }
-    if (meta.page === "history") {
-      return `preview:${meta.token}:2`;
-    }
-    if (meta.page === "working" || meta.page === "chart") {
-      return `back:${meta.token}`;
-    }
-    return undefined;
-  };
-}
+const noPage = "History could not load. Press H to try again.";
 const noReading =
   "That reading can't be opened. Press H to load History again.";
-function initial() {
-  return {
-    enabled: true,
-    installed: true,
-    tools: true,
-    restricted: false,
-    trusted: true,
-    pending: false,
-    idle: true,
-    attached: true,
-  };
-}
-function host(sm: SessionManager) {
-  const events = hooks(),
-    abort = new AbortController();
-  const state = initial();
-  const pi = api({
-    on: events.on,
-    getFlag: (key) =>
-      key === "hand-client"
-        ? state.attached
-        : key === "hand-read-only" && state.restricted,
-    getActiveTools: () => (state.tools ? ["bash"] : []),
-  });
-  const review = setupContext(
-    pi,
-    () => state.enabled,
-    undefined,
-    undefined,
-    undefined,
-    () => state.installed,
-  );
-  const notices: Array<string> = [];
-  const ctx = {
-    ...context({
-      mode: "rpc",
-      hasUI: true,
-      isIdle: () => state.idle,
-      hasPendingMessages: () => state.pending,
-      isProjectTrusted: () => state.trusted,
-      signal: abort.signal,
-      ui: { notify: (t) => notices.push(t) },
-    }),
-    cwd: sm.getCwd(),
-    sessionManager: sm,
-  };
-  const pages: Array<ReturnType<typeof objectJSON>> = [];
-  let scans = 0;
-  const project = sm.buildSessionProjection.bind(sm);
-  sm.buildSessionProjection = (...args) => {
-    scans++;
-    return project(...args);
-  };
-  async function run(change = () => {}, mode = "all", at = "history") {
-    ctx.ui.select = select(pages, change, mode, at);
-    await review("review", ctx);
-    return pages.map((p) => p.page ?? "list");
-  }
-  return {
-    // Every sentence the user gets: over the list, or after it has closed.
-    said: () => [
-      ...pages.flatMap((p) => (p.reason ? [String(p.reason)] : [])),
-      ...notices,
-    ],
-    ctx,
-    state,
-    run,
-    pages,
-    abort,
-    revision: () => events.fire("session_tree", {}, ctx),
-    scans: () => scans,
-  };
-}
 test("ordinary inspector opens once, no history scan or numeric payload", async () => {
   const h = host(complete().sm);
   expect(await h.run(undefined, "cancel")).toEqual(["list"]);
@@ -150,9 +49,7 @@ test("invalid filter, obsolete snapshot and untrusted or restricted entry open n
   for (const mode of ["[true]", "[-1]", "{}", "[999]", "[0,0]", "["]) {
     const h = host(complete().sm);
     expect(await h.run(undefined, mode)).toEqual(["list", "resume"]);
-    expect(h.said()).toEqual([
-      "History could not read this list. Press H to try again.",
-    ]);
+    expect(h.said()).toEqual([noPage]);
   }
   const old = host(complete().sm);
   expect(await old.run(undefined, "stale")).toEqual(["list"]);
@@ -224,6 +121,51 @@ test("History with nothing to show says so over the list", async () => {
     "History is empty: no model response here yet. Send a prompt first.",
   ]);
 });
+function fail() {
+  throw Error("Synthetic failure");
+}
+test("after a compaction nothing is left to chart, which is not an unused session", async () => {
+  const { sm } = complete();
+  const kept = sm.appendMessage(user);
+  sm.appendCompaction("Synthetic checkpoint", kept, 1000);
+  const h = host(sm);
+  expect(await h.run()).toEqual(["list", "resume"]);
+  expect(h.said()).toEqual(["No model responses left to chart."]);
+});
+for (const at of ["history", "working", "chart"]) {
+  test(`a page that fails at ${at} goes back to the list, and blames no change`, async () => {
+    const h = host(complete().sm);
+    const path = await h.run(fail, "all", at);
+    expect(path.slice(-2)).toEqual([at, "resume"]);
+    expect(h.said()).toEqual([noPage]);
+  });
+}
+test("if not even the list comes back, the reason is still not a change", async () => {
+  const h = host(complete().sm);
+  await h.run(fail, "all", "resume");
+  expect(h.said()).toEqual([historyFailed]);
+});
+for (const trusted of [true, false]) {
+  test(`an edit answered on the list after History is ${trusted ? "asked about and saved" : "refused once trust is gone"}`, async () => {
+    const h = host(complete().sm);
+    const asked: Array<string> = [];
+    h.ctx.ui.confirm = async (title) => {
+      asked.push(title);
+      return true;
+    };
+    await h.run(
+      () => {
+        h.state.trusted = trusted;
+      },
+      "all",
+      "resume",
+      "d",
+    );
+    expect(asked).toHaveLength(trusted ? 1 : 0);
+    expect(h.writes).toHaveLength(trusted ? 1 : 0);
+    expect(h.said().includes(historyClosed)).toBe(!trusted);
+  });
+}
 test("History that cannot trust the records says so over the list", async () => {
   const { sm } = complete();
   const h = host(sm);

@@ -1,5 +1,9 @@
 import { questionTitle } from "../src/question.ts";
-import { draftProgress, historyClosed } from "../src/context/inspector.ts";
+import {
+  draftProgress,
+  historyClosed,
+  historyFailed,
+} from "../src/context/inspector.ts";
 import type { Edit } from "../src/client-channel.ts";
 import type { Client, Controls } from "./client.ts";
 import type {
@@ -142,7 +146,7 @@ export class Events {
 
   private notify(e: Extract<RpcExtensionUIRequest, { method: "notify" }>) {
     const { chat, dialog } = this.client;
-    if (e.message === historyClosed) {
+    if ([historyClosed, historyFailed].includes(e.message)) {
       // Pi has said it, so the client does not.
       dialog.discardHistory();
     }

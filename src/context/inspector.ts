@@ -8,6 +8,9 @@ export const contextClosed =
   "Context closed: its session was left. Enter /context to look again.";
 export const historyClosed =
   "History closed: the session or its settings changed. Enter /context to look again.";
+// Where nothing shows that either did.
+export const historyFailed =
+  "History could not load. Enter /context to try again.";
 export interface Block {
   kind: "markdown" | "bash" | "json" | "note" | "argument";
   label: string;

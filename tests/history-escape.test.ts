@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Component } from "@earendil-works/pi-tui";
-import { historyClosed, inspectorTitle } from "../src/context/inspector.ts";
+import { historyFailed, inspectorTitle } from "../src/context/inspector.ts";
 import { dialogs } from "../tui/dialog.ts";
 import { fixture } from "./session-fixture.ts";
 import { required } from "./required.ts";
@@ -241,7 +241,7 @@ test("a reason with another list's token opens nothing", () => {
   dialog.escape();
   ask("resume", { page: "resume", token: "other", reason: "No" });
   expect(dialog.active).toBe(false);
-  expect(told).toEqual([historyClosed]);
+  expect(told).toEqual([historyFailed]);
 });
 test("a page that comes after History was dropped closes with one sentence", () => {
   const { dialog, ask, replies, told } = start(true);
@@ -251,7 +251,7 @@ test("a page that comes after History was dropped closes with one sentence", () 
   ask("late", { page: "chart", token: "f" });
   expect(dialog.active).toBe(false);
   expect(replies.at(-1)).toBe("late:cancelled");
-  expect(told).toEqual([historyClosed]);
+  expect(told).toEqual([historyFailed]);
 });
 test("blocked List keeps Esc available to clear an active search", () => {
   const { dialog, resize, draw, ask, key, replies, before } = start(false);

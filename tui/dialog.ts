@@ -8,6 +8,7 @@ import {
   contextClosed,
   draftProgress,
   historyClosed,
+  historyFailed,
   inspectorTitle,
 } from "../src/context/inspector.ts";
 import { reviewPrefix, response } from "../src/context/batch.ts";
@@ -61,6 +62,10 @@ const noExtras: Required<Extras> = {
   note: () => undefined,
   tell: () => {},
 };
+const limit = (q: Question, close: () => void) =>
+  "timeout" in q && q.timeout !== undefined
+    ? setTimeout(close, q.timeout)
+    : undefined;
 export function dialogs(
   ui: TUI,
   send: (reply: RpcExtensionUIResponse) => void,
@@ -71,6 +76,8 @@ export function dialogs(
   const content = new Container();
   const host = inspectorHost(ui, cancel);
   let pending: Question | undefined;
+  // It came from the context list, or from a question that did.
+  let listed = false;
   let backdrop: Backdrop | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const view = dialogPanel(ui, content, () => pending, extras.note);
@@ -86,6 +93,7 @@ export function dialogs(
     if (pending) {
       send({ type: "extension_ui_response", id: pending.id, cancelled: true });
       close();
+      listed = false;
     }
   }
   function ask(q: Question) {
@@ -94,30 +102,28 @@ export function dialogs(
       return send(collision(q));
     }
     pending = q;
-    if ("timeout" in q && q.timeout !== undefined) {
-      timer = setTimeout(close, q.timeout);
-    }
+    timer = limit(q, close);
     const previous = backdrop;
     backdrop = undefined;
     const ready = () => pending === q && view.readable();
-    const capture = () => (backdrop = view.capture());
+    const capture = () => {
+      backdrop = view.capture();
+      listed = true;
+    };
     const base = { host, ui, content, ready, send, close, view };
     focusQuestion({ ...base, ...extras, cancel, previous, capture }, q);
   }
   return {
     panel: view.panel,
     ask,
-    finishDraft(token: string | undefined, title = draftProgress) {
-      if (matchesProgress(title, pending, token)) {
-        close();
-      }
-    },
+    finishDraft: (token: string | undefined, title = draftProgress) =>
+      matchesProgress(title, pending, token) && close(),
     cancel,
     escape: host.escape,
     discardHistory: host.discard,
     // The list or a page of a session that was left shows nothing any more, and
     // takes no answer. Returns what to tell the user.
-    leaveContext: () => leave(pending, host, cancel),
+    leaveContext: () => leave(pending, listed, host, cancel),
     readable: view.readable,
     get active() {
       return !!pending;
@@ -129,10 +135,12 @@ const isHistory = (q: Question) =>
   q.method === "select" && q.title === inspectorTitle && historyPage(q.options);
 function leave(
   q: Question | undefined,
+  listed: boolean,
   host: ReturnType<typeof inspectorHost>,
   cancel: () => void,
 ) {
-  if (q?.method !== "select" || q.title !== inspectorTitle) {
+  const page = q?.method === "select" && q.title === inspectorTitle;
+  if (!q || !(page || listed)) {
     return host.discard() ? historyClosed : undefined;
   }
   cancel();
@@ -212,7 +220,7 @@ function focusInspector(
   const picker = host.select(q.options, choose, ready);
   if (!picker) {
     if (isHistory(q)) {
-      tell(historyClosed);
+      tell(historyFailed);
     }
     send({ type: "extension_ui_response", id: q.id, cancelled: true });
     close();
