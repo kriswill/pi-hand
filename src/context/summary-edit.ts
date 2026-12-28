@@ -1,6 +1,7 @@
 // Writing one summary, by hand or from a draft of the model.
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { pairSource } from "./browser.ts";
+import { quoted } from "./impact.ts";
 import type { Pair } from "./inventory.ts";
 import { readView, validModelSummary, validSummary } from "./projection.ts";
 import { draft } from "./summary-draft.ts";
@@ -29,6 +30,7 @@ export async function summarize(
   source: string,
   valid: () => boolean,
   agent: boolean,
+  name: string,
   previous: string,
   propose: (text: string) => Promise<string | undefined>,
   account: Account,
@@ -46,13 +48,11 @@ export async function summarize(
       pairSource(live, pair) === source
     );
   };
+  const title = `Summary of ${quoted(name)} · up to 500 characters · Enter reviews`;
   const mine = agent ? undefined : kept.get(id);
   const text = agent
-    ? await draft(ctx, source, fresh, propose, account)
-    : await ctx.ui.editor(
-        "Summary for future requests · one line, up to 500 UTF-16 units",
-        mine?.text ?? previous,
-      );
+    ? await draft(ctx, source, fresh, propose, account, title)
+    : await ctx.ui.editor(title, mine?.text ?? previous);
   if (text === undefined) {
     return;
   }

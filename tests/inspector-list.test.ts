@@ -440,8 +440,8 @@ test("Pi estimate stays distinct from working rows and Hive heat", () => {
       expect(header.includes("Pi estimate ~12,000 / 24,000 · 0 edits")).toBe(
         width >= 66,
       );
-      expect(header.includes("50%")).toBe(width >= 99);
-      expect(header.includes("% free")).toBe(hive && width >= 99);
+      expect(header).toMatch(/ 50% │$/u);
+      expect(header).not.toContain("free");
       expect(header.includes("Working ~")).toBe(hive && width < 66);
     }
   }

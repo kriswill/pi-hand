@@ -71,7 +71,6 @@ for (const prior of ["original", "manual", "author", "origin", "omitted"]) {
     const detail = show(text);
     expect(manager.getLeafId()).toBe(leaf);
     expect(detail).not.toMatch(/PRIVATE|OLD_TEXT|ONE|x{20}/);
-    expect(detail).toContain("Description: Review widths");
     const form =
       prior === "original"
         ? "Original"
@@ -80,9 +79,7 @@ for (const prior of ["original", "manual", "author", "origin", "omitted"]) {
           : prior === "manual"
             ? "Manual summary"
             : "Model summary";
-    expect(detail).toContain(
-      `Now: ${form} · call ${prior === "omitted" ? "returns" : "stays"}`,
-    );
+    expect(detail).toContain(`Now: ${form}. Call + result: ~${before} → `);
     save({ ...base, action: "summary", text });
     const after = cost();
     expect(detail).toContain(`~${before} → ~${after} tokens`);
@@ -118,12 +115,11 @@ test("operator-approved drafts compare the exact model projection without saving
   const view = readView(manager);
   const detail = editDetail(view, pair, draft, false);
   expect(manager.getLeafId()).toBe(leaf);
-  expect(detail).toContain("Now: Original · call stays.");
+  expect(detail).toContain("Now: Original. Call + result: ");
   expect(detail).toContain(
     "[Model summary of Bash output] Revised␠␠marker ⟨U+2420⟩",
   );
   expect(detail).not.toMatch(/PRIVATE|ONE|Manual/);
-  expect(editDetail(view, pair, draft, true)).toContain("Replace output with:");
   expect(() =>
     editDetail(view, pair, { ...draft, digest: "stale" }, false),
   ).toThrow();
@@ -131,22 +127,19 @@ test("operator-approved drafts compare the exact model projection without saving
   expect(detail).toContain(`~${before} → ~${cost()} tokens (larger)`);
   expect(readView(manager).manual.has(pair.id)).toBe(true);
 });
-test("undo and model-origin actions keep their old detail; stale identity fails", () => {
+test("every question shows before → after; stale identity fails", () => {
   const { manager, base, pair } = host();
   const view = readView(manager);
   const saved = { ...base, action: "summary" as const, text: "Prior" };
-  expect(editDetail(view, pair, saved, true)).toContain(
-    "3 output bytes. Replace output with: Prior",
-  );
-  expect(editDetail(view, pair, { ...saved, origin: "model" }, false)).toEqual(
-    editDetail(view, pair, saved, true),
-  );
+  const sizes = "Now: Original. Call + result: ~8 → ";
+  expect(editDetail(view, pair, saved, true)).toContain(sizes + "~17 tokens");
+  expect(editDetail(view, pair, saved, true)).toContain("] Prior\n");
   expect(
     editDetail(view, pair, { ...base, action: "restore" }, false),
-  ).toContain("Show the original call and output");
+  ).toContain(sizes + "~8 tokens");
   expect(
     editDetail(view, pair, { ...base, action: "exclude" }, false),
-  ).toContain("Omit both call and result");
+  ).toContain(sizes + "~0 tokens");
   expect(() =>
     editDetail(view, pair, { ...saved, digest: "stale" }, false),
   ).toThrow();

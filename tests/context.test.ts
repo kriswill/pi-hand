@@ -165,8 +165,8 @@ test("inspect and confirmation identify equal-sized pairs without leaking raw co
     hasPendingMessages: () => false,
     ui: {
       notify: (text: string) => notices.push(text),
-      confirm: async (_: string, detail: string) => {
-        previews.push(detail);
+      confirm: async (title: string, detail: string) => {
+        previews.push(`${title}\n${detail}`);
         return false;
       },
     },

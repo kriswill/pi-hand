@@ -5,8 +5,8 @@ import {
   resultLinks,
   protectedTitle,
 } from "./inspect-results.ts";
-import { lockFor } from "./impact.ts";
-import { imageKey, imageTarget } from "./image-edit.ts";
+import { lockFor, nameOf } from "./impact.ts";
+import { imageKey, imageTarget, imageTitle } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import {
   draftSource,
@@ -28,7 +28,6 @@ import { uncounted } from "./edit-display.ts";
 import { changedElsewhere, inLatest, ordinaryBash } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
 import { projectedRows, readView } from "./projection.ts";
-import { getImageDimensions } from "@earendil-works/pi-tui";
 import { photo, inspectorTitle } from "./inspector.ts";
 import type { Entry, Snapshot } from "./inspector.ts";
 import { present } from "../values.ts";
@@ -106,10 +105,7 @@ function commandEntry(
     id: pair.id,
     ...decisionInfo(view, pair.id),
     role: "Bash",
-    title:
-      pair.description === "No Bash description"
-        ? command.slice(0, 160).replaceAll(/\s+/g, " ")
-        : pair.description,
+    title: nameOf(view, pair),
     command,
     body,
     summary: active?.action === "summary" ? active.text : "",
@@ -183,11 +179,8 @@ function attachments(
     if (!picture) {
       continue;
     }
-    const { data, mimeType } = picture;
-    const dims = getImageDimensions(data, mimeType);
-    const bytes = Buffer.from(data, "base64").length;
-    const format = mimeType.slice(6).toUpperCase();
-    const title = `${format} · ${dims ? `${dims.widthPx}×${dims.heightPx}` : "Unknown dimensions"}`;
+    const bytes = Buffer.from(picture.data, "base64").length;
+    const title = imageTitle(picture);
     const id = imageKey(row.id, i);
     const omitted = view.images.has(id);
     const target = older ? imageTarget(row, i, !omitted) : undefined;
@@ -459,6 +452,7 @@ async function bashSelection(
       source,
       valid,
       action === "s",
+      entry.title,
       entry.summary,
       show,
       account,

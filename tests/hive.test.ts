@@ -403,7 +403,7 @@ test("dimensions fade nonmatches without moving matches or changing capacity", (
   m.snapshot.percent = 93;
   const draw = () => ui.view.render(m, 108, 44);
   const initial = draw();
-  expect(plain(required(initial[1]))).toContain("7% free");
+  expect(plain(required(initial[1]))).toMatch(/█ 93% │$|░ 93% │$/u);
   const hits = ui.view.cells.slice();
   const shell = required(
     hits.find(
@@ -422,9 +422,9 @@ test("dimensions fade nonmatches without moving matches or changing capacity", (
   expect(ui.view.cellAt(shell.x, shell.y)).toBeDefined();
   expect(ui.view.cellAt(others.x, others.y)).toBeUndefined();
   expect(filtered[others.y]).not.toEqual(initial[others.y]);
-  expect(plain(required(filtered[1]))).toContain("7% free");
+  expect(plain(required(filtered[1]))).toMatch(/█ 93% │$|░ 93% │$/u);
   m.snapshot.percent = null;
-  expect(plain(required(draw()[1]))).not.toContain("% free");
+  expect(plain(required(draw()[1]))).not.toContain("%");
 });
 
 test("each cell has an exact hit, hjkl mirrors arrows and b returns to the list", () => {

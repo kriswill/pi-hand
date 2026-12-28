@@ -22,10 +22,9 @@ export function whyBusy(
   pi: ExtensionAPI,
   ctx: ExtensionContext,
   running: string,
+  waiting = "Prompts are waiting. Send or remove them before changing the context.",
 ) {
-  return ctx.isIdle() && promptsWait(pi, ctx)
-    ? "Prompts are waiting. Send or remove them before changing the context."
-    : running;
+  return ctx.isIdle() && promptsWait(pi, ctx) ? waiting : running;
 }
 // An instance that replaces another assumes the worst until the client answers.
 export function askWaiting(

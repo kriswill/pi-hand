@@ -136,46 +136,67 @@ function compactHeat(m: InspectorModel, width: number) {
     `${h.original ? "Orig" : width > 40 ? "Working" : "Now"} ~${value ?? "?"}`,
   );
 }
+// How much is used, as on the prompt line.
 function capacity(pct: number, hive: boolean) {
-  const filled = Math.round(pct / 5);
-  if (!hive) {
-    return (
-      "   " +
-      accent("━".repeat(filled)) +
-      dim("─".repeat(20 - filled)) +
-      ` ${Math.round(pct)}%`
-    );
-  }
+  const filled = Math.max(0, Math.min(20, Math.round(pct / 5)));
+  const [full, empty] = hive ? ["█", "░"] : ["━", "─"];
   return (
     "   " +
-    accent("█".repeat(filled)) +
-    dim("░".repeat(20 - filled)) +
-    ` ${100 - Math.round(pct)}% free`
+    accent(full.repeat(filled)) +
+    dim(empty.repeat(20 - filled)) +
+    ` ${Math.round(pct)}%`
   );
 }
+const short = (n: number) =>
+  n < 1000 ? String(n) : `${(n / 1000).toFixed(n < 9950 ? 1 : 0)}k`;
 // Beside Pi's number, never added to it: Pi has not seen these edits yet.
-function since({ snapshot: { uncounted = 0 } }: InspectorModel) {
-  const size = Math.abs(uncounted).toLocaleString("en-US");
+function since({ snapshot }: InspectorModel, brief = false) {
+  const { uncounted = 0 } = snapshot;
+  const n = Math.abs(uncounted);
+  const size = brief ? short(n) : n.toLocaleString("en-US");
   return uncounted ? ` ${uncounted < 0 ? "−" : "+"}${size}` : "";
+}
+// The total in as many words as fit, and always the share that is used.
+function totals(m: InspectorModel, room: number) {
+  const { usage, percent } = m.snapshot;
+  const share = percent === null ? "" : ` · ${Math.round(percent)}%`;
+  const value = usage.replace(/ tokens$/, "").replace(" / ", `${since(m)} / `);
+  const edits = `${m.edits} edit${m.edits === 1 ? "" : "s"}`;
+  if (!usage.startsWith("~")) {
+    return [`${value} · ${edits}`, value].find((t) => t.length <= room) ?? "";
+  }
+  const total = Number(usage.slice(1).split(" ")[0]?.replaceAll(",", ""));
+  const brief = `~${short(total)}${since(m, true)}`;
+  return (
+    [
+      `Pi estimate ${value} · ${edits}${share}`,
+      `Pi est. ${value} · ${edits}${share}`,
+      `Pi est. ${value}${share}`,
+      `Pi est. ${brief}${share}`,
+      brief + share,
+    ].find((text) => visibleWidth(text) <= room) ?? share.slice(3)
+  );
 }
 function summary(m: InspectorModel, width: number) {
   const at = m.rows.length ? m.position + 1 : 0;
-  const pct = m.snapshot.percent;
-  const meter = width >= 99 && pct !== null ? capacity(pct, m.mapping) : "";
+  const { percent } = m.snapshot;
   const title = accent(m.mapping ? "◈ Hive" : "◈ Context");
-  const count = at ? `${at}/${m.rows.length}` : "";
-  const edits = `${m.edits} edit${m.edits === 1 ? "" : "s"}`;
-  const value = m.snapshot.usage
-    .replace(/ tokens$/, "")
-    .replace(" / ", `${since(m)} / `);
-  const label = `${value} · ${edits}`;
-  const room = width - 4 - visibleWidth(title + "   " + count + meter);
-  const prefix =
-    visibleWidth(`Pi estimate ${label}`) < room ? "Pi estimate " : "Pi est. ";
-  const usage = paint("muted", value.startsWith("~") ? prefix + label : label);
-  const right = width >= 66 ? `${usage}${meter}` : compactHeat(m, width);
+  const left = title + (at ? `   ${at}/${m.rows.length}` : "");
+  const bar = width >= 99 && percent !== null;
+  const meter = bar ? capacity(percent, m.mapping) : "";
+  const heat = width < 66 ? compactHeat(m, width) : "";
+  const room =
+    width -
+    7 -
+    visibleWidth(left + meter) -
+    (heat ? visibleWidth(heat) + 3 : 0);
+  const text = totals(m, room);
+  // The bar already ends with the percentage.
+  const usage = bar ? text.replace(/ · \d+%$/, "") : text;
+  const right =
+    [heat, usage && paint("muted", usage)].filter(Boolean).join("   ") + meter;
   return frame(
-    ` ${fit(title + "   " + count, width - 4 - visibleWidth(right))}${right} `,
+    ` ${fit(left, width - 4 - visibleWidth(right))}${right} `,
     width,
   );
 }

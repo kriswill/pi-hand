@@ -33,14 +33,10 @@ async function change(key: string, omitted: boolean) {
   keys("g");
   await waitFor(omitted ? "d Omit" : "r Restore");
   keys(key);
-  await waitFor(
-    omitted
-      ? "Omit image in future requests?"
-      : "Restore image in future requests?",
-  );
+  await waitFor(omitted ? "Omit ‹" : "Restore ‹");
   const modal = await waitFor("[ No ]");
   assert.doesNotMatch(modal, /Type yes|Esc to cancel/);
-  assert.match(modal, /Original history stays saved/);
+  assert.match(modal, /Original stays on branch/);
   keys("\u001b[C");
   await waitFor("[ Yes ]");
   keys("Enter");

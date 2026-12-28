@@ -1,4 +1,4 @@
-import { editDetail, reversal } from "./impact.ts";
+import { editDetail, editTitle, imageQuestion, nameOf } from "./impact.ts";
 import { liveImage } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import { present } from "../values.ts";
@@ -200,7 +200,7 @@ async function execute(request: Request) {
 async function executeEdit(request: Request, view: View) {
   const { args, notify } = request;
   if (args === "undo" && view.imageUndo) {
-    await editImage(request, view.imageUndo, view);
+    await editImage(request, view.imageUndo, view, true);
     return;
   }
   const decision = proposal(view, args);
@@ -229,6 +229,13 @@ function recordUsage(request: Request, record: Parameters<Account>[0]) {
     ? { ...request, leaf: entry.id }
     : request;
 }
+const whyClosed = ({ pi, ctx }: Request) =>
+  whyBusy(
+    pi,
+    ctx,
+    "Review context when the current task is finished.",
+    "The Studio opens when no prompts wait · ↑ review",
+  );
 async function review(request: Request, view: View) {
   const { ctx, notify, state, session, manager, enabled, pi } = request;
   const idle = () => ctx.isIdle() && !promptsWait(pi, ctx);
@@ -238,9 +245,7 @@ async function review(request: Request, view: View) {
     );
   }
   if (!ctx.hasUI || !idle() || state.reviewing) {
-    return notify(
-      whyBusy(pi, ctx, "Review context when the current task is finished."),
-    );
+    return notify(whyClosed(request));
   }
   const token = crypto.randomUUID(),
     gate = state.history;
@@ -291,7 +296,7 @@ function applySelection(
   choice: NonNullable<Awaited<ReturnType<typeof pickContext>>>,
 ) {
   if (typeof choice !== "string" && "v" in choice) {
-    return editImage(request, choice, choice === view.imageUndo && view);
+    return editImage(request, choice, view, choice === view.imageUndo);
   }
   const selected = typeof choice === "string" ? choice : choice.args;
   const { notify } = request;
@@ -369,8 +374,14 @@ async function edit(request: Request, view: View, decision: Decision) {
   const pair = present(view.pairs.get(decision.id));
   const confirmed = await confirm(
     request,
-    `${reversal(request.args === "undo" && view)}Context: ${decision.action === "exclude" ? "omit" : decision.action} Bash pair ${pair.id} + ${pair.result}?`,
-    editDetail(view, pair, decision, request.args === "undo", !!request.kept),
+    editTitle(
+      view,
+      // Only the Studio shows a command that says nothing about itself.
+      request.kept ? nameOf(view, pair) : pair.description,
+      decision,
+      request.args === "undo",
+    ),
+    editDetail(view, pair, decision, !!request.kept),
   );
   if (!confirmed) {
     return;
@@ -399,17 +410,12 @@ async function edit(request: Request, view: View, decision: Decision) {
 async function editImage(
   request: Request,
   decision: ImageEdit,
-  undoing: View | false,
+  view: View,
+  undoing: boolean,
 ) {
   const { ctx, manager, state, pi } = request;
-  const { id, index, omit } = decision;
-  if (
-    !(await confirm(
-      request,
-      `${reversal(undoing)}${omit ? "Omit" : "Restore"} image in future requests?`,
-      `User message ${id}, part ${index + 1}.\n${omit ? "Replace only this image with a text marker." : "Send this image again."}\nOriginal history stays saved.`,
-    ))
-  ) {
+  const { omit } = decision;
+  if (!(await confirm(request, ...imageQuestion(view, decision, undoing)))) {
     return;
   }
   if (!liveImage(readView(manager).rows, decision)) {

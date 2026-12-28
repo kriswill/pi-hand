@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { getImageDimensions } from "@earendil-works/pi-tui";
+import type { Photo } from "./inspector.ts";
 import { field } from "../values.ts";
 import type { Row } from "./inventory.ts";
 export type ImageEdit = {
@@ -8,6 +10,11 @@ export type ImageEdit = {
   digest: string;
   omit: boolean;
 };
+export function imageTitle({ data, mimeType }: Photo) {
+  const dims = getImageDimensions(data, mimeType);
+  const size = dims ? `${dims.widthPx}×${dims.heightPx}` : "Unknown dimensions";
+  return `${mimeType.slice(6).toUpperCase()} · ${size}`;
+}
 export function imageKey(id: string, index: number) {
   return `${id}:image:${index}`;
 }

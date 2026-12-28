@@ -5,6 +5,11 @@ import {
 } from "@earendil-works/pi-tui";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type { ContextEvent } from "@earendil-works/pi-coding-agent";
+import { purpose } from "../intent.ts";
+import { localText } from "./browser.ts";
+import { imageKey, imageTitle, projectImages } from "./image-edit.ts";
+import type { ImageEdit } from "./image-edit.ts";
+import { photo } from "./inspector.ts";
 import type { Pair } from "./inventory.ts";
 import { projectedRows } from "./projection.ts";
 import type { Decision, readView } from "./projection.ts";
@@ -187,54 +192,96 @@ function projectedText(next: Array<Message>, decision: Summary) {
   }
   return block.text;
 }
-function summaryComparison(
-  view: View,
-  pair: Pair,
-  decision: Summary,
-  keeps: boolean,
-) {
+function comparison(view: View, pair: Pair, decision: Decision) {
   const previous = view.active.get(pair.id);
-  const now = pairMessages(view, pair, previous);
-  const next = pairMessages(view, pair, decision);
-  if (decision.id !== pair.id || decision.digest !== pair.digest) {
-    throw new Error("Unverified pair");
-  }
-  const text = projectedText(next, decision);
-  const before = count(now),
-    after = count(next);
+  const before = count(pairMessages(view, pair, previous));
+  const after = count(
+    pairMessages(
+      view,
+      pair,
+      decision.action === "restore" ? undefined : decision,
+    ),
+  );
+  return `Now: ${currentForm(previous)}. Call + result: ${change(before, after)}`;
+}
+function change(before: number | undefined, after: number | undefined) {
   const larger =
     before !== undefined && after !== undefined && after > before
       ? " (larger)"
       : "";
-  const call = previous?.action === "exclude" ? "call returns" : "call stays";
-  return [
-    // It only names the pair. The replacement below is always whole.
-    `Description: ${stripTerminalSequences(truncateToWidth(pair.description, 56, "…"))}`,
-    `Now: ${currentForm(previous)} · ${call}. Call + result: ${tokens(before)} → ${tokens(after)} tokens${larger}`,
-    displayResult(text),
-    keeps
-      ? "Original stays on branch. No keeps this text for e."
-      : "Original stays on branch.",
-  ].join("\n");
+  return `${tokens(before)} → ${tokens(after)} tokens${larger}`;
 }
 
-export const reversal = (view: View | false) =>
+// The entry's name in the inspector: what the command is for, or the command.
+export function nameOf(view: View, pair: Pair) {
+  if (pair.description !== purpose(undefined)) {
+    return pair.description;
+  }
+  const row = view.rows.find((r) => r.id === pair.id);
+  const call =
+    row?.message.role === "assistant" ? row.message.content[0] : undefined;
+  const command =
+    call?.type === "toolCall" ? call.arguments?.command : undefined;
+  return typeof command === "string"
+    ? localText(command).slice(0, 160).replaceAll(/\s+/g, " ").trim()
+    : pair.description;
+}
+export const quoted = (name: string) =>
+  `‹${stripTerminalSequences(truncateToWidth(name, 40, "…"))}›`;
+const verbs = { exclude: "Omit", restore: "Restore", summary: "Shorten" };
+export const editTitle = (
+  view: View,
+  name: string,
+  { action }: Decision,
+  undo: boolean,
+) => `${reversal(undo && view)}${verbs[action]} ${quoted(name)}?`;
+
+const reversal = (view: View | false) =>
   view ? (view.redo ? "Redo: " : "Undo: ") : "";
+const stays = "Original stays on branch.";
 export function editDetail(
   view: View,
   pair: Pair,
   decision: Decision,
-  undo: boolean,
   keeps = false,
 ) {
-  if (!undo && decision.action === "summary" && !decision.origin) {
-    return summaryComparison(view, pair, decision, keeps);
+  if (decision.id !== pair.id || decision.digest !== pair.digest) {
+    throw new Error("Unverified pair");
   }
-  const detail =
-    decision.action === "summary"
-      ? `Replace output with: ${decision.text}`
-      : decision.action === "exclude"
-        ? "Omit both call and result from model requests."
-        : "Show the original call and output to the model.";
-  return `Description: ${pair.description}\n${pair.bytes} output bytes. ${detail}\nOriginal history stays on this branch. The decision is saved.`;
+  const sizes = comparison(view, pair, decision);
+  if (decision.action !== "summary") {
+    return decision.action === "exclude"
+      ? `${sizes}\nThe model gets neither the command nor its output.\n${stays}`
+      : `${sizes}\nThe model gets the original command and output again.`;
+  }
+  const text = projectedText(pairMessages(view, pair, decision), decision);
+  return [
+    sizes,
+    displayResult(text),
+    keeps ? `${stays} No keeps this text for e.` : stays,
+  ].join("\n");
+}
+export function imageQuestion(
+  view: View,
+  edit: ImageEdit,
+  undo: boolean,
+): [title: string, detail: string] {
+  const row = view.rows.find((r) => r.id === edit.id);
+  const content = row?.message.role === "user" ? row.message.content : [];
+  const picture = photo(content[edit.index]);
+  const name = picture ? imageTitle(picture) : "image";
+  const images = new Map(view.images);
+  const key = imageKey(edit.id, edit.index);
+  const size = () =>
+    row && count([projectImages(edit.id, row.message, images)]);
+  const before = size();
+  if (edit.omit) {
+    images.set(key, edit);
+  } else {
+    images.delete(key);
+  }
+  return [
+    `${reversal(undo && view)}${edit.omit ? "Omit" : "Restore"} ${quoted(name)}?`,
+    `Message with image: ${change(before, size())}\n${edit.omit ? "The model gets a short text marker instead of this image." : "The model gets this image again."}\n${stays}`,
+  ];
 }

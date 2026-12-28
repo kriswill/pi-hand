@@ -95,7 +95,7 @@ function summary(
   text: string | undefined,
 ): Decision | string {
   if (!validSummary(text)) {
-    return "Supply a single-line summary (1–500 UTF-16 units).";
+    return "Supply a single-line summary (1–500 characters).";
   }
   return { v: 1, id, digest, action: "summary", text };
 }

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { stripTerminalSequences as plain } from "@earendil-works/pi-tui";
-import { editDetail } from "../src/context/impact.ts";
+import { editDetail, quoted } from "../src/context/impact.ts";
 import { readView } from "../src/context/projection.ts";
 import {
   assistant,
@@ -39,7 +39,7 @@ function ask(text: string, description: string) {
     view,
     pair,
     { v: 1, id, digest, action: "summary", text },
-    false,
+    true,
   );
   const { client, sent, keys } = fixture();
   const { ui, dialog } = client;
@@ -51,7 +51,7 @@ function ask(text: string, description: string) {
     type: "extension_ui_request",
     method: "confirm",
     id: "save",
-    title: "Context: summary Bash pair 1234abcd + 1234abce?",
+    title: `Undo: Shorten ${quoted("漢".repeat(40))}?`,
     message,
   });
   const draw = (width = columns, height = rows) => {
