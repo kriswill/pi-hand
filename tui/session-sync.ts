@@ -199,7 +199,7 @@ export class SessionSync {
       drafts.changeSession(e.data.sessionId, this.approved);
       this.client.run.queued = 0;
       session.usage = null;
-      session.observedSession = undefined;
+      session.observedSession = session.origin = undefined;
       edit.finish();
       stats.pressure.reset();
       this.checkArrival();

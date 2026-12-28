@@ -83,7 +83,9 @@ export class Forks {
   private start(entryId?: string) {
     const from = this.place();
     this.sync.replace(entryId ? { entryId } : "clone", (text) => {
-      const file = this.client.session.state?.sessionFile;
+      const { session } = this.client;
+      const file = session.state?.sessionFile;
+      session.origin = { ...from, copied: true };
       this.receipt(
         [
           ["Forked from ", from],
@@ -108,7 +110,7 @@ export class Forks {
     return [
       placed
         ? "Stopped before this prompt. Its text is back in the editor, pictures are not."
-        : "Stopped before a prompt that is held for /recover.",
+        : "Stopped before a prompt. Its text is held for /recover, pictures are not.",
       ...(mark
         ? [`It starts with ${mark}, so > keeps it from running as a command.`]
         : []),

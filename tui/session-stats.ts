@@ -4,6 +4,7 @@ import type {
   RpcSessionState,
   RpcResponse,
 } from "@earendil-works/pi-coding-agent";
+import { existsSync } from "node:fs";
 import { pressureNotice, pressureWatch } from "./pressure.ts";
 import { shortIds } from "./resume.ts";
 import { findOrigin } from "./session-file.ts";
@@ -96,9 +97,10 @@ export class SessionStats {
   ) {
     const { config, ui, chat, session, redraw } = this.client;
     const file = state?.sessionFile;
-    const origin = file
-      ? await findOrigin(config.cwd, file).catch(() => undefined)
-      : undefined;
+    const origin =
+      file && existsSync(file)
+        ? await findOrigin(config.cwd, file).catch(() => undefined)
+        : session.origin;
     if (
       state?.sessionId === stats.sessionId &&
       state.sessionId === session.state?.sessionId

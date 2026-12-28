@@ -1,6 +1,6 @@
 // Forks on real Pi: what is on the screen, in the files and in the next request.
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { agent } from "./packaged-workspace.ts";
 import type { Lab } from "./queue-lab.ts";
@@ -123,6 +123,58 @@ export const forking: Record<string, Scene> = {
       await lab.sees("END-2");
       lab.got(["ONE MORE"]);
       assert.equal(files().size, saved + 1);
+    },
+  },
+  "/status in a fork that is not saved yet": {
+    async run(lab) {
+      await ask(lab, "ONE");
+      await rename(lab, "Valve B");
+      lab.keys("/fork", "Enter");
+      await lab.sees("Before: ONE");
+      lab.keys("Down", "Enter");
+      const [original, fork] = await receipt(
+        lab,
+        "Valve B",
+        "Valve B · fork 1",
+      );
+      const row = new RegExp(
+        `ID +${fork}\\n Fork of +${original} · Valve B$`,
+        "mu",
+      );
+      lab.keys("C-c");
+      await lab.sees("Ask anything");
+      assert.equal(files().has(fork), false);
+      lab.keys("/status", "Enter");
+      await lab.sees(row);
+      // It belongs to this session only, and the next one has no file either.
+      lab.keys("/new", "Enter");
+      await lab.gone("Fork of");
+      await lab.idle();
+      lab.keys("/status", "Enter");
+      await lab.sees(/^ ID +[0-9a-f]{8}$/mu);
+      assert.doesNotMatch(lab.terminal.screen(), /Fork of/u);
+    },
+  },
+  "an original with a file name of its own keeps its ID": {
+    async run(lab) {
+      await ask(lab, "ONE");
+      const [dir = ""] = readdirSync(sessions);
+      const [name = ""] = readdirSync(join(sessions, dir));
+      const id = "01a2bb0c-d00f-7354-8ea8-1a5f1f578503";
+      writeFileSync(
+        join(sessions, dir, "other.jsonl"),
+        readFileSync(join(sessions, dir, name), "utf8").replace(
+          /"id":"[^"]+"/u,
+          `"id":"${id}"`,
+        ),
+      );
+      await resume(lab, "1f578503", /Now in 1f578503/u);
+      await rename(lab, "Custom");
+      const [, fork] = await clone(lab, "Custom", "Custom · fork 1");
+      lab.keys("/status", "Enter");
+      await lab.sees(
+        new RegExp(`ID +${fork}\\n Fork of +1f578503 · Custom$`, "mu"),
+      );
     },
   },
   "a returned prompt that looks like a command is sent, not run": {

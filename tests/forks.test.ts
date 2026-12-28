@@ -253,7 +253,7 @@ test("text typed while Pi forks stays, and the prompt waits for /recover", async
   f.load("99923ccc");
   expect(f.editor.getText()).toBe("typed");
   expect(f.text()).toContain(
-    "Stopped before a prompt that is held for /recover.",
+    "Stopped before a prompt. Its text is held for /recover, pictures are not.",
   );
   f.editor.setText("");
   f.submit("/recover");

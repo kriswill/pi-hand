@@ -4,7 +4,7 @@ import { open } from "node:fs/promises";
 import { basename, dirname } from "node:path";
 import { field, objectJSON } from "../src/values.ts";
 import type { JsonObject } from "../src/values.ts";
-import { shortIds } from "./resume.ts";
+import { sessionHeader, shortIds } from "./resume.ts";
 import { clean } from "./view-style.ts";
 
 // The session that this one was opened from. Without a copied entry it is not a
@@ -103,9 +103,19 @@ const parentOf = ({ type, parentSession }: JsonObject) =>
     ? parentSession
     : undefined;
 
-// Pi's file names hold the ID, so a moved original still has one.
-export const fileId = (path: string) =>
-  /_([a-f0-9-]{36})\.jsonl$/iu.exec(basename(path))?.[1];
+// Pi's file names hold the ID, so a moved original still has one. For another
+// name, open the file, but only beside the session.
+export function parentId(path: string, file: string) {
+  const named = /_([a-f0-9-]{36})\.jsonl$/iu.exec(basename(path))?.[1];
+  try {
+    return (
+      named ??
+      (dirname(path) === dirname(file) ? sessionHeader(path)?.id : undefined)
+    );
+  } catch {
+    return undefined;
+  }
+}
 
 async function savedName(path: string) {
   let name: unknown;
@@ -123,7 +133,7 @@ export async function findOrigin(cwd: string, file: string) {
     return;
   }
   const { parent, copied } = start;
-  const id = fileId(parent);
+  const id = parentId(parent, file);
   // Only this project's sessions are opened for their name.
   const name =
     dirname(parent) === dirname(file)

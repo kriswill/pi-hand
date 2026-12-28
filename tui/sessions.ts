@@ -3,7 +3,7 @@ import type { SessionInfo } from "@earendil-works/pi-coding-agent";
 import { lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { sessionPath, shortIds } from "./resume.ts";
-import { fileId, oneLine, startedFrom } from "./session-file.ts";
+import { oneLine, parentId, startedFrom } from "./session-file.ts";
 import { families } from "./session-list.ts";
 import type { Saved } from "./session-list.ts";
 
@@ -67,7 +67,7 @@ export async function projectSessions(cwd: string, active: string) {
     }
     const start = await startedFrom(path).catch(() => undefined);
     s.parent = sessions.get(sessionPath(from));
-    const id = s.parent?.id ?? fileId(from);
+    const id = s.parent?.id ?? parentId(from, path);
     s.origin = {
       id: id && short(id),
       name: s.parent ? s.parent.name : "Original not in this project",

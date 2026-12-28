@@ -4,7 +4,9 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -15,6 +17,7 @@ import { stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
 import { CommandMenu } from "../tui/commands.ts";
 import { middle, sessionItems, when } from "../tui/session-list.ts";
 import type { Saved } from "../tui/session-list.ts";
+import { findOrigin } from "../tui/session-file.ts";
 import { projectSessions } from "../tui/sessions.ts";
 import { required } from "./required.ts";
 
@@ -344,4 +347,21 @@ test("times are local: now, minutes, today, yesterday, then a date", () => {
   expect(at(27, 9, 5)).toBe("today 09:05");
   expect(at(26, 21, 23)).toBe("yesterday 21:23");
   expect(at(25, 23, 59)).toBe("2026-12-25");
+});
+
+test("an original with a file name of its own is named by its ID in both places", async () => {
+  orchard();
+  const other = join(dir, "other.jsonl");
+  renameSync(path("1f578503"), other);
+  save("7be01c52", { parent: other, ago: 1500 }, [say(3000, "Copied.")]);
+  const origin = { id: "1f578503", name: "Valve B closes early", copied: true };
+  expect(await findOrigin(cwd, path("7be01c52"))).toEqual(origin);
+  // Of another folder's session, so it is not in the list.
+  const text = readFileSync(other, "utf8");
+  writeFileSync(other, text.replace(JSON.stringify(cwd), '"/elsewhere"'));
+  const listed = await projectSessions(cwd, "none");
+  expect(listed.find(({ short }) => short === "7be01c52")?.origin).toEqual({
+    ...origin,
+    name: "Original not in this project",
+  });
 });
