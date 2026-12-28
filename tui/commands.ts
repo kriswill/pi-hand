@@ -9,7 +9,10 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
+import { cutMiddle } from "./at-list.ts";
+import type { FileList } from "./at-list.ts";
 import { filter } from "./filter.ts";
+import { keys } from "./shortcuts.ts";
 import { clean, lines, paint } from "./view.ts";
 
 type Remote = Extract<
@@ -190,46 +193,6 @@ export function catalog(
   return items;
 }
 
-const shortcuts = [
-  ["/", "commands"],
-  ["!cmd", "Bash → context"],
-  ["!!cmd", "Bash (no context)"],
-  ["!shell:", "e.g. !!pwsh: pwd"],
-  ["@", "mention a file"],
-  ["enter", "send or steer"],
-  ["alt+enter", "queue follow-up"],
-  ["↑ ↓", "history or select"],
-  ["tab", "complete"],
-  ["esc", "dismiss or stop"],
-  ["f7", "context (keeps draft)"],
-  ["ctrl+o", "tool details"],
-  ["ctrl+v", "paste image"],
-  ["pgup pgdn", "scroll"],
-  process.platform === "win32"
-    ? ["/quit", "exit (or /exit)"]
-    : ["ctrl+d", "quit when empty"],
-  ["?", "shortcuts"],
-] as const;
-function keys(width: number, followUp: string) {
-  const cols = Math.min(3, Math.max(1, Math.floor(width / 31)));
-  const n = Math.ceil(shortcuts.length / cols),
-    size = Math.floor(width / cols);
-  return Array.from({ length: n }, (_, i) =>
-    Array.from({ length: cols }, (_, j) => {
-      const entry = shortcuts[i + n * j];
-      if (!entry) {
-        return "";
-      }
-      const label =
-        entry[0] === "alt+enter" ? followUp.toLowerCase() : entry[0];
-      const row = truncateToWidth(
-        "  " + paint("accent", label.padEnd(11)) + paint("muted", entry[1]),
-        size,
-      );
-      return row + " ".repeat(Math.max(0, size - visibleWidth(row)));
-    }).join(""),
-  );
-}
 export function helpPanel(items: Array<Item>, followUp = followUpKey()) {
   return lines((width) => {
     const out = [""];
@@ -276,11 +239,49 @@ export class CommandMenu {
     choose: (name: string, item: Item) => void;
     start?: Item;
   };
+  // Takes a row while the rows are files for an `@`.
+  take?: (item: Item) => void;
+  // The user closed the list, until it is asked for again.
+  closed = false;
+  files?: FileList;
+  // An Enter or Tab that waits for the files. A key or a new text drops it.
+  waiting?: string;
+  play?: (key: string) => void;
+  private visible: Array<Item> = [];
   constructor(private height: () => number) {}
+  offer(items: Array<Item>, take: (item: Item) => void) {
+    if (this.shortcuts || this.choices || !(items.length || this.take)) {
+      return;
+    }
+    // For the same text, stay on the row that the user moved to, or that a
+    // waiting key is for. If it is gone, so is the key.
+    const stay = this.moved || this.waiting;
+    const kept = stay ? this.shown[this.index]?.name : undefined;
+    const index = items.findIndex(({ name }) => name === kept);
+    this.waiting = kept && index < 0 ? undefined : this.waiting;
+    this.dismiss();
+    this.shown = items;
+    this.take = items.length ? take : undefined;
+    this.moved = index >= 0;
+    this.index = Math.max(0, index);
+    this.closed = false;
+  }
+  click(y: number) {
+    const item = this.take && this.visible[y];
+    return !!item && !this.files?.reading && this.pick(item);
+  }
+  private pick(item: Item) {
+    const { take } = this;
+    this.dismiss();
+    take?.(item);
+    return !!take;
+  }
   get active() {
     return this.shortcuts || !!this.shown.length || !!this.choices;
   }
   dismiss() {
+    this.closed = true;
+    this.take = undefined;
     this.shortcuts = false;
     this.choices = undefined;
     this.shown = [];
@@ -288,9 +289,11 @@ export class CommandMenu {
     this.moved = false;
   }
   change(text: string) {
+    this.waiting = undefined;
     const { items = [], start } = this.choices ?? {};
     this.index = start && !text ? Math.max(0, items.indexOf(start)) : 0;
     this.moved = this.shortcuts = false;
+    this.take = undefined;
     this.shown = this.choices
       ? filter(this.choices.items, text)
       : /^\/[^/\s]*$/.test(text)
@@ -322,7 +325,7 @@ export class CommandMenu {
   }
   // Suggestions for typed slash text. Pickers and the shortcut panel own input.
   get suggesting() {
-    return !this.choices && !this.shortcuts && !!this.shown.length;
+    return !(this.choices || this.shortcuts || this.take || !this.shown.length);
   }
   // The operator moved to a suggestion other than the text they typed.
   selectedOther(text: string) {
@@ -349,10 +352,13 @@ export class CommandMenu {
       0,
       Math.min(this.index - Math.floor(count / 2), this.shown.length - count),
     );
+    this.visible = this.shown.slice(start, start + count);
     const prefix = this.choices ? "" : "/";
-    const labels = this.shown
-      .slice(start, start + count)
-      .map((item) => prefix + item.name);
+    const labels = this.visible.map(({ name, description }) =>
+      this.take
+        ? cutMiddle(name, width - (description ? 11 : 5))
+        : prefix + name,
+    );
     const pad = Math.min(
       Math.floor(width / 2),
       Math.max(0, ...labels.map(visibleWidth)) + 3,
@@ -404,8 +410,9 @@ export class CommandMenu {
       this.shortcuts = !this.shortcuts;
       return true;
     }
-    if (!this.active) {
-      return false;
+    const held = !!this.files?.holds(data);
+    if (held || !this.active) {
+      return held;
     }
     if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
       const clear = this.choosing || matchesKey(data, "ctrl+c");
@@ -450,7 +457,9 @@ export class CommandMenu {
       return true;
     }
     const name = choice.name;
-    if (this.choices) {
+    if (this.take) {
+      this.pick(choice);
+    } else if (this.choices) {
       if (matchesKey(data, "tab")) {
         set(name);
         return true;
