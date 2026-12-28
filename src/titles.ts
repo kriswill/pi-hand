@@ -180,16 +180,7 @@ async function nameFork(
   if (!name) {
     return;
   }
-  const count = manager.getEntries().length;
   const sessions = await SessionManager.list(cwd, manager.getSessionDir());
-  if (
-    manager
-      .getEntries()
-      .slice(count)
-      .some((e) => e.type === "session_info")
-  ) {
-    return; // Another extension was faster.
-  }
   const taken = new Set(sessions.map((s) => s.name));
   const base = name.replace(/ · fork \d+$/u, "");
   let n = 1;
