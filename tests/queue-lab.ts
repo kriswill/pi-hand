@@ -216,6 +216,8 @@ export class Lab {
   // Leave out the first words of a reply. An answer that says something besides
   // its tool call cannot be edited out of the context.
   mute = false;
+  // The model is overloaded. Pi waits and tries again.
+  overloaded = false;
   private free = false;
   private pictures = 0;
   readonly dir = project().dir;
@@ -256,6 +258,9 @@ export class Lab {
       summary: !body.tools?.length,
       end: (how = {}) => resolve(how),
     });
+    if (this.overloaded) {
+      return new Response("Overloaded", { status: 529 });
+    }
     if (this.free) {
       resolve({});
     }
@@ -318,6 +323,8 @@ export class Lab {
   }
   sees = (mark: string | RegExp) => this.terminal.waitFor(mark);
   gone = (mark: string | RegExp) => this.terminal.waitFor(mark, true);
+  // No command is pending and the refresh after one is over, so Enter sends.
+  idle = () => this.sees("? for shortcuts");
   keys = (...input: Array<string>) => this.terminal.keys(...input);
   // The first prompt, with its reply under way.
   async begin() {

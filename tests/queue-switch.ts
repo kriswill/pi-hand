@@ -20,10 +20,12 @@ export const switching: Record<string, Scene> = {
       await lab.sees("END-1");
       lab.keys("/later", "Enter");
       await Bun.sleep(pause);
+      await lab.idle();
       lab.keys("/context", "Enter");
       await lab.sees("[All]");
       await lab.sees("Context closed: its session was left.");
       assert.doesNotMatch(lab.terminal.screen(), /\[All\]/u);
+      await lab.idle();
       lab.keys("AFTER", "Enter");
       await lab.sees("REPLY-2");
       lab.last.end();
@@ -42,6 +44,7 @@ export const switching: Record<string, Scene> = {
       lab.keys("/soon", "Enter");
       // Answered, and the client has read the session again.
       await Bun.sleep(pause);
+      await lab.idle();
       lab.block("lag");
       lab.block("output");
       lab.allow("timer");
@@ -108,6 +111,7 @@ export const switching: Record<string, Scene> = {
       lab.got(["IN NEW", "EARLY", "AFTER"]);
       lab.never('OLD"');
       lab.keys(...Array.from("DRAFT", () => "BSpace"));
+      await lab.idle();
       lab.keys("/recover parked", "Enter");
       await lab.sees(/›[^\n]* OLD$/mu);
       lab.keys(...Array.from("OLD", () => "BSpace"));
@@ -132,6 +136,7 @@ export const switching: Record<string, Scene> = {
       await lab.sees(heldCommand);
       await lab.quiet("nothing held is sent");
       assert.equal(count(lab, heldCommand), 1);
+      await lab.idle();
       lab.keys("/recover parked", "Enter");
       await lab.sees(/›[^\n]* \/jump refused$/mu);
       lab.keys(...Array.from("/jump refused", () => "BSpace"));

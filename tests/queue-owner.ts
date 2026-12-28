@@ -5,16 +5,19 @@ import type { Lab } from "./queue-lab.ts";
 import type { Scene } from "./queue-scenes.ts";
 
 // A Bash call that can be edited: nothing else is in its answer.
-async function called(lab: Lab) {
+async function called(lab: Lab, command = "echo PRIVATE_OUTPUT") {
   lab.mute = true;
   lab.keys("START", "Enter");
-  (await lab.turn(1)).end({ tool: "echo PRIVATE_OUTPUT" });
+  (await lab.turn(1)).end({ tool: command });
   (await lab.turn(2)).end();
   await lab.sees("END-2");
+  await lab.idle();
   lab.keys("NEXT", "Enter");
   (await lab.turn(3)).end({ tokens: 200 });
   await lab.sees("END-3");
+  await lab.idle();
 }
+const later = "M-Enter";
 const wide = "👍🏽".repeat(20) + "HIDDEN" + "漢".repeat(414);
 
 export const owning: Record<string, Scene> = {
@@ -30,6 +33,7 @@ export const owning: Record<string, Scene> = {
       lab.block("timer");
       lab.keys("/soon", "Enter");
       await Bun.sleep(pause);
+      await lab.sees("enter queues a message");
       lab.block("state");
       lab.last.end();
       await lab.sees("END-2");
@@ -48,6 +52,7 @@ export const owning: Record<string, Scene> = {
       lab.got(["IN NEW"]);
       lab.never("FOR_SECOND_ONLY");
       assert.doesNotMatch(lab.terminal.screen(), /› FOR_SECOND_ONLY/u);
+      await lab.idle();
       lab.keys("/recover parked", "Enter");
       await lab.sees(/›[^\n]* FOR_SECOND_ONLY$/mu);
       lab.keys(...Array.from("FOR_SECOND_ONLY", () => "BSpace"));
@@ -79,6 +84,7 @@ export const owning: Record<string, Scene> = {
       await lab.sees("1 edit");
       lab.keys("Escape");
       await lab.gone("[Commands]");
+      await lab.idle();
       lab.keys("CHECK", "Enter");
       const { body } = await lab.turn(4);
       assert.ok(JSON.stringify(body).includes(wide));
@@ -91,6 +97,7 @@ export const owning: Record<string, Scene> = {
       lab.block("timer");
       lab.keys("/soon", "Enter");
       await Bun.sleep(pause);
+      await lab.idle();
       lab.keys("/context", "Enter");
       await lab.sees("[All]");
       lab.keys("H");
@@ -113,6 +120,135 @@ export const owning: Record<string, Scene> = {
       lab.got(["IN NEW"]);
     },
   },
+  "a prompt queued after the same session opened again is not lost": {
+    async run(lab) {
+      await lab.begin();
+      await lab.queue(later, "OLD");
+      lab.keys("/same", "Enter");
+      await Bun.sleep(pause);
+      await lab.idle();
+      lab.keys("NEW", "Enter");
+      await lab.turn(2);
+      await lab.sees("REPLY-2");
+      lab.keys("SECOND", later);
+      await lab.sees("[2 queued]");
+      await lab.review("OLD", "SECOND");
+      await lab.close();
+      await lab.settled();
+      for (const text of ["NEW", "OLD", "SECOND"]) {
+        const sent = lab.texts(lab.last.body).filter((x) => x === text);
+        assert.equal(sent.length, 1, text);
+      }
+    },
+  },
+  "an edit saved in the open list survives a session change": {
+    async run(lab) {
+      await lab.begin();
+      await lab.picture();
+      await lab.queue(later, "WAIT", "LATER");
+      lab.keys("/later", "Enter");
+      await Bun.sleep(pause);
+      await lab.review("WAIT", "LATER");
+      lab.keys("Enter");
+      await lab.sees("Editing");
+      lab.keys(" do not publish", "Enter");
+      await lab.sees("1 edit");
+      lab.keys("Down");
+      await lab.sees("Drafts held in memory");
+      await lab.gone("1 edit");
+      lab.run();
+      // The notice of the closed list takes the keyboard until F6.
+      lab.keys("\u001b[17~");
+      await lab.idle();
+      lab.keys("/recover parked", "Enter");
+      await lab.sees(/›[^\n]* WAIT do not publish$/mu);
+      await lab.sees("picture-1.png");
+      lab.keys("C-c");
+    },
+  },
+  "an answer in the list after a reload gets one plain sentence": {
+    async run(lab) {
+      await called(lab);
+      lab.block("reload");
+      lab.keys("/again", "Enter");
+      await Bun.sleep(pause);
+      await lab.idle();
+      lab.keys("/context", "Enter");
+      await lab.sees("[All]");
+      lab.keys("Tab");
+      await lab.sees("[Commands]");
+      lab.keys("g");
+      await lab.sees("Editable");
+      lab.allow("reload");
+      await Bun.sleep(3 * pause);
+      lab.keys("d");
+      await lab.sees("Context closed: Pi changed or reloaded the session.");
+      await lab.idle();
+      assert.doesNotMatch(lab.terminal.screen(), /stale|Extension error/u);
+    },
+  },
+  "a question of the list closes with one sentence": {
+    async run(lab) {
+      await called(lab);
+      lab.keys("/later", "Enter");
+      await Bun.sleep(pause);
+      await lab.idle();
+      lab.keys("/context", "Enter");
+      await lab.sees("[All]");
+      lab.keys("Tab");
+      await lab.sees("[Commands]");
+      lab.keys("g");
+      await lab.sees("Editable");
+      lab.keys("d");
+      await lab.sees("[ No ]");
+      await lab.sees("Context closed: its session was left.");
+      await lab.idle();
+      await lab.quiet("the session was left");
+      const said = lab.terminal.screen().match(/Context closed|stale/gu);
+      assert.deepEqual(said, ["Context closed"]);
+    },
+  },
+  "the total after a reply that failed for good knows each edit once": {
+    async run(lab) {
+      await called(lab, "printf 'word %.0s' {1..3000}");
+      const open = async () => {
+        await lab.idle();
+        lab.keys("/context", "Enter");
+        await lab.sees("[All]");
+      };
+      await open();
+      lab.keys("Tab");
+      await lab.sees("[Commands]");
+      lab.keys("g");
+      await lab.sees("Editable");
+      lab.keys("d");
+      await lab.sees("[ No ]");
+      lab.keys("l", "Enter");
+      await lab.sees(/~201 −3,\d+ [^\n]*1 edit /u);
+      lab.keys("Escape");
+      await lab.gone("[Commands]");
+      await lab.idle();
+      lab.keys("GOOD", "Enter");
+      (await lab.turn(4)).end({ tokens: 200 });
+      await lab.sees("END-4");
+      await lab.idle();
+      lab.overloaded = true;
+      lab.keys("FAILS", "Enter");
+      await lab.turn(5);
+      await lab.sees(/[Rr]etry/u);
+      lab.keys("Escape");
+      await open();
+      // Pi counts all messages again, and knows no edit.
+      await lab.sees(/~4,\d+ −3,\d+ [^\n]*1 edit /u);
+      lab.keys("u");
+      await lab.sees("[ No ]");
+      lab.keys("l", "Enter");
+      await lab.sees(/~4,\d+ \/ [^\n]*0 edits/u);
+      lab.keys("Escape");
+      await lab.gone("[All]");
+      await lab.idle();
+    },
+  },
   "a click on the context meter keeps the draft and its picture": {
     async run(lab) {
       await called(lab);
@@ -126,6 +262,7 @@ export const owning: Record<string, Scene> = {
       await lab.sees("[All]");
       lab.keys("Escape");
       await lab.gone("[All]");
+      await lab.idle();
       await lab.sees(/›[^\n]* DRAFT$/mu);
       await lab.sees("picture-1.png");
       lab.keys("Enter");
