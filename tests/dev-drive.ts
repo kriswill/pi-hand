@@ -263,7 +263,7 @@ async function resumeAndInterrupt() {
   await t.waitFor("Interrupt this question?");
   // One frame must hold the revived session's own entries and the question.
   await t.waitFor(
-    /^╭─ Newest · Working tokens .*╮\n│ ◈ Context {3}1\/2 .*Pi estimate .* · 0 edits │\n[\s\S]*^│▌ Pi {3}Offline fixture reply\. +Protected ~6 │\n│ {2}You {2}Cross turn +Protected ~3 │\n[\s\S]*Interrupt this question\?/mu,
+    /^╭─ Newest · Working tokens .*╮\n│ ◈ Context {3}1\/2 .*Pi estimate .* · 0 edits · \d+% │\n[\s\S]*^│▌ Pi {3}Offline fixture reply\. +Protected ~6 │\n│ {2}You {2}Cross turn +Protected ~3 │\n[\s\S]*Interrupt this question\?/mu,
   );
   t.keys("NOT_SUBMITTED");
   await t.waitFor("NOT_SUBMITTED");

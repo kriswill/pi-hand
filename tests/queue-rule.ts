@@ -99,7 +99,7 @@ export const ruled: Record<string, Scene> = {
       lab.got(["START", "EDIT", "NEXT", "FIRST", "SECOND"]);
       // Nothing waits, so the same command now asks for approval.
       lab.keys(`/hand context exclude ${id}`, "Enter");
-      await lab.sees("omit Bash pair");
+      await lab.sees("Omit ‹");
       lab.keys("Escape");
       await lab.sees("Context change cancelled");
     },
