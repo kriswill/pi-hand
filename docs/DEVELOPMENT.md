@@ -144,25 +144,25 @@ Zed loads direnv directly by default, without a shell hook. After allowing `.env
 
 ### Blood in Zed
 
-From the repository root, prepare the pinned [blood-zed](https://github.com/WillCraig/blood-zed) development extension. The optional `zed` profile supplies Rust and `wasm32-wasip2`. Setup downloads the locked Cargo dependencies and builds a writable copy under `.devenv/zed/`. Treat that directory as generated; rerunning setup replaces the extension sources.
+From the repository root, prepare the pinned [blood-zed](https://github.com/WillCraig/blood-zed) development extension. The shell supplies Rust and `wasm32-wasip2`. Setup downloads the locked Cargo dependencies and builds a writable copy under `.devenv/zed/`. Treat that directory as generated; rerunning setup replaces the extension sources.
 
 ```sh
-devenv --profile zed shell -- setup-zed
+devenv shell -- setup-zed
 ```
 
-Quit Zed completely so its extension builder inherits the profile's tools. From an external terminal at the repository root, run:
+Quit Zed completely so its extension builder inherits the shell's tools. From an external terminal at the repository root, run:
 
 ```sh
-devenv --profile zed shell -- zed-blood
+devenv shell -- zed-blood
 ```
 
 Leave the terminal open and don't pipe or redirect its output. The launcher uses `--foreground` so Zed keeps Rust on its `PATH` instead of loading the login shell's environment.
 
 Run `zed: install dev extension` and select the absolute directory printed by `setup-zed` (`.devenv/zed/blood`, not the `blood/` source directory). On macOS, press Cmd+Shift+G in the picker to enter the path. Zed fetches the pinned Tree-sitter grammar and, if needed, the WASI SDK. The extension stays registered until removed; rerun setup and rebuild the extension if you clear `.devenv/`.
 
-Open the repository root in Zed (`zed .` after installation). Blood uses the editor's workspace root to find `workspace.blood` and `package.lock`. The existing extension handles highlighting; `.zed/settings.json` runs `blood-lsp`, which direnv or `devenv shell` puts in `.devenv/profile`. Once the `zed` profile has been built on Apple Silicon or x86-64 Linux, it uses [Blood Analyzer 0.4.0](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.4.0) for references, completion and rename. Its bundled compiler stays private to the server. Builds and tests still use the official Blood compiler. Without that profile, and on ARM Linux, it falls back to `blood lsp`, which supports definitions but not references in 0.0.25.
+Open the repository root in Zed (`zed .` after installation). Blood uses the editor's workspace root to find `workspace.blood` and `package.lock`. The existing extension handles highlighting; `.zed/settings.json` runs `blood-lsp`, which direnv or `devenv shell` puts in `.devenv/profile`. On Apple Silicon and x86-64 Linux it uses [Blood Analyzer 0.4.0](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.4.0) for references, completion and rename. Its bundled compiler stays private to the server. Builds and tests still use the official Blood compiler. ARM Linux falls back to `blood lsp`, which supports definitions but not references in 0.0.25.
 
-If the extension is already installed, refresh the profile with `devenv --profile zed shell -- true` and restart the language server in Zed. No extension rebuild is needed for a server-only change. To check Find All References, try `empty_session` in `blood/client/login.blood`: there are two calls and one definition.
+If the extension is already installed, refresh the environment with `devenv shell -- true` and restart the language server in Zed. No extension rebuild is needed for a server-only change. To check Find All References, try `empty_session` in `blood/client/login.blood`: there are two calls and one definition.
 
 ### Native client
 
