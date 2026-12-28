@@ -239,7 +239,7 @@ export class Keys {
     return true;
   }
   private interrupt() {
-    const { editor, api, run } = this.client;
+    const { editor, api, run, redraw } = this.client;
     this.controls.playback.cancel();
     if (run.busy) {
       this.queue?.stop();
@@ -252,6 +252,8 @@ export class Keys {
           editor.addToHistory(text);
         }
         editor.setText("");
+        // Still on screen, it would invite a second Ctrl+C, which exits.
+        redraw();
       } else {
         this.controls.exit();
       }

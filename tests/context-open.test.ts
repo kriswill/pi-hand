@@ -95,3 +95,14 @@ test("a draft cleared with Ctrl+C comes back with ↑, a private command does no
   h.key("\u0003", "!!secret", "\u0003", up);
   expect(h.editor.getText()).toBe("half a prompt");
 });
+test("the screen shows at once that Ctrl+C cleared the draft", () => {
+  using h = host();
+  h.client.run.event({ type: "agent_settled", aborted: false });
+  h.key("half a prompt");
+  let drawn = 0;
+  h.client.redraw = () => {
+    drawn += h.editor.getText() ? 0 : 1;
+  };
+  h.key("\u0003");
+  expect(drawn).toBe(1);
+});
