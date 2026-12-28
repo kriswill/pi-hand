@@ -1,9 +1,15 @@
 /// Agrees with CommandMenu in tui/commands.ts.
 namespace menu
 
-pub struct Item { pub name: str, pub description: str, pub group: str, pub source: str }
+pub struct Item {
+    pub name: str,
+    pub description: str,
+    /// Other words that find it, in lower case: its own, and its models'. Often empty.
+    pub aliases: str,
+    pub models: str,
+}
 
-pub fn Item.new(name: str, description: str) -> Item { Item { name: name.clone(), description: description.clone(), group: "", source: "" } }
+pub fn Item.new(name: str, description: str) -> Item { Item { name: name.clone(), description: description.clone(), aliases: "", models: "" } }
 
 @derive(Copy, Eq)
 pub enum Mode {
@@ -66,18 +72,26 @@ pub fn Menu.close(mut m: Menu) {
     m.start = .None
 }
 
-fn rank(name: str, typed: str) -> Option<u64> {
+fn rank(item: Item, typed: str) -> Option<u64> {
+    let name = item.name.lower()
     if name == typed { return .Some(0) }
     if name.starts_with(typed) { return .Some(1) }
     if name.contains(typed) { return .Some(2) }
+    if item.aliases.is_empty() && item.models.is_empty() { return .None }
+    let own = "$name ${item.aliases}"
+    let terms = label.words(typed)
+    if !terms.any({ t => !own.contains(t) }) { return .Some(3) }
+    if !terms.any({ t => !own.contains(t) && !item.models.contains(t) }) { return .Some(4) }
     .None
 }
 
+/// Agrees with tui/filter.ts.
 fn filter(items: Vec<Item>, text: str) -> Vec<u64> {
     let typed = text.lower()
+    let ranks = items.map { i => rank(i, typed) }
     let out: Vec<u64> = []
-    for tier in 0..3u64 {
-        for i in 0..items.len() { if rank(items[i].name.lower(), typed) == .Some(tier) { out.push(i) } }
+    for tier in 0..5u64 {
+        for i in 0..items.len() { if ranks[i] == .Some(tier) { out.push(i) } }
     }
     out
 }
@@ -144,6 +158,9 @@ pub fn Menu.offer(mut m: Menu, paths: Vec<str>, waiting: bool) -> bool {
     m.moved = true
     true
 }
+
+/// What the filter leaves, best first.
+pub fn Menu.names(m: Menu) -> Vec<str> { m.shown.map { i => m.items[i].name.clone() } }
 
 /// Whether this is still a row to take.
 pub fn Menu.has(m: Menu, i: u64) -> bool { i < m.items.len() }

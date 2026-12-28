@@ -70,11 +70,19 @@ test "a result lands on its own call" {
     assert c.entries[1] == .Tool { id: "b", title: "bash", output: "", outcome: .Running }
 }
 
-test "questions are cancelled, never answered" {
+test "only one question is on screen, and only its answer goes to Pi" {
     let c = ready()?
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"p\",\"method\":\"input\",\"title\":\"Name?\"}")?
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"p\",\"cancelled\":true}"]
+    c.outbox.clear()
     feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"confirm\",\"title\":\"Delete?\",\"message\":\"m\"}")?
-    assert c.outbox.len() == 1
-    assert c.outbox[0] == "{\"type\":\"extension_ui_response\",\"id\":\"q\",\"cancelled\":true}"
+    assert c.outbox.is_empty() && c.asked.is_some()
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"r\",\"method\":\"confirm\",\"title\":\"Other?\",\"message\":\"m\"}")?
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"r\",\"cancelled\":true}"]
+    c.outbox.clear()
+    c.answer(.Some(1))
+    c.answer(.Some(1))
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"confirmed\":true}"]
 }
 
 test "a refused prompt comes back and can be sent again" {
@@ -244,12 +252,13 @@ test "our extension learns once that no prompts wait here" {
     assert c.outbox[0] == "{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"clear\"}"
 }
 
-test "every kind of question is cancelled" {
+test "what cannot be shown yet is cancelled" {
     let c = ready()?
-    for method in ["select\",\"options\":[\"a\"],\"x\":\"", "input", "editor"] {
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"pi-hand:question-v1\",\"method\":\"select\",\"options\":[\"a\"]}")?
+    for method in ["select\",\"options\":[],\"x\":\"", "input", "editor"] {
         feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"t\",\"method\":\"$method\"}")?
     }
-    assert c.outbox.len() == 3
+    assert c.outbox.len() == 4 && c.asked.is_none()
 }
 
 fn refuse(mut c: Chat, command: str) fails { pi.FrameError } {

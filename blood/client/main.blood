@@ -19,13 +19,15 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, outbox: std.sync.Channel<str>, sessions_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
     settle(mut a, sessions_at, jobs)
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
+    alarm.store(if a.deadline == std.u64.MAX { 0 } else { a.deadline }, .Release)
 }
 
-fn interactive(program: str, args: Vec<str>, site: Site, expected: str) -> i32 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+/// One run of the client with one Pi.
+fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let config = tui.RunConfig { title: "pi-hand" }
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
     let wake = terminal.WakeChannel.open()
@@ -38,22 +40,24 @@ fn interactive(program: str, args: Vec<str>, site: Site, expected: str) -> i32 n
     let jobs = std.sync.Channel.new<Ask>(0)
     defer std.sync.Channel.release(move jobs)
     let at = site.sessions_at.clone()
-    let app = App.new(site.cwd, site.home, std.os.windows(), expected)
     app.chat.start()
-    flush(mut app, outbox, at, jobs)
     let pid = std.sync.Atomic.new(0u64)
+    // When the link is to wake the screen. 0 is never.
+    let alarm = std.sync.Atomic.new(0u64)
+    let env = site.env.clone()
+    flush(mut app, alarm, outbox, at, jobs)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
     let idle = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move idle)
     scope {
-        let link = fork { run_pi(program, args, inbox, outbox, waker, pid, done) }
+        let link = fork { run_pi(program, args, env, inbox, outbox, waker, pid, alarm, done) }
         let helper = fork { work(site, jobs, inbox, waker, idle) }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v) },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = update(mut s, move m); flush(mut s, outbox, at, jobs); next } },
-            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = on_event(mut s, ev, rx); flush(mut s, outbox, at, jobs); next } },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = update(mut s, move m); flush(mut s, alarm, outbox, at, jobs); next } },
+            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = on_event(mut s, ev, rx); flush(mut s, alarm, outbox, at, jobs); next } },
         )
         std.sync.Channel.close(outbox)
         std.sync.Channel.close(jobs)
@@ -66,26 +70,153 @@ fn interactive(program: str, args: Vec<str>, site: Site, expected: str) -> i32 n
         // Nothing can interrupt a read from a disk that is gone. Pi has ended by now.
         if !idle.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
         std.tasks.Task.join_ok(move helper)
-        status
+        Ended { status, leaving: app.leaving.clone(), session: to_resume(app) }
     }
 }
 
-/// Turns `--resume ID` into the session's path, and answers its ID: Pi must open that one.
-fn resume(sessions_at: str, cwd: str, args: Vec<str>) -> (Vec<str>, str) needs { std.sys.Fs } fails { sessions.NoMatch } {
-    let .Some(i) = args.find_index({ x => x == "--resume" }) else { return (args.clone(), "") }
-    let own = args.clone()
-    let _ = own.remove(i) ?? ""
-    let wanted = own.remove(i) ?? ""
-    if own.contains("--resume") { fail sessions.NoMatch { why: "Use --resume only once." } }
-    if own.any({ x => x == "--session" || x == "--continue" || x == "--no-session" }) { fail sessions.NoMatch { why: "Use --resume without other session options." } }
-    let (path, id) = resolve_session(sessions_at, cwd, wanted)?
-    own.push("--session")
-    own.push(path)
-    (own, id)
+/// What the launcher settles before it starts the client: dev/native.ts for now. Pi must
+/// not see it, nor the commands that Pi runs.
+struct Given {
+    /// Pi's program, and what comes before Pi's own arguments.
+    program: str,
+    before: Vec<str>,
+    extension: str,
+    /// The settings files that this session may read, for our extension alone.
+    settings: str,
+    /// How the user started pi-hand, ready for a shell.
+    command: str,
+}
+
+fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND"] }
+
+/// The program is Bun when Pi is a script. The project's .env and bunfig.toml are not ours.
+fn through_bun(script: str) -> Vec<str> { ["--no-env-file", if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }, script.clone()] }
+
+fn given() -> Option<Given> needs { std.sys.Env } {
+    let .Some(extension) = std.sys.Env.var("PI_HAND_EXTENSION") else { return .None }
+    .Some(Given {
+        program: std.sys.Env.var("PI_HAND_PI") ?? "pi",
+        before: match std.sys.Env.var("PI_HAND_PI_ENTRY") { .Some(entry) => through_bun(entry), .None => [] },
+        extension, settings: std.sys.Env.var("PI_HAND_SETTINGS") ?? "", command: std.sys.Env.var("PI_HAND_COMMAND") ?? "",
+    })
+}
+
+/// How a run of the client ended.
+struct Ended { status: i32, leaving: Leaving, session: Option<(str, str)> }
+
+/// The session can be opened again: it is known, and has something in it.
+fn to_resume(a: App) -> Option<(str, str)> {
+    let empty = !a.chat.entries.any({ e => !(e is .Note { .. }) })
+    if !a.chat.ready || a.ended.is_some() || empty || a.chat.place.file.is_empty() { return .None }
+    .Some((a.chat.place.file.clone(), a.chat.place.id.clone()))
+}
+
+fn print(text: str) needs { std.sys.Stdio } fails { std.sys.IoError } { std.sys.Stdio.write_out(std.bytes.of_str("$text\n"))? }
+
+/// Prints the command that opens the session again.
+fn offer_resume(g: Given, l: launch.Launch, site: Site, session: (str, str)) needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if g.command.is_empty() { return }
+    let file = normal(if std.path.is_abs_in(std.path.host_flavor(), session.0) { session.0 } else { join(site.cwd, session.0) })
+    let .Ok(s) = try std.sys.Fs.stat(file) else { return }
+    if !(s.kind is .File) || s.len == 0 { return }
+    // Only a short ID that finds this very file.
+    let short = sessions.short(session_keys(site.sessions_at), session.1)
+    let key = match try resolve_session(site.sessions_at, site.cwd, short) {
+        .Ok(found) => if same_path(std.path.host_flavor(), found.0, file) { short } else { "" }
+        .Err(_) => ""
+    }
+    let .Some(command) = launch.again(g.command, key, file, std.os.windows()) else { return }
+    let .Some(more) = launch.repeated(l, g.settings, std.os.windows()) else { return }
+    let words: Vec<str> = [command]
+    words.append_cloned(more)
+    print(std.text.join(words, " "))?
+}
+
+/// Pi signs in with the terminal to itself. Ctrl+C there is for Pi, not for the client.
+fn sign_in_with_pi(g: Given, site: Site, name: str, args: Vec<str>) -> bool needs { std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
+    print("Pi sign-in · ${label.one_line(name)} · Ctrl+C to cancel. Wait for Pi’s new prompt below before entering anything.")?
+    let command = std.sys.command(g.program)
+    command.args = g.before.clone()
+    command.args.push("auth")
+    command.args.push("login")
+    command.args.append_cloned(args)
+    command.cwd = site.cwd.clone()
+    command.env = .Some(site.env.clone())
+    let watcher: Option<std.sys.SignalWatcher> = try std.sys.Signals.open([.Int])
+    let done = match try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }) {
+        .Ok(child) => (try std.sys.IoChild.wait(move child)).ok() is .Some(.Code(0))
+        .Err(_) => {
+            std.sys.Stdio.eprintln("Could not start Pi.")
+            false
+        }
+    }
+    if move watcher is .Some(w) { if (try std.sys.SignalWatcher.close(move w)).is_err() { std.sys.Stdio.eprintln("Ctrl+C may not stop pi-hand any more.") } }
+    done
+}
+
+/// Another copy of pi-hand is in the way. Leaving out every extension also leaves out
+/// safeguards, so only a typed yes does.
+fn without_extensions(line: str) -> bool needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.eprintln(label.one_line(line))
+    std.sys.Stdio.eprintln("Duplicate --hand flags. Check `pi list` and Pi extension directories for multiple pi-hand copies.")
+    std.sys.Stdio.eprintln("Retry with pi-hand only? --no-extensions disables other extensions, including MCP and extension-based safeguards, for this run.")
+    std.sys.Stdio.write_out(std.bytes.of_str("Type yes to retry, or Enter to cancel: "))?
+    let typed = std.bytes.Bytes.new()
+    while !std.text.from_utf8_lossy(typed.view_of()).contains("\n") {
+        let got: u64 = std.sys.Stdio.read_in_max(mut typed, 256) ?? 0
+        if got == 0 { return false }
+    }
+    std.text.from_utf8_lossy(typed.view_of()).trim() == "yes"
+}
+
+/// Until the user quits: signing in ends one run, and the next goes on.
+fn session(g: Given, move site: Site, move l: launch.Launch, expected: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+    let signed_in: Option<bool> = .None
+    loop {
+        let own = l.args.clone()
+        if !g.settings.is_empty() {
+            own.push("--hand-settings")
+            own.push(g.settings.clone())
+        }
+        let args = g.before.clone()
+        args.append_cloned(pi_args(g.extension, own, l.telemetry))
+        let app = App.new(site.cwd, site.home, std.os.windows(), expected)
+        app.fixed = l.args.any({ x => x == "--session" || x == "--continue" })
+        app.signed_in = signed_in
+        let end = interactive(g.program, args, site, move app)
+        if end.status != 0 { return 1 }
+        match end.leaving {
+            .Quit => {
+                if end.session is .Some(s) { offer_resume(g, l, site, s)? }
+                return 0
+            }
+            .SignIn { name, args } => signed_in = .Some(sign_in_with_pi(g, site, name, args)?)
+            .Conflict { line } => {
+                if l.args.contains("--no-extensions") {
+                    std.sys.Stdio.eprintln(label.one_line(line))
+                    return 1
+                }
+                if !without_extensions(line)? { return 1 }
+                l.args.push("--no-extensions")
+            }
+        }
+    }
+}
+
+/// Reads the options, and turns `--resume ID` into the session's path. Answers its ID
+/// too: Pi must open that one.
+fn options(site: Site, argv: Vec<str>) -> (launch.Launch, str) needs { std.sys.Fs } fails { launch.Refused, sessions.NoMatch } {
+    let l = launch.parse(argv)?
+    if l.workspace { fail launch.Refused { why: "--workspace is not in this preview yet. Use pi-hand." } }
+    let .Some(wanted) = l.short.clone() else { return (l, "") }
+    let (path, id) = resolve_session(site.sessions_at, site.cwd, wanted)?
+    l.args.push("--session")
+    l.args.push(path)
+    (l, id)
 }
 
 pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
-    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.FsSys, std.sys.SystemProcess, std.sys.SystemStdio, std.os.Libc, std.os.ExitCleanup, std.tasks.PoolTasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.FsSys, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Signals.Live, std.os.Libc, std.os.ExitCleanup, std.tasks.PoolTasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
         let args = std.os.args()
         if args.len() == 1 && args[0] == "--check-frames" {
             check_frames()?
@@ -95,22 +226,25 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
             check_lists()?
             return 0
         }
-        // Until packaging chooses them, the caller names Pi and our extension. With an
-        // entry, the program is Bun, and the project's .env and bunfig.toml are not ours.
-        let .Some(extension) = std.sys.Env.var("PI_HAND_EXTENSION") else {
+        let .Some(g) = given() else {
             std.sys.Stdio.eprintln("The native client is a development preview. Use pi-hand.")
             return 1
         }
-        let program = std.sys.Env.var("PI_HAND_PI") ?? "pi"
         let site = Site.here()?
-        let (own, expected) = resume(site.sessions_at, site.cwd, args) catch {
-            sessions.NoMatch { why } => {
-                std.sys.Stdio.eprintln(why)
+        if std.sys.Env.var("PI_HAND_PROVIDERS") is .Some(script) {
+            site.providers = [g.program.clone()]
+            site.providers.append_cloned(through_bun(script))
+        }
+        let (l, expected) = options(site, args) catch {
+            launch.Refused { why } | sessions.NoMatch { why } => {
+                std.sys.Stdio.eprintln(label.one_line(why))
                 return 1
             }
         }
-        let command = pi_args(extension, own)
-        if std.sys.Env.var("PI_HAND_PI_ENTRY") is .Some(entry) { command = through_bun(entry, command) }
-        if interactive(program, command, site, expected) == 0 { 0 } else { 1 }
+        if !std.sys.Stdio.is_tty(0) || !std.sys.Stdio.is_tty(1) {
+            std.sys.Stdio.eprintln("pi-hand requires an interactive terminal.")
+            return 1
+        }
+        session(g, move site, move l, expected)?
     }
 }

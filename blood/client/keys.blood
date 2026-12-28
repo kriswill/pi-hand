@@ -4,6 +4,7 @@ namespace client
 pub fn update(mut a: App, move msg: Msg) -> tui.Action {
     let before = (a.chat.ready, a.chat.busy())
     let next = receive(mut a, msg)
+    watch_question(mut a)
     // What the hint waited for has come.
     if before.0 != a.chat.ready || before.1 != a.chat.busy() { a.chat.hint = "" }
     next
@@ -12,11 +13,18 @@ pub fn update(mut a: App, move msg: Msg) -> tui.Action {
 fn receive(mut a: App, move msg: Msg) -> tui.Action {
     match msg {
         .Record { kind, line } => {
+            a.heard = true
             let reply = kind == "response"
             a.chat.apply(pi.Frame { kind, line })
             if reply { answered(mut a) }
         }
         .Ended { reason } => {
+            if !a.heard && launch.conflict(reason) is .Some(line) {
+                a.leaving = .Conflict { line }
+                return .Quit
+            }
+            a.chat.asked = .None
+            close_question(mut a)
             a.chat.entries.push(.Note { text: "Pi stopped: $reason", error: true })
             a.ended = .Some(reason)
         }
@@ -30,6 +38,13 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
             return continue_with(mut a)
         }
         .Sessions { saved } => listed(mut a, saved)
+        .Providers { found } => offer_providers(mut a, found)
+        // Pi stopped waiting too.
+        .Alarm => if a.deadline != 0 && a.now >= a.deadline {
+            a.chat.asked = .None
+            close_question(mut a)
+        }
+        .Answered { option } => if a.readable && a.chat.asked.is_some() { answer_question(mut a, .Some(option)) }
         .Picked { item } => if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
     }
     if !a.chat.returned.is_empty() {
@@ -49,11 +64,13 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
 fn leave_list(mut a: App) {
     a.menu.close()
     a.awaiting = .Nothing
+    a.providers.clear()
 }
 
 /// What a reply of Pi means for the lists and the prompt.
 fn answered(mut a: App) {
     catalog(mut a)
+    if a.chat.ready && !a.greeted { greet(mut a) }
     if !a.chat.left.is_empty() {
         let owner = std.mem.take(mut a.chat.left)
         // The filter goes with its list. Left here, Enter would send it.
@@ -74,6 +91,14 @@ fn continue_with(mut a: App) -> tui.Action {
 }
 
 pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    if a.chat.asked.is_some() {
+        return match ev {
+            // Ctrl+C is no answer either. The runtime would quit on None.
+            .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0) } else { question_key(mut a, code, mods) }
+            .Paste(_) => .Redraw
+            _ => .None
+        }
+    }
     if ev is .Paste(span) {
         let pasted = std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? ""
         a.finder.waiting = .None
@@ -137,7 +162,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
         .None => {}
         .Done => return .Redraw
         .Dismissed => {
-            a.awaiting = .Nothing
+            leave_list(mut a)
             set_prompt(mut a, "")
             return .Redraw
         }
@@ -152,7 +177,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
         }
         .Took(i) => {
             if a.menu.mode == .Files { take(mut a, i) } else { chosen(mut a, i) }
-            return .Redraw
+            return if a.leaving == .Quit { .Redraw } else { .Quit }
         }
     }
     match key {

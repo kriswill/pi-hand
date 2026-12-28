@@ -54,6 +54,7 @@ fn measure(mut a: App, width: u16) {
 }
 
 pub fn draw(mut a: App, mut v: tui.View<Msg>) {
+    if a.chat.asked.clone() is .Some(q) { return draw_question(mut a, mut v, q) }
     let editor = std.num.clamp(a.editor.line_count(), 1, std.num.max(v.height().to_u64() / 3, 1))
     let following = a.list.is_following_tail() || a.width == 0
     let listed = a.menu.rows(v.width().to_u64(), v.height().to_u64() - std.num.min(editor, v.height().to_u64()))
@@ -93,5 +94,6 @@ fn status(a: App) -> str {
     if a.chat.busy() && a.chat.stopping { return "Stopping… · $quit" }
     if a.chat.busy() { return "Working… · Esc stops · ${a.chat.model}" }
     if !a.chat.ready { return if a.chat.place.id.is_empty() { "Starting Pi…" } else { "Loading session…" } }
+    if a.chat.no_model { return "Enter sends · /login connects a provider · $quit" }
     "Enter sends · / commands · @ files · $quit · ${a.chat.model}"
 }

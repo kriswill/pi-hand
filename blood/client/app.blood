@@ -12,8 +12,34 @@ pub enum Msg {
     Folder { dir: str, names: Vec<files.Name> },
     /// None if the project's sessions could not be read.
     Sessions { saved: Option<Vec<sessions.Saved>> },
+    /// The ways to sign in that Pi knows. None if it could not say.
+    Providers { found: Option<Vec<Provider>> },
+    /// The time that was asked for has come.
+    Alarm,
     /// A click on this row of the list.
     Picked { item: u64 },
+    /// A click on this answer.
+    Answered { option: u64 },
+}
+
+@derive(std.Eq)
+pub struct Provider {
+    pub name: str,
+    pub description: str,
+    pub aliases: str,
+    pub models: str,
+    /// For Pi's own `auth login`. Empty for one that is set up outside Pi.
+    pub args: Vec<str>,
+}
+
+/// Why the client gives the terminal back.
+@derive(std.Eq)
+pub enum Leaving {
+    Quit,
+    /// Pi signs in there, and the client comes back.
+    SignIn { name: str, args: Vec<str> },
+    /// Two copies of pi-hand are loaded. Only the user can say what to do.
+    Conflict { line: str },
 }
 
 @derive(std.Eq, Copy)
@@ -32,6 +58,7 @@ pub enum Ask {
     ListFiles,
     ReadFolder { dir: str },
     ListSessions { current: str },
+    ListProviders,
 }
 
 /// The list for the `@` that the cursor is in.
@@ -54,7 +81,7 @@ pub struct Finder {
 }
 
 @derive(std.Eq, Copy)
-enum Awaited { Nothing, Sessions, Prompts }
+enum Awaited { Nothing, Sessions, Prompts, Providers }
 
 pub struct App {
     pub chat: chat.Chat,
@@ -79,6 +106,21 @@ pub struct App {
     origin: Option<sessions.Origin>,
     /// What the /fork list offers after "Copy whole conversation".
     forks: Vec<chat.Prompt>,
+    /// What the /login list offers.
+    providers: Vec<Provider>,
+    /// The user named a session, so this one is not for signing in.
+    pub fixed: bool,
+    /// How signing in ended, until it has been said.
+    pub signed_in: Option<bool>,
+    greeted: bool,
+    /// Pi has said something.
+    heard: bool,
+    pub leaving: Leaving,
+    /// The answer that Enter gives, and whether the whole question is on screen.
+    picked: Option<u64>,
+    readable: bool,
+    /// When nobody waits for the answer any more. 0 without a question.
+    pub deadline: u64,
     /// Prompts sent or cleared, oldest first, and which one the editor shows.
     past: Vec<str>,
     recalled: Option<u64>,
@@ -91,7 +133,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
         chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], list: tui.VList.new(256), width: 0, rows: 0, ended: .None,
-        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], past: [], recalled: .None,
+        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, picked: .None, readable: false, deadline: 0, past: [], recalled: .None,
     }
 }
 
@@ -106,6 +148,8 @@ fn set_prompt(mut a: App, text: str) {
 }
 
 fn tell(mut a: App, text: str) { a.chat.entries.push(.Note { text: text.clone(), error: false }) }
+
+fn fault(mut a: App, text: str) { a.chat.entries.push(.Note { text: text.clone(), error: true }) }
 
 fn remember(mut a: App, text: str) {
     // Private !! commands stay out of the history.

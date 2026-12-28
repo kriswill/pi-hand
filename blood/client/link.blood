@@ -15,18 +15,12 @@ const ERROR_TAIL: u64 = 2000
 
 /// Pi's command line: RPC mode, our extension, and the user's own options. The
 /// extension sees its flags under a `standalone-` prefix, like tui/launch.ts does it.
-pub fn pi_args(extension: str, own: Vec<str>) -> Vec<str> {
-    let out: Vec<str> = ["--mode", "rpc", "-e", extension.clone(), "--standalone-hand", "--standalone-hand-client", "--standalone-hand-review-v1", "--standalone-hand-telemetry"]
+pub fn pi_args(extension: str, own: Vec<str>, telemetry: bool) -> Vec<str> {
+    let out: Vec<str> = ["--mode", "rpc", "-e", extension.clone(), "--standalone-hand", "--standalone-hand-client", "--standalone-hand-review-v1"]
+    if telemetry { out.push("--standalone-hand-telemetry") }
     for arg in own {
         out.push(if arg == "--hand" || arg.starts_with("--hand-") { "--standalone-${arg[2..arg.len()]}" } else { arg.clone() })
     }
-    out
-}
-
-pub fn through_bun(entry: str, args: Vec<str>) -> Vec<str> {
-    let config = if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }
-    let out: Vec<str> = ["--no-env-file", config, entry.clone()]
-    for arg in args { out.push(arg.clone()) }
     out
 }
 
@@ -76,7 +70,7 @@ fn write(mut child: std.sys.IoChild, mut p: Pending) -> bool {
 }
 
 /// Moves records and commands until Pi exits or `outbox` closes. Answers why it ended.
-fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker) -> str needs { terminal.TermWakeSys } {
+fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) -> str needs { std.sys.Clock, terminal.TermWakeSys } {
     let lines = pi.Lines.new()
     let errors = std.bytes.Bytes.new()
     let chunk = std.bytes.Bytes.new()
@@ -94,6 +88,12 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
             .Err(e) => if e.kind is .TimedOut | .WouldBlock {} else { return "its output failed" }
         }
         listen(mut child, mut errors, 0)
+        let due = alarm.load(.Acquire)
+        if due != 0 && std.sys.Clock.now() >= due {
+            alarm.store(0, .Release)
+            if inbox.send(.Alarm).is_err() { return "closed" }
+            let _ = waker.wake()
+        }
         let open = loop {
             match outbox.try_recv() {
                 .Ok(line) => {
@@ -111,16 +111,17 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
 
 /// Runs Pi to its end. Closing its input asks it to finish, then SIGTERM does, and
 /// only then is it killed. Sets `pid` while Pi runs and signals `done` at the end.
-pub fn run_pi(program: str, args: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, pid: std.sync.Atomic<u64>, done: std.sync.WaitFlag) needs { std.sys.Process, terminal.TermWakeSys } {
+pub fn run_pi(program: str, args: Vec<str>, env: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, pid: std.sync.Atomic<u64>, alarm: std.sync.Atomic<u64>, done: std.sync.WaitFlag) needs { std.sys.Clock, std.sys.Process, terminal.TermWakeSys } {
     let command = std.sys.command(program)
     command.args = args.clone()
+    command.env = .Some(env.clone())
     let started = try std.sys.spawn_io(command, std.sys.SpawnOptions {
         stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: false,
     })
     match started {
         .Ok(child) => {
             pid.store(std.sys.IoChild.pid(child).to_u64(), .Release)
-            let reason = exchange(mut child, inbox, outbox, waker)
+            let reason = exchange(mut child, inbox, outbox, waker, alarm)
             std.sys.IoChild.close_stdin(mut child)
             if (std.sys.IoChild.wait_within(mut child, GRACE) ?? .None).is_none() {
                 let asked = try std.sys.Process.kill(std.sys.IoChild.pid(child).to_u64(), std.os.SIGTERM)

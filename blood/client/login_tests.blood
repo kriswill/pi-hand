@@ -1,0 +1,144 @@
+namespace client
+
+fn tap(mut a: App, code: u32) -> tui.Action { on_event(mut a, .Key { code, mods: 0, kind: terminal.KEY_PRESS }, []) }
+
+fn confirm(mut a: App, message: str, limit: u64) fails { pi.FrameError } {
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"confirm\",\"title\":\"Use them?\",\"message\":${std.json.encode<str>(message)},\"timeout\":$limit}")?
+}
+
+fn seen_at(mut a: App, w: u16, h: u16) -> str {
+    let t = tui.TestApp.new<Msg>(w, h)
+    t.draw { mut v => draw(mut a, mut v) }
+    let out = ""
+    for i in 0..h.to_u64() { out.push("${t.row(i)}\n") }
+    out
+}
+
+test "a question starts at No, takes the keys, and leaves the draft alone" {
+    let a = ready()?
+    let _ = a.editor.insert("draft")
+    confirm(mut a, "Read this.", 0)?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("Use them?") && seen.contains("Read this.") && seen.contains("[ No ]")
+    let _ = tap(mut a, 'x')
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"confirmed\":false}"]
+    assert a.editor.text() == "draft"
+    a.chat.outbox.clear()
+    confirm(mut a, "Read this.", 0)?
+    assert seen_at(mut a, 60, 20).contains("[ No ]")
+    let _ = tap(mut a, terminal.KEY_RIGHT)
+    assert seen_at(mut a, 60, 20).contains("[ Yes ]")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"confirmed\":true}"]
+}
+
+test "in a list nothing is picked until the user picks it" {
+    let a = ready()?
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"select\",\"title\":\"Use them?\\nmore\",\"options\":[\"No, thanks\",\"Yes\"]}")?
+    assert seen_at(mut a, 60, 20).contains("  1. No, thanks")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox.is_empty()
+    let _ = tap(mut a, '2')
+    assert seen_at(mut a, 60, 20).contains("❯ 2. Yes")
+    let _ = tap(mut a, '9')
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"Yes\"}"]
+}
+
+test "nobody can agree to what does not fit, but anybody can leave it" {
+    let a = ready()?
+    confirm(mut a, std.text.repeat("one more line\n", 30), 0)?
+    assert tap(mut a, terminal.KEY_ENTER) == .Redraw && a.chat.outbox.is_empty()
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("Input blocked") && !seen.contains("[ No ]")
+    let _ = tap(mut a, terminal.KEY_RIGHT)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    let _ = update(mut a, .Answered { option: 1 })
+    assert a.chat.outbox.is_empty()
+    assert seen_at(mut a, 60, 50).contains("[ No ]")
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"cancelled\":true}"]
+}
+
+test "the last row of a question that just fits is there" {
+    for h in 8..16u16 {
+        let a = ready()?
+        confirm(mut a, "one\ntwo\nthree", 0)?
+        let seen = seen_at(mut a, 60, h)
+        assert seen.contains("[ No ]") == seen.contains("Use them?")
+        assert seen.contains("[ No ]") == seen.contains("Esc cancel\n") || seen.contains("Esc cancel ")
+        assert seen.contains("[ No ]") == (h >= 10)
+    }
+}
+
+test "a question goes when nobody waits for it any more" {
+    let a = ready()?
+    a.now = 5
+    confirm(mut a, "m", 10)?
+    assert a.deadline == 10_000_005
+    let _ = update(mut a, .Alarm)
+    assert a.chat.asked.is_some()
+    a.now = a.deadline
+    let _ = update(mut a, .Alarm)
+    assert a.chat.asked.is_none() && a.deadline == 0 && a.chat.outbox.is_empty()
+}
+
+fn providers() -> Msg {
+    .Providers { found: .Some([
+        Provider { name: "Anthropic Claude Pro/Max", description: "OAuth", aliases: "anthropic oauth", models: "claude-opus", args: ["anthropic"] }
+        Provider { name: "Lab (external)", description: "External setup", aliases: "lab", models: "", args: [] }
+    ]) }
+}
+
+test "signing in ends the client with Pi's own arguments" {
+    let a = ready()?
+    let _ = a.editor.insert("/login")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks == [.ListProviders]
+    let _ = a.editor.insert("opus")
+    let _ = update(mut a, providers())
+    assert seen_at(mut a, 80, 20).contains("Anthropic Claude Pro/Max")
+    assert tap(mut a, terminal.KEY_ENTER) == .Quit
+    assert a.leaving == .SignIn { name: "Anthropic Claude Pro/Max", args: ["anthropic"] }
+}
+
+test "a list that was closed stays closed, and what is outside Pi does not quit" {
+    let a = ready()?
+    sign_in(mut a)
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    let _ = update(mut a, providers())
+    assert !a.menu.active()
+    sign_in(mut a)
+    let _ = update(mut a, providers())
+    let _ = tap(mut a, terminal.KEY_DOWN)
+    assert tap(mut a, terminal.KEY_ENTER) == .Redraw && a.leaving == .Quit
+}
+
+test "a key typed after /login is kept nowhere" {
+    let a = ready()?
+    let _ = a.editor.insert("/login sk-secret")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.editor.is_empty() && a.past.is_empty() && a.asks.is_empty() && a.chat.outbox.is_empty()
+    assert !seen_at(mut a, 80, 20).contains("sk-secret")
+}
+
+test "a session with something in it is not left for signing in" {
+    let a = ready()?
+    say(mut a, "user", "hello")?
+    sign_in(mut a)
+    assert a.asks.is_empty() && !a.menu.active()
+    let b = ready()?
+    b.fixed = true
+    sign_in(mut b)
+    assert b.asks.is_empty()
+}
+
+test "two copies of pi-hand end the client only before Pi has said anything" {
+    let line = "Failed to load extension /x: Flag \"--hand\" conflicts with /y"
+    let a = App.new("/work", "/home", false, "")
+    assert update(mut a, .Ended { reason: line.clone() }) == .Quit
+    assert a.leaving == .Conflict { line: line.clone() }
+    let b = ready()?
+    assert update(mut b, .Ended { reason: line }) == .Redraw
+}

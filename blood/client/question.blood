@@ -1,0 +1,110 @@
+/// A question over the whole screen: yes or no, or one of a list. Agrees with
+/// tui/confirmation.ts and tui/dialog.ts: it is shown whole or not at all, Escape is no
+/// answer, and an Enter that was meant for the prompt never says yes.
+namespace client
+
+const CARD: u16 = 100
+const NARROWEST: u16 = 32
+
+fn close_question(mut a: App) {
+    a.picked = .None
+    a.readable = false
+    a.deadline = 0
+}
+
+fn answer_question(mut a: App, picked: Option<u64>) {
+    a.chat.answer(picked)
+    close_question(mut a)
+}
+
+/// Starts the clock of a question that has just come. The host watches it.
+fn watch_question(mut a: App) {
+    if a.deadline != 0 { return }
+    let .Some(q) = a.chat.asked.clone() else { return }
+    close_question(mut a)
+    // Yes or no starts at No. In a list the user has to pick first.
+    if q.sure { a.picked = .Some(0) }
+    a.deadline = if q.limit == 0 { std.u64.MAX } else { a.now + std.num.min(q.limit, 86_400_000) * 1_000_000 }
+}
+
+/// Every key goes to the question while there is one.
+fn question_key(mut a: App, code: u32, mods: u8) -> tui.Action {
+    if code == terminal.KEY_ESCAPE {
+        answer_question(mut a, .None)
+        return .Redraw
+    }
+    let n = match a.chat.asked { .Some(q) => q.options.len(), .None => 0 }
+    // Nobody can agree to what they could not read.
+    if !a.readable || n == 0 || (mods != 0 && code != terminal.KEY_TAB) { return .Redraw }
+    if code == terminal.KEY_ENTER || code == ' ' {
+        let picked = a.picked
+        if picked.is_some() { answer_question(mut a, picked) }
+        return .Redraw
+    }
+    if code == terminal.KEY_UP || code == terminal.KEY_LEFT || code == 'h' || code == 'k' {
+        a.picked = .Some(((a.picked ?? 0) + n - 1) % n)
+    } else if code == terminal.KEY_DOWN || code == terminal.KEY_RIGHT || code == terminal.KEY_TAB || code == 'l' || code == 'j' {
+        a.picked = .Some(match a.picked { .Some(i) => (i + 1) % n, .None => 0 })
+    } else if code >= '1' && code <= '9' && (code - '1').to_u64() < n {
+        a.picked = .Some((code - '1').to_u64())
+    }
+    .Redraw
+}
+
+/// The first line stands out. An extension can put everything in the title.
+fn parts(q: chat.Question) -> (str, str) {
+    let end = std.text.find(q.title, "\n") ?? q.title.len()
+    let rest = if end < q.title.len() { q.title[end + 1..].clone() } else { "" }
+    if !rest.is_empty() && !q.message.is_empty() { rest.push("\n") }
+    rest.push(q.message)
+    (q.title[..end].clone(), rest)
+}
+
+fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
+    let size = std.num.min(CARD, std.num.max(v.width(), 2) - 2)
+    let body = (std.num.max(size, 8) - 4).to_u64()
+    let (title, message) = parts(q)
+    // The border, two blank rows and the keys.
+    let needs = 5 + height(title, body) + height(message, body)
+    if q.sure { needs += 1 } else { for o in q.options { needs += height(o, body - 5) } }
+    a.readable = v.width() >= NARROWEST && needs <= v.height().to_i64()
+    if !a.readable {
+        a.picked = if q.sure { .Some(0) } else { .None }
+        v.text(if v.width() < NARROWEST { "Esc cancels · Needs $NARROWEST columns" } else { "Esc cancels · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
+        v.text("Input blocked. Resize to review.", .{ wrap: true, width: .Fill })
+        return
+    }
+    let picked = a.picked
+    v.col(tui.Box { width: .Fill, height: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.col(tui.Box { width: .Fixed(size), border: .Rounded, padding: tui.Insets.x(1) }) { mut v =>
+            v.text_untrusted(title, .{ width: .Fill, wrap: true, bold: true })
+            v.text(" ")
+            v.text_untrusted(message, .{ width: .Fill, wrap: true })
+            v.text(" ")
+            if q.sure {
+                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false) } }
+            } else {
+                for i in 0..q.options.len() { option(mut v, q, i, picked, true) }
+            }
+        }
+        v.text(if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
+    }
+}
+
+fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, wide: bool) {
+    let on = picked == .Some(i)
+    let name = q.options[i].clone()
+    if !wide {
+        v.row(tui.Box {}) { mut v =>
+            v.text(if on { " [ $name ] " } else { "   $name   " }, .{ reverse: on })
+            v.on_click(.Answered { option: i })
+        }
+        return
+    }
+    v.row(tui.Box { width: .Fill }) { mut v =>
+        let number = if i < 9 { "${i + 1}. " } else { "   " }
+        v.text(if on { "❯ $number" } else { "  $number" }, .{ bold: on })
+        v.text_untrusted(name, .{ width: .Fill, wrap: true, bold: on })
+        v.on_click(.Answered { option: i })
+    }
+}

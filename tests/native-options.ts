@@ -1,0 +1,162 @@
+// Questions about launch options, the resume command and the provider filter, for
+// native-lists.ts to ask both clients.
+import { pinFlag } from "../src/config/source.ts";
+import type { JsonObject } from "../src/values.ts";
+import { filter } from "../tui/filter.ts";
+import { parseLaunch, resumeFlags } from "../tui/launch.ts";
+import { resumeCommand } from "../tui/platform.ts";
+
+type Pick = (from: ReadonlyArray<string>) => string;
+type Same = (ask: JsonObject, expected: Array<string>) => void;
+const options =
+  "--provider --model --thinking --session --continue --no-session --tools --no-tools --no-mcp --no-extensions --hand-simple-context --hand-read-only --hand-confirm-edits --hand-feedback --hand-recall --hand-batch --hand-pictx --hand-proposals --hand-strategy --workspace --hand-telemetry --no-hand-telemetry --resume".split(
+    " ",
+  );
+const values = [
+  "",
+  "m",
+  "bash,read",
+  "a.b-c,_x",
+  "a b",
+  "a,,b",
+  ".x",
+  "é",
+  "-x",
+  "--model",
+  "$(x)",
+  "passive",
+  "adaptive",
+  "actionable",
+  "sizeaware",
+  "12345678",
+];
+const odd = [pinFlag, "--help", "x", "", "--model=m", "--hand"];
+const paths = [
+  "/a/b.toml",
+  "/a/it's.toml",
+  "/a/‘b’.toml",
+  "/a/\nb",
+  "/a/\u202eb",
+  "/a b/$x`y`",
+  String.raw`C:\a\b.jsonl`,
+  "c:/a/it's.jsonl",
+  String.raw`C:\a\b:c`,
+  "C:a",
+  String.raw`\\server\a`,
+  String.raw`C:\a\‛`,
+];
+
+function plausible(random: (n: number) => number, pick: Pick) {
+  const out: Array<string> = [];
+  for (let i = random(6); i > 0; i--) {
+    const option = random(20) ? pick(options) : pick(odd);
+    out.push(option);
+    if (
+      /^--(?:provider|model|thinking|session|tools|hand-strategy|resume)$/.test(
+        option,
+      ) ||
+      !random(12)
+    ) {
+      out.push(
+        option === "--hand-strategy" && random(3) ? "passive" : pick(values),
+      );
+    }
+  }
+  return out;
+}
+function parsed(args: Array<string>) {
+  try {
+    const l = parseLaunch(args, "");
+    // options() refuses these together, after it has parsed them.
+    return l.short !== undefined &&
+      l.args.some((x) =>
+        ["--session", "--continue", "--no-session"].includes(x),
+      )
+      ? "Use --resume without other session options."
+      : l;
+  } catch (error) {
+    return error instanceof Error ? (error.message.split("\n")[0] ?? "") : "";
+  }
+}
+function flags(args: Array<string>, telemetry: boolean, windows: boolean) {
+  const config = { args, telemetry, cwd: "", env: {}, bin: "" };
+  return resumeFlags(config, windows) ?? ["none"];
+}
+
+export function optionCases(
+  random: (n: number) => number,
+  pick: Pick,
+  same: Same,
+) {
+  for (let i = 0; i < 4000; i++) {
+    const args = plausible(random, pick);
+    const l = parsed(args);
+    if (typeof l === "string") {
+      same({ ask: "launch", args }, ["refused", l]);
+      continue;
+    }
+    const { telemetry, workspace } = l;
+    same({ ask: "launch", args }, [
+      String(telemetry),
+      String(workspace),
+      l.short ?? "none",
+      ...l.args,
+    ]);
+    const windows = !random(2);
+    const settings = random(3)
+      ? JSON.stringify({ explicit: pick(paths), via: "--config" })
+      : "";
+    const all = settings ? [...l.args, pinFlag, settings] : l.args;
+    same(
+      { ask: "repeated", args, settings, windows },
+      flags(all, telemetry, windows),
+    );
+  }
+  for (const text of paths) {
+    for (const windows of [true, false]) {
+      for (const key of ["", "0123abcd"]) {
+        const root = windows ? String.raw`C:\x` : "/x";
+        const expected = resumeCommand(
+          root,
+          text,
+          windows,
+          true,
+          true,
+          key || undefined,
+          "pi-hand",
+        );
+        same({ ask: "again", text, key, windows }, [expected ?? "none"]);
+      }
+    }
+  }
+  filters(random, pick, same);
+}
+const words = ["Anthropic", "OAuth", "API key", "open", "AI", "claude", "x"];
+function filters(random: (n: number) => number, pick: Pick, same: Same) {
+  const phrase = () =>
+    Array.from({ length: 1 + random(3) }, () => pick(words)).join(" ");
+  for (let i = 0; i < 1000; i++) {
+    const items = Array.from({ length: random(6) }, (_, n) => ({
+      name: `${phrase()} ${n}`,
+      aliases: phrase().toLowerCase(),
+      models: phrase().toLowerCase(),
+    }));
+    const text = random(9) ? phrase() : `${phrase()}  `;
+    same(
+      {
+        ask: "find_items",
+        text,
+        items: items.map((item) => JSON.stringify(item)),
+      },
+      filter(
+        items.map(({ name, ...search }) => ({
+          name,
+          search,
+          group: "",
+          description: "",
+        })),
+        text,
+      ).map(({ name }) => name),
+    );
+  }
+}

@@ -4,21 +4,37 @@ namespace client
 
 const GIT_TIME: u64 = 2_000_000_000
 const GIT_OUTPUT: u64 = 134_217_728
+/// Loading Pi takes most of it.
+const PROVIDER_TIME: u64 = 15_000_000_000
+const PROVIDER_OUTPUT: u64 = 8_388_608
 const WALK_TIME: u64 = 1_000_000_000
 const WALK_LIMIT: u64 = 50_000
 /// A picture is one line of a saved session.
 const LINE: u64 = 268_435_456
 
 /// Where the client runs. Read once: a worker must not ask for the environment.
-pub struct Site { pub cwd: str, pub home: str, pub sessions_at: str, path: str, git_env: Vec<str> }
+pub struct Site {
+    pub cwd: str,
+    pub home: str,
+    pub sessions_at: str,
+    path: str,
+    git_env: Vec<str>,
+    /// What Pi and its commands see: not what the launcher tells the client.
+    pub env: Vec<str>,
+    /// The program and arguments that list the ways to sign in. Empty without a launcher.
+    pub providers: Vec<str>,
+}
 
 pub fn Site.here() -> Site needs { std.sys.Env, std.sys.FsSys } fails { std.sys.IoError } {
     let cwd = std.sys.cwd()?
     let home = std.sys.home_dir() ?? ""
+    let told = launcher()
+    let own: Vec<str> = []
+    for v in std.sys.Env.vars() { if !told.contains(v.0) { own.push("${v.0}=${v.1}") } }
     // A prepared repository could name a program that fetches what it lacks.
     let env: Vec<str> = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"]
     for v in std.sys.Env.vars() { if v.0 != "GIT_NO_LAZY_FETCH" && v.0 != "GIT_ALLOW_PROTOCOL" { env.push("${v.0}=${v.1}") } }
-    Site { sessions_at: session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""), path: std.sys.Env.var("PATH") ?? "", git_env: env, cwd, home }
+    Site { sessions_at: session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""), path: std.sys.Env.var("PATH") ?? "", git_env: env, env: own, providers: [], cwd, home }
 }
 
 /// Changes when the file does. Fails for a link: Pi's own files are not links.
@@ -217,6 +233,25 @@ pub fn list_files(site: Site, stop: () -> bool) -> files.Listing needs { std.sys
     walk(cwd, stop)
 }
 
+/// Only Pi's own code knows them. It reads files and asks no server.
+fn list_providers(site: Site) -> Option<Vec<Provider>> needs { std.sys.Process } {
+    if site.providers.is_empty() { return .None }
+    let command = std.sys.command(site.providers[0])
+    command.args = site.providers[1..].to_vec()
+    command.cwd = site.cwd.clone()
+    command.timeout_ns = PROVIDER_TIME
+    command.env = .Some(site.env.clone())
+    let .Ok(out) = try std.sys.run_bytes(command, PROVIDER_OUTPUT) else { return .None }
+    if out.timed_out || out.truncated || !(out.status is .Code(0)) { return .None }
+    let found: Vec<Provider> = []
+    for line in std.text.from_utf8_lossy(out.stdout).lines() {
+        let c = std.json.Cursor.new(line)
+        let name = string(c, "name")
+        if !name.is_empty() { found.push(Provider { name, description: string(c, "description"), aliases: string(c, "aliases"), models: string(c, "models"), args: strings(c, "args") }) }
+    }
+    .Some(found)
+}
+
 /// Answers the slow questions one after another until `jobs` closes.
 pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg>, waker: terminal.Waker, idle: std.sync.WaitFlag) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, terminal.TermWakeSys } {
     defer idle.notify_all()
@@ -225,6 +260,7 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg
             .ListFiles => .Files { listing: list_files(site, { => jobs.is_closed() }) }
             .ReadFolder { dir } => .Folder { dir: dir.clone(), names: files.ordered(read_folder(dir, true)) }
             .ListSessions { current } => .Sessions { saved: project_sessions(site, current, { => jobs.is_closed() }) }
+            .ListProviders => .Providers { found: list_providers(site) }
             _ => continue
         }
         if inbox.send(move answer).is_err() { return }

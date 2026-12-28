@@ -19,6 +19,20 @@ pub struct Place { pub id: str, pub name: str, pub file: str }
 @derive(Eq)
 pub struct Held { pub session: str, pub text: str, pub uncertain: bool }
 
+/// A question that an extension waits on. Nothing in it is ours.
+@derive(Eq)
+pub struct Question {
+    pub id: str,
+    pub title: str,
+    pub message: str,
+    /// What it can be answered with.
+    pub options: Vec<str>,
+    /// A yes-or-no question: the options are No and Yes.
+    pub sure: bool,
+    /// Milliseconds after which nobody waits any more. 0 is never.
+    pub limit: u64,
+}
+
 @derive(Eq)
 pub struct Prompt { pub entry: str, pub text: str }
 
@@ -48,6 +62,10 @@ pub struct Chat {
     /// The session could not be loaded.
     pub failed: bool,
     pub model: str,
+    /// Pi has said which model it uses, and it is none.
+    pub no_model: bool,
+    /// The one question on screen.
+    pub asked: Option<Question>,
     pub place: Place,
     /// Names and descriptions of the commands Pi has, and where each is from.
     pub commands: Vec<Command>,
@@ -95,7 +113,7 @@ pub struct Command { pub name: str, pub description: str, pub source: str }
 pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
-        model: "", place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
+        model: "", no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
@@ -256,6 +274,8 @@ fn text(c: std.json.Cursor, key: str) -> str {
     }
 }
 
+fn number(c: std.json.Cursor, key: str) -> u64 { std.json.Cursor.u64_or(c, key, 0) ?? 0 }
+
 fn flag(c: std.json.Cursor, key: str) -> bool {
     match field(c, key) {
         .Some(v) => std.json.Cursor.as_bool(v) ?? false
@@ -377,7 +397,13 @@ fn state(mut c: Chat, data: std.json.Cursor) {
     if c.place.id != place.id { enter(mut c, place) }
     c.place = move place
     c.approved = false
-    if field(data, "model") is .Some(m) { c.model = text(m, "id") }
+    let provider = ""
+    c.model = ""
+    if field(data, "model") is .Some(m) {
+        c.model = text(m, "id")
+        provider = text(m, "provider")
+    }
+    c.no_model = c.model.is_empty() || (c.model == "unknown" && provider == "unknown")
     c.ask_history = ask(mut c, "get_messages", "")
     c.ask_commands = ask(mut c, "get_commands", "")
 }
@@ -548,16 +574,45 @@ fn asks_waiting(mut c: Chat, r: std.json.Cursor) -> bool {
     true
 }
 
-/// This client has no dialogs yet. Cancel every question, never answer one: an
-/// unanswered request would leave the extension waiting.
+fn cancel(mut c: Chat, id: str) { c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(id)},\"cancelled\":true}") }
+
+/// The option that the user picked for the question on screen. None is no answer, which
+/// is not No.
+pub fn Chat.answer(mut c: Chat, picked: Option<u64>) {
+    let .Some(q) = std.mem.replace(mut c.asked, .None) else { return }
+    let .Some(i) = picked else { return cancel(mut c, q.id) }
+    let said = if q.sure { "\"confirmed\":${i == 1}" } else { "\"value\":${quoted(q.options[i])}" }
+    c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(q.id)},$said}")
+}
+
+fn choices(r: std.json.Cursor) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(found) = field(r, "options") else { return out }
+    let rest = found
+    while ((try std.json.Cursor.next_elem(mut rest)).ok() ?? .None) is .Some(x) { out.push(std.json.Cursor.as_str(x) ?? "") }
+    out
+}
+
+fn can_ask(r: std.json.Cursor) -> bool {
+    let title = text(r, "title")
+    text(r, "method") == "confirm" || (!title.starts_with("pi-hand:") && !choices(r).is_empty())
+}
+
+/// Text cannot be asked for yet, nor what our extension shows as a page. Cancel the others: an unanswered request
+/// would leave the extension waiting.
 fn dialog(mut c: Chat, r: std.json.Cursor) {
     if asks_waiting(mut c, r) { return }
     match text(r, "method") {
         "notify" => note(mut c, text(r, "message"), text(r, "notifyType") == "error")
         "setStatus" => if text(r, "statusKey") == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
-        "select" | "confirm" | "input" | "editor" => {
-            let id = quoted(text(r, "id"))
-            c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":$id,\"cancelled\":true}")
+        "confirm" | "select" if can_ask(r) => {
+            // Never point the keys at another question than the one being read.
+            if c.asked.is_some() { return cancel(mut c, text(r, "id")) }
+            let sure = text(r, "method") == "confirm"
+            c.asked = .Some(Question { id: text(r, "id"), title: text(r, "title"), message: text(r, "message"), options: if sure { ["No", "Yes"] } else { choices(r) }, sure, limit: number(r, "timeout") })
+        }
+        "confirm" | "select" | "input" | "editor" => {
+            cancel(mut c, text(r, "id"))
             note(mut c, "Cancelled: ${text(r, "title")}", false)
         }
         _ => {}

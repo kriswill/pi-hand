@@ -28,6 +28,11 @@ fn list_rows(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, 
     m.rows(count(c, "width"), 40).map { r => std.text.trim_end("${r.bright}${r.faint}") }
 }
 
+fn item(s: str) -> menu.Item {
+    let c = std.json.Cursor.new(s)
+    menu.Item { name: string(c, "name"), description: "", aliases: string(c, "aliases"), models: string(c, "models") }
+}
+
 fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let text = string(c, "text")
     match string(c, "ask") {
@@ -59,6 +64,25 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         "usable" => [if files.usable(text) { "yes" } else { "no" }]
         "sessions" => list_rows(c, site)
         "files" => paths(list_files(site, { => false }))
+        "find_items" => {
+            let m = menu.Menu.new()
+            m.choose("x", strings(c, "items").map { s => item(s) })
+            m.change(text)
+            m.names()
+        }
+        "launch" => match try launch.parse(strings(c, "args")) {
+            .Ok(l) => {
+                let out: Vec<str> = ["${l.telemetry}", "${l.workspace}", l.short ?? "none"]
+                out.append_cloned(l.args)
+                out
+            }
+            .Err(e) => ["refused", e.why]
+        }
+        "repeated" => match try launch.parse(strings(c, "args")) {
+            .Ok(l) => launch.repeated(l, string(c, "settings"), yes(c, "windows")) ?? ["none"]
+            .Err(_) => ["refused"]
+        }
+        "again" => [launch.again("pi-hand", string(c, "key"), text, yes(c, "windows")) ?? "none"]
         "resume" => match try resolve_session(site.sessions_at, site.cwd, text) {
             .Ok(found) => [found.0, found.1]
             .Err(e) => [e.why]

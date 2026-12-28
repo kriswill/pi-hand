@@ -1,0 +1,150 @@
+/// Agrees with tui/launch.ts, and with resumeCommand in tui/platform.ts.
+namespace launch
+
+@derive(std.Show)
+pub struct Refused { pub why: str }
+
+/// Whether a command that resumes the session repeats an option.
+@derive(Copy, Eq)
+enum Repeat { Never, Always, Experiment }
+
+@derive(Copy)
+struct Policy { value: bool, repeat: Repeat }
+
+/// Every option that goes on to Pi. Nothing else does.
+fn policy(option: str) -> Option<Policy> {
+    match option {
+        "--provider" | "--model" | "--thinking" | "--session" => .Some(Policy { value: true, repeat: .Never })
+        "--continue" | "--no-session" => .Some(Policy { value: false, repeat: .Never })
+        "--tools" => .Some(Policy { value: true, repeat: .Always })
+        "--no-tools" | "--no-mcp" | "--no-extensions" | "--hand-simple-context" | "--hand-read-only" | "--hand-confirm-edits" => .Some(Policy { value: false, repeat: .Always })
+        "--hand-feedback" | "--hand-recall" | "--hand-batch" | "--hand-pictx" | "--hand-proposals" => .Some(Policy { value: false, repeat: .Experiment })
+        "--hand-strategy" => .Some(Policy { value: true, repeat: .Experiment })
+        _ => .None
+    }
+}
+
+fn strategies() -> Vec<str> { ["passive", "instructed", "pressure-aware", "size-aware", "adaptive", "actionable"] }
+
+pub struct Launch {
+    /// For Pi, as the user wrote them.
+    pub args: Vec<str>,
+    pub workspace: bool,
+    pub telemetry: bool,
+    /// What `--resume` names.
+    pub short: Option<str>,
+}
+
+pub fn parse(argv: Vec<str>) -> Launch fails { Refused } {
+    let out = Launch { args: [], workspace: false, telemetry: true, short: .None }
+    let telemetry: Option<bool> = .None
+    let i: u64 = 0
+    while i < argv.len() {
+        let option = argv[i].clone()
+        i += 1
+        match option {
+            "--resume" => {
+                if out.short.is_some() { fail Refused { why: "Use --resume only once." } }
+                out.short = .Some(if i < argv.len() { argv[i].clone() } else { "" })
+                i += 1
+            }
+            "--workspace" => out.workspace = true
+            "--hand-telemetry" | "--no-hand-telemetry" => {
+                let wanted = option == "--hand-telemetry"
+                if telemetry is .Some(t) && t != wanted { fail Refused { why: "Use only one of --hand-telemetry and --no-hand-telemetry." } }
+                telemetry = .Some(wanted)
+            }
+            _ => {
+                let .Some(p) = policy(option) else { fail Refused { why: "Unsupported option: $option" } }
+                out.args.push(option.clone())
+                if !p.value { continue }
+                let value = if i < argv.len() { argv[i].clone() } else { "" }
+                i += 1
+                if value.is_empty() || value.starts_with("-") { fail Refused { why: "Missing value for $option" } }
+                if option == "--hand-strategy" && !strategies().contains(value) { fail Refused { why: "Expected one of ${std.text.join(strategies(), ", ")} for --hand-strategy" } }
+                out.args.push(value)
+            }
+        }
+    }
+    out.telemetry = telemetry ?? true
+    if out.short.is_some() && out.args.any({ x => x == "--session" || x == "--continue" || x == "--no-session" }) {
+        fail Refused { why: "Use --resume without other session options." }
+    }
+    out
+}
+
+/// A terminal could show such text as something else than it is.
+fn unsafe_text(s: str) -> bool { label.any(s, { c => label.is_control(c) || label.is_format(c) || c == 0x2028 || c == 0x2029 }) }
+
+/// PowerShell also ends a string at a curly quote.
+fn curly(s: str) -> bool { label.any(s, { c => c >= 0x2018 && c <= 0x201b }) }
+
+/// `s` as one word of a shell, PowerShell on Windows.
+fn quote(s: str, windows: bool) -> str { if windows { "'${s.replace("'", "''")}'" } else { "'${s.replace("'", "'\\''")}'" } }
+
+/// The settings file that the user named, from what the launcher settled. Its absolute
+/// path makes the resumed session the same one.
+fn selected(settings: str, windows: bool) -> Option<Vec<str>> {
+    let c = std.json.Cursor.new(settings)
+    let file = if settings.is_empty() { "" } else { std.json.Cursor.str_or(c, "explicit", "") ?? "" }
+    if file.is_empty() { return .Some([]) }
+    if unsafe_text(file) || (windows && curly(file)) { return .None }
+    .Some(["--config", quote(file, windows)])
+}
+
+fn plain_name(s: str) -> bool {
+    if s.is_empty() || s.starts_with(".") || s.starts_with("-") { return false }
+    !label.any(s, { c => !(c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || c == '_' || c == '.' || c == '-')) })
+}
+
+/// What a command that opens the session again must repeat, or None if a shell could
+/// misread it. Never an arbitrary value, and never fewer restrictions.
+pub fn repeated(l: Launch, settings: str, windows: bool) -> Option<Vec<str>> {
+    let experiment = l.args.contains("--hand-pictx")
+    let out: Vec<str> = if l.telemetry { [] } else { ["--no-hand-telemetry"] }
+    let .Some(file) = selected(settings, windows) else { return .None }
+    out.append_cloned(file)
+    let i: u64 = 0
+    while i < l.args.len() {
+        let option = l.args[i].clone()
+        i += 1
+        let .Some(p) = policy(option) else { continue }
+        let value = if p.value && i < l.args.len() { l.args[i].clone() } else { "" }
+        if p.value { i += 1 }
+        if p.repeat == .Never || (p.repeat == .Experiment && !experiment) { continue }
+        out.push(option.clone())
+        if option == "--tools" {
+            if value.split(",").any({ x => !plain_name(x) }) { return .None }
+            out.push("'$value'")
+        } else if p.value {
+            out.push(value)
+        }
+    }
+    .Some(out)
+}
+
+/// `C:\` and on: never a network or device path, a stream or another drive's folder.
+fn drive_path(s: str) -> bool {
+    s.len() > 2 && std.text.is_ascii_alpha(s.byte(0)) && s.byte(1) == ':' && (s.byte(2) == '\\' || s.byte(2) == '/') && !label.any(s[2..], { c => c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' })
+}
+
+/// Opens the session again: by its short ID, or by its file without one.
+pub fn again(command: str, key: str, file: str, windows: bool) -> Option<str> {
+    if unsafe_text(file) || (windows && (!drive_path(file) || curly(file))) { return .None }
+    .Some(if key.is_empty() { "$command --session ${quote(file, windows)}" } else { "$command --resume $key" })
+}
+
+/// The line in which Pi says that two copies of pi-hand are loaded. Pi has not started
+/// a session then.
+pub fn conflict(said: str) -> Option<str> {
+    for line in said.lines() {
+        let .Ok(at) = try line.find("Failed to load extension ") else { continue }
+        let rest = line[at..]
+        let .Ok(flag) = try rest.find(": Flag \"--hand") else { continue }
+        let after = rest[flag + 14..]
+        let .Ok(end) = try after.find("\" conflicts with ") else { continue }
+        let name = after[..end]
+        if name.is_empty() || (name.starts_with("-") && name.len() > 1 && !label.any(name, { c => !(c == '-' || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) })) { return .Some(line.clone()) }
+    }
+    .None
+}

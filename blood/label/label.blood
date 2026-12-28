@@ -219,3 +219,15 @@ pub fn word_end(s: str) -> u64 {
     }
     at
 }
+
+/// The words of `s`, between white space of any kind.
+pub fn words(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let rest = trim(s)
+    while !rest.is_empty() {
+        let end = word_end(rest)
+        out.push(rest[..end].clone())
+        rest = trim(rest[end..])
+    }
+    out
+}

@@ -12,6 +12,7 @@ fn local_commands() -> Vec<menu.Item> {
         menu.Item.new("new", "start a new session in this directory")
         menu.Item.new("resume", "browse saved sessions and forks for this project")
         menu.Item.new("rename", "give this session a title: /rename TITLE")
+        menu.Item.new("login", "connect a provider in a fresh session")
         menu.Item.new("help", "commands and keys")
         menu.Item.new("quit", "leave pi-hand (also /exit)")
     ]
@@ -20,7 +21,7 @@ fn local_commands() -> Vec<menu.Item> {
 /// Commands of the TypeScript client that would otherwise be reported as unknown.
 fn missing(name: str) -> bool {
     match name {
-        "context" | "image" | "copy" | "preview" | "detach" | "status" | "login" | "model" | "effort" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "theme" | "update" | "skills" | "reload" => true
+        "context" | "image" | "copy" | "preview" | "detach" | "status" | "model" | "effort" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "theme" | "update" | "skills" | "reload" => true
         _ => false
     }
 }
@@ -75,6 +76,12 @@ fn enter(mut a: App) -> bool {
     a.chat.hint = ""
     if missing(name) {
         a.chat.hint = "/$name is not in this preview yet. Use pi-hand."
+        return false
+    }
+    if name == "login" {
+        // What follows it can be a key. Keep that nowhere.
+        set_prompt(mut a, "")
+        if rest.is_empty() { sign_in(mut a) } else { fault(mut a, "Use /login without arguments. Never enter keys in chat.") }
         return false
     }
     if !rest.is_empty() && name != "rename" && name != "recover" {
@@ -200,6 +207,7 @@ fn prompts(mut a: App, found: Vec<chat.Prompt>) {
 
 /// The user took a row of a list that owns the prompt.
 fn chosen(mut a: App, i: u64) {
+    if !a.providers.is_empty() { return choose_provider(mut a, i) }
     if a.menu.mode == .Sessions {
         let saved = a.menu.sessions[i].clone()
         a.menu.close()

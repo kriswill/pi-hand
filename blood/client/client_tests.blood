@@ -17,7 +17,7 @@ fn reply(mut a: App, id: str, command: str, data: str) fails { pi.FrameError } {
 fn on(windows: bool) -> App fails { pi.FrameError } {
     let a = App.new("/work", "/home", windows, "")
     a.chat.start()
-    reply(mut a, "hand-1", "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\"}")?
+    reply(mut a, "hand-1", "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\",\"model\":{\"id\":\"m\",\"provider\":\"p\"}}")?
     reply(mut a, "hand-2", "get_messages", "{\"messages\":[]}")?
     reply(mut a, "hand-3", "get_commands", "{\"commands\":[{\"name\":\"plan\",\"source\":\"prompt\"}]}")?
     a.chat.outbox.clear()
@@ -73,9 +73,9 @@ test "enter keeps the draft while Pi is busy" {
 }
 
 test "our flags reach the extension under its own prefix" {
-    let args = pi_args("/x.ts", ["--hand-read-only", "--model", "m"])
+    let args = pi_args("/x.ts", ["--hand-read-only", "--model", "m"], false)
     assert args.contains("--standalone-hand-read-only") && args.contains("/x.ts")
-    assert !args.contains("--hand-read-only")
+    assert !args.contains("--hand-read-only") && !args.contains("--standalone-hand-telemetry")
 }
 
 test "heights match what is drawn" {

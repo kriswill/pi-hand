@@ -142,12 +142,12 @@ To try the native client in a checkout:
 
 ```sh
 cd blood && blood build client.main -o /tmp/pi-hand-native && cd ..
-PI_HAND_PI="$PWD/scripts/bun-bin/pi" PI_HAND_EXTENSION="$PWD/src/standalone.ts" /tmp/pi-hand-native
+bun --no-env-file --config=/dev/null dev/native.ts /tmp/pi-hand-native
 ```
 
-It holds a conversation, shows tool calls, stops runs and resumes sessions. It has no commands, dialogs, settings, Markdown or pictures yet, it refuses `!` and `/` lines, and it cancels every question an extension asks. Ctrl+C stops a run, then clears the draft, then quits. While editing, `blood test chat` runs only the tests a change can affect.
+`dev/native.ts` settles what stays TypeScript, such as settings files and their trust, and then hands the terminal to the client. It takes the options of `pi-hand` except `--workspace`; `--version`, `--doctor`, `--demo` and `config show` still run the TypeScript code. Ctrl+C stops a run, then clears the draft, then quits. While editing, `blood test chat` runs only the tests a change can affect.
 
-The native client opens, resumes, forks, clones and renames sessions, takes `--resume ID`, and finds files with `@`. It has no settings, dialogs, model picker, `!` commands, Markdown, pictures, prompt queue or Context Studio yet; it names those commands and never sends them to the model. `tests/native-lists.ts` asks both clients the same 27,000 questions about paths, names and saved sessions, so change `tui/at-files.ts`, `tui/at-list.ts`, `tui/session-list.ts` and their Blood counterparts together. `tests/native-sessions.ts` plays forks, `/resume` and `@` on real Pi. `blood/label/tables.blood` holds Unicode tables that Blood lacks; `bun scripts/blood-tables.ts` writes it.
+The native client opens, resumes, forks, clones and renames sessions, takes `--resume ID`, finds files with `@`, signs in with `/login`, and asks before it uses a project’s settings. On exit it prints the command that resumes the session. It has no text questions, model picker, `!` commands, Markdown, pictures, prompt queue or Context Studio yet; it names those commands and never sends them to the model. `tests/native-lists.ts` asks both clients the same 34,000 questions about paths, names, options and saved sessions, so change `tui/at-files.ts`, `tui/at-list.ts`, `tui/session-list.ts` and their Blood counterparts together. `tests/native-sessions.ts` plays forks, `/resume` and `@` on real Pi. `tests/native-launch.ts` plays settings approval, sign-in and a second copy of pi-hand. Where the TypeScript client turns out to be wrong, add it to `TYPESCRIPT_BUGS.md` and leave it as it is until the port is done. `blood/label/tables.blood` holds Unicode tables that Blood lacks; `bun scripts/blood-tables.ts` writes it.
 
 The `Windows native client` workflow builds and tests the client on Windows for pull requests that touch it. It is not part of release qualification.
 

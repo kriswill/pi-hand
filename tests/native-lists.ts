@@ -32,6 +32,7 @@ import { resolveShortSession } from "../tui/resume.ts";
 import { oneLine, promptLine } from "../tui/session-file.ts";
 import { middle, sessionItems } from "../tui/session-list.ts";
 import { projectSessions } from "../tui/sessions.ts";
+import { optionCases } from "./native-options.ts";
 import type { Json, JsonObject } from "../src/values.ts";
 
 const [client] = process.argv.slice(2);
@@ -90,6 +91,7 @@ const pieces = [
   " · fork ",
   "12",
 ];
+optionCases(random, pick, same);
 const plain = (text: string) => text.normalize("NFC").toLowerCase();
 for (let i = 0; i < 4000; i++) {
   const text = several(pieces, 9);
@@ -99,8 +101,9 @@ for (let i = 0; i < 4000; i++) {
   // Both get text that is already on one line.
   const line = oneLine(text);
   same({ ask: "middle", text: line, size }, [middle(line, size)]);
-  // Without a folder, TypeScript keeps half of an emoji at the end.
-  if (line.includes("/") || !/[^\0-\uffff]$/u.test(line)) {
+  // Bug 1 in TYPESCRIPT_BUGS.md.
+  const last = Array.from(new Intl.Segmenter().segment(line)).at(-1)?.segment;
+  if (line.includes("/") || last?.length === 1) {
     same({ ask: "cut_path", text: line, size: size + 4 }, [
       cutMiddle(line, size + 4),
     ]);
