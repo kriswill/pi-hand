@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
-import { pinFlag, trustFlags } from "../src/config/source.ts";
+import { pinFlag } from "../src/config/source.ts";
 import { strategies } from "../src/context/strategy.ts";
 import type { Options } from "./rpc.ts";
 import { noModel } from "./login.ts";
@@ -38,8 +38,6 @@ const flags = new Map<string, Policy>([
   // Which settings files this session may read, chosen by our launchers. Live
   // reloads forward it; a printed resume command names just an explicit file.
   [pinFlag, { value: true }],
-  // The same for the answer about trust. A resumed session asks again.
-  ...[...trustFlags].map((flag) => [flag, {}] as const),
 ]);
 
 function option(arg: string, input: Iterator<string, undefined>, usage = "") {
@@ -64,7 +62,7 @@ function option(arg: string, input: Iterator<string, undefined>, usage = "") {
 }
 // Ours alone: only bun start hands it over on a command line.
 function typed(arg: string, input: Iterator<string, undefined>, usage: string) {
-  if ((arg === pinFlag || trustFlags.has(arg)) && !checkoutLauncher) {
+  if (arg === pinFlag && !checkoutLauncher) {
     throw Error(`Unsupported option: ${arg}\n${usage}`);
   }
   return option(arg, input, usage).tokens;

@@ -1,7 +1,9 @@
 // Pi asks whether to trust a folder only in its own terminal. In RPC mode it goes on
 // without the folder's resources and says nothing. So our clients ask first, under the
 // same conditions, before anything has the terminal.
-import { closeSync, openSync, readSync, realpathSync } from "node:fs";
+import { closeSync, constants, openSync, readSync } from "node:fs";
+import { homedir } from "node:os";
+import { resolve } from "node:path";
 import { isatty } from "node:tty";
 import {
   getAgentDir,
@@ -10,52 +12,74 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { field, objectJSON } from "../values.ts";
+import { answer, answerName } from "./trusted.ts";
 
-/** The folder of a session that the user named, or nothing if its file does not say. */
-function folderOf(file: string) {
+/** The folder that Pi will work in: this one, unless the user names a session of another. */
+export function folderFor(args: ReadonlyArray<string>, cwd: string) {
+  const name = args[args.lastIndexOf("--session") + 1] ?? "";
+  if (
+    !args.includes("--session") ||
+    args.includes("--no-session") ||
+    // Pi finds an ID only among the sessions of this folder.
+    !/[/\\]|\.jsonl$/u.test(name)
+  ) {
+    return cwd;
+  }
   const start = Buffer.alloc(65_536);
   try {
-    const fd = openSync(file, "r");
+    const fd = openSync(
+      resolve(cwd, name.replace(/^~(?=[/\\])/u, homedir())),
+      "r",
+    );
     try {
-      const [line = ""] = start
-        .toString("utf8", 0, readSync(fd, start))
-        .split("\n");
-      return field(objectJSON(line), "cwd");
+      const lines = start.toString("utf8", 0, readSync(fd, start)).split("\n");
+      return lines.map(sessionFolder).find(Boolean) ?? cwd;
     } finally {
       closeSync(fd);
     }
   } catch {
+    // Pi creates a session that is not there yet, in this folder.
+  }
+  return cwd;
+}
+function sessionFolder(line: string) {
+  try {
+    const header = objectJSON(line);
+    const folder = field(header, "cwd");
+    return field(header, "type") === "session" && typeof folder === "string"
+      ? folder
+      : undefined;
+  } catch {
     return undefined;
   }
 }
-function same(a: unknown, b: string) {
-  try {
-    return typeof a === "string" && realpathSync(a) === realpathSync(b);
-  } catch {
-    return false;
+/** Pi waits a moment for the lock on its decisions. Two starts at once can need longer. */
+function decision(cwd: string, agent: string) {
+  const store = new ProjectTrustStore(agent);
+  for (let tries = 0; ; tries++) {
+    try {
+      return store.get(cwd);
+    } catch (error) {
+      if (field(error, "code") !== "ELOCKED" || tries === 9) {
+        throw error;
+      }
+    }
   }
 }
 /** Whether Pi would ask in its own terminal. */
-export function undecided(
-  args: ReadonlyArray<string>,
-  cwd: string,
-  agent = getAgentDir(),
-) {
-  // The answer holds for this run, whichever folder its session belongs to.
-  const named = args.indexOf("--session");
-  if (named >= 0 && !same(folderOf(args[named + 1] ?? ""), cwd)) {
-    return false;
-  }
+export function undecided(cwd: string, agent = getAgentDir()) {
   try {
     return (
       hasTrustRequiringProjectResources(cwd) &&
-      new ProjectTrustStore(agent).get(cwd) === null &&
+      decision(cwd, agent) === null &&
       SettingsManager.create(cwd, agent, {
         projectTrusted: false,
       }).getDefaultProjectTrust() === "ask"
     );
-  } catch {
-    // Pi reads the same files, and says what is wrong with them.
+  } catch (error) {
+    process.stderr.write(
+      `Pi’s trust decisions could not be read: ${error instanceof Error ? error.message : String(error)}\n`,
+    );
     return false;
   }
 }
@@ -67,7 +91,9 @@ function readLine() {
   for (;;) {
     try {
       const length = readSync(0, bytes);
-      return length ? bytes.toString("utf8", 0, length).trim() : undefined;
+      const text = bytes.toString("utf8", 0, length);
+      // Ctrl+D also hands over an unfinished line. Only Enter answers.
+      return length ? (text.endsWith("\n") ? text.trim() : "") : undefined;
     } catch (error) {
       const code = field(error, "code");
       if (code === "EOF") {
@@ -79,6 +105,25 @@ function readLine() {
       // Whoever started us left it so that a read does not wait. Node has no sleep.
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
+  }
+}
+/** Lines typed before the question was on screen are no answer to it. */
+function forgetTyped() {
+  if (process.platform === "win32") {
+    return;
+  }
+  try {
+    const fd = openSync("/dev/tty", constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const bytes = Buffer.alloc(4096);
+      while (readSync(fd, bytes)) {
+        // Until nothing is left, which is an error here.
+      }
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // Nothing is left.
   }
 }
 type Terminal = {
@@ -115,25 +160,24 @@ function interruptible<T>(run: () => T) {
 
 const question = (
   cwd: string,
-) => `This folder has its own Pi settings, skills or extensions:
+) => `Pi found settings, skills or extensions that belong to this folder:
 
   ${cwd.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "\u{fffd}")}
 
 If you trust it, Pi loads them, installs missing packages and runs its extensions.
 Without trust Pi leaves them out, and the model cannot show pictures in the chat.
 
-  1  Trust and remember
+  1  Trust and remember, also for the folders in it
   2  Trust for this session only
   3  Continue without trust
 
 `;
-/** The option for Pi that the user's answer means: none once it is saved. Undefined if
- * they want to leave. */
+/** Whether the folder is trusted, or undefined if they want to leave. */
 export function askTrust(
   cwd: string,
   agent = getAgentDir(),
   { read, say }: Terminal = terminal,
-): Array<string> | undefined {
+): boolean | undefined {
   say(question(cwd));
   for (;;) {
     say("Type 1, 2 or 3 and Enter, or Ctrl+C to leave: ");
@@ -145,25 +189,38 @@ export function askTrust(
     if (answer === "1") {
       try {
         new ProjectTrustStore(agent).set(cwd, true);
-        return [];
+        return true;
       } catch (error) {
         say(
           `Could not save it, so this holds for this session only: ${error instanceof Error ? error.message : String(error)}\n`,
         );
-        return ["--approve"];
+        return true;
       }
     }
     if (answer === "2") {
-      return ["--approve"];
+      return true;
     }
     if (answer === "3") {
-      return ["--no-approve"];
+      return false;
     }
   }
 }
-/** Asks if there is something to ask. Answers like askTrust. */
+/** Asks if there is something to ask, and leaves the answer for our extension in the
+ * environment. False if they want to leave. */
 export function settleTrust(args: ReadonlyArray<string>, cwd: string) {
-  return isatty(0) && isatty(1) && undecided(args, cwd)
-    ? interruptible(() => askTrust(cwd))
-    : [];
+  delete process.env[answerName];
+  if (!isatty(0) || !isatty(1)) {
+    return true;
+  }
+  const folder = folderFor(args, cwd);
+  if (!undecided(folder)) {
+    return true;
+  }
+  forgetTyped();
+  const trusted = interruptible(() => askTrust(folder));
+  if (trusted === undefined) {
+    return false;
+  }
+  process.env[answerName] = answer(folder, trusted);
+  return true;
 }

@@ -26,9 +26,9 @@ import type { Options } from "./rpc.ts";
 import { demo, options, usage } from "./options.ts";
 import { clean } from "./view.ts";
 import { wire } from "./client.ts";
+import { mayStart } from "./trust.ts";
 import { readBoot } from "./restart.ts";
 import { prepare } from "../src/config/launch.ts";
-import { settleTrust } from "../src/config/trust.ts";
 
 const npm = installed && existsSync(join(root, "bin/pi-hand.mjs"));
 // A profile chosen for this launch may be missing from the next one.
@@ -254,11 +254,9 @@ if (args.length === 1 && args[0] === "--version") {
 } else {
   const chosen = await settle();
   if (chosen && process.stdin.isTTY && process.stdout.isTTY) {
-    // A reload goes on with what was settled.
-    const trust =
-      demonstrates() || boot.reloadId ? [] : settleTrust(args, process.cwd());
-    if (trust) {
-      await interactive(chosen.pin, trust);
+    // start.ts has already asked for bun start.
+    if (checkoutLauncher || mayStart(args)) {
+      await interactive(chosen.pin);
     }
   } else if (chosen) {
     console.error("pi-hand requires an interactive terminal.");
@@ -283,14 +281,12 @@ async function settle() {
     return undefined;
   }
 }
-function demonstrates() {
-  return args.length === 1 && args[0] === "--demo";
-}
-async function interactive(pin: string | undefined, trust: Array<string>) {
-  const sandbox = demonstrates() ? await demo() : undefined;
+async function interactive(pin?: string) {
+  const sandbox =
+    args.length === 1 && args[0] === "--demo" ? await demo() : undefined;
   const pending: { recovery?: ReloadDraft } = {};
   try {
-    const config: Options = sandbox?.config ?? options(args, pin, trust);
+    const config: Options = sandbox?.config ?? options(args, pin);
     if (config.devReload && boot.reloadId) {
       pending.recovery = new ReloadDraft();
     }

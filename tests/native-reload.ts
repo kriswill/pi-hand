@@ -3,11 +3,13 @@
 import assert from "node:assert/strict";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -49,6 +51,14 @@ for (const name of [
 }
 symlinkSync(join(root, "node_modules"), join(copy, "node_modules"));
 await configure(agent);
+// Something that needs trust, and says when it runs.
+const loaded = join(home, "loaded");
+mkdirSync(join(copy, ".pi/extensions"), { recursive: true });
+writeFileSync(
+  join(copy, ".pi/extensions/mark.js"),
+  `import { appendFileSync } from "node:fs";
+export default () => appendFileSync(${JSON.stringify(loaded)}, "x");`,
+);
 
 function edit(file: string, from: string, to: string) {
   const path = join(copy, file);
@@ -99,6 +109,8 @@ async function reloaded(title: string) {
   await waitFor(/Enter sends/u);
 }
 try {
+  await waitFor("Type 1, 2 or 3", false, 30_000);
+  keys("2", "Enter");
   await waitFor("Enter sends", false, 30_000);
   fixture.reply = "REPLY ONE";
   keys("one", "Enter");
@@ -110,7 +122,10 @@ try {
   keys("half a thought");
   await waitFor("half a thought");
   edit(screenFile, "pi-hand (native preview)", "SECOND CLIENT");
+  rmSync(loaded);
   await reloaded("SECOND CLIENT");
+  // The answer holds without asking again.
+  assert.ok(existsSync(loaded), "Trust was lost");
   assert.match(screen(), /─\nhalf a thought/u);
   terminal.clear();
   await waitFor("Ask anything");

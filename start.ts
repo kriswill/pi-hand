@@ -29,6 +29,9 @@ if (process.argv.length === 3 && process.argv[2] === "--self-test") {
     process.argv.splice(native, 1);
   }
   const chosen = await configured();
+  if (chosen && !(await allowed(chosen.args))) {
+    process.exit();
+  }
   if (chosen && native >= 0 && !isLocal(chosen.args)) {
     await startNative(chosen.args, chosen.pin);
   } else if (chosen) {
@@ -58,18 +61,22 @@ function isLocal([first, ...more]: Array<string>) {
 }
 async function startNative(args: Array<string>, pin?: string) {
   const { devNative } = await import("./scripts/dev-native.ts");
-  const { settleTrust } = await import("./src/config/trust.ts");
   try {
-    const trust = settleTrust(args, root);
-    if (trust) {
-      await devNative(args, trust, pin);
-    }
+    await devNative(args, pin);
   } catch (error) {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,
     );
     process.exitCode = 1;
   }
+}
+async function allowed(args: Array<string>) {
+  // A live reload goes on with what the user answered.
+  if (process.env.PI_HAND_RELOAD_ID !== undefined) {
+    return true;
+  }
+  const { mayStart } = await import("./tui/trust.ts");
+  return mayStart(args);
 }
 async function configured() {
   const { prepare } = await import("./src/config/launch.ts");

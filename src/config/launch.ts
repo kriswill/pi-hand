@@ -11,7 +11,6 @@ import {
   layeredPin,
   pinFlag,
   stateHome,
-  trustFlags,
 } from "./source.ts";
 import type { Files, Pin, Places } from "./source.ts";
 import { personalState } from "./state.ts";
@@ -132,7 +131,7 @@ function showing(rest: ReadonlyArray<string>) {
 }
 // The pin is ours. Accepting one from a user would skip every check below.
 const internal = (arg: string) =>
-  arg === pinFlag || arg.startsWith(`${pinFlag}=`) || trustFlags.has(arg);
+  arg === pinFlag || arg.startsWith(`${pinFlag}=`);
 
 // Launches that never read settings. A selection must not go unnoticed there.
 function skipped(rest: ReadonlyArray<string>, start: Start) {
@@ -161,11 +160,7 @@ export async function prepare(
     if (given.reload && given.checkout) {
       return { args: rest };
     }
-    throw Error(
-      rest.some((arg) => trustFlags.has(arg))
-        ? "pi-hand asks about trust itself, before it starts Pi. To save a decision, use /trust in Pi."
-        : `${pinFlag} is internal. Use --config PATH.`,
-    );
+    throw Error(`${pinFlag} is internal. Use --config PATH.`);
   }
   if (local(rest)) {
     if (config !== undefined) {

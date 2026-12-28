@@ -7,14 +7,12 @@ const root = resolve(import.meta.dir, "..");
 
 type Launch = {
   pin?: string | undefined;
-  /** Pi's option for the user's answer about trust, if it needs one. */
-  trust: Array<string>;
   extension: string;
   /** What to type to start this again, or nothing if a shell could misread it. */
   command: string;
 };
 // Set all of them: one that is left over from an outer pi-hand is not ours.
-export function nativeEnv({ pin, trust, extension, command }: Launch) {
+export function nativeEnv({ pin, extension, command }: Launch) {
   const { PI_HAND_DEV: _, ...env } = process.env;
   return {
     ...env,
@@ -25,7 +23,6 @@ export function nativeEnv({ pin, trust, extension, command }: Launch) {
     ),
     PI_HAND_EXTENSION: join(root, extension),
     PI_HAND_SETTINGS: pin ?? "",
-    PI_HAND_TRUST: trust.join(""),
     PI_HAND_PROVIDERS: join(root, "dev/native-providers.ts"),
     PI_HAND_COMMAND: command,
   };

@@ -20,9 +20,6 @@ export type Explicit = {
   via: "--config" | "PI_HAND_CONFIG";
 };
 // trust says how to save Pi trust, where that is not just a pi command.
-// Pi's own options for the user's answer about trust: see trust.ts. Typed, they would
-// give trust that nobody was asked about.
-export const trustFlags = new Set(["--approve", "--no-approve"]);
 export type Layered = { personal?: string; project?: string; trust?: string };
 // Settings were not safe to read at launch. Holds the reason, for the user.
 export type Unread = { unread: string };

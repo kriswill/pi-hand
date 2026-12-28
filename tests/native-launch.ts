@@ -113,6 +113,61 @@ function introduction() {
   return /pictx · Working context\n(.*)\n/u.exec(messageText(first))?.[1];
 }
 
+const mark = (file?: string) =>
+  `import { appendFileSync } from "node:fs";
+export default () => appendFileSync(${JSON.stringify(file)}, "x");`;
+const took = (file = "") => {
+  const did = existsSync(file);
+  rmSync(file, { force: true });
+  return did;
+};
+/** Extensions in this folder and in another that leave a mark, and /hop, which opens a
+ * session of the other folder. */
+function plant({ home, cwd, agent }: Box) {
+  const [here, there, hopped] = ["here", "there", "hopped"].map((name) =>
+    join(home, name),
+  );
+  const other = join(home, "other");
+  for (const [folder, file] of [
+    [cwd, here],
+    [other, there],
+  ] as const) {
+    mkdirSync(join(folder ?? "", ".pi/extensions"), { recursive: true });
+    writeFileSync(join(folder ?? "", ".pi/extensions/mark.js"), mark(file));
+  }
+  const session = join(home, "other.jsonl");
+  const header = {
+    type: "session",
+    version: 3,
+    id: crypto.randomUUID(),
+    timestamp: new Date().toISOString(),
+    cwd: other,
+  };
+  writeFileSync(session, `${JSON.stringify(header)}\n`);
+  writeFileSync(
+    join(agent, "extensions/hop.js"),
+    `import { writeFileSync } from "node:fs";
+export default (pi) => pi.registerCommand("hop", { handler: async (_, ctx) => {
+  await ctx.switchSession(${JSON.stringify(session)});
+  writeFileSync(${JSON.stringify(hopped)}, "x");
+} });`,
+  );
+  async function hop({ keys, waitFor }: Running) {
+    keys("/hop");
+    await waitFor("/hop");
+    // The first Enter can go to the list of commands.
+    let did = false;
+    for (let i = 0; i < 20 && !did; i++) {
+      keys("Enter");
+      await Bun.sleep(300);
+      did = took(hopped);
+    }
+    assert.ok(did, "The session did not change");
+    assert.ok(!took(there), "Trust reached another folder");
+  }
+  return { ran: () => took(here), hop };
+}
+
 async function chooseKey({ keys, waitFor }: Running) {
   await waitFor("/login connects a provider");
   keys("/login");
@@ -191,7 +246,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       [["--nope"], 1, /^Unsupported option: --nope\n$/u],
       [["--model"], 1, /^Missing value for --model\n$/u],
       [["--hand-settings", "{}"], 1, /is internal/u],
-      [["--approve"], 1, /asks about trust itself/u],
+      [["--approve"], 1, /^Unsupported option: --approve\n$/u],
       [["--workspace"], 1, /not in this preview/u],
       [["--resume", "0123abcd"], 1, /No matching saved session/u],
       [["--config", "none.toml"], 1, /file not found\. Nothing was started/u],
@@ -231,18 +286,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
   async trust(box) {
     await configure(box.agent);
     const saved = join(box.agent, "trust.json");
-    const loaded = join(box.home, "loaded");
-    mkdirSync(join(box.cwd, ".pi/extensions"), { recursive: true });
-    writeFileSync(
-      join(box.cwd, ".pi/extensions/mark.js"),
-      `import { appendFileSync } from "node:fs";
-export default () => appendFileSync(${JSON.stringify(loaded)}, "x");`,
-    );
-    const ran = () => {
-      const did = existsSync(loaded);
-      rmSync(loaded, { force: true });
-      return did;
-    };
+    const { ran, hop } = plant(box);
     for (const start of [box.start, box.startToday]) {
       const begin = () => start(model);
       if (process.platform !== "win32") {
@@ -268,7 +312,11 @@ export default () => appendFileSync(${JSON.stringify(loaded)}, "x");`,
           assert.ok(!ran(), "Pi started");
           keys(key, "Enter");
           await waitFor(/Enter sends|Ask anything/u);
-          await quit(terminal);
+          if (key === "2") {
+            await hop(terminal);
+          } else {
+            await quit(terminal);
+          }
         });
         assert.equal(ran(), trusted, `after ${key}`);
         assert.equal(existsSync(saved), key === "1");

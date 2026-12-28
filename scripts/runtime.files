@@ -38,6 +38,7 @@ src/config/source.ts
 src/config/state.ts
 src/config/toml.ts
 src/config/trust.ts
+src/config/trusted.ts
 src/context/batch.ts
 src/context/browser.ts
 src/context/capabilities.ts
@@ -188,6 +189,7 @@ tui/status.ts
 tui/submit.ts
 tui/syntax.ts
 tui/theme.ts
+tui/trust.ts
 tui/update.ts
 tui/view-images.ts
 tui/view-reply.ts
