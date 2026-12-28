@@ -84,7 +84,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         }
         "reply" => {
             let out: Vec<str> = []
-            for sheet in reading.reply(text, count(c, "width"), [true, true, true, true, true, true, true, true, true], false, text) {
+            for sheet in reading.reply(text, count(c, "width"), { _ => true }, false, text) {
                 for r in sheet.rows { out.push(std.text.trim_end(r.text())) }
                 for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
             }

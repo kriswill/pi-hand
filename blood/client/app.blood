@@ -106,6 +106,9 @@ pub struct App {
     pub units: Vec<Unit>,
     folds: Folds,
     shown_entries: u64,
+    /// Which entry the unfinished reply will be, and which one it has just become.
+    live_at: Option<u64>,
+    landed: Option<u64>,
     pictures: Vec<Drawn>,
     /// Those that were asked for, and for which window.
     drawing: Vec<(u64, Room)>,
@@ -184,7 +187,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     App {
         chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
-        asks: [], units: [], folds: Folds.new(), shown_entries: 0, pictures: [], drawing: [], sent: [], next_picture: 0, placed_again: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
+        asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], drawing: [], sent: [], next_picture: 0, placed_again: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, picked: .None, typed: "", readable: false, deadline: 0,
         offer: .None, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], copy_next: .None, copied: .None, copy_ok: false, copy_far: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
     }

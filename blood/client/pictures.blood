@@ -97,7 +97,7 @@ pub const REST: u64 = 120_000_000
 /// Asks for the pictures that are not ready for this window. After every change, because
 /// nothing that is asked for while drawing would be heard.
 pub fn want_pictures(mut a: App) {
-    if a.width == 0 || a.resting_at != 0 { return }
+    if a.width == 0 || a.resting_at != 0 || hidden(a) { return }
     let now = room(a)
     for e in a.chat.entries {
         if e is .Picture { data, key, .. } {
@@ -109,9 +109,13 @@ pub fn want_pictures(mut a: App) {
     }
 }
 
+/// Half blocks without colours would all look the same.
+fn hidden(a: App) -> bool { a.mono && !a.canvas.kitty }
+
 /// The rows for a picture, and which prepared one fills them. One for another window will
 /// do meanwhile, if it fits.
 fn picture_unit(a: App, key: u64) -> (reading.Sheet, Option<u64>) {
+    if hidden(a) { return (say_instead("[Image]"), .None) }
     let width = std.num.max(a.width.to_u64(), 6) - 4
     let .Some(i) = a.pictures.find_index({ p => p.key == key && p.columns <= width }) else { return (say_instead("Loading picture…"), .None) }
     let n = a.pictures[i].rows

@@ -26,3 +26,11 @@ test "a path is cut in the middle and keeps its name" {
 test "trimming leaves no kind of white space" {
     assert trim("\u{a0}\u{feff} !!x \u{3000}\n") == "!!x" && trim(" \u{a0}") == "" && trim("é") == "é"
 }
+
+test "text full of beginnings of sequences is read in one go" {
+    let hostile = std.text.repeat("\x1b]", 500_000)
+    assert clean(hostile).len() == 1_000_000
+    assert clean("\x1b]0;x\x07a\x1b[31mb\x1b]open") == "ab ]open"
+    assert words(std.text.repeat("a ", 300_000)).len() == 300_000
+    assert words("  a\n b\t") == ["a", "b"] && words("").is_empty()
+}

@@ -321,17 +321,21 @@ pub fn settle(mut a: App, sessions_at: str, theme_at: str, jobs: std.sync.Channe
 }
 
 /// Runs a clipboard program. Its text goes to its input, never through a shell.
-fn send_to(site: Site, program: str, args: Vec<str>, bytes: [u8]) -> bool needs { std.sys.Process } {
+fn send_to(env: Vec<str>, program: str, args: Vec<str>, bytes: [u8]) -> bool needs { std.sys.Process } {
     let command = std.sys.command(program)
     command.args = args.clone()
-    command.env = .Some(site.env.clone())
+    command.env = .Some(env.clone())
     let .Ok(child) = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }) else { return false }
     let sent = (try std.sys.IoChild.write_all(mut child, bytes)).is_ok()
     std.sys.IoChild.close_stdin(mut child)
     let ended = std.sys.IoChild.wait_within(mut child, CLIPBOARD) ?? .None
-    let ok = sent && ended is .Some(.Code(0))
-    std.sys.IoChild.abort(move child)
-    ok
+    if ended.is_none() {
+        std.sys.IoChild.abort(move child)
+        return false
+    }
+    // On Linux it leaves a process that holds the text. Ending its group would lose it.
+    let code: Option<std.sys.Exit> = try std.sys.IoChild.wait(move child)
+    sent && code is .Some(.Code(0))
 }
 
 const CLIPBOARD: u64 = 5_000_000_000
@@ -350,11 +354,16 @@ fn copy_text(site: Site, text: str) -> bool needs { std.sys.Fs, std.sys.Process 
             wide.push_byte((u & 255).to_u8())
             wide.push_byte((u >> 8).to_u8())
         }
-        return send_to(site, join(join(site.windows_at, "System32"), "clip.exe"), [], wide.view_of())
+        return send_to(site.env, join(join(site.windows_at, "System32"), "clip.exe"), [], wide.view_of())
     }
-    if runs("/usr/bin/pbcopy") { return send_to(site, "/usr/bin/pbcopy", [], bytes) }
+    if runs("/usr/bin/pbcopy") {
+        // It reads the text as the locale says, and as something else without one.
+        let env = site.env.filter { v => !v.starts_with("LC_ALL=") && !v.starts_with("LC_CTYPE=") }
+        env.push("LC_CTYPE=UTF-8")
+        return send_to(env, "/usr/bin/pbcopy", [], bytes)
+    }
     for (name, args) in site.clipboards.clone() {
-        if find_program(site.cwd, site.path, name) is .Some(program) { return send_to(site, program, args, bytes) }
+        if find_program(site.cwd, site.path, name) is .Some(program) && send_to(site.env, program, args, bytes) { return true }
     }
     false
 }

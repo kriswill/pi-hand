@@ -87,6 +87,7 @@ fn arrange(mut a: App, width: u16, height: u16) {
     let following = a.list.is_following_tail() || a.width == 0
     let listed = a.menu.rows(width.to_u64(), height.to_u64() - std.num.min(editor, height.to_u64()))
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
+    a.landed = .None
     a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - 2, 1)
     // What the terminal showed may be gone or elsewhere now.
     if a.width != 0 && (width != a.width || height != a.height) { a.resized = true }

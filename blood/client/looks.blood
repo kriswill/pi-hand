@@ -101,8 +101,8 @@ fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str) {
     a.asks.push(.Copy { text: label.copyable(value) })
 }
 
-/// More than this, terminals drop.
-const FAR: u64 = 100_000
+/// A third more in Base64, and terminals drop what is over 100,000.
+const FAR: u64 = 75_000
 
 /// Without a clipboard here, the terminal may have one: over SSH it is on another computer.
 fn copied(mut a: App, ok: bool, text: str) {

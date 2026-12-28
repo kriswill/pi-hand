@@ -170,3 +170,70 @@ test "a picture is sent once, cut where the history ends, and freed when it has 
     place_pictures(mut a)
     assert a.sent.is_empty() && std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=d,d=I")
 }
+
+fn delta(mut a: App, text: str) fails { pi.FrameError } {
+    feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":${std.json.encode<str>(text)}}}")?
+}
+
+test "what the user opened and reads in an unfinished reply stays when it is finished" {
+    let a = ready()?
+    let text = "start\n\n```\n${std.text.repeat("code\n", 30)}```\n\n${std.text.repeat("tail  \n", 30)}"
+    delta(mut a, text)?
+    let _ = seen_at(mut a, 60, 20)
+    let block = a.units.find_index({ u => u.sheet.folds })
+    let _ = update(mut a, .Fold { unit: block ?? 0 })
+    let _ = seen_at(mut a, 60, 20)
+    let y = a.list.top(block ?? 0) + 9
+    a.list.scroll_to(y, a.rows)
+    assert a.list.offset() == y
+    say(mut a, "assistant", text)?
+    let _ = seen_at(mut a, 60, 20)
+    assert a.list.offset() == y && a.folds.other == [(0, 1)]
+    // The next one starts folded.
+    delta(mut a, text)?
+    let _ = seen_at(mut a, 60, 20)
+    let live = a.units.find({ u => u.live() && u.sheet.folds })
+    assert live is .Some(u) && u.sheet.rows.len() < 15
+}
+
+test "any code block of a long reply opens" {
+    let a = ready()?
+    say(mut a, "assistant", std.text.repeat("text\n\n```\n${std.text.repeat("x\n", 12)}```\n\n", 50))?
+    toggle_all(mut a)
+    let _ = seen_at(mut a, 60, 20)
+    for u in a.units { for r in u.sheet.rows { assert !r.text().contains("more lines") } }
+}
+
+test "hostile nesting is shown as it is written" {
+    let a = ready()?
+    say(mut a, "assistant", "${std.text.repeat(">", 30_000)}a")?
+    say(mut a, "assistant", "${std.text.repeat("> - ", 20_000)}b")?
+    say(mut a, "assistant", "${std.text.repeat("1. ", 101)}c")?
+    say(mut a, "assistant", "- - - deep\n\n> > fine")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("│ │ fine") && seen.contains("1. 1. 1. c")
+}
+
+test "without colours a picture is named, not drawn" {
+    let a = ready()?
+    a.mono = true
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    assert seen_at(mut a, 60, 20).contains("[Image]")
+    want_pictures(mut a)
+    assert a.asks.is_empty()
+}
+
+test "a clipboard program may leave a process behind that holds the text" {
+    if std.os.windows() { return }
+    provide { std.sys.SystemProcess, std.sys.SystemFs, std.sys.Clock.Live } {
+        let file = "/tmp/pi-hand-test-${std.sys.Clock.now()}"
+        let script = "cat > $file; (sleep 0.3; echo held >> $file) >/dev/null 2>&1 & exit 0"
+        assert send_to(["PATH=/usr/bin:/bin"], "/bin/sh", ["-c", script], std.bytes.of_str("text "))
+        let got = ""
+        let end = std.sys.Clock.now() + 5_000_000_000
+        while !got.contains("held") && std.sys.Clock.now() < end { got = std.sys.Fs.read_text(file) ?? "" }
+        let _ = (try std.sys.Fs.remove(file)).is_ok()
+        assert got == "text held\n"
+        assert !send_to([], "/bin/sh", ["-c", "exit 3"], [])
+    }
+}
