@@ -162,9 +162,9 @@ test("blocked confirmation puts cancellation first only from eight columns", () 
   ui.getFocusedComponent()?.handleInput?.("\t");
   expect(draw().join("\n")).toContain("[ Yes ]");
   width = 32;
-  height = 12;
-  const hint = "Esc cancels · Resize to review";
-  expect(draw()).toEqual([hint, "Input blocked."]);
+  height = 10;
+  const hint = "Esc cancels · Needs 32×11";
+  expect(draw()).toEqual([hint, "Input blocked. Resize to review."]);
   height = 1;
   expect(draw()).toEqual([hint]);
   width = 7;
@@ -180,7 +180,7 @@ test("blocked confirmation puts cancellation first only from eight columns", () 
   height = 24;
   expect(draw()).toEqual(full);
   width = 32;
-  height = 12;
+  height = 10;
   draw();
   keys.handle("\u001b");
   expect(sent).toEqual([

@@ -90,7 +90,7 @@ export function dialogs(
     backdrop = undefined;
     const ready = () => pending === q && view.readable();
     const capture = () => (backdrop = view.capture());
-    const base = { host, ui, content, ready, send, close };
+    const base = { host, ui, content, ready, send, close, view };
     focusQuestion({ ...base, previous, capture, footer, cancel, note }, q);
   }
   return {
@@ -112,6 +112,7 @@ export function dialogs(
 }
 
 interface DialogContext {
+  view: Pick<ReturnType<typeof dialogPanel>, "sized">;
   note: () => string | undefined;
   footer: (width: number) => string;
   cancel: () => void;
@@ -146,8 +147,51 @@ function focusFeedback(
     cancel();
   }
 }
+function focusConfirmation(
+  { ui, content, ready, send, close, previous, note, view }: DialogContext,
+  q: Extract<Question, { method: "confirm" }>,
+) {
+  const modal = new Confirmation(
+    ui,
+    q.title,
+    q.message,
+    (confirmed) => {
+      if (ready()) {
+        send({ type: "extension_ui_response", id: q.id, confirmed });
+        close();
+      }
+    },
+    previous,
+    note,
+  );
+  content.addChild(modal);
+  view.sized((width) => modal.needs(width));
+  return ui.setFocus(modal);
+}
+function focusInspector(
+  { host, ui, content, ready, send, close, capture }: DialogContext,
+  q: Extract<Question, { method: "select" }>,
+) {
+  const choose = (value: string) => {
+    if (ready()) {
+      if (!historyPage(q.options) || !value.match(/^(?:back|preview):/)) {
+        capture();
+      }
+      send({ type: "extension_ui_response", id: q.id, value });
+      close();
+    }
+  };
+  const picker = host.select(q.options, choose, ready);
+  if (!picker) {
+    send({ type: "extension_ui_response", id: q.id, cancelled: true });
+    close();
+    return;
+  }
+  content.addChild(picker);
+  ui.setFocus(picker);
+}
 function focusQuestion(context: DialogContext, q: Question) {
-  const { host, ui, content, ready, send, close, previous, capture } = context;
+  const { host, ui, content, ready, send, close } = context;
   if (q.method !== "select" || q.title !== inspectorTitle) {
     host.discard();
   }
@@ -155,21 +199,7 @@ function focusQuestion(context: DialogContext, q: Question) {
     return focusFeedback(context, q);
   }
   if (q.method === "confirm") {
-    const modal = new Confirmation(
-      ui,
-      q.title,
-      q.message,
-      (confirmed) => {
-        if (ready()) {
-          send({ type: "extension_ui_response", id: q.id, confirmed });
-          close();
-        }
-      },
-      previous,
-      context.note,
-    );
-    content.addChild(modal);
-    return ui.setFocus(modal);
+    return focusConfirmation(context, q);
   }
   if (q.method === "select" && q.title === draftProgress) {
     const progress = new Text("Drafting summary… Esc to cancel", 1, 0);
@@ -178,24 +208,7 @@ function focusQuestion(context: DialogContext, q: Question) {
     return;
   }
   if (q.method === "select" && q.title === inspectorTitle) {
-    const choose = (value: string) => {
-      if (ready()) {
-        if (!historyPage(q.options) || !value.match(/^(?:back|preview):/)) {
-          capture();
-        }
-        send({ type: "extension_ui_response", id: q.id, value });
-        close();
-      }
-    };
-    const picker = host.select(q.options, choose, ready);
-    if (!picker) {
-      send({ type: "extension_ui_response", id: q.id, cancelled: true });
-      close();
-      return;
-    }
-    content.addChild(picker);
-    ui.setFocus(picker);
-    return;
+    return focusInspector(context, q);
   }
   const input = questionInput(ui, content, q, context.note);
   input.onSubmit = (value) => {
@@ -248,10 +261,22 @@ function annotate(
   const kept = /[^\s─╰╯]/u.test(last) ? rows : rows.slice(0, -1);
   return kept.length < height ? [...kept, line] : rows;
 }
-const unreadable = (note: string | undefined, width: number) =>
+type Size = { columns: number; rows: number };
+const unreadable = (
+  note: string | undefined,
+  width: number,
+  { columns, rows }: Size,
+) =>
   width < 8
     ? ["Resize", ""]
-    : [`${note ?? "Esc cancels"} · Resize to review`, "Input blocked."];
+    : [
+        `${note ?? "Esc cancels"} · Needs ${columns}×${rows}`,
+        "Input blocked. Resize to review.",
+      ];
+const fits = (rows: ReadonlyArray<string>, width: number, height: number) =>
+  rows.length > 0 &&
+  rows.length <= height &&
+  rows.every((row) => visibleWidth(row) <= width);
 function dialogPanel(
   ui: TUI,
   content: Container,
@@ -260,6 +285,8 @@ function dialogPanel(
 ) {
   // Never clip off the top of a question while retaining its controls.
   let shown: Frame | undefined;
+  // What the whole question takes, if it can be laid out in more than one way.
+  let needs: ((width: number) => Size) | undefined;
   const readable = () =>
     shown?.width === ui.terminal.columns && shown?.height === ui.terminal.rows;
   const panel: Component = {
@@ -288,15 +315,15 @@ function dialogPanel(
       const text = note();
       const drawn = width >= 8 ? content.render(width) : [];
       const rows = annotate(drawn, height, text, width, question);
-      if (
-        rows.length &&
-        rows.length <= height &&
-        rows.every((row) => visibleWidth(row) <= width)
-      ) {
+      if (fits(rows, width, height)) {
         shown = { width, height, rows };
         return rows;
       }
-      return unreadable(text, width)
+      return unreadable(
+        text,
+        width,
+        needs?.(width) ?? { columns: width, rows: rows.length },
+      )
         .slice(0, height)
         .map((line) => paint("accent", truncateToWidth(line, width)));
     },
@@ -305,8 +332,11 @@ function dialogPanel(
     panel,
     readable,
     capture: () => shown && inspectorBackdrop(shown),
+    sized: (size: typeof needs) => {
+      needs = size;
+    },
     reset: () => {
-      shown = undefined;
+      shown = needs = undefined;
     },
   };
 }

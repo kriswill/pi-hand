@@ -1,4 +1,8 @@
-import { visibleWidth } from "@earendil-works/pi-tui";
+import {
+  stripTerminalSequences,
+  truncateToWidth,
+  visibleWidth,
+} from "@earendil-works/pi-tui";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type { ContextEvent } from "@earendil-works/pi-coding-agent";
 import type { Pair } from "./inventory.ts";
@@ -139,7 +143,8 @@ function displayResult(text: string) {
       return shown;
     })
     .join(" ");
-  return hints.size ? `${[...hints].join(" · ")}\n${result}` : result;
+  const legend = hints.size ? ` ${[...hints].join(" · ")}` : "";
+  return `Save for future requests:${legend}\n${result}`;
 }
 
 // Limit both projections to the verified pair. In particular, an omitted
@@ -198,10 +203,9 @@ function summaryComparison(view: View, pair: Pair, decision: Summary) {
       : "";
   const call = previous?.action === "exclude" ? "call returns" : "call stays";
   return [
-    `Description: ${pair.description}`,
-    `Now: ${currentForm(previous)} · ${call}.`,
-    `Call + result: ${tokens(before)} → ${tokens(after)} tokens${larger}`,
-    "Save for future requests:",
+    // It only names the pair. The replacement below is always whole.
+    `Description: ${stripTerminalSequences(truncateToWidth(pair.description, 56, "…"))}`,
+    `Now: ${currentForm(previous)} · ${call}. Call + result: ${tokens(before)} → ${tokens(after)} tokens${larger}`,
     displayResult(text),
     "Original stays on branch. Cancel discards draft.",
   ].join("\n");
