@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - blood/**
+      - workspace.blood
+      - package.lock
       - blood-toolchain.json
       - tests/native-client.ts
       - tests/native-failures.ts
@@ -68,7 +70,6 @@ jobs:
           Join-Path $dest 'bin' | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
       - run: bun install --frozen-lockfile --ignore-scripts
       - name: Check, lint and test
-        working-directory: blood
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
@@ -79,14 +80,12 @@ jobs:
           blood lint
           blood test
       - name: Build the client
-        working-directory: blood
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
           blood build client.main -o "$env:RUNNER_TEMP\pi-hand-native.exe"
           Get-Item "$env:RUNNER_TEMP\pi-hand-native.exe" | Select-Object Length
       - name: Build the tests' screen reader
-        working-directory: blood
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true

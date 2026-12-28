@@ -1,0 +1,12 @@
+{
+  "document_symbols": "on",
+  "document_folding_ranges": "on",
+  "lsp": {
+    "blood": {
+      "binary": {
+        "path": ".devenv/profiles/zed/profile/bin/blood-lsp",
+        "arguments": []
+      }
+    }
+  }
+}

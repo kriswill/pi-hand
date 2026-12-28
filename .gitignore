@@ -20,4 +20,5 @@ coverage/
 
 # devenv state and personal overrides
 .devenv*
+.direnv/
 devenv.local.nix

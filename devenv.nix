@@ -8,7 +8,7 @@
 #
 # Bun is not provided: the TypeScript side still uses the Bun that package.json
 # names, from the host.
-{ pkgs, lib, ... }:
+{ pkgs, lib, config, ... }:
 
 let
   # Its Windows archive is for .github/workflows/windows-native.yml.
@@ -70,6 +70,7 @@ in
   packages = [
     wrapper
     blood
+    pkgs.nixd
   ];
 
   env = {
@@ -83,6 +84,76 @@ in
     BLOOD_WASM_CC = "${pkgs.llvmPackages.clang-unwrapped}/bin/clang";
     BLOOD_WASM_LD = "${pkgs.llvmPackages.lld}/bin/wasm-ld";
   };
+
+  # Only Zed's dev-extension builder needs Rust, not the Blood build or CI.
+  profiles.zed.module =
+    let
+      overlay = builtins.fetchTarball {
+        url = "https://codeload.github.com/oxalica/rust-overlay/tar.gz/59def1d7dacad833286281f8bfa4c8da6a549088";
+        sha256 = "0ll4v6hl71q9zm721zah19jh7hxn43r38d1xzrz1kdp8nicrgd36";
+      };
+      rust = (pkgs.extend (import overlay)).rust-bin.stable.latest.minimal.override {
+        targets = [ "wasm32-wasip2" ];
+      };
+      analyzerArchives = {
+        aarch64-darwin = {
+          host = "darwin-arm64";
+          sha256 = "91a31eee62e35d2923c42da253c9ab3ef06bc5e8787681a08ca5d7ca3d03132d";
+        };
+        x86_64-linux = {
+          host = "linux-x64";
+          sha256 = "2c1e320c085f2c31c00984f463fb6ba6884af20e1bb65d42fc909c9cfbf9efde";
+        };
+      };
+      analyzer = pkgs.stdenvNoCC.mkDerivation rec {
+        pname = "blood-analyzer";
+        version = "0.4.0";
+        src = pkgs.fetchurl {
+          url = "https://github.com/sharifhsn/blood-analyzer/releases/download/v${version}/blood-analyzer-${analyzerArchives.${system}.host}.tar.gz";
+          inherit (analyzerArchives.${system}) sha256;
+        };
+        sourceRoot = ".";
+        dontConfigure = true;
+        dontBuild = true;
+        dontFixup = pkgs.stdenv.isDarwin;
+        nativeBuildInputs = lib.optional pkgs.stdenv.isLinux pkgs.autoPatchelfHook;
+        buildInputs = lib.optional pkgs.stdenv.isLinux pkgs.stdenv.cc.cc.lib;
+        # The launcher needs its own compiler and std-store. Never put that compiler on PATH.
+        installPhase = ''
+          mkdir -p $out/libexec $out/bin
+          cp -R blood blood-analyzer std-store LICENSE THIRD-PARTY-NOTICES.md UNICODE-LICENSE.txt $out/libexec/
+          ln -s ../libexec/blood-analyzer $out/bin/blood-analyzer
+        '';
+      };
+      extension = pkgs.fetchzip {
+        url = "https://codeload.github.com/WillCraig/blood-zed/tar.gz/27c410e0ccd4314d8237d622b2932c39e9aebe76";
+        extension = "tar.gz";
+        sha256 = "1zkpf4vjf4q1g3qv9svziq9fccq98p1gqz8f5a2hb2y1299z00sy";
+      };
+    in
+    {
+      packages = [ rust ] ++ lib.optional (analyzerArchives ? ${system}) analyzer;
+      # Upstream doesn't publish an ARM Linux analyzer yet.
+      scripts.blood-lsp.exec = if analyzerArchives ? ${system} then ''
+        exec ${analyzer}/bin/blood-analyzer
+      '' else ''
+        exec ${wrapper}/bin/blood lsp
+      '';
+      env.CARGO_HOME = "${config.devenv.root}/.devenv/zed/cargo";
+      # Without a terminal on stdout, Zed reloads the login shell's PATH and loses Rust.
+      scripts.zed-blood.exec = ''
+        exec zed --foreground --new "$DEVENV_ROOT"
+      '';
+      scripts.setup-zed.exec = ''
+        set -eu
+        dest="$DEVENV_ROOT/.devenv/zed/blood"
+        mkdir -p "$dest"
+        cp -R ${extension}/. "$dest/"
+        chmod -R u+w "$dest"
+        cargo build --locked --target wasm32-wasip2 --manifest-path "$dest/Cargo.toml"
+        echo "Zed dev extension: $dest"
+      '';
+    };
 
   # The contract `devenv test` asserts: a new project checks, tests, builds and
   # runs, and blood/ still builds the committed tui/hand.wasm.

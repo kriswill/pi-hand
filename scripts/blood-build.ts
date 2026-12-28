@@ -25,11 +25,7 @@ export function fingerprint() {
     .filter((file) => file.endsWith(".blood"))
     .toSorted()
     .map((file) => `blood/hand/${file}`);
-  for (const file of [
-    ...sources,
-    "blood/package.lock",
-    "blood-toolchain.json",
-  ]) {
+  for (const file of [...sources, "package.lock", "blood-toolchain.json"]) {
     const text = readFileSync(join(root, file), "utf8");
     hash.update(`${file}\0${text.replaceAll("\r\n", "\n")}\0`);
   }
@@ -38,7 +34,7 @@ export function fingerprint() {
 
 function blood(args: Array<string>, env: NodeJS.ProcessEnv = {}) {
   execFileSync("blood", args, {
-    cwd: join(root, "blood"),
+    cwd: root,
     env: { ...process.env, ...env },
     stdio: "inherit",
   });

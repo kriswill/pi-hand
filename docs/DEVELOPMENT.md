@@ -127,7 +127,7 @@ Every nonempty submission clears the previous handoff, even a local command such
 
 ## Blood and WebAssembly
 
-`blood/` is a workspace with two aims. `client`, with the host-free packages it uses such as `pi`, is a native terminal client that is replacing `tui/`; it is not shipped yet. `hand` draws for today’s client: the wordmark and activity animation and picture previews live there, written in [Blood](https://github.com/anomalyco/blood) and built to `tui/hand.wasm`. The client calls it through `tui/blood.ts`. The module has no imports, so it cannot reach files, the network, the clock or the terminal. The built file is committed: running pi-hand from a checkout does not need Blood.
+The Blood workspace lives at the repository root, with its packages under `blood/`. Run Blood commands from the root. `client`, with the host-free packages it uses such as `pi`, is a native terminal client that is replacing `tui/`; it is not shipped yet. `hand` draws for today’s client: the wordmark and activity animation and picture previews live there, written in [Blood](https://github.com/anomalyco/blood) and built to `tui/hand.wasm`. The client calls it through `tui/blood.ts`. The module has no imports, so it cannot reach files, the network, the clock or the terminal. The built file is committed: running pi-hand from a checkout does not need Blood.
 
 To change `blood/`, install [devenv](https://devenv.sh) and Bun, then:
 
@@ -138,10 +138,38 @@ bun run blood:check     # the same, but fail if tui/hand.wasm is stale
 blood update --check    # look for a newer Blood; without --check, pin it
 ```
 
+For automatic activation, install [direnv](https://direnv.net/), review `.envrc` and the devenv configuration, then run `direnv allow` at the repository root. The hook loads the same environment as `devenv shell` and watches `blood-toolchain.json` for pin changes. Check with `direnv exec . blood --version`.
+
+Zed loads direnv directly by default, without a shell hook. After allowing `.envrc`, reopen the trusted project. The Nix extension can then find `nixd` on `PATH` on both macOS and Linux. This is the language server, not the system daemon (`determinate-nixd` or `nix-daemon`). If you disabled direnv in Zed, set `load_direnv` to `"direct"` in your user settings.
+
+### Blood in Zed
+
+From the repository root, prepare the pinned [blood-zed](https://github.com/WillCraig/blood-zed) development extension. The optional `zed` profile supplies Rust and `wasm32-wasip2`. Setup downloads the locked Cargo dependencies and builds a writable copy under `.devenv/zed/`. Treat that directory as generated; rerunning setup replaces the extension sources.
+
+```sh
+devenv --profile zed shell -- setup-zed
+```
+
+Quit Zed completely so its extension builder inherits the profile's tools. From an external terminal at the repository root, run:
+
+```sh
+devenv --profile zed shell -- zed-blood
+```
+
+Leave the terminal open and don't pipe or redirect its output. The launcher uses `--foreground` so Zed keeps Rust on its `PATH` instead of loading the login shell's environment.
+
+Run `zed: install dev extension` and select the absolute directory printed by `setup-zed` (`.devenv/zed/blood`, not the `blood/` source directory). On macOS, press Cmd+Shift+G in the picker to enter the path. Zed fetches the pinned Tree-sitter grammar and, if needed, the WASI SDK. The extension stays registered until removed; rerun setup and rebuild the extension if you clear `.devenv/`.
+
+Open the repository root in Zed (`zed .` after installation). Blood uses the editor's workspace root to find `workspace.blood` and `package.lock`. The existing extension handles highlighting; `.zed/settings.json` runs `blood-lsp` from the `zed` profile. On Apple Silicon and x86-64 Linux this uses [Blood Analyzer 0.4.0](https://github.com/sharifhsn/blood-analyzer/releases/tag/v0.4.0) for references, completion and rename. Its bundled compiler stays private to the server. Builds and tests still use the official Blood compiler. ARM Linux falls back to `blood lsp`, which supports definitions but not references in 0.0.25.
+
+If the extension is already installed, refresh the profile with `devenv --profile zed shell -- true` and restart the language server in Zed. No extension rebuild is needed for a server-only change. To check Find All References, try `empty_session` in `blood/client/login.blood`: there are two calls and one definition.
+
+### Native client
+
 To try the native client in a checkout:
 
 ```sh
-cd blood && blood build client.main -o /tmp/pi-hand-native && cd ..
+blood build client.main -o /tmp/pi-hand-native
 bun --no-env-file --config=/dev/null dev/native.ts /tmp/pi-hand-native
 ```
 
@@ -151,7 +179,7 @@ The native client opens, resumes, forks, clones and renames sessions, takes `--r
 
 The `Windows native client` workflow builds and tests the client on Windows for pull requests that touch it. It is not part of release qualification.
 
-Commit `tui/hand.wasm` and `blood/hand.sha256` with the source change. The unit tests compare that fingerprint, so they catch a forgotten rebuild without Blood. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` in `blood/`, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
+Commit `tui/hand.wasm` and `blood/hand.sha256` with the source change. The unit tests compare that fingerprint, so they catch a forgotten rebuild without Blood. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` at the repository root, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
 
 ## Checks and evaluations
 
