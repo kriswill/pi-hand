@@ -5,7 +5,8 @@ import { fixture, state } from "./session-fixture.ts";
 
 const copy = "\u0003",
   eof = "\u0004",
-  cut = "\u0018";
+  cut = "\u0018",
+  escape = "\u001b";
 const copies = [copy, "\u001b[99;5u", "\u001b[99;5:2u", "\u001b[99;5:3u", copy];
 const emptyKeys = [
   ...copies,
@@ -19,7 +20,7 @@ const emptyKeys = [
 ];
 
 test("Windows consumes empty EOF and preserves normal and slash drafts with attachments", () => {
-  const { keys, client, drafts, session, sent, editor } = fixture(
+  const { press, client, drafts, session, sent, editor } = fixture(
     undefined,
     true,
   );
@@ -30,7 +31,7 @@ test("Windows consumes empty EOF and preserves normal and slash drafts with atta
     "test.png",
   );
   for (const data of emptyKeys) {
-    const result = keys.handle(data);
+    const result = press(data);
     if (data === eof || data.includes("100;5")) {
       expect(result?.consume).toBe(true);
     }
@@ -42,42 +43,43 @@ test("Windows consumes empty EOF and preserves normal and slash drafts with atta
   for (const text of ["unsent", "/qu"]) {
     editor.setText(text);
     for (const data of copies) {
-      expect(keys.handle(data)?.consume).toBe(true);
+      expect(press(data)?.consume).toBe(true);
     }
     expect(editor.getText()).toBe(text);
-    expect(keys.handle(eof)).toBeUndefined();
+    expect(press(eof)).toBeUndefined();
   }
   expect(drafts.pictures.count).toBe(1);
   expect(session.closing).toBe(false);
   expect(sent).toEqual([]);
 });
 
-test("Windows cancels work and dialogs without turning repeats into quit", () => {
-  const { client, keys, session, editor, sent, submit } = fixture(
+test("Windows cancels work and dialogs with Escape, without turning repeats into quit", () => {
+  const { client, press, session, editor, sent, submit } = fixture(
     undefined,
     true,
   );
   session.ready = true;
   submit("!!echo test");
-  keys.handle(copy);
+  press(copy);
+  expect(sent.at(-1)).not.toEqual({ type: "abort_bash" });
+  press(escape);
   expect(sent.at(-1)).toEqual({ type: "abort_bash" });
   const busy = fixture(undefined, true);
   busy.client.run.started = 1;
   busy.editor.setText("queued draft");
   for (const data of [eof, cut, eof, cut]) {
-    busy.keys.handle(data);
+    busy.press(data);
   }
   expect(busy.session.closing).toBe(false);
-  for (const data of [copy, "\u001b"]) {
-    busy.keys.handle(data);
-    expect(busy.sent.at(-1)).toEqual({ type: "abort" });
-  }
-  expect(busy.sent).toHaveLength(2);
+  busy.press(copy);
+  expect(busy.sent).toEqual([]);
+  busy.press(escape);
+  expect(busy.sent).toEqual([{ type: "abort" }]);
   expect(busy.editor.getText()).toBe("queued draft");
   busy.editor.setText("");
   busy.client.run.started = undefined;
   for (const data of emptyKeys) {
-    busy.keys.handle(data);
+    busy.press(data);
   }
   expect(busy.session.closing).toBe(false);
   editor.setText("pending");
@@ -87,7 +89,9 @@ test("Windows cancels work and dialogs without turning repeats into quit", () =>
     id: "question",
     title: "test",
   });
-  keys.handle(copy);
+  press(copy);
+  expect(client.dialog.active).toBe(true);
+  press(escape);
   expect(client.dialog.active).toBe(false);
   expect(editor.getText()).toBe("pending");
   expect(session.closing).toBe(false);
@@ -95,24 +99,24 @@ test("Windows cancels work and dialogs without turning repeats into quit", () =>
 
 test("Windows held keys neither clear text nor cancel the restart", () => {
   const held = new ReloadDraft();
-  const { keys, session, restart } = fixture(undefined, true, held);
+  const { press, session, restart } = fixture(undefined, true, held);
   for (const data of emptyKeys) {
-    keys.handle(data);
+    press(data);
   }
-  keys.handle("keep\u0003me");
+  press("keep\u0003me");
   for (const data of emptyKeys) {
-    keys.handle(data);
+    press(data);
   }
   expect(held.text).toBe("keepme");
   expect(session.closing).toBe(false);
   session.closing = true;
   restart.restarting = state.data;
   for (const data of emptyKeys) {
-    keys.handle(data);
+    press(data);
   }
   expect(restart.restarting).toBe(state.data);
-  keys.handle("late");
-  keys.handle(copy);
+  press("late");
+  press(copy);
   expect(restart.late.text).toBe("late");
 });
 

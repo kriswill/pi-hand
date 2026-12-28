@@ -34,6 +34,9 @@ export function fixture(
   return {
     sent,
     keys,
+    // As the screen delivers a key: its guard first, then the client.
+    press: (data: string) =>
+      client.ui.inputGuard?.(data) ? { consume: true } : keys.handle(data),
     restart,
     sync,
     submit,

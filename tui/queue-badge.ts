@@ -16,6 +16,8 @@ type Host = {
 export const clickHint = " · click count to ";
 export const shown = (notice: string, open: boolean) =>
   open ? notice : (notice.split(clickHint, 1)[0] ?? "");
+export const stops = (windows: boolean, kept?: QueuePanel) =>
+  `${kept?.edited ? "Edit kept · " : ""}${windows ? "↓ then Esc" : "Ctrl+C"} stops the job`;
 export const unsent = (lane: Lane | undefined, key: string) =>
   lane
     ? ` Unsent · ${lane === "followUp" ? `${key} later` : "Enter steers"}`

@@ -213,7 +213,7 @@ export function wire(
   // The scripted demo submits its own prompts, so there is nothing to review.
   const queue = scripted
     ? undefined
-    : new QueueControls(client, drafts, new WaitingQueue(), shutdown);
+    : new QueueControls(client, drafts, new WaitingQueue(), shutdown, windows);
   const shared = { drafts, models, stats, restart, playback };
   const sync = new SessionSync(client, shared, signedIn);
   const actions = new SessionActions(client, drafts, sync, exit);

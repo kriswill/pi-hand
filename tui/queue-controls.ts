@@ -8,7 +8,7 @@ import {
 import type { OverlayHandle } from "@earendil-works/pi-tui";
 import type { Client } from "./client.ts";
 import type { Drafts } from "./drafts.ts";
-import { clickHint, queueBadge, shown, unsent } from "./queue-badge.ts";
+import { clickHint, queueBadge, shown, stops, unsent } from "./queue-badge.ts";
 import { QueuePanel } from "./queue-panel.ts";
 import { QueueReady } from "./queue-ready.ts";
 import { pressed } from "./queue-layout.ts";
@@ -58,7 +58,11 @@ export class QueueControls {
   }
   // Escape closes the list, then stays inert until another key is pressed.
   get holdsEscape() {
-    return this.open || this.fence || this.handoff.waiting;
+    return this.open || this.fenced || this.handoff.waiting;
+  }
+  // Only Escape stops a job on Windows, so there a new press of it is enough.
+  private get fenced() {
+    return this.fence && (!this.windows || this.escapeDown);
   }
   blockExit() {
     if (!this.pending || this.client.session.closing) {
@@ -157,6 +161,7 @@ export class QueueControls {
     private readonly drafts: Drafts,
     readonly owner: WaitingQueue,
     private readonly shutdown: () => void,
+    private readonly windows = process.platform === "win32",
   ) {
     this.now = new QueueReady(client, drafts, owner);
     this.handoff = new QueueHandoff(client, owner, {
@@ -424,10 +429,7 @@ export class QueueControls {
     }
   }
   handle(data: string) {
-    if (isKeyRelease(data)) {
-      return false;
-    }
-    return this.route(data);
+    return !isKeyRelease(data) && this.route(data);
   }
   private route(data: string) {
     if (this.guard(data)) {
@@ -455,22 +457,21 @@ export class QueueControls {
   // One physical Escape acts on one surface. After the queue has used it, or
   // while prompts wait here, a question or the running job needs a new press.
   private escape(data: string) {
-    const { dialog, run, redraw } = this.client;
+    const { dialog, run, session, redraw } = this.client;
     if (dialog.active) {
-      const ours = this.fence || this.pending;
+      const ours = this.fenced || this.pending;
       if (this.escapeDown || (ours && isKeyRepeat(data))) {
         return true;
       }
       this.fence = this.escapeDown = ours;
       return false;
     }
-    if (!this.fence) {
+    if (!this.fenced) {
       return false;
     }
     this.escapeDown = true;
-    if (run.busy) {
-      const edit = this.kept?.edited ? "Edit kept · " : "";
-      this.notice = `${edit}Ctrl+C stops the job`;
+    if (run.busy || (this.windows && session.shell.running)) {
+      this.notice = stops(this.windows, this.kept);
       redraw();
     }
     return true;
