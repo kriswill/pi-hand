@@ -97,6 +97,8 @@ tests/fixture.ts
 tests/node-loopback.ts
 tui/activity.ts
 tui/artifacts.ts
+tui/at-files.ts
+tui/at-list.ts
 tui/attachments.ts
 tui/bitmap.ts
 tui/bun-launcher.ts
@@ -177,6 +179,7 @@ tui/shell-layout.ts
 tui/shell-prompt.ts
 tui/shell-selector.ts
 tui/shell.ts
+tui/shortcuts.ts
 tui/showcase.ts
 tui/status.ts
 tui/submit.ts

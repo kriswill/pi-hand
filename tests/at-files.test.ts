@@ -1,0 +1,238 @@
+import { afterAll, expect, test } from "bun:test";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import {
+  findGit,
+  listFiles,
+  parseGit,
+  place,
+  rank,
+  searched,
+  sorted,
+  walk,
+} from "../tui/at-files.ts";
+import { atToken, pathText, shellText } from "../tui/at-list.ts";
+import { required } from "./required.ts";
+
+const temp = realpathSync(mkdtempSync(join(tmpdir(), "at-files-")));
+afterAll(() => rmSync(temp, { recursive: true, force: true }));
+let count = 0;
+function folder(...files: Array<string>) {
+  const dir = join(temp, `orchard-${count++}`);
+  mkdirSync(dir);
+  for (const file of files) {
+    mkdirSync(dirname(join(dir, file)), { recursive: true });
+    writeFileSync(join(dir, file), "");
+  }
+  return dir;
+}
+function git(cwd: string, ...args: Array<string>) {
+  const flags = ["-c", "commit.gpgsign=false", "-c", "user.name=x"];
+  const run = Bun.spawnSync(
+    ["git", ...flags, "-c", "user.email=x@x.invalid", ...args],
+    { cwd, stdin: "ignore" },
+  );
+  expect(run.exitCode).toBe(0);
+}
+const token = (text: string) => required(atToken(text));
+
+test("@ opens at the start of a word, after ( and quotes, but not in an address", () => {
+  for (const before of ["", "see ", "/review ", "!cat ", "(", '"', "'", "`"]) {
+    expect(atToken(`${before}@src/a`)).toEqual({
+      start: before.length,
+      before,
+      quote: "",
+      typed: "src/a",
+    });
+  }
+  for (const text of ["a@b", "kim@orchard.example", "see @a then", "src/a"]) {
+    expect(atToken(text)).toBeUndefined();
+  }
+  expect(token('see @"my no')).toMatchObject({ quote: '"', typed: "my no" });
+  expect(atToken('see @"my notes" and')).toBeUndefined();
+});
+
+test("paths rank by start, name, inside the name, inside the path, then letters in order", () => {
+  const paths = sorted([
+    "x/a-v-a-l",
+    "deep/valves/b",
+    "src/oval.ts",
+    "src/Valve.ts",
+    "VALVES.md",
+    "valley/",
+    "pump.ts",
+  ]);
+  expect(rank(paths, "val")).toEqual([
+    "valley/",
+    "VALVES.md",
+    "src/Valve.ts",
+    "src/oval.ts",
+    "deep/valves/b",
+    "x/a-v-a-l",
+  ]);
+  expect(rank(paths, "zzz")).toEqual([]);
+});
+
+test("@ alone mixes files and folders, shortest first, and keeps 30", () => {
+  const picture = [
+    "monitor/",
+    "studies/",
+    "README.md",
+    "curation/",
+    "session-id",
+    "GREETING.md",
+    "CONTINUITY.md",
+    "monitor/posts/",
+  ];
+  expect(rank(sorted(picture.toReversed()), "")).toEqual(picture);
+  const many = Array.from({ length: 50 }, (_, i) => `file-${i}`);
+  expect(rank(sorted(many), "")).toHaveLength(30);
+});
+
+test("a folder's own contents come first, without the folder itself", () => {
+  const paths = sorted(["src/", "src/deep/", "src/deep/a", "src/pump.ts"]);
+  expect(rank(paths, "src/")).toEqual([
+    "src/deep/",
+    "src/deep/a",
+    "src/pump.ts",
+  ]);
+});
+
+const at = (raw: string) => place(raw, "/work/orchard", ["lib/pump/"], false);
+const windows = (raw: string) => place(raw, String.raw`D:\orchard`, [], true);
+test("outside the project one folder is read, on Windows too", () => {
+  expect(at("src/a").dir).toBeUndefined();
+  expect(at("./src/a").typed).toBe("src/a");
+  expect(at("../").dir).toBe("/work");
+  expect(at("src/../../b").dir).toBe("/work");
+  expect(at("/etc/ho")).toEqual({
+    typed: "/etc/ho",
+    base: "/etc/",
+    dir: "/etc",
+  });
+  expect(at("~/no").dir).toBe(homedir());
+  expect(at("lib/pump/x").dir).toBe("/work/orchard/lib/pump");
+  expect(at("//server/share/").dir).toBeUndefined();
+  expect(at("C:/x").dir).toBeUndefined();
+  expect(windows("C:/")).toEqual({ typed: "C:/", base: "C:/", dir: "C:\\" });
+  expect(windows(String.raw`c:\Users\ki`)).toEqual({
+    typed: "c:/Users/ki",
+    base: "c:/Users/",
+    dir: "c:\\Users",
+  });
+  expect(windows("..\\").dir).toBe("D:\\");
+  expect(windows(String.raw`src\pump`)).toEqual({
+    typed: "src/pump",
+    base: "src/",
+    dir: undefined,
+  });
+  const path = String.raw`D:\orchard\bin;.;;\tools;D:tools;d:\ORCHARD;C:\Git\cmd`;
+  expect(searched(String.raw`D:\orchard`, path, true)).toEqual([
+    String.raw`C:\Git\cmd`,
+  ]);
+  expect(windows("\\\\server\\share\\").dir).toBeUndefined();
+});
+
+test("a path never reads as a command, and spaces get quotes", () => {
+  const plain = (path: string, before = "") =>
+    pathText(path, token(`${before}@x`));
+  expect(plain("src/a.ts")).toBe("src/a.ts");
+  expect(plain("C:/Users/a.ts")).toBe("C:/Users/a.ts");
+  expect(plain("my notes/")).toBe('"my notes/"');
+  expect(plain("!date")).toBe("./!date");
+  expect(plain("/export")).toBe('"/export"');
+  expect(plain("/export", "see ")).toBe('"/export"');
+  expect(plain("/etc/hosts")).toBe('"/etc/hosts"');
+  expect(plain("/etc/hosts", "see ")).toBe("/etc/hosts");
+  expect(plain("my notes", 'see "')).toBe("my notes");
+  expect(pathText("a", token('@"a'))).toBe('"a"');
+  const shell = (path: string) => shellText(path, token("!cat @x"));
+  expect(shell("app/[id]/a;b")).toBe('"app/[id]/a;b"');
+  expect(shell("-rf")).toBe("./-rf");
+  expect(shell("~/a")).toBe("~/a");
+  expect(shell("~/my a")).toBe(`"${homedir()}/my a"`);
+});
+
+test("Git's list: new, deleted, ignored, nested and unusable names", async () => {
+  const dir = folder("src/kept.ts", "gone.ts", "old/gone.ts", ".env", "my a");
+  git(dir, "init", "-q");
+  git(dir, "add", ".");
+  rmSync(join(dir, "gone.ts"));
+  rmSync(join(dir, "old"), { recursive: true });
+  for (const name of ["new.ts", "ig.log", "bad\u001b[31m.ts", "bad\u202e.ts"]) {
+    writeFileSync(join(dir, name), "");
+  }
+  writeFileSync(join(dir, ".gitignore"), "*.log\n");
+  mkdirSync(join(dir, "nested"));
+  git(join(dir, "nested"), "init", "-q");
+  writeFileSync(join(dir, "nested/x"), "");
+  const { paths, nested } = await listFiles(dir);
+  expect(paths).toEqual([
+    ".env",
+    "my a",
+    "src/",
+    "new.ts",
+    "nested/",
+    ".gitignore",
+    "src/kept.ts",
+  ]);
+  expect(nested).toEqual(["nested/"]);
+  expect(
+    parseGit("H 160000 0a 0\tlib/pump\0S 100644 0a 0\tsparse\0").paths,
+  ).toEqual(["lib/", "lib/pump/"]);
+});
+
+test("without Git, folders are read up to a limit and links are not followed", async () => {
+  const dir = folder("a/b/c.ts", "d.ts", "node_modules/x/i.js", ".git/HEAD");
+  symlinkSync(dir, join(dir, "loop"));
+  const all = ["a/", "a/b/", "d.ts", "loop", "a/b/c.ts"];
+  expect((await listFiles(dir, "")).paths).toEqual(all);
+  expect((await walk(dir, 3)).paths).toHaveLength(3);
+  expect((await walk(dir, 50, -1)).paths).toEqual([]);
+});
+
+test("a git in the project is never started", async () => {
+  const dir = folder("a.ts", "bin/x");
+  const ran = join(dir, "ran");
+  for (const name of ["git", "bin/git", "git.exe"]) {
+    writeFileSync(join(dir, name), `#!/bin/sh\n: > '${ran}'\n`);
+    chmodSync(join(dir, name), 0o755);
+  }
+  const path = ["", ".", "bin", dir, join(dir, "bin")].join(delimiter);
+  expect(await findGit(dir, path)).toBeUndefined();
+  expect((await listFiles(dir, path)).paths).toContain("a.ts");
+  expect(existsSync(ran)).toBe(false);
+  const outside = folder("git");
+  chmodSync(join(outside, "git"), 0o755);
+  expect(await findGit(dir, `${path}${delimiter}${outside}`)).toBe(
+    join(outside, "git"),
+  );
+});
+
+test("a Git setting cannot name a program, and a failing or slow Git is given up", async () => {
+  const dir = folder("a.ts");
+  git(dir, "init", "-q");
+  const hook = join(dir, "hook");
+  writeFileSync(hook, `#!/bin/sh\n: > '${join(dir, "ran")}'\n`);
+  chmodSync(hook, 0o755);
+  git(dir, "config", "core.fsmonitor", hook);
+  expect((await listFiles(dir)).paths).toEqual(["hook", "a.ts"].toSorted());
+  expect(existsSync(join(dir, "ran"))).toBe(false);
+  for (const script of ["exit 1", "exec sleep 20"]) {
+    const bin = folder();
+    writeFileSync(join(bin, "git"), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(bin, "git"), 0o755);
+    const path = `${bin}${delimiter}${process.env.PATH}`;
+    expect((await listFiles(dir, path)).paths).toContain("a.ts");
+  }
+}, 10_000);

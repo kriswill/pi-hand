@@ -27,6 +27,7 @@ import { Conversation } from "./view.ts";
 import { Run } from "./run.ts";
 import { makeEditor } from "./input.ts";
 import { CommandMenu } from "./commands.ts";
+import { FileList } from "./at-list.ts";
 import { Checkpoint } from "./checkpoint.ts";
 import { dialogs } from "./dialog.ts";
 import type { Options, connect } from "./rpc.ts";
@@ -205,6 +206,7 @@ export function wire(
   const { session } = client;
   client.menu.followUpKey = followUp;
   client.chat.copy = allowSubmit ? undefined : new CopyControls(client.redraw);
+  findFiles(client, allowSubmit);
   const drafts = new Drafts(client);
   const stats = new SessionStats(client);
   const playback = new Playback(client);
@@ -246,6 +248,18 @@ export function wire(
     events,
     submit,
   };
+}
+
+// The isolated guest never asks the filesystem for matches.
+function findFiles(
+  { editor, menu, redraw, config }: Client,
+  guest: Wiring["allowSubmit"],
+) {
+  if (guest) {
+    return;
+  }
+  const files = new FileList(editor, menu, redraw, config.cwd);
+  editor.onInput = (typed) => files.look(typed);
 }
 
 function stopWork(

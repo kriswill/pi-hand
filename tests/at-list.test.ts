@@ -1,0 +1,229 @@
+import { afterEach, expect, test } from "bun:test";
+import { FileList } from "../tui/at-list.ts";
+import { sorted } from "../tui/at-files.ts";
+import {
+  altEnter,
+  ctrlQ,
+  enter,
+  esc,
+  host,
+  idle,
+  prompts,
+  up,
+} from "./keyboard-fixture.ts";
+import { required } from "./required.ts";
+
+const down = "\u001b[B",
+  tab = "\t",
+  del = "\u007f";
+const names = [
+  "README.md",
+  "my notes/",
+  "my notes/row 9.md",
+  "src/",
+  "src/pump.ts",
+  "src/valves/",
+  "src/valves/valve-a.ts",
+];
+let open: ReturnType<typeof host> | undefined;
+afterEach(() => open?.[Symbol.dispose]());
+
+// The real client, with a list of files that answers when the test says so.
+async function start(paths = names, windows = false) {
+  const h = host(windows);
+  open = h;
+  const answers: Array<(paths: Array<string>) => void> = [];
+  const { editor, menu, redraw } = h.client;
+  const files = new FileList(editor, menu, redraw, process.cwd(), () => {
+    const { promise, resolve } = Promise.withResolvers<{
+      paths: Array<string>;
+      nested: Array<string>;
+    }>();
+    answers.push((list) => resolve({ paths: sorted(list), nested: [] }));
+    return promise;
+  });
+  editor.onInput = (typed) => files.look(typed);
+  const type = (text: string) => h.key(...Array.from(text));
+  const answer = async (list = paths) => {
+    required(answers.shift())(list);
+    await Bun.sleep(0);
+  };
+  return { ...h, h, answers, answer, type, text: () => editor.getText() };
+}
+const sent = (h: ReturnType<typeof host>) => JSON.stringify(prompts(h));
+
+test("@ lists files as the / menu does, and Enter takes one without sending", async () => {
+  const t = await start();
+  t.type("look at @");
+  expect(t.screen()).not.toContain("❯");
+  await t.answer();
+  expect(t.screen()).toMatch(
+    / ❯ src\/ {20}folder\n {3}README\.md\n {3}my notes\/ {15}folder\n/u,
+  );
+  t.type("VALVE");
+  expect(t.screen()).toMatch(/ ❯ src\/valves\/ +folder\n {3}src\/valves\/v/u);
+  t.key(down, enter);
+  expect(t.text()).toBe("look at src/valves/valve-a.ts ");
+  expect(prompts(t.h)).toEqual([]);
+  t.type("now");
+  t.key(enter);
+  expect(sent(t.h)).toContain("look at src/valves/valve-a.ts now");
+});
+
+test("a folder goes in with / and shows what is in it, without its @", async () => {
+  const t = await start();
+  t.type("@sr");
+  await t.answer();
+  t.key(tab);
+  expect(t.text()).toBe("src/");
+  expect(t.screen()).toContain(" ❯ src/pump.ts");
+  t.type("val");
+  expect(t.screen()).toContain(" ❯ src/valves/ ");
+  t.key(tab, enter);
+  expect(t.text()).toBe("src/valves/valve-a.ts ");
+  expect(t.answers).toHaveLength(0);
+});
+
+test("spaces get quotes, also inside a folder and in the middle of a prompt", async () => {
+  const t = await start();
+  t.type("read  now");
+  t.key(...new Array<string>(4).fill("\u001b[D"));
+  t.type("@note");
+  await t.answer();
+  t.key(tab);
+  expect(t.text()).toBe('read "my notes/" now');
+  t.key(enter);
+  expect(t.text()).toBe('read "my notes/row 9.md"  now');
+});
+
+test("the list closes without a match, comes back, and Esc keeps the text", async () => {
+  const t = await start();
+  t.type("@pump");
+  await t.answer();
+  expect(t.screen()).toContain(" ❯ src/pump.ts");
+  t.type("x");
+  expect(t.client.menu.active).toBe(false);
+  t.key(del);
+  expect(t.screen()).toContain(" ❯ src/pump.ts");
+  t.key(esc);
+  expect([t.text(), t.client.menu.active]).toEqual(["@pump", false]);
+  expect(JSON.stringify(t.sent)).not.toContain("abort");
+  t.type(" a@b");
+  expect(t.client.menu.active).toBe(false);
+});
+
+test("a late answer is matched with the newest text and never reopens the list", async () => {
+  const t = await start();
+  t.type("@s");
+  t.type("rc/p");
+  await t.answer();
+  expect(t.screen()).toContain(" ❯ src/pump.ts");
+  // A new @ uses the last list until the new one is there.
+  t.type(" @pu");
+  expect(t.screen()).toContain(" ❯ src/pump.ts");
+  await t.answer(["pumps.md", ...names]);
+  expect(t.screen()).toContain(" ❯ pumps.md");
+  expect(t.answers).toHaveLength(0);
+  t.type(" @pu");
+  t.key(esc);
+  await t.answer();
+  expect(t.client.menu.active).toBe(false);
+  t.type(" gone");
+  t.type(" @REA");
+  t.editor.setText("");
+  await t.answer();
+  expect(t.client.menu.active).toBe(false);
+});
+
+test("a late answer keeps the row that the user moved to", async () => {
+  const t = await start();
+  t.type("@");
+  await t.answer();
+  t.type("x @");
+  t.key(down, down);
+  await t.answer(["a", ...names]);
+  expect(t.screen()).toContain(" ❯ my notes/");
+});
+
+test("a click takes the row under the mouse", async () => {
+  const t = await start();
+  t.type("@");
+  await t.answer();
+  const rows = t.screen().split("\n");
+  const y = rows.findIndex((row) => row.includes("README.md")) + 1;
+  t.key(`\u001b[<0;6;${y}M`, `\u001b[<0;6;${y}m`);
+  expect(t.text()).toBe("README.md ");
+});
+
+test("eight rows, a count, and a long path cut in the middle", async () => {
+  const long = `${"orchard/".repeat(15)}harvest-plan.md`;
+  const t = await start([
+    ...Array.from({ length: 40 }, (_, i) => `file-${i}`),
+    long,
+  ]);
+  t.type("@");
+  await t.answer();
+  expect(t.screen()).toContain("1 of 30 · ↑↓ for more");
+  t.key(up);
+  expect(t.screen()).toContain("30 of 30 · ↑↓ for more");
+  expect(t.screen().match(/file-\d+$/gmu)).toHaveLength(8);
+  t.type("harvest");
+  expect(t.screen()).toMatch(/ ❯ orchard\/.*….*\/harvest-plan\.md$/mu);
+});
+
+test("other keys keep their work while the list is open", async () => {
+  const t = await start(names, true);
+  t.type("@src");
+  await t.answer();
+  t.key(ctrlQ);
+  expect([prompts(t.h), t.text()]).toEqual([[], "@src"]);
+  t[Symbol.dispose]();
+
+  const other = await start();
+  other.type("@src");
+  await other.answer();
+  other.key(altEnter);
+  expect(sent(other.h)).toContain("@src");
+  expect(other.client.menu.active).toBe(false);
+});
+
+test("a large paste survives, and undo brings back what was typed", async () => {
+  const t = await start();
+  const pasted = Array.from({ length: 40 }, (_, i) => `row ${i}`).join("\n");
+  t.key(`\u001b[200~${pasted}\u001b[201~`);
+  t.type(" @READ");
+  await t.answer();
+  t.key(enter);
+  expect(t.editor.getExpandedText()).toBe(`${pasted} README.md `);
+  t.key("\u001f");
+  expect(t.editor.getExpandedText()).toBe(`${pasted} `);
+});
+
+test("history, a picker and a paste do not open the list", async () => {
+  const t = await start();
+  idle(t.h);
+  t.editor.addToHistory("see @src");
+  t.key(up);
+  expect(t.text()).toBe("see @src");
+  t.editor.setText("");
+  t.key("\u001b[200~see @src\u001b[201~");
+  t.editor.setText("");
+  t.client.menu.choose("Pick", [{ name: "a", description: "", group: "" }]);
+  t.type("@");
+  expect(t.answers).toHaveLength(0);
+});
+
+test("a shell line gets a path that it reads as one word, never a command", async () => {
+  const t = await start(["$(touch ran)", "a;b", "a`b`"]);
+  t.type("!cat @");
+  await t.answer();
+  expect(t.screen()).toContain(" ❯ a;b");
+  expect(t.screen()).not.toMatch(/touch|a`b/u);
+  t.key(enter);
+  expect(t.text()).toBe('!cat "a;b" ');
+});
+
+test("the isolated guest never lists files", () => {
+  open = host(false, "Alt+Enter", () => true);
+  expect(open.editor.onInput).toBeUndefined();
+});

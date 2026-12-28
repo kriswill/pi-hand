@@ -9,7 +9,7 @@ import {
   truncateToWidth,
   visibleWidth,
 } from "@earendil-works/pi-tui";
-import type { TUI } from "@earendil-works/pi-tui";
+import type { TUI, TuiMouseEvent } from "@earendil-works/pi-tui";
 import { paint } from "./view.ts";
 
 // Editor padding is symmetric: leave at least half the width for the draft.
@@ -35,6 +35,9 @@ export function isCtrlZ(data: string) {
 const recalls = (data: string) =>
   getKeybindings().matches(data, "tui.editor.cursorUp") ||
   getKeybindings().matches(data, "tui.editor.cursorDown");
+
+const isPaste = (data: string) =>
+  data.includes("\u001b[200~") || data.includes("\u001b[201~");
 
 type PendingReload = () => { reason: string; hint?: string } | undefined;
 export function makeEditor(
@@ -86,6 +89,32 @@ class HandEditor extends Editor {
     ) {
       this.begin(before);
     }
+    this.onInput?.(after !== before && !recalls(data) && !isPaste(data));
+  }
+  // After each key or click: whether the user typed, or only moved the cursor.
+  onInput?: (typed: boolean) => void;
+  override handleMouse(event: TuiMouseEvent) {
+    const result = super.handleMouse(event);
+    this.onInput?.(false);
+    return result;
+  }
+  // Replace the text between `start` and the cursor, and a closing quote after
+  // it. setText would lose large pastes.
+  replace(start: number, text: string, closing: boolean) {
+    const { onChange } = this;
+    const { line, col } = this.getCursor();
+    this.onChange = undefined;
+    try {
+      if (closing && this.getLines()[line]?.[col] === '"') {
+        super.handleInput("\u001b[3~");
+      }
+      for (let i = col; i > start && this.getCursor().col > start; i--) {
+        super.handleInput("\u007f");
+      }
+    } finally {
+      this.onChange = onChange;
+    }
+    this.insertTextAtCursor(text);
   }
   private loading?: string;
   override getText() {

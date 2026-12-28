@@ -273,6 +273,9 @@ function footer(client: Client, openContext: () => void): Component {
   return {
     ...view,
     handleMouse({ type, button, x, y, width }: TuiMouseEvent) {
+      if (type === "click" && button === "left" && menu.click(y)) {
+        return { handled: true, render: true };
+      }
       const hit = meter !== undefined && y === 0 && x >= meter && x < width - 2;
       if (type !== "click" || button !== "left" || !hit) {
         return undefined;
