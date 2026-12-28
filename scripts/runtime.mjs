@@ -169,6 +169,7 @@ const archiveExtras = [
   "start.ts",
   "blood-toolchain.json",
   "blood/*",
+  "blood/*/*.blood",
   "devenv.*",
   "scripts/blood-build.ts",
   "scripts/blood-update.ts",

@@ -1,0 +1,5 @@
+/// `hand` draws for the TypeScript client as WebAssembly. `client` is the native
+/// terminal client that is replacing it. Everything that can be decided without a
+/// host lives in packages with `caps: []`, so one edit re-checks and re-tests only
+/// the code that reaches it.
+Workspace { members: ["hand", "pi", "client"] }

@@ -1,0 +1,30 @@
+namespace pi
+
+test "a record split inside a character arrives whole" {
+    let l = Lines.new()
+    let bytes = std.bytes.of_str("{\"a\":\"é\u{2028}\"}\n\n  \n{\"b\"")
+    let seen: Vec<str> = []
+    for b in bytes { for line in l.feed([b])? { seen.push(line.clone()) } }
+    assert seen.len() == 1
+    assert seen[0] == "{\"a\":\"é\u{2028}\"}"
+    assert l.feed(std.bytes.of_str(":1}\n").view_of())?.len() == 1
+}
+
+test "a known record is returned with its kind" {
+    let f = parse("{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert f is .Some(_)
+    if f is .Some(x) { assert x.kind == "agent_settled" }
+}
+
+test "records from a newer Pi are ignored" {
+    for line in ["{\"type\":\"future\"}", "{\"type\":\"response\",\"success\":true,\"command\":\"future\"}", "{\"type\":\"extension_ui_request\",\"id\":\"x\",\"method\":\"future\"}"] {
+        assert parse(line)?.is_none()
+    }
+}
+
+test "broken records are refused" {
+    assert (try parse("{\"type\":\"response\"}")) is .Err(.Malformed { .. })
+    assert (try parse("{\"type\":1}")) is .Err(.MissingType)
+    assert (try parse("[1]")) is .Err(.MissingType)
+    assert (try parse("{\"type\":\"agent_start\"} x")) is .Err(.NotJson)
+}

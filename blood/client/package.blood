@@ -1,0 +1,8 @@
+/// The native terminal client. The only package that touches the host.
+Package {
+    name: "client"
+    version: "0.1.0"
+    entry: "client.main"
+    caps: [.Env, .Process, .Stdio]
+    deps: [Dep { name: "pi" }]
+}

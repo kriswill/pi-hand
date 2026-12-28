@@ -1,0 +1,234 @@
+/// Checks one record from the pinned Pi before anything acts on it. Pi owns nested
+/// objects such as models, usage and message contents; only what the client reads
+/// first is checked here. Must agree with tui/rpc-frame.ts: tests/pi-frames.ts
+/// compares the two.
+namespace pi
+
+/// A checked record. `line` is the JSON as received.
+@derive(std.Eq)
+pub struct Frame {
+    /// The record's `type`, such as `message_end`.
+    pub kind: str,
+    pub line: str,
+}
+
+@derive(std.Eq, std.Show)
+pub enum FrameError {
+    NotJson,
+    MissingType,
+    Malformed { kind: str },
+}
+
+fn get(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> { (try std.json.Cursor.get_field(c, key)).ok() ?? .None }
+
+fn is(c: std.json.Cursor, kind: std.json.Kind) -> bool {
+    match (try std.json.Cursor.kind(c)).ok() {
+        .Some(k) => k == kind
+        .None => false
+    }
+}
+
+fn has(c: std.json.Cursor, key: str, kind: std.json.Kind) -> bool {
+    match get(c, key) {
+        .Some(v) => is(v, kind)
+        .None => false
+    }
+}
+
+fn text(c: std.json.Cursor, key: str) -> bool { has(c, key, .Str) }
+fn flag(c: std.json.Cursor, key: str) -> bool { has(c, key, .Bool) }
+fn record(c: std.json.Cursor, key: str) -> bool { has(c, key, .Object) }
+
+/// Finite: `1e999` is a JSON number but not a usable one.
+fn number(c: std.json.Cursor, key: str) -> bool {
+    match get(c, key) {
+        .Some(v) => is(v, .Number) && std.f64.is_finite(std.json.Cursor.as_f64(v) ?? std.f64.NAN)
+        .None => false
+    }
+}
+
+/// Absent is fine; `null` is not.
+fn maybe_text(c: std.json.Cursor, key: str) -> bool { get(c, key).is_none() || text(c, key) }
+fn maybe_number(c: std.json.Cursor, key: str) -> bool { get(c, key).is_none() || number(c, key) }
+
+@derive(Copy)
+enum Item { Text, Record, Message, Model, Command }
+
+fn item_ok(c: std.json.Cursor, item: Item) -> bool {
+    match item {
+        .Text => is(c, .Str)
+        .Record => is(c, .Object)
+        .Message => is(c, .Object) && text(c, "role")
+        .Model => is(c, .Object) && text(c, "id")
+        .Command => is(c, .Object) && text(c, "name") && text(c, "source")
+    }
+}
+
+fn list(c: std.json.Cursor, key: str, item: Item) -> bool {
+    let .Some(items) = get(c, key) else { return false }
+    if !is(items, .Array) { return false }
+    loop {
+        match (try std.json.Cursor.next_elem(mut items)).ok() {
+            .Some(.Some(e)) => if !item_ok(e, item) { return false }
+            .Some(.None) => return true
+            .None => return false
+        }
+    }
+}
+
+fn message(c: std.json.Cursor) -> bool {
+    match get(c, "message") {
+        .Some(m) => item_ok(m, .Message)
+        .None => false
+    }
+}
+
+fn queues(c: std.json.Cursor) -> bool { list(c, "steering", .Text) && list(c, "followUp", .Text) }
+
+@derive(Copy, std.Eq)
+enum Verdict { Good, Bad, Unknown }
+
+fn verdict(good: bool) -> Verdict { if good { .Good } else { .Bad } }
+
+fn dialog(c: std.json.Cursor) -> Verdict {
+    let method = get(c, "method")
+    let name = match method {
+        .Some(m) => std.json.Cursor.as_str(m) ?? return .Bad
+        .None => return .Bad
+    }
+    let good = match name {
+        "select" => text(c, "title") && list(c, "options", .Text)
+        "confirm" => text(c, "title") && text(c, "message")
+        "input" => text(c, "title") && maybe_text(c, "placeholder")
+        "editor" => text(c, "title") && maybe_text(c, "prefill")
+        "notify" => text(c, "message")
+        "setStatus" => text(c, "statusKey") && maybe_text(c, "statusText")
+        "setWidget" => text(c, "widgetKey") && (get(c, "widgetLines").is_none() || list(c, "widgetLines", .Text))
+        "setTitle" => text(c, "title")
+        "set_editor_text" => text(c, "text")
+        _ => return .Unknown
+    }
+    verdict(good && text(c, "id") && maybe_number(c, "timeout"))
+}
+
+/// What a successful reply must carry, by command.
+fn reply(command: str, data: Option<std.json.Cursor>) -> Verdict {
+    match command {
+        "abort" | "set_thinking_level" | "set_steering_mode" | "set_follow_up_mode" | "set_auto_compaction" | "set_auto_retry" | "abort_retry" | "abort_bash" | "set_session_name" => return verdict(data.is_none())
+        _ => {}
+    }
+    let known = match command {
+        "prompt" | "steer" | "follow_up" | "clear_queue" | "new_session" | "switch_session" | "clone" | "fork" | "get_state" | "set_model" | "cycle_model" | "get_available_models" | "cycle_thinking_level" | "get_available_thinking_levels" | "compact" | "bash" | "get_session_stats" | "export_html" | "get_fork_messages" | "get_entries" | "get_tree" | "get_last_assistant_text" | "get_messages" | "get_commands" => true
+        _ => false
+    }
+    if !known { return .Unknown }
+    let .Some(d) = data else { return .Bad }
+    if is(d, .Null) { return verdict(command == "cycle_model" || command == "cycle_thinking_level") }
+    if !is(d, .Object) { return .Bad }
+    verdict(match command {
+        "prompt" | "steer" | "follow_up" => text(d, "disposition")
+        "clear_queue" => queues(d)
+        "new_session" | "switch_session" | "clone" | "fork" => flag(d, "cancelled")
+        "get_state" => text(d, "sessionId") && (get(d, "model").is_none() || model(d))
+        "set_model" => text(d, "id")
+        "cycle_model" => model(d)
+        "get_available_models" => list(d, "models", .Model)
+        "cycle_thinking_level" => text(d, "level")
+        "get_available_thinking_levels" => list(d, "levels", .Text)
+        "compact" => text(d, "summary")
+        "bash" => text(d, "output") && flag(d, "cancelled") && flag(d, "truncated") && maybe_number(d, "exitCode")
+        "get_session_stats" => record(d, "tokens")
+        "export_html" => text(d, "path")
+        "get_fork_messages" => list(d, "messages", .Record)
+        "get_entries" => list(d, "entries", .Record)
+        "get_tree" => list(d, "tree", .Record)
+        "get_messages" => list(d, "messages", .Message)
+        "get_commands" => list(d, "commands", .Command)
+        _ => true
+    })
+}
+
+fn model(c: std.json.Cursor) -> bool {
+    match get(c, "model") {
+        .Some(m) => item_ok(m, .Model)
+        .None => false
+    }
+}
+
+fn response(c: std.json.Cursor) -> Verdict {
+    let success = match get(c, "success") {
+        .Some(v) => (try std.json.Cursor.as_bool(v)).ok()
+        .None => Option<bool>.None
+    }
+    let command = match get(c, "command") {
+        .Some(v) => std.json.Cursor.as_str(v) ?? return .Bad
+        .None => return .Bad
+    }
+    match success {
+        .Some(true) => match reply(command, get(c, "data")) {
+            .Good => verdict(maybe_text(c, "id"))
+            other => other
+        }
+        .Some(false) => verdict(maybe_text(c, "id") && text(c, "error"))
+        .None => .Bad
+    }
+}
+
+fn tool(c: std.json.Cursor) -> bool { text(c, "toolName") && text(c, "toolCallId") }
+
+fn retry(c: std.json.Cursor) -> bool {
+    number(c, "attempt") && number(c, "maxAttempts") && number(c, "delayMs") && text(c, "errorMessage")
+}
+
+fn update(c: std.json.Cursor) -> bool {
+    match get(c, "assistantMessageEvent") {
+        .Some(e) => record(c, "usage") && is(e, .Object) && text(e, "type")
+        .None => false
+    }
+}
+
+fn judge(kind: str, c: std.json.Cursor) -> Verdict {
+    match kind {
+        "response" => return response(c)
+        "extension_ui_request" => return dialog(c)
+        _ => {}
+    }
+    verdict(match kind {
+        "extension_error" => text(c, "event") && text(c, "error")
+        "agent_start" | "turn_start" | "summarization_retry_finished" => true
+        "turn_end" => message(c) && list(c, "toolResults", .Record)
+        "message_start" | "message_end" => message(c)
+        "message_update" => update(c)
+        "tool_execution_start" | "tool_execution_update" => tool(c)
+        "tool_execution_end" => tool(c) && flag(c, "isError")
+        "agent_end" => list(c, "messages", .Message) && flag(c, "willRetry")
+        "agent_settled" => flag(c, "aborted")
+        "queue_update" => queues(c)
+        "compaction_start" => text(c, "reason")
+        "entry_appended" => record(c, "entry")
+        "session_info_changed" => maybe_text(c, "name")
+        "thinking_level_changed" => text(c, "level")
+        "compaction_end" => maybe_text(c, "errorMessage")
+        "auto_retry_start" | "summarization_retry_scheduled" => retry(c)
+        "auto_retry_end" => flag(c, "success")
+        "summarization_retry_attempt_start" => text(c, "source")
+        "bash_execution_update" => text(c, "delta")
+        _ => return .Unknown
+    })
+}
+
+/// Checks one line. `.None` is a record from a newer Pi: ignore it, never treat it
+/// as a known one.
+pub fn parse(line: str) -> Option<Frame> fails { FrameError } {
+    let c = std.json.Cursor.new(line)
+    let rest = std.json.Cursor.new(line)
+    if (try std.json.Cursor.skip_value(mut rest)).is_err() || !rest.at_end() { fail .NotJson }
+    if !is(c, .Object) { fail .MissingType }
+    let .Some(t) = get(c, "type") else { fail .MissingType }
+    let kind = std.json.Cursor.as_str(t) ?? fail .MissingType
+    match judge(kind, c) {
+        .Good => .Some(Frame { kind, line: line.clone() })
+        .Unknown => .None
+        .Bad => fail .Malformed { kind }
+    }
+}

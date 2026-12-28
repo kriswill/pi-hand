@@ -1,0 +1,25 @@
+/// Splits Pi's output into records. Only LF ends one: U+2028 and U+2029 are ordinary
+/// text inside JSON strings.
+namespace pi
+
+pub struct Lines { priv pending: std.bytes.Bytes }
+
+pub fn Lines.new() -> Lines { Lines { pending: std.bytes.Bytes.new() } }
+
+/// Adds one read and returns the records it completed. A chunk may end inside a
+/// character. Blank lines are dropped.
+pub fn Lines.feed(mut l: Lines, chunk: [u8]) -> Vec<str> fails { std.Malformed } {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    for i in 0..chunk.len() {
+        if chunk[i] == '\n' {
+            l.pending.push_bytes(chunk[from..i])
+            let line = l.pending.to_str()?
+            l.pending.clear()
+            if !line.trim().is_empty() { out.push(line) }
+            from = i + 1
+        }
+    }
+    l.pending.push_bytes(chunk[from..chunk.len()])
+    out
+}

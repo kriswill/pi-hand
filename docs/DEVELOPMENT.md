@@ -127,7 +127,7 @@ Every nonempty submission clears the previous handoff, even a local command such
 
 ## Blood and WebAssembly
 
-The wordmark and activity animation and picture previews live in `blood/`, written in [Blood](https://github.com/anomalyco/blood) and built to `tui/hand.wasm`. The client calls it through `tui/blood.ts`. The module has no imports, so it cannot reach files, the network, the clock or the terminal. The built file is committed: running pi-hand from a checkout does not need Blood.
+`blood/` is a workspace with two aims. `client`, with the host-free packages it uses such as `pi`, is a native terminal client that is replacing `tui/`; it is not shipped yet. `hand` draws for today’s client: the wordmark and activity animation and picture previews live there, written in [Blood](https://github.com/anomalyco/blood) and built to `tui/hand.wasm`. The client calls it through `tui/blood.ts`. The module has no imports, so it cannot reach files, the network, the clock or the terminal. The built file is committed: running pi-hand from a checkout does not need Blood.
 
 To change `blood/`, install [devenv](https://devenv.sh) and Bun, then:
 
