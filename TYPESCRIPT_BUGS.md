@@ -7,7 +7,7 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 | # | Where | Severity | Status |
 | --- | --- | --- | --- |
 | 1 | `tui/at-list.ts`, `cutMiddle` | cosmetic | open |
-| 2 | `tui/confirmation.ts`, `handleInput` | consent: can approve an edit unread | open |
+| 2 | `tui/confirmation.ts`, `handleInput` | consent: can approve an edit unread | fixed in #77 |
 | 3 | `tui/keys.ts`, `interrupt` | privacy: stays in memory only | open |
 
 ## 1. A name’s last character disappears in a very narrow file list
@@ -18,7 +18,7 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 - **In Blood:** `cut_path` in `blood/label/label.blood` takes the last whole character.
 - **When fixed:** drop the condition around `cut_path` in `tests/native-lists.ts`.
 
-## 2. Typing can say Yes to a question
+## 2. Typing can say Yes to a question (fixed)
 
 - **Shows:** a yes-or-no question that opens while the user is typing takes the next keys. `l` moves to Yes and Space confirms, so `tell me` or `hello world` approves it.
 - **To see it:** give `Confirmation` in `tui/confirmation.ts` the keys of `tell me` one by one after `render(80)`. It answers `true`.
