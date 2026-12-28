@@ -1,14 +1,21 @@
 namespace chat
 
+/// How a run ended.
 @derive(std.Eq, Copy)
-pub enum Outcome { Running, Done, Failed }
+pub enum Outcome { Completed, Failed, Interrupted, Truncated }
 
 @derive(std.Eq)
 pub enum Entry {
     You { text: str },
-    Reply { text: str },
-    Tool { id: str, title: str, output: str, outcome: Outcome },
-    Note { text: str, error: bool },
+    /// `whole` is all text of the answer, in its first part.
+    Reply { text: str, whole: str },
+    Tool { id: str, call: reading.Call },
+    /// In Base64, as Pi sends it.
+    /// `local` if only this client has it: Pi does not keep what a model shows the user.
+    /// `key` tells pictures apart without comparing them.
+    Picture { data: str, key: u64, local: bool = false },
+    Note { text: str, error: bool, times: u64 = 1 },
+    Finished { outcome: Outcome, took: u64 },
 }
 
 /// Where a session is, for what the screen says about it.
@@ -86,6 +93,13 @@ pub struct Chat {
     priv sent_command: bool,
     /// Lines for Pi. The caller sends and clears them.
     pub outbox: Vec<str>,
+    /// The host's clock in nanoseconds, set before every record.
+    pub now: u64,
+    priv began: u64,
+    /// Commands are shown by what they are for.
+    pub simple: bool,
+    /// The calls whose results can still come.
+    priv open: Vec<Open>,
     priv stop: str,
     priv seq: u64,
     /// The requests whose replies still count. A reply to any other is stale.
@@ -106,6 +120,9 @@ pub struct Chat {
     priv arrival: Arrival,
 }
 
+/// A call by its ID, and its entry. `bad` once another claimed the ID.
+struct Open { id: str, at: u64, bad: bool }
+
 @derive(Eq)
 pub struct Command { pub name: str, pub description: str, pub source: str }
 
@@ -114,7 +131,7 @@ pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
         model: "", no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
-        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], stop: "", seq: 0,
+        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, simple: true, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
     }
@@ -299,61 +316,252 @@ fn content(message: std.json.Cursor) -> str {
 }
 
 fn note(mut c: Chat, s: str, error: bool) {
+    let n = c.entries.len()
+    // Pi repeats an error that it retries.
+    if n > 0 && c.entries[n - 1] is .Note { text, error: true, times } && error && text == s {
+        c.entries[n - 1] = .Note { text: s.clone(), error, times: times + 1 }
+        c.changed = std.num.min(c.changed, n - 1)
+        return
+    }
     c.entries.push(.Note { text: s.clone(), error })
 }
 
-fn failure(mut c: Chat, s: str) { if !s.is_empty() { note(mut c, s, true) } }
+/// Pi also reports the last failed try by itself. That is not one more.
+fn failure(mut c: Chat, s: str) {
+    if s.is_empty() { return }
+    let n = c.entries.len()
+    if n > 0 && c.entries[n - 1] is .Note { text, error: true, .. } && text == s { return }
+    note(mut c, s, true)
+}
+
+fn each(c: std.json.Cursor, key: str, found: std.json.Cursor -> ()) {
+    let .Some(all) = field(c, key) else { return }
+    let rest = all
+    while ((try std.json.Cursor.next_elem(mut rest)).ok() ?? .None) is .Some(part) { found(part) }
+}
 
 fn assistant(mut c: Chat, message: std.json.Cursor) {
+    close_calls(mut c, "")
     c.partial = ""
     c.stop = text(message, "stopReason")
-    if field(message, "content") is .Some(found) {
-        let parts = found
-        while ((try std.json.Cursor.next_elem(mut parts)).ok() ?? .None) is .Some(part) {
-            let kind = text(part, "type")
-            if kind == "text" {
-                let s = text(part, "text")
-                if !s.trim().is_empty() { c.entries.push(.Reply { text: s }) }
-            }
-            if kind == "toolCall" {
-                let name = text(part, "name")
-                let title = match field(part, "arguments") {
-                    .Some(a) => text(a, "description")
-                    .None => ""
-                }
-                c.entries.push(.Tool {
-                    id: text(part, "id"),
-                    title: if title.is_empty() { name } else { title },
-                    output: "",
-                    outcome: .Running,
-                })
-            }
+    // Copying an answer copies all its text, also around tool calls.
+    let whole = ""
+    each(message, "content") { part =>
+        if text(part, "type") == "text" {
+            if !whole.is_empty() { whole.push("\n\n") }
+            whole.push(text(part, "text"))
         }
+    }
+    each(message, "content") { part =>
+        let kind = text(part, "type")
+        if kind == "text" {
+            let s = text(part, "text")
+            if !label.is_blank(s) { c.entries.push(.Reply { text: s, whole: std.mem.take(mut whole) }) }
+        }
+        if kind == "toolCall" { tool(mut c, text(part, "id"), call(part)) }
     }
     let error = text(message, "errorMessage")
     if !error.is_empty() { note(mut c, error, true) }
 }
 
+const ASK: str = "pi-hand:ask"
+
+/// The question in a command that asks the user one, or None for any other command.
+fn asked_in(command: str) -> Option<str> {
+    let s = label.trim(command)
+    if !s.starts_with(ASK) { return .None }
+    let rest = s[ASK.len()..].clone()
+    if !rest.is_empty() && (std.text.is_ascii_alnum(rest.byte(0)) || rest.byte(0) == '_' || rest.byte(0) == '-') { return .None }
+    let said = std.json.Cursor.str_or(std.json.Cursor.new(rest), "text", "") ?? ""
+    .Some(if said.is_empty() { "Invalid question" } else { said })
+}
+
+fn call(part: std.json.Cursor) -> reading.Call {
+    let name = text(part, "name")
+    let args = field(part, "arguments")
+    let command: Option<str> = match args { .Some(a) => std.json.Cursor.opt_str(a, "command") ?? .None, .None => .None }
+    let label = match args { .Some(a) => text(a, "description"), .None => "" }
+    let shown = match command {
+        .Some(s) => s.clone()
+        .None => match args { .Some(a) => std.text.from_utf8_lossy(std.json.Cursor.raw(a) ?? []), .None => "" }
+    }
+    let out = reading.Call.new(name, shown, command.is_some(), if label.is_empty() { name.clone() } else { label })
+    out.description = if label.is_empty() { "" } else { label.clone() }
+    if name == "bash" && asked_in(out.command) is .Some(question) {
+        out.name = "question"
+        out.alone = true
+        out.label = question
+    }
+    move out
+}
+
+/// Puts a changed call back into the history.
+fn revise(mut c: Chat, at: u64, move call: reading.Call) {
+    if c.entries[at] is .Tool { id, .. } {
+        c.changed = std.num.min(c.changed, at)
+        c.entries[at] = .Tool { id: id.clone(), call: move call }
+    }
+}
+
+fn call_at(c: Chat, at: u64) -> reading.Call { if c.entries[at] is .Tool { call, .. } { call.clone() } else { reading.Call.new("", "", false, "") } }
+
+const AMBIGUOUS: str = "Ambiguous ID"
+
+fn tool(mut c: Chat, id: str, move call: reading.Call) {
+    if !c.simple {
+        c.entries.push(.Tool { id: id.clone(), call: move call })
+        return
+    }
+    if call.name == "bash" {
+        call.intent = true
+        call.label = reading.purpose(call.description)
+    }
+    let known = c.open.any({ o => o.id == id })
+    let at = c.entries.len()
+    if known || id.is_empty() {
+        dispute(mut c, id)
+        if call.name == "bash" { call.missing(AMBIGUOUS) }
+    } else {
+        c.open.push(Open { id: id.clone(), at, bad: false })
+    }
+    c.entries.push(.Tool { id: id.clone(), call: move call })
+}
+
+/// Nobody knows any more whose result it was, so it is taken back.
+fn dispute(mut c: Chat, id: str) {
+    let .Some(i) = c.open.find_index({ o => o.id == id }) else {
+        c.open.push(Open { id: id.clone(), at: 0, bad: true })
+        return
+    }
+    if c.open[i].bad { return }
+    c.open[i].bad = true
+    let at = c.open[i].at
+    let call = call_at(c, at)
+    if call.name != "bash" && call.name != "question" { return }
+    call.output = .None
+    call.printed = ""
+    call.missing(AMBIGUOUS)
+    revise(mut c, at, call)
+}
+
+/// No more results come for these: Pi answers all calls before it goes on.
+fn close_calls(mut c: Chat, status: str) {
+    for o in std.mem.take(mut c.open) {
+        if o.bad { continue }
+        let call = call_at(c, o.at)
+        if call.intent && call.output.is_none() {
+            call.missing(if status.is_empty() { "No completed result" } else { status })
+            revise(mut c, o.at, call)
+        }
+    }
+}
+
+/// It ended. Its output comes with the message.
+fn completed(mut c: Chat, r: std.json.Cursor) {
+    if text(r, "toolName") != "bash" || !text(r, "parentToolCallId").is_empty() { return }
+    let id = text(r, "toolCallId")
+    let .Some(i) = c.open.find_index({ o => o.id == id && !o.bad }) else { return }
+    let at = c.open[i].at
+    let call = call_at(c, at)
+    if !call.intent || call.output.is_some() { return }
+    call.failed = flag(r, "isError")
+    if call.failed && field(r, "durationMs").is_none() { call.status = "Not executed" }
+    call.done = true
+    revise(mut c, at, call)
+}
+
+fn receipt(details: Option<std.json.Cursor>) -> Option<reading.Receipt> {
+    let .Some(d) = details else { return .None }
+    let .Some(r) = field(d, "piHandReceipt") else { return .None }
+    if field(r, "length").is_none() || field(r, "clipped").is_none() { return .None }
+    .Some(reading.Receipt { footer: text(r, "footer"), status: text(r, "status"), length: number(r, "length"), clipped: flag(r, "clipped") })
+}
+
 fn result(mut c: Chat, message: std.json.Cursor) {
     let id = text(message, "toolCallId")
-    let said = content(message)
+    let name = text(message, "toolName")
+    let details = field(message, "details")
+    let raw = content(message)
     let failed = flag(message, "isError")
+    // Our Bash puts one more line end before its status than is shown.
+    let gap = (try std.text.rfind(raw, "\n\n\n")).ok()
+    let said = if name == "bash" && details is .Some(d) && number(d, "piHandSeparator") > 0 && gap is .Some(at) { "${raw[..at]}${raw[at + 1..]}" } else { raw.clone() }
+    match owner(mut c, id, name) {
+        .Some(at) => {
+            let call = call_at(c, at)
+            if call.intent {
+                call.answered(said, failed, receipt(details))
+            } else {
+                // A question that was refused never reached the user.
+                if call.name == "question" && !(details is .Some(d) && number(d, "piHandQuestion") == 1) {
+                    call.name = "bash"
+                    call.label = "bash"
+                }
+                let cut: Option<str> = if name == "bash" && receipt(details) is .Some(r) { reading.split(said, r) } else { .None }
+                call.printed = cut ?? said.clone()
+                call.output = .Some(said.clone())
+                call.failed = failed
+            }
+            revise(mut c, at, call)
+        }
+        .None => if c.simple { note(mut c, "Unmatched tool result · input unavailable", true) } else { note(mut c, if said.is_empty() { "Tool result" } else { said }, failed) }
+    }
+    pictures(mut c, message)
+}
+
+/// The entry that a result is for.
+fn owner(mut c: Chat, id: str, name: str) -> Option<u64> {
+    if c.simple && c.open.find({ o => o.id == id && !o.bad }) is .Some(o) {
+        let call = call_at(c, o.at)
+        if call.name == "bash" || call.name == "question" {
+            if name == "bash" && call.output.is_none() { return .Some(o.at) }
+            dispute(mut c, id)
+            return .None
+        }
+        return if name != "bash" && call.output.is_none() { .Some(o.at) } else { .None }
+    }
+    if c.simple { return .None }
     let i = c.entries.len()
     while i > 0 {
         i -= 1
-        let title = match c.entries[i] {
-            .Tool { id: other, title, .. } if other == id => title.clone()
-            _ => continue
+        // The last one with this ID, once.
+        if c.entries[i] is .Tool { id: other, call } && other == id { return if call.output.is_none() { .Some(i) } else { .None } }
+    }
+    .None
+}
+
+fn picture(mut c: Chat, move data: str, local: bool) {
+    let key: u64 = 0xcbf2_9ce4_8422_2325
+    for i in 0..data.len() { key = std.u64.wrapping_mul(key ^ data.byte(i).to_u64(), 0x100_0000_01b3) }
+    c.entries.push(.Picture { data, key, local })
+}
+
+fn pictures(mut c: Chat, message: std.json.Cursor) {
+    each(message, "content") { part =>
+        if text(part, "type") == "image" { picture(mut c, text(part, "data"), false) }
+    }
+}
+
+/// Calls whose result will not come any more.
+fn unfinished(mut c: Chat) {
+    for i in 0..c.entries.len() {
+        if c.entries[i] is .Tool { id, call } && call.output.is_none() && !call.intent {
+            let done = call.clone()
+            done.output = .Some("No completed result")
+            done.failed = true
+            c.changed = std.num.min(c.changed, i)
+            c.entries[i] = .Tool { id: id.clone(), call: done }
         }
-        c.changed = std.num.min(c.changed, i)
-        c.entries[i] = .Tool { id, title, output: said, outcome: if failed { .Failed } else { .Done } }
-        return
     }
 }
 
 fn message(mut c: Chat, m: std.json.Cursor) {
     match text(m, "role") {
-        "user" => c.entries.push(.You { text: content(m) })
+        "user" => {
+            close_calls(mut c, "")
+            c.entries.push(.You { text: content(m) })
+            pictures(mut c, m)
+        }
         "assistant" => assistant(mut c, m)
         "toolResult" => result(mut c, m)
         "custom" => if flag(m, "display") { note(mut c, content(m), false) }
@@ -408,7 +616,8 @@ fn state(mut c: Chat, data: std.json.Cursor) {
     c.ask_commands = ask(mut c, "get_commands", "")
 }
 
-fn is_note(e: Entry) -> bool { e is .Note { .. } }
+/// What Pi does not have in its history.
+fn is_note(e: Entry) -> bool { e is .Note { .. } | .Finished { .. } | .Picture { local: true, .. } }
 
 /// Shows the history that Pi has. What is on screen stays if it says the same.
 fn history(mut c: Chat, data: std.json.Cursor) {
@@ -419,11 +628,14 @@ fn history(mut c: Chat, data: std.json.Cursor) {
         return
     }
     c.replay = false
+    c.open.clear()
     let old = std.mem.take(mut c.entries)
     if field(data, "messages") is .Some(found) {
         let all = found
         while ((try std.json.Cursor.next_elem(mut all)).ok() ?? .None) is .Some(m) { message(mut c, m) }
     }
+    close_calls(mut c, "")
+    if !c.simple { unfinished(mut c) }
     let spoken = c.entries.filter { e => !is_note(e) }
     if !c.moved && old.filter({ e => !is_note(e) }) == spoken {
         c.entries = move old
@@ -585,6 +797,13 @@ pub fn Chat.answer(mut c: Chat, picked: Option<u64>) {
     c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(q.id)},$said}")
 }
 
+/// A picture that the model shows with our Bash. The model does not get it.
+fn show_picture(mut c: Chat, payload: str) {
+    let p = std.json.Cursor.new(payload)
+    let data = text(p, "data")
+    if c.running && !data.is_empty() && text(p, "id") == c.place.id { picture(mut c, data, true) }
+}
+
 fn choices(r: std.json.Cursor) -> Vec<str> {
     let out: Vec<str> = []
     let .Some(found) = field(r, "options") else { return out }
@@ -604,7 +823,11 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
     if asks_waiting(mut c, r) { return }
     match text(r, "method") {
         "notify" => note(mut c, text(r, "message"), text(r, "notifyType") == "error")
-        "setStatus" => if text(r, "statusKey") == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
+        "setStatus" => {
+            let key = text(r, "statusKey")
+            if key == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
+            if key == "pi-hand:show-v1" { show_picture(mut c, text(r, "statusText")) }
+        }
         "confirm" | "select" if can_ask(r) => {
             // Never point the keys at another question than the one being read.
             if c.asked.is_some() { return cancel(mut c, text(r, "id")) }
@@ -625,6 +848,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
         "agent_start" => {
             // A command that is still at work may have opened the session of this run.
             if c.starting && c.sent_command { c.start() }
+            if !c.running { c.began = c.now }
             c.running = true
             // Pi answers a prompt before its run starts, so without an answer this is
             // another's run, and the prompt can still be refused.
@@ -634,13 +858,20 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
         "message_update" => if field(r, "assistantMessageEvent") is .Some(e) {
             if text(e, "type") == "text_delta" { c.partial.push(text(e, "delta")) }
         }
+        "tool_execution_end" => completed(mut c, r)
         "message_end" => if field(r, "message") is .Some(m) { message(mut c, m) }
         "agent_settled" => {
+            let was = c.running
             c.running = false
             c.starting = !c.ask_prompt.is_empty()
             c.stopping = false
             c.partial = ""
-            if flag(r, "aborted") || c.stop == "aborted" { note(mut c, "Interrupted", false) }
+            if was {
+                let outcome: Outcome = if flag(r, "aborted") || c.stop == "aborted" { .Interrupted } else if c.stop == "length" { .Truncated } else if c.stop == "stop" { .Completed } else { .Failed }
+                close_calls(mut c, if outcome == .Interrupted { "Interrupted · no completed result" } else { "" })
+                unfinished(mut c)
+                c.entries.push(.Finished { outcome, took: (c.now - std.num.min(c.began, c.now)) / 1_000_000 })
+            }
             if c.replay { c.start() }
         }
         "response" => response(mut c, r)

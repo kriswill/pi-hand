@@ -17,6 +17,14 @@ Lock {
       path: "pkg/fuzzy"
     }
     LockedDep {
+      name: "html"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:e81883eccacc6e33d32738ae484c0ca77c5849687976d7fe8bc678f8ce5fa0f7"
+      path: "pkg/html"
+    }
+    LockedDep {
       name: "image"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
@@ -24,6 +32,25 @@ Lock {
       commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
       hash: "blake3:bee8780476b76997296784ad15dbf615c57e1adab89f4223d501029fb91e6af0"
       path: "pkg/image"
+    }
+    LockedDep {
+      name: "md"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:658604ab074e8631cd06d278c3351673c0e7c4b86c58a11131d5d508eff5985a"
+      path: "pkg/md"
+      deps: ["ansi", "html"]
+    }
+    LockedDep {
+      name: "syntax"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.25"
+      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+      hash: "blake3:b8f85e4544f4b304bc8fab6beccd092848f4e9cd56fe74cb781a3cee96252550"
+      path: "pkg/syntax"
     }
     LockedDep {
       name: "terminal"

@@ -1,0 +1,82 @@
+/// The text of a paragraph: what is bold, what is code, and where a link leads.
+namespace reading
+
+/// How deep the text is in each kind of emphasis, and the link it is in.
+struct Inline { out: ink.Styled, strong: u64, em: u64, del: u64, link: Option<str>, from: u64, image: bool, comment: bool }
+
+fn Inline.new() -> Inline { Inline { out: ink.Styled.new(), strong: 0, em: 0, del: 0, link: .None, from: 0, image: false, comment: false } }
+
+fn can_open(dest: str) -> bool {
+    let d = dest.lower()
+    d.starts_with("http:") || d.starts_with("https:") || d.starts_with("mailto:") || d.starts_with("file:")
+}
+
+fn Inline.style(x: Inline, color: ink.Ink) -> ink.Style {
+    let linked = match x.link { .Some(d) => can_open(d), .None => false }
+    ink.Style { ink: if linked && color == .Text { .Link } else { color }, bold: x.strong > 0, italic: x.em > 0, strike: x.del > 0, underline: linked }
+}
+
+fn Inline.text(mut x: Inline, s: str) {
+    let t = s.clone()
+    if x.comment {
+        // A comment leaves no gap where it was.
+        x.comment = false
+        let before = x.out.text()
+        if before.is_empty() || before.ends_with(" ") { t = std.text.trim_start(t) }
+    }
+    let style = x.style(.Text)
+    x.out.push(t, style)
+}
+
+/// No terminal opens it here, so it is printed after the text, unless it is the text.
+fn Inline.target(mut x: Inline, shown: str, dest: str) {
+    if shown != dest && "mailto:$shown" != dest { x.out.push(" ($dest)", ink.plain(.Muted)) }
+}
+
+fn Inline.add(mut x: Inline, i: md.Inline) {
+    match i {
+        .Text { text } => x.text(lossy(text))
+        .Code { text } => {
+            let style = x.style(.Code)
+            x.out.push(lossy(text), style)
+        }
+        .Html { text } => {
+            let s = lossy(text)
+            if s.starts_with("<!--") { x.comment = true } else { x.text(s) }
+        }
+        .Autolink { kind, text, .. } => {
+            let s = lossy(text)
+            let dest = match kind { .Www => "http://$s", .Email => "mailto:$s", _ => s.clone() }
+            x.link = .Some(dest.clone())
+            x.text(s)
+            x.link = .None
+            x.target(s, dest)
+        }
+        .Open { tag } => match tag { .Strong => x.strong += 1, .Em => x.em += 1, .Del => x.del += 1 }
+        .Close { tag } => match tag { .Strong => x.strong = less(x.strong, 1), .Em => x.em = less(x.em, 1), .Del => x.del = less(x.del, 1) }
+        .Link { dest, .. } => {
+            x.link = .Some(lossy(dest))
+            x.from = x.out.text().len()
+        }
+        .EndLink => if std.mem.replace(mut x.link, .None) is .Some(dest) {
+            let all = x.out.text()
+            x.target(all[x.from..].clone(), dest)
+        }
+        // Its description stands for a picture.
+        .Image { .. } | .EndImage => {}
+        // A line of the source is a line here.
+        .Break { .. } => x.text("\n")
+    }
+}
+
+fn inline(mut inl: md.Inlines, text: [u8]) -> ink.Styled {
+    let x = Inline.new()
+    inl.parse(text, { i => x.add(i) })
+    x.out.clone()
+}
+
+fn cell(mut inl: md.Inlines, text: [u8]) -> ink.Styled {
+    let x = Inline.new()
+    inl.parse_cell(text, { i => x.add(i) })
+    x.out.clone()
+}

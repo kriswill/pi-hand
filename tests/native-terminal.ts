@@ -49,14 +49,19 @@ async function emulator(size: Size): Promise<Reader> {
   const { Screen } = await import("./terminal-screen.ts");
   // The client asks the terminal about itself; the console answers on Windows.
   const screen = new Screen(size.cols, size.rows, () => {});
+  let height = size.rows;
+  // A row that scrolled off the top is still in its text. The status is always in the
+  // last row, so the screen is the end.
+  const text = () => screen.text().split("\n").slice(-height).join("\n");
   return {
     write: (bytes) => {
       screen.vt.vtWrite(bytes);
     },
     resize: (cols, rows) => {
+      height = rows;
       screen.vt.resize(cols, rows);
     },
-    text: () => (screen.vt.mode("sync_output") ? undefined : screen.text()),
+    text: () => (screen.vt.mode("sync_output") ? undefined : text()),
   };
 }
 const keyCodes = new Map([
@@ -144,12 +149,14 @@ export async function nativeTerminal(
     ...(process.platform === "win32" ? [] : [await emulator(size)]),
   ];
   const listeners = new Set<() => void>();
+  let written = "";
   const child = Bun.spawn(command, {
     cwd,
     env: { TERM: "xterm-256color", ...env },
     terminal: {
       ...size,
       data(_, bytes) {
+        written += Buffer.from(bytes).toString("latin1");
         for (const reader of readers) {
           reader.write(bytes);
         }
@@ -166,6 +173,8 @@ export async function nativeTerminal(
   return {
     ...watch(readers, listeners),
     ...typing(pty),
+    /** Everything the client has written, as bytes. */
+    raw: () => written,
     paste: (text: string) => {
       pty.write(`\u001b[200~${text}\u001b[201~`);
     },

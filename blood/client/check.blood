@@ -30,7 +30,7 @@ fn list_rows(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, 
 
 fn item(s: str) -> menu.Item {
     let c = std.json.Cursor.new(s)
-    menu.Item { name: string(c, "name"), description: "", aliases: string(c, "aliases"), models: string(c, "models") }
+    menu.Item { name: string(c, "name"), description: "", aliases: string(c, "aliases"), models: string(c, "models"), swatch: .None }
 }
 
 fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
@@ -81,6 +81,47 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         "repeated" => match try launch.parse(strings(c, "args")) {
             .Ok(l) => launch.repeated(l, string(c, "settings"), yes(c, "windows")) ?? ["none"]
             .Err(_) => ["refused"]
+        }
+        "reply" => {
+            let out: Vec<str> = []
+            for sheet in reading.reply(text, count(c, "width"), [true, true, true, true, true, true, true, true, true], false, text) {
+                for r in sheet.rows { out.push(std.text.trim_end(r.text())) }
+                for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
+            }
+            out
+        }
+        "calls" => {
+            let all = strings(c, "calls").map { s =>
+                let x = std.json.Cursor.new(s)
+                let made = reading.Call.new(string(x, "name"), string(x, "command"), string(x, "name") != "read", string(x, "label"))
+                made.output = if yes(x, "done") { .Some(string(x, "output")) } else { .None }
+                made.failed = yes(x, "failed")
+                made.printed = string(x, "output")
+                made
+            }
+            let sheet = reading.calls(all, count(c, "width"), yes(c, "open"))
+            let out = sheet.rows.map { r => std.text.trim_end(r.text()) }
+            for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
+            out
+        }
+        "highlight" => match theme.highlight(text) {
+            .Some(x) => {
+                let on = theme.highlight(string(c, "ground"))
+                [x.hex(), theme.Palette.new(false, x, .None).accent.hex(), theme.Palette.new(true, x, .None).accent.hex(), theme.Palette.new(false, x, on).accent.hex()]
+            }
+            .None => ["none"]
+        }
+        "history" => {
+            let a = App.new("/work", "/home", false, "")
+            a.chat.simple = yes(c, "simple")
+            for line in strings(c, "records") {
+                if ((try pi.parse(line)).ok() ?? .None) is .Some(f) { a.chat.apply(f) }
+            }
+            if yes(c, "open") { toggle_all(mut a) }
+            lay_out(mut a, count(c, "width").to_u16())
+            let out: Vec<str> = []
+            for i in 1..a.units.len() { for r in a.units[i].sheet.rows { out.push(std.text.trim_end(r.text())) } }
+            out
         }
         "again" => [launch.again("pi-hand", string(c, "key"), text, yes(c, "windows")) ?? "none"]
         "resume" => match try resolve_session(site.sessions_at, site.cwd, text) {

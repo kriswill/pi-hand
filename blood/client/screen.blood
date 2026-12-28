@@ -1,75 +1,100 @@
 /// What the conversation looks like. Everything from Pi is untrusted text.
 namespace client
 
-/// One line of the history: a mark, then text that wraps beside it.
-struct Row { mark: str, text: str, options: tui.TextOptions }
+fn painted(c: theme.Rgb) -> tui.Color { tui.Color.rgb(c.r, c.g, c.b) }
 
-const TITLE: str = "pi-hand (native preview)"
-const BESIDE: u64 = 2
+fn styled(a: App, s: ink.Style) -> tui.Style {
+    // Without colours, what stands back is dim.
+    let dim = a.mono && (s.ink == .Dim || s.ink == .Muted)
+    let bold = s.bold || (a.mono && (s.ink == .Error || s.ink == .Heading))
+    // The usual text keeps the terminal's own colour unless the user chose a theme.
+    let usual = a.mono || (s.ink == .Text && a.look.mode == .System)
+    tui.Style { foreground: if usual { tui.Color {} } else { painted(a.palette.color(s.ink)) }, bold, dim, italic: s.italic, underline: s.underline, strike: s.strike }
+}
 
-fn row_of(e: chat.Entry) -> Row {
-    match e {
-        .You { text } => Row { mark: "›", text: text.clone(), options: .{ bold: true } }
-        .Reply { text } => Row { mark: "│", text: text.clone(), options: .{} }
-        .Tool { title, output, outcome, .. } => {
-            let mark = match outcome { .Running => "…", .Done => "✓", .Failed => "✗" }
-            let shown = if outcome is .Failed && !output.is_empty() { "$title\n$output" } else { title.clone() }
-            Row { mark, text: shown, options: .{ dim: true } }
+fn spans(a: App, mut v: tui.View<Msg>, row: ink.Styled) {
+    row.parts { s, style => v.span(terminal.sanitize(s), styled(a, style)) }
+}
+
+/// One row of a unit, with its copy buttons on the right.
+fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
+    // Copy the row, not the unit: it can have thousands.
+    let row = a.units[unit].sheet.rows[at].clone()
+    let picture = a.units[unit].picture
+    let folds = a.units[unit].sheet.folds
+    let sources = a.units[unit].sheet.sources.len()
+    let ground = if a.units[unit].sheet.panel && !(at == 0 && row.is_empty()) && !a.mono { painted(a.palette.panel) } else { tui.Color {} }
+    v.row_keyed("$unit:$at", tui.Box { width: .Fill, background: ground }) { mut v =>
+        v.row(tui.Box { width: .Fill }) { mut v =>
+            if picture is .Some(p) && at > 0 {
+                picture_row(a, mut v, p, at - 1)
+            } else {
+                v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, row) }
+            }
+            if folds { v.on_click(.Fold { unit }) }
         }
-        .Note { text, error } => Row { mark: if error { "!" } else { "·" }, text: text.clone(), options: .{ dim: !error, bold: error } }
+        let used = row.width()
+        let buttons: Vec<u64> = []
+        for i in 0..sources { if a.units[unit].sheet.sources[i].row == at { buttons.push(i) } }
+        for i in buttons {
+            let name = match a.units[unit].sheet.sources[i].kind { .Markdown => "md ", .Code => "code ", .Table => "table ", _ => "" }
+            used += name.len() + 2
+            if used >= a.width.to_u64() { break }
+            let mine = a.copied is .Some(c) && c.unit == unit && c.source == i
+            v.row(tui.Box {}) { mut v =>
+                v.rich(.{}) { mut v =>
+                    v.span(name, styled(a, ink.plain(.Dim)))
+                    v.span(if mine { if a.copy_ok { "✓ " } else { "× " } } else { "⧉ " }, styled(a, ink.plain(if mine { if a.copy_ok { .Success } else { .Error } } else { .Muted })))
+                }
+                v.on_click(.CopyUnit { unit, source: i })
+            }
+        }
     }
 }
 
-fn row_at(a: App, index: u64) -> Row {
-    if index == 0 { return Row { mark: "π", text: TITLE, options: .{ bold: true } } }
-    if index <= a.chat.entries.len() { return row_of(a.chat.entries[index - 1]) }
-    Row { mark: "│", text: a.chat.partial.clone(), options: .{} }
-}
-
-fn height(s: str, columns: u64) -> i64 {
-    let clean = terminal.sanitize(s)
-    let at: u64 = 0
-    let lines: i64 = 0
-    while at <= clean.len() {
-        let _ = ui.tokens.next_wrapped_line(clean, columns, mut at)
-        lines += 1
+fn picture_row(a: App, mut v: tui.View<Msg>, picture: u64, line: u64) {
+    v.rich(.{ width: .Fill }) { mut v =>
+        v.span(if line == 0 { " ├─ " } else { " │  " }, styled(a, ink.plain(.Dim)))
+        let at: u64 = line * a.pictures[picture].columns
+        let end = at + a.pictures[picture].columns
+        while at < end {
+            let n: u64 = 1
+            while at + n < end && a.pictures[picture].cells[at + n] == a.pictures[picture].cells[at] { n += 1 }
+            v.span(std.text.repeat("▀", n), tui.Style { foreground: tui.Color.hex(a.pictures[picture].cells[at].0), background: tui.Color.hex(a.pictures[picture].cells[at].1) })
+            at += n
+        }
     }
-    lines
-}
-
-/// Measures only what changed since the last frame, or everything at a new width.
-fn measure(mut a: App, width: u16) {
-    if width != a.width { a.chat.changed = 0 }
-    a.width = width
-    a.list.truncate(a.chat.changed + 1)
-    if a.chat.changed == 0 { a.list.truncate(0) }
-    let columns = std.num.max(width.to_u64(), BESIDE + 1) - BESIDE
-    let end = a.chat.entries.len() + if a.chat.partial.is_empty() { 1 } else { 2 }
-    for i in a.list.len()..end {
-        let line = row_at(a, i)
-        let _ = a.list.push(height(line.text, columns))
-    }
-    // The unfinished reply is measured again every time.
-    a.chat.changed = a.chat.entries.len()
 }
 
 pub fn draw(mut a: App, mut v: tui.View<Msg>) {
+    a.recolor()
+    if a.mono || a.look.mode == .System { return draw_all(mut a, mut v) }
+    let light = a.palette.light
+    let ground = painted(a.palette.background)
+    let depth = v.color_depth()
+    v.with_theme(tui.Theme.from(if light { .Light } else { .Dark }, depth)) { mut v =>
+        v.col(tui.Box { width: .Fill, height: .Fill, background: ground }) { mut v => draw_all(mut a, mut v) }
+    }
+}
+
+fn draw_all(mut a: App, mut v: tui.View<Msg>) {
     if a.chat.asked.clone() is .Some(q) { return draw_question(mut a, mut v, q) }
     let editor = std.num.clamp(a.editor.line_count(), 1, std.num.max(v.height().to_u64() / 3, 1))
     let following = a.list.is_following_tail() || a.width == 0
     let listed = a.menu.rows(v.width().to_u64(), v.height().to_u64() - std.num.min(editor, v.height().to_u64()))
     a.rows = std.num.max(v.height().to_i64() - editor.to_i64() - listed.len().to_i64() - 2, 1)
-    measure(mut a, v.width())
+    let reading: Option<Reading> = if following { .None } else { top_of(a) }
+    lay_out(mut a, v.width())
     if following { a.list.set_follow_tail(true, a.rows) }
+    if reading is .Some(r) { return_to(mut a, r) }
     let shown = a.list.visible_range(a.rows, 0)
     v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
-        v.scroll("history", tui.Scroll { width: .Fill, height: .Fixed(a.rows.to_u16()), offset_y: (shown.offset_y - shown.first_y).to_u32(), scrollbar: false }) { mut v =>
+        v.col(tui.Box { width: .Fill, height: .Fixed(a.rows.to_u16()), clip: true }) { mut v =>
             for i in shown.first..shown.end {
-                let line = row_at(a, i)
-                v.row(tui.Box { width: .Fill, gap: 1 }) { mut v =>
-                    v.text(line.mark, .{ dim: true })
-                    v.text_untrusted(line.text, .{ width: .Fill, wrap: true, ..line.options })
-                }
+                let top = a.list.top(i)
+                let from = std.num.max(shown.offset_y - top, 0).to_u64()
+                let to = std.num.min(shown.offset_y + a.rows - top, a.units[i].sheet.rows.len().to_i64())
+                for at in from..std.num.max(to, 0).to_u64() { draw_row(a, mut v, i, at) }
             }
         }
         v.divider()
@@ -77,6 +102,7 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
         for r in listed {
             v.row(tui.Box { width: .Fill }) { mut v =>
                 v.text_untrusted(r.bright, .{ bold: r.selected })
+                if r.swatch is .Some(hex) && !a.mono { v.text("■■ ", .{ foreground: tui.Color.hex(hex) }) }
                 v.text_untrusted(r.faint, .{ dim: !r.selected, bold: r.selected })
                 if r.item is .Some(item) { v.on_click(.Picked { item }) }
             }
@@ -87,6 +113,7 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
 
 fn status(a: App) -> str {
     let quit = if a.windows { "/quit leaves" } else { "Ctrl+C quits" }
+    if a.copied is .Some(c) { return if a.copy_far { "Sent ${c.name} to the terminal’s clipboard" } else if a.copy_ok { "✓ Copied ${c.name}" } else { "Copy failed · clipboard unavailable" } }
     if a.ended.is_some() { return "Pi stopped · $quit" }
     if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.chat.mistaken() { return "Different session opened · $quit" }

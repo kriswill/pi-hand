@@ -29,7 +29,7 @@ fn offer_providers(mut a: App, found: Option<Vec<Provider>>) {
         set_prompt(mut a, "")
         return fault(mut a, "Could not load providers. Check your Pi profile and retry /login.")
     }
-    a.menu.choose("Sign in with Pi · type to filter", all.map { p => menu.Item { name: p.name.clone(), description: p.description.clone(), aliases: p.aliases.clone(), models: p.models.clone() } })
+    a.menu.choose("Sign in with Pi · type to filter", all.map { p => menu.Item { name: p.name.clone(), description: p.description.clone(), aliases: p.aliases.clone(), models: p.models.clone(), swatch: .None } })
     a.menu.change(a.editor.text())
     a.providers = all.clone()
 }

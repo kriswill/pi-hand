@@ -71,6 +71,14 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
       assert.match(log(), /eof\nSIGTERM/);
     }
   },
+  async picture({ keys, waitFor, resize, quit }) {
+    keys("look", "Enter");
+    await waitFor("▀▀▀");
+    await waitFor("[Image: it cannot be shown here]");
+    resize(50, 24);
+    await waitFor("▀▀▀");
+    await quit(4000);
+  },
   async login({ keys, waitFor, quit, log }) {
     keys("/login");
     await waitFor("/login ");
@@ -119,6 +127,7 @@ async function run(client: string, mode: string) {
     PI_HAND_EXTENSION: "unused",
     PI_HAND_PROVIDERS: providers,
     FAKE_PI: mode,
+    FAKE_PICTURE: join(import.meta.dir, "assets/footer.png"),
     FAKE_LOG: file,
   });
   const log = () => readFileSync(file, "utf8");

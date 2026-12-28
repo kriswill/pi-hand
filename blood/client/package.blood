@@ -13,6 +13,10 @@ Package {
         Dep { name: "sessions" }
         Dep { name: "menu" }
         Dep { name: "launch" }
+        Dep { name: "ink" }
+        Dep { name: "theme" }
+        Dep { name: "reading" }
+        Dep { name: "image", source: .Blood, caps: [] }
         Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
     ]
 }

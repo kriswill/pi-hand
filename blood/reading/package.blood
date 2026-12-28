@@ -1,0 +1,12 @@
+/// What a reply, a command or a tool result looks like, row by row. No host.
+Package {
+    name: "reading"
+    version: "0.1.0"
+    caps: []
+    deps: [
+        Dep { name: "ink" }
+        Dep { name: "label" }
+        Dep { name: "md", source: .Blood, caps: [] }
+        Dep { name: "syntax", source: .Blood, caps: [] }
+    ]
+}

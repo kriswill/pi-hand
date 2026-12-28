@@ -75,7 +75,7 @@ async function native() {
     await Promise.all(
       ["pi-frames", "native-lists"]
         .concat("native-client", "native-failures", "native-sessions")
-        .concat("native-launch")
+        .concat("native-launch", "native-reading")
         .map(async (test) => {
           const run = Bun.spawn(
             [

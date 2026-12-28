@@ -1,0 +1,204 @@
+/// A reply's Markdown as a tree. The parser is Blood's; this keeps where blank lines
+/// were, because the layout shows them.
+namespace reading
+
+@derive(Eq)
+enum Node {
+    Heading { level: u64, text: ink.Styled },
+    Para { text: ink.Styled },
+    Rule,
+    Code { info: str, text: str },
+    Raw { text: str },
+    Table { raw: str, head: Vec<ink.Styled>, body: Vec<Vec<ink.Styled>> },
+    Quote { kids: Vec<Kid> },
+    List { start: Option<u64>, loose: bool, items: Vec<Entry> },
+}
+
+/// `gap` is a blank line before it.
+@derive(Eq)
+struct Kid { node: Node, gap: bool }
+
+@derive(Eq)
+struct Entry { task: str, kids: Vec<Kid> }
+
+enum Part {
+    Quote { gap: bool },
+    List { start: Option<u64>, loose: bool, task: str, gap: bool },
+    Next { task: str },
+    Close,
+    Leaf { kid: Kid },
+}
+
+fn lossy(b: [u8]) -> str { std.text.from_utf8_lossy(b) }
+
+fn line_start(src: str, at: u64) -> u64 {
+    let i = std.num.min(at, src.len())
+    while i > 0 && src.byte(i - 1) != '\n' { i -= 1 }
+    i
+}
+
+fn line_at(src: str, start: u64) -> str {
+    let end = start
+    while end < src.len() && src.byte(end) != '\n' { end += 1 }
+    src[start..end].clone()
+}
+
+/// The line without what makes it part of a quote.
+fn bare(line: str) -> str {
+    let at: u64 = 0
+    while at < line.len() && (line.byte(at) == ' ' || line.byte(at) == '>') { at += 1 }
+    line[at..].clone()
+}
+
+/// Whether the line above the one with `at` is blank.
+fn gap_above(src: str, at: u64) -> bool {
+    let start = line_start(src, at)
+    start > 0 && label.is_blank(bare(line_at(src, line_start(src, start - 1))))
+}
+
+fn is_fence(line: str) -> bool {
+    let b = bare(line)
+    b.contains("```") || b.contains("~~~")
+}
+
+fn is_rule(line: str) -> bool {
+    let b = bare(line).replace(" ", "")
+    // After a list marker, too.
+    let c = if b.is_empty() { 0u8 } else { b.byte(b.len() - 1) }
+    if b.len() < 3 || !(c == '-' || c == '*' || c == '_') { return false }
+    b.ends_with(std.text.repeat(if c == '-' { "-" } else if c == '*' { "*" } else { "_" }, 3))
+}
+
+/// Reads the blocks of one batch into a flat list of parts.
+struct Reader { src: str, parts: Vec<Part>, cursor: u64 }
+
+fn Reader.leaf(mut r: Reader, move node: Node, gap: bool) { r.parts.push(.Leaf { kid: Kid { node: move node, gap } }) }
+
+fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
+    for event in b.events {
+        match event {
+            .Quote { count } => {
+                let gap = r.gap_below()
+                for i in 0..count { r.parts.push(.Quote { gap: gap && i == 0 }) }
+            }
+            .EndQuote { count } => for i in 0..count { r.parts.push(.Close) }
+            .EndList { count, .. } => for i in 0..count { r.parts.push(.Close) }
+            .EndItem => {}
+            .Item { kind, position, task } => {
+                let mark = match task { .None => "", .Unchecked => "[ ] ", .Checked => "[x] " }
+                let start: Option<u64> = match kind { .Bullet => .None, .Ordered { start } => .Some(start) }
+                r.parts.push(match position { .First { fit } => .List { start, loose: fit is .Loose, task: mark, gap: r.gap_below() }, .Next => .Next { task: mark } })
+            }
+            .Rule => {
+                let at = r.cursor
+                while at < r.src.len() && !is_rule(line_at(r.src, at)) { at += line_at(r.src, at).len() + 1 }
+                let gap = gap_above(r.src, at)
+                r.cursor = std.num.min(at + line_at(r.src, at).len() + 1, r.src.len())
+                r.leaf(.Rule, gap)
+            }
+            .Heading { level, text } => {
+                let at = r.passed(b, text)
+                // A line of dashes below it is part of it.
+                if !bare(line_at(r.src, line_start(r.src, at))).starts_with("#") { r.skip_line() }
+                r.leaf(.Heading { level, text: inline(mut inl, text.slice(b.text)) }, gap_above(r.src, at))
+            }
+            .Para { text, .. } => {
+                let at = r.passed(b, text)
+                r.leaf(.Para { text: inline(mut inl, text.slice(b.text)) }, gap_above(r.src, at))
+            }
+            .Code { info, text } => {
+                let at = line_start(r.src, r.passed(b, text))
+                if at > 0 && is_fence(line_at(r.src, line_start(r.src, at - 1))) { at -= 1 }
+                let body = lossy(text.slice(b.text))
+                r.leaf(.Code { info: lossy(info.slice(b.text)), text: if body.ends_with("\n") { body[..body.len() - 1].clone() } else { body } }, gap_above(r.src, at))
+            }
+            .Raw { text } => {
+                let at = r.passed(b, text)
+                r.leaf(.Raw { text: lossy(text.slice(b.text)) }, gap_above(r.src, at))
+            }
+            .Table { text, layout } => {
+                let at = r.passed(b, text)
+                r.leaf(table(mut inl, lossy(text.slice(b.text)), layout.end - layout.start), gap_above(r.src, at))
+            }
+        }
+    }
+}
+
+/// Whether a blank line follows the last text. A quote or list has no text of its own to
+/// look above.
+fn Reader.gap_below(r: Reader) -> bool {
+    let line = line_at(r.src, r.cursor)
+    // The end of a code block, or an item with nothing in it.
+    if is_fence(line) || ["-", "*", "+"].to_vec().contains(label.trim(line)) { line = line_at(r.src, std.num.min(r.cursor + line.len() + 1, r.src.len())) }
+    r.cursor < r.src.len() && label.is_blank(bare(line))
+}
+
+/// Where the block's text starts in the reply. The next one comes after it.
+fn Reader.passed(mut r: Reader, b: md.Batch, text: md.Span) -> u64 {
+    let s = b.source_span(text)
+    r.cursor = std.num.max(r.cursor, std.num.min(s.end, r.src.len()))
+    r.skip_line()
+    s.start
+}
+
+fn Reader.skip_line(mut r: Reader) {
+    if r.cursor > 0 && r.src.byte(r.cursor - 1) == '\n' { return }
+    r.cursor = std.num.min(r.cursor + line_at(r.src, r.cursor).len() + 1, r.src.len())
+}
+
+fn table(mut inl: md.Inlines, raw: str, columns: u64) -> Node {
+    let head: Vec<ink.Styled> = []
+    let body: Vec<Vec<ink.Styled>> = []
+    let i: u64 = 0
+    for line in raw.lines() {
+        i += 1
+        if i == 2 { continue }
+        let cells: Vec<ink.Styled> = []
+        let found: Vec<md.Span> = []
+        let bytes = std.bytes.of_str(line)
+        md.split_table_row(bytes, mut found)
+        for f in found { if cells.len() < columns { cells.push(cell(mut inl, f.slice(bytes))) } }
+        while cells.len() < columns { cells.push(ink.Styled.new()) }
+        if i == 1 { head = move cells } else { body.push(move cells) }
+    }
+    .Table { raw: raw.clone(), head: move head, body: move body }
+}
+
+/// The parts from `at` on, up to the end of what they are in.
+fn kids(parts: Vec<Part>, mut at: u64) -> Vec<Kid> {
+    let out: Vec<Kid> = []
+    while at < parts.len() {
+        match parts[at] {
+            .Close | .Next { .. } => return move out
+            .Leaf { kid } => {
+                out.push(kid.clone())
+                at += 1
+            }
+            .Quote { gap } => {
+                at += 1
+                let inner = kids(parts, mut at)
+                at += 1
+                out.push(Kid { node: .Quote { kids: move inner }, gap })
+            }
+            .List { start, loose, task, gap } => {
+                at += 1
+                let items: Vec<Entry> = [Entry { task: task.clone(), kids: kids(parts, mut at) }]
+                while at < parts.len() {
+                    let next = match parts[at] { .Next { task } => task.clone(), _ => break }
+                    at += 1
+                    items.push(Entry { task: next, kids: kids(parts, mut at) })
+                }
+                at += 1
+                out.push(Kid { node: .List { start, loose, items: move items }, gap })
+            }
+        }
+    }
+    move out
+}
+
+fn parse(src: str) -> Vec<Kid> {
+    let r = Reader { src: src.clone(), parts: [], cursor: 0 }
+    md.parse_events(src, .Gfm, { b, mut inl => r.batch(b, mut inl) })
+    let at: u64 = 0
+    kids(r.parts, mut at)
+}

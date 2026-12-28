@@ -1,0 +1,106 @@
+/// A table with a frame, its columns as wide as they need or can be.
+namespace reading
+
+/// Longer words may break.
+const WORD: u64 = 30
+
+fn longest_word(s: str) -> u64 {
+    let out: u64 = 0
+    for w in label.words(s) { out = std.num.max(out, label.width(w)) }
+    std.num.min(out, WORD)
+}
+
+fn sum(v: Vec<u64>) -> u64 {
+    let out: u64 = 0
+    for x in v { out += x }
+    out
+}
+
+/// Rounds down like the division of the TypeScript client does.
+fn share(part: u64, whole: u64, of: u64) -> u64 {
+    if whole == 0 { return 0 }
+    (part.to_f64() / whole.to_f64() * of.to_f64()).floor().to_u64()
+}
+
+fn columns(head: Vec<ink.Styled>, body: Vec<Vec<ink.Styled>>, width: u64) -> Vec<u64> {
+    let n = head.len()
+    let room = width - 3 * n - 1
+    let natural = head.map { c => c.width() }
+    let words = head.map { c => std.num.max(longest_word(c.text()), 1) }
+    for row in body {
+        for i in 0..n {
+            natural[i] = std.num.max(natural[i], row[i].width())
+            words[i] = std.num.max(words[i], longest_word(row[i].text()))
+        }
+    }
+    let least = words.clone()
+    if sum(least) > room {
+        // Not even the words fit. Give each column its share of what there is.
+        let spare = room - n
+        let weight = sum(words) - n
+        least = words.map { w => 1 + share(w - 1, weight, spare) }
+        let left = room - sum(least)
+        for i in 0..std.num.min(left, n) { least[i] += 1 }
+    }
+    if sum(natural) <= room {
+        for i in 0..n { natural[i] = std.num.max(natural[i], least[i]) }
+        return natural
+    }
+    let extra = room - sum(least)
+    let wanted: u64 = 0
+    for i in 0..n { wanted += less(natural[i], least[i]) }
+    let out = least.clone()
+    for i in 0..n { out[i] += share(less(natural[i], least[i]), wanted, extra) }
+    let left = less(room, sum(out))
+    while left > 0 {
+        let grew = false
+        for i in 0..n {
+            if left > 0 && out[i] < natural[i] {
+                out[i] += 1
+                left -= 1
+                grew = true
+            }
+        }
+        if !grew { break }
+    }
+    out
+}
+
+fn border(widths: Vec<u64>, from: str, between: str, to: str) -> ink.Styled {
+    let lines = widths.map { w => std.text.repeat("─", w) }
+    ink.Styled.of("$from─${std.text.join(lines, "─$between─")}─$to", .Dim)
+}
+
+fn table_row(cells: Vec<ink.Styled>, widths: Vec<u64>, mut out: Vec<ink.Styled>) {
+    let wrapped: Vec<Vec<ink.Styled>> = []
+    for i in 0..cells.len() { wrapped.push(cells[i].wrap(std.num.max(widths[i], 1))) }
+    let tall: u64 = 0
+    for w in wrapped { tall = std.num.max(tall, w.len()) }
+    for line in 0..tall {
+        let row = ink.Styled.of("│ ", .Dim)
+        for i in 0..cells.len() {
+            if i > 0 { row.push(" │ ", ink.plain(.Dim)) }
+            let part = if line < wrapped[i].len() { wrapped[i][line].clone() } else { ink.Styled.new() }
+            part.pad(widths[i], ink.plain(.Text))
+            row.append(part)
+        }
+        row.push(" │", ink.plain(.Dim))
+        out.push(row)
+    }
+}
+
+fn grid(raw: str, head: Vec<ink.Styled>, body: Vec<Vec<ink.Styled>>, width: u64) -> Vec<ink.Styled> {
+    let n = head.len()
+    // Too narrow for a frame: show what was written.
+    if n == 0 || width < 4 * n + 1 { return ink.Styled.of(std.text.trim_end(raw), .Text).wrap(width) }
+    let widths = columns(head, body, width)
+    let out: Vec<ink.Styled> = [border(widths, "┌", "┬", "┐")]
+    table_row(head.map({ c => c.restyle({ s => ink.Style { bold: true, ..s } }) }), widths, mut out)
+    for row in body {
+        out.push(border(widths, "├", "┼", "┤"))
+        table_row(row, widths, mut out)
+    }
+    if body.is_empty() { out.push(border(widths, "├", "┼", "┤")) }
+    out.push(border(widths, "└", "┴", "┘"))
+    move out
+}

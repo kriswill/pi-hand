@@ -19,17 +19,27 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
-    settle(mut a, sessions_at, jobs)
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs, std.sys.Stdio } {
+    want_pictures(mut a)
+    settle(mut a, sessions_at, theme_at, jobs)
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
-    alarm.store(if a.deadline == std.u64.MAX { 0 } else { a.deadline }, .Release)
+    if !a.for_terminal.is_empty() {
+        // On the screen's thread, so it cannot land inside a frame.
+        if (try std.sys.Stdio.write_out(a.for_terminal.view_of())).is_err() { a.copy_ok = false }
+        a.for_terminal.clear()
+    }
+    let next = if a.deadline == 0 { std.u64.MAX } else { a.deadline }
+    if a.copied_until != 0 { next = std.num.min(next, a.copied_until) }
+    alarm.store(if next == std.u64.MAX { 0 } else { next }, .Release)
 }
 
 /// One run of the client with one Pi.
-fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let config = tui.RunConfig { title: "pi-hand" }
-    let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, terminal.caps_from_env(), config)
+    let caps = terminal.caps_from_env()
+    app.mux = caps.mux
+    let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, caps, config)
     let wake = terminal.WakeChannel.open()
     defer terminal.WakeChannel.close(move wake)
     let waker = wake.waker()
@@ -40,12 +50,13 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
     let jobs = std.sync.Channel.new<Ask>(0)
     defer std.sync.Channel.release(move jobs)
     let at = site.sessions_at.clone()
+    let theme_at = site.theme_at.clone()
     app.chat.start()
     let pid = std.sync.Atomic.new(0u64)
     // When the link is to wake the screen. 0 is never.
     let alarm = std.sync.Atomic.new(0u64)
     let env = site.env.clone()
-    flush(mut app, alarm, outbox, at, jobs)
+    flush(mut app, alarm, outbox, at, theme_at, jobs)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
     let idle = std.sync.WaitFlag.new()
@@ -56,8 +67,8 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v) },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = update(mut s, move m); flush(mut s, alarm, outbox, at, jobs); next } },
-            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = on_event(mut s, ev, rx); flush(mut s, alarm, outbox, at, jobs); next } },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = update(mut s, move m); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
+            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = on_event(mut s, ev, rx); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
         )
         std.sync.Channel.close(outbox)
         std.sync.Channel.close(jobs)
@@ -183,6 +194,10 @@ fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { 
         let app = App.new(site.cwd, site.home, std.os.windows(), expected)
         app.fixed = l.args.any({ x => x == "--session" || x == "--continue" })
         app.signed_in = signed_in
+        app.chat.simple = !l.args.contains("--hand-pictx")
+        app.look = read_theme(site.theme_at)
+        app.ground_light = theme.light_ground(std.sys.Env.var("COLORFGBG") ?? "")
+        app.mono = (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb"
         let end = interactive(g.program, args, site, move app)
         if end.status != 0 { return .Broken }
         match end.leaving {

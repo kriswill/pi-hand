@@ -1,0 +1,128 @@
+/// A command by what it is for, with its outcome. Agrees with tui/intent.ts and
+/// src/intent.ts.
+namespace reading
+
+/// What the model says a command is for.
+pub fn purpose(description: str) -> str {
+    let s = label.trim(std.text.join(label.words(label.visible(description)), " "))
+    if s.is_empty() { return "No Bash description" }
+    let end: u64 = 0
+    let n: u64 = 0
+    while end < s.len() && n < 160 {
+        end += std.text.decode_char(s, end).len
+        n += 1
+    }
+    s[..end].clone()
+}
+
+/// How our own Bash ended its output, as it says in the result's details.
+@derive(Eq)
+pub struct Receipt { pub footer: str, pub status: str, pub length: u64, pub clipped: bool }
+
+fn utf16_len(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xffff { 2 } else { 1 } }
+    n
+}
+
+/// The output without that status. None if the two do not fit: then every byte stays.
+pub fn split(text: str, r: Receipt) -> Option<str> {
+    if r.footer.is_empty() || !text.ends_with(r.footer) { return .None }
+    let body = text[..text.len() - r.footer.len()].clone()
+    if r.length == 0 { return if body.is_empty() { .Some("") } else { .None } }
+    if !body.ends_with("\n\n") { return .None }
+    body = body[..body.len() - 2].clone()
+    if utf16_len(body) == r.length { .Some(body) } else { .None }
+}
+
+/// Nothing came back, and `status` says why.
+pub fn Call.missing(mut c: Call, status: str) {
+    c.failed = true
+    c.status = status.clone()
+    c.interrupted = status.starts_with("Interrupted")
+}
+
+const ABORTED: str = "Command aborted · "
+
+pub fn Call.answered(mut c: Call, text: str, failed: bool, receipt: Option<Receipt>) {
+    let body: Option<str> = match receipt { .Some(r) => split(text, r), .None => .None }
+    let whole = body ?? text
+    let ended = if body.is_some() && receipt is .Some(r) && !r.status.is_empty() { purpose(r.status) } else { "" }
+    let clipped = body.is_some() && receipt is .Some(r) && r.clipped
+    c.printed = whole.clone()
+    c.output = .Some(label.visible(whole))
+    c.failed = failed
+    if !failed || c.status.is_empty() {
+        let parts: Vec<str> = [if failed { "Failed" } else { "OK" }]
+        if !ended.is_empty() { parts.push(ended.clone()) }
+        if clipped { parts.push("truncated") }
+        if whole.is_empty() { parts.push("no output") }
+        c.status = std.text.join(parts, " · ")
+    }
+    c.interrupted = failed && ended.starts_with(ABORTED)
+    if c.interrupted { c.status = "Interrupted${ended["Command aborted".len()..]}" }
+}
+
+/// One row about what came back. It does not guess at a cause.
+fn summary(c: Call) -> str {
+    let output = c.output ?? ""
+    if c.interrupted || output.is_empty() { return c.status.clone() }
+    let lines: Vec<str> = []
+    for l in std.text.trim_end(output).split("\n") { lines.push(l.clone()) }
+    let size = "${lines.len()} ${if lines.len() == 1 { "line" } else { "lines" }}"
+    if !c.failed {
+        let usual = "OK · Exit code: 0 · "
+        return "$size · ${if c.status.starts_with(usual) { c.status[usual.len()..].clone() } else { c.status.clone() }}"
+    }
+    if c.status == "Not executed" {
+        for l in lines { if label.trim(l).starts_with("- ") { return "${c.status} · ${label.trim(l)[2..]}" } }
+        return c.status.clone()
+    }
+    "${c.status} · ${if lines.len() == 1 { "output: ${lines[0]}" } else { "$size · click to expand" }}"
+}
+
+fn intent(c: Call, width: u64, open: bool) -> Sheet {
+    let room = std.num.max(less(width, HANG), 1)
+    let color: ink.Ink = if c.interrupted { .Warning } else if c.failed { .Error } else { .Muted }
+    let row = if c.interrupted { ink.Styled.of("■", .Warning) } else if c.failed { ink.Styled.of("⊘", .Error) } else if c.output.is_some() { ink.Styled.of("✓", .Success) } else { ink.Styled.of("$", .Accent) }
+    row.push(" ${c.label}", ink.plain(.Text))
+    let rows: Vec<ink.Styled> = if open { row.wrap(room) } else { [row.shorten(room)] }
+    let state = if !c.status.is_empty() { c.status.clone() } else if c.done { "Finished · awaiting result" } else { "Running…" }
+    let out = Sheet.new()
+    out.folds = true
+    if !open {
+        if c.done || !c.status.is_empty() { rows.push(ink.Styled.of("  ${if c.output.is_some() { summary(c) } else { state }}", color).shorten(room)) }
+        out.rows = hang(rows)
+        return move out
+    }
+    if c.raw && !c.command.is_empty() { out.sources.push(Source { kind: .Command, value: c.command.clone(), row: rows.len() + 1 }) }
+    let input = ink.Styled.of("$ ", .Accent)
+    let lines = shell(label.visible(c.command))
+    for i in 0..lines.len() {
+        if i > 0 { input.push("\n", ink.plain(.Text)) }
+        input.append(lines[i])
+    }
+    rows.append_move(input.wrap(room))
+    if c.output is .Some(o) && !o.is_empty() {
+        if !c.printed.is_empty() { out.sources.push(Source { kind: .Output, value: c.printed.clone(), row: rows.len() + 1 }) }
+        for r in muted(o).wrap(std.num.max(less(room, 2), 2)) {
+            let line = muted(if room >= 4 { "│ " } else { "" })
+            line.append(r)
+            rows.push(line)
+        }
+    }
+    rows.append_move(ink.Styled.of("╰ $state", color).wrap(room))
+    out.rows = hang(rows)
+    move out
+}
+
+/// Two calls had the same ID, so the result is on neither.
+fn disputed(c: Call, width: u64, open: bool) -> Sheet {
+    let room = std.num.max(less(width, HANG), 1)
+    let rows: Vec<ink.Styled> = [ink.Styled.of("⊘ Ambiguous ID", .Error).shorten(room)]
+    let out = Sheet.new()
+    out.folds = true
+    if open { rows.append_move(command_rows(c, room, true)) }
+    out.rows = hang(rows)
+    move out
+}

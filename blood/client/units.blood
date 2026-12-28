@@ -1,0 +1,180 @@
+/// The history in units: rows that are laid out, folded and measured together. Only what
+/// changed is laid out again.
+namespace client
+
+pub struct Unit {
+    /// The entries it shows, and which part of the first one.
+    from: u64,
+    to: u64,
+    part: u64,
+    sheet: reading.Sheet,
+    /// The picture to paint over its rows.
+    picture: Option<u64>,
+}
+
+/// Folds that the user changed, against what holds for all.
+struct Folds { all: bool, other: Vec<(u64, u64)> }
+
+fn Folds.new() -> Folds { Folds { all: false, other: [] } }
+fn Folds.open(f: Folds, from: u64, part: u64) -> bool { f.all != f.other.contains((from, part)) }
+fn Folds.toggle(mut f: Folds, from: u64, part: u64) {
+    match f.other.find_index({ x => x == (from, part) }) {
+        .Some(_) => f.other = f.other.filter { x => x != (from, part) }
+        .None => f.other.push((from, part))
+    }
+}
+
+const TITLE: str = "pi-hand (native preview)"
+
+fn title() -> reading.Sheet {
+    let row = ink.Styled.of(" π ", .Accent)
+    row.push(TITLE, ink.Style { ink: .Text, bold: true })
+    let out = reading.Sheet.new()
+    out.rows = [row]
+    out
+}
+
+/// Commands of our Bash that ran one after another are one unit.
+fn is_shell(e: chat.Entry) -> bool { e is .Tool { call, .. } && call.name == "bash" && !call.intent && !call.alone }
+
+fn calls_at(a: App, from: u64) -> Vec<reading.Call> {
+    let out: Vec<reading.Call> = []
+    for i in from..a.chat.entries.len() {
+        if a.chat.entries[i] is .Tool { call, .. } {
+            if i > from && !(is_shell(a.chat.entries[from]) && is_shell(a.chat.entries[i])) { break }
+            out.push(call.clone())
+        } else {
+            break
+        }
+    }
+    out
+}
+
+/// Room for the copy button beside an open command.
+fn beside(width: u64) -> u64 { if width >= 16 { width - 3 } else { width } }
+
+fn add(mut a: App, from: u64, to: u64, part: u64, move sheet: reading.Sheet, picture: Option<u64>) {
+    let _ = a.list.push(sheet.rows.len().to_i64())
+    a.units.push(Unit { from, to, part, sheet: move sheet, picture })
+}
+
+fn add_reply(mut a: App, from: u64, to: u64, text: str, whole: str, live: bool) {
+    let width = a.width.to_u64()
+    let open: Vec<bool> = []
+    for part in 0..64u64 { open.push(a.folds.open(from, part)) }
+    let part: u64 = 0
+    for sheet in reading.reply(text, width, open, live, whole) {
+        add(mut a, from, to, part, sheet.clone(), .None)
+        part += 1
+    }
+}
+
+/// Adds the units of the entry at `i`, and answers where the next one starts.
+fn add_entry(mut a: App, i: u64) -> u64 {
+    let width = a.width.to_u64()
+    let open = a.folds.open(i, 0)
+    let entry = a.chat.entries[i].clone()
+    match entry {
+        .You { text } => add(mut a, i, i + 1, 0, reading.you(text, width, open), .None)
+        .Reply { text, whole } => add_reply(mut a, i, i + 1, text, whole, false)
+        .Note { text, error, times } => add(mut a, i, i + 1, 0, reading.note(text, error, times, width), .None)
+        .Finished { outcome, took } => {
+            let (mark, color, said): (str, ink.Ink, str) = match outcome {
+                .Completed => ("✓", .Success, "Worked for")
+                .Failed => ("✗", .Error, "Failed after")
+                .Interrupted => ("■", .Warning, "Interrupted after")
+                .Truncated => ("✗", .Error, "Reply cut short after")
+            }
+            add(mut a, i, i + 1, 0, reading.finished(mark, color, said, took, width), .None)
+        }
+        .Tool { .. } => {
+            let calls = calls_at(a, i)
+            let to = i + calls.len()
+            add(mut a, i, to, 0, reading.calls(calls, if open { beside(width) } else { width }, open), .None)
+            return to
+        }
+        .Picture { key, .. } => {
+            let (sheet, picture) = picture_unit(a, key)
+            add(mut a, i, i + 1, 0, sheet, picture)
+        }
+    }
+    i + 1
+}
+
+/// Brings the units up to date with the conversation.
+fn lay_out(mut a: App, width: u16) {
+    if width != a.width { a.chat.changed = 0 }
+    a.width = width
+    if a.chat.entries.len() < a.shown_entries { a.folds.other = a.folds.other.filter { f => f.0 < a.chat.changed } }
+    a.shown_entries = a.chat.entries.len()
+    // The unfinished reply is always new, and a command can join the unit before it.
+    let keep = a.units.len()
+    while keep > 1 {
+        let u = a.units[keep - 1].from
+        let shell = u < a.chat.entries.len() && is_shell(a.chat.entries[u])
+        if a.units[keep - 1].to <= a.chat.changed && !a.units[keep - 1].live() && !(shell && keep == a.units.len()) { break }
+        keep -= 1
+    }
+    if a.chat.changed == 0 || keep == 0 {
+        a.units.clear()
+        a.list.truncate(0)
+        add(mut a, 0, 0, 0, title(), .None)
+    } else {
+        // All parts of an entry go together.
+        while keep > 1 && keep < a.units.len() && a.units[keep - 1].from == a.units[keep].from && a.units[keep].from < a.units[keep].to { keep -= 1 }
+        a.units.truncate(keep)
+        a.list.truncate(keep)
+    }
+    let i = a.units[a.units.len() - 1].to
+    while i < a.chat.entries.len() { i = add_entry(mut a, i) }
+    a.chat.changed = i
+    if !a.chat.partial.is_empty() {
+        let text = a.chat.partial.clone()
+        add_reply(mut a, LIVE, LIVE, text, "", true)
+    }
+}
+
+/// The place of the unfinished reply, which is no entry yet.
+const LIVE: u64 = 4_294_967_295
+fn Unit.live(u: Unit) -> bool { u.from == LIVE }
+
+/// Lays the unit out again, and what comes after it.
+fn redo(mut a: App, from: u64) { a.chat.changed = std.num.min(a.chat.changed, from) }
+
+fn toggle(mut a: App, unit: u64) {
+    if unit >= a.units.len() || !a.units[unit].sheet.folds { return }
+    let from = a.units[unit].from
+    a.folds.toggle(from, a.units[unit].part)
+    if from != LIVE { redo(mut a, from) }
+}
+
+fn toggle_all(mut a: App) {
+    a.folds = Folds { all: !a.folds.all, other: [] }
+    a.chat.changed = 0
+}
+
+/// The first row on screen: the unit it is in, and how far down.
+@derive(Copy)
+struct Reading { from: u64, part: u64, row: i64 }
+
+fn top_of(a: App) -> Option<Reading> {
+    let shown = a.list.visible_range(a.rows, 0)
+    if shown.first >= a.units.len() { return .None }
+    let u = a.units[shown.first]
+    .Some(Reading { from: u.from, part: u.part, row: shown.offset_y - a.list.top(shown.first) })
+}
+
+/// Goes on where the user was reading, though rows above may have come or gone.
+fn return_to(mut a: App, r: Reading) {
+    let i = a.units.len()
+    while i > 0 {
+        i -= 1
+        let u = (a.units[i].from, a.units[i].part, a.units[i].sheet.rows.len().to_i64())
+        // A folded reply can have fewer parts.
+        if u.0 < r.from || (u.0 == r.from && u.1 <= r.part) {
+            let y = a.list.top(i) + std.num.clamp(r.row, 0, std.num.max(u.2 - 1, 0))
+            a.list.scroll_to(y, a.rows)
+            return
+        }
+    }
+}

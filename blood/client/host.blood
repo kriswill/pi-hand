@@ -23,8 +23,25 @@ pub struct Site {
     git_env: Vec<str>,
     /// What Pi and its commands see: not what the launcher tells the client.
     pub env: Vec<str>,
+    /// Where /theme is saved, beside Pi's own settings.
+    pub theme_at: str,
+    /// The terminal is on another computer, which has the clipboard.
+    remote: bool,
+    windows_at: str,
+    /// The clipboard programs for this desktop.
+    clipboards: Vec<(str, Vec<str>)>,
     /// The program and arguments that list the ways to sign in. Empty without a launcher.
     pub providers: Vec<str>,
+}
+
+fn clipboards() -> Vec<(str, Vec<str>)> needs { std.sys.Env } {
+    let out: Vec<(str, Vec<str>)> = []
+    if (std.sys.Env.var("WAYLAND_DISPLAY") ?? "") != "" { out.push(("wl-copy", [])) }
+    if (std.sys.Env.var("DISPLAY") ?? "") != "" {
+        out.push(("xclip", ["-selection", "clipboard"]))
+        out.push(("xsel", ["--clipboard", "--input"]))
+    }
+    out
 }
 
 pub fn Site.here() -> Site needs { std.sys.Env, std.sys.FsSys } fails { std.sys.IoError } {
@@ -36,7 +53,11 @@ pub fn Site.here() -> Site needs { std.sys.Env, std.sys.FsSys } fails { std.sys.
     // A prepared repository could name a program that fetches what it lacks.
     let env: Vec<str> = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"]
     for v in std.sys.Env.vars() { if v.0 != "GIT_NO_LAZY_FETCH" && v.0 != "GIT_ALLOW_PROTOCOL" { env.push("${v.0}=${v.1}") } }
-    Site { sessions_at: session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""), path: std.sys.Env.var("PATH") ?? "", git_env: env, env: own, providers: [], cwd, home }
+    Site { sessions_at: session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""), path: std.sys.Env.var("PATH") ?? "", git_env: env, env: own, providers: [],
+        theme_at: join(above(above(session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""))), "pi-hand-theme.json"),
+        remote: std.sys.Env.var("SSH_CONNECTION").is_some() || std.sys.Env.var("SSH_TTY").is_some(),
+        windows_at: std.sys.Env.var("SystemRoot") ?? "C:\\Windows",
+        clipboards: clipboards(), cwd, home }
 }
 
 /// Changes when the file does. Fails for a link: Pi's own files are not links.
@@ -175,7 +196,9 @@ fn runs(path: str) -> bool needs { std.sys.Fs } {
 
 /// Never a bare name: Windows would look in the project first. A folder of PATH inside
 /// the project is as untrusted as the project.
-fn find_git(cwd: str, path: str) -> Option<str> needs { std.sys.Fs } {
+fn find_git(cwd: str, path: str) -> Option<str> needs { std.sys.Fs } { find_program(cwd, path, if std.os.windows() { "git.exe" } else { "git" }) }
+
+fn find_program(cwd: str, path: str, name: str) -> Option<str> needs { std.sys.Fs } {
     let project = cwd.clone()
     let at = cwd.clone()
     loop {
@@ -190,7 +213,7 @@ fn find_git(cwd: str, path: str) -> Option<str> needs { std.sys.Fs } {
     for dir in std.path.split_paths(path) {
         if !outside(std.path.host_flavor(), dir, project) { continue }
         let folder = normal(dir)
-        let file = join(folder, if std.os.windows() { "git.exe" } else { "git" })
+        let file = join(folder, name)
         if runs(file) { return .Some(file) }
     }
     .None
@@ -275,6 +298,8 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg
             .ReadFolder { dir } => .Folder { dir: dir.clone(), names: files.ordered(read_folder(dir, true)) }
             .ListSessions { current } => .Sessions { saved: project_sessions(site, current, { => jobs.is_closed() }) }
             .ListProviders => .Providers { found: list_providers(site, { => jobs.is_closed() }) }
+            .Copy { text } => .Copied { ok: copy_text(site, text), text: text.clone() }
+            .Draw { key, data, width, rows } => .Drawn { picture: draw_picture(key, data, width, rows) }
             _ => continue
         }
         if inbox.send(move answer).is_err() { return }
@@ -283,13 +308,59 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg
 }
 
 /// Answers the quick questions, and hands the others to `work`.
-pub fn settle(mut a: App, sessions_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
+pub fn settle(mut a: App, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
     for ask in std.mem.take(mut a.asks) {
         match ask {
             .Fork { file, kind } => can_fork(mut a, std.sys.Fs.exists(file) ?? false, kind)
             .Open { saved } => can_open(mut a, saved, unchanged(saved))
+            .SaveTheme { text } => if (try std.sys.Fs.write_atomic(theme_at, std.bytes.of_str(text))).is_err() { fault(mut a, "Could not save theme preference.") }
             .Report { arrival, file } => report(mut a, arrival, session_keys(sessions_at), file.is_empty() || (std.sys.Fs.exists(file) ?? false))
             _ => { let _ = jobs.try_send(ask.clone()) }
         }
     }
+}
+
+/// Runs a clipboard program. Its text goes to its input, never through a shell.
+fn send_to(site: Site, program: str, args: Vec<str>, bytes: [u8]) -> bool needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.env = .Some(site.env.clone())
+    let .Ok(child) = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }) else { return false }
+    let sent = (try std.sys.IoChild.write_all(mut child, bytes)).is_ok()
+    std.sys.IoChild.close_stdin(mut child)
+    let ended = std.sys.IoChild.wait_within(mut child, CLIPBOARD) ?? .None
+    let ok = sent && ended is .Some(.Code(0))
+    std.sys.IoChild.abort(move child)
+    ok
+}
+
+const CLIPBOARD: u64 = 5_000_000_000
+
+/// Puts text on the clipboard of this computer. False if there is none, as over SSH.
+fn copy_text(site: Site, text: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if site.remote { return false }
+    let bytes = std.bytes.of_str(text)
+    if std.os.windows() {
+        // It takes UTF-16 with a mark, and anything else for the old code page.
+        let wide = std.bytes.Bytes.new()
+        wide.push_byte(0xff)
+        wide.push_byte(0xfe)
+        for u in std.sys.utf8_to_utf16_nul(text) {
+            if u == 0 { break }
+            wide.push_byte((u & 255).to_u8())
+            wide.push_byte((u >> 8).to_u8())
+        }
+        return send_to(site, join(join(site.windows_at, "System32"), "clip.exe"), [], wide.view_of())
+    }
+    if runs("/usr/bin/pbcopy") { return send_to(site, "/usr/bin/pbcopy", [], bytes) }
+    for (name, args) in site.clipboards.clone() {
+        if find_program(site.cwd, site.path, name) is .Some(program) { return send_to(site, program, args, bytes) }
+    }
+    false
+}
+
+pub fn read_theme(path: str) -> theme.Choice needs { std.sys.Fs } {
+    let .Ok(s) = try std.sys.Fs.stat(path) else { return theme.Choice.usual() }
+    if !(s.kind is .File) || s.len > 8192 { return theme.Choice.usual() }
+    theme.read(std.sys.Fs.read_text(path) ?? "")
 }

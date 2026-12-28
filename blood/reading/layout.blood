@@ -1,0 +1,177 @@
+/// Rows of a reply. Agrees with Markdown in pi-tui, and with tui/sections.ts and
+/// tui/view-reply.ts: tests/native-reading.ts compares the two.
+namespace reading
+
+/// What the text around a block looks like, and whether it is in a list.
+@derive(Copy)
+struct Place { quoted: bool, item: bool }
+
+fn heading(s: ink.Style, level: u64) -> ink.Style { ink.Style { ink: if s.ink == .Text { .Heading } else { s.ink }, bold: true, underline: s.underline || level == 1, ..s } }
+
+fn quoted(s: ink.Style) -> ink.Style { ink.Style { ink: if s.ink == .Text { .Quote } else { s.ink }, italic: true, ..s } }
+
+/// Whether a blank row comes between two blocks.
+fn apart(before: Node, after: Kid, place: Place) -> bool {
+    if place.item {
+        // There only the source decides, and these take the blank line with them.
+        return after.gap && before is .Para { .. } | .List { .. } | .Quote { .. }
+    }
+    match before {
+        .Raw { .. } => false
+        .List { .. } => after.gap
+        .Para { .. } => after.gap || !(after.node is .List { .. })
+        _ => true
+    }
+}
+
+fn blocks(all: [Kid], width: u64, place: Place) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    for i in 0..all.len() {
+        if i > 0 && apart(all[i - 1].node, all[i], place) { out.push(ink.Styled.new()) }
+        out.append_move(block(all[i].node, width, place))
+    }
+    move out
+}
+
+fn block(node: Node, width: u64, place: Place) -> Vec<ink.Styled> {
+    match node {
+        .Heading { level, text } => {
+            let line = ink.Styled.new()
+            line.append(text)
+            line.restyle({ s => heading(s, level) }).wrap(width)
+        }
+        .Para { text } => text.wrap(width)
+        .Rule => [muted(std.text.repeat("─", std.num.min(width, 80)))]
+        .Raw { text } => {
+            let shown = without_comments(text)
+            if shown.is_empty() { [] } else { ink.Styled.of(shown, .Text).wrap(width) }
+        }
+        .Code { info, text } => {
+            // The fence would be here.
+            let out: Vec<ink.Styled> = [ink.Styled.new()]
+            out.append_move(code_rows(text, info, width))
+            out.push(ink.Styled.new())
+            move out
+        }
+        .Table { raw, head, body } => grid(raw, head, body, width)
+        .List { start, loose, items } => list(start, loose, items, 0, width, place)
+        .Quote { kids } => {
+            if width < 3 { return blocks(kids, width, place) }
+            let rows = blocks(kids, width - 2, Place { quoted: true, item: false })
+            while !rows.is_empty() && rows[rows.len() - 1].is_empty() { rows.truncate(rows.len() - 1) }
+            rows.map { r =>
+                let line = ink.Styled.of("│ ", .Muted)
+                line.append(r.restyle({ s => quoted(s) }))
+                move line
+            }
+        }
+    }
+}
+
+fn code_rows(text: str, info: str, width: u64) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    for line in code(text, info) {
+        let row = ink.Styled.of("  ", .Text)
+        row.append(line)
+        out.append_move(row.wrap(width))
+    }
+    move out
+}
+
+fn list(start: Option<u64>, loose: bool, items: Vec<Entry>, depth: u64, width: u64, place: Place) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    let indent = std.text.repeat("    ", depth)
+    let within = Place { item: true, ..place }
+    for i in 0..items.len() {
+        let item = items[i].clone()
+        let bullet = match start { .Some(n) => "${n + i}. ", .None => "- " }
+        let mark = "$bullet${item.task}"
+        let room = std.num.max(less(width, indent.len() + mark.len()), 1)
+        let first = ink.Styled.of(indent, .Text)
+        first.push(mark, ink.plain(.Accent))
+        let later = ink.Styled.of(std.text.repeat(" ", indent.len() + mark.len()), .Text)
+        let started = false
+        for k in 0..item.kids.len() {
+            let kid = item.kids[k].clone()
+            if k > 0 && apart(item.kids[k - 1].node, kid, within) { out.push(later.clone()) }
+            if kid.node is .List { start: from, loose: wide, items: inner } {
+                out.append_move(list(from, wide, inner, depth + 1, width, place))
+                started = true
+                continue
+            }
+            for r in block(kid.node, room, within) {
+                let line = if started { later.clone() } else { first.clone() }
+                line.append(r)
+                out.push(line)
+                started = true
+            }
+        }
+        if !started { out.push(first) }
+        if loose && i + 1 < items.len() { out.push(ink.Styled.new()) }
+    }
+    move out
+}
+
+/// HTML is shown as it is, without its comments.
+fn without_comments(html: str) -> str {
+    let out = ""
+    let rest = html.clone()
+    while rest.contains("<!--") {
+        let at = std.text.find(rest, "<!--") ?? 0
+        out.push(rest[..at])
+        let after = rest[at + 4..].clone()
+        // One that is still being written stays hidden.
+        let end = std.text.find(after, "-->") ?? after.len()
+        rest = if end < after.len() { after[end + 3..].clone() } else { "" }
+    }
+    out.push(rest)
+    label.trim(out)
+}
+
+/// A reply in parts: its text, and each code block and table by itself, so that each
+/// can be folded and copied. `whole` is what copying all of it gives, or empty.
+pub fn reply(text: str, width: u64, open: [bool], live: bool, whole: str) -> Vec<Sheet> {
+    let clean = label.clean(text.replace("\t", "    "))
+    let all = parse(if live { without_half_fence(clean) } else { clean })
+    let out: Vec<Sheet> = []
+    let room = std.num.max(less(width, HANG), 1)
+    let from: u64 = 0
+    while from < all.len() {
+        let to = from + 1
+        let sheet = Sheet.new()
+        let rows: Vec<ink.Styled> = []
+        match all[from].node {
+            .Code { info, text: body } => {
+                rows = code_rows(body, info, room)
+                sheet.sources.push(Source { kind: .Code, value: body.clone(), row: 0 })
+                sheet.folds = body.split("\n").len() > 10
+                let shut = !(out.len() < open.len() && open[out.len()])
+                if sheet.folds && shut && rows.len() > 8 {
+                    let more = rows.len() - 8
+                    rows.truncate(8)
+                    rows.push(muted("… $more more lines · click to expand").shorten(room))
+                }
+            }
+            .Table { raw, .. } => {
+                rows = block(all[from].node, room, Place { quoted: false, item: false })
+                sheet.sources.push(Source { kind: .Table, value: raw.clone(), row: 0 })
+            }
+            _ => {
+                while to < all.len() && !(all[to].node is .Code { .. } | .Table { .. }) { to += 1 }
+                rows = blocks(all[from..to], room, Place { quoted: false, item: false })
+            }
+        }
+        if out.is_empty() && !whole.is_empty() { sheet.sources.push(Source { kind: .Markdown, value: whole.clone(), row: 0 }) }
+        sheet.rows = hang(rows)
+        out.push(move sheet)
+        from = to
+    }
+    move out
+}
+
+/// While a reply is written, the first characters of a closing fence are not code.
+fn without_half_fence(s: str) -> str {
+    let start = line_start(s, s.len())
+    let last = s[start..].clone()
+    if start > 0 && (last == "`" || last == "``" || last == "~" || last == "~~") { s[..start - 1].clone() } else { s.clone() }
+}

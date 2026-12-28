@@ -12,12 +12,24 @@ on:
       - tests/native-client.ts
       - tests/native-failures.ts
       - tests/native-launch.ts
+      - tests/native-calls.ts
+      - tests/native-colors.ts
+      - tests/native-history.ts
       - tests/native-lists.ts
       - tests/native-options.ts
+      - tests/native-random.ts
+      - tests/native-reading.ts
+      - tests/native-samples.ts
       - dev/native.ts
       - dev/native-providers.ts
       - src/config/**
       - tui/filter.ts
+      - tui/highlight.ts
+      - tui/intent.ts
+      - tui/run.ts
+      - tui/sections.ts
+      - tui/shell-layout.ts
+      - tui/view*.ts
       - tui/launch.ts
       - tui/login.ts
       - tests/native-sessions.ts
@@ -103,6 +115,9 @@ jobs:
       - name: Compare files and sessions with the TypeScript client
         if: ${{ !cancelled() }}
         run: bun tests/native-lists.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Compare what replies and tools look like
+        if: ${{ !cancelled() }}
+        run: bun tests/native-reading.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
       - name: Fork, resume and find files on real Pi
         if: ${{ !cancelled() }}
         run: bun tests/native-sessions.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

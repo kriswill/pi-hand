@@ -30,3 +30,11 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 - **Shows:** type `/login sk-…`, notice the mistake and press Ctrl+C. The text is cleared but kept, and ↑ shows it again. After Enter it is kept nowhere.
 - **Cause:** found by reading. The clearing step in `tui/keys.ts` leaves out only `!!` commands.
 - **In Blood:** `remember` in `blood/client/app.blood` leaves out `/login` too.
+
+## In Pi, not here
+
+`tests/native-reading.ts` compares replies in both clients. These differences come from Markdown in `@earendil-works/pi-tui`, which today’s client uses. The native client does not have them.
+
+- An empty row appears before a coloured word that is too long for its row, such as a link that wraps.
+- A table column that is one cell wide breaks the frame around a wide character such as `你`.
+- A list or table that follows a quote, list or table without a blank line can land inside or outside the wrong one.

@@ -14,6 +14,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
     match msg {
         .Record { kind, line } => {
             a.heard = true
+            a.chat.now = a.now
             let reply = kind == "response"
             a.chat.apply(pi.Frame { kind, line })
             if reply { answered(mut a) }
@@ -40,10 +41,20 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Sessions { saved } => listed(mut a, saved)
         .Providers { found } => offer_providers(mut a, found)
         // Pi stopped waiting too.
-        .Alarm => if a.deadline != 0 && a.now >= a.deadline {
-            a.chat.asked = .None
-            close_question(mut a)
+        .Alarm => {
+            if a.deadline != 0 && a.now >= a.deadline {
+                a.chat.asked = .None
+                close_question(mut a)
+            }
+            if a.copied_until != 0 && a.now >= a.copied_until {
+                a.copied = .None
+                a.copied_until = 0
+            }
         }
+        .Fold { unit } => toggle(mut a, unit)
+        .CopyUnit { unit, source } => copy_source(mut a, unit, source)
+        .Copied { ok, text } => copied(mut a, ok, text)
+        .Drawn { picture } => drawn(mut a, picture)
         .Answered { option } => if a.readable && a.chat.asked.is_some() { answer_question(mut a, .Some(option)) }
         .Picked { item } => if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
     }
@@ -65,6 +76,8 @@ fn leave_list(mut a: App) {
     a.menu.close()
     a.awaiting = .Nothing
     a.providers.clear()
+    a.copying.clear()
+    a.offer = .None
 }
 
 /// What a reply of Pi means for the lists and the prompt.
@@ -91,6 +104,14 @@ fn continue_with(mut a: App) -> tui.Action {
 }
 
 pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    if ev is .Resize { cols, .. } {
+        a.columns = cols.to_u16()
+        return .Redraw
+    }
+    if ev is .Background { light, rgb } {
+        grounded(mut a, light, rgb)
+        return .Redraw
+    }
     if a.chat.asked.is_some() {
         return match ev {
             // Ctrl+C is no answer either. The runtime would quit on None.
@@ -117,6 +138,10 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     // On Windows it only copies what the terminal has selected. Escape stops there, and
     // /quit leaves. The runtime would quit if this answered that nothing happened.
     if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return if a.windows { .Redraw } else { interrupt(mut a) } }
+    if tui.matches_chord(tui.chord('o', terminal.MOD_CTRL), ev) {
+        if kind == terminal.KEY_PRESS { toggle_all(mut a) }
+        return .Redraw
+    }
     if code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN {
         a.list.scroll_by(if code == terminal.KEY_PAGE_UP { 1 - a.rows } else { a.rows - 1 }, a.rows)
         return .Redraw

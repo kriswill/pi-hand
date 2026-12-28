@@ -18,6 +18,12 @@ pub enum Msg {
     Alarm,
     /// A click on this row of the list.
     Picked { item: u64 },
+    /// A click on a unit that folds.
+    Fold { unit: u64 },
+    /// A click on a copy button.
+    CopyUnit { unit: u64, source: u64 },
+    Copied { ok: bool, text: str },
+    Drawn { picture: Drawn },
     /// A click on this answer.
     Answered { option: u64 },
 }
@@ -59,7 +65,15 @@ pub enum Ask {
     ReadFolder { dir: str },
     ListSessions { current: str },
     ListProviders,
+    Copy { text: str },
+    Draw { key: u64, data: str, width: u64, rows: u64 },
+    /// Quick, like the first three.
+    SaveTheme { text: str },
 }
+
+/// What a list that only the client knows offers.
+@derive(std.Eq, Copy)
+enum Offer { None, Theme, Copy }
 
 /// The list for the `@` that the cursor is in.
 pub struct Finder {
@@ -89,7 +103,15 @@ pub struct App {
     pub menu: menu.Menu,
     pub finder: Finder,
     pub asks: Vec<Ask>,
-    /// Heights of the title, each entry and the unfinished reply, for `width` columns.
+    pub units: Vec<Unit>,
+    folds: Folds,
+    shown_entries: u64,
+    pictures: Vec<Drawn>,
+    /// Those that were asked for, by key and width.
+    drawing: Vec<(u64, u64)>,
+    /// What the terminal says its width is, before anything is drawn for it.
+    columns: u16,
+    /// Heights of the units, for `width` columns.
     pub list: tui.VList,
     pub width: u16,
     pub rows: i64,
@@ -123,6 +145,25 @@ pub struct App {
     readable: bool,
     /// When nobody waits for the answer any more. 0 without a question.
     pub deadline: u64,
+    offer: Offer,
+    /// What the user chose with /theme, and the colours that follow from it.
+    pub look: theme.Choice,
+    palette: theme.Palette,
+    pub ground_light: bool,
+    ground: Option<theme.Rgb>,
+    /// NO_COLOR, or a terminal without colours.
+    pub mono: bool,
+    /// What the /copy list offers, what is on its way to the clipboard, and what was copied.
+    copying: Vec<(u64, u64, str)>,
+    copy_next: Option<Copied>,
+    copied: Option<Copied>,
+    copy_ok: bool,
+    /// Nobody says whether that arrived.
+    copy_far: bool,
+    /// Bytes for the terminal itself. The host writes and clears them.
+    pub for_terminal: std.bytes.Bytes,
+    pub mux: terminal.Mux,
+    pub copied_until: u64,
     /// Prompts sent or cleared, oldest first, and which one the editor shows.
     past: Vec<str>,
     recalled: Option<u64>,
@@ -134,8 +175,9 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     App {
         chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
-        asks: [], list: tui.VList.new(256), width: 0, rows: 0, ended: .None,
-        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, picked: .None, typed: "", readable: false, deadline: 0, past: [], recalled: .None,
+        asks: [], units: [], folds: Folds.new(), shown_entries: 0, pictures: [], drawing: [], columns: 0, list: tui.VList.new(256), width: 0, rows: 0, ended: .None,
+        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, picked: .None, typed: "", readable: false, deadline: 0,
+        offer: .None, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], copy_next: .None, copied: .None, copy_ok: false, copy_far: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
     }
 }
 

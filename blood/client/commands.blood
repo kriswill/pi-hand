@@ -13,6 +13,8 @@ fn local_commands() -> Vec<menu.Item> {
         menu.Item.new("resume", "browse saved sessions and forks for this project")
         menu.Item.new("rename", "give this session a title: /rename TITLE")
         menu.Item.new("login", "connect a provider in a fresh session")
+        menu.Item.new("theme", "light, dark or system, and the highlight color")
+        menu.Item.new("copy", "copy an answer, code, a table or a command")
         menu.Item.new("help", "commands and keys")
         menu.Item.new("quit", "leave pi-hand (also /exit)")
     ]
@@ -21,7 +23,7 @@ fn local_commands() -> Vec<menu.Item> {
 /// Commands of the TypeScript client that would otherwise be reported as unknown.
 fn missing(name: str) -> bool {
     match name {
-        "context" | "image" | "copy" | "preview" | "detach" | "status" | "model" | "effort" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "theme" | "update" | "skills" | "reload" => true
+        "context" | "image" | "preview" | "detach" | "status" | "model" | "effort" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "update" | "skills" | "reload" => true
         _ => false
     }
 }
@@ -50,6 +52,7 @@ fn help(a: App) -> str {
         ("Tab", "complete")
         ("Esc", "dismiss or stop")
         ("PgUp PgDn", "scroll")
+        ("Ctrl+O", "show or fold all details")
         if a.windows { ("/quit", "exit (or /exit)") } else { ("Ctrl+C", "stop, clear, then quit") }
     ]
     for k in keys { out.push("\n${k.0}  ${k.1}") }
@@ -70,6 +73,8 @@ fn enter(mut a: App) -> bool {
         if a.chat.submit(text) {
             remember(mut a, text)
             set_prompt(mut a, "")
+            // The answer comes at the end.
+            a.list.set_follow_tail(true, a.rows)
         }
         return false
     }
@@ -84,7 +89,7 @@ fn enter(mut a: App) -> bool {
         if rest.is_empty() { sign_in(mut a) } else { fault(mut a, "Use /login without arguments. Never enter keys in chat.") }
         return false
     }
-    if !rest.is_empty() && name != "rename" && name != "recover" {
+    if !rest.is_empty() && name != "rename" && name != "recover" && name != "theme" {
         a.chat.hint = "Use /$name without arguments."
         return false
     }
@@ -99,7 +104,7 @@ fn enter(mut a: App) -> bool {
         }
         return false
     }
-    if !a.chat.ready {
+    if !a.chat.ready && name != "theme" && name != "copy" {
         a.chat.explain()
         return false
     }
@@ -107,6 +112,8 @@ fn enter(mut a: App) -> bool {
     if (name == "new" || name == "resume" || name == "fork" || name == "clone") && !a.chat.free(false) { return false }
     set_prompt(mut a, "")
     match name {
+        "theme" => set_theme(mut a, rest)
+        "copy" => offer_copies(mut a)
         "help" => tell(mut a, help(a))
         "new" => a.chat.fresh()
         "resume" => browse(mut a)
@@ -207,6 +214,21 @@ fn prompts(mut a: App, found: Vec<chat.Prompt>) {
 
 /// The user took a row of a list that owns the prompt.
 fn chosen(mut a: App, i: u64) {
+    let offer = std.mem.replace(mut a.offer, .None)
+    if offer == .Theme {
+        let name = a.menu.path(i)
+        a.menu.close()
+        set_prompt(mut a, "")
+        return set_theme(mut a, name)
+    }
+    if offer == .Copy {
+        let all = std.mem.take(mut a.copying)
+        let name = a.menu.path(i)
+        a.menu.close()
+        set_prompt(mut a, "")
+        if i < all.len() { start_copy(mut a, all[i].0, all[i].1, label.words(name)[0].lower(), all[i].2) }
+        return
+    }
     if !a.providers.is_empty() { return choose_provider(mut a, i) }
     if a.menu.mode == .Sessions {
         let saved = a.menu.sessions[i].clone()

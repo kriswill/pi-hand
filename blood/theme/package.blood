@@ -1,0 +1,7 @@
+/// The colours of the client, and the ones the user picks. No host.
+Package {
+    name: "theme"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "ink" }, Dep { name: "label" }]
+}

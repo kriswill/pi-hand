@@ -132,3 +132,14 @@ fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, w
         v.on_click(.Answered { option: i })
     }
 }
+
+fn height(s: str, columns: u64) -> i64 {
+    let clean = terminal.sanitize(s)
+    let at: u64 = 0
+    let lines: i64 = 0
+    while at <= clean.len() {
+        let _ = ui.tokens.next_wrapped_line(clean, columns, mut at)
+        lines += 1
+    }
+    lines
+}

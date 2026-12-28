@@ -1,0 +1,133 @@
+namespace client
+
+fn run(mut a: App, command: str) {
+    set_prompt(mut a, command)
+    let _ = enter(mut a)
+}
+
+test "/theme offers modes and colours, and keeps what the user picks" {
+    let a = ready()?
+    run(mut a, "/theme")
+    assert seen_at(mut a, 70, 20).contains("❯ system") && a.offer == .Theme
+    type_all(mut a, "light")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.look.mode == .Light && !a.menu.active() && a.editor.is_empty()
+    assert seen_at(mut a, 70, 20).contains("Enter sends")
+    assert a.asks == [.SaveTheme { text: "{\"mode\":\"light\",\"accent\":\"#ff9500\"}\n" }]
+    run(mut a, "/theme highlight")
+    type_all(mut a, "teal")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.look.accent.hex() == "#00aea4"
+    run(mut a, "/theme rgb(1, 2, 3)")
+    assert a.look.accent.hex() == "#010203"
+    run(mut a, "/theme nonsense")
+    assert a.look.accent.hex() == "#010203" && a.chat.entries.len() == 1
+}
+
+fn tool(mut a: App, id: str, command: str) fails { pi.FrameError } {
+    let c = std.json.encode<str>(command)
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"toolUse\",\"content\":[{\"type\":\"toolCall\",\"id\":\"$id\",\"name\":\"bash\",\"arguments\":{\"command\":$c}}]}}")?
+}
+
+fn printed(mut a: App, id: str, text: str) fails { pi.FrameError } {
+    let t = std.json.encode<str>(text)
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"toolName\":\"bash\",\"toolCallId\":\"$id\",\"isError\":false,\"content\":[{\"type\":\"text\",\"text\":$t}]}}")?
+}
+
+test "commands that follow each other fold together, and a click opens them" {
+    let a = ready()?
+    a.chat.simple = false
+    tool(mut a, "1", "echo one")?
+    printed(mut a, "1", "one")?
+    assert seen_at(mut a, 60, 20).contains("├─ bash")
+    tool(mut a, "2", "echo two")?
+    printed(mut a, "2", "two")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("Ran 2 shell commands") && !seen.contains("echo two")
+    let _ = update(mut a, .Fold { unit: a.units.len() - 1 })
+    assert seen_at(mut a, 60, 20).contains("$ echo two")
+    let _ = on_event(mut a, .Key { code: 'o', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert seen_at(mut a, 60, 20).contains("$ echo two")
+    let _ = on_event(mut a, .Key { code: 'o', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert !seen_at(mut a, 60, 20).contains("$ echo two")
+}
+
+test "a command says what it is for and how it ended, and opens by itself" {
+    let a = ready()?
+    tool(mut a, "1", "echo one")?
+    printed(mut a, "1", "one")?
+    tool(mut a, "2", "echo two")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("✓ No Bash description") && seen.contains("1 line · OK") && !seen.contains("echo")
+    let _ = update(mut a, .Fold { unit: a.units.len() - 1 })
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("$ echo two") && seen.contains("╰ Running…") && !seen.contains("echo one")
+}
+
+test "/copy takes the newest first, without what could act on another program" {
+    let a = ready()?
+    say(mut a, "assistant", "first")?
+    say(mut a, "assistant", "```\nx\x1b[31m\ty\n```")?
+    let _ = seen_at(mut a, 60, 20)
+    run(mut a, "/copy")
+    assert seen_at(mut a, 60, 20).contains("Copy ·")
+    type_all(mut a, "code")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { text } && text.contains("x") && !text.contains("\x1b")
+    let _ = update(mut a, .Copied { ok: true, text: "x" })
+    assert seen_at(mut a, 60, 20).contains("✓ Copied code")
+    a.now = a.copied_until
+    let _ = update(mut a, .Alarm)
+    assert !seen_at(mut a, 60, 20).contains("Copied")
+}
+
+test "every row on screen is where the list says, at any width" {
+    let a = ready()?
+    say(mut a, "user", "ask 你好 something long enough to wrap")?
+    say(mut a, "assistant", "# T\n\ntext\n\n```\ncode\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |")?
+    tool(mut a, "1", "false; true")?
+    for w in [12u16, 20, 33, 60, 100] {
+        let _ = seen_at(mut a, w, 60)
+        let total: i64 = 0
+        for u in a.units { total += u.sheet.rows.len().to_i64() }
+        assert total == a.list.total_rows()
+        if w > 30 { for u in a.units { for r in u.sheet.rows { assert r.width() <= w.to_u64() } } }
+    }
+}
+
+test "a picture is asked for once, and shown when it is drawn" {
+    let a = ready()?
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    assert seen_at(mut a, 60, 20).contains("Loading picture")
+    want_pictures(mut a)
+    want_pictures(mut a)
+    assert a.asks.len() == 1 && a.asks[0] is .Draw { key, width, .. } && width == 56
+    let key: u64 = 7
+    let _ = update(mut a, .Drawn { picture: Drawn { key, width: 56, columns: 2, cells: [(1, 2), (1, 2), (3, 4), (5, 6)] } })
+    assert seen_at(mut a, 60, 20).contains("├─ ▀▀")
+    let _ = update(mut a, .Drawn { picture: Drawn { key, width: 56, columns: 0, cells: [] } })
+    assert seen_at(mut a, 60, 20).contains("cannot be shown")
+}
+
+test "folding and resizing stay with what the user reads, and sending goes to the end" {
+    let a = ready()?
+    for i in 0..40u64 {
+        tool(mut a, "c$i", "echo $i")?
+        printed(mut a, "c$i", "one\ntwo\nthree")?
+        say(mut a, "assistant", "reply $i")?
+    }
+    let _ = seen_at(mut a, 60, 20)
+    for i in 0..4u64 { let _ = tap(mut a, terminal.KEY_PAGE_UP) }
+    let seen = seen_at(mut a, 60, 20)
+    let .Some(top) = top_of(a) else { assert false; return }
+    let _ = on_event(mut a, .Key { code: 'o', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    let _ = seen_at(mut a, 60, 20)
+    assert top_of(a) is .Some(now) && now.from == top.from
+    let _ = seen_at(mut a, 30, 20)
+    assert top_of(a) is .Some(now) && now.from == top.from
+    let _ = on_event(mut a, .Key { code: 'o', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert seen_at(mut a, 60, 20) == seen
+    let _ = a.editor.insert("next")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert seen_at(mut a, 60, 20).contains("reply 39")
+}

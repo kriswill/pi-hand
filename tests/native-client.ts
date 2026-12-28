@@ -1,7 +1,7 @@
 // The native client against real Pi and the loopback model, in a real terminal.
 // Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
@@ -42,6 +42,51 @@ const command = [
   join(home, "test.jsonl"),
 ];
 let terminal = await nativeTerminal(command, cwd, env);
+const theme = join(agent, "pi-hand-theme.json");
+/** Folding, colours, the clipboard and a picture. */
+async function reading() {
+  await terminal.close();
+  // As over SSH: this computer's own clipboard is not touched.
+  terminal = await nativeTerminal(command, cwd, {
+    ...env,
+    COLORTERM: "truecolor",
+    SSH_TTY: "/dev/pts/0",
+  });
+  const { keys, waitFor } = terminal;
+  await waitFor("Enter sends");
+  await waitFor("├─ ✓ Print a word");
+  assert.ok(!terminal.screen().includes("echo NATIVE"));
+  keys("\u000f");
+  await waitFor("$ echo NATIVE");
+  keys("\u000f");
+  await waitFor("$ echo NATIVE", true);
+
+  keys("/theme light");
+  await waitFor("/theme light");
+  keys("Enter");
+  await waitFor("Ask anything");
+  assert.equal(
+    await readFile(theme, "utf8"),
+    '{"mode":"light","accent":"#ff9500"}\n',
+  );
+
+  fixture.reply =
+    "Look:\n\n```ts\nconst answer = 42;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |";
+  keys("show code", "Enter");
+  await waitFor("│ 1 │ 2 │");
+  await waitFor("Enter sends");
+  keys("/copy");
+  await waitFor("/copy");
+  keys("Enter");
+  await waitFor("Copy ·");
+  keys("code", "Enter");
+  await waitFor("Sent code to the terminal’s clipboard");
+  const sent = Buffer.from("const answer = 42;").toString("base64");
+  assert.ok(terminal.raw().includes(`\u001b]52;c;${sent}`));
+  // The light theme paints its own background.
+  assert.ok(terminal.raw().includes("48;2;250;250;250"));
+  await quit();
+}
 async function quit() {
   terminal.leave();
   const code = await terminal.exit(8000);
@@ -63,7 +108,7 @@ try {
   fixture.repeat = 2;
   fixture.reply = "Tool finished";
   terminal.keys("run it", "Enter");
-  await terminal.waitFor("✓ Print a word");
+  await terminal.waitFor("├─ ✓ Print a word");
   await terminal.waitFor("Tool finished");
   await terminal.waitFor("Enter sends");
   assert.equal(requests.length, 3);
@@ -97,12 +142,14 @@ try {
   await terminal.waitFor("later", true);
   await quit();
 
+  await reading();
+
   // The saved session comes back without asking the model again.
   await terminal.close();
   terminal = await nativeTerminal(command, cwd, env);
   await terminal.waitFor("Tool finished");
   await terminal.waitFor("Enter sends");
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 5);
   await quit();
   console.log(
     "Native client: streaming, tools, stop, resize, quit and resume passed.",

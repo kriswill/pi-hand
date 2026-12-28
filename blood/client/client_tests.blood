@@ -87,7 +87,7 @@ test "heights match what is drawn" {
         t.draw { mut v => draw(mut a, mut v) }
         let end: u64 = 0
         for i in 0..24u64 { if t.row(i).contains("END") { end = i } }
-        assert end.to_i64() == a.list.top(2)
+        assert end.to_i64() == a.list.top(2) + 1
     }
 }
 

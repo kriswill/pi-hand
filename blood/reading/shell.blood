@@ -1,0 +1,168 @@
+/// How a command is laid out and coloured. Agrees with tui/shell-layout.ts and
+/// tui/syntax.ts: only simple lists of commands are broken into lines, and when in doubt
+/// nothing changes.
+namespace reading
+
+/// One line that starts a command, the last line of its here-document, and where a
+/// semicolon ends a command in it.
+struct Statement { index: u64, end: u64, breaks: Vec<u64> }
+
+struct Parsed { breaks: Vec<u64>, marker: str, tabs: bool }
+
+/// Where the quoted text that starts at `at` ends, or None if it does not on this line or
+/// has something in it that the shell runs.
+fn quoted_end(line: str, at: u64) -> Option<u64> {
+    let single = line.byte(at) == '\''
+    let escapes = !single || (at > 0 && line.byte(at - 1) == '$')
+    let i = at + 1
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == line.byte(at) { return .Some(i + 1) }
+        if !single && (c == '`' || (c == '$' && i + 1 < line.len() && line.byte(i + 1) == '(')) { return .None }
+        if c == '\\' && escapes { i += 1 }
+        i += 1
+    }
+    .None
+}
+
+/// The word that ends a here-document, if `rest` starts one and nothing follows it.
+fn marker(rest: str) -> Option<(str, bool)> {
+    let tabs = rest.starts_with("<<-")
+    let word = label.trim(rest[if tabs { 3u64 } else { 2u64 }..])
+    if word.len() >= 2 && (word.starts_with("'") && word.ends_with("'") || word.starts_with("\"") && word.ends_with("\"")) { word = word[1..word.len() - 1].clone() }
+    if word.is_empty() || std.text.is_ascii_digit(word.byte(0)) { return .None }
+    if label.any(word, { c => !(c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || c == '_')) }) { return .None }
+    .Some((word, tabs))
+}
+
+/// None if the line is more than a plain list of commands.
+fn separators(line: str) -> Option<Parsed> {
+    let out = Parsed { breaks: [], marker: "", tabs: false }
+    let i: u64 = 0
+    while i < line.len() {
+        let c = line.byte(i)
+        if c == '\\' {
+            if i + 1 >= line.len() { return .None }
+            i += 2
+            continue
+        }
+        if c == '\'' || c == '"' {
+            i = quoted_end(line, i)?
+            continue
+        }
+        if c == '#' && (i == 0 || label.is_space(line.byte(i - 1).to_u32()) || line.byte(i - 1) == ';' || line.byte(i - 1) == '|' || line.byte(i - 1) == '&') { break }
+        if c == '<' && i + 1 < line.len() && line.byte(i + 1) == '<' {
+            let (word, tabs) = marker(line[i..].clone())?
+            return .Some(Parsed { breaks: [], marker: word, tabs })
+        }
+        if c == ';' {
+            if i + 1 < line.len() && (line.byte(i + 1) == ';' || line.byte(i + 1) == '&') { return .None }
+            out.breaks.push(i + 1)
+        } else if c == '`' || c == '(' || c == ')' || c == '{' || c == '}' { return .None }
+        i += 1
+    }
+    .Some(out)
+}
+
+fn statements(lines: Vec<str>) -> Vec<Statement> {
+    let out: Vec<Statement> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        let .Some(p) = separators(lines[i]) else { break }
+        let end = i
+        if !p.marker.is_empty() {
+            let found = for j in (i + 1)..lines.len() {
+                let line = lines[j].clone()
+                while p.tabs && line.starts_with("\t") { line = line[1..].clone() }
+                if line == p.marker {
+                    end = j
+                    break true
+                }
+            } else { false }
+            if !found { break }
+        }
+        out.push(Statement { index: i, end, breaks: p.breaks.clone() })
+        i = end + 1
+    }
+    move out
+}
+
+fn reflow(line: str, breaks: Vec<u64>) -> str {
+    let indent = line.len() - std.text.trim_start(line).len()
+    if indent > 32 || breaks.is_empty() { return line.clone() }
+    let out = ""
+    let start: u64 = 0
+    for b in breaks {
+        let next = b
+        while next < line.len() && line.byte(next) == ' ' { next += 1 }
+        if next == line.len() || line.byte(next) == '#' { break }
+        out.push(line[start..b])
+        out.push("\n${std.text.repeat(" ", indent)}")
+        start = next
+    }
+    out.push(line[start..])
+    out
+}
+
+/// Each command of a simple list on its own line.
+pub fn shell_layout(source: str) -> str {
+    if !source.contains(";") { return source.clone() }
+    let lines: Vec<str> = []
+    for l in source.split("\n") { lines.push(l.clone()) }
+    for s in statements(lines) { lines[s.index] = reflow(lines[s.index], s.breaks) }
+    std.text.join(lines, "\n")
+}
+
+/// The language of a here-document, from the program that reads it.
+fn script_language(line: str) -> str {
+    let w = label.words(line)
+    if w.is_empty() { return "" }
+    let n = w.len()
+    let plain = n == 1 || w[1].starts_with("<<") || (w[1] == "-" && (n == 2 || w[2].starts_with("<<"))) || (w[0] == "bun" && w[1] == "run")
+    let name = w[0][..std.text.find(w[0], "<<") ?? w[0].len()].clone()
+    if !plain { "" } else if name.starts_with("python") { "python" } else if name == "bun" { "ts" } else if name == "node" { "js" } else { "" }
+}
+
+/// The program and its verb stand out from what follows them.
+fn head(line: str, row: ink.Styled) -> ink.Styled {
+    let from = line.len() - std.text.trim_start(line).len()
+    let to = from
+    while to < line.len() && (std.text.is_ascii_alnum(line.byte(to)) || line.byte(to) == '_' || (to > from && (line.byte(to) == '.' || line.byte(to) == '+' || line.byte(to) == '-'))) { to += 1 }
+    if to == from || std.text.is_ascii_digit(line.byte(from)) || (to < line.len() && line.byte(to) != ' ') { return row.clone() }
+    let name = line[from..to].clone()
+    let keyword = false
+    row.slice(from, to).parts { _, s => if s.ink == .Keyword { keyword = true } }
+    if keyword { return row.clone() }
+    let out = row.slice(0, from)
+    out.push(name, ink.plain(.Executable))
+    let next = to
+    while next < line.len() && line.byte(next) == ' ' { next += 1 }
+    let end = next
+    while end < line.len() && (std.text.is_ascii_lower(line.byte(end)) || (end > next && (line.byte(end) == '-' || line.byte(end) == '_' || std.text.is_ascii_alnum(line.byte(end))))) { end += 1 }
+    let verbs: Vec<str> = ["pictx", "git", "gh", "bun", "npm", "pnpm", "yarn", "cargo", "docker", "hc"]
+    if end > next && verbs.contains(name) {
+        out.append(row.slice(to, next))
+        out.push(line[next..end], ink.plain(.Subcommand))
+        next = end
+    } else {
+        next = to
+    }
+    out.append(row.slice(next, line.len()))
+    move out
+}
+
+/// A command in colour, line by line.
+pub fn shell(source: str) -> Vec<ink.Styled> {
+    let rows = code(source, "bash")
+    if source.len() > LIMIT { return move rows }
+    let lines: Vec<str> = []
+    for l in source.split("\n") { lines.push(l.clone()) }
+    for s in statements(lines) {
+        rows[s.index] = head(lines[s.index], rows[s.index])
+        let language = script_language(lines[s.index])
+        if language.is_empty() || s.end <= s.index + 1 { continue }
+        let body = code(std.text.join(lines[s.index + 1..s.end].to_vec(), "\n"), language)
+        for i in 0..body.len() { rows[s.index + 1 + i] = body[i].clone() }
+    }
+    move rows
+}

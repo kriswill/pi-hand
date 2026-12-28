@@ -1,0 +1,95 @@
+/// Pictures as half blocks, two pixels to a cell. The helper thread draws them.
+namespace client
+
+/// What terminals usually have, for the size of a picture that would fit.
+const CELL_W: u64 = 9
+const CELL_H: u64 = 18
+
+@derive(std.Eq)
+pub struct Drawn {
+    key: u64,
+    width: u64,
+    columns: u64,
+    /// The upper and the lower colour of each cell, row by row. Empty if it cannot be shown.
+    cells: Vec<(u32, u32)>,
+}
+
+/// Fits into `width` columns and `rows` rows, and never grows.
+fn fitted(w: u64, h: u64, width: u64, rows: u64) -> (u64, u64) {
+    let scale = std.num.min(1.0, std.num.min((width * CELL_W).to_f64() / w.to_f64(), (rows * CELL_H).to_f64() / h.to_f64()))
+    let columns = (w.to_f64() * scale / CELL_W.to_f64()).ceil().to_u64()
+    let lines = (h.to_f64() * scale / CELL_H.to_f64()).ceil().to_u64()
+    (std.num.clamp(columns, 1, width), std.num.clamp(lines, 1, rows))
+}
+
+/// Transparency shows this gray, as in hand/picture.blood.
+fn over(v: u8, alpha: u8) -> u32 { (v.to_u32() * alpha.to_u32() + 24 * (255 - alpha.to_u32()) + 127) / 255 }
+
+fn pixel(p: [u8], at: u64) -> u32 { (over(p[at], p[at + 3]) << 16) | (over(p[at + 1], p[at + 3]) << 8) | over(p[at + 2], p[at + 3]) }
+
+fn decode(data: str, width: u64, rows: u64) -> (u64, Vec<(u32, u32)>) fails { image.Error, std.Malformed } {
+    let file = std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Strict)?
+    let header = image.inspect(file, image.Caps.default())?
+    // More would take the terminal's time for nothing.
+    if header.w.to_u64() * header.h.to_u64() > 16_000_000 { fail .Malformed }
+    let (columns, lines) = fitted(header.w.to_u64(), header.h.to_u64(), width, rows)
+    let small = image.resample(image.decode(file, image.Caps.default())?, columns.to_u32(), (lines * 2).to_u32(), .Bilinear)?
+    let p = small.pixels.view_of()
+    let out: Vec<(u32, u32)> = []
+    for row in 0..lines {
+        for column in 0..columns {
+            let at = (row * 2 * columns + column) * 4
+            out.push((pixel(p, at), pixel(p, at + columns * 4)))
+        }
+    }
+    (columns, out)
+}
+
+fn draw_picture(key: u64, data: str, width: u64, rows: u64) -> Drawn {
+    let found: Option<(u64, Vec<(u32, u32)>)> = try decode(data, width, rows)
+    match found {
+        .Some(f) => Drawn { key, width, columns: f.0, cells: f.1.clone() }
+        .None => Drawn { key, width, columns: 0, cells: [] }
+    }
+}
+
+fn say_instead(s: str) -> reading.Sheet { reading.beside([ink.Styled.of(s, .Muted)]) }
+
+fn picture_width(columns: u16) -> u64 { std.num.max(columns.to_u64(), 6) - 4 }
+
+/// Asks for the pictures that are not drawn for this width. After every change, because
+/// nothing that is asked for while drawing would be heard.
+pub fn want_pictures(mut a: App) {
+    let width = picture_width(if a.columns > 0 { a.columns } else { a.width })
+    if a.width == 0 { return }
+    for e in a.chat.entries {
+        if e is .Picture { data, key, .. } {
+            if a.drawing.contains((key, width)) { continue }
+            a.drawing.push((key, width))
+            a.asks.push(.Draw { key, data: data.clone(), width, rows: 15 })
+        }
+    }
+}
+
+/// The rows for a picture, and which drawn one fills them.
+fn picture_unit(a: App, key: u64) -> (reading.Sheet, Option<u64>) {
+    let width = picture_width(a.width)
+    if a.pictures.find_index({ p => p.key == key && p.width == width }) is .Some(i) {
+        let p = a.pictures[i].clone()
+        if p.cells.is_empty() { return (say_instead("[Image: it cannot be shown here]"), .None) }
+        let rows: Vec<ink.Styled> = []
+        for r in 0..p.cells.len() / p.columns { rows.push(ink.Styled.new()) }
+        return (reading.beside(rows), .Some(i))
+    }
+    (say_instead("Loading picture…"), .None)
+}
+
+fn drawn(mut a: App, move p: Drawn) {
+    // The one for another width is out of date.
+    let (key, width) = (p.key, p.width)
+    a.pictures = a.pictures.filter { x => x.key != key }
+    a.drawing = a.drawing.filter { d => d.0 != key || d.1 == width }
+    a.pictures.push(move p)
+    // Its unit was waiting. There are few pictures, so look for the first.
+    match a.chat.entries.find_index({ e => e is .Picture { .. } }) { .Some(i) => redo(mut a, i), .None => {} }
+}

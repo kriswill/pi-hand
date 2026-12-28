@@ -7,9 +7,11 @@ pub struct Item {
     /// Other words that find it, in lower case: its own, and its models'. Often empty.
     pub aliases: str,
     pub models: str,
+    /// The colour that the item stands for.
+    pub swatch: Option<u32>,
 }
 
-pub fn Item.new(name: str, description: str) -> Item { Item { name: name.clone(), description: description.clone(), aliases: "", models: "" } }
+pub fn Item.new(name: str, description: str) -> Item { Item { name: name.clone(), description: description.clone(), aliases: "", models: "", swatch: .None } }
 
 @derive(Copy, Eq)
 pub enum Mode {
@@ -196,7 +198,7 @@ pub fn Menu.press(mut m: Menu, key: Key, text: str) -> Answer {
 }
 
 /// One line of the list. `item` is what a click on it takes.
-pub struct Row { pub bright: str, pub faint: str, pub selected: bool, pub item: Option<u64> }
+pub struct Row { pub bright: str, pub faint: str, pub selected: bool, pub item: Option<u64>, pub swatch: Option<u32> = .None }
 
 fn note(text: str) -> Row { Row { bright: "", faint: text.clone(), selected: false, item: .None } }
 
@@ -238,7 +240,7 @@ pub fn Menu.rows(m: Menu, width: u64, height: u64) -> Vec<Row> {
             ("$name$gap", if m.mode == .Commands { m.commands[at].description.clone() } else { m.items[at].description.clone() })
         }
         let selected = i == m.index
-        out.push(Row { bright: if selected { " ❯ $bright" } else { "   $bright" }, faint, selected, item: .Some(at) })
+        out.push(Row { bright: if selected { " ❯ $bright" } else { "   $bright" }, faint, selected, item: .Some(at), swatch: if m.mode == .Choice { m.items[at].swatch } else { .None } })
     }
     for d in detail { out.push(note(" $d")) }
     if m.shown.is_empty() {
@@ -253,7 +255,7 @@ pub fn Menu.rows(m: Menu, width: u64, height: u64) -> Vec<Row> {
     out.truncate(limit)
     for r in mut out {
         r.bright = label.cut(r.bright, width)
-        r.faint = label.cut(r.faint, less(width, label.width(r.bright)))
+        r.faint = label.cut(r.faint, less(width, label.width(r.bright) + if r.swatch.is_some() { 3 } else { 0 }))
     }
     out
 }

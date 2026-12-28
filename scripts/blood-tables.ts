@@ -67,6 +67,13 @@ writeFileSync(
       ranges(/[\p{Ps}\p{Pi}]/u),
     ),
     table(
+      "IDEOGRAPHIC",
+      "East Asian scripts, whose words have no spaces between them.",
+      ranges(
+        /[\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}\p{Script_Extensions=Hangul}\p{Script_Extensions=Bopomofo}]/u,
+      ),
+    ),
+    table(
       "PUNCTUATION",
       "P outside ASCII, as first and last of each range.",
       ranges(/(?![!-~])\p{P}/u),

@@ -1,0 +1,141 @@
+/// Agrees with tui/theme.ts, tui/highlight.ts and tui/view-style.ts.
+namespace theme
+
+@derive(Copy, Eq, std.Show)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+fn rgb(r: u8, g: u8, b: u8) -> Rgb { Rgb { r, g, b } }
+
+pub const TANGERINE: Rgb = Rgb { r: 255, g: 149, b: 0 }
+
+@derive(Copy, Eq, std.Show)
+pub enum Mode { System, Light, Dark }
+
+pub fn Mode.name(m: Mode) -> str { match m { .System => "system", .Light => "light", .Dark => "dark" } }
+
+pub fn mode(name: str) -> Option<Mode> { match name { "system" => .Some(.System), "light" => .Some(.Light), "dark" => .Some(.Dark), _ => .None } }
+
+/// What the user chose. Saved for every session.
+@derive(Copy, Eq)
+pub struct Choice { pub mode: Mode, pub accent: Rgb }
+
+pub fn Choice.usual() -> Choice { Choice { mode: .System, accent: TANGERINE } }
+
+pub fn highlights() -> Vec<(str, Rgb)> {
+    [("tangerine", TANGERINE), ("violet", rgb(179, 139, 255)), ("blue", rgb(64, 147, 255)), ("teal", rgb(0, 174, 164)), ("green", rgb(55, 177, 92)), ("rose", rgb(241, 76, 128))]
+}
+
+fn two(v: u8) -> str {
+    let digits = "0123456789abcdef"
+    let hi = (v / 16).to_u64()
+    let lo = (v % 16).to_u64()
+    "${digits[hi..hi + 1]}${digits[lo..lo + 1]}"
+}
+
+pub fn Rgb.hex(c: Rgb) -> str { "#${two(c.r)}${two(c.g)}${two(c.b)}" }
+
+fn digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    if c >= 'a' && c <= 'f' { return .Some(c - 'a' + 10) }
+    .None
+}
+
+/// `12.5`, with nothing around it.
+fn number(s: str, fraction: bool) -> Option<f64> {
+    let whole = s.clone()
+    let part = ""
+    let point = std.text.find(s, ".") ?? s.len()
+    if point < s.len() {
+        whole = s[..point].clone()
+        part = s[point + 1..].clone()
+        if !fraction || part.is_empty() { return .None }
+    }
+    if whole.is_empty() || label.any("$whole$part", { c => c < '0' || c > '9' }) { return .None }
+    let out: f64 = 0.0
+    for i in 0..whole.len() { out = out * 10.0 + (whole.byte(i) - '0').to_f64() }
+    let unit: f64 = 0.1
+    for i in 0..part.len() {
+        out += (part.byte(i) - '0').to_f64() * unit
+        unit /= 10.0
+    }
+    .Some(out)
+}
+
+/// The three values in the brackets: with commas or with spaces, never both.
+fn channels(name: str, kind: str) -> Option<Vec<str>> {
+    if !name.starts_with("$kind(") || !name.ends_with(")") { return .None }
+    let inner = name[kind.len() + 1..name.len() - 1].clone()
+    let out: Vec<str> = []
+    if inner.contains(",") {
+        for p in inner.split(",") {
+            let one = label.trim(p)
+            if one.is_empty() || label.any(one, { c => label.is_space(c) }) { return .None }
+            out.push(one)
+        }
+    } else {
+        out = label.words(inner)
+    }
+    if out.len() == 3 { .Some(out) } else { .None }
+}
+
+fn channel(n: f64, turn: f64, level: f64, amplitude: f64) -> u8 {
+    let k = n + 12.0 + turn
+    while k >= 12.0 { k -= 12.0 }
+    let v = level - amplitude * std.num.max(-1.0, std.num.min(std.num.min(k - 3.0, 9.0 - k), 1.0))
+    (255.0 * v + 0.5).floor().to_u8()
+}
+
+fn hsl(h: f64, s: f64, l: f64) -> Option<Rgb> {
+    if s > 100.0 || l > 100.0 { return .None }
+    let level = l / 100.0
+    let amplitude = s / 100.0 * std.num.min(level, 1.0 - level)
+    let turn = (h - (h / 360.0).trunc() * 360.0) / 30.0
+    .Some(rgb(channel(0.0, turn, level, amplitude), channel(8.0, turn, level, amplitude), channel(4.0, turn, level, amplitude)))
+}
+
+/// A colour as people write it: a name, `#hex`, `rgb()` or `hsl()`.
+pub fn highlight(input: str) -> Option<Rgb> {
+    let name = label.trim(input).lower()
+    if name.len() > 96 { return .None }
+    if name.starts_with("#") {
+        let d: Vec<u8> = []
+        for i in 1..name.len() { d.push(digit(name.byte(i))?) }
+        if d.len() == 3 { return .Some(rgb(d[0] * 17, d[1] * 17, d[2] * 17)) }
+        return if d.len() == 6 { .Some(rgb(d[0] * 16 + d[1], d[2] * 16 + d[3], d[4] * 16 + d[5])) } else { .None }
+    }
+    if channels(name, "rgb") is .Some(c) {
+        let out: Vec<u8> = []
+        for s in c {
+            let v = number(s, false)?
+            if s.len() > 3 || v > 255.0 { return .None }
+            out.push(v.to_u8())
+        }
+        return .Some(rgb(out[0], out[1], out[2]))
+    }
+    if channels(name, "hsl") is .Some(c) {
+        if !c[1].ends_with("%") || !c[2].ends_with("%") { return .None }
+        let turn = if c[0].ends_with("deg") { c[0][..c[0].len() - 3].clone() } else { c[0].clone() }
+        let h = number(if turn.starts_with("-") { turn[1..].clone() } else { turn.clone() }, true)?
+        return hsl(if turn.starts_with("-") { 0.0 - h } else { h }, number(c[1][..c[1].len() - 1], true)?, number(c[2][..c[2].len() - 1], true)?)
+    }
+    for h in highlights() { if h.0 == name { return .Some(h.1) } }
+    .None
+}
+
+/// The saved choice. What is not valid is as if it were not there.
+pub fn read(text: str) -> Choice {
+    let out = Choice.usual()
+    if text.len() > 8192 { return out }
+    let c = std.json.Cursor.new(text)
+    out.mode = mode(std.json.Cursor.str_or(c, "mode", "") ?? "") ?? .System
+    out.accent = highlight(std.json.Cursor.str_or(c, "accent", "") ?? "") ?? TANGERINE
+    out
+}
+
+pub fn Choice.write(c: Choice) -> str { "{\"mode\":\"${c.mode.name()}\",\"accent\":\"${c.accent.hex()}\"}\n" }
+
+/// Whether COLORFGBG names a light background.
+pub fn light_ground(value: str) -> bool {
+    let last = label.trim(value[(try std.text.rfind(value, ";")).ok().map({ move i => i + 1 }) ?? 0..])
+    last == "7" || last == "9" || (last.len() == 2 && last.starts_with("1") && last.byte(1) >= '0' && last.byte(1) <= '5')
+}

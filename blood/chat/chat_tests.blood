@@ -57,17 +57,17 @@ test "a streamed reply is replaced by its finished message" {
     feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"Hello\"}]}}")?
     feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
     assert c.partial.is_empty() && !c.busy()
-    assert c.entries.len() == 1 && c.entries[0] == .Reply { text: "Hello" }
+    assert c.entries.len() == 2 && c.entries[1] is .Finished { outcome: .Completed, .. } && c.entries[0] == .Reply { text: "Hello", whole: "Hello" }
 }
 
 test "a result lands on its own call" {
     let c = ready()?
     feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"toolCall\",\"id\":\"a\",\"name\":\"bash\",\"arguments\":{\"description\":\"List files\"}},{\"type\":\"toolCall\",\"id\":\"b\",\"name\":\"bash\",\"arguments\":{}}]}}")?
     c.changed = c.entries.len()
-    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"a\",\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no\"}]}}")?
-    assert c.entries[0] == .Tool { id: "a", title: "List files", output: "no", outcome: .Failed }
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"toolName\":\"bash\",\"toolCallId\":\"a\",\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"no\"}]}}")?
+    assert c.entries[0] is .Tool { id: "a", call } && call.label == "List files" && call.intent && call.output == .Some("no") && call.failed
     assert c.changed == 0
-    assert c.entries[1] == .Tool { id: "b", title: "bash", output: "", outcome: .Running }
+    assert c.entries[1] is .Tool { id: "b", call } && call.label == "No Bash description" && call.output.is_none()
 }
 
 test "only one question is on screen, and only its answer goes to Pi" {
@@ -215,7 +215,7 @@ test "history that comes during a run is read again after it" {
     feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
     assert !c.ready
     session(mut c, "t", user("a"))?
-    assert c.ready && c.entries.len() == 1
+    assert c.ready && c.entries.len() == 2
 }
 
 test "a session that does not load takes no prompt until it is read again" {
@@ -237,10 +237,10 @@ test "settling clears the partial reply, and failures are shown" {
     feed(mut c, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"Hal\"}}")?
     feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
     assert c.partial.is_empty() && c.entries.len() == 2
-    assert c.entries[0] == .Note { text: "lost", error: true } && c.entries[1] == .Note { text: "Interrupted", error: false }
+    assert c.entries[0] == .Note { text: "lost", error: true } && c.entries[1] is .Finished { outcome: .Interrupted, .. }
     feed(mut c, "{\"type\":\"agent_start\"}")?
     feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":false}")?
-    assert c.entries.len() == 2
+    assert c.entries.len() == 3
 }
 
 test "our extension learns once that no prompts wait here" {

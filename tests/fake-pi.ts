@@ -1,5 +1,5 @@
 // A scripted Pi that misbehaves as FAKE_PI says. Started by native-failures.ts.
-import { appendFileSync, writeSync } from "node:fs";
+import { appendFileSync, readFileSync, writeSync } from "node:fs";
 import { objectJSON } from "../src/values.ts";
 import type { JsonObject } from "../src/values.ts";
 
@@ -30,6 +30,17 @@ const prompts: Record<string, () => void> = {
       success: false,
       error: "No API key",
     });
+  },
+  picture() {
+    reply("prompt", { disposition: "started" });
+    const data = readFileSync(process.env.FAKE_PICTURE ?? "", "base64");
+    for (const content of [
+      [{ type: "image", data, mimeType: "image/png" }],
+      [{ type: "image", data: "AAAA", mimeType: "image/png" }],
+    ]) {
+      send({ type: "message_end", message: { role: "user", content } });
+    }
+    send({ type: "agent_settled", aborted: false });
   },
   handled() {
     reply("prompt", { disposition: "handled" });
