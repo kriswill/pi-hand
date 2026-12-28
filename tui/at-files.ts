@@ -125,7 +125,10 @@ export async function listFiles(
 ): Promise<Files> {
   const git = await findGit(cwd, path);
   const out = git && (await runGit(git, cwd));
-  return out === undefined ? walk(cwd) : parseGit(out);
+  // Empty also when a larger repository ignores this folder.
+  return out || (out === "" && (await about(posix.join(cwd, ".git"))))
+    ? parseGit(out)
+    : walk(cwd);
 }
 
 // Without case, and an accent typed as one character finds the two of macOS.

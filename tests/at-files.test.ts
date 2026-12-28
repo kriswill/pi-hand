@@ -270,6 +270,14 @@ test("an empty answer from Git is an answer", async () => {
   expect((await listFiles(dir)).paths).toEqual([]);
 });
 
+test("a folder that a larger repository ignores is read without Git", async () => {
+  const home = folder(".gitignore", "orchard/src/pump.ts");
+  writeFileSync(join(home, ".gitignore"), "*\n");
+  git(home, "init", "-q");
+  const { paths } = await listFiles(join(home, "orchard"));
+  expect(paths).toEqual(["src/", "src/pump.ts"]);
+});
+
 test("a prepared repository cannot start a program to fetch what it lacks", async () => {
   const dir = folder("a.ts", "deep/b.ts");
   git(dir, "init", "-q");
