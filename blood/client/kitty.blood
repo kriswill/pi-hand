@@ -117,6 +117,23 @@ fn spots(a: App) -> Vec<(u64, Spot)> {
     out
 }
 
+/// Terminals drop what they have too much of, and do not say so. Frees the oldest that are
+/// not on screen instead, before another comes. They are sent again when they come back.
+fn make_room(mut out: std.bytes.Bytes, mut kept: Vec<Sent>, coming: u64) {
+    let all = coming
+    for s in kept { all += s.bytes }
+    let left: Vec<Sent> = []
+    for s in std.mem.take(mut kept) {
+        if all > PICTURES && s.at.is_none() {
+            all -= s.bytes
+            forget(mut out, s.id)
+        } else {
+            left.push(move s)
+        }
+    }
+    kept = move left
+}
+
 /// Tells the terminal what changed since the last frame. The host calls it right before
 /// the next one is drawn.
 pub fn place_pictures(mut a: App) {
@@ -127,8 +144,9 @@ pub fn place_pictures(mut a: App) {
     let kept: Vec<Sent> = []
     let seen = spots(a)
     if std.mem.take(mut a.upload) is .Some(u) {
-        // One that has to move or go now cannot wait for the rest.
-        let still = !a.placed_again && a.sent.all { s => s.at.is_none() || seen.any { x => s.at == .Some(x.1) } }
+        // One that has to move or go now cannot wait for the rest. One that is only to be
+        // placed again can.
+        let still = a.sent.all { s => s.at.is_none() || seen.any { x => s.at == .Some(x.1) } }
         if !transmit(mut out, mut u, if still { SLICE } else { std.u64.MAX }) {
             a.upload = .Some(move u)
             a.for_terminal.push_bytes(out.view_of())
@@ -158,6 +176,7 @@ pub fn place_pictures(mut a: App) {
     for x in seen {
         if taken.contains(x.0) { continue }
         let .Some(i) = a.units[x.0].picture else { continue }
+        make_room(mut out, mut kept, a.pictures[i].w * a.pictures[i].h * 4)
         a.next_picture = if a.next_picture >= 0xffff_fff0 { 1 } else { a.next_picture + 1 }
         let id = a.next_picture
         let u = Upload { id, png: a.pictures[i].png.clone(), at: 0 }
@@ -169,21 +188,7 @@ pub fn place_pictures(mut a: App) {
             break
         }
     }
-    // Terminals drop what they have too much of, and do not say so. Free the oldest that is
-    // not on screen instead. It is sent again when it comes back.
-    let all: u64 = 0
-    for s in kept { all += s.bytes }
-    a.sent = []
-    let coming = match a.upload { .Some(u) => u.id, .None => 0 }
-    // No other command may follow the first part of one.
-    for s in move kept {
-        if all > PICTURES && s.at.is_none() && coming == 0 {
-            all -= s.bytes
-            forget(mut out, s.id)
-        } else {
-            a.sent.push(move s)
-        }
-    }
+    a.sent = move kept
     a.placed_again = false
     if out.is_empty() { return }
     // The renderer knows where it left the cursor. Put it back there.

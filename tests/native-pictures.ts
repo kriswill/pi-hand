@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { PhotonImage } from "@silvia-odwyer/photon-node";
 import { detectCapabilities } from "@earendil-works/pi-tui";
 import type { JsonObject } from "../src/values.ts";
@@ -90,6 +91,41 @@ function pixels(file: Uint8Array) {
     image.free();
   }
 }
+function chunk(type: string, body: Uint8Array) {
+  const out = Buffer.alloc(12 + body.length);
+  out.writeUInt32BE(body.length, 0);
+  out.write(type, 4, "latin1");
+  out.set(body, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + body.length)), 8 + body.length);
+  return out;
+}
+/** A gray PNG with its data in pieces of that many bytes. */
+function gray(width: number, height: number, piece: number, data?: Buffer) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  const packed = data ?? deflateSync(Buffer.alloc((width + 1) * height));
+  const parts: Array<Buffer> = [];
+  for (let at = 0; at < packed.length; at += piece) {
+    parts.push(chunk("IDAT", packed.subarray(at, at + piece)));
+  }
+  return Buffer.concat([
+    Buffer.from("89504e470d0a1a0a", "hex"),
+    chunk("IHDR", header),
+    ...parts,
+    chunk("IEND", new Uint8Array()),
+  ]);
+}
+/** A photo wider than any screen. */
+function wide() {
+  const image = new PhotonImage(new Uint8Array(5000 * 100 * 4), 5000, 100);
+  try {
+    return image.get_bytes_jpeg(90);
+  } finally {
+    image.free();
+  }
+}
 /** Files, the room for them, and their size in cells of 10 by 20 pixels. */
 export function files() {
   const image = PhotonImage.new_from_byteslice(png);
@@ -103,6 +139,16 @@ export function files() {
         rows: 20,
         cells: "41 6",
       },
+      { file: wide(), width: 60, rows: 20, cells: "60 1", size: "3840 76" },
+      // Large, in many pieces, and not a picture at all inside.
+      { file: gray(4200, 4000, 65_536), width: 60, rows: 20, cells: "42 20" },
+      { file: gray(2400, 2000, 1), width: 60, rows: 20, cells: "48 20" },
+      {
+        file: gray(100, 100, 99, Buffer.from("no picture")),
+        width: 60,
+        rows: 20,
+        cells: "",
+      },
       { file: png, width: 20, rows: 20, cells: "20 3" },
       { file: png, width: 60, rows: 2, cells: "15 2" },
       { file: image.get_bytes_webp(), width: 60, rows: 20, cells: "41 6" },
@@ -113,9 +159,18 @@ export function files() {
   }
 }
 export function checkFile(
-  { file, cells }: ReturnType<typeof files>[number],
+  { file, cells, size: smaller }: ReturnType<typeof files>[number],
   [size, shown, sent = ""]: Array<string>,
 ) {
+  if (!cells) {
+    assert.deepEqual([shown, sent], ["0 0", ""]);
+    return;
+  }
+  if (smaller) {
+    const { size: got } = pixels(Buffer.from(sent, "base64"));
+    assert.deepEqual([size, shown, got], [smaller, cells, smaller]);
+    return;
+  }
   const before = pixels(file);
   assert.equal(size, before.size);
   assert.equal(shown, cells);

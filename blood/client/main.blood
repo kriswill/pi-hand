@@ -33,7 +33,8 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
         // On the screen's thread, so it cannot land inside a frame.
         if !write_terminal(a.for_terminal.view_of()) {
             a.copy_ok = false
-            lost(mut a)
+            a.sent = []
+            a.upload = .None
         }
         a.for_terminal.clear()
     }
@@ -44,11 +45,9 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     alarm.store(if next == std.u64.MAX { 0 } else { next }, .Release)
 }
 
-/// How long the terminal may read nothing before it counts as gone.
-const TAKES: i32 = 5000
-
-/// All of it, or false. Whoever started us may have left the terminal so that a write
-/// stops when it cannot take more. Half a picture would swallow what comes after it.
+/// All of it, or false if the terminal has gone. Whoever started us may have left it so
+/// that a write stops when it cannot take more. Then this waits, as the runtime does for a
+/// frame: half a picture would swallow what comes after it.
 fn write_terminal(bytes: [u8]) -> bool needs { std.sys.Stdio, std.os.Libc } {
     if std.os.windows() { return (try std.sys.Stdio.write_out(bytes)).is_ok() }
     let at: u64 = 0
@@ -60,19 +59,12 @@ fn write_terminal(bytes: [u8]) -> bool needs { std.sys.Stdio, std.os.Libc } {
             }
             .Err(e) => {
                 if e.code == std.os.EINTR { continue }
-                if e.code != std.os.EAGAIN || std.os.term_poll(1, std.os.POLLOUT, TAKES) == 0 { return false }
+                if e.code != std.os.EAGAIN { return false }
+                let _ = std.os.term_poll(1, std.os.POLLOUT, 1000)
             }
         }
     }
     true
-}
-
-/// Ends the command that was cut off, and starts again with the pictures.
-fn lost(mut a: App) needs { std.sys.Stdio, std.os.Libc } {
-    a.for_terminal.clear()
-    a.for_terminal.push_str("\x1b\\\x1b8")
-    forget_pictures(mut a)
-    let _ = write_terminal(a.for_terminal.view_of())
 }
 
 /// Drawing cannot place pictures. Wakes the screen to do it now, and to prepare them for

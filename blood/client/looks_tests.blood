@@ -403,3 +403,39 @@ test "pictures are placed again after a frame, without another one" {
     place_pictures(mut a)
     assert written(mut a).contains("a=p") && !a.overwritten
 }
+
+test "a picture that is only placed again does not hurry one that is on its way" {
+    let a = pictured("QUJD")?
+    place_pictures(mut a)
+    a.chat.entries.push(.Picture { data: "BBBB", key: 8 })
+    // The first is cut off at the top.
+    let _ = seen_at(mut a, 60, 22)
+    a.resized = false
+    a.resting_at = 0
+    want_pictures(mut a)
+    let now = room(a)
+    for key in [7u64, 8] {
+        let png = if key == 7 { "QUJD" } else { std.text.repeat("A", SLICE * 9) }
+        let _ = update(mut a, .Drawn { picture: Drawn { key, room: now, columns: 20, rows: 10, w: 200, h: 200, png, cells: [] } })
+    }
+    place_pictures(mut a)
+    let _ = written(mut a)
+    assert a.upload.is_some()
+    a.overwritten = true
+    let _ = update(mut a, .Alarm)
+    place_pictures(mut a)
+    assert a.upload.is_some() && a.placed_again && written(mut a).len() < SLICE * 2
+    // One that moves cannot wait.
+    a.list.scroll_by(-1, a.rows)
+    place_pictures(mut a)
+    assert a.upload.is_none() && written(mut a).len() > SLICE * 6
+}
+
+test "the oldest pictures off screen go before another comes" {
+    let out = std.bytes.Bytes.new()
+    let r = Room { width: 76, rows: 19, canvas: Canvas.usual() }
+    let kept: Vec<Sent> = []
+    for id in [1u64, 2, 3] { kept.push(Sent { key: id, room: r, bytes: PICTURES / 3, id: id.to_u32(), at: if id == 1 { .Some(Spot { line: 1, skip: 0, rows: 1 }) } else { .None } }) }
+    make_room(mut out, mut kept, PICTURES / 3)
+    assert kept.map({ s => s.id }) == [1, 3] && std.text.from_utf8_lossy(out.view_of()).contains("i=2,")
+}

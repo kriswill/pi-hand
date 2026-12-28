@@ -66,7 +66,11 @@ fn over(v: u8, alpha: u8) -> u32 { (v.to_u32() * alpha.to_u32() + 24 * (255 - al
 
 fn pixel(p: [u8], at: u64) -> u32 { (over(p[at], p[at + 3]) << 16) | (over(p[at + 1], p[at + 3]) << 8) | over(p[at + 2], p[at + 3]) }
 
-fn blocks(source: image.Image, columns: u64, lines: u64) -> Vec<(u32, u32)> fails { image.Error } {
+/// Blood's filters take no more than 32 megapixels.
+const FILTERED: u64 = 32_000_000
+
+fn blocks(move source: image.Image, columns: u64, lines: u64) -> Vec<(u32, u32)> fails { image.Error } {
+    if source.w.to_u64() * source.h.to_u64() > FILTERED { source = image.resize_with_cap(source, source.w / 2 + 1, source.h / 2 + 1, PIXELS)? }
     let small = image.resample(source, columns.to_u32(), (lines * 2).to_u32(), .Bilinear)?
     let p = small.pixels.view_of()
     let out: Vec<(u32, u32)> = []
@@ -82,6 +86,7 @@ fn blocks(source: image.Image, columns: u64, lines: u64) -> Vec<(u32, u32)> fail
 /// 200 MB decoded. Kitty itself takes no more than 10,000 pixels a side.
 const PIXELS: u64 = 50_000_000
 const SIDE: u64 = 10_000
+const SCREEN: u64 = 3840
 
 fn caps() -> image.Caps { image.Caps { max_pixels: PIXELS, max_chunks: 1_000_000 } }
 
@@ -114,10 +119,24 @@ fn prepare(key: u64, data: str, room: Room) -> Drawn fails { image.Error, std.Ma
     if !room.canvas.kitty {
         out.cells = blocks(image.decode(file, caps())?, columns, rows)?
     } else if png {
+        // The terminal could not say that it cannot read it.
+        let _ = image.decode(file, caps())?
         // Its own bytes: no pixel or colour profile is lost.
         out.png = data.clone()
     } else {
-        out.png = std.enc.base64_str(image.png_encode(image.decode(file, caps())?)?, .Standard)
+        // As a PNG a photo is many times larger. More pixels than a screen has would only
+        // take long to send.
+        let whole = image.decode(file, caps())?
+        let most = std.num.max(w, h)
+        if most > SCREEN {
+            whole = image.resize_with_cap(whole, std.num.max(w * SCREEN / most, 1).to_u32(), std.num.max(h * SCREEN / most, 1).to_u32(), PIXELS)?
+            out.w = whole.w.to_u64()
+            out.h = whole.h.to_u64()
+            let (columns, rows) = fitted(out.w, out.h, room)
+            out.columns = columns
+            out.rows = rows
+        }
+        out.png = std.enc.base64_str(image.png_encode(whole)?, .Standard)
     }
     out
 }

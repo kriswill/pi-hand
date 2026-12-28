@@ -90,6 +90,19 @@ fn notice(since: u64, inbox: std.sync.Channel<Msg>, waker: terminal.Waker) needs
     let _ = waker.wake()
 }
 
+/// Waits for Pi's end, and wakes the screen meanwhile. Answers whether Pi has ended.
+fn ends(mut child: std.sys.IoChild, limit: u64, inbox: std.sync.Channel<Msg>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) -> bool needs { std.sys.Clock, terminal.TermWakeSys } {
+    let until = std.sys.Clock.now() + limit
+    loop {
+        let since = std.sys.Clock.now()
+        if (std.sys.IoChild.wait_within(mut child, POLL) ?? .None).is_some() { return true }
+        notice(since, inbox, waker)
+        // Pi has to end also when the screen no longer listens.
+        let _ = ring(alarm, inbox, waker)
+        if std.sys.Clock.now() >= until { return false }
+    }
+}
+
 /// Pi has gone, but the screen goes on until the user quits.
 fn stay(inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, terminal.TermWakeSys } {
     loop {
@@ -110,6 +123,8 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
         chunk.clear()
         let since = std.sys.Clock.now()
         let got = try std.sys.IoChild.read_stdout_within(mut child, mut chunk, POLL)
+        // Before anything that can wait for the screen.
+        notice(since, inbox, waker)
         match got {
             .Ok(0) => {
                 listen(mut child, mut errors, POLL)
@@ -119,7 +134,6 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
             .Ok(_) => if forward(mut lines, chunk.view_of(), inbox, waker) is .Some(why) { return why }
             .Err(e) => if e.kind is .TimedOut | .WouldBlock {} else { return "its output failed" }
         }
-        notice(since, inbox, waker)
         listen(mut child, mut errors, 0)
         if !ring(alarm, inbox, waker) { return "closed" }
         let open = loop {
@@ -151,10 +165,10 @@ pub fn run_pi(program: str, args: Vec<str>, env: Vec<str>, inbox: std.sync.Chann
             pid.store(std.sys.IoChild.pid(child).to_u64(), .Release)
             let reason = exchange(mut child, inbox, outbox, waker, alarm)
             std.sys.IoChild.close_stdin(mut child)
-            if (std.sys.IoChild.wait_within(mut child, GRACE) ?? .None).is_none() {
+            if !ends(mut child, GRACE, inbox, waker, alarm) {
                 let asked = try std.sys.Process.kill(std.sys.IoChild.pid(child).to_u64(), std.os.SIGTERM)
                 if asked.is_err() { reason.push(" (and could not be asked to finish)") }
-                let _ = std.sys.IoChild.wait_within(mut child, FORCE) ?? .None
+                let _ = ends(mut child, FORCE, inbox, waker, alarm)
             }
             // Its number may belong to another process once it is gone.
             pid.store(0, .Release)
