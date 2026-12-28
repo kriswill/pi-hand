@@ -1,6 +1,6 @@
 /// A question over the whole screen: yes or no, or one of a list. Agrees with
 /// tui/confirmation.ts and tui/dialog.ts: it is shown whole or not at all, Escape is no
-/// answer, and an Enter that was meant for the prompt never says yes.
+/// answer, and what was meant for the prompt never says yes.
 namespace client
 
 const CARD: u16 = 100
@@ -8,6 +8,7 @@ const NARROWEST: u16 = 32
 
 fn close_question(mut a: App) {
     a.picked = .None
+    a.typed = ""
     a.readable = false
     a.deadline = 0
 }
@@ -36,20 +37,40 @@ fn question_key(mut a: App, code: u32, mods: u8) -> tui.Action {
     let n = match a.chat.asked { .Some(q) => q.options.len(), .None => 0 }
     // Nobody can agree to what they could not read.
     if !a.readable || n == 0 || (mods != 0 && code != terminal.KEY_TAB) { return .Redraw }
-    if code == terminal.KEY_ENTER || code == ' ' {
+    if code == terminal.KEY_ENTER {
         let picked = a.picked
         if picked.is_some() { answer_question(mut a, picked) }
         return .Redraw
     }
-    if code == terminal.KEY_UP || code == terminal.KEY_LEFT || code == 'h' || code == 'k' {
-        a.picked = .Some(((a.picked ?? 0) + n - 1) % n)
-    } else if code == terminal.KEY_DOWN || code == terminal.KEY_RIGHT || code == terminal.KEY_TAB || code == 'l' || code == 'j' {
-        a.picked = .Some(match a.picked { .Some(i) => (i + 1) % n, .None => 0 })
-    } else if code >= '1' && code <= '9' && (code - '1').to_u64() < n {
-        a.picked = .Some((code - '1').to_u64())
+    let up = code == terminal.KEY_UP || code == terminal.KEY_LEFT
+    if up || code == terminal.KEY_DOWN || code == terminal.KEY_RIGHT || code == terminal.KEY_TAB {
+        a.typed = ""
+        a.picked = .Some(match a.picked { .Some(i) => (i + if up { n - 1 } else { 1 }) % n, .None => if up { n - 1 } else { 0 } })
+        return .Redraw
     }
+    // The question can come in the middle of a sentence. Only a number by itself picks.
+    if code == terminal.KEY_BACKSPACE {
+        a.typed = ""
+    } else if a.typed.len() < 8 {
+        a.typed.push(if code >= '0' && code <= '9' { "${code - '0'}" } else { "x" })
+    }
+    a.picked = numbered(a.typed, q_sure(a), n)
     .Redraw
 }
+
+/// What the typed keys pick: a whole number from a list, and nothing else.
+fn numbered(typed: str, sure: bool, n: u64) -> Option<u64> {
+    if sure { return .Some(0) }
+    let i: u64 = 0
+    if typed.starts_with("0") { return .None }
+    for at in 0..typed.len() {
+        if typed.byte(at) == 'x' { return .None }
+        i = i * 10 + (typed.byte(at) - '0').to_u64()
+    }
+    if i > 0 && i <= n { .Some(i - 1) } else { .None }
+}
+
+fn q_sure(a: App) -> bool { match a.chat.asked { .Some(q) => q.sure, .None => false } }
 
 /// The first line stands out. An extension can put everything in the title.
 fn parts(q: chat.Question) -> (str, str) {
@@ -69,9 +90,12 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     if q.sure { needs += 1 } else { for o in q.options { needs += height(o, body - 5) } }
     a.readable = v.width() >= NARROWEST && needs <= v.height().to_i64()
     if !a.readable {
+        a.typed = ""
         a.picked = if q.sure { .Some(0) } else { .None }
-        v.text(if v.width() < NARROWEST { "Esc cancels · Needs $NARROWEST columns" } else { "Esc cancels · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
-        v.text("Input blocked. Resize to review.", .{ wrap: true, width: .Fill })
+        v.col(tui.Box { width: .Fill }) { mut v =>
+            v.text(if v.width() < NARROWEST { "Esc cancels · Needs $NARROWEST columns" } else { "Esc cancels · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
+            v.text("Input blocked. Resize to review.", .{ wrap: true, width: .Fill })
+        }
         return
     }
     let picked = a.picked

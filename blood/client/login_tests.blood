@@ -41,7 +41,6 @@ test "in a list nothing is picked until the user picks it" {
     assert a.chat.outbox.is_empty()
     let _ = tap(mut a, '2')
     assert seen_at(mut a, 60, 20).contains("❯ 2. Yes")
-    let _ = tap(mut a, '9')
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"Yes\"}"]
 }
@@ -141,4 +140,36 @@ test "two copies of pi-hand end the client only before Pi has said anything" {
     assert a.leaving == .Conflict { line: line.clone() }
     let b = ready()?
     assert update(mut b, .Ended { reason: line }) == .Redraw
+}
+
+fn type_all(mut a: App, text: str) { for c in text.chars() { let _ = tap(mut a, c) } }
+
+test "a sentence typed into a question does not answer it" {
+    for text in ["all good", "tell me", "hello world", "look at 2 files", "step 2", "12", "20", "02"] {
+        let a = ready()?
+        feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"select\",\"title\":\"Use them?\",\"options\":[\"No\",\"Yes\"]}")?
+        let _ = seen_at(mut a, 60, 20)
+        type_all(mut a, text)
+        let _ = tap(mut a, terminal.KEY_ENTER)
+        assert a.chat.outbox.is_empty()
+        let b = ready()?
+        confirm(mut b, "m", 0)?
+        let _ = seen_at(mut b, 60, 20)
+        type_all(mut b, text)
+        assert b.chat.outbox.is_empty() && b.picked == .Some(0)
+    }
+}
+
+test "a question that does not fit says how to leave it" {
+    let a = ready()?
+    confirm(mut a, std.text.repeat("one more line\n", 30), 0)?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("Esc cancels · Needs 3") && seen.contains("Input blocked")
+}
+
+test "clearing /login with a key does not remember the key" {
+    let a = ready()?
+    let _ = a.editor.insert("/login sk-secret")
+    let _ = on_event(mut a, .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert a.editor.is_empty() && a.past.is_empty()
 }

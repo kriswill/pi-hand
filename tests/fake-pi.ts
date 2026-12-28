@@ -61,7 +61,7 @@ function answer(command: JsonObject) {
       return reply("get_state", { sessionId: "s" });
     case "get_messages":
       reply("get_messages", { messages });
-      return messages.length ? undefined : say("READY");
+      return messages.length || mode === "login" ? undefined : say("READY");
     case "get_commands":
       reply("get_commands", { commands: [] });
       return mode === "hung" ? hang() : undefined;
@@ -72,6 +72,12 @@ function answer(command: JsonObject) {
   }
 }
 
+if (process.argv[2] === "auth") {
+  // Reads no keys, so Ctrl+C is a signal. It ends this process, not the client.
+  log(`auth ${process.pid}`);
+  process.stdout.write("PI SIGNS IN\n");
+  await Bun.sleep(60_000);
+}
 log(`pid ${process.pid}`);
 process.on("SIGTERM", () => {
   log("SIGTERM");

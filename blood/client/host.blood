@@ -7,6 +7,8 @@ const GIT_OUTPUT: u64 = 134_217_728
 /// Loading Pi takes most of it.
 const PROVIDER_TIME: u64 = 15_000_000_000
 const PROVIDER_OUTPUT: u64 = 8_388_608
+/// How long the user may wait for it when they quit.
+const PROVIDER_POLL: u64 = 50_000_000
 const WALK_TIME: u64 = 1_000_000_000
 const WALK_LIMIT: u64 = 50_000
 /// A picture is one line of a saved session.
@@ -234,17 +236,29 @@ pub fn list_files(site: Site, stop: () -> bool) -> files.Listing needs { std.sys
 }
 
 /// Only Pi's own code knows them. It reads files and asks no server.
-fn list_providers(site: Site) -> Option<Vec<Provider>> needs { std.sys.Process } {
+fn list_providers(site: Site, stop: () -> bool) -> Option<Vec<Provider>> needs { std.sys.Clock, std.sys.Process } {
     if site.providers.is_empty() { return .None }
     let command = std.sys.command(site.providers[0])
     command.args = site.providers[1..].to_vec()
     command.cwd = site.cwd.clone()
-    command.timeout_ns = PROVIDER_TIME
     command.env = .Some(site.env.clone())
-    let .Ok(out) = try std.sys.run_bytes(command, PROVIDER_OUTPUT) else { return .None }
-    if out.timed_out || out.truncated || !(out.status is .Code(0)) { return .None }
+    let .Ok(child) = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }) else { return .None }
+    let said = std.bytes.Bytes.new()
+    let end = std.sys.Clock.now() + PROVIDER_TIME
+    loop {
+        let ended = match try std.sys.IoChild.read_stdout_within(mut child, mut said, PROVIDER_POLL) {
+            .Ok(n) => n == 0
+            .Err(e) => !(e.kind is .TimedOut | .WouldBlock)
+        }
+        if ended { break }
+        if stop() || said.len() > PROVIDER_OUTPUT || std.sys.Clock.now() > end {
+            std.sys.IoChild.abort(move child)
+            return .None
+        }
+    }
+    if !((try std.sys.IoChild.wait(move child)).ok() is .Some(.Code(0))) { return .None }
     let found: Vec<Provider> = []
-    for line in std.text.from_utf8_lossy(out.stdout).lines() {
+    for line in std.text.from_utf8_lossy(said.view_of()).lines() {
         let c = std.json.Cursor.new(line)
         let name = string(c, "name")
         if !name.is_empty() { found.push(Provider { name, description: string(c, "description"), aliases: string(c, "aliases"), models: string(c, "models"), args: strings(c, "args") }) }
@@ -260,7 +274,7 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg
             .ListFiles => .Files { listing: list_files(site, { => jobs.is_closed() }) }
             .ReadFolder { dir } => .Folder { dir: dir.clone(), names: files.ordered(read_folder(dir, true)) }
             .ListSessions { current } => .Sessions { saved: project_sessions(site, current, { => jobs.is_closed() }) }
-            .ListProviders => .Providers { found: list_providers(site) }
+            .ListProviders => .Providers { found: list_providers(site, { => jobs.is_closed() }) }
             _ => continue
         }
         if inbox.send(move answer).is_err() { return }

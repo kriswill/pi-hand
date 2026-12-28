@@ -132,8 +132,9 @@ fn offer_resume(g: Given, l: launch.Launch, site: Site, session: (str, str)) nee
     print(std.text.join(words, " "))?
 }
 
-/// Pi signs in with the terminal to itself. Ctrl+C there is for Pi, not for the client.
-fn sign_in_with_pi(g: Given, site: Site, name: str, args: Vec<str>) -> bool needs { std.sys.Process, std.sys.Signals, std.sys.Stdio } fails { std.sys.IoError } {
+/// Pi signs in with the terminal to itself. `guarded` keeps Ctrl+C there from ending the
+/// client too.
+fn sign_in_with_pi(g: Given, site: Site, name: str, args: Vec<str>) -> bool needs { std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     print("Pi sign-in · ${label.one_line(name)} · Ctrl+C to cancel. Wait for Pi’s new prompt below before entering anything.")?
     let command = std.sys.command(g.program)
     command.args = g.before.clone()
@@ -142,16 +143,13 @@ fn sign_in_with_pi(g: Given, site: Site, name: str, args: Vec<str>) -> bool need
     command.args.append_cloned(args)
     command.cwd = site.cwd.clone()
     command.env = .Some(site.env.clone())
-    let watcher: Option<std.sys.SignalWatcher> = try std.sys.Signals.open([.Int])
-    let done = match try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }) {
+    match try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }) {
         .Ok(child) => (try std.sys.IoChild.wait(move child)).ok() is .Some(.Code(0))
         .Err(_) => {
             std.sys.Stdio.eprintln("Could not start Pi.")
             false
         }
     }
-    if move watcher is .Some(w) { if (try std.sys.SignalWatcher.close(move w)).is_err() { std.sys.Stdio.eprintln("Ctrl+C may not stop pi-hand any more.") } }
-    done
 }
 
 /// Another copy of pi-hand is in the way. Leaving out every extension also leaves out
@@ -169,8 +167,10 @@ fn without_extensions(line: str) -> bool needs { std.sys.Stdio } fails { std.sys
     std.text.from_utf8_lossy(typed.view_of()).trim() == "yes"
 }
 
-/// Until the user quits: signing in ends one run, and the next goes on.
-fn session(g: Given, move site: Site, move l: launch.Launch, expected: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+enum End { Quit, Broken, Conflict { line: str } }
+
+/// Runs the client until the user quits: signing in ends one run, and the next goes on.
+fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
     let signed_in: Option<bool> = .None
     loop {
         let own = l.args.clone()
@@ -184,22 +184,43 @@ fn session(g: Given, move site: Site, move l: launch.Launch, expected: str) -> u
         app.fixed = l.args.any({ x => x == "--session" || x == "--continue" })
         app.signed_in = signed_in
         let end = interactive(g.program, args, site, move app)
-        if end.status != 0 { return 1 }
+        if end.status != 0 { return .Broken }
         match end.leaving {
             .Quit => {
                 if end.session is .Some(s) { offer_resume(g, l, site, s)? }
-                return 0
+                return .Quit
             }
             .SignIn { name, args } => signed_in = .Some(sign_in_with_pi(g, site, name, args)?)
-            .Conflict { line } => {
-                if l.args.contains("--no-extensions") {
-                    std.sys.Stdio.eprintln(label.one_line(line))
-                    return 1
-                }
-                if !without_extensions(line)? { return 1 }
-                l.args.push("--no-extensions")
-            }
+            .Conflict { line } => return .Conflict { line }
         }
+    }
+}
+
+/// Keeps Ctrl+C from ending the client while Pi signs in. The client reads the key itself,
+/// so it only matters there. Linux blocks the signal per thread: this has to come before
+/// the client starts any.
+fn guarded(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+    let watcher = std.sys.Signals.open([.Int])?
+    let end = try rounds(g, site, l, expected)
+    // One that was for Pi must not end the client now.
+    while ((try std.sys.Signals.try_recv(watcher)).ok() ?? .None).is_some() {}
+    std.sys.SignalWatcher.close(move watcher)?
+    end?
+}
+
+fn session(g: Given, site: Site, move l: launch.Launch, expected: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+    loop {
+        let line = match guarded(g, site, l, expected)? {
+            .Quit => return 0
+            .Broken => return 1
+            .Conflict { line } => line
+        }
+        if l.args.contains("--no-extensions") {
+            std.sys.Stdio.eprintln(label.one_line(line))
+            return 1
+        }
+        if !without_extensions(line)? { return 1 }
+        l.args.push("--no-extensions")
     }
 }
 
@@ -245,6 +266,6 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
             std.sys.Stdio.eprintln("pi-hand requires an interactive terminal.")
             return 1
         }
-        session(g, move site, move l, expected)?
+        session(g, site, move l, expected)?
     }
 }

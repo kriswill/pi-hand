@@ -90,7 +90,8 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
         listen(mut child, mut errors, 0)
         let due = alarm.load(.Acquire)
         if due != 0 && std.sys.Clock.now() >= due {
-            alarm.store(0, .Release)
+            // The screen may have asked for another time by now.
+            let _ = alarm.compare_exchange(due, 0, .AcqRel, .Acquire)
             if inbox.send(.Alarm).is_err() { return "closed" }
             let _ = waker.wake()
         }

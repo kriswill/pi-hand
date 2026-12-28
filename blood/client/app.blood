@@ -118,6 +118,8 @@ pub struct App {
     pub leaving: Leaving,
     /// The answer that Enter gives, and whether the whole question is on screen.
     picked: Option<u64>,
+    /// The keys pressed on it since the last arrow.
+    typed: str,
     readable: bool,
     /// When nobody waits for the answer any more. 0 without a question.
     pub deadline: u64,
@@ -133,7 +135,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
         chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], list: tui.VList.new(256), width: 0, rows: 0, ended: .None,
-        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, picked: .None, readable: false, deadline: 0, past: [], recalled: .None,
+        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, picked: .None, typed: "", readable: false, deadline: 0, past: [], recalled: .None,
     }
 }
 
@@ -152,9 +154,9 @@ fn tell(mut a: App, text: str) { a.chat.entries.push(.Note { text: text.clone(),
 fn fault(mut a: App, text: str) { a.chat.entries.push(.Note { text: text.clone(), error: true }) }
 
 fn remember(mut a: App, text: str) {
-    // Private !! commands stay out of the history.
+    // Private !! commands stay out of the history, and so does a key after /login.
     let input = label.trim(text)
-    if input.is_empty() || input.starts_with("!!") { return }
+    if input.is_empty() || input.starts_with("!!") || input[..label.word_end(input)] == "/login" { return }
     if a.past.is_empty() || a.past[a.past.len() - 1] != text { a.past.push(text.clone()) }
 }
 

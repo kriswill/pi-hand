@@ -1,7 +1,7 @@
 // The native client against a scripted Pi that misbehaves: see fake-pi.ts.
 // Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +13,15 @@ type Session = NativeTerminal & {
   quit: (limit: number) => Promise<void>;
   log: () => string;
 };
+// Lists the ways to sign in, but only the first time.
+const listOnce = `const fs = require("node:fs");
+if (fs.readFileSync(process.env.FAKE_LOG, "utf8").includes("auth ")) {
+  fs.appendFileSync(process.env.FAKE_LOG, "list " + process.pid + "\\n");
+  setTimeout(() => {}, 60_000);
+} else {
+  console.log(JSON.stringify({ name: "Acme key", args: ["acme"] }));
+}
+`;
 const modes: Record<string, (session: Session) => Promise<void>> = {
   async refuse({ keys, clear, waitFor, quit }) {
     keys("hello", "Enter");
@@ -62,6 +71,32 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
       assert.match(log(), /eof\nSIGTERM/);
     }
   },
+  async login({ keys, waitFor, quit, log }) {
+    keys("/login");
+    await waitFor("/login ");
+    keys("Enter");
+    await waitFor("❯ Acme key");
+    keys("Enter");
+    await waitFor("PI SIGNS IN");
+    keys("C-c");
+    await waitFor("Sign-in cancelled or incomplete.");
+    await waitFor("Enter sends");
+    const pid = Number(/^auth (\d+)$/m.exec(log())?.[1]);
+    assert.throws(() => process.kill(pid, 0), "sign-in still runs");
+    // Now the list never comes. Quitting does not wait for it, or leave it behind.
+    keys("/login");
+    await waitFor("/login ");
+    keys("Enter");
+    await waitFor("Loading Pi providers");
+    for (let i = 0; i < 100 && !log().includes("list "); i++) {
+      await Bun.sleep(50);
+    }
+    keys("Escape");
+    await waitFor("Loading Pi providers", true);
+    await quit(2000);
+    const list = Number(/^list (\d+)$/m.exec(log())?.[1]);
+    assert.throws(() => process.kill(list, 0), "the list still loads");
+  },
   async hung({ keys, stop, paste, waitFor, quit }) {
     paste("x".repeat(300_000));
     keys("Enter");
@@ -74,12 +109,15 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
 async function run(client: string, mode: string) {
   const home = await mkdtemp(join(tmpdir(), "hand-failure-"));
   const file = join(home, "log");
+  const providers = join(home, "providers.js");
+  writeFileSync(providers, listOnce);
   const terminal = await nativeTerminal([client], home, {
     ...isolatedEnv(home, home),
     LANG: "C.UTF-8",
     PI_HAND_PI: process.execPath,
     PI_HAND_PI_ENTRY: join(import.meta.dir, "fake-pi.ts"),
     PI_HAND_EXTENSION: "unused",
+    PI_HAND_PROVIDERS: providers,
     FAKE_PI: mode,
     FAKE_LOG: file,
   });
@@ -88,11 +126,17 @@ async function run(client: string, mode: string) {
     terminal.leave();
     const code = await terminal.exit(limit);
     assert.equal(code, 0, `${mode} did not quit:\n${terminal.screen()}`);
-    const pid = Number(/^pid (\d+)$/m.exec(log())?.[1]);
-    assert.throws(() => process.kill(pid, 0), `${mode} left Pi running`);
+    for (const [, pid] of log().matchAll(/^pid (\d+)$/gm)) {
+      assert.throws(
+        () => process.kill(Number(pid), 0),
+        `${mode} left Pi running`,
+      );
+    }
   }
   try {
-    await terminal.waitFor("READY");
+    if (mode !== "login") {
+      await terminal.waitFor("READY");
+    }
     // Before that, Enter keeps the prompt.
     await terminal.waitFor("Enter sends");
     await modes[mode]?.({ ...terminal, quit, log });
