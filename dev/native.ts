@@ -6,7 +6,8 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { prepare } from "../src/config/launch.ts";
-import { bunFlags, quotePosix } from "../tui/platform.ts";
+import { bunFlags } from "../tui/platform.ts";
+import { nativeEnv, shellCommand } from "./native-env.ts";
 
 const root = resolve(import.meta.dir, "..");
 const windows = process.platform === "win32";
@@ -25,18 +26,6 @@ async function become(command: Array<string>, env: NodeJS.ProcessEnv) {
     child.once("error", () => done(1));
     child.once("exit", (code) => done(code ?? 1));
   });
-}
-
-/** What to type to start this again, or nothing if a shell could misread it. */
-function command(client: string) {
-  const words = [join(import.meta.dir, "native.ts"), client];
-  if (words.some((path) => /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}‘-‛]/u.test(path))) {
-    return "";
-  }
-  const quoted = words.map((path) =>
-    windows ? `'${path.replaceAll("'", "''")}'` : quotePosix(path),
-  );
-  return ["bun", ...bunFlags, ...quoted].join(" ");
 }
 
 async function main() {
@@ -61,19 +50,14 @@ async function main() {
     );
     return;
   }
-  // Set all of them: one that is left over from an outer pi-hand is not ours.
-  await become([client, ...chosen.args], {
-    ...process.env,
-    PI_HAND_PI: process.execPath,
-    PI_HAND_PI_ENTRY: join(
-      root,
-      "node_modules/@earendil-works/pi-coding-agent/dist/bun/cli.js",
-    ),
-    PI_HAND_EXTENSION: join(root, "src/standalone.ts"),
-    PI_HAND_SETTINGS: chosen.pin ?? "",
-    PI_HAND_PROVIDERS: join(import.meta.dir, "native-providers.ts"),
-    PI_HAND_COMMAND: command(client),
-  });
+  await become(
+    [client, ...chosen.args],
+    nativeEnv({
+      pin: chosen.pin,
+      extension: "src/standalone.ts",
+      command: shellCommand(join(import.meta.dir, "native.ts"), client),
+    }),
+  );
 }
 try {
   await main();

@@ -79,6 +79,11 @@ fn enter(mut a: App) -> bool {
         return false
     }
     a.chat.hint = ""
+    if name == "reload" && a.dev {
+        set_prompt(mut a, "")
+        a.for_parent.push("{\"type\":\"build\"}")
+        return false
+    }
     if missing(name) {
         a.chat.hint = "/$name is not in this preview yet. Use pi-hand."
         return false

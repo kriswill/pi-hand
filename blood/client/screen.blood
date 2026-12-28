@@ -129,6 +129,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
 fn status(a: App) -> str {
     let quit = if a.windows { "/quit leaves" } else { "Ctrl+C quits" }
     if a.copied is .Some(c) { return if a.copy_far { "Sent ${c.name} to the terminal’s clipboard" } else if a.copy_ok { "✓ Copied ${c.name}" } else { "Copy failed · clipboard unavailable" } }
+    if a.reload is .Some(why) && reload_waits(a) is .Some(what) && what != "a pause in typing" { return "$why · reload waits for $what" }
     if a.ended.is_some() { return "Pi stopped · $quit" }
     if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.chat.mistaken() { return "Different session opened · $quit" }

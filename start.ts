@@ -24,8 +24,14 @@ Reflect.set(globalThis, Symbol.for("pi-hand.dev.source"), import.meta.path);
 if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   await import("./tests/native-rpc.ts");
 } else {
+  const native = process.argv.indexOf("--native");
+  if (native >= 0) {
+    process.argv.splice(native, 1);
+  }
   const chosen = await configured();
-  if (chosen) {
+  if (chosen && native >= 0 && !isLocal(chosen.args)) {
+    await startNative(chosen.args, chosen.pin);
+  } else if (chosen) {
     const { args, pin } = chosen;
     if (pin) {
       args.push(pinFlag, pin);
@@ -34,6 +40,31 @@ if (process.argv.length === 3 && process.argv[2] === "--self-test") {
     await (process.platform === "win32"
       ? import("./scripts/dev-windows.ts")
       : import("./tui/main.ts"));
+  }
+}
+// These answer and end, without a client.
+function isLocal([first, ...more]: Array<string>) {
+  return (
+    !more.length &&
+    [
+      "--version",
+      "--doctor",
+      "--setup",
+      "--update",
+      "--demo",
+      "--help",
+    ].includes(first ?? "")
+  );
+}
+async function startNative(args: Array<string>, pin?: string) {
+  const { devNative } = await import("./scripts/dev-native.ts");
+  try {
+    await devNative(args, pin);
+  } catch (error) {
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    process.exitCode = 1;
   }
 }
 async function configured() {

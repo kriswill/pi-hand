@@ -1,0 +1,88 @@
+/// Live reload of the client itself, for `bun start --native`. scripts/dev-native.ts
+/// watches the sources, builds, and starts the next client. It says so on file 3, and
+/// hears on the error output what to go on with.
+namespace client
+
+/// The parent's lines on the error output start with it. Everything else there is for the
+/// user.
+const MARK: str = "\x1epi-hand "
+
+/// The parent gives the new client this when the last one has gone.
+const AGAIN: u8 = 75
+
+/// So long after the last key, the user is not in the middle of a word.
+const PAUSE: u64 = 700_000_000
+const EAR: u64 = 200_000_000
+
+/// Passes on what the parent says, until the client ends. Its own thread, because Pi can
+/// have died of the very mistake that the next build repairs.
+fn hear_parent(inbox: std.sync.Channel<Msg>, waker: terminal.Waker, outbox: std.sync.Channel<str>) needs { std.os.Libc, terminal.TermWakeSys } {
+    let said = std.bytes.Bytes.new()
+    let waiting = false
+    while !outbox.is_closed() {
+        let got = try std.sys.read_fd_within(3, "bun start", mut said, EAR, false)
+        match got {
+            .Ok(0) => return
+            .Ok(_) => while (try std.text.find(std.text.from_utf8_lossy(said.view_of()), "\n")).ok() is .Some(_) {
+                let bytes = said.view_of()
+                let end: u64 = 0
+                while bytes[end] != '\n' { end += 1 }
+                let line = std.text.from_utf8_lossy(bytes[..end])
+                let rest = std.bytes.Bytes.new()
+                rest.push_bytes(bytes[end + 1..])
+                said = move rest
+                waiting = true
+                if inbox.send(.Parent { line }).is_err() { return }
+                let _ = waker.wake()
+            }
+            // Now and then, look whether the user has paused.
+            .Err(e) => if e.kind is .TimedOut | .WouldBlock {
+                if waiting && inbox.send(.Alarm).is_err() { return }
+                if waiting { let _ = waker.wake() }
+            } else { return }
+        }
+    }
+}
+
+/// What the parent says: the draft from before, that a build is ready, or that it failed.
+fn heed(mut a: App, line: str) {
+    let c = std.json.Cursor.new(line)
+    match string(c, "type") {
+        "draft" => if a.editor.is_empty() { set_prompt(mut a, string(c, "text")) }
+        "note" => tell(mut a, string(c, "text"))
+        "failed" => {
+            a.reload = .None
+            fault(mut a, "Build failed. This client goes on. Fix the code and save again.\n${string(c, "text")}")
+        }
+        "ready" => a.reload = .Some(string(c, "text"))
+        _ => {}
+    }
+}
+
+/// What a reload waits for, or None if it can start now.
+fn reload_waits(a: App) -> Option<str> {
+    if a.chat.asked.is_some() { return .Some("answer the question") }
+    if a.menu.active() { return .Some("close the list") }
+    if !a.chat.held.is_empty() { return .Some("/recover the held draft") }
+    if a.ended.is_none() {
+        if a.chat.busy() { return .Some("the run") }
+        if !a.chat.ready && !a.chat.failed { return .Some("the session") }
+    }
+    if a.now < a.touched + PAUSE { return .Some("a pause in typing") }
+    .None
+}
+
+/// After every change: ends the client if the next one is ready and nothing would be lost.
+pub fn reload_now(mut a: App, next: tui.Action) -> tui.Action {
+    if next == .Quit || a.reload.is_none() || reload_waits(a).is_some() { return next }
+    a.leaving = .Reload
+    .Quit
+}
+
+/// For the parent: the session and the draft to go on with. A session without a message
+/// has no file yet, so there is nothing to open again.
+fn handover(a: App) -> str {
+    let empty = !a.chat.entries.any({ e => !(e is .Note { .. }) })
+    let file = if empty { "" } else { a.chat.place.file.clone() }
+    "$MARK{\"type\":\"again\",\"known\":${!a.chat.place.id.is_empty()},\"file\":${std.json.encode<str>(file)},\"draft\":${std.json.encode<str>(a.editor.text())}}"
+}

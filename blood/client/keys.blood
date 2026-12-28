@@ -54,6 +54,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
                 a.copied_until = 0
             }
         }
+        .Parent { line } => heed(mut a, line)
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
         .Copied { ok, text } => copied(mut a, ok, text)
@@ -124,6 +125,7 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
             _ => .None
         }
     }
+    if ev is .Paste(_) | .Key { .. } { a.touched = a.now }
     if ev is .Paste(span) {
         let pasted = std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? ""
         a.finder.waiting = .None

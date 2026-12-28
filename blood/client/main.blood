@@ -25,6 +25,9 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     place_pictures(mut a)
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
+    if std.mem.replace(mut a.chat.wants_reload, false) && a.dev { a.for_parent.push("{\"type\":\"build\"}") }
+    for line in a.for_parent { std.sys.Stdio.eprintln("$MARK$line") }
+    a.for_parent.clear()
     if !a.for_terminal.is_empty() {
         // On the screen's thread, so it cannot land inside a frame.
         if (try std.sys.Stdio.write_out(a.for_terminal.view_of())).is_err() { a.copy_ok = false }
@@ -81,6 +84,7 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
     // When the link is to wake the screen. 0 is never.
     let alarm = std.sync.Atomic.new(0u64)
     let env = site.env.clone()
+    let dev = app.dev
     flush(mut app, alarm, outbox, at, theme_at, jobs)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
@@ -89,11 +93,12 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
     scope {
         let link = fork { run_pi(program, args, env, inbox, outbox, waker, pid, alarm, done) }
         let helper = fork { work(site, jobs, inbox, waker, idle) }
+        let ear = fork { if dev { hear_parent(inbox, waker, outbox) } }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v); if s.resized { after_resize(mut s, alarm) } },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = update(mut s, move m); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
-            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = on_event(mut s, ev, rx); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
+            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, jobs); next } },
         )
         if (try std.sys.Stdio.write_out(forget_pictures(app).view_of())).is_err() { status = 1 }
         std.sync.Channel.close(outbox)
@@ -104,10 +109,11 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
             if stuck != 0 && (try std.sys.Process.kill(stuck, std.sys.SIGKILL)).is_err() { status = 1 }
         }
         std.tasks.Task.join_ok(move link)
+        std.tasks.Task.join_ok(move ear)
         // Nothing can interrupt a read from a disk that is gone. Pi has ended by now.
         if !idle.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
         std.tasks.Task.join_ok(move helper)
-        Ended { status, leaving: app.leaving.clone(), session: to_resume(app) }
+        Ended { status, leaving: app.leaving.clone(), handover: handover(app), session: to_resume(app) }
     }
 }
 
@@ -124,7 +130,7 @@ struct Given {
     command: str,
 }
 
-fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND"] }
+fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND", "PI_HAND_DEV"] }
 
 /// The program is Bun when Pi is a script. The project's .env and bunfig.toml are not ours.
 fn through_bun(script: str) -> Vec<str> { ["--no-env-file", if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }, script.clone()] }
@@ -139,7 +145,7 @@ fn given() -> Option<Given> needs { std.sys.Env } {
 }
 
 /// How a run of the client ended.
-struct Ended { status: i32, leaving: Leaving, session: Option<(str, str)> }
+struct Ended { status: i32, leaving: Leaving, handover: str, session: Option<(str, str)> }
 
 /// The session can be opened again: it is known, and has something in it.
 fn to_resume(a: App) -> Option<(str, str)> {
@@ -204,7 +210,7 @@ fn without_extensions(line: str) -> bool needs { std.sys.Stdio } fails { std.sys
     std.text.from_utf8_lossy(typed.view_of()).trim() == "yes"
 }
 
-enum End { Quit, Broken, Conflict { line: str } }
+enum End { Quit, Broken, Conflict { line: str }, Reload }
 
 /// Runs the client until the user quits: signing in ends one run, and the next goes on.
 fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
@@ -221,6 +227,7 @@ fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { 
         app.fixed = l.args.any({ x => x == "--session" || x == "--continue" })
         app.signed_in = signed_in
         app.chat.simple = !l.args.contains("--hand-pictx")
+        app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
         app.look = read_theme(site.theme_at)
         app.ground_light = theme.light_ground(std.sys.Env.var("COLORFGBG") ?? "")
         app.mono = (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb"
@@ -233,6 +240,10 @@ fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { 
             }
             .SignIn { name, args } => signed_in = .Some(sign_in_with_pi(g, site, name, args)?)
             .Conflict { line } => return .Conflict { line }
+            .Reload => {
+                std.sys.Stdio.eprintln(end.handover)
+                return .Reload
+            }
         }
     }
 }
@@ -254,6 +265,7 @@ fn session(g: Given, site: Site, move l: launch.Launch, expected: str) -> u8 nee
         let line = match guarded(g, site, l, expected)? {
             .Quit => return 0
             .Broken => return 1
+            .Reload => return AGAIN
             .Conflict { line } => line
         }
         if l.args.contains("--no-extensions") {
@@ -296,6 +308,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
         if std.sys.Env.var("PI_HAND_PROVIDERS") is .Some(script) {
             site.providers = [g.program.clone()]
             site.providers.append_cloned(through_bun(script))
+        }
+        if std.sys.Env.var("PI_HAND_DEV").is_some() && (try std.sys.close_on_exec(3)).is_err() {
+            std.sys.Stdio.eprintln("Start it with: bun start --native")
+            return 1
         }
         let (l, expected) = options(site, args) catch {
             launch.Refused { why } | sessions.NoMatch { why } => {

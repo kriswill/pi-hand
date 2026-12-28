@@ -237,3 +237,63 @@ test "a clipboard program may leave a process behind that holds the text" {
         assert !send_to([], "/bin/sh", ["-c", "exit 3"], [])
     }
 }
+
+fn dev_ready() -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.dev = true
+    a.now = 10_000_000_000
+    move a
+}
+
+fn parent(mut a: App, line: str) -> tui.Action { reload_now(mut a, update(mut a, .Parent { line: line.clone() })) }
+
+test "a new build starts once nothing would be lost, and takes the draft along" {
+    let a = dev_ready()?
+    say(mut a, "user", "hello")?
+    let _ = on_event(mut a, .Key { code: 'x', mods: 0, kind: terminal.KEY_PRESS }, [])
+    let ready = "{\"type\":\"ready\",\"text\":\"Source changed\"}"
+    // In the middle of a word.
+    assert parent(mut a, ready) == .Redraw
+    a.now += PAUSE
+    assert reload_now(mut a, update(mut a, .Alarm)) == .Quit && a.leaving == .Reload
+    assert handover(a) == "$MARK{\"type\":\"again\",\"known\":true,\"file\":\"/s.jsonl\",\"draft\":\"x\"}"
+    let b = dev_ready()?
+    let _ = parent(mut b, "{\"type\":\"draft\",\"text\":\"x\"}")
+    assert b.editor.text() == "x" && handover(b).contains("\"file\":\"\"")
+}
+
+test "a reload waits for a run and a question, and not for a Pi that is gone" {
+    let a = dev_ready()?
+    let ready = "{\"type\":\"ready\",\"text\":\"Source changed\"}"
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    assert parent(mut a, ready) == .Redraw && seen_at(mut a, 80, 20).contains("Source changed · reload waits for the run")
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    confirm(mut a, "m", 0)?
+    assert reload_now(mut a, .Redraw) == .Redraw
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert reload_now(mut a, .Redraw) == .Quit
+    let b = dev_ready()?
+    b.chat.running = true
+    let _ = update(mut b, .Ended { reason: "mistake" })
+    assert parent(mut b, ready) == .Quit
+    let c = dev_ready()?
+    let _ = parent(mut c, ready)
+    c.leaving = .Quit
+    c.reload = .Some("x")
+    let _ = parent(mut c, "{\"type\":\"failed\",\"text\":\"line 3\"}")
+    assert c.reload.is_none() && seen_at(mut c, 80, 20).contains("line 3")
+}
+
+test "/reload and the model ask for a build only where one can be made" {
+    let a = dev_ready()?
+    run(mut a, "/reload")
+    assert a.for_parent == ["{\"type\":\"build\"}"]
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:dev-reload\",\"statusText\":\"other\"}")?
+    assert !a.chat.wants_reload
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:dev-reload\",\"statusText\":\"s\"}")?
+    assert a.chat.wants_reload
+    let b = ready()?
+    run(mut b, "/reload")
+    assert b.for_parent.is_empty() && b.chat.hint.contains("preview")
+}

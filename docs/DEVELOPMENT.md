@@ -166,11 +166,19 @@ If the extension is already installed, refresh the environment with `devenv shel
 
 ### Native client
 
-To try the native client in a checkout:
+To use the native client in this checkout:
+
+```sh
+bun start --native
+```
+
+It builds the client, and replaces it when you save a change to `blood/`, `src/`, `dev/` or `scripts/`, usually within two seconds. The next client opens the same session with the prompt you were typing. It waits for a run, a question, an open list, a held draft and a pause in typing. If a build fails, you see why and the running client stays. If a new client ends at once, the one before comes back. `/reload` builds and restarts by hand, and the model can ask for it with `pi-hand:reload`; a handoff after a reload is not supported yet. It needs the Blood compiler, from the devenv shell, direnv or an installed `devenv`, and does not work on Windows yet.
+
+To use it in another folder, build it and start it there:
 
 ```sh
 blood build client.main -o /tmp/pi-hand-native
-bun --no-env-file --config=/dev/null dev/native.ts /tmp/pi-hand-native
+bun --no-env-file --config=/dev/null /path/to/checkout/dev/native.ts /tmp/pi-hand-native
 ```
 
 `dev/native.ts` settles what stays TypeScript, such as settings files and their trust, and then hands the terminal to the client. It takes the options of `pi-hand` except `--workspace`; `--version`, `--doctor`, `--demo` and `config show` still run the TypeScript code. Ctrl+C stops a run, then clears the draft, then quits. While editing, `blood test chat` runs only the tests a change can affect.

@@ -98,6 +98,8 @@ pub struct Chat {
     priv began: u64,
     /// Commands are shown by what they are for.
     pub simple: bool,
+    /// Set when the model asks for a restart. The caller passes it on and clears it.
+    pub wants_reload: bool,
     /// The calls whose results can still come.
     priv open: Vec<Open>,
     priv stop: str,
@@ -131,7 +133,7 @@ pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
         model: "", no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
-        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, simple: true, open: [], stop: "", seq: 0,
+        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
     }
@@ -826,6 +828,8 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
         "setStatus" => {
             let key = text(r, "statusKey")
             if key == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
+            // The model has changed the client or its extension, and asks for a restart.
+            if key == "pi-hand:dev-reload" && c.running && text(r, "statusText") == c.place.id { c.wants_reload = true }
             if key == "pi-hand:show-v1" { show_picture(mut c, text(r, "statusText")) }
         }
         "confirm" | "select" if can_ask(r) => {
