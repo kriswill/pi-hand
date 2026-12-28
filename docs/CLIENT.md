@@ -195,7 +195,7 @@ Check the installer, destination and exact version. Type `yes` to install or pre
 
 ## Command discovery
 
-Type `/` to browse up to eight commands at a time. Names match case-insensitively: exact, prefix, then substring. ↑/↓ move, Tab completes, Enter runs an exact or deliberately selected command. Unselected partial names complete first except for help and status. On Windows and WSL, [Ctrl+Q](WINDOWS.md#follow-ups-and-new-lines) during a run queues a template or skill only if you typed its exact name. Esc dismisses the menu without dropping the draft. `?` on an empty line toggles shortcuts. `/help` groups the same catalog, including commands Pi reports; prompts and skills can invoke a model. `@` still uses Pi file completion.
+Type `/` to browse up to eight commands at a time. Names match case-insensitively: exact, prefix, then substring. ↑/↓ move, Tab completes, Enter runs an exact or deliberately selected command. Unselected partial names complete first except for help and status. On Windows and WSL, [Ctrl+Q](WINDOWS.md#follow-ups-and-new-lines) during a run queues a template or skill only if you typed its exact name. Esc dismisses the menu without dropping the draft. `?` on an empty line toggles shortcuts. `/help` groups the same catalog, including commands Pi reports; prompts and skills can invoke a model. `@` [finds a file](#find-a-file).
 
 Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 
@@ -207,6 +207,17 @@ Comparison with the 25 commands in FreeHand 0.1.5, in an isolated local session:
 - Setup: [`/theme`](#theme-and-highlight) changes the appearance, `/skills` lists registered skill commands and `/help` shows supported keys. Use `/login` for [provider setup](#connect-a-provider). No local `/logout`, `/mcp`, `/vim`, `/mouse`, `/init` or `/review`. A Pi extension can supply additional commands. Use Pi for other authentication and trust settings.
 
 Pi skill expansions appear as `/skill:NAME` followed by your request. Click the row or use Ctrl+O to inspect the instructions, including on resume. This only changes presentation: Pi still sends and records the complete skill. Failed calls show validation reasons or exit status before the command. Click to see the full submitted arguments and output.
+
+### Find a file
+
+Type `@` at the start of a word to list the project’s files and folders, also after `(`, a quote, `/command` or `!cat`. Type more to narrow the list. Paths that start with your text come first, then names that start with it, names that contain it, paths that contain it, and paths with its letters in that order. Shorter paths come first in each group. The list keeps 30 matches.
+
+- ↑/↓ move. Enter, Tab or a click takes the row and never sends the prompt. Esc closes the list and keeps your text.
+- A file goes in as its path and a space. A folder goes in with `/`, and the list shows what is in it. The `@` itself leaves the prompt. **Only the path is sent**, not the file’s contents.
+- Paths with spaces get quotes. To search for a name with a space, type `@"` first. A path at the start of a prompt never runs as a command: `!date` goes in as `./!date` and `/etc/hosts` in quotes.
+- In a Git project, the list has tracked and new files, including hidden ones, without what Git ignores. Without Git, pi-hand reads the folders itself for up to a second and 50,000 entries, without `node_modules` and without following links. Nothing needs to be installed.
+- `@../`, `@~/`, `@/etc/` and, on Windows, `@C:/` list that one folder. So does a Git repository inside the project. On Windows you can type `\` too; paths go in with `/`.
+- Names with control or invisible characters or a double quote are left out. After `!`, so are names with `$`, a backtick or `\`, which a shell would act on even in quotes.
 
 ### Syntax highlighting
 
