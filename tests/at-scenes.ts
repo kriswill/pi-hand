@@ -68,6 +68,12 @@ export const finding: Record<string, Scene> = {
       await lab.quiet("the folder was being read");
       lab.keys("Enter");
       await lab.sees(/^› Try \.\.\/unpacked\/$/mu);
+      await lab.sees(/ ❯ \.\.\/unpacked\/package\/ +folder$/mu);
+      lab.keys("Escape");
+      await lab.gone("❯");
+      lab.keys("Enter");
+      (await lab.turn(1)).end();
+      lab.got(["Try ../unpacked/"]);
     },
   },
   "@ folder by folder, where Enter does not send": {
