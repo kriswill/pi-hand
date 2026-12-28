@@ -1,5 +1,15 @@
 # pi-hand changelog
 
+## 0.6.0
+
+- Find project files with `@` in the standalone terminal. Type `@` and part of a name. Enter, Tab or a click puts in the path and does not send the prompt. The model gets only the path, not the file. `@../` and `@~/` reach other folders. Nothing else needs to be installed. [#75](https://github.com/kriswill/pi-hand/pull/75)
+- In the standalone terminal, `/context` is now the Context Studio. F7 or a click on the `context` meter also opens it while Pi is idle, and keeps your draft. `z` finds the largest entry. Before you save a summary or omit an entry, you see its size before → after. `u` undoes or redoes the last edit. History (`H`) charts the input tokens of each response. [#67](https://github.com/kriswill/pi-hand/pull/67)
+- In the standalone terminal, `/fork` first asks how much to copy: the whole conversation, or what came before one of your prompts. `/clone` copies all of it. Both then name the original and the new session, with short IDs. `/resume` lists forks under their original, filters by name or ID, shows the latest prompt of the selected session, and uses local times. [#72](https://github.com/kriswill/pi-hand/pull/72)
+- On Windows, Ctrl+C only copies selected text in the standalone terminal. Esc stops a run or a command, and closes lists and dialogs. Linux, macOS and WSL do not change. [#74](https://github.com/kriswill/pi-hand/pull/74)
+- Except on Windows, ↑ in the empty editor of the standalone terminal brings back a draft that you cleared with Ctrl+C, but not a `!!` command. [#67](https://github.com/kriswill/pi-hand/pull/67)
+- Fixed: prompts, pictures and queue edits could be lost when an extension opened another session. Text typed quickly around `/resume` could reach the wrong session. [#67](https://github.com/kriswill/pi-hand/pull/67) [#72](https://github.com/kriswill/pi-hand/pull/72)
+- Built and tested with Pi 1.12.0. The Windows ZIP now needs an installed Pi 1.12.x instead of 1.10.x. [#71](https://github.com/kriswill/pi-hand/pull/71)
+
 ## 0.5.0
 
 - Take back prompts that wait while Pi is busy. Press ↑ with an empty editor, or click the count, to cancel, edit or reorder them. The rest go to Pi in order, with their pictures. After a Stop they wait for your next prompt; send or remove them before you change sessions. If an extension changes the session, they become drafts that `/recover parked` brings back. [#66](https://github.com/kriswill/pi-hand/pull/66)
