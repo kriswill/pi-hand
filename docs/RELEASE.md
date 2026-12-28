@@ -1,6 +1,6 @@
 # pi-hand 0.5.0 — Linux source release
 
-This guide covers building a local Linux archive from signed source. For the public npm installation, see the [client guide](CLIENT.md#install-from-npm). Tested on Linux x86-64 with Bash, Bun 1.5.0 and Pi 1.10.0. Keep `bun` and `pi` on PATH. The client imports pinned Pi libraries; the backend is the Pi CLI from PATH. Use matching versions. macOS and Windows are not qualified.
+This guide covers building a local Linux archive from signed source. For the public npm installation, see the [client guide](CLIENT.md#install-from-npm). The archive recipe was tested on Linux x86-64 with Bash and Bun 1.5.0. Keep `bun` and `pi` on PATH. The client imports pinned Pi libraries; the backend is the Pi CLI from PATH. Use the same Pi version as the checkout pin (1.12.0). This archive recipe is not qualified on macOS or Windows.
 
 For the separate npm package and stock-Pi CI baseline, see [Publishing](PUBLISHING.md). This page describes the signed-source workflow only.
 

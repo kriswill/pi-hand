@@ -12,7 +12,9 @@ repo=$PWD
 app=$work/pi-hand
 pi=$PWD/node_modules/@earendil-works/pi-coding-agent
 node=$(command -v node)
-version=$("$node" -p 'require("./node_modules/@earendil-works/pi-coding-agent/package.json").version')
+version=$("$node" -p 'require("./package.json").devDependencies["@earendil-works/pi-coding-agent"]')
+actual=$("$node" -p 'require("./node_modules/@earendil-works/pi-coding-agent/package.json").version')
+[[ $actual == "$version" ]] || { echo "Expected pinned Pi $version, found $actual" >&2; exit 1; }
 mkdir -p "$work/bin" "$work/home" "$work/project" "$work/npm prefix/node_modules/@earendil-works"
 for tool in bash sh cat grep sleep env; do ln -s "$(command -v "$tool")" "$work/bin/$tool"; done
 ln -s "$pi" "$work/npm prefix/node_modules/@earendil-works/pi-coding-agent"

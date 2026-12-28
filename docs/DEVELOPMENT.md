@@ -237,6 +237,8 @@ Pi 1.10.0 and 1.12.0 ship the same RPC server implementation, RPC declarations a
 
 Pi now supports image and decision models in `models.json`, separate from chat models. Pi also chooses Radius's recommended model when no explicit, resumed or saved selection takes precedence, and handles credential refreshes across session replacement. The Radius billing badge and the `@` file completion change are native Pi UI features; pi-hand does not add the badge or change its input handling in this upgrade. Pi 1.12.0 also carries a semver parsing fix and corrects timing in a Bash timeout message. TypeBox stays at 1.3.27 to match Pi.
 
+On macOS, the Pi 1.12.0 qualification passed all 51 packaged queue scenes on each of Node and Bun. The installed Windows ZIP passed follow-up cancellation and the small-terminal queue scene on the same host. These loopback tests check which prompts actually reached Pi's provider, including cancellation and exactly-once delivery. The ZIP checks do not exercise Windows ConPTY.
+
 ### Working checkpoints in development
 
 In trusted, saved `bun start` sessions rooted in this checkout, automatic threshold and overflow compaction use the [working-checkpoint experiment](M3.md#local-experiment-working-checkpoints-synthetic-only). New and resumed sessions use the same policy, including after source reloads. No per-session file or PID binding is needed. Installed clients, the extension and `--no-session` keep ordinary behavior. Explicit `--hand-pictx` selects protected rollover instead. No edit or recall permissions change.

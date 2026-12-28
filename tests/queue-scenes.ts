@@ -7,6 +7,9 @@ import type { Lab, Setup } from "./queue-lab.ts";
 
 export type Scene = Setup & { run: (lab: Lab) => Promise<void> };
 const later = "M-Enter";
+// The fixture can simulate WSL on Linux, but the real app ignores WSL
+// environment variables on macOS.
+const smallFollowUp = process.platform === "darwin" ? later : keys.ctrlQ;
 const wait = "wait for your next prompt";
 
 // Cancel B out of A, B and C. The reply ends with the list open.
@@ -457,20 +460,24 @@ export const holding: Record<string, Scene> = {
       lab.got(["A", "B"]);
     },
   },
-  "Ctrl+Q keys in a small terminal": {
+  "follow-up keys in a small terminal": {
     size: [56, 14],
     env: { WSL_DISTRO_NAME: "test" },
     async run(lab) {
       await lab.begin();
-      await lab.queue(keys.ctrlQ, "SOLO");
+      await lab.queue(smallFollowUp, "SOLO");
       lab.keys("Up");
       await lab.sees("› SOLO");
-      // Undo stops at the prompt that came back, and Ctrl+Z is not undo.
-      lab.keys("C-_", "C-_", keys.ctrlZ);
+      // WSL's undo floor stops at the prompt that came back. macOS has
+      // ordinary undo history. Ctrl+Z is not undo on either platform.
+      if (smallFollowUp === keys.ctrlQ) {
+        lab.keys("C-_", "C-_");
+      }
+      lab.keys(keys.ctrlZ);
       await lab.sees("› SOLO");
-      lab.keys(keys.ctrlQ);
+      lab.keys(smallFollowUp);
       await lab.sees("[1 queued]");
-      await lab.queue(keys.ctrlQ, "A", "B");
+      await lab.queue(smallFollowUp, "A", "B");
       await lab.review("SOLO", "A", "B");
       lab.keys("Down", keys.del);
       await lab.gone(/⠿ #\d \w+ {2}A/u);
