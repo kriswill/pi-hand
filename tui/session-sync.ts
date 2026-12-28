@@ -22,10 +22,12 @@ export class SessionSync {
   private replacing?: string;
   private approved = false;
 
-  private block() {
+  private block(paste = false) {
     const { drafts, models, stats } = this.controls;
     const { menu, session } = this.client;
-    drafts.cancelPaste();
+    if (!paste) {
+      drafts.cancelPaste();
+    }
     models.cancelPicker();
     menu.dismiss();
     stats.cancelStatus();
@@ -77,12 +79,11 @@ export class SessionSync {
     const { api, session } = this.client;
     this.controls.stats.cancel();
     this.outstanding.clear();
-    // Input that opened before the history stays open while that loads: Pi
-    // answers in order, so a prompt sent meanwhile lands after the snapshot.
+    // Nothing goes to Pi while the history loads: an extension may have opened
+    // another session, and Pi's commands name none. A paste is only ours.
     const replay = this.replayPending && !this.client.run.busy;
-    const open = session.ready && session.awaitingHistory;
-    if (block || (replay && !open)) {
-      this.block();
+    if (block || replay) {
+      this.block(!block);
     }
     session.syncing = api.send({ type: "get_state" });
   }
@@ -189,7 +190,9 @@ export class SessionSync {
       chat.clear();
       header(this.client);
     });
-    this.controls.drafts.reportSwitch();
+    if (session.awaitingHistory) {
+      this.controls.drafts.reportSwitch();
+    }
     session.awaitingHistory = false;
   }
 

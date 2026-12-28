@@ -209,7 +209,7 @@ export class Events {
 
   private showPicture(data?: string) {
     const { session, run, chat } = this.client;
-    if (run.busy && !session.closing) {
+    if (run.busy && !run.earlier.waiting && !session.closing) {
       const pic = shownPicture(data, session.state?.sessionId);
       if (pic) {
         chat.picture(pic);

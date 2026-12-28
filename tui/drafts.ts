@@ -21,7 +21,7 @@ type Draft = {
 };
 
 // Holds: whether it is still true once it can be shown.
-type NoteKind = "switch" | "command" | "history" | "delivery";
+type NoteKind = "command" | "history" | "delivery";
 type Note = {
   readonly text: string;
   readonly holds: () => boolean;
@@ -116,7 +116,8 @@ export class Drafts {
     this.notes.delete(kind);
     this.notes.set(kind, note);
   }
-  // The history has replaced what was on screen, so say again what still holds.
+  // The history has replaced what was on screen, so say again what still holds,
+  // and where drafts are held now.
   reportSwitch() {
     for (const { text, holds, error } of this.notes.values()) {
       if (holds()) {
@@ -124,6 +125,15 @@ export class Drafts {
       }
     }
     this.notes.clear();
+    const held = [
+      ...(this.hasParked ? [parkedNote] : []),
+      ...(this.hasRejected
+        ? ["Use /recover for drafts held in this session."]
+        : []),
+    ];
+    if (held.length) {
+      this.client.chat.note(held.join(" "));
+    }
   }
   get hasParked() {
     return this.parked.size > 0;
@@ -191,28 +201,10 @@ export class Drafts {
     const returning = this.parked.get(next) ?? [];
     this.parked.delete(next);
     this.rejected.push(...returning);
-    this.tellSwitch(work.length > 0, returning.length > 0);
     this.cancelPaste();
     if (!approved) {
       this.justStaged = false;
       this.pictures.show();
-    }
-  }
-
-  private tellSwitch(left: boolean, returned: boolean) {
-    const old = this.notes.get("switch");
-    const parked = left || (!!old && this.hasParked);
-    const text = [
-      ...(parked ? [parkedNote] : []),
-      ...(returned ? ["Use /recover for drafts held in this session."] : []),
-    ].join(" ");
-    const note = { text, holds: () => this.hasParked || this.hasRejected };
-    if (left || returned) {
-      this.remember("switch", note);
-    } else if (parked) {
-      this.notes.set("switch", note);
-    } else {
-      this.notes.delete("switch");
     }
   }
 
@@ -221,7 +213,6 @@ export class Drafts {
   park(session: string, waiting: ReadonlyArray<Draft>) {
     const work = this.parked.get(session) ?? [];
     this.hold(session, [...waiting.toReversed(), ...work]);
-    this.tellSwitch(true, !!this.rejected.length);
   }
 
   private stage(pic: Picture, name: string) {
@@ -273,7 +264,6 @@ export class Drafts {
       const pic = await clipboardImage(request.signal);
       if (
         request === this.reading &&
-        session.ready &&
         !session.closing &&
         !dialog.active &&
         original === session.state?.sessionId
@@ -332,11 +322,14 @@ export class Drafts {
         chat.note("Draft: restored image attachments.");
       }
     }
-    this.reportDelivery(draft);
+    const { draft: shown } = editor;
+    this.reportDelivery(draft, () =>
+      blocked ? this.rejected.includes(draft) : editor.draft === shown,
+    );
     return !blocked;
   }
-  private reportDelivery({ unsent, uncertain }: Draft) {
-    const { chat, editor } = this.client;
+  private reportDelivery({ unsent, uncertain }: Draft, holds: () => boolean) {
+    const { chat } = this.client;
     if (unsent) {
       chat.note(
         "Not sent: the connection to Pi was closing. Copy the draft before pi-hand exits.",
@@ -347,7 +340,7 @@ export class Drafts {
       this.announce(
         "delivery",
         "Pi may already have accepted this submission. Check the original session before resending.",
-        () => !!editor.getText(),
+        holds,
         true,
       );
     }

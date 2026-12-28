@@ -31,6 +31,11 @@ export function isCtrlZ(data: string) {
   return matchesKey(data, "ctrl+z");
 }
 
+// These keys change the text only by taking another from ↑ history.
+const recalls = (data: string) =>
+  getKeybindings().matches(data, "tui.editor.cursorUp") ||
+  getKeybindings().matches(data, "tui.editor.cursorDown");
+
 type PendingReload = () => { reason: string; hint?: string } | undefined;
 export function makeEditor(
   ui: TUI,
@@ -66,10 +71,20 @@ class HandEditor extends Editor {
   // Only the focused editor gets keys. One press is one undo: a held key could
   // otherwise run on from removing a picture into the text.
   override handleInput(data: string) {
+    const { draft } = this;
+    const before = this.getExpandedText();
     if (!this.undoesCtrlZ || !isCtrlZ(data)) {
       super.handleInput(data);
     } else if (!isKeyRepeat(data)) {
       super.handleInput("\u001f");
+    }
+    const after = this.getExpandedText();
+    if (
+      draft === this.draft &&
+      before &&
+      (!after || (after !== before && recalls(data)))
+    ) {
+      this.begin(before);
     }
   }
   private loading?: string;
@@ -81,6 +96,7 @@ class HandEditor extends Editor {
   // records a step only when setText changes the text, so clear undo first, then
   // report the text as already present while it loads. Listeners hear one change.
   override setText(text: string) {
+    this.begin(this.getExpandedText());
     if (!this.hasFloor) {
       super.setText(text);
       return;
@@ -107,9 +123,19 @@ class HandEditor extends Editor {
   // An empty editor passing to another session starts without old undo steps.
   // Newer text typed during the switch keeps its own.
   forgetSurface() {
-    if (this.hasFloor) {
-      this.forgetSent();
-    }
+    this.forgetSent();
+  }
+  // Counts drafts: the next one begins when the text is emptied or replaced.
+  draft = 0;
+  private last = { text: "", draft: 0 };
+  private begin(text: string) {
+    this.last = { text, draft: this.draft++ };
+  }
+  // The same draft again, after an Enter that could not send it.
+  putBack(text: string) {
+    const { last, draft } = this;
+    this.setText(text);
+    this.draft = last.text.trim() === text.trim() ? last.draft : draft;
   }
   // setText leaves a sent draft in undo, without its pictures. pi-tui forgets
   // undo only on submit, so submit the already empty editor to nobody.

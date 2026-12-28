@@ -11,13 +11,17 @@ export class EarlierCalls {
   end() {
     this.seen = undefined;
   }
+  // Until then, a picture can only belong to such a call too.
+  get waiting() {
+    return !!this.seen;
+  }
   // Whether the result was shown as such.
   answer(chat: Conversation, id: string) {
     if (!this.seen || this.seen.has(id)) {
       return false;
     }
     this.seen.add(id);
-    chat.note("Result of an earlier call · shown in full when the run ends");
+    chat.note("Result of an earlier call · history not loaded yet");
     return true;
   }
 }

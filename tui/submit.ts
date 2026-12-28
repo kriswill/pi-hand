@@ -92,7 +92,7 @@ export class Submission {
     if (session.ready && !this.controls.drafts.pending) {
       return true;
     }
-    editor.setText(text);
+    editor.putBack(text);
     chat.note(
       /^\s*\/recover(?:\s|$)/u.test(text)
         ? this.stillHeld()

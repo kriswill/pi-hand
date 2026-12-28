@@ -134,6 +134,9 @@ function loading({ session, run }: Client, held: boolean) {
       ? "Waiting for session history"
       : "Esc stops run · Waiting for session history";
   }
+  if (session.awaitingHistory && !session.firstSync) {
+    return "Loading earlier messages…";
+  }
   return session.state ? "Loading session…" : "Starting Pi…";
 }
 // Without a list to open. Otherwise its own count sits above the prompt.

@@ -180,14 +180,15 @@ export class Run {
     if (m.role === "user") {
       const self = afterHandoff && text === continuation;
       this.chat.user(self ? `[Self-prompt] ${continuationText}` : text, self);
+      if (typeof m.content !== "string") {
+        this.pictures(m.content);
+      }
     } else {
       this.result(m, text);
     }
-    if (typeof m.content !== "string") {
-      this.pictures(m.content);
-    }
   }
   private result(m: Extract<Message, { role: "toolResult" }>, text: string) {
+    // Its text and pictures come with the history.
     if (this.earlier.answer(this.chat, m.toolCallId)) {
       return;
     }
@@ -199,6 +200,7 @@ export class Run {
       m.details,
       m.toolName,
     );
+    this.pictures(m.content);
   }
   private pictures(
     content: Extract<Message, { role: "toolResult" }>["content"],
