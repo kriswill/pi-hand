@@ -389,15 +389,18 @@ export class QueueControls {
   receive(e: Event) {
     this.handoff.receive(e);
   }
-  // The panel's rows went to the drafts of the session they came from.
+  // The panel's rows go to the drafts of the session they came from.
   private left() {
-    const typed = this.interrupted ?? (this.panel ?? this.kept)?.interrupted();
+    const texts = (this.panel ?? this.kept)?.texts ?? new Map<number, string>();
+    if (this.interrupted) {
+      texts.set(this.interrupted.id, this.interrupted.text);
+    }
     this.kept = this.interrupted = this.recovered = undefined;
     if (this.panel) {
       this.leave();
       this.protect();
     }
-    return typed;
+    return texts;
   }
   observe(aborted: boolean | undefined) {
     this.handoff.follow();

@@ -435,7 +435,8 @@ export class PiQueue {
     const rest = [...(cleared?.rows ?? []), ...this.entries];
     this.suspects = this.suspects.filter((row) => rest.some(doubts(row)));
   }
-  // Pi adds at the end of a lane, and removes the first of equal texts.
+  // Pi adds at the end of a lane, and removes the first of equal texts. After it
+  // opens the same session again, its list starts anew and can be as long.
   private update(e: Update) {
     const steering = this.lane("steer", e.steering);
     this.rows = [...steering, ...this.lane("followUp", e.followUp)];
@@ -443,8 +444,9 @@ export class PiQueue {
   private lane(lane: Lane, texts: ReadonlyArray<string>) {
     const rows = this.rows.filter((row) => row.lane === lane);
     const listed = rows.filter((row) => !row.hidden);
-    while (listed.length > texts.length) {
-      const gone = listed.find(({ text }, i) => text !== texts[i]);
+    const stays = ({ text }: Row, i: number) => text === texts[i];
+    while (!listed.every(stays)) {
+      const gone = listed.find((row, i) => !stays(row, i));
       const i = listed.findIndex(({ text }) => text === gone?.text);
       for (const row of listed.splice(i, 1)) {
         row.hidden = true;

@@ -220,6 +220,12 @@ class StandIn {
     this.session = session;
     this.ask("new", session);
   }
+  // The same session file again: a new instance, and none of what waited.
+  reopen() {
+    this.lists = { steering: [], followUp: [] };
+    this.queues = { steering: [], followUp: [] };
+    this.restart();
+  }
   private clear(id: string) {
     const data = this.lists;
     this.lists = { steering: [], followUp: [] };

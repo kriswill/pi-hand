@@ -14,8 +14,9 @@ type Host = {
   notice: (text: string) => void;
   // The model has had some of these, and nothing tells which.
   doubt: (left: Left) => void;
-  // The session changed. Close the list and return what was being typed in it.
-  leave: () => { id: number; text: string } | undefined;
+  // The session changed. Close the list and return its texts, by row, with what
+  // was being typed.
+  leave: () => ReadonlyMap<number, string>;
   // First one first.
   park: (session: string, left: ReadonlyArray<Parked>) => void;
   // Pi has this prompt after all, in the session on screen.
@@ -181,7 +182,7 @@ export class QueueHandoff {
       this.arrive(ahead);
       return;
     }
-    const typed = this.host.leave();
+    const texts = this.host.leave();
     const left = [
       ...pi.leave(),
       ...(returning
@@ -189,9 +190,7 @@ export class QueueHandoff {
         : []),
       ...owner
         .leave(id)
-        .map((row) =>
-          row.id === typed?.id ? { ...row, text: typed.text } : row,
-        ),
+        .map((row) => ({ ...row, text: texts.get(row.id) ?? row.text })),
       ...this.astray.splice(0),
     ];
     this.crossed = pi.asking;
