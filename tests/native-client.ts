@@ -1,12 +1,12 @@
 // The native client against real Pi and the loopback model, in a real terminal.
 // Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
 import { required } from "./required.ts";
-import { nativeTerminal } from "./native-terminal.ts";
+import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 
 const [client] = process.argv.slice(2);
 if (!client) {
@@ -94,7 +94,7 @@ try {
   await quit();
 
   // The saved session comes back without asking the model again.
-  terminal.close();
+  await terminal.close();
   terminal = await nativeTerminal(command, cwd, env);
   await terminal.waitFor("Tool finished");
   assert.equal(requests.length, 4);
@@ -104,7 +104,7 @@ try {
     "Native client: streaming, tools, stop, resize, quit and resume passed.",
   );
 } finally {
-  terminal.close();
+  await terminal.close();
   await server.stop(true);
-  await rm(home, { recursive: true, force: true });
+  await removeFolder(home);
 }

@@ -2,11 +2,11 @@
 // Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
-import { nativeTerminal } from "./native-terminal.ts";
+import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 import type { NativeTerminal } from "./native-terminal.ts";
 
 type Session = NativeTerminal & {
@@ -95,8 +95,8 @@ async function run(client: string, mode: string) {
     await terminal.waitFor("READY");
     await modes[mode]?.({ ...terminal, quit, log });
   } finally {
-    terminal.close();
-    await rm(home, { recursive: true, force: true });
+    await terminal.close();
+    await removeFolder(home);
   }
 }
 
@@ -105,5 +105,13 @@ if (!client) {
   throw Error("usage: native-failures.ts NATIVE_CLIENT");
 }
 const names = Object.keys(modes);
-await Promise.all(names.map((mode) => run(client, mode)));
+const results = await Promise.allSettled(
+  names.map((mode) => run(client, mode)),
+);
+const failed = results.flatMap((result, i) =>
+  result.status === "rejected" ? [`${names[i]}: ${String(result.reason)}`] : [],
+);
+if (failed.length) {
+  throw Error(failed.join("\n\n"));
+}
 console.log(`Native client with a failing Pi: ${names.join(", ")} passed.`);

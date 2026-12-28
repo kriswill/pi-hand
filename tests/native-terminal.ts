@@ -1,6 +1,7 @@
 // A real terminal around the native client. On Windows Blood's emulator reads the
 // screen: SCREEN_WASM names blood/screen, compiled. Elsewhere, and to compare the
 // two, the emulator of the other terminal tests does.
+import { rm } from "node:fs/promises";
 import { bridge, loader } from "../tui/blood.ts";
 
 type Reader = {
@@ -156,10 +157,25 @@ export async function nativeTerminal(
       pty.resize(cols, rows);
     },
     exit: (limit: number) => Promise.race([child.exited, Bun.sleep(limit)]),
-    close: () => {
+    async close() {
       child.kill();
+      await child.exited;
       pty.close();
     },
   };
+}
+// Windows keeps a folder locked until every process in it has gone. A leftover
+// folder must not hide why a test failed.
+export async function removeFolder(path: string) {
+  try {
+    await rm(path, {
+      recursive: true,
+      force: true,
+      maxRetries: 20,
+      retryDelay: 250,
+    });
+  } catch (error) {
+    console.error(`Could not remove ${path}: ${String(error)}`);
+  }
 }
 export type NativeTerminal = Awaited<ReturnType<typeof nativeTerminal>>;
