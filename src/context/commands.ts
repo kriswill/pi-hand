@@ -229,6 +229,10 @@ function recordUsage(request: Request, record: Parameters<Account>[0]) {
     ? { ...request, leaf: entry.id }
     : request;
 }
+// An undo can bring back a summary that nobody has just written.
+const isKept = ({ kept }: Request, decision: Decision) =>
+  decision.action === "summary" &&
+  kept?.get(decision.id)?.text.trim() === decision.text.trim();
 const whyClosed = ({ pi, ctx }: Request) =>
   whyBusy(
     pi,
@@ -381,7 +385,7 @@ async function edit(request: Request, view: View, decision: Decision) {
       decision,
       request.args === "undo",
     ),
-    editDetail(view, pair, decision, !!request.kept),
+    editDetail(view, pair, decision, isKept(request, decision)),
   );
   if (!confirmed) {
     return;

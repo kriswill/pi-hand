@@ -23,7 +23,7 @@ function drafting(text: string) {
 }
 type Step = {
   // The key on which entry, what is typed, and the answer to the confirmation.
-  key: "e" | "s";
+  key: "e" | "s" | "u";
   title?: string;
   type?: string;
   yes?: boolean;
@@ -78,7 +78,7 @@ async function studio(...sessions: Array<Array<Step>>) {
         step = steps.shift();
         const name = step?.title ?? "First";
         const at = entries.findIndex((entry) => entry.title === name);
-        return step && `${step.key}:${at}`;
+        return step?.key === "u" ? "undo" : step && `${step.key}:${at}`;
       },
       editor: async (_title, prefill) => {
         offered.push(prefill);
@@ -143,4 +143,15 @@ test("an edited model draft is kept, and stays the model's", async () => {
   ]);
   expect(offered).toEqual(["Model draft", "Edited draft"]);
   expect(saved).toMatchObject([{ text: "Edited twice", author: "model" }]);
+});
+test("a redone summary does not promise to keep a text", async () => {
+  const { details } = await studio([
+    { key: "e", type: "Written", yes: true },
+    { key: "u", yes: true },
+    { key: "u", yes: false },
+  ]);
+  expect(details[0]).toContain("No keeps this text for e.");
+  expect(details[1]).toMatch(/~\d+ → ~\d+ tokens\n/);
+  expect(details[2]).toContain("] Written");
+  expect(details[2]).not.toContain("No keeps");
 });

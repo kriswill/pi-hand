@@ -202,14 +202,17 @@ function comparison(view: View, pair: Pair, decision: Decision) {
       decision.action === "restore" ? undefined : decision,
     ),
   );
-  return `Now: ${currentForm(previous)}. Call + result: ${change(before, after)}`;
-}
-function change(before: number | undefined, after: number | undefined) {
+  // Only a summary is expected to be smaller.
   const larger =
-    before !== undefined && after !== undefined && after > before
+    decision.action === "summary" && (after ?? 0) > (before ?? Infinity)
       ? " (larger)"
       : "";
-  return `${tokens(before)} → ${tokens(after)} tokens${larger}`;
+  return `Now: ${currentForm(previous)}. Call + result: ${change(before, after)}${larger}`;
+}
+const size = (n?: number) =>
+  n === undefined ? "?" : `~${n.toLocaleString("en-US")}`;
+function change(before: number | undefined, after: number | undefined) {
+  return `${size(before)} → ${size(after)} tokens`;
 }
 
 // The entry's name in the inspector: what the command is for, or the command.
