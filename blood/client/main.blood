@@ -93,8 +93,11 @@ fn interactive(program: str, args: Vec<str>) -> i32 needs { std.sys.Env, std.sys
     let app = App.new()
     app.chat.start()
     flush(mut app, outbox)
+    let pid = std.sync.Atomic.new(0u64)
+    let done = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move done)
     scope {
-        let link = fork { run_pi(program, args, inbox, outbox, waker) }
+        let link = fork { run_pi(program, args, inbox, outbox, waker, pid, done) }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v) },
@@ -103,6 +106,10 @@ fn interactive(program: str, args: Vec<str>) -> i32 needs { std.sys.Env, std.sys
         )
         std.sync.Channel.close(outbox)
         std.sync.Channel.close(inbox)
+        if !done.wait_timeout(WATCHDOG) {
+            let stuck = pid.load(.Acquire)
+            if stuck != 0 && (try std.sys.Process.kill(stuck, std.sys.SIGKILL)).is_err() { status = 1 }
+        }
         std.tasks.Task.join_ok(move link)
         status
     }

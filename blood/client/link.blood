@@ -8,6 +8,9 @@ const POLL: u64 = 10_000_000
 /// Pi gets this long after its input closes, and as long again after SIGTERM.
 const GRACE: u64 = 3_000_000_000
 const FORCE: u64 = 2_000_000_000
+/// When the caller ends Pi itself, because the link is stuck: on Windows a write waits
+/// for Pi to read it. Longer than the link's own two steps together.
+pub const WATCHDOG: u64 = 6_000_000_000
 const ERROR_TAIL: u64 = 2000
 
 /// Pi's command line: RPC mode, our extension, and the user's own options. The
@@ -57,8 +60,7 @@ fn listen(mut child: std.sys.IoChild, mut errors: std.bytes.Bytes, wait: u64) {
     }
 }
 
-/// Commands Pi has not read yet. Writing never waits, so a Pi that stops reading
-/// cannot keep the client from quitting.
+/// Commands Pi has not read yet. Except on Windows, writing never waits.
 struct Pending { bytes: std.bytes.Bytes, at: u64 }
 
 fn write(mut child: std.sys.IoChild, mut p: Pending) -> bool {
@@ -108,8 +110,8 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
 }
 
 /// Runs Pi to its end. Closing its input asks it to finish, then SIGTERM does, and
-/// only then is it killed.
-pub fn run_pi(program: str, args: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker) needs { std.sys.Process, terminal.TermWakeSys } {
+/// only then is it killed. Sets `pid` while Pi runs and signals `done` at the end.
+pub fn run_pi(program: str, args: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, pid: std.sync.Atomic<u64>, done: std.sync.WaitFlag) needs { std.sys.Process, terminal.TermWakeSys } {
     let command = std.sys.command(program)
     command.args = args.clone()
     let started = try std.sys.spawn_io(command, std.sys.SpawnOptions {
@@ -117,6 +119,7 @@ pub fn run_pi(program: str, args: Vec<str>, inbox: std.sync.Channel<Msg>, outbox
     })
     match started {
         .Ok(child) => {
+            pid.store(std.sys.IoChild.pid(child).to_u64(), .Release)
             let reason = exchange(mut child, inbox, outbox, waker)
             std.sys.IoChild.close_stdin(mut child)
             if (std.sys.IoChild.wait_within(mut child, GRACE) ?? .None).is_none() {
@@ -124,10 +127,13 @@ pub fn run_pi(program: str, args: Vec<str>, inbox: std.sync.Channel<Msg>, outbox
                 if asked.is_err() { reason.push(" (and could not be asked to finish)") }
                 let _ = std.sys.IoChild.wait_within(mut child, FORCE) ?? .None
             }
+            // Its number may belong to another process once it is gone.
+            pid.store(0, .Release)
             std.sys.IoChild.abort(move child)
             let _ = inbox.send(.Ended { reason })
         }
         .Err(_) => { let _ = inbox.send(.Ended { reason: "could not start $program" }) }
     }
     let _ = waker.wake()
+    done.notify_all()
 }
