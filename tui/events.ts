@@ -1,5 +1,5 @@
 import { questionTitle } from "../src/question.ts";
-import { draftProgress } from "../src/context/inspector.ts";
+import { draftProgress, historyClosed } from "../src/context/inspector.ts";
 import type { Edit } from "../src/client-channel.ts";
 import type { Client, Controls } from "./client.ts";
 import type {
@@ -137,7 +137,11 @@ export class Events {
   }
 
   private notify(e: Extract<RpcExtensionUIRequest, { method: "notify" }>) {
-    const { chat } = this.client;
+    const { chat, dialog } = this.client;
+    if (e.message === historyClosed) {
+      // Pi has said it, so the client does not.
+      dialog.discardHistory();
+    }
     if (this.controls.playback.saved(e.message) && e.notifyType === "info") {
       chat.modelSaved("Demo · Trace kept in history.");
     } else if (

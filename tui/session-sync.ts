@@ -1,4 +1,5 @@
 import { interruption } from "./interruption.ts";
+import { historyClosed } from "../src/context/inspector.ts";
 import type { Client, Controls, Reply } from "./client.ts";
 
 import { unchanged } from "./sessions.ts";
@@ -123,11 +124,14 @@ export class SessionSync {
     }
     const changed = session.state?.sessionId !== e.data.sessionId;
     if (changed) {
+      session.awaitingHistory = true;
       // A busy replacement defers replay, but the prior transcript and its
       // actions must retire as soon as the new owner is verified.
       this.client.chat.clear();
       header(this.client);
-      this.client.dialog.discardHistory();
+      if (this.client.dialog.leaveHistory()) {
+        drafts.announce("history", historyClosed);
+      }
       devHandoff?.reset();
       checkpoint?.clear();
       drafts.changeSession(e.data.sessionId, this.approved);
@@ -141,7 +145,6 @@ export class SessionSync {
     this.approved = false;
     session.state = e.data;
     stats.pressure.link(e.data.sessionId, e.id, stats.requestUsage());
-    session.awaitingHistory ||= changed;
     if (session.awaitingHistory || !session.ready) {
       session.ready = false;
       for (const type of ["get_messages", "get_commands"] as const) {
@@ -275,8 +278,9 @@ export class SessionSync {
   private applyReply(e: RpcResponse, part: boolean) {
     const { session } = this.client;
     const { drafts } = this.controls;
-    if (e.command === "prompt") {
-      this.client.dialog.discardHistory();
+    // The command ended while a History page was still expected.
+    if (e.command === "prompt" && this.client.dialog.discardHistory()) {
+      this.client.chat.note(historyClosed);
     }
     drafts.acknowledge(e.id, e.success);
     if (!e.success) {

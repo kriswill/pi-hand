@@ -4,7 +4,11 @@ import { questionPanel } from "./feedback.ts";
 import { Confirmation } from "./confirmation.ts";
 import type { Backdrop } from "./confirmation.ts";
 import { inspectorHost } from "./inspector.ts";
-import { draftProgress, inspectorTitle } from "../src/context/inspector.ts";
+import {
+  draftProgress,
+  historyClosed,
+  inspectorTitle,
+} from "../src/context/inspector.ts";
 import { reviewPrefix, response } from "../src/context/batch.ts";
 import type {
   RpcExtensionUIRequest,
@@ -48,19 +52,27 @@ type Extras = {
   footer?: (width: number) => string;
   // Shown with an open question while its keys are not what they seem.
   note?: () => string | undefined;
+  // A line in the chat, for what closes without an answer.
+  tell?: (text: string) => void;
+};
+const noExtras: Required<Extras> = {
+  footer: () => "",
+  note: () => undefined,
+  tell: () => {},
 };
 export function dialogs(
   ui: TUI,
   send: (reply: RpcExtensionUIResponse) => void,
   restore: () => void,
-  { footer = () => "", note = () => undefined }: Extras = {},
+  given: Extras = {},
 ) {
+  const extras = { ...noExtras, ...given };
   const content = new Container();
   const host = inspectorHost(ui, cancel);
   let pending: Question | undefined;
   let backdrop: Backdrop | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const view = dialogPanel(ui, content, () => pending, note);
+  const view = dialogPanel(ui, content, () => pending, extras.note);
   function close() {
     host.clear();
     clearTimeout(timer);
@@ -70,17 +82,15 @@ export function dialogs(
     restore();
   }
   function cancel() {
-    if (!pending) {
-      return;
+    if (pending) {
+      send({ type: "extension_ui_response", id: pending.id, cancelled: true });
+      close();
     }
-    send({ type: "extension_ui_response", id: pending.id, cancelled: true });
-    close();
   }
   function ask(q: Question) {
     // Never redirect keystrokes between overlapping dialogs.
     if (pending) {
-      send(collision(q));
-      return;
+      return send(collision(q));
     }
     pending = q;
     if ("timeout" in q && q.timeout !== undefined) {
@@ -91,7 +101,7 @@ export function dialogs(
     const ready = () => pending === q && view.readable();
     const capture = () => (backdrop = view.capture());
     const base = { host, ui, content, ready, send, close, view };
-    focusQuestion({ ...base, previous, capture, footer, cancel, note }, q);
+    focusQuestion({ ...base, ...extras, cancel, previous, capture }, q);
   }
   return {
     panel: view.panel,
@@ -104,6 +114,8 @@ export function dialogs(
     cancel,
     escape: host.escape,
     discardHistory: host.discard,
+    // A page of a session that was left shows nothing any more.
+    leaveHistory: () => leave(pending, cancel) || host.discard(),
     readable: view.readable,
     get active() {
       return !!pending;
@@ -111,7 +123,17 @@ export function dialogs(
   };
 }
 
+const isHistory = (q: Question) =>
+  q.method === "select" && q.title === inspectorTitle && historyPage(q.options);
+function leave(q: Question | undefined, cancel: () => void) {
+  const open = !!q && isHistory(q);
+  if (open) {
+    cancel();
+  }
+  return open;
+}
 interface DialogContext {
+  tell: (text: string) => void;
   view: Pick<ReturnType<typeof dialogPanel>, "sized">;
   note: () => string | undefined;
   footer: (width: number) => string;
@@ -169,7 +191,7 @@ function focusConfirmation(
   return ui.setFocus(modal);
 }
 function focusInspector(
-  { host, ui, content, ready, send, close, capture }: DialogContext,
+  { host, ui, content, ready, send, close, capture, tell }: DialogContext,
   q: Extract<Question, { method: "select" }>,
 ) {
   const choose = (value: string) => {
@@ -183,6 +205,9 @@ function focusInspector(
   };
   const picker = host.select(q.options, choose, ready);
   if (!picker) {
+    if (isHistory(q)) {
+      tell(historyClosed);
+    }
     send({ type: "extension_ui_response", id: q.id, cancelled: true });
     close();
     return;

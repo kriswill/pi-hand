@@ -1,5 +1,5 @@
 import type { Joins } from "./history.ts";
-import { historyAllowed, historyDialog } from "./history.ts";
+import { historyAllowed, historyTrips } from "./history.ts";
 import {
   annotateResult,
   resultLinks,
@@ -401,37 +401,13 @@ function dialogs(
       signal: ctx.signal,
     });
   }
-  async function browse() {
-    let response = await show("");
-    const prefix = `history:${meta.token}:`;
-    while (enabled && response?.startsWith(prefix)) {
-      try {
-        const filter = response.slice(prefix.length);
-        const back = await historyDialog(
-          ctx,
-          view,
-          filter,
-          current,
-          unchanged,
-          meta.token,
-        );
-        if (!back || !current()) {
-          return;
-        }
-        response = await ctx.ui.select(
-          inspectorTitle,
-          [JSON.stringify({ page: "resume", token: meta.token })],
-          { signal: ctx.signal },
-        );
-        if (!unchanged()) {
-          return;
-        }
-      } catch {
-        return;
-      }
-    }
-    return response;
-  }
+  const browse = async () =>
+    historyTrips(ctx, view, await show(""), {
+      token: meta.token,
+      enabled,
+      current,
+      unchanged,
+    });
   return { show, browse };
 }
 

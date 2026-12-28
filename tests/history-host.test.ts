@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { setupContext } from "../src/context/commands.ts";
+import { historyClosed } from "../src/context/inspector.ts";
 import { kind, readView } from "../src/context/projection.ts";
 import { field, objectJSON } from "../src/values.ts";
 import { api, context } from "./pi-fixture.ts";
@@ -44,6 +45,8 @@ function select(
     return undefined;
   };
 }
+const noReading =
+  "That reading can't be opened. Press H to load History again.";
 function initial() {
   return {
     enabled: true,
@@ -100,10 +103,14 @@ function host(sm: SessionManager) {
   async function run(change = () => {}, mode = "all", at = "history") {
     ctx.ui.select = select(pages, change, mode, at);
     await review("review", ctx);
-    expect(notices).toEqual([]);
     return pages.map((p) => p.page ?? "list");
   }
   return {
+    // Every sentence the user gets: over the list, or after it has closed.
+    said: () => [
+      ...pages.flatMap((p) => (p.reason ? [String(p.reason)] : [])),
+      ...notices,
+    ],
     ctx,
     state,
     run,
@@ -136,12 +143,20 @@ for (const key of [
         h.state[key] = !h.state[key];
       }),
     ).toEqual(["list", "history"]);
+    expect(h.said()).toEqual([historyClosed]);
   });
 }
-test("invalid filter, obsolete snapshot and untrusted or restricted entry produce no extra packets", async () => {
-  for (const mode of ["stale", "[true]", "[-1]", "{}", "[999]", "[0,0]"]) {
-    expect(await host(complete().sm).run(undefined, mode)).toEqual(["list"]);
+test("invalid filter, obsolete snapshot and untrusted or restricted entry open no History", async () => {
+  for (const mode of ["[true]", "[-1]", "{}", "[999]", "[0,0]", "["]) {
+    const h = host(complete().sm);
+    expect(await h.run(undefined, mode)).toEqual(["list", "resume"]);
+    expect(h.said()).toEqual([
+      "History could not read this list. Press H to try again.",
+    ]);
   }
+  const old = host(complete().sm);
+  expect(await old.run(undefined, "stale")).toEqual(["list"]);
+  expect(old.said()).toEqual([historyClosed]);
   for (const key of ["restricted", "installed", "tools", "trusted"] as const) {
     const h = host(complete().sm);
     h.state[key] = !h.state[key];
@@ -194,11 +209,28 @@ for (const at of ["list", "history", "working", "chart"]) {
           expect(result).toContain("history");
         } else {
           expect(result.at(-1)).toBe(at);
+          expect(h.said()).toEqual([historyClosed]);
         }
       }
     },
   );
 }
+test("History with nothing to show says so over the list", async () => {
+  const sm = SessionManager.inMemory();
+  sm.appendMessage(user);
+  const h = host(sm);
+  expect(await h.run()).toEqual(["list", "resume"]);
+  expect(h.said()).toEqual([
+    "History is empty: no model response here yet. Send a prompt first.",
+  ]);
+});
+test("closing the list or History yourself says nothing", async () => {
+  const h = host(complete().sm);
+  await h.run(undefined, "cancel");
+  const all = host(complete().sm);
+  await all.run();
+  expect([...h.said(), ...all.said()]).toEqual([]);
+});
 function samples(h: ReturnType<typeof host>) {
   const list: unknown = field(h.pages[1]?.series, "samples");
   if (!Array.isArray(list)) {
@@ -232,7 +264,8 @@ test("working only, no original preview for summary; edits preserve readings and
     });
     expect(JSON.stringify(h.pages[1])).not.toMatch(/PRIVATE|echo/);
     if (action === "exclude") {
-      expect(path).toEqual(["list", "history"]);
+      expect(path).toEqual(["list", "history", "resume"]);
+      expect(h.said()).toEqual([noReading]);
       continue;
     }
     expect(path).toEqual(["list", "history", "working", "chart", "resume"]);
@@ -261,12 +294,14 @@ test("protected link vs filter, duplicate and missing result: same neutral wire 
   expect(field(yes.pages[2]?.preview, "protected")).toBe(true);
   const filtered = host(current(1));
   await filtered.run(undefined, "[]");
-  expect(filtered.pages).toHaveLength(2);
+  expect(filtered.pages).toHaveLength(3);
+  expect(filtered.said()).toEqual([noReading]);
   for (const n of [0, 2]) {
     const h = host(current(n));
     await h.run();
     expect(h.pages[1]?.series).toEqual(filtered.pages[1]?.series);
-    expect(h.pages).toHaveLength(2);
+    expect(h.pages).toHaveLength(3);
+    expect(h.said()).toEqual(filtered.said());
   }
 });
 test("omitted result is indistinguishable from filtered valid summary with same event marks", async () => {
@@ -281,8 +316,8 @@ test("omitted result is indistinguishable from filtered valid summary with same 
     });
     const h = host(sm);
     await h.run(undefined, action === "summary" ? "[]" : "all");
-    expect(h.pages).toHaveLength(2);
-    packets.push(h.pages[1]?.series);
+    expect(h.pages).toHaveLength(3);
+    packets.push([h.pages[1]?.series, h.said()]);
   }
   expect(packets[0]).toEqual(packets[1]);
 });
@@ -374,7 +409,7 @@ test("custom messages and explicitly denied plain records are still boundaries",
     sm.appendCustomMessageEntry("STATE_CANARY", "PRIVATE_STATE", display);
     sm.appendMessage(response(960));
     const h = host(sm);
-    expect(await h.run()).toEqual(["list", "history"]);
+    expect(await h.run()).toEqual(["list", "history", "resume"]);
     const rows = field(h.pages[1]?.series, "samples");
     if (!Array.isArray(rows)) {
       throw Error("Expected samples");

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { stripTerminalSequences as plain } from "@earendil-works/pi-tui";
 import { catalog } from "../tui/commands.ts";
-import { inspectorTitle } from "../src/context/inspector.ts";
+import { historyClosed, inspectorTitle } from "../src/context/inspector.ts";
 import { ctrlQ } from "./keyboard-fixture.ts";
 import { altEnter, enter, esc, host, up } from "./queue-fixture.ts";
 import { connected } from "./queue-pi.ts";
@@ -370,6 +370,43 @@ function studio(h: Host) {
   });
   return () => ask("again", { page: "resume", token: "t" });
 }
+describe("History says why it closes", () => {
+  test("an open page goes with its session, and the note outlives the history", () => {
+    using h = queued("A");
+    studio(h);
+    expect(h.client.dialog.active).toBe(true);
+    opens(h, "next");
+    h.sync.refresh(true);
+    verify(h, "next");
+    expect(h.client.dialog.active).toBe(false);
+    expect(h.sent).toContainEqual(
+      expect.objectContaining({ id: "chart", cancelled: true }),
+    );
+    expect(noted(h, historyClosed)).toBe(1);
+    h.pi.emit({ type: "agent_settled", aborted: false });
+    verify(h, "next");
+    expect(noted(h, historyClosed)).toBe(1);
+  });
+  for (const said of [true, false]) {
+    test(`the command ends without a page: ${said ? "Pi said why" : "the client says it"}`, () => {
+      using h = queued();
+      const id = jump(h);
+      studio(h);
+      h.key(esc);
+      if (said) {
+        h.pi.emit({
+          type: "extension_ui_request",
+          method: "notify",
+          id: "n",
+          message: historyClosed,
+          notifyType: "warning",
+        });
+      }
+      answer(h, id);
+      expect(noted(h, historyClosed)).toBe(1);
+    });
+  }
+});
 describe("keys in the Studio", () => {
   test("each Escape closes one level and none reaches the run", () => {
     using h = queued("A", "B");

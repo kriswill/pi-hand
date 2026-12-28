@@ -142,7 +142,7 @@ function createClient(
       status(run.busy ? "working" : "idle");
       redraw();
     },
-    dialogExtras(session),
+    { ...dialogExtras(session), tell: (text) => chat.note(text) },
   );
   const presentation = preview();
   const devHandoff = config.devReload ? new DevHandoff() : undefined;

@@ -17,6 +17,7 @@ type Draft = {
 };
 
 // Holds: whether it is still true once it can be shown.
+type NoteKind = "switch" | "command" | "history";
 type Note = { readonly text: string; readonly holds: () => boolean };
 
 const parkedNote =
@@ -102,8 +103,8 @@ export class Drafts {
 
   private readonly parked = new Map<string, Array<Draft>>();
   // The newest one last. A busy session can be left before its history loads.
-  private readonly notes = new Map<"switch" | "command", Note>();
-  private remember(kind: "switch" | "command", note: Note) {
+  private readonly notes = new Map<NoteKind, Note>();
+  private remember(kind: NoteKind, note: Note) {
     this.notes.delete(kind);
     this.notes.set(kind, note);
   }
@@ -127,12 +128,18 @@ export class Drafts {
   // The command had switched sessions before Pi rejected it.
   private refuse(owner: string, draft: Draft) {
     this.hold(owner, [...(this.parked.get(owner) ?? []), draft]);
-    const text = "Rejected command held in memory. Use /recover parked.";
+    this.announce(
+      "command",
+      "Rejected command held in memory. Use /recover parked.",
+      () => !!this.parked.get(owner)?.includes(draft),
+    );
+  }
+  // Now, and again if a history still to come clears the screen.
+  announce(kind: NoteKind, text: string, holds = () => true) {
     const { chat, session } = this.client;
     chat.note(text);
     if (session.awaitingHistory) {
-      const holds = () => !!this.parked.get(owner)?.includes(draft);
-      this.remember("command", { text, holds });
+      this.remember(kind, { text, holds });
     }
   }
   private unsent() {

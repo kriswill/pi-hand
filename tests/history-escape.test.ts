@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Component } from "@earendil-works/pi-tui";
-import { inspectorTitle } from "../src/context/inspector.ts";
+import { historyClosed, inspectorTitle } from "../src/context/inspector.ts";
 import { dialogs } from "../tui/dialog.ts";
 import { fixture } from "./session-fixture.ts";
 import { required } from "./required.ts";
@@ -16,10 +16,12 @@ function session() {
     focus = c;
   };
   const replies: Array<string> = [];
+  const told: Array<string> = [];
   const dialog = dialogs(
     ui,
     (r) => replies.push(`${r.id}:${"value" in r ? r.value : "cancelled"}`),
     () => {},
+    { tell: (text) => told.push(text) },
   );
   function ask(id: string, ...options: Array<object>) {
     dialog.ask({
@@ -39,7 +41,7 @@ function session() {
   function key(k: string) {
     required(focus).handleInput?.(k);
   }
-  return { dialog, ask, resize, draw, key, replies };
+  return { dialog, ask, resize, draw, key, replies, told };
 }
 const flags = { edit: false, checkpoint: false };
 const history = {
@@ -218,6 +220,39 @@ for (const preview of [false, true]) {
   });
 }
 
+test("a refused step returns to the list and says why until the next key", () => {
+  for (const preview of [false, true]) {
+    const { dialog, ask, draw, key, replies, told, before } = start(preview);
+    expect(dialog.escape()).toBe(true);
+    const reason = "That reading can't be opened.";
+    ask("resume", { page: "resume", token: "t", reason });
+    expect(draw()).toContain(reason);
+    key("k");
+    key("j");
+    expect(draw()).toBe(before);
+    // The list works as before, and so does History.
+    key("H");
+    expect(replies.at(-1)).toBe("resume:history:t:[0,1]");
+    expect(told).toEqual([]);
+  }
+});
+test("a reason with another list's token opens nothing", () => {
+  const { dialog, ask, told } = start(false);
+  dialog.escape();
+  ask("resume", { page: "resume", token: "other", reason: "No" });
+  expect(dialog.active).toBe(false);
+  expect(told).toEqual([historyClosed]);
+});
+test("a page that comes after History was dropped closes with one sentence", () => {
+  const { dialog, ask, replies, told } = start(true);
+  dialog.escape();
+  expect(dialog.discardHistory()).toBe(true);
+  expect(dialog.discardHistory()).toBe(false);
+  ask("late", { page: "chart", token: "f" });
+  expect(dialog.active).toBe(false);
+  expect(replies.at(-1)).toBe("late:cancelled");
+  expect(told).toEqual([historyClosed]);
+});
 test("blocked List keeps Esc available to clear an active search", () => {
   const { dialog, resize, draw, ask, key, replies, before } = start(false);
   dialog.escape();

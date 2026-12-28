@@ -8,7 +8,7 @@ import { liveContext } from "./capabilities.ts";
 import { retainedSeries } from "./retained-series.ts";
 import type { readView } from "./projection.ts";
 import type { Entry } from "./inspector.ts";
-import { inspectorTitle } from "./inspector.ts";
+import { historyClosed, inspectorTitle } from "./inspector.ts";
 
 export function historyAllowed(ctx: ExtensionContext, pi: ExtensionAPI) {
   const m = ctx.sessionManager;
@@ -106,22 +106,42 @@ function preview(e: Entry) {
     original: e.originalTokens,
   };
 }
+// Fixed sentences. They fit the inspector's notice line at 80 columns, and none
+// tells an omitted result from a filtered one.
+const reasons = {
+  empty: "History is empty: no model response here yet. Send a prompt first.",
+  order:
+    "History can't confirm the order of these records. The list still works.",
+  list: "History could not read this list. Press H to try again.",
+  reading: "That reading can't be opened. Press H to load History again.",
+};
+type Reason = keyof typeof reasons;
+type Unchanged = (joins?: Joins) => Array<Entry> | undefined;
+// "back" and every reason lead to the inspector if that is still valid.
+// "changed" closes it, and undefined means that the user did.
+type Outcome = "back" | "changed" | Reason | undefined;
+
 // Stay in the same select dialog family. Never feed a history reply into
 // the mutation parser. The only exit to editing is a fresh inspector select.
-export async function historyDialog(
+async function historyDialog(
   ctx: ExtensionContext,
   view: View,
   filter: string,
   current: () => boolean,
-  unchanged: (joins?: Joins) => Array<Entry> | undefined,
+  unchanged: Unchanged,
   parent: string,
-) {
+): Promise<Outcome> {
   const joins: Joins = new Map();
   const fresh = unchanged(joins);
   if (!fresh) {
-    return false;
+    return "changed";
   }
-  const original = build(ctx, view, fresh, filter, current, joins);
+  let original: ReturnType<typeof build>;
+  try {
+    original = build(ctx, view, fresh, filter, current, joins);
+  } catch {
+    return "list";
+  }
   const { series, targets } = original;
   function valid() {
     const live: Joins = new Map();
@@ -132,7 +152,10 @@ export async function historyDialog(
     );
   }
   if (!series) {
-    return false;
+    return "order";
+  }
+  if (!series.samples.length) {
+    return "empty";
   }
   return browse(ctx, valid, series, targets, parent);
 }
@@ -142,30 +165,95 @@ async function browse(
   series: object,
   targets: Map<number, Entry>,
   parent: string,
-) {
+): Promise<Outcome> {
   const token = crypto.randomUUID();
+  const back = `back:${token}`;
   const ask = (page: string, data?: object) =>
     ctx.ui.select(inspectorTitle, [JSON.stringify({ page, token, ...data })], {
       signal: ctx.signal,
     });
   let action = await ask("history", { series, parent });
-  while (action && valid()) {
-    if (action === `back:${token}`) {
-      return true;
+  while (valid()) {
+    if (!action || action === back) {
+      return action ? "back" : undefined;
     }
     const match = /^preview:([^:]+):(\d+)$/.exec(action);
     const entry =
       match?.[1] === token ? targets.get(Number(match[2])) : undefined;
     if (!entry) {
-      return false;
+      return "reading";
     }
-    if (
-      (await ask("working", { preview: preview(entry) })) !== `back:${token}` ||
-      !valid()
-    ) {
-      return false;
+    const reply = await ask("working", { preview: preview(entry) });
+    if (!valid()) {
+      break;
+    }
+    if (reply !== back) {
+      return reply ? "reading" : undefined;
     }
     action = await ask("chart");
   }
-  return false;
+  return "changed";
+}
+function close(ctx: ExtensionContext) {
+  try {
+    ctx.ui.notify(historyClosed, "warning");
+  } catch {
+    // Pi refuses a context whose session was replaced. The client says it then.
+  }
+  return undefined;
+}
+type Trip = {
+  token: string;
+  enabled: boolean;
+  current: () => boolean;
+  unchanged: Unchanged;
+};
+// One visit. The list's next reply, or "changed" if it no longer holds.
+async function visit(
+  ctx: ExtensionContext,
+  view: View,
+  filter: string,
+  { token, current, unchanged }: Trip,
+) {
+  const outcome = await historyDialog(
+    ctx,
+    view,
+    filter,
+    current,
+    unchanged,
+    token,
+  );
+  if (!outcome || outcome === "changed") {
+    return outcome;
+  }
+  if (!unchanged()) {
+    return "changed";
+  }
+  const reason = outcome === "back" ? undefined : reasons[outcome];
+  const response = await ctx.ui.select(
+    inspectorTitle,
+    [JSON.stringify({ page: "resume", token, reason })],
+    { signal: ctx.signal },
+  );
+  return !response || unchanged() ? response : "changed";
+}
+// The inspector's own reply, once the user has come back from History.
+export async function historyTrips(
+  ctx: ExtensionContext,
+  view: View,
+  first: string | undefined,
+  trip: Trip,
+) {
+  const prefix = `history:${trip.token}:`;
+  let response = first;
+  try {
+    while (trip.enabled && response?.startsWith(prefix)) {
+      response = await visit(ctx, view, response.slice(prefix.length), trip);
+    }
+  } catch {
+    return close(ctx);
+  }
+  return response === "changed" || response?.startsWith("history:")
+    ? close(ctx)
+    : response;
 }

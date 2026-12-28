@@ -195,14 +195,31 @@ export class HistoryTrip {
   private token = "";
   private expected = "history";
   constructor(readonly model: InspectorModel) {}
+  // Pi can refuse any step while the inspector still holds. It then says why.
+  private resume(token: string, reason: unknown) {
+    const refused = typeof reason === "string";
+    if (
+      token !== this.model.snapshot.token ||
+      (!refused && this.expected !== "resume")
+    ) {
+      return;
+    }
+    if (refused) {
+      this.model.notice = localText(reason).replaceAll("\n", " ");
+    }
+    return this.model;
+  }
   open(ui: TUI, header: string, choose: Reply) {
     const packet = objectJSON(header),
       { page, token } = packet;
-    if (page !== this.expected || typeof token !== "string" || !token) {
+    if (typeof token !== "string" || !token) {
       return;
     }
     if (page === "resume") {
-      return token === this.model.snapshot.token ? this.model : undefined;
+      return this.resume(token, packet.reason);
+    }
+    if (page !== this.expected) {
+      return;
     }
     if (page === "history") {
       if (packet.parent !== this.model.snapshot.token) {

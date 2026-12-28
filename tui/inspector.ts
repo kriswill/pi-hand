@@ -416,6 +416,18 @@ export class Inspector implements Component {
     return { handled: true, render: true };
   }
 }
+function step(
+  trip: HistoryTrip,
+  ui: TUI,
+  [packet = ""]: Array<string>,
+  choose: (value: string) => void,
+) {
+  try {
+    return trip.open(ui, packet, choose);
+  } catch {
+    return undefined;
+  }
+}
 export function inspectorHost(ui: TUI, cancel: () => void) {
   let saved = bookmark("");
   let active: Pick<Inspector, "escape"> | undefined;
@@ -450,27 +462,26 @@ export function inspectorHost(ui: TUI, cancel: () => void) {
       const suspended = trip;
       trip = undefined;
       if (suspended && historyPage(options)) {
-        try {
-          const next = suspended.open(ui, options[0] ?? "", (value) => {
-            trip = suspended;
-            choose(value);
-          });
-          if (next && "snapshot" in next) {
-            return open(next.snapshot, choose, next);
-          }
-          // Esc bypasses the normal input gate. Consume it without popping or
-          // sending until the current dialog can actually accept the reply.
-          active = next && { escape: () => !ready() || next.escape() };
-          return next;
-        } catch {
-          return undefined;
+        const next = step(suspended, ui, options, (value) => {
+          trip = suspended;
+          choose(value);
+        });
+        if (next && "snapshot" in next) {
+          return open(next.snapshot, choose, next);
         }
+        // Esc bypasses the normal input gate. Consume it without popping or
+        // sending until the current dialog can actually accept the reply.
+        active = next && { escape: () => !ready() || next.escape() };
+        return next;
       }
       const snapshot = readSnapshot(options);
       return snapshot ? open(snapshot, choose) : undefined;
     },
+    // Whether the user was waiting for a History page.
     discard: () => {
+      const waiting = !!trip;
       trip = undefined;
+      return waiting;
     },
     clear() {
       active = undefined;
