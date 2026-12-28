@@ -76,7 +76,7 @@ A message shown as queued is already with Pi. The client waits for that queue to
 
 In either case, recovery cancels the automatic continuation. Review or edit the draft before sending. No commands or submit keys are replayed. Separate submissions during this interval are joined with newlines. If reconnection fails, the client warns that the unsent text must be re-entered.
 
-While collecting input, the client shows a holding notice and accepts Tab, Shift+Enter, Backspace and Ctrl+U, not full editor controls. Ctrl+D does not quit while text is held. On Windows, Ctrl+C preserves both held text and the restored idle draft. Outside Windows, Ctrl+C clears held text or a nonempty idle draft.
+While collecting input, the client shows a holding notice and accepts Tab, Shift+Enter, Backspace and Ctrl+U, not full editor controls. Ctrl+D does not quit while text is held. On Windows, Ctrl+C only copies selected text, so held text and the restored idle draft stay; Backspace edits held text. Outside Windows, Ctrl+C clears held text or a nonempty idle draft.
 
 During startup sync and shutdown, navigation, expansion and image-paste shortcuts are unavailable. On Windows the client does not drain console input during a restart; a stray printable fragment may appear as a draft. This protects text and complete bracketed pastes received by the client, not attachments, partial terminal sequences, crashes, or input the terminal never delivers. For automated reviews, keep a separate report file and wait for the restored prompt before pasting a notification.
 

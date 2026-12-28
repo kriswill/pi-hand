@@ -35,7 +35,15 @@ Watch the self-playing demo without a model account:
 pi-hand.cmd --demo
 ```
 
-Click the tool row to expand its command and output. To quit on Windows, enter `/quit` or `/exit`. Ctrl+C, Ctrl+D and Ctrl+X are not quit shortcuts. Ctrl+C that reaches an idle prompt leaves your draft and attachments intact. During a run, Ctrl+C or Esc can cancel work. Windows Terminal controls native selection and copy; try Shift+drag if the app handles mouse input.
+Click the tool row to expand its command and output. To quit on Windows, enter `/quit` or `/exit`. Ctrl+C, Ctrl+D and Ctrl+X are not quit shortcuts.
+
+### Copy and stop
+
+**Ctrl+C only copies.** Drag over text to select it: pi-hand copies it when you release the mouse, and Ctrl+C copies it again. With nothing selected, Ctrl+C does nothing. It never stops a run, cancels a command, closes a list or dialog, or changes your draft. For Windows Terminal's own selection, use Shift+drag; the terminal then handles Ctrl+C itself.
+
+**Esc stops and closes.** It stops a run or a shell command, and closes a menu, picker or dialog. If something is open during a run, the first Esc closes it and the next one stops the run. After Esc closes the list of [waiting prompts](#waiting-prompts), some terminals cannot tell a held Esc from a second press. pi-hand then shows `↓ then Esc stops the job`: press ↓ or another key, then Esc.
+
+Plain console questions outside pi-hand's screen, such as Pi's sign-in, still use Ctrl+C to cancel. In WSL, Ctrl+C works as on Linux.
 
 ### Follow-ups and new lines
 
@@ -67,7 +75,7 @@ To add a line, use **Ctrl+J**. **Shift+Enter** also works when the terminal repo
 
 Press ↑ with an empty editor, or click the count above it, to review, cancel, edit or reorder prompts that wait. The keys are the same as [on other systems](CLIENT.md#waiting-prompts), including Ctrl+Z for undo **inside the list**, also in WSL. If a single prompt returns to the editor, a note says whether Ctrl+Q or Enter sends it as before during a run. When Pi is idle, use Enter; Ctrl+Q does nothing.
 
-After Esc or Ctrl+C stops a run, waiting prompts stay until you send your next one.
+After Esc or **Stop** ends a run, waiting prompts stay until you send your next one.
 
 ### Undo
 
@@ -116,7 +124,7 @@ Already set up? pi-hand uses your Pi profile, including `PI_CODING_AGENT_DIR` if
 
 On a normal launch, `/model` remembers your choice for future pi-hand sessions in this profile. [Explicit launch options](CLIENT.md#model-preference) take precedence.
 
-Ctrl+C cancels Pi’s prompt. Retry `/login` in an empty session. If `/model` is empty, check your profile directory, retry sign-in and check `/model` again. For a session with work in progress, open a new PowerShell tab and run `pi-hand.cmd` there for setup. Restart the original client to reload the profile. The demo never signs you in.
+Ctrl+C cancels Pi’s sign-in prompt, which is outside pi-hand's screen. Retry `/login` in an empty session. If `/model` is empty, check your profile directory, retry sign-in and check `/model` again. For a session with work in progress, open a new PowerShell tab and run `pi-hand.cmd` there for setup. Restart the original client to reload the profile. The demo never signs you in.
 
 Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects history and keeps `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` when supplied. In explicit `--hand-pictx` mode it also keeps that flag and its experiment options. Reapply other launch restrictions yourself. `--workspace` file recovery is unavailable on Windows.
 
