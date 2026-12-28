@@ -38,13 +38,13 @@ test("confirm starts on No every time and ignores typed or pasted approval", () 
   ]);
   dialog.ask({ ...question, id: "second" });
   draw();
-  old.handleInput?.("l");
+  old.handleInput?.("\u001b[C");
   old.handleInput?.("\r");
   expect(sent.length).toBe(1);
   key("\t");
   expect(draw().join("\n")).toContain("[ Yes ]");
-  key("h");
-  key("l");
+  key("\u001b[D");
+  key("\u001b[C");
   key("\r");
   expect(sent.at(-1)).toEqual({
     type: "extension_ui_response",
@@ -55,6 +55,21 @@ test("confirm starts on No every time and ignores typed or pasted approval", () 
   expect(draw().join("\n")).toContain("[ No ]");
   dialog.cancel();
   expect(sent.at(-1)).toMatchObject({ id: "third", cancelled: true });
+});
+test("a sentence typed while a question opens does not approve it", () => {
+  for (const text of ["tell me", "hello world", "all good "]) {
+    const { sent, key, draw } = setup();
+    draw();
+    Array.from(text).forEach(key);
+    expect(sent).toEqual([]);
+    expect(draw().join("\n")).toContain("[ No ]");
+    key("\t");
+    Array.from(text).forEach(key);
+    key("\r");
+    expect(sent).toEqual([
+      { type: "extension_ui_response", id: "image", confirmed: false },
+    ]);
+  }
 });
 test("only visible left-button hits activate a choice; clipped prompts are inert", () => {
   const { ui, dialog, draw, sent, key } = setup();
@@ -83,12 +98,12 @@ test("only visible left-button hits activate a choice; clipped prompts are inert
   mouse?.({ ...click, width: width - 1 });
   dialog.panel.invalidate();
   mouse?.(click);
-  key("l");
+  key("\u001b[C");
   key("\r");
   expect(sent).toEqual([]);
   expect(dialog.panel.render(28).map(plain).join("\n")).toContain("Resize");
   expect(dialog.readable()).toBe(false);
-  key("l");
+  key("\u001b[C");
   key("\r");
   expect(sent).toEqual([]);
   draw();

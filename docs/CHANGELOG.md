@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Fixed: typing while a yes-or-no question opened in the standalone terminal could answer Yes, for example to a context edit. Only ←, → and Tab choose now, and only Enter or a click answers. `h`, `l` and Space no longer do.
+
 ## 0.6.0
 
 - Find project files with `@` in the standalone terminal. Type `@` and part of a name. Enter, Tab or a click puts in the path and does not send the prompt. The model gets only the path, not the file. `@../` and `@~/` reach other folders. Nothing else needs to be installed. [#75](https://github.com/kriswill/pi-hand/pull/75)
