@@ -250,6 +250,7 @@ test("!cmd: gets backslashes on Windows, also folder by folder", async () => {
   expect(t.text()).toBe(String.raw`!cmd: type src\valves\valve-a.ts `);
   t.editor.setText("");
   t.type("!cat @pump");
+  await t.answer();
   t.key(tab);
   expect(t.text()).toBe("!cat src/pump.ts ");
 });
@@ -272,6 +273,87 @@ test("a file taken inside the user's own quote closes the list", async () => {
   t.key(enter, enter);
   expect(t.text()).toBe('see "src/pump.ts');
   expect(t.client.menu.active).toBe(false);
+});
+
+test("a waiting Enter without a match sends the prompt once", async () => {
+  const t = await start();
+  idle(t.h);
+  t.type("Summarize this for @Nadia");
+  t.key(enter, "\u001b[13;1:3u", "\u001b[<35;6;5M");
+  expect(prompts(t.h)).toEqual([]);
+  await t.answer();
+  expect(sent(t.h)).toContain("Summarize this for @Nadia");
+  expect([prompts(t.h).length, t.text()]).toEqual([1, ""]);
+});
+
+test("a waiting Enter is dropped by a key, a new text, Esc, a picker or a dialog", async () => {
+  type Started = Awaited<ReturnType<typeof start>>;
+  const others: Array<(t: Started) => void> = [
+    (t) => t.key("\u001b[D", "\u001b[C"),
+    (t) => t.type("p"),
+    (t) => t.key(esc),
+    (t) => t.editor.insertTextAtCursor("p"),
+    (t) => t.client.menu.choose("Pick", []),
+    (t) => t.client.ui.setFocus({ render: () => [], invalidate() {} }),
+  ];
+  for (const other of others) {
+    const t = await start();
+    idle(t.h);
+    t.type("@pum");
+    t.key(enter);
+    other(t);
+    const text = t.text();
+    await t.answer();
+    expect([prompts(t.h), t.text()]).toEqual([[], text]);
+    t[Symbol.dispose]();
+  }
+});
+
+function click(t: Awaited<ReturnType<typeof start>>) {
+  const rows = t.screen().split("\n");
+  const y = rows.findIndex((row) => row.includes("alpha.ts")) + 1;
+  t.key(`\u001b[<0;6;${y}M`, `\u001b[<0;6;${y}m`);
+}
+test("a row of the earlier list is not taken before the new one is there", async () => {
+  for (const [press, now, text] of [
+    [(t) => t.key(tab), ["alp.md"], "now @x alp.md "],
+    [(t) => t.key(tab), ["alp.md", "alpha.ts"], "now @x alp.md "],
+    [(t) => t.key(down, tab), ["alp.md", "alpine"], "now @x @alp"],
+    [click, ["alp.md"], "now @x @alp"],
+  ] as Array<[typeof click, Array<string>, string]>) {
+    const t = await start(["alp.md", "alpha.ts"]);
+    t.type("now @x");
+    await t.answer();
+    t.type(" @alp");
+    setSystemTime(new Date(Date.now() + 1001));
+    press(t);
+    expect(t.text()).toBe("now @x @alp");
+    await t.answer(now);
+    expect(t.text()).toBe(text);
+    setSystemTime();
+    t[Symbol.dispose]();
+  }
+});
+
+test("Enter does not wait for a folder that the text has left", async () => {
+  const t = await start();
+  t.type("@");
+  await t.answer();
+  t.type("/");
+  t.key(del);
+  t.type("pump");
+  t.key(enter);
+  expect(t.text()).toBe("src/pump.ts ");
+});
+
+test("a folder that differs from another only in case shows its own files", async () => {
+  const t = await start(["Docs/", "Docs/b.md", "docs/", "docs/a.md"]);
+  t.type("@docs");
+  await t.answer();
+  t.key(down, enter);
+  expect(t.text()).toBe("docs/");
+  expect(t.screen()).toContain(" ❯ docs/a.md");
+  expect(t.screen()).not.toContain("b.md");
 });
 
 test("while files load, Enter sends a prompt whose @ is finished", async () => {
@@ -297,8 +379,7 @@ test("Enter and Tab wait at most a second for a list on its way, Esc does not", 
   t.key(enter, tab);
   expect([prompts(t.h), t.text()]).toEqual([[], "Try @pump"]);
   await t.answer();
-  t.key(enter);
-  expect(t.text()).toBe("Try src/pump.ts ");
+  expect([prompts(t.h), t.text()]).toEqual([[], "Try src/pump.ts "]);
 
   t.type("@zz");
   setSystemTime(new Date(Date.now() + 1001));
@@ -330,9 +411,8 @@ test("a folder outside, or a repository inside, shows its contents and holds Ent
     t.key(enter);
     expect(prompts(t.h)).toEqual([]);
     await Bun.sleep(50);
-    expect(t.screen()).toContain("/barn/ ");
-    t.key(enter);
-    await Bun.sleep(50);
+    expect(t.text()).toBe(`"${dir}/barn/"`);
+    expect(t.screen()).toContain("/barn/gate.ts");
     t.key(enter);
     expect(t.text()).toContain(`${dir}/barn/gate.ts`);
     t[Symbol.dispose]();

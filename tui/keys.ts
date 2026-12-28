@@ -3,6 +3,7 @@ import { present } from "../src/values.ts";
 import type { Client, Controls } from "./client.ts";
 import { isKeyRelease, isKeyRepeat, matchesKey } from "@earendil-works/pi-tui";
 import { windowsPaste } from "./paste.ts";
+import { pressed } from "./queue-layout.ts";
 import { isCtrlQ, sendFollowUp } from "./follow-up.ts";
 import { enableCtrlZ, enableUndoFloor, isCtrlZ } from "./input.ts";
 
@@ -41,6 +42,7 @@ export class Keys {
     };
     ui.setFocus(editor);
     ui.addInputListener((data) => this.handle(data));
+    menu.play = (key) => this.handle(key) ?? editor.handleInput(key);
   }
 
   // A console interrupt can arrive instead of (or alongside) the raw key.
@@ -69,6 +71,9 @@ export class Keys {
   }
 
   handle(data: string) {
+    if (pressed(data) && !isKeyRelease(data)) {
+      this.client.menu.waiting = undefined;
+    }
     if (this.controls.drafts.held.blocks(data) || this.queue?.handle(data)) {
       return { consume: true };
     }

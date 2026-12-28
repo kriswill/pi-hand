@@ -132,8 +132,7 @@ export async function listFiles(
       ? parseGit(out)
       : await walk(cwd);
   // Shells and Pi's tools would read a project folder "~" as the home folder.
-  const paths = files.paths.filter((name) => !/^~(?:\/|$)/.test(name));
-  return { ...files, paths };
+  return { ...files, paths: files.paths.filter((x) => !/^~(?:\/|$)/.test(x)) };
 }
 
 // Without case, and an accent typed as one character finds the two of macOS.
@@ -164,10 +163,9 @@ export function rank(paths: Paths, typed: string, limit = 30) {
 // A folder is a border: after "src/" only what is in it matches.
 export function within(paths: Paths, base: string) {
   const same = plain(base);
-  const folder =
-    paths.find((path) => path === base) ??
-    paths.find((path) => plain(path) === same) ??
-    "";
+  const folder = paths.includes(base)
+    ? base
+    : (paths.find((path) => plain(path) === same) ?? "");
   const inside = paths.filter((x) => x.startsWith(folder) && x !== folder);
   return { folder, inside: inside.map((path) => path.slice(folder.length)) };
 }

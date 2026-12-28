@@ -47,14 +47,10 @@ export function pathText(
       : /\s|(?![!-~])\p{P}|^\//u;
   let text = path.replace(shell ? /^(?=-|~[^/])/ : /^(?=!)/, "./");
   const full = text.replace(/^~(?=\/)/, () => home.replaceAll("\\", "/"));
-  if (shell === "cmd") {
-    text = full.replaceAll("/", "\\");
-  }
+  text = shell === "cmd" ? full.replaceAll("/", "\\") : text;
   const quoted = quote || special.test(text);
   // Only without quotes do shells read "~", and cmd never does.
-  if (shell === "other" && (quoted || open)) {
-    text = full;
-  }
+  text = shell === "other" && (quoted || open) ? full : text;
   return quoted && !open ? `"${text}"` : text;
 }
 
@@ -86,17 +82,21 @@ export class FileList {
   ) {
     client.editor.onInput = (typed) => this.look(typed);
   }
-  // While a list is on its way, Enter must not send what it would complete.
-  holds(data: string) {
-    const reading = this.loading || (this.folder && !this.folder.paths);
-    const id = reading && this.token()?.id;
-    if (!id || id !== this.id || Date.now() > this.until) {
-      return false;
-    }
+  get reading() {
+    return this.loading || (!!this.folder && !this.folder.paths);
+  }
+  // While a list is on its way, Enter must not send what it would complete, nor
+  // take a row of the earlier list.
+  holds(key: string) {
     const { menu } = this.client;
-    menu.closed ||= matchesKey(data, "escape");
-    const keys = ["enter", "tab"] as const;
-    return !menu.closed && keys.some((key) => matchesKey(data, key));
+    menu.closed ||= matchesKey(key, "escape");
+    const rows = menu.take ?? (!menu.active && Date.now() <= this.until);
+    const held =
+      !!(rows && this.reading && this.id && !menu.closed) &&
+      this.token()?.id === this.id &&
+      (matchesKey(key, "enter") || matchesKey(key, "tab"));
+    menu.waiting = held ? key : menu.waiting;
+    return held;
   }
   // After every key and click. Only typing opens the list.
   private look(typed: boolean) {
@@ -145,10 +145,14 @@ export class FileList {
   // What arrives late is matched with the text as it is now. A list that the
   // user closed stays closed.
   private again() {
+    const { menu, editor, redraw } = this.client;
     const token = this.token();
-    if (token?.id === this.id && !this.client.menu.closed) {
+    if (token?.id === this.id && !menu.closed) {
       this.show(token);
-      this.client.redraw();
+      if (menu.waiting && !this.reading && editor.focused) {
+        menu.play?.(menu.waiting);
+      }
+      redraw();
     }
   }
   private show(token?: Token) {
@@ -163,6 +167,7 @@ export class FileList {
     const { paths, nested } = this.files;
     const { config, editor } = this.client;
     const { typed, base, dir } = place(text, config.cwd, nested, this.windows);
+    this.folder = dir ? this.folder : undefined;
     const { folder, inside } = dir
       ? { folder: base, inside: this.read(dir) }
       : within(paths, base);

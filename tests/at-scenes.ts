@@ -59,16 +59,23 @@ export const finding: Record<string, Scene> = {
       assert.ok(!existsSync(ran), "the project's git ran");
     },
   },
+  "@ and a fast Enter without a match": {
+    async run(lab) {
+      plant(lab, true);
+      await lab.idle();
+      lab.terminal.write("Summarize this for @Nadia\r");
+      (await lab.turn(1)).end();
+      lab.got(["Summarize this for @Nadia"]);
+    },
+  },
   "@ and a fast Enter, before the folder is read": {
     async run(lab) {
       await lab.idle();
       await find(lab, "Try @..", String.raw`\.\./`);
       lab.terminal.write("/unp\r");
-      await lab.sees(/ ❯ \.\.\/unpacked\/ +folder$/mu);
-      await lab.quiet("the folder was being read");
-      lab.keys("Enter");
       await lab.sees(/^› Try \.\.\/unpacked\/$/mu);
       await lab.sees(/ ❯ \.\.\/unpacked\/package\/ +folder$/mu);
+      await lab.quiet("Enter took the folder");
       lab.keys("Escape");
       await lab.gone("❯");
       lab.keys("Enter");

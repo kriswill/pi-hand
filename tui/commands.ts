@@ -244,6 +244,9 @@ export class CommandMenu {
   // The user closed the list, until it is asked for again.
   closed = false;
   files?: FileList;
+  // An Enter or Tab that waits for the files. A key or a new text drops it.
+  waiting?: string;
+  play?: (key: string) => void;
   private visible: Array<Item> = [];
   constructor(private height: () => number) {}
   offer(items: Array<Item>, take: (item: Item) => void) {
@@ -253,6 +256,8 @@ export class CommandMenu {
     // For the same text, stay on the row that the user moved to.
     const kept = this.moved ? this.shown[this.index]?.name : undefined;
     const index = items.findIndex(({ name }) => name === kept);
+    // The row that the user moved to can be gone.
+    this.waiting = this.moved && index < 0 ? undefined : this.waiting;
     this.dismiss();
     this.shown = items;
     this.take = items.length ? take : undefined;
@@ -262,7 +267,7 @@ export class CommandMenu {
   }
   click(y: number) {
     const item = this.take && this.visible[y];
-    return !!item && this.pick(item);
+    return !!item && !this.files?.reading && this.pick(item);
   }
   private pick(item: Item) {
     const { take } = this;
@@ -283,6 +288,7 @@ export class CommandMenu {
     this.moved = false;
   }
   change(text: string) {
+    this.waiting = undefined;
     const { items = [], start } = this.choices ?? {};
     this.index = start && !text ? Math.max(0, items.indexOf(start)) : 0;
     this.moved = this.shortcuts = false;
@@ -403,8 +409,9 @@ export class CommandMenu {
       this.shortcuts = !this.shortcuts;
       return true;
     }
-    if (!this.active) {
-      return !!this.files?.holds(data);
+    const held = !!this.files?.holds(data);
+    if (held || !this.active) {
+      return held;
     }
     if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
       const clear = this.choosing || matchesKey(data, "ctrl+c");
