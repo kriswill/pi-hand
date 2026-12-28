@@ -211,6 +211,11 @@ class StandIn {
     });
   }
   restart(session = this.session) {
+    if (session !== this.session) {
+      // Prompts that waited in Pi go with their session.
+      this.lists = { steering: [], followUp: [] };
+      this.queues = { steering: [], followUp: [] };
+    }
     this.waits = true;
     this.session = session;
     this.ask("new", session);

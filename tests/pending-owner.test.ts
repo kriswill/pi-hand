@@ -77,19 +77,32 @@ test("command run hides uncertain rows, ignores stale ownership, parks only the 
   expect(editor.getText()).toBe("");
   expect(screen()).not.toContain("PRIVATE");
   events.receive({ type: "message_end", message: result });
+  expect(transcript()).toContain("Result of an earlier call");
+  expect(transcript()).not.toContain("Unmatched");
+  // The same call cannot be answered twice.
+  events.receive({ type: "message_end", message: result });
   expect(transcript()).toContain("Unmatched tool result");
   events.receive({ type: "agent_settled", aborted: false });
   const stale = session.syncing;
   sync.response(handled);
   expect(sync.response({ ...state, id: stale })).toBe(false);
   refresh(f, [user, assistant, result, stop]);
-  expect(transcript()).not.toMatch(/OLD_ANSWER|Unmatched tool result/);
+  expect(transcript()).not.toMatch(/OLD_ANSWER|Unmatched|earlier call/);
   expect(session.ready).toBe(true);
   const n = sent.length;
   f.submit("/recover parked");
   expect(editor.getText()).toBe("PRIVATE");
   expect(f.drafts.hasParked).toBe(false);
   expect(sent).toHaveLength(n);
+});
+test("a result after the first live response is never taken for an earlier call's", () => {
+  const f = start();
+  refresh(f, []);
+  f.events.receive({ type: "message_end", message: stop });
+  f.events.receive({ type: "message_end", message: result });
+  const text = f.client.chat.render(100).map(stripTerminalSequences).join("\n");
+  expect(text).toContain("Unmatched tool result");
+  expect(text).not.toContain("earlier call");
 });
 test("rejected switched command never restores into the new editor", () => {
   const f = start();
@@ -194,7 +207,8 @@ for (const prior of ["get_state", "get_messages", "get_commands"] as const) {
     events.receive({ type: "message_end", message: fresh });
     refresh(f, [fresh]);
     expect(session.state?.sessionId).toBe("next");
-    expect(session.ready).toBe(false);
+    // Verified, but the command that opened it is still unanswered.
+    expect(session.ready && !session.commandPending).toBe(false);
     events.receive({ type: "agent_settled", aborted: false });
     refresh(f, [fresh, stop]);
     sync.response(handled);

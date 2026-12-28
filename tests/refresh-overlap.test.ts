@@ -122,13 +122,15 @@ test("live first does not consume a later real conflict or the next response", (
     expect(h.render().match(/You:/g)).toHaveLength(1);
   }
 });
-test("session change keeps input closed; stale snapshot cannot overwrite settled branch", () => {
+test("session change opens input before its history; stale snapshot cannot overwrite settled branch", () => {
   const h = setup();
   h.handled();
   const stale = h.snapshots("new");
   stale.commands();
-  stale.history([user, ask, blue]);
   expect(h.session.ready).toBe(false);
+  stale.history([user, ask, blue]);
+  expect(h.session.ready).toBe(true);
+  expect(h.session.awaitingHistory).toBe(true);
   expect(h.render()).not.toContain("You:");
   h.settle();
   const final = h.snapshots("new");
@@ -204,14 +206,19 @@ test("verified busy switch retires old rows and copy targets before either reply
   s.commands();
   expect(h.render()).not.toMatch(/OLD_HISTORY_ONLY|PROVISIONAL/);
   const count = h.sent.length;
-  h.submit("HOLD_ME");
-  expect(h.sent.length).toBe(count);
-  expect(h.client.editor.getText()).toBe("HOLD_ME");
+  h.submit("STEER_IT");
+  expect(h.sent.slice(count)).toMatchObject([
+    { type: "prompt", message: "STEER_IT", streamingBehavior: "steer" },
+  ]);
+  const steered = { ...user, content: "STEER_IT" };
+  h.emit(steered);
+  expect(h.client.editor.getText()).toBe("");
   h.settle();
   const final = h.snapshots("new");
-  final.history([{ ...user, content: "CURRENT_LIVE" }, stop]);
+  final.history([{ ...user, content: "CURRENT_LIVE" }, steered, stop]);
   final.commands();
   expect(h.render().match(/CURRENT_LIVE/g)).toHaveLength(1);
+  expect(h.render().match(/STEER_IT/g)).toHaveLength(1);
   expect(h.session.ready).toBe(true);
 });
 test("failed changed-session replay stays closed until sync succeeds", () => {

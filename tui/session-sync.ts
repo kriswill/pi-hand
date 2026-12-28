@@ -71,7 +71,11 @@ export class SessionSync {
     const { api, session } = this.client;
     this.controls.stats.cancel();
     this.outstanding.clear();
-    if (block || (this.replayPending && !this.client.run.busy)) {
+    // Input that opened before the history stays open while that loads: Pi
+    // answers in order, so a prompt sent meanwhile lands after the snapshot.
+    const replay = this.replayPending && !this.client.run.busy;
+    const open = session.ready && session.awaitingHistory;
+    if (block || (replay && !open)) {
       this.block();
     }
     session.syncing = api.send({ type: "get_state" });
@@ -128,6 +132,7 @@ export class SessionSync {
       // A busy replacement defers replay, but the prior transcript and its
       // actions must retire as soon as the new owner is verified.
       this.client.chat.clear();
+      this.client.run.earlier.expect();
       header(this.client);
       if (this.client.dialog.leaveHistory()) {
         drafts.announce("history", historyClosed);
@@ -146,7 +151,7 @@ export class SessionSync {
     session.state = e.data;
     stats.pressure.link(e.data.sessionId, e.id, stats.requestUsage());
     if (session.awaitingHistory || !session.ready) {
-      session.ready = false;
+      session.ready &&= !changed;
       for (const type of ["get_messages", "get_commands"] as const) {
         const id = api.send({ type });
         if (!id) {
@@ -185,6 +190,9 @@ export class SessionSync {
     const { models, playback, restart } = this.controls;
     const { scripted, chat, run, status, session } = this.client;
     if (session.awaitingHistory) {
+      // A run holds back the history, not the user. The session is verified and
+      // its commands are known. A first sync still has a reload's input to place.
+      session.ready = !session.firstSync;
       return;
     }
     session.ready = true;
@@ -230,6 +238,7 @@ export class SessionSync {
 
   private failedRefresh() {
     this.outstanding.clear();
+    this.client.session.ready = false;
     this.client.session.syncFailed = true;
     this.client.chat.note(
       "Session refresh failed. Enter /sync to retry or /exit to quit.",
@@ -285,7 +294,8 @@ export class SessionSync {
     drafts.acknowledge(e.id, e.success);
     if (!e.success) {
       this.failure(e);
-      if (!session.ready && (part || e.command === "get_state")) {
+      const needed = !session.ready || session.awaitingHistory;
+      if (needed && (part || e.command === "get_state")) {
         this.failedRefresh();
       }
     } else {

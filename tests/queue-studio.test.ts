@@ -1,84 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import { stripTerminalSequences as plain } from "@earendil-works/pi-tui";
-import { catalog } from "../tui/commands.ts";
 import { historyClosed, inspectorTitle } from "../src/context/inspector.ts";
 import { ctrlQ } from "./keyboard-fixture.ts";
-import { altEnter, enter, esc, host, up } from "./queue-fixture.ts";
+import { altEnter, esc, host, up } from "./queue-fixture.ts";
 import { connected } from "./queue-pi.ts";
-import { required } from "./required.ts";
 import { state } from "./session-fixture.ts";
-
-type Host = ReturnType<typeof connected>;
-const list = "Queue paused";
-const later = (text: string) => [text, "followUp", 0];
-// Pi holds these. The client knows one extension command, /jump.
-function queued(...texts: Array<string>) {
-  const h = connected();
-  h.client.menu.items = catalog([{ name: "jump", source: "extension" }]);
-  for (const text of texts) {
-    h.type(text, altEnter);
-  }
-  h.pi.commands.length = 0;
-  return h;
-}
-// Sent, and Pi has not answered. Returns the ID that its reply carries.
-function jump(h: Host) {
-  h.editor.setText("/jump");
-  h.client.menu.dismiss();
-  h.key(enter);
-  expect(h.sent.at(-1)).toMatchObject({ message: "/jump" });
-  expect(h.session.commandPending).toBe(true);
-  return String(h.sent.length);
-}
-function answer(h: Host, id: string, accepted = true) {
-  h.pi.emit({
-    type: "response",
-    command: "prompt",
-    id,
-    ...(accepted
-      ? { success: true, data: { disposition: "handled" } }
-      : { success: false, error: "Synthetic refusal" }),
-  });
-}
-// Answer the newest refresh: the state, then the messages and commands.
-function verify(h: Host, sessionId = state.data.sessionId) {
-  h.pi.emit({
-    ...state,
-    id: required(h.session.syncing),
-    data: { ...state.data, sessionId },
-  });
-  const id = String(h.sent.length - 1);
-  if (JSON.stringify(h.sent.at(-2)) !== '{"type":"get_messages"}') {
-    return;
-  }
-  const reply = { type: "response", success: true } as const;
-  h.pi.emit({ ...reply, command: "get_messages", id, data: { messages: [] } });
-  h.pi.emit({
-    ...reply,
-    command: "get_commands",
-    id: String(Number(id) + 1),
-    data: { commands: [] },
-  });
-}
-// The command opens another session and starts a run there.
-function opens(h: Host, session: string) {
-  h.pi.end();
-  h.pi.restart(session);
-  h.pi.emit({ type: "agent_start" });
-}
-const wrote = (h: Host, from: number) =>
-  h.sent
-    .slice(from)
-    .map((x) => String(JSON.stringify(x).match(/"type":"(\w+)"/u)?.[1]))
-    .filter((type) => !type.startsWith("get_"));
-function recovered(h: Host, count: number) {
-  return Array.from({ length: count }, () => {
-    h.submit("/recover parked");
-    const text = h.editor.getText();
-    h.editor.setText("");
-    return text;
-  });
-}
+import {
+  answer,
+  jump,
+  later,
+  list,
+  noted,
+  opens,
+  queued,
+  recovered,
+  verify,
+  wrote,
+} from "./switch-fixture.ts";
+import type { Host } from "./switch-fixture.ts";
 
 describe("while an extension command is unanswered", () => {
   test("the queue cannot be taken back, and no key is promised for it", () => {
@@ -186,8 +125,6 @@ describe("a command that opens another session", () => {
     expect(recovered(h, 1)).toEqual(["A"]);
   });
 });
-const noted = (h: Host, text: string) =>
-  plain(h.client.chat.render(240).join(" ")).split(text).length - 1;
 const heldCommand = "Rejected command held in memory. Use /recover parked.";
 describe("a command that Pi rejects after it switched", () => {
   test("its note is there once after the history has loaded", () => {
@@ -244,6 +181,7 @@ describe("a command that Pi rejects after it switched", () => {
     expect(h.editor.getText()).toBe("/recover parked");
     expect(noted(h, "Pi has not answered your last message yet")).toBe(1);
     answer(h, id, false);
+    h.sync.refresh(true);
     h.submit("/recover parked");
     expect(h.editor.getText()).toBe("/recover parked");
     expect(noted(h, "still loading. Press Enter again after sync")).toBe(1);
@@ -277,15 +215,16 @@ describe("prompts in the session that a command opened", () => {
       h.pi.emit({ type: "queue_update", steering: [], followUp });
     update("X");
     verify(h, "next");
-    expect(h.session.ready).toBe(false);
+    expect(h.session.commandPending).toBe(true);
     expect(h.screen()).toContain("[1 queued]");
     expect(h.screen()).not.toContain("↑ review");
     update("X", "Y");
     expect(h.screen()).toContain("[2 queued]");
     answer(h, id);
     verify(h, "next");
-    expect(h.session.ready).toBe(false);
-    expect(h.screen()).toContain("[2 queued]");
+    // The run goes on and its history is still to come, but input is open.
+    expect(h.session.ready).toBe(true);
+    expect(h.screen()).toContain("[2 queued] ↑ review");
     h.pi.emit({ type: "agent_settled", aborted: true });
     verify(h, "next");
     expect(h.session.ready).toBe(true);

@@ -17,8 +17,12 @@ type Draft = {
 };
 
 // Holds: whether it is still true once it can be shown.
-type NoteKind = "switch" | "command" | "history";
-type Note = { readonly text: string; readonly holds: () => boolean };
+type NoteKind = "switch" | "command" | "history" | "delivery";
+type Note = {
+  readonly text: string;
+  readonly holds: () => boolean;
+  readonly error?: boolean;
+};
 
 const parkedNote =
   "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting.";
@@ -110,9 +114,9 @@ export class Drafts {
   }
   // The history has replaced what was on screen, so say again what still holds.
   reportSwitch() {
-    for (const { text, holds } of this.notes.values()) {
+    for (const { text, holds, error } of this.notes.values()) {
       if (holds()) {
-        this.client.chat.note(text);
+        this.client.chat.note(text, error);
       }
     }
     this.notes.clear();
@@ -135,11 +139,11 @@ export class Drafts {
     );
   }
   // Now, and again if a history still to come clears the screen.
-  announce(kind: NoteKind, text: string, holds = () => true) {
+  announce(kind: NoteKind, text: string, holds = () => true, error = false) {
     const { chat, session } = this.client;
-    chat.note(text);
+    chat.note(text, error);
     if (session.awaitingHistory) {
-      this.remember(kind, { text, holds });
+      this.remember(kind, { text, holds, error });
     }
   }
   private unsent() {
@@ -317,15 +321,18 @@ export class Drafts {
     return !blocked;
   }
   private reportDelivery({ unsent, uncertain }: Draft) {
-    const { chat } = this.client;
+    const { chat, editor } = this.client;
     if (unsent) {
       chat.note(
         "Not sent: the connection to Pi was closing. Copy the draft before pi-hand exits.",
         true,
       );
     } else if (uncertain) {
-      chat.note(
+      // It must outlive a history that loads while the draft waits.
+      this.announce(
+        "delivery",
         "Pi may already have accepted this submission. Check the original session before resending.",
+        () => !!editor.getText(),
         true,
       );
     }

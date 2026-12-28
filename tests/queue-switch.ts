@@ -1,6 +1,8 @@
 // An extension command opens another session and starts a run there, while Pi
 // reads the client's get_state late.
 import assert from "node:assert/strict";
+import { rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { pause } from "./queue-lab.ts";
 import type { Lab } from "./queue-lab.ts";
 import type { Scene } from "./queue-scenes.ts";
@@ -11,6 +13,56 @@ const count = (lab: Lab, text: string) =>
   lab.terminal.screen().split(text).length - 1;
 
 export const switching: Record<string, Scene> = {
+  "prompts go into a busy session before its history has loaded": {
+    async run(lab) {
+      await lab.begin();
+      await lab.queue(later, "OLD");
+      const hold = join(lab.dir, "hold");
+      writeFileSync(hold, "");
+      lab.block("answer");
+      lab.block("state");
+      lab.keys("/jump", "Enter");
+      // The call is on screen before the client knows the session, so it goes.
+      (await lab.turn(2)).end({
+        tool: "while [ -e hold ]; do sleep 0.05; done; echo TOOL-OUTPUT",
+      });
+      await Bun.sleep(pause);
+      lab.allow("state");
+      await lab.sees("Drafts held in memory");
+      await lab.sees("Command pending");
+      lab.keys("EARLY", "Enter");
+      await lab.sees(/›[^\n]* EARLY$/mu);
+      await lab.quiet("the command is unanswered");
+      lab.allow("answer");
+      await lab.sees("enter queues a message");
+      await lab.sees("Earlier messages load when the run ends");
+      lab.keys("Enter");
+      await lab.sees("[1 queued]");
+      await lab.queue(later, "AFTER");
+      await lab.review("EARLY", "AFTER");
+      await lab.close();
+      await lab.sees("[2 queued]");
+      rmSync(hold);
+      await lab.sees("Result of an earlier call");
+      await lab.turn(3);
+      assert.equal(count(lab, "Unmatched"), 0);
+      lab.keys("DRAFT");
+      await lab.settled();
+      await lab.gone("Earlier messages load");
+      await lab.sees(/›[^\n]* DRAFT$/mu);
+      await lab.sees("Hold the run");
+      assert.equal(count(lab, "earlier call"), 0);
+      assert.equal(count(lab, "Unmatched"), 0);
+      assert.equal(count(lab, "› EARLY"), 1);
+      assert.equal(count(lab, "› AFTER"), 1);
+      lab.got(["IN NEW", "EARLY", "AFTER"]);
+      lab.never('OLD"');
+      lab.keys(...Array.from("DRAFT", () => "BSpace"));
+      lab.keys("/recover parked", "Enter");
+      await lab.sees(/›[^\n]* OLD$/mu);
+      lab.keys(...Array.from("OLD", () => "BSpace"));
+    },
+  },
   "a rejected command stays findable after the history has loaded": {
     async run(lab) {
       await lab.begin();

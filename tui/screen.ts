@@ -110,8 +110,13 @@ function waiting(client: Client, drafts: Drafts, held: boolean) {
   } else if (session.commandPending) {
     rows.push("Command pending · Input paused");
   }
-  if (!session.ready && drafts.hasParked) {
-    rows.push("Drafts held in memory · Recover after sync");
+  if (session.ready && session.awaitingHistory) {
+    rows.push("Earlier messages load when the run ends");
+  }
+  if (drafts.hasParked && (!session.ready || session.awaitingHistory)) {
+    rows.push(
+      `Drafts held in memory · ${session.ready ? "/recover parked" : "Recover after sync"}`,
+    );
   }
   return rows;
 }

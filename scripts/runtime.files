@@ -109,6 +109,7 @@ tui/dev-handoff.ts
 tui/dialog.ts
 tui/doctor.ts
 tui/drafts.ts
+tui/earlier-calls.ts
 tui/edit-stage.ts
 tui/events.ts
 tui/feedback.ts
