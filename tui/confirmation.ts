@@ -121,23 +121,21 @@ export class Confirmation implements Component {
     const key = parseKey(data);
     switch (key) {
       case "enter":
-      case "space":
         this.answer(this.yes);
         return;
       case "tab":
       case "shift+tab":
         this.yes = !this.yes;
         break;
-      case "h":
       case "left":
         this.yes = false;
         break;
-      case "l":
       case "right":
         this.yes = true;
         break;
       default:
-        return;
+        // The question can open in the middle of a sentence. Typing never agrees.
+        this.yes = false;
     }
     this.ui.requestRender();
   }

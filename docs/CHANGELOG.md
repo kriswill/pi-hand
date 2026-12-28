@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Picture previews in the standalone terminal are faster, and the PNG copies sent to Kitty-compatible terminals are smaller. A bundled WebAssembly module draws them, along with the header and activity animation. It has no access to files, the network or the terminal.
+- Fixed: typing while a yes-or-no question opened in the standalone terminal could answer Yes, for example to a context edit. Only ←, → and Tab choose now, and only Enter or a click answers. `h`, `l` and Space no longer do.
 
 ## 0.6.0
 
