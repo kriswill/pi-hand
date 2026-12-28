@@ -77,7 +77,7 @@ A **PR check** tests the proposed change. A **qualification** tests a specific `
 | Event | What runs |
 | --- | --- |
 | Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, the `release.yml` manifest condition on that package, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test, version check and settings launch rules. No release artifacts. |
-| Push to `main` | Build distributions in parallel with terminal and development tests. Check lint, login, update, settings, installed-package and Windows ZIP behavior. Do not repeat PR formatting, typecheck, unit tests or source loopback suites. Ubuntu, macOS and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
+| Push to `main` | Build distributions in parallel with terminal and development tests. Check lint, login, update, settings, installed-package and Windows ZIP behavior. Do not repeat PR formatting, typecheck, unit tests or source loopback suites. Ubuntu and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
 | Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
 | Signed version tag | Validate the qualified artifact, request protected npm approval if enabled, upload, then independently verify registry availability. |
@@ -86,7 +86,7 @@ On a cache miss, `build`, `terminal` and `development` start independently. Afte
 
 - `installed` downloads the npm tarball and tests login, project trust, updates and settings (on Node and Bun) against the frozen checkout dependencies. It needs neither a separate stock Pi installation nor the ZIP.
 - `packages` downloads the same tarball and the Windows ZIP with its checksum. It installs pinned stock Pi for npm integration and checks the Windows installer on Linux.
-- The checkout-free `consumer` matrix tests fresh installs on Ubuntu, macOS and Windows.
+- The checkout-free `consumer` matrix tests fresh installs on Ubuntu and Windows. macOS does not qualify a release: GitHub often has no Mac free. [Nightly coverage](#nightly-and-manual-coverage) tests it.
 
 The `qualified` job requires all of them. An uploaded artifact alone is never a pass. The PR path remains the `linux` check and does not upload artifacts.
 
@@ -98,7 +98,7 @@ Use **Re-run failed jobs** for a failed qualification. On retry, the build refus
 
 ## Nightly and manual coverage
 
-[**Nightly coverage**](../.github/workflows/nightly.yml) runs at 04:23 UTC and from **Actions → Nightly coverage → Run workflow**. Choose `main`; other refs fail before checkout. These read-only checks never qualify, rebuild or publish a package. During rollout, keep the existing macOS and development gates until the reload repair passes main CI and the new workflow passes both scheduled and manual checks. Compare the exact candidate with the main consumer results before changing the gates.
+[**Nightly coverage**](../.github/workflows/nightly.yml) runs at 04:23 UTC and from **Actions → Nightly coverage → Run workflow**. Choose `main`; other refs fail before checkout. These read-only checks never qualify, rebuild or publish a package. Its macOS job is the only hosted macOS check. During rollout, keep the existing development gate until the reload repair passes main CI and the new workflow passes both scheduled and manual checks.
 
 - **Development** tests the triggering `main` SHA on Ubuntu. It runs the full `reload` task (checkout smoke, checkpoints, reload, driver and worktrees) even if selection or macOS fails. A manual package selection does not change this source SHA.
 - **macOS** tests the newest qualified run by CI run number among the last 20 `main` runs of `ci.yml`. Leave both inputs blank for this search. Only same-repository pushes and manual runs with a successful `qualified` job count. A later skipped duplicate, overall run conclusion or commit status is not proof. The selector checks all attempts (at most 100 jobs and 100 artifacts per run; incomplete evidence fails). A failed-jobs retry can qualify an earlier successful build.
@@ -121,7 +121,7 @@ Offline contracts: `bash tests/ci-workflow.sh` (including synthetic archive down
 
 To check a public release independently, run `npm view @kriswill/pi-hand@latest scripts --json` (or substitute `@next`). Expect no scripts. The only dependency is `smol-toml`, at an exact version; the release check refuses any other entry in `dependencies`. This checks pi-hand’s own manifest, not its dependencies. To verify operation, follow the [installation instructions](../README.md#standalone-terminal) with `--ignore-scripts` and run `pi-hand --self-test`.
 
-`bun run check:npm` and the Linux, macOS and Windows consumer jobs inspect the **fresh npm installation of the tested tarball**, not the checkout lockfile. They install with `--ignore-scripts` and scan the installed packages, including nested and scoped copies, before starting the client. The table appears in the log and GitHub job summary. No extra install or scanner dependency is required.
+`bun run check:npm`, the Linux and Windows consumer jobs and the nightly macOS job inspect the **fresh npm installation of the tested tarball**, not the checkout lockfile. They install with `--ignore-scripts` and scan the installed packages, including nested and scoped copies, before starting the client. The table appears in the log and GitHub job summary. No extra install or scanner dependency is required.
 
 - Check `preinstall`, `install`, `postinstall` and npm’s implicit `node-gyp rebuild` for `binding.gyp`. Development and publishing hooks such as `prepare` on registry packages are not consumer install hooks.
 - **Reviewed** means inspected and still disabled, not permission to execute. The `protobufjs@7.6.6` postinstall only warns about version ranges. The review pins its package, hook, exact command and the SHA-256 of the referenced script.

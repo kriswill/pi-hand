@@ -57,7 +57,7 @@ bun - <<'JS'
   assert.equal(all.exitCode,0);
   assert.deepEqual(all.stdout.toString().trim().split("\n"),["login","update","settings","package","windows"]);
   assert.equal(jobs.consumer.needs,"build");
-  assert.deepEqual(jobs.consumer.strategy.matrix.os,["ubuntu-latest","windows-latest","macos-latest"]);
+  assert.deepEqual(jobs.consumer.strategy.matrix.os,["ubuntu-latest","windows-latest"]);
   assert.deepEqual(artifacts("consumer","download"),artifacts("build","upload"));
   assert(!steps("consumer").some(s => /checkout|setup-bun/.test(s.uses)));
   const nightly = await read(".github/workflows/nightly.yml");
