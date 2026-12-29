@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now every later request keeps the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork.
+
 ## 0.6.3
 
 - The standalone terminal opens with a question when a folder has its own Pi settings, skills or extensions: trust it and remember that, trust it for this session, or continue without trust. Pi starts after your answer. Before, it left them out without a word. [#80](https://github.com/kriswill/pi-hand/pull/80)

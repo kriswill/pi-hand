@@ -1,4 +1,5 @@
 import { parse } from "./proposal-parser.ts";
+import { outcomes, pendingResult } from "./outcomes.ts";
 import { pendingWork } from "./pending.ts";
 import { clientAttached } from "../client-channel.ts";
 import type { Pair } from "./inventory.ts";
@@ -22,8 +23,7 @@ import type { Helper } from "./pictx.ts";
 
 export const proposalHint =
   "To propose one change alone, use pictx exclude ID, summarize ID TEXT, or restore ID (model edits only). Never assume approval.";
-export const pendingResult =
-  "Proposal queued for pre-call validation, not an approval. Check pictx inspect before relying on it.";
+export { pendingResult };
 type View = ReturnType<typeof readView>;
 // The parser reads request: the command itself or, for a development-only
 // pictx apply, the summarize or tidy command compiled from an exported copy.
@@ -63,9 +63,9 @@ export function setupProposals(
   const grant = exclusionGrant();
   const batches = (ctx: ExtensionContext) =>
     batchEnabled() && canReview(pi, ctx);
-  // A pending tool result is durable. Only its immediately following request
-  // (or a retry at that same leaf) can carry an authoritative outcome.
-  const state: { outcome?: Outcome } = {};
+  // A pending tool result is durable. With --hand-pictx only its immediately
+  // following request (or a retry at that same leaf) can carry this outcome.
+  const state: Services["state"] = {};
   const work = pendingWork<Pending>(pi, () => {
     grant.clear();
     state.outcome = undefined;
@@ -97,13 +97,20 @@ export function setupProposals(
     state,
     compile,
   };
+  // The default profile derives a text for every request instead.
+  const derived = outcomes(
+    (ctx) => proactive() && enabled(ctx),
+    () => state.asking,
+  );
   return {
     offer: proposalOffer(services),
     commit: commitProposal(services),
     permission,
     report: reporter(services),
+    show: derived.show,
+    hasOutcome: (ctx: ExtensionContext) =>
+      !!state.outcome || derived.pending(ctx).length > 0,
     declined: work.declined,
-    hasOutcome: () => !!state.outcome,
   };
 }
 type Outcome = {
@@ -120,7 +127,8 @@ type Services = {
   batches: (ctx: ExtensionContext) => boolean;
   automatic: () => boolean;
   proactive: () => boolean;
-  state: { outcome?: Outcome };
+  // Asking: the call whose question is still open.
+  state: { outcome?: Outcome; asking?: string };
   compile: Compile;
 };
 function proposalOffer({
@@ -254,9 +262,14 @@ function commitProposal(services: Services) {
       return false;
     };
     const review = { services, ctx, resolved, view, verify, declined, timeout };
-    return decision.v !== 1
-      ? saveBatch(review, decision)
-      : saveSingle(review, decision, p.leaf);
+    state.asking = p.call;
+    try {
+      return await (decision.v !== 1
+        ? saveBatch(review, decision)
+        : saveSingle(review, decision, p.leaf));
+    } finally {
+      state.asking = undefined;
+    }
   }
 }
 type Review = {
@@ -348,7 +361,7 @@ async function saveSingle(
   );
   return true;
 }
-function reporter({ state, allowed }: Services) {
+function reporter({ state, allowed, proactive }: Services) {
   return report; // Called only after successful replay/projection. Never replace matching
   // text alone: bind the result and (if accepted) its exact decision child.
   function report(messages: ContextEvent["messages"], ctx: ExtensionContext) {
@@ -357,14 +370,14 @@ function reporter({ state, allowed }: Services) {
       return;
     }
     const { saved, call } = outcome;
-    const entry = verifiedLeaf(ctx, outcome);
+    const entry = proactive() ? undefined : verifiedLeaf(ctx, outcome);
     if (!entry) {
       return;
     }
     const { result } = outcome;
     const last = messages.at(-1);
     if (
-      entry?.id !== result ||
+      entry.id !== result ||
       entry.type !== "message" ||
       last?.role !== "toolResult" ||
       last.toolCallId !== call ||

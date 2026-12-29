@@ -246,7 +246,7 @@ try {
   await waitFor("Cleanup complete"); // No operator input after submission.
   const edited = JSON.stringify(required(requests.at(-1)).messages);
   assert.doesNotMatch(edited, /RETIRED_LOG/);
-  assert.match(edited, /Applied: exclude .*automatic/);
+  assert.match(edited, /Applied at this step: exclude .*automatic/);
   fixture.repeat = undefined;
   fixture.reply = undefined;
   terminal.close();

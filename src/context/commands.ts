@@ -54,7 +54,7 @@ export function setupContext(
       if (proposals && (await proposals.commit(messages, ctx))) {
         reset(ctx);
       }
-      if (!hasWork()) {
+      if (!hasWork(ctx)) {
         return;
       }
       return projection(messages, ctx);
@@ -69,15 +69,16 @@ export function setupContext(
     return undefined;
   });
 
-  function hasWork() {
-    return state.pending || proposals?.hasOutcome() || recall?.pending();
+  function hasWork(ctx: ExtensionContext) {
+    return state.pending || proposals?.hasOutcome(ctx) || recall?.pending();
   }
   function projection(messages: ContextMessages, ctx: ExtensionContext) {
     const view = readView(ctx.sessionManager);
     const result = project(view, messages);
     state.warning = "";
     const base = result?.messages ?? messages;
-    const projected = settle(ctx, view, base);
+    const settled = settle(ctx, view, base);
+    const projected = proposals?.show(view, settled, ctx) ?? settled;
     const receipt =
       recall?.report(view, projected, ctx) ??
       proposals?.report(projected, ctx) ??
