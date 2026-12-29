@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { DevCommand } from "./bash.ts";
 import { installGuide } from "./config/guide.ts";
 import { pinFlag } from "./config/source.ts";
+import { answerTrust } from "./config/trusted.ts";
 import { registerProfile } from "./index.ts";
 
 // Only the RPC launcher loads this entry. Pi can discover another version of
@@ -16,6 +17,7 @@ export function setupStandalone(
   dev: boolean,
   extra?: DevCommand,
 ) {
+  answerTrust(pi);
   const client: ExtensionAPI = {
     ...pi,
     registerFlag: (name, options) =>
