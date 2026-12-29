@@ -1,13 +1,9 @@
 // Each process owns its Pi profile, PTY, loopback provider and captured requests.
 // Wait for every child to finish cleanup even when one scenario fails.
-const scenarios = [
-  "history",
-  "presentation",
-  "demo",
-  "question",
-  "show",
-  "compact",
-  "outcomes",
+// Seven at once start Pi slower than the 8 second limit on a small CI machine.
+const groups = [
+  ["history", "presentation", "demo", "question", "show"],
+  ["compact", "outcomes"],
 ];
 async function run(scenario: string) {
   const path = new URL(`client-${scenario}.ts`, import.meta.url);
@@ -20,7 +16,10 @@ async function run(scenario: string) {
     throw Error(`${scenario} exited with ${status}`);
   }
 }
-const results = await Promise.allSettled(scenarios.map(run));
+const results: Array<PromiseSettledResult<void>> = [];
+for (const group of groups) {
+  results.push(...(await Promise.allSettled(group.map(run))));
+}
 for (const result of results) {
   if (result.status === "rejected") {
     throw result.reason;
