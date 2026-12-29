@@ -3,7 +3,7 @@
 set -euo pipefail
 # Pi and pi-hand resolve paths; macOS temporary directories are symlinked.
 work=$(cd "$(mktemp -d)" && pwd -P)
-trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; chmod -f u+w "$work/test prefix/bin" || :; rm -rf -- "$work"' EXIT
+trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; chmod -f u+w "$work/test prefix/"{bin,lib/node_modules,lib/node_modules/@kriswill/pi-hand} || :; rm -rf -- "$work"' EXIT
 archive=${1:-dist/npm/pi-hand.tgz}
 bash tests/bun-launcher.sh "$archive"
 prefix="$work/test prefix"
@@ -92,7 +92,8 @@ import fs from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 const access = fs.accessSync;
 fs.accessSync = (path,mode) => {
-  if (process.getuid() === 0 && path === process.env.PREFIX+'/bin') throw Error('EACCES');
+  const code = process.env.DENIED || (process.getuid() === 0 && 'EACCES');
+  if (code && path === process.env.PREFIX+'/bin') throw Object.assign(Error(code),{code});
   access(path,mode);
 };
 syncBuiltinESMExports();
@@ -105,7 +106,33 @@ screen=$(tm capture-pane -pJ)
 [[ $screen == *"pi-hand is installed system-wide: you cannot write to \"$prefix/bin\". To update it, run:"* ]] || { echo "$screen"; exit 1; }
 [[ $screen == *"sudo npm install --global --prefix='$prefix' --ignore-scripts @kriswill/pi-hand@99.0.0"*'RESULT=1'* ]]
 [[ $screen != *'Type yes'* && $screen != *'Update failed'* && ! -e install ]]
-for failure in 'npm error code EACCES|EACCES' 'npm error other|exit code 7'; do
+# npm replaces the package from its scope folder: these two may be read-only.
+chmod a-w "$modules" "$pkg"
+tm respawn-pane -k "$cmd"
+wait_for 'Type yes'
+tm send-keys Enter
+wait_for 'RESULT=0'
+chmod u+w "$modules" "$pkg"
+denied='NODE_OPTIONS="--import $HOME/../denied.mjs"'
+tm respawn-pane -k "DENIED=ENOENT $denied $cmd"
+wait_for 'Type yes'
+tm send-keys Enter
+wait_for 'RESULT=0'
+tm respawn-pane -k "DENIED=EROFS $denied $cmd"
+wait_for 'RESULT=1'
+screen=$(tm capture-pane -pJ)
+[[ $screen == *"\"$prefix/bin\" is on a read-only file system. Use your original installer."* && $screen != *sudo* && $screen != *'Type yes'* ]] || { echo "$screen"; exit 1; }
+# npm would expand this prefix.
+odd="$work/odd \${HOME}"
+cp -RP "$prefix" "$odd"
+ln -sfn "$odd/lib/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" "$odd/bin/pi-hand"
+tm respawn-pane -k "export PREFIX='$odd'; DENIED=EACCES $denied $cmd"
+wait_for 'RESULT=1'
+screen=$(tm capture-pane -pJ)
+[[ $screen == *'not safe to show in a command. Use your original installer.'* && $screen != *sudo* && $screen != *'Type yes'* ]] || { echo "$screen"; exit 1; }
+rm -r "$odd"
+[[ ! -e install ]]
+for failure in 'npm error code EACCES|EACCES' 'npm error other|exit code 7' 'npm error code NPM_SECRET|exit code 7'; do
   tm respawn-pane -k "FAIL='${failure%|*}' $cmd"
   wait_for 'Type yes'
   tm send-keys yes Enter

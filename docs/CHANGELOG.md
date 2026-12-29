@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: `pi-hand --update` with npm says before the question when you cannot write to the install, and prints the `sudo npm` command to run. If npm or Bun fails, you now see its error code.
+- Fixed: on Linux and macOS with npm, `pi-hand --update` says before the question when you cannot write to the install, and prints the `sudo npm` command to run. If npm or Bun fails, you now see the reason where there is one.
 
 ## 0.6.3
 
