@@ -26,7 +26,8 @@ try {
     JSON.stringify({ compaction: { enabled: false } }),
   );
   await configure(agent, true, 100_000, true);
-  restart(launch.replace("test.jsonl", "pressure.jsonl"));
+  const pressure = launch.replace("test.jsonl", "pressure.jsonl");
+  restart(pressure + " --hand-telemetry");
   await terminal.ready();
   // Keep each side of a tool result open. Neither /status nor settlement
   // should be necessary for the bar to reflect the same usage Pi sees.
@@ -70,6 +71,11 @@ try {
   await waitFor("Live sample complete");
   await waitFor("Worked for");
   await waitFor(" 0%");
+  keys("C-d");
+  await waitFor("EXIT=0");
+  // The meter, the counters and the notice must not need the counter line.
+  restart(pressure);
+  await terminal.ready();
   fixture.bashCall = undefined;
   requests.length = 0;
   const alert = "The context is 86% full.";
@@ -96,9 +102,14 @@ try {
       panel,
     );
     assert.equal(requests.length, i + 1);
+    const before = requests[i - 1]?.messages ?? [];
+    assert.deepEqual(requests[i]?.messages.slice(0, before.length), before);
   }
   assert.ok(terminal.view.hasColor([242, 184, 75], "The context is"));
   assert.ok(!JSON.stringify(requests).includes(alert));
+  assert.ok(!JSON.stringify(requests).includes("[pi-hand: turn "));
+  keys("/hand stats", "Enter");
+  await waitFor(/calls \d+ \(/u);
   keys("C-d");
   await waitFor("EXIT=0");
   assert.ok(

@@ -284,4 +284,6 @@ The `pi --hand` extension reads no settings files. Every client replaces superse
 
 `Bun.TOML.parse` reads the file where it exists. Node loads [`smol-toml`](https://github.com/squirrelchat/smol-toml) when it first has a file to parse, and never otherwise. An error from either is final. pi-hand checks the parsed values itself, so both give the same settings and identifier.
 
+**Keep the cached prefix.** The system prompt and earlier messages must stay byte-identical during a session. Momentary state (a waiting message, a declined edit, an open export, counters) must not change them. Describe what the session offers, check permission when a command is used, and show live numbers in the terminal. Guards: `stablePrompt` in `tests/config-stable.ts` (run by `tests/config-wire.ts`); `unchangedHistory`, `switched` and `toggled` in `tests/compaction-guidance.ts`.
+
 Run `bun tests/inline-guide.ts`, `bun tests/inline-lifecycle.ts`, `bun tests/config-wire.ts` and `bun tests/config-terminal.ts` for the loopback checks. The responder scripts every call and reports synthetic usage, so these checks show delivery, not model behavior or cache use.

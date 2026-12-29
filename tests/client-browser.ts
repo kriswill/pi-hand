@@ -230,6 +230,8 @@ await waitFor("Draft cancelled.");
 keys("/hand stats", "Enter");
 await waitFor("cost ~$0.00171 + 1 unreported", false, true);
 await waitFor("Loading session", true);
+keys("/hand telemetry on", "Enter");
+await waitFor("telemetry per call");
 fixture.reply = "Accounting verified";
 keys("check cancelled draft accounting", "Enter");
 await waitFor(fixture.reply);

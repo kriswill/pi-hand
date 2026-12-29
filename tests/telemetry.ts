@@ -95,13 +95,14 @@ try {
   assert.equal(disabled.first.tools?.length ?? 0, 0);
   // Exercise the public Pi extension directly, without the standalone RPC adapter.
   for (const [name, extra, expected] of [
-    ["default", ["--hand"], true],
+    ["default", ["--hand"], false],
+    ["asked", ["--hand", "--hand-telemetry"], true],
     ["trial", ["--hand", "--no-hand-telemetry"], false],
     ["both", ["--hand", "--hand-telemetry", "--no-hand-telemetry"], false],
     ["reversed", ["--hand", "--no-hand-telemetry", "--hand-telemetry"], false],
     ["inert", [], false],
     ["flag-only", ["--hand-telemetry"], false],
-    ["untrusted", ["--hand", "--no-approve"], false],
+    ["untrusted", ["--hand", "--hand-telemetry", "--no-approve"], false],
   ] as const) {
     const native = await rpcTurn({
       cwd,

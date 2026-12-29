@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { afterAll } from "bun:test";
 
 import { fixture, state } from "./session-fixture.ts";
-import { reloadPlan } from "../tui/launch.ts";
+import { reloadPlan, resumeFlags } from "../tui/launch.ts";
 import { options } from "../tui/options.ts";
 
 const root = mkdtempSync(join(tmpdir(), "reload-plan-"));
@@ -68,4 +68,15 @@ test("fresh launch with a lazy file remains empty and eligible for login", () =>
   });
   expect(plan.args).not.toContain("--session");
   expect(plan.id).toBe("empty");
+});
+test("reloads and printed hints carry an explicit telemetry choice, and nothing without one", () => {
+  for (const args of [[], ["--hand-telemetry"], ["--no-hand-telemetry"]]) {
+    const config = options(args);
+    expect(resumeFlags(config)).toEqual(args);
+    expect(reloadPlan(config, { ...state.data }).args).toEqual([
+      ...args,
+      "--thinking",
+      "off",
+    ]);
+  }
 });

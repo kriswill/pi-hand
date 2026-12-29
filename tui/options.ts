@@ -29,8 +29,8 @@ export const usage = `pi-hand [--demo | Pi session options]
   --hand-batch      With --hand-pictx and --hand-proposals, review 2-3 exclusions together
   --hand-proposals  With --hand-pictx, allow individual context proposals
   --hand-pictx      Protected rollover experiment; proposals, batch and recall require explicit flags
-  --hand-telemetry  Send per-call counters to compatible models in trusted projects (default)
-  --no-hand-telemetry  Disable those counters for this launch and dev reloads
+  --hand-telemetry  Send per-call counters to compatible models in trusted projects
+  --no-hand-telemetry  Disable those counters for this launch and dev reloads (default)
   --hand-feedback   Show estimated context use to the model after Bash
   --hand-strategy ${strategies.join("|")}  With --hand-feedback and --hand-pictx
 First run: /login connects a provider (including Anthropic); /model selects a model.
