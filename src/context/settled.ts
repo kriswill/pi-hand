@@ -7,7 +7,7 @@ import { purpose } from "../intent.ts";
 import { field } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import type { contextCapabilities } from "./capabilities.ts";
-import { countCalls, matchingCall } from "./inventory.ts";
+import { besideCall, countCalls, matchingCall } from "./inventory.ts";
 import { activeDecisions } from "./projection.ts";
 import type { ContextMessages, readView } from "./projection.ts";
 import { pendingResult } from "./proposals.ts";
@@ -101,6 +101,9 @@ function linkedCall(
   }
   const parts = matchingCall(call.message, result.message, counts);
   if (
+    // An edit asked for beside text or reasoning never had a receipt. Its
+    // plain outcome stays, so that saved sessions keep their requests.
+    besideCall(call.message).length ||
     parts?.output.text !== pendingResult ||
     !requested(parts.call.arguments.command, targets)
   ) {

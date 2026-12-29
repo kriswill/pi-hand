@@ -35,7 +35,9 @@ function proposalPrompt(decision: Decision, pair: Pair) {
     decision.action === "summary"
       ? `Replace output with model summary: ${JSON.stringify(decision.text)}`
       : decision.action === "exclude"
-        ? "Omit the call and output from requests."
+        ? pair.keepsReply
+          ? "Omit the output from requests. The reply stays, with its call."
+          : "Omit the call and output from requests."
         : "Restore original call and output.";
   return (
     `Model proposal: ${decision.action} ${pair.id} + ${pair.result}?\n` +

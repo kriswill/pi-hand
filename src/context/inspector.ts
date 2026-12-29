@@ -54,6 +54,8 @@ export interface Entry {
   role: string;
   title: string;
   command: string;
+  // What the reply says beside its command. An omission keeps it.
+  reply?: string;
   body: string;
   summary: string;
   actions: string;
@@ -108,6 +110,8 @@ function estimate(value: unknown) {
     ? value
     : undefined;
 }
+const optional = (value: unknown) =>
+  typeof value === "string" ? localText(value) : undefined;
 function entry(raw: string): Entry {
   const obj = objectJSON(raw);
   const { bytes, time, omitted } = obj;
@@ -139,6 +143,7 @@ function entry(raw: string): Entry {
     role: text(obj, "role").replaceAll("\n", " "),
     title: text(obj, "title").replaceAll(/\s+/g, " "),
     command: text(obj, "command"),
+    reply: optional(obj.reply),
     body: text(obj, "body"),
     summary: text(obj, "summary"),
     actions: text(obj, "actions"),

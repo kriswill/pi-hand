@@ -90,6 +90,9 @@ function formatted(e: Entry, width: number): ReadonlyArray<string> {
   }
   if (e.command) {
     return [
+      ...(e.reply
+        ? [paint("muted", "── Reply"), ...e.reply.split("\n"), ""]
+        : []),
       paint("muted", "── Command"),
       ...syntaxLines(e.command, "bash"),
       "",

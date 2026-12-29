@@ -13,6 +13,7 @@ import {
   assistantBlocks,
   localText,
   pairSource,
+  replyText,
   rowText,
 } from "./browser.ts";
 import type { Account } from "./summary-draft.ts";
@@ -25,7 +26,13 @@ import type {
   ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { uncounted } from "./edit-display.ts";
-import { changedElsewhere, inLatest, ordinaryBash } from "./inventory.ts";
+import {
+  besideCall,
+  changedElsewhere,
+  inLatest,
+  onlyCall,
+  ordinaryBash,
+} from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
 import { authorOf, projectedRows, readView } from "./projection.ts";
 import { photo, inspectorTitle } from "./inspector.ts";
@@ -94,8 +101,7 @@ function commandEntry(
   result: Row,
 ): Entry {
   const m = row.message;
-  const call = m.role === "assistant" ? m.content[0] : undefined;
-  const cmd = call?.type === "toolCall" ? call.arguments?.command : undefined;
+  const cmd: unknown = onlyCall(m)?.arguments?.command;
   const command = localText(typeof cmd === "string" ? cmd : "");
   const body = localText(rowText(result));
   const active = view.active.get(pair.id);
@@ -107,6 +113,7 @@ function commandEntry(
     role: "Bash",
     title: nameOf(view, pair),
     command,
+    reply: replyText(row) || undefined,
     body,
     summary: active?.action === "summary" ? active.text : "",
     actions: permissions(view, pair, offer),
@@ -116,6 +123,7 @@ function commandEntry(
   };
 }
 // Pair protected single calls for display only. They never acquire actions.
+// A reply with text or reasoning stays an entry of its own, so nothing hides.
 function protectedCall(
   row: Row,
   next: Row | undefined,
@@ -123,23 +131,16 @@ function protectedCall(
   links: ReturnType<typeof resultLinks>,
   simple: boolean,
 ): Entry | undefined {
-  const m = row.message;
-  if (!next) {
+  const call = onlyCall(row.message);
+  if (!next || besideCall(row.message).length) {
     return;
   }
   const r = next.message;
-  if (
-    m.role !== "assistant" ||
-    m.content.length !== 1 ||
-    r.role !== "toolResult" ||
-    r.toolName !== "bash"
-  ) {
+  if (r.role !== "toolResult" || r.toolName !== "bash") {
     return;
   }
-  const call = present(m.content[0]);
   if (
-    call.type !== "toolCall" ||
-    call.name !== "bash" ||
+    call?.name !== "bash" ||
     call.id !== r.toolCallId ||
     typeof call.arguments?.command !== "string"
   ) {

@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- An older Bash result can now be summarized or omitted also when its reply has text or reasoning beside the command. That reply stays exactly as it is; an omission then replaces only the output with a short note. Before you go back to 0.6.4 or earlier, [reset such edits](M3.md).
+
 ## 0.6.4
 
 - Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now the model’s normal requests all keep the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork. `--hand-pictx` is unchanged. [#86](https://github.com/kriswill/pi-hand/pull/86)

@@ -356,6 +356,9 @@ export function form(e: Entry) {
     return "Local only";
   }
   if (e.omitted) {
+    if (e.reply) {
+      return "Output omitted · reply stays";
+    }
     return e.picture ? "Image omitted · marker" : "Omitted · original below";
   }
   if (e.summary) {

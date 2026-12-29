@@ -250,7 +250,7 @@ function metadata(
   const entries = [...view.pairs.values()].reverse();
   if (args === "status" || args === "verify") {
     return result(
-      `${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`,
+      `${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful Bash, one call per reply; text or reasoning beside it stays. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`,
     );
   }
   const describe = (p: (typeof entries)[number]) =>

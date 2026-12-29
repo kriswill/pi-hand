@@ -1,0 +1,90 @@
+// A command beside text: what each approval says, and what the provider gets.
+import type { SessionManager } from "@earendil-works/pi-coding-agent";
+import assert from "node:assert/strict";
+import { omittedOutput } from "../src/context/projection.ts";
+import { fixture } from "./fixture.ts";
+import { rpcTurn } from "./pictx-rpc.ts";
+import { cwd, env, flags, run } from "./pictx-workspace.ts";
+import { required } from "./required.ts";
+
+const confirm = ["--hand-confirm-edits"];
+// The output after the reply, which itself must still be there in full.
+function reply(r: Awaited<ReturnType<typeof run>>) {
+  const { messages } = r.last;
+  const at = messages.findIndex(
+    (m) => m.role === "assistant" && m.content === "BESIDE_TEXT",
+  );
+  assert.equal(messages[at]?.tool_calls?.length, 1);
+  return messages[at + 1]?.content;
+}
+export async function mixedApprovals(
+  open: (path: string) => SessionManager,
+  path: string,
+  other: string,
+) {
+  fixture.intro = "BESIDE_TEXT";
+  await run(path, "printf '%s_%s' BESIDE RAW", []);
+  fixture.intro = undefined;
+  const id = required(
+    open(path)
+      .getBranch()
+      .findLast(
+        (e) =>
+          e.type === "message" && JSON.stringify(e.message).includes("RAW"),
+      )?.parentId,
+  );
+  const fork = () =>
+    required(
+      open(path).createBranchedSession(required(open(path).getLeafId())),
+    );
+
+  const single = await run(path, `pictx exclude ${id}`, confirm, "ONE", true);
+  assert.match(
+    required(single.previews[0]),
+    /Omit the output from requests\. The reply stays, with its call\./,
+  );
+  assert.equal(reply(single), omittedOutput);
+  const excerpt = await run(path, `pictx read ${id} 1:1`, [], "READ", true);
+  assert.match(excerpt.output, /BESIDE_RAW/);
+  assert.equal(reply(excerpt), omittedOutput);
+  assert.match(
+    String(reply(await run(path, `pictx restore ${id}`, []))),
+    /^BESIDE_RAW/,
+  );
+  const grouped = await run(
+    fork(),
+    `pictx exclude ${other} ${id}`,
+    confirm,
+    "GROUP",
+    true,
+  );
+  const members = required(grouped.previews[0]).split("\n");
+  assert.deepEqual(
+    [other, id].map((x) =>
+      required(members.find((line) => line.startsWith(x))).endsWith(
+        " · reply stays, output goes",
+      ),
+    ),
+    [false, true],
+  );
+  assert.equal(reply(grouped), omittedOutput);
+  await delegated(fork(), id);
+  console.log("Mixed reply: single, group, grant, recall and restore passed");
+}
+async function delegated(path: string, id: string) {
+  const granted = await rpcTurn({
+    cwd,
+    env,
+    path,
+    flags: [...flags, "--hand-proposals"],
+    message: "GRANT",
+    command: `pictx exclude ${id}`,
+    grant: { id },
+  });
+  assert.match(
+    required(granted.previews[0]),
+    /may omit this output \(its reply stays\)/,
+  );
+  assert.match(granted.output, /delegated/);
+  assert.equal(reply(granted), omittedOutput);
+}

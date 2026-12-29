@@ -81,7 +81,9 @@ export async function reviewBatch(
           : text === undefined
             ? "Omit: "
             : `Summarize as ${JSON.stringify(text)}: `;
-      return `${effect}${p.id} + ${p.result} (${p.bytes} B) ${JSON.stringify(p.description)}`;
+      const omits = batch.action !== "restore" && text === undefined;
+      const kept = omits && p.keepsReply ? " · reply stays, output goes" : "";
+      return `${effect}${p.id} + ${p.result} (${p.bytes} B) ${JSON.stringify(p.description)}${kept}`;
     }),
     `${total} original output bytes, not net savings. History stays intact.`,
     "One decision. /hand context undo reverses the group. Type yes to confirm.",

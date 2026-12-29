@@ -70,7 +70,10 @@ function baseFilter(entry: Entry, filter: number) {
   }
 }
 export function original(e: Entry) {
-  return e.command ? `Command\n${e.command}\n\nOutput\n${e.body}` : e.body;
+  const reply = e.reply ? `Reply\n${e.reply}\n\n` : "";
+  return e.command
+    ? `${reply}Command\n${e.command}\n\nOutput\n${e.body}`
+    : e.body;
 }
 // A note can accompany visible blocks. Use only the supplied entry total,
 // never a reconstruction from the blocks or from the protected placeholder.

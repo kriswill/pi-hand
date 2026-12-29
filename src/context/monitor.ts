@@ -9,7 +9,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { ordinaryBash } from "./inventory.ts";
+import { onlyCall, ordinaryBash } from "./inventory.ts";
 import { kind, projectedRows, readView } from "./projection.ts";
 
 const modelKey = (ctx: ExtensionContext) =>
@@ -357,11 +357,11 @@ function inventory(
     const view = readView(ctx.sessionManager);
     const protectedCalls = new Set<string>();
     for (const { id, message } of view.rows) {
-      if (!view.pairs.has(id) || message.role !== "assistant") {
+      if (!view.pairs.has(id)) {
         continue;
       }
-      const call = message.content[0];
-      if (call?.type === "toolCall") {
+      const call = onlyCall(message);
+      if (call) {
         protectedCalls.add(call.id);
       }
     }

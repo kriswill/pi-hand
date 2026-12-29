@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { kind, readView } from "../src/context/projection.ts";
+import { kind, omittedOutput, readView } from "../src/context/projection.ts";
 import { field, objectJSON } from "../src/values.ts";
 import { checkpointView } from "../dev/checkpoint-replay.ts";
 import { pair, step } from "./checkpoint-seed.ts";
@@ -13,6 +13,8 @@ function start(sm: SessionManager, content: string) {
 function archive(cwd: string, home: string) {
   const sm = SessionManager.create(cwd, home);
   start(sm, "archive");
+  // Its reply stays in the archived prefix, but its output is not evidence.
+  const early = pair(sm, "EARLY_NOTED", "EARLY_REPLY");
   const ids = Array.from({ length: 8 }, (_, i) => pair(sm, `ARCHIVE_${i}`));
   sm.appendMessage(step("ARCHIVED"));
   const fork = required(sm.getLeafId());
@@ -25,6 +27,7 @@ function archive(cwd: string, home: string) {
   sm.appendMessage(step("EARLIER_DONE" + "x".repeat(6600)));
   start(sm, "later group turn");
   const brief = pair(sm, "ACROSS_BRIEF");
+  const noted = pair(sm, "TAIL_NOTED", "TAIL_REPLY");
   const proposed = sm.appendMessage(step("LATER_DONE" + "y".repeat(4100)));
   start(sm, "later user");
   sm.appendMessage(step("FINAL"));
@@ -38,8 +41,13 @@ function archive(cwd: string, home: string) {
     action: "tidy",
     origin: "model",
     authorization: "confirmed",
-    targets: [target(omit), { ...target(brief), text: "CROSS_FACT" }],
+    targets: [
+      target(omit),
+      { ...target(brief), text: "CROSS_FACT" },
+      target(noted),
+    ],
   });
+  sm.appendCustomEntry(kind, { v: 1, ...target(early), action: "exclude" });
   return { ids, cut, proposed, path: required(sm.getSessionFile()), sibling };
 }
 export async function archiveCase(
@@ -57,7 +65,7 @@ export async function archiveCase(
     const cp = required(branch.find((e) => e.type === "compaction"));
     assert.equal(field(cp.details, "proposedCut"), proposed);
     assert.equal(cp.firstKeptEntryId, cut);
-    assert.equal(checkpointView(branch).groups.size, 2);
+    assert.equal(checkpointView(branch).groups.size, 3);
     fixture.sequence = [1, 2, 3].map((i) => ({
       command: `pictx evidence ${i}`,
       description: "Archive metadata",
@@ -67,6 +75,11 @@ export async function archiveCase(
   });
   const body = required(requests.at(-1));
   assert.match(JSON.stringify(body), /CROSS_FACT/);
+  const at = body.messages.findIndex((m) => m.content === "TAIL_REPLY");
+  assert.equal(body.messages[at]?.tool_calls?.[0]?.id, "TAIL_NOTED");
+  assert.equal(body.messages[at + 1]?.content, omittedOutput);
+  assert.match(JSON.stringify(requests), /EARLY_REPLY/);
+  assert.doesNotMatch(JSON.stringify(requests), /NOTED_RAW/);
   assert.doesNotMatch(
     JSON.stringify(requests),
     /ACROSS_DROP|ACROSS_BRIEF_RAW|SIBLING/,

@@ -22,6 +22,7 @@ type Linked = {
   between?: boolean;
   record?: object;
   twice?: boolean;
+  beside?: boolean;
 };
 // Saved exactly as the confirmed proposal path saves it, unless overridden.
 function linked(change: Linked = {}) {
@@ -33,7 +34,11 @@ function linked(change: Linked = {}) {
     args.description = description;
   }
   const edit = { ...call, id: "edit", arguments: args };
-  const content = change.twice ? [edit, { ...edit, id: "other" }] : [edit];
+  const content = [
+    ...(change.beside ? stop.content : []),
+    edit,
+    ...(change.twice ? [{ ...edit, id: "other" }] : []),
+  ];
   manager.append({ type: "message", message: { ...assistant, content } });
   manager.append({
     type: "message",
@@ -117,6 +122,7 @@ test("unproven, unapproved and unusual records keep their saved wording", () => 
     { isError: true },
     { between: true },
     { twice: true },
+    { beside: true },
     { record: { authorization: "automatic" } },
     { record: { origin: undefined, authorization: undefined } },
   ];

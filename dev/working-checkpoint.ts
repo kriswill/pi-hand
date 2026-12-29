@@ -223,7 +223,12 @@ function plan(ctx: ExtensionContext, event: SessionBeforeCompactEvent) {
     tail = rows.filter((r) => !prior(r));
   const input = transcript(prefix);
   check(input && prefix.some((r) => r.message.role !== "compactionSummary"));
-  const evidence = prefix.flatMap((r) => (view.pairs.has(r.id) ? [r.id] : []));
+  // The reply of an omitted output can still be in the prefix.
+  const evidence = prefix.flatMap((r) =>
+    view.pairs.has(r.id) && view.active.get(r.id)?.action !== "exclude"
+      ? [r.id]
+      : [],
+  );
   const details = {
     handWorking: 1,
     retainedDigest: retainedDigest(firstKeptEntryId, tail),

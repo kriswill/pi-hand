@@ -132,7 +132,9 @@ export function reference(access: Access, archive = false, image = false) {
     ...(edit ? manage(exports, access.pendingApply) : []),
     "",
     ...rules(access),
-    "Eligible: successful solo Bash steps from earlier completed turns.",
+    "Eligible: successful Bash steps from earlier completed turns.",
+    "The step must be the only call of its reply. Text or reasoning",
+    "beside it always stays; exclude then hides only the output.",
   ];
 }
 function emptyGuide(view: View, access: Access, archive: boolean) {

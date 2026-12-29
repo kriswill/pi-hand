@@ -10,6 +10,7 @@ import { localText } from "./browser.ts";
 import { imageKey, imageTitle, projectImages } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import { photo } from "./inspector.ts";
+import { onlyCall } from "./inventory.ts";
 import type { Pair } from "./inventory.ts";
 import { authorOf, projectedRows } from "./projection.ts";
 import type { Decision, readView } from "./projection.ts";
@@ -161,8 +162,8 @@ function displayResult(text: string) {
   return `Save for future requests:${legend}\n${result}`;
 }
 
-// Limit both projections to the verified pair. In particular, an omitted
-// pair currently contributes neither a call nor a result.
+// Limit both projections to the verified pair. An omitted pair contributes
+// nothing, or the whole reply and a note if the reply stays.
 function pairMessages(view: View, pair: Pair, decision?: Decision) {
   const at = view.rows.findIndex((r) => r.id === pair.id);
   if (at < 0 || view.rows[at + 1]?.id !== pair.result) {
@@ -214,7 +215,8 @@ function comparison(view: View, pair: Pair, decision: Decision) {
     decision.action === "summary" && (after ?? 0) > (before ?? Infinity)
       ? " (larger)"
       : "";
-  return `Now: ${currentForm(previous)}. Call + result: ${change(before, after)}${larger}`;
+  const counted = pair.keepsReply ? "Reply + result" : "Call + result";
+  return `Now: ${currentForm(previous)}. ${counted}: ${change(before, after)}${larger}`;
 }
 const size = (n?: number) =>
   n === undefined ? "?" : `~${n.toLocaleString("en-US")}`;
@@ -228,10 +230,7 @@ export function nameOf(view: View, pair: Pair) {
     return pair.description;
   }
   const row = view.rows.find((r) => r.id === pair.id);
-  const call =
-    row?.message.role === "assistant" ? row.message.content[0] : undefined;
-  const command =
-    call?.type === "toolCall" ? call.arguments?.command : undefined;
+  const command: unknown = row && onlyCall(row.message)?.arguments?.command;
   return typeof command === "string"
     ? localText(command).slice(0, 160).replaceAll(/\s+/g, " ").trim()
     : pair.description;
@@ -266,8 +265,11 @@ export function editDetail(
   }
   const sizes = comparison(view, pair, decision);
   if (decision.action !== "summary") {
+    const effect = pair.keepsReply
+      ? "The reply stays, with its command. The model gets a short note instead of the output."
+      : "The model gets neither the command nor its output.";
     return decision.action === "exclude"
-      ? `${sizes}\nThe model gets neither the command nor its output.\n${stays}`
+      ? `${sizes}\n${effect}\n${stays}`
       : `${sizes}\nThe model gets the original command and output again.`;
   }
   const text = projectedText(pairMessages(view, pair, decision), decision);
