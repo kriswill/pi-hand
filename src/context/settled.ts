@@ -168,10 +168,13 @@ export function settledReceipts(
     caps.simple() &&
     !caps.automatic() &&
     caps.permitted(ctx);
+  const offersExports = (ctx: ExtensionContext) =>
+    !!extra?.workspace && settled(ctx) && caps.writes();
   const exports = (ctx: ExtensionContext) =>
-    !!extra?.workspace && settled(ctx) && caps.writes() && canPropose(pi, ctx);
+    offersExports(ctx) && canPropose(pi, ctx);
   return {
     settled,
+    offersExports,
     exports,
     workspace: extra?.workspace?.(pi, exports),
     settle: (ctx: ExtensionContext, view: View, messages: ContextMessages) =>

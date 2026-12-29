@@ -273,6 +273,27 @@ export function simpleAccess(
     attempts: recall.remaining(ctx),
   };
 }
+// What the session offers, for the system prompt. A waiting prompt, a declined
+// edit or an open export must not change it: that would cost the provider's
+// prompt cache. Each command still checks simpleAccess or its own gate.
+export function offeredAccess(
+  profile: Profile,
+  ctx: ExtensionContext,
+): Access | undefined {
+  const now = simpleAccess(profile, ctx);
+  const edit =
+    profile.writes() &&
+    profile.permitted(ctx) &&
+    ctx.isProjectTrusted() &&
+    profile.pi.getActiveTools().includes("bash");
+  return (
+    now && {
+      ...now,
+      ...editing(profile, ctx, edit),
+      exports: profile.offersExports(ctx),
+    }
+  );
+}
 
 function scriptAccess(profile: Profile, ctx: ExtensionContext) {
   const allowed = profile.exports(ctx),

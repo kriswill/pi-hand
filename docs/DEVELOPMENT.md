@@ -195,7 +195,9 @@ Bun provides the checker, linter and formatter. `@types/bun` supplies declaratio
 
 Bun lint runs the pinned Cloudflare Oxlint preset with type-aware rules. Bun 1.5 does not support `allowMixedPromiseArrays`, so `await-thenable` runs without that option. Terminal entry points and test programs may use `console.log` and `console.error`. Keep files within **500 lines**, functions within **60 lines** (excluding comments and blanks), complexity at most **12**, and nesting at most **3**. Prefer code with a clear responsibility over extracting one-line wrappers.
 
-`bun run lint:strict` must pass with zero findings. `bun run lint` runs in `check` and CI; its migration baseline is now empty and must stay empty. PR CI also compares against the target branch. Run `bash tests/lint.sh` to exercise the gate in a temporary project.
+`bun run lint:strict` must pass with zero findings. `bun run lint` runs in `check`; its migration baseline is now empty and must stay empty. Run `bash tests/lint.sh` to exercise the gate in a temporary project.
+
+Run `bun run hooks` once per clone. Each commit then checks format, lint and types of the staged files, with the staged text and the project’s settings. It changes no file and leaves unstaged work alone. If you already have Git hooks, or this is an unpacked source archive, it changes nothing and tells you so. It does not see that a change breaks another file: `bun run ci` checks the whole project. GitHub runs none of the three.
 
 Use the same typing standard in fixtures and production. TypeScript strict mode is supplemented by checked indexed access, explicit returns and overrides, switch fallthrough checks, and errors for unreachable code and unused declarations. Prefer a discriminated union for mutually exclusive states and a narrow interface for a dependency. Treat external data as `unknown` until checked. Validate every field the declared type promises, not just a tag. Do not use `any`, chained casts, non-null assertions or suppressions to satisfy the checker. Construct complete test values or use real in-memory Pi services.
 
@@ -223,8 +225,8 @@ bun run eval:maintenance         # six-stage synthetic invoice exercise
 bun run eval:compare             # two scripted rounds of ten profiles
 bun run preview                  # one-turn local RPC rendering experiment
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
-bun run ci:pr                    # Linux PR checks and basic npm install (requires jq)
-bun run ci                       # main qualification only; excludes PR checks
+bun run ci:pr                    # the smoke test that a pull request gets (requires jq)
+bun run ci                       # every suite; run it before a merge and before a release
 ```
 
 ### Terminal integration
@@ -323,11 +325,11 @@ After you confirm `pictx summarize ID TEXT`, every later request shows the curre
 
 The purpose is the call’s own description, omitted when blank. The state changes to `restored since` or `changed by a later edit`. An operator restore removes the lookup hint because the model can no longer inspect that pair. `pictx inspect ID` adds the same purpose and state, never the original output. Restoring still needs its own confirmation.
 
-Receipts are derived for each request from the saved call, its result and the decision entry directly after it. Nothing is written to the session, and calls are never hidden or reworded. Exclusions, restores, typed `tidy`, automatic, delegated and manual edits, refusals and unlinked records keep their saved text. So do edits retired by a reset or compaction. A receipt is usually longer than the text it replaces. It corrects the record; it does not save context.
+Receipts are derived for each request from the saved call, its result and the decision entry directly after it. Nothing is written to the session, and calls are never hidden or reworded. Exclusions, restores, typed `tidy`, automatic and delegated edits, edits that were not applied and those retired by a reset or compaction show the [ordinary outcome](M3.md#model-edits-and-optional-confirmation), as in installed clients. Unlinked records keep their saved text. A receipt is usually longer than the text it replaces. It corrects the record; it does not save context.
 
 For several summaries at once, the model can edit a file with an ordinary script:
 
-1. `pictx export` alone asks you to approve a private temporary copy of up to 12 unedited eligible outputs, largest first, 128 KiB in total. It contains only results already visible to the model. Approval does not cover recall or any edit.
+1. `pictx export` alone asks you to approve a private temporary copy of up to 12 unedited eligible outputs, largest first, 128 KiB in total. It contains only results already visible to the model. Approval does not cover recall or any edit. While a copy is open, another export changes nothing and points to `pictx apply`.
 2. An ordinary Bash command sets `summary` on entries in `.slots` of `working.json`. That command and its output stay in history like any other.
 3. `pictx apply` alone checks the whole file against the live branch, then shows the normal confirmation for one summary or one atomic group (4,096 characters in total). Any changed original, order, count or invalid summary rejects everything.
 
@@ -347,5 +349,7 @@ In these sessions, an empty `pictx` also lists export and apply. Run `bun tests/
 The `pi --hand` extension reads no settings files. Every client replaces superseded pi-hand preambles when a session is resumed under another profile.
 
 `Bun.TOML.parse` reads the file where it exists. Node loads [`smol-toml`](https://github.com/squirrelchat/smol-toml) when it first has a file to parse, and never otherwise. An error from either is final. pi-hand checks the parsed values itself, so both give the same settings and identifier.
+
+**Keep the cached prefix.** The system prompt and tools must stay byte-identical during a session. Momentary state (a waiting message, a declined edit, an open export, counters) must not change them. Neither must another branch. Earlier messages must not change either, except through `pictx` edits and recall, the [outcome that `--hand-pictx` shows for one request](M3.md#model-edits-and-optional-confirmation), older images, compaction and the opt-in `--hand-telemetry` and `--hand-feedback` notes. A manual rename removes the title field from the Bash tool. Describe what the session offers, check permission when a command is used, show live numbers in the terminal. Guards: `stablePrompt` in `tests/config-stable.ts`; `unchangedHistory`, `switched` and `toggled` in `tests/compaction-guidance.ts`; `settledOutcomes` in `tests/declined-wire.ts`, which `tests/dev-receipts.ts` runs.
 
 Run `bun tests/inline-guide.ts`, `bun tests/inline-lifecycle.ts`, `bun tests/config-wire.ts` and `bun tests/config-terminal.ts` for the loopback checks. The responder scripts every call and reports synthetic usage, so these checks show delivery, not model behavior or cache use.

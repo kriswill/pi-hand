@@ -2,8 +2,23 @@
 
 ## Unreleased
 
-- The standalone terminal opens with a question when a folder has its own Pi settings, skills or extensions: trust it and remember that, trust it for this session, or continue without trust. Pi starts after your answer. Before, it left them out without a word.
 - Picture previews in the standalone terminal are faster, and the PNG copies sent to Kitty-compatible terminals are smaller. A bundled WebAssembly module draws them, along with the header and activity animation. It has no access to files, the network or the terminal.
+
+## 0.6.4
+
+- Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now the model’s normal requests all keep the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork. `--hand-pictx` is unchanged. [#86](https://github.com/kriswill/pi-hand/pull/86)
+- Fixed: on Linux and macOS with npm, `pi-hand --update` says before the question when you cannot write to the install, and prints the `sudo npm` command if that can help. If npm or Bun fails, you now see a known error code or the exit code. [#86](https://github.com/kriswill/pi-hand/pull/86)
+
+## 0.6.3
+
+- The standalone terminal opens with a question when a folder has its own Pi settings, skills or extensions: trust it and remember that, trust it for this session, or continue without trust. Pi starts after your answer. Before, it left them out without a word. [#80](https://github.com/kriswill/pi-hand/pull/80)
+- `/compact [guidance]` in the standalone terminal asks Pi for one compaction, also when ordinary prompts are refused because the context is full. The summary must still fit and can fail. Every compaction, automatic ones included, now ends with one line: the result, Pi’s error or `Compaction cancelled`. An extension command named `compact` is not reachable there. [#81](https://github.com/kriswill/pi-hand/pull/81)
+- Changed: the model no longer gets a line with counters in each request, because that line changed the end of every request. `--hand-telemetry` or `/hand telemetry on` brings it back. Without it the model gets no `REVIEW` or `HIGH` signal and no `[pictx.reminders]`. The numbers in your terminal stay. This default is temporary. [#81](https://github.com/kriswill/pi-hand/pull/81)
+- Fixed: since 0.5.0, a waiting prompt or a declined edit changed the system prompt during a session in the standalone terminal, which can cost the provider’s prompt cache. It now stays the same. Permissions are still checked at each use. [#81](https://github.com/kriswill/pi-hand/pull/81)
+- The default instructions tell the model that only Pi or you can compact the session, and never to fill the context on purpose. [#81](https://github.com/kriswill/pi-hand/pull/81)
+- Known: after a context edit that the model asked for is applied or declined, the model sees the outcome in one request only. Later requests show the earlier “queued” text again. Only that text changes, not the edit. With `--hand-feedback`, its note is in one request and missing in the next, so the end of the conversation still changes.
+
+0.6.2 was not published. Its changes are part of 0.6.3.
 
 ## 0.6.1
 

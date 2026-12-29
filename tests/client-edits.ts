@@ -93,7 +93,7 @@ for (const follow of [false, true]) {
     command: "sleep 1",
     description: "Testing queued messages",
   };
-  restart(follow ? launch + " --hand-telemetry" : launch);
+  restart(launch + " --hand-telemetry");
   await terminal.ready();
   keys("start a task", "Enter");
   await waitFor("Running…");
@@ -121,20 +121,25 @@ for (const follow of [false, true]) {
   keys("C-d");
   await waitFor("EXIT=0");
 }
-requests.length = 0;
 fixture.bashCall = undefined;
-restart(launch + " --no-hand-telemetry");
-await terminal.ready();
-fixture.reply = "Counters disabled";
-keys("check launch opt-out", "Enter");
-await waitFor("Counters disabled");
-await waitFor("Worked for");
-assert.equal(requests.length, 1);
-assert.ok(!JSON.stringify(requests).includes("[pi-hand: turn "));
-keys("C-d");
-await waitFor("EXIT=0");
+for (const [name, flag] of [
+  ["default", ""],
+  ["opt-out", " --no-hand-telemetry"],
+] as const) {
+  requests.length = 0;
+  restart(launch + flag);
+  await terminal.ready();
+  fixture.reply = `No counters: ${name}`;
+  keys("check launch choice", "Enter");
+  await waitFor(fixture.reply);
+  await waitFor("Worked for");
+  assert.equal(requests.length, 1);
+  assert.ok(!JSON.stringify(requests).includes("[pi-hand: turn "));
+  keys("C-d");
+  await waitFor("EXIT=0");
+}
 requests.length = 0;
-restart(launch + " --tools read");
+restart(launch + " --hand-telemetry --tools read");
 await terminal.ready();
 fixture.reply = "forced reply";
 keys("force test", "Enter");
@@ -354,7 +359,7 @@ assert.match(automatic, /context ━/);
 await waitFor("Automatic cleanup done");
 const wire = JSON.stringify(required(requests.at(-1)).messages);
 assert.match(wire, /CHECKPOINT_MARK/);
-assert.match(wire, /Applied: exclude .*automatic/);
+assert.match(wire, /Applied at this step: exclude .*automatic/);
 assert.doesNotMatch(wire, /OLD_LOG|pi-hand:edit-v1|editing its own context/);
 assert.match(
   await waitFor("The model edited its own context"),

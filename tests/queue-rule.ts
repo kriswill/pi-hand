@@ -11,7 +11,8 @@ import { required } from "./required.ts";
 
 const later = "M-Enter";
 const refused = "No proposal: invalid, unavailable or protected.";
-export const applied = "Applied: exclude (1 Bash pair, automatic).";
+export const applied =
+  "Applied at this step: exclude (1 Bash pair, automatic).";
 const question = "pi-hand:waiting";
 const evidence = "EVIDENCE_ONE";
 const text = (value: unknown) => JSON.stringify(value);

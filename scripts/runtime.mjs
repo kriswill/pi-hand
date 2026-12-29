@@ -161,7 +161,7 @@ export function stageRuntime(plan, dest, root = process.cwd()) {
   return written;
 }
 // Additional tracked developer inputs, never included in an installed runtime.
-const archiveExtras = [
+export const archiveExtras = [
   "AGENTS.md",
   "bin/pi-hand.mjs",
   "scripts/pack-npm.mjs",
@@ -194,6 +194,7 @@ const archiveExtras = [
   "oxlint.config.ts",
   "lint-baseline.txt",
   "scripts/lint.ts",
+  "scripts/pre-commit.ts",
   "tests/*.ts",
   "tests/release-ci.sh",
   "tests/lint.sh",

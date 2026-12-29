@@ -71,10 +71,12 @@ function setup(answer = "yes", during: () => void = () => {}) {
     () => gate.allowed,
   );
   cleanups.push(() => listeners.fire("session_shutdown"));
+  let calls = 0;
   const issue = async (command = "pictx export") => {
-    const content = [{ ...call, id: command, arguments: { command } }];
+    const id = `${command} ${calls++}`;
+    const content = [{ ...call, id, arguments: { command } }];
     manager.append({ type: "message", message: { ...assistant, content } });
-    const reply = await workspace.route(unused, unused)(command, command, ctx);
+    const reply = await workspace.route(unused, unused)(command, id, ctx);
     const text = required(reply.content[0]).text;
     return { ...reply, text, path: /^(\/.*working\.json): /.exec(text)?.[1] };
   };
@@ -116,6 +118,31 @@ test("only visible unedited originals reach a private copy, for one attempt", as
   expect(s.apply()).toBe('pictx tidy [["id-1","Fact"],["id-3","Fact"]]');
   expect(existsSync(dirname(path))).toBe(false);
   expect(s.apply()).toBe("");
+});
+
+test("a second export keeps the open file and its summaries, and asks nothing", async () => {
+  const s = setup();
+  const { path = "" } = await s.issue();
+  fill(path);
+  const filled = readFileSync(path, "utf8");
+  const again = await s.issue();
+  expect(again.isError).toBe(true);
+  expect(again.text).toContain("Finish it first: run pictx apply alone.");
+  expect(s.prompts()).toBe(1);
+  expect(readFileSync(path, "utf8")).toBe(filled);
+  expect(s.apply()).toBe('pictx tidy [["id-1","Fact"],["id-3","Fact"]]');
+  expect((await s.issue()).path).toBeDefined();
+  expect(s.prompts()).toBe(2);
+});
+
+test("each lifecycle event lets a new export start", async () => {
+  for (const event of expirationEvents) {
+    const s = setup();
+    await s.issue();
+    s.listeners.fire(event);
+    expect((await s.issue()).path).toBeDefined();
+    expect(s.prompts()).toBe(2);
+  }
 });
 
 test("an already summarized result is not offered for export again", async () => {

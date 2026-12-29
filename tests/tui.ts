@@ -60,7 +60,30 @@ async function launch(name: string, ...args: Array<string>) {
     40,
   );
   await waitFor("fixture");
+  // Pi draws its screen before it takes prompts, and lists extensions after that.
+  if (args.includes("-e")) {
+    await waitFor("[Extensions]");
+  }
   return session;
+}
+// Plain Pi lists nothing. It puts an early prompt back and says so, so send it
+// again. One deadline covers it all, from the first Enter to the answer.
+async function answered(prompt: string, mark: string) {
+  keys(prompt, "Enter");
+  const answer = waitFor(mark);
+  const again = setInterval(() => {
+    if (
+      requests.length === 0 &&
+      screen().includes("Startup is still in progress")
+    ) {
+      keys("Enter");
+    }
+  }, 100);
+  try {
+    return await answer;
+  } finally {
+    clearInterval(again);
+  }
 }
 function once(text: string, marker: string) {
   assert.equal(
@@ -223,7 +246,7 @@ try {
   await waitFor("Cleanup complete"); // No operator input after submission.
   const edited = JSON.stringify(required(requests.at(-1)).messages);
   assert.doesNotMatch(edited, /RETIRED_LOG/);
-  assert.match(edited, /Applied: exclude .*automatic/);
+  assert.match(edited, /Applied at this step: exclude .*automatic/);
   fixture.repeat = undefined;
   fixture.reply = undefined;
   terminal.close();
@@ -284,8 +307,7 @@ try {
   const stockScreen = screen();
   assert.ok(!stockScreen.includes("pi-hand  v"));
   fixture.bashCall = { command: "printf STOCK_OUTPUT" };
-  keys("test task", "Enter");
-  await waitFor(" OK");
+  await answered("test task", " OK");
   assert.ok((await readFile(stock, "utf8")).includes("STOCK_OUTPUT"));
   assert.equal(
     requests[1]?.messages.find((m) => m.role === "tool")?.content,
@@ -426,7 +448,7 @@ try {
   await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
   const trial = await launch("telemetry", "-e", root, "--hand");
   const marker = "[pi-hand: turn ";
-  for (const [i, mode] of ["default", "off", "on"].entries()) {
+  for (const [i, mode] of ["default", "on", "off"].entries()) {
     if (mode !== "default") {
       keys(`/hand telemetry ${mode}`, "Enter");
       await waitFor(mode === "off" ? "telemetry off" : "telemetry per call");
@@ -437,7 +459,7 @@ try {
     assert.equal(requests.length, i + 1);
     const messages = required(requests[i]).messages;
     const tail = required(messages.at(-1));
-    if (mode === "off") {
+    if (mode !== "on") {
       assert.equal(tail.role, "user");
       assert.ok(!JSON.stringify(tail).includes(marker));
     } else {

@@ -1,7 +1,14 @@
-import { objectJSON } from "../src/values.ts";
+import { field, objectJSON } from "../src/values.ts";
 import { npmShim, updateWarnings } from "./doctor.ts";
 import { execFileSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
@@ -10,6 +17,7 @@ import { bunInstallation, bunInstall } from "./bun-update.ts";
 import { setup } from "./bun-launcher.ts";
 import { motion } from "./activity.ts";
 import { updates } from "./update.ts";
+import { clean } from "./view-style.ts";
 
 const name = "@kriswill/pi-hand";
 const bin = dirname(process.execPath);
@@ -48,6 +56,81 @@ export function launcherMatches(home: string, prefix: string, win = windows) {
     return realpathSync(shim) === realpathSync(entry);
   }
   return npmShim(shim);
+}
+// Upgrading writes in the package's scope folder and the launcher's folder only.
+// Under sudo npm can have another prefix, so the command names this one.
+export function systemInstall(
+  prefix: string,
+  version: string,
+  win = windows,
+  access = accessSync,
+) {
+  if (win) {
+    return;
+  }
+  const refused = new Map<unknown, string>();
+  for (const folder of ["lib/node_modules/@kriswill", "bin"]) {
+    try {
+      access(join(prefix, folder), constants.W_OK | constants.X_OK);
+    } catch (error) {
+      refused.set(field(error, "code"), join(prefix, folder));
+    }
+  }
+  // npm expands ${NAME}; a terminal hides or changes the other characters.
+  const unsafe =
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs}|\$\{/u.test(
+      prefix,
+    );
+  const shown = (folder: string) =>
+    unsafe ? "its folder" : JSON.stringify(folder);
+  const readOnly = refused.get("EROFS");
+  if (readOnly) {
+    return `pi-hand cannot be updated here: ${shown(readOnly)} is on a read-only file system. Use your original installer.`;
+  }
+  const denied = refused.get("EACCES") ?? refused.get("EPERM");
+  if (!denied) {
+    return;
+  }
+  const problem = `pi-hand is installed system-wide: you cannot write to ${shown(denied)}.`;
+  return unsafe
+    ? `${problem} The path has characters that are not safe to show in a command. Use your original installer.`
+    : `${problem} To update it, run:\nsudo npm install --global --prefix=${quotePosix(prefix)} --ignore-scripts ${name}@${version}`;
+}
+export class InstallFailure extends Error {
+  static is(value: unknown): value is InstallFailure {
+    return (
+      typeof value === "object" &&
+      value !== null &&
+      Object.prototype.isPrototypeOf.call(this.prototype, value)
+    );
+  }
+}
+const certificate =
+  "CERT_HAS_EXPIRED|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|UNABLE_TO_VERIFY_LEAF_SIGNATURE";
+const npmCode = new RegExp(
+  `^npm (?:error|ERR!) code (E[A-Z0-9_]{1,24}|${certificate})\\s*$`,
+  "m",
+);
+// The error repeats the installer's whole log, which can hold credentials.
+// Name only its code.
+export function failureReason(manager: string, error: unknown) {
+  const text = (key: string, form: RegExp) => {
+    const value = field(error, key);
+    return typeof value === "string" && form.test(value) ? value : "";
+  };
+  const log = clean(text("stderr", /./));
+  const status = field(error, "status");
+  const reason =
+    npmCode.exec(log)?.[1] ||
+    text("code", /^E[A-Z0-9_]{1,24}$/) ||
+    /\b(?:EACCES|EPERM|ENOSPC|EROFS|ENOENT|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT)\b/.exec(
+      log,
+    )?.[0] ||
+    (typeof status === "number"
+      ? `exit code ${status}`
+      : text("signal", /^SIG[A-Z0-9]{1,10}$/)) ||
+    "an unknown error";
+  return `Reason: ${manager} failed with ${reason}.`;
 }
 function installation(version: string) {
   if (!packaged || !existsSync(join(root, "bin/pi-hand.mjs"))) {
@@ -107,6 +190,13 @@ export async function selfUpdate(current: string) {
     process.exitCode = 1;
     return;
   }
+  const blocked =
+    selected.manager === "npm" && systemInstall(selected.prefix, version);
+  if (blocked) {
+    console.error(blocked);
+    process.exitCode = 1;
+    return;
+  }
   await replaceInstall(selected, current, version);
 }
 async function replaceInstall(
@@ -145,10 +235,14 @@ async function replaceInstall(
     throw Error("Installation changed. Run --update again.");
   }
   console.log(`Installing ${target}…`);
-  if (manager === "bun") {
-    bunInstall(prefix, binary, target);
-  } else {
-    npmInstall(prefix, target);
+  try {
+    if (manager === "bun") {
+      bunInstall(prefix, binary, target);
+    } else {
+      npmInstall(prefix, target);
+    }
+  } catch (error) {
+    throw new InstallFailure(failureReason(manager, error));
   }
   if (
     !matches(version) ||

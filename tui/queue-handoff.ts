@@ -4,7 +4,7 @@ import { matters, PiQueue } from "./pi-queue.ts";
 import { QueueHold } from "./queue-hold.ts";
 import type { Left, Queued } from "./pi-queue.ts";
 import type { Event } from "./rpc.ts";
-import type { WaitingItem, WaitingQueue } from "./waiting.ts";
+import type { WaitingInput, WaitingItem, WaitingQueue } from "./waiting.ts";
 
 type Host = {
   windows: boolean;
@@ -115,10 +115,33 @@ export class QueueHandoff {
 
   // A new prompt goes behind these, or nowhere while Pi is stopping: Pi would
   // put it behind those that a Stop leaves in its queue. After that it leads.
+  // During a compaction without a run Pi would refuse it.
   get queues() {
+    if (this.client.run.compactingAlone) {
+      return true;
+    }
     const early = this.aborting && this.pi.count > 0;
     const here = this.holding || early;
     return here && (this.aborting || !this.owner.blocked);
+  }
+  // What a Stop left waiting goes only after the user's next prompt has started,
+  // so during a compaction that one cannot wait here too.
+  get accepts() {
+    return !this.owner.blocked || (!this.aborting && !this.total);
+  }
+  // Without a reason, the prompt now waits here.
+  accept(input: WaitingInput) {
+    const { owner } = this;
+    if (this.accepts) {
+      if (owner.blocked) {
+        this.release();
+      }
+      return owner.append(input) ? undefined : "review prompt";
+    }
+    if (!this.aborting) {
+      return "Pi is compacting";
+    }
+    return owner.editing ? "finish the open list first" : "Pi is stopping";
   }
 
   request() {
@@ -145,7 +168,13 @@ export class QueueHandoff {
   }
   stop() {
     this.halted = true;
-    this.aborting = this.client.run.busy;
+    this.aborting = this.client.run.working;
+    // Pi still starts the run of a prompt that it is about to abort. Without
+    // work to stop, that run goes on and releases the others.
+    if (this.aborting) {
+      this.own = undefined;
+      this.began = false;
+    }
     this.owner.stop();
   }
   private release() {
@@ -291,7 +320,7 @@ export class QueueHandoff {
         this.aborting = this.began = false;
         break;
       case "compaction_end":
-        this.retry();
+        this.compacted();
         break;
       case "response":
         this.replied(e);
@@ -310,7 +339,15 @@ export class QueueHandoff {
         break;
     }
   }
+  private compacted() {
+    // Without a run, nothing else says that Pi has stopped.
+    this.aborting &&= this.client.run.busy;
+    this.retry();
+  }
   private replied(e: Extract<Event, { type: "response" }>) {
+    if (e.command === "compact") {
+      this.compacted();
+    }
     this.claim(e);
     this.answered(e);
   }

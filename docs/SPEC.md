@@ -1,6 +1,6 @@
 # pi-hand specification
 
-Early-adopter release: 0.6.1. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.12.0. This is an independent extension, not a source port or a promise of parity.
+Early-adopter release: 0.6.4. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.12.0. This is an independent extension, not a source port or a promise of parity.
 
 ## Product boundaries
 
@@ -69,7 +69,7 @@ The self-playing `--demo` uses a disposable, offline loopback session. Only its 
 
 M2b adds `--hand-feedback`, disabled by default and inert without `--hand`. Use the documented pre-call `context` copy only. Append one numeric occupancy estimate to a matching trailing pi-hand Bash text result. Leave earlier messages, tool metadata, user input, system instructions and durable history untouched. Never guess an unknown count or publish a new message just to deliver feedback.
 
-M2c is on by default in the standalone terminal and with `pi --hand` (`--no-hand-telemetry` to disable), inert without the profile: use a transient numeric `context_with_system` tail on trusted, compatible models, not a new user turn. Preserve protected messages, leading prompt, tools, saved history and edit permissions. Keep M2b separate; never promote guidance or tool text to system instructions.
+M2c is off by default for now ([why](M2.md#m2c--per-call-telemetry)). `--hand-telemetry` enables it in the standalone terminal and with `pi --hand`; it is inert without the profile: use a transient numeric `context_with_system` tail on trusted, compatible models, not a new user turn. Preserve protected messages, leading prompt, tools, saved history and edit permissions. Keep M2b separate; never promote guidance or tool text to system instructions.
 
 Separate per-call, per-run and session totals. Track available context occupancy, input, cache reads/writes, generated tokens, elapsed time, tool durations, turn count and cost when known. Explain provider-specific accounting; do not double-count cache reads. Separate user-visible status from an optional short model-facing update near the changing suffix. Avoid inserting a new system prefix on every call. Unknown/unpriced must not appear as zero/free. Keep raw commands, prompts, file contents and provider headers out of metrics.
 

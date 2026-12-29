@@ -20,7 +20,7 @@ export function header(client: Client) {
       [
         "",
         "  " +
-          wordmark(run.busy ? run.elapsed : undefined) +
+          wordmark(run.working ? run.elapsed : undefined) +
           paint("muted", ` v${pkg.version}`) +
           paint(
             "muted",
@@ -167,7 +167,7 @@ function progress(
     }
     return [
       ...rows.map((s) => truncateToWidth(" " + s, width)),
-      ...(run.busy && !collecting && !viewport.isFollowingEnd
+      ...(run.working && !collecting && !viewport.isFollowingEnd
         ? activityRows(client, width, false)
         : []),
       ...edit.render(width),
@@ -182,15 +182,21 @@ function footerName(session: Client["session"]) {
         .filter(Boolean)
         .join(" · ");
 }
+// Work goes on, and Enter would give a prompt back.
+export const refuses = ({ session, run }: Pick<Client, "session" | "run">) =>
+  run.working && !(session.queue?.takes ?? run.busy);
 function standardFooter(
   { session, run, edit }: Client,
   width: number,
   name: string,
 ) {
   const hint =
-    session.queue?.open || !session.ready || session.commandPending
+    session.queue?.open ||
+    !session.ready ||
+    session.commandPending ||
+    refuses({ session, run })
       ? ""
-      : run.busy
+      : run.working
         ? "enter queues a message"
         : "? for shortcuts";
   return edit.showing()
@@ -256,7 +262,7 @@ function footer(client: Client, openContext: () => void): Component {
     meter = meterStart(client, room, !!shell || !!feedback);
     const notice =
       update.available &&
-      !run.busy &&
+      !run.working &&
       session.ready &&
       terminal.rows >= 12 &&
       width >= 14
@@ -343,7 +349,7 @@ export function mountScreen(
   const viewport = new ConversationViewport(chat);
   const outsideDialog = () => !dialog.active && !paste.active;
   chat.liveTail = lines((width) =>
-    run.busy && !heldDraft() && outsideDialog() && viewport.isFollowingEnd
+    run.working && !heldDraft() && outsideDialog() && viewport.isFollowingEnd
       ? activityRows(client, width, true)
       : [],
   );

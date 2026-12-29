@@ -1,8 +1,8 @@
 import { milestones } from "./milestones.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Profile } from "../index.ts";
-import { protections } from "../prompt.ts";
-import { reference, simpleAccess } from "../context/simple.ts";
+import { compactionHint, protections, statusHint } from "../prompt.ts";
+import { offeredAccess, reference } from "../context/simple.ts";
 import type { Access } from "../context/simple.ts";
 import type { Guide } from "./schema.ts";
 import { GuideSettings } from "./settings.ts";
@@ -11,12 +11,12 @@ import { GuideSettings } from "./settings.ts";
 export const opening =
   "Manage your working context so you can stay focused without losing evidence. At the start of a fresh session, make your first tool call Bash with exactly `pictx`, alone. Read its guidance before other work. Later, use it when useful. A resumed, reloaded, forked or compacted session with earlier work is not fresh. Working context is a view of this branch; Pi keeps session history. " +
   protections;
-export function renderGuide(config: Guide, access: Access) {
+export function renderGuide(config: Guide, access: Access, telemetry = false) {
   if (config.guide === "off") {
     return protections;
   }
-  // Never substitute the inline reference: a declined or paused edit withdraws
-  // the startup instruction and leaves only the fixed protections.
+  // Never substitute the inline reference: a session without edits gets no
+  // startup instruction, only the fixed protections.
   if (config.guide === "first-call") {
     return access.edit ? opening : protections;
   }
@@ -28,10 +28,11 @@ export function renderGuide(config: Guide, access: Access) {
     ...(access.edit && access.exports
       ? ["Apply only after an approved export of unedited originals."]
       : []),
-    ...(access.edit && access.pendingApply
-      ? ["Fill only summary in the approved JSON. Group undo is operator-only."]
-      : []),
     "Use only listed IDs. Mixed, parallel and protected results stay intact.",
+    // Only the attached standalone client is guided, and it offers /compact.
+    compactionHint(access.edit, true),
+    // A pending signal outlives a declined edit, so explain signals either way.
+    telemetry ? statusHint(true) : "",
     "Pi keeps session history. " + protections,
   ]
     .filter(Boolean)
@@ -54,8 +55,8 @@ export function installGuide(p: Profile) {
     if (!config) {
       return;
     }
-    const access = simpleAccess(p, ctx);
-    return access && renderGuide(config, access);
+    const access = offeredAccess(p, ctx);
+    return access && renderGuide(config, access, p.telemetry.launched());
   }
   p.state.preview = block;
   p.pi.on("context_with_system", (_event, ctx) => {

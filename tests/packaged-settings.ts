@@ -437,7 +437,8 @@ async function reminders(runtime: Runtime) {
   await configure(agent, false, 100_000, true);
   fixture.usage = true;
   const command = launcher(runtime);
-  await client({ command, cwd: dir }, async (terminal) => {
+  const args = ["--hand-telemetry"];
+  await client({ command, cwd: dir, args }, async (terminal) => {
     fixture.nextInput = 100;
     await send(terminal, "Check the quay.");
     fixture.nextInput = 25_000;
@@ -446,11 +447,10 @@ async function reminders(runtime: Runtime) {
     const last = required(requests.at(-1)?.messages.at(-1));
     assert.match(messageText(last), /estimated context 25\.0%\] Keep future/u);
   });
-  const args = ["--no-hand-telemetry"];
-  await client({ command, cwd: dir, args }, async (terminal) => {
+  await client({ command, cwd: dir }, async (terminal) => {
     await send(terminal, "Check the quay.");
     await terminal.waitFor(
-      "reminders unavailable: telemetry is off",
+      "reminders unavailable: telemetry is off; start with --hand-telemetry",
       false,
       true,
     );

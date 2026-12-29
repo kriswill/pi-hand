@@ -68,10 +68,6 @@ function consume(pool: ReturnType<typeof allowances>, text: string) {
   return pool.splice(index, 1)[0];
 }
 const remaining = allowances(baseline);
-const base =
-  process.argv[2] === "--against"
-    ? allowances(process.argv[3] ?? "")
-    : undefined;
 const kept: Array<string> = [];
 let reduced = 0;
 for (const line of lines) {
@@ -80,7 +76,7 @@ for (const line of lines) {
     (_, file: string) => file.replaceAll("\\", "/") + ": ",
   );
   const old = consume(remaining, text);
-  if (!old || (base && !consume(base, text))) {
+  if (!old) {
     process.stderr.write(`${line}\n`);
     process.exitCode = 1;
     continue;

@@ -14,44 +14,29 @@ bun - <<'JS'
   const artifacts = (job, action) => steps(job).filter(s => s.uses?.startsWith(`actions/${action}-artifact@`)).map(s => s.with.name);
   assert.equal(jobs.linux.if, "github.event_name == 'pull_request'");
   const mandatory = step => step.if === undefined && !step["continue-on-error"];
-  assert(mandatory(steps("linux").at(-1)));
+  assert.equal(steps("linux").length, 3);
+  assert(steps("linux").every(mandatory));
   assert.equal(steps("linux").at(-1).run,"bun run ci:pr");
+  // GitHub runs a smoke test. All other suites run locally with bun run ci.
+  assert.deepEqual(Object.keys(jobs).sort(), ["build","consumer","linux","qualification","qualified"]);
   assert(!jobs.consumer["continue-on-error"]);
   assert(!jobs.qualified["continue-on-error"]);
-  const distribution = ["installed", "packages"];
   assert.equal(jobs.consumer.if, undefined);
   for (const id of ["qualification","build","qualified"]) {
     assert.equal(jobs[id].permissions.actions, "read");
     assert.equal(jobs[id].permissions.statuses, id === "qualified" ? "write" : "read");
   }
-  assert.deepEqual(jobs.qualified.needs.slice().sort(), ["build","consumer","development","installed","packages","qualification","terminal"]);
+  assert.deepEqual(jobs.qualified.needs.slice().sort(), ["build","consumer","qualification"]);
   assert.equal(jobs.qualified.if, "github.ref == 'refs/heads/main' && needs.qualification.outputs.build == 'true'");
   assert.equal(jobs.qualification.if, "github.event_name != 'pull_request' && github.ref == 'refs/heads/main'");
-  for (const id of ["build","terminal","development",...distribution]) {
-    const job = jobs[id];
-    const built = distribution.includes(id);
-    assert.equal(job.needs, built ? "build" : "qualification");
-    assert.equal(job.if, built ? undefined : "needs.qualification.outputs.build == 'true'");
-    assert(!job["continue-on-error"]);
-    const tasks = steps(id).filter(s => s.run?.startsWith("bash scripts/ci.sh task "));
-    assert(tasks.every(s => s.name && mandatory(s)));
-    const plan = Bun.spawnSync(["bash","scripts/ci.sh","list",id]);
-    assert.equal(plan.exitCode,0);
-    assert.deepEqual(tasks.map(s=>s.run),plan.stdout.toString().trim().split("\n").map(t=>`bash scripts/ci.sh task ${t}`));
-    const setup = steps(id).slice(0,steps(id).indexOf(tasks[0]));
-    const stock = setup.filter(s=>s.run === "bash scripts/ci.sh stock");
-    assert.equal(stock.length, ["build","installed"].includes(id) ? 0 : 1);
-    assert(stock.every(mandatory));
-    if (built) {
-      assert(setup.some(s=>s.uses === "./.github/actions/linux-setup" && s.with?.tool === "tmux" && mandatory(s)));
-      const downloads = setup.filter(s=>s.uses?.startsWith("actions/download-artifact@"));
-      const expected = [{name:"pi-hand-npm", path:"dist/npm"}];
-      if (id === "packages") expected.push({name:"pi-hand-windows",path:"dist"});
-      assert.deepEqual(downloads.map(s=>s.with),expected);
-      assert(downloads.every(mandatory));
-      assert.equal(artifacts(id,"upload").length,0);
-    }
-  }
+  assert.equal(jobs.build.needs,"qualification");
+  assert.equal(jobs.build.if,"needs.qualification.outputs.build == 'true'");
+  assert(!jobs.build["continue-on-error"]);
+  const tasks = steps("build").filter(s => s.run?.startsWith("bash scripts/ci.sh task "));
+  assert(tasks.every(s => s.name && mandatory(s)));
+  const plan = Bun.spawnSync(["bash","scripts/ci.sh","list","build"]);
+  assert.equal(plan.exitCode,0);
+  assert.deepEqual(tasks.map(s=>s.run),plan.stdout.toString().trim().split("\n").map(t=>`bash scripts/ci.sh task ${t}`));
   assert.deepEqual(artifacts("build","upload"),["pi-hand-npm","consumer-policy","pi-hand-windows"]);
   const all = Bun.spawnSync(["bash","scripts/ci.sh","list","distribution"]);
   assert.equal(all.exitCode,0);

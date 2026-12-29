@@ -28,7 +28,7 @@ function occupancy(usage?: Pick<ContextUsage, "tokens" | "contextWindow">) {
 export function setupTelemetry(
   pi: ExtensionAPI,
   enabled: () => boolean,
-  defaultOn: boolean,
+  optOut: boolean,
   details?: (
     ctx: ExtensionContext,
     usage: ContextUsage | undefined,
@@ -37,7 +37,7 @@ export function setupTelemetry(
   ) => string,
   cue?: (ctx: ExtensionContext) => string | undefined,
 ) {
-  const launchSetting = registerFlags(pi, defaultOn);
+  const launchSetting = registerFlags(pi, optOut);
   const state: TelemetryState = { forced: notForced };
   const requested = () => enabled() && (state.override ?? launchSetting());
   // Pi folds a forced prompt into the head *after* context_with_system,
@@ -63,6 +63,7 @@ export function setupTelemetry(
   return {
     active,
     requested,
+    launched: () => enabled() && launchSetting(),
     set(value: boolean) {
       if (!value) {
         clearReceipt();
@@ -87,23 +88,26 @@ export function setupTelemetry(
 
 const notForced: () => boolean = () => false;
 
-function registerFlags(pi: ExtensionAPI, defaultOn: boolean) {
+// Off by default for now: by the provider's documented rules, a line that the
+// next request lacks costs Claude models the cached conversation on every call.
+// Simulated, not measured. See docs/M2.md.
+function registerFlags(pi: ExtensionAPI, optOut: boolean) {
   pi.registerFlag("hand-telemetry", {
     type: "boolean",
-    default: defaultOn,
+    default: false,
     description:
-      "With --hand, send per-call counters to compatible models (default)",
+      "With --hand, send per-call counters to compatible models (off by default)",
   });
-  if (defaultOn) {
+  if (optOut) {
     pi.registerFlag("no-hand-telemetry", {
       type: "boolean",
       default: false,
-      description: "Disable per-call model counters for --hand (on by default)",
+      description: "Disable per-call model counters for --hand (default)",
     });
   }
   const launchSetting = () =>
     pi.getFlag("hand-telemetry") === true &&
-    (!defaultOn || pi.getFlag("no-hand-telemetry") !== true);
+    (!optOut || pi.getFlag("no-hand-telemetry") !== true);
   return launchSetting;
 }
 function observe(

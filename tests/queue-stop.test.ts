@@ -261,3 +261,35 @@ describe("writing while Pi is asked keeps the list closed", () => {
     expect(h.pi.waiting).toEqual(["A"]);
   });
 });
+
+test("after a Stop with nothing waiting, /compact holds prompts as usual", () => {
+  using h = connected();
+  h.session.firstSync = false;
+  h.key(esc);
+  h.pi.settle(true);
+  h.sent.length = 0;
+  h.pi.rewind();
+  h.submit("/compact");
+  h.pi.emit({ type: "compaction_start", reason: "manual" });
+  expect(h.screen()).toContain("it is sent after the compaction");
+  h.type("NEXT", enter, "THEN", enter);
+  expect(h.screen()).toContain("[2 queued here] · held · Pi is compacting");
+  h.pi.emit({
+    type: "compaction_end",
+    reason: "manual",
+    result: undefined,
+    aborted: false,
+    willRetry: false,
+    errorMessage: "Compaction failed: Synthetic failure",
+  });
+  h.pi.emit({
+    type: "response",
+    command: "compact",
+    id: "1",
+    success: false,
+    error: "Synthetic failure",
+  });
+  h.pi.read();
+  h.pi.finish();
+  expect(h.pi.delivered).toEqual(["NEXT", "THEN"]);
+});

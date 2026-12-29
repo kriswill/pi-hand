@@ -149,6 +149,11 @@ export class Submission {
       redraw();
       return;
     }
+    if (action.kind === "local" && action.cmd === "/compact") {
+      this.compact(action.arg, text);
+      redraw();
+      return;
+    }
     editor.addToHistory(text);
     ui.scrollToBottom();
     switch (action.kind) {
@@ -165,6 +170,21 @@ export class Submission {
         break;
     }
     redraw();
+  }
+
+  private compact(guidance: string, text: string) {
+    const { client } = this;
+    const reloading = !!this.controls.restart.reload?.pending;
+    if (client.session.compaction.start(client, guidance, reloading)) {
+      client.editor.addToHistory(text);
+    } else {
+      client.editor.putBack(text);
+      // Pi says nothing when a run fails before it starts. Ask, so that an old
+      // state refuses only once.
+      if (client.session.state?.isStreaming) {
+        this.sync.refresh();
+      }
+    }
   }
 
   // While earlier prompts wait here, a new one must not overtake them.

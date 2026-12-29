@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Local suites and hosted steps share the same tasks. Never rebuild in a test suite.
+# Without an argument: every suite, on your machine, before a merge or a release.
+# GitHub runs a smoke test (pr, build) and nightly live reload (stock, reload).
+# Never rebuild in a test suite.
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
@@ -39,7 +41,11 @@ checkout_smoke() {
 task() {
   echo "==> $1"
   case $1 in
-    lint) bash tests/lint.sh; bun run lint ;;
+    lint)
+      bash tests/lint.sh
+      # A source archive has no commit hook.
+      if [[ -f .githooks/pre-commit ]]; then bun tests/pre-commit.ts; fi
+      bun run lint ;;
     native) bun run tui ;;
     standalone) bun run tests/client.ts ;;
     shell) bun run tests/shell.ts ;;
@@ -78,14 +84,7 @@ suite() {
 
 case ${1:-all} in
   pr)
-    stock "$work/stock"
-    bash tests/lint.sh
-    bun run format:check
-    bash tests/release-ci.sh
-    bun --no-env-file tests/release-simulation.ts
-    if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
-    if [[ -f .github/workflows/ci.yml ]]; then bash tests/ci-workflow.sh; fi
-    bun run check
+    bun run test
     task npm
     bash scripts/check-npm.sh basic ;;
   stock)
@@ -100,8 +99,14 @@ case ${1:-all} in
   consumer) consumer ;;
   terminal|development|distribution|packages) stock "$work/stock"; suite "$1" ;;
   all)
-    suite build
     stock "$work/stock"
+    bun run format:check
+    bash tests/release-ci.sh
+    bun --no-env-file tests/release-simulation.ts
+    if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
+    if [[ -f .github/workflows/ci.yml ]]; then bash tests/ci-workflow.sh; fi
+    bun run check
+    suite build
     suite terminal
     suite development
     suite distribution

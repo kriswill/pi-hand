@@ -35,6 +35,7 @@ try {
   await waitFor("Compacting…");
   await waitFor("Context compacted");
   const comparison = await waitFor("summary kept the 40-column breakpoint");
+  assert.equal(comparison.split("Context compacted").length, 2, comparison);
   const second = required(comparison.split("verify all three widths?").at(-1));
   assert.ok(second.includes("640x168") || second.includes("▀"));
   await waitFor("demo replay");

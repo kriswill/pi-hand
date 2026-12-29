@@ -67,7 +67,7 @@ const env = {
 };
 export const pinned = (files?: Files, more: NodeJS.ProcessEnv = {}) =>
   pinFor(root, { ...env, ...more }, files);
-function launch(profile: Profile) {
+export function launch(profile: Profile) {
   // Ordinary Pi with the packaged extension: `pi --hand`.
   if (profile === "extension" || profile === "extension-pictx") {
     return ["-e", join(root, "src/index.ts"), "--hand", ...extra[profile]];

@@ -51,7 +51,7 @@ While the model works, **Enter** steers the current run and **Ctrl+Q** queues a 
 
 Ctrl+Q does less here than in Pi:
 
-- **When no run is active, it does nothing** and shows no message, including during manual compaction. Your draft stays. When the model is idle, press Enter to send it. Pi would submit or queue it.
+- **When no run or compaction is active, it does nothing** and shows no message. Your draft stays. During a manual compaction, your prompt waits and goes out afterwards. When the model is idle, press Enter to send it. Pi would submit or queue it.
 - **It never runs commands or quits.** It queues prompts, prompt templates and skills. Pi would also run extension commands.
 - **It queues what you typed, not the highlighted suggestion.** You can type `/review` and press Ctrl+Q while suggestions are open. If the name is not exact or you have moved to another suggestion, nothing is queued and a note says why.
 - **It does nothing while something else has the keyboard,** such as a picker, a dialog, a pasted image path or `@` file suggestions. Your draft stays.
@@ -126,7 +126,7 @@ On a normal launch, `/model` remembers your choice for future pi-hand sessions i
 
 Ctrl+C cancels Pi’s sign-in prompt, which is outside pi-hand's screen. Retry `/login` in an empty session. If `/model` is empty, check your profile directory, retry sign-in and check `/model` again. For a session with work in progress, open a new PowerShell tab and run `pi-hand.cmd` there for setup. Restart the original client to reload the profile. The demo never signs you in.
 
-Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects history and keeps `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` when supplied. In explicit `--hand-pictx` mode it also keeps that flag and its experiment options. Reapply other launch restrictions yourself. `--workspace` file recovery is unavailable on Windows.
+Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects history and keeps `--hand-telemetry`, `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` when supplied. In explicit `--hand-pictx` mode it also keeps that flag and its experiment options. Reapply other launch restrictions yourself. `--workspace` file recovery is unavailable on Windows.
 
 ## Settings
 

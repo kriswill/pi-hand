@@ -52,9 +52,8 @@ Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bas
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bun run ci:pr  # Linux pull-request path
-# Separate main qualification (does not include the PR checks):
-bun run ci
+bun run ci     # everything; run it before a merge and before a release
+bun run ci:pr  # only the smoke test that a pull request gets
 # Or rerun individual suites. Only build writes the two distributions:
 bun run ci:build          # npm tarball, Windows ZIP and checksum
 bun run ci:terminal       # lint fixtures, native and standalone TUI, shell, product
@@ -72,25 +71,19 @@ sha256sum dist/npm/pi-hand.tgz
 
 ## One qualification per main commit
 
-A **PR check** tests the proposed change. A **qualification** tests a specific `main` commit and its distributions. **Release validation** selects those same bytes; it never runs CI. **Publication** uploads them to npm. A **GitHub Release** is the separate public release page and downloads. A signed tag alone is not a GitHub Release.
+For pull requests and `main`, GitHub runs a quick smoke test. The full test run is on your machine: `bun run ci`. A **PR check** tests the proposed change. A **qualification** builds the distributions of a specific `main` commit and tries them. **Release validation** selects those same bytes; it never runs CI. **Publication** uploads them to npm. A **GitHub Release** is the separate public release page and downloads. A signed tag alone is not a GitHub Release.
 
 | Event | What runs |
 | --- | --- |
-| Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, the `release.yml` manifest condition on that package, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test, version check and settings launch rules. No release artifacts. |
-| Push to `main` | Build distributions in parallel with terminal and development tests. Check lint, login, update, settings, installed-package and Windows ZIP behavior. Do not repeat PR formatting, typecheck, unit tests or source loopback suites. Ubuntu and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
+| Pull request | Unit tests on Linux. Then pack, install that package with scripts disabled, and run its self-test. No release artifacts. |
+| Push to `main` | Build the npm tarball and the Windows ZIP. Install the same tarball fresh on Ubuntu and Windows and run its self-test. Windows also tests the installer. Only then does `qualified` record success. |
 | Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
 | Signed version tag | Validate the qualified artifact, request protected npm approval if enabled, upload, then independently verify registry availability. |
 
-On a cache miss, `build`, `terminal` and `development` start independently. After `build` succeeds, three groups run in parallel:
+macOS does not qualify a release: GitHub often has no Mac free. [Nightly coverage](#nightly-and-manual-coverage) tests it. An uploaded artifact alone is never a pass. Pull requests never qualify a release.
 
-- `installed` downloads the npm tarball and tests login, project trust, updates and settings (on Node and Bun) against the frozen checkout dependencies. It needs neither a separate stock Pi installation nor the ZIP.
-- `packages` downloads the same tarball and the Windows ZIP with its checksum. It installs pinned stock Pi for npm integration and checks the Windows installer on Linux.
-- The checkout-free `consumer` matrix tests fresh installs on Ubuntu and Windows. macOS does not qualify a release: GitHub often has no Mac free. [Nightly coverage](#nightly-and-manual-coverage) tests it.
-
-The `qualified` job requires all of them. An uploaded artifact alone is never a pass. The PR path remains the `linux` check and does not upload artifacts.
-
-Locally, `bun run ci` runs the same tasks sequentially with one temporary stock Pi. Rerun `ci:build` after source changes before testing distributions. Use the `ci:*` commands locally; the internal `scripts/ci.sh task` interface expects GitHub to have set up the job environment. The local consumer checks only the current host, not the native Windows installer. Hosted Linux jobs install only missing system tools (`zip` for building, `tmux` for `development`, `installed` and `packages`; the terminal job uses [Ghostty VT](DEVELOPMENT.md#terminal-integration)).
+These runs leave the rest to `bun run ci`: format, types and lint of the whole project, workflow fixtures, loopback, terminal, live reload, login, update, settings, stock Pi and ZIP suites, and the release rehearsal. It runs them one after the other with one temporary stock Pi, which it downloads. Of these, nightly coverage repeats live reload. Rerun `ci:build` after source changes before testing distributions. The internal `scripts/ci.sh task` interface expects `PI_HAND_TEST_BIN` for some tasks. The local consumer checks only the current host, not the native Windows installer.
 
 `ci.yml` serializes runs by ref and SHA. `scripts/qualified-run.sh` looks only at this repository’s `ci.yml` runs for that exact SHA on `main` (push or manual dispatch). It requires a successful `qualified` job, including prior attempts, not a green PR, a skipped job or an identical tree on another commit. A persistent `pi-hand/main-qualified` commit status prevents an automatic rebuild if run history is lost. The status alone cannot select an artifact. API errors fail closed.
 
@@ -98,7 +91,7 @@ Use **Re-run failed jobs** for a failed qualification. On retry, the build refus
 
 ## Nightly and manual coverage
 
-[**Nightly coverage**](../.github/workflows/nightly.yml) runs at 04:23 UTC and from **Actions → Nightly coverage → Run workflow**. Choose `main`; other refs fail before checkout. These read-only checks never qualify, rebuild or publish a package. Its macOS job is the only hosted macOS check. During rollout, keep the existing development gate until the reload repair passes main CI and the new workflow passes both scheduled and manual checks.
+[**Nightly coverage**](../.github/workflows/nightly.yml) runs at 04:23 UTC and from **Actions → Nightly coverage → Run workflow**. Choose `main`; other refs fail before checkout. These read-only checks never qualify, rebuild or publish a package. Its macOS job is the only hosted macOS check.
 
 - **Development** tests the triggering `main` SHA on Ubuntu. It runs the full `reload` task (checkout smoke, checkpoints, reload, driver and worktrees) even if selection or macOS fails. A manual package selection does not change this source SHA.
 - **macOS** tests the newest qualified run by CI run number among the last 20 `main` runs of `ci.yml`. Leave both inputs blank for this search. Only same-repository pushes and manual runs with a successful `qualified` job count. A later skipped duplicate, overall run conclusion or commit status is not proof. The selector checks all attempts (at most 100 jobs and 100 artifacts per run; incomplete evidence fails). A failed-jobs retry can qualify an earlier successful build.

@@ -13,7 +13,7 @@ export class QueueReady {
   // There is something for the stop key to stop.
   get working() {
     const { run, session } = this.client;
-    return run.busy || (this.windows && session.shell.running);
+    return run.working || (this.windows && session.shell.running);
   }
   // They belong to the session on screen.
   get valid() {
