@@ -133,7 +133,7 @@ Bun lint runs the pinned Cloudflare Oxlint preset with type-aware rules. Bun 1.5
 
 `bun run lint:strict` must pass with zero findings. `bun run lint` runs in `check`; its migration baseline is now empty and must stay empty. Run `bash tests/lint.sh` to exercise the gate in a temporary project.
 
-Run `bun run hooks` once per clone. Each commit then checks format, lint and types of the staged files, with the staged text and the project’s settings. It changes no file and leaves unstaged work alone. If you already have Git hooks, it changes nothing and tells you so. It does not see that a change breaks another file: `bun run ci` checks the whole project. GitHub runs none of the three.
+Run `bun run hooks` once per clone. Each commit then checks format, lint and types of the staged files, with the staged text and the project’s settings. It changes no file and leaves unstaged work alone. If you already have Git hooks, or this is an unpacked source archive, it changes nothing and tells you so. It does not see that a change breaks another file: `bun run ci` checks the whole project. GitHub runs none of the three.
 
 Use the same typing standard in fixtures and production. TypeScript strict mode is supplemented by checked indexed access, explicit returns and overrides, switch fallthrough checks, and errors for unreachable code and unused declarations. Prefer a discriminated union for mutually exclusive states and a narrow interface for a dependency. Treat external data as `unknown` until checked. Validate every field the declared type promises, not just a tag. Do not use `any`, chained casts, non-null assertions or suppressions to satisfy the checker. Construct complete test values or use real in-memory Pi services.
 
