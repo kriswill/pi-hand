@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Fixed: with `--hand-confirm-edits`, the model saw that you declined an edit in one request only. Later requests said again that the proposal was queued. Now they all show the same refusal, also after a resume or a fork.
+
 ## 0.6.3
 
 - The standalone terminal opens with a question when a folder has its own Pi settings, skills or extensions: trust it and remember that, trust it for this session, or continue without trust. Pi starts after your answer. Before, it left them out without a word. [#80](https://github.com/kriswill/pi-hand/pull/80)

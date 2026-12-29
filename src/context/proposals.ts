@@ -11,10 +11,12 @@ import { canReview, reviewBatch } from "./batch.ts";
 import type { Batch } from "./batch.ts";
 import { exclusionGrant } from "./grant.ts";
 import { isDeepStrictEqual } from "node:util";
+import { field } from "../values.ts";
 import type {
   ContextEvent,
   ExtensionAPI,
   ExtensionContext,
+  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { kind, readView } from "./projection.ts";
 import type { Decision } from "./projection.ts";
@@ -24,6 +26,8 @@ export const proposalHint =
   "To propose one change alone, use pictx exclude ID, summarize ID TEXT, or restore ID (model edits only). Never assume approval.";
 export const pendingResult =
   "Proposal queued for pre-call validation, not an approval. Check pictx inspect before relying on it.";
+const pendingContent = [{ type: "text" as const, text: pendingResult }];
+const refusal = "Not approved. No change. Do not retry automatically.";
 type View = ReturnType<typeof readView>;
 // The parser reads request: the command itself or, for a development-only
 // pictx apply, the summarize or tidy command compiled from an exported copy.
@@ -64,8 +68,8 @@ export function setupProposals(
   const batches = (ctx: ExtensionContext) =>
     batchEnabled() && canReview(pi, ctx);
   // A pending tool result is durable. Only its immediately following request
-  // (or a retry at that same leaf) can carry an authoritative outcome.
-  const state: { outcome?: Outcome } = {};
+  // (or a retry at that same leaf) can carry this outcome. See refusals.
+  const state: Services["state"] = {};
   const work = pendingWork<Pending>(pi, () => {
     grant.clear();
     state.outcome = undefined;
@@ -102,8 +106,8 @@ export function setupProposals(
     commit: commitProposal(services),
     permission,
     report: reporter(services),
+    ...refusals(services, enabled),
     declined: work.declined,
-    hasOutcome: () => !!state.outcome,
   };
 }
 type Outcome = {
@@ -120,7 +124,8 @@ type Services = {
   batches: (ctx: ExtensionContext) => boolean;
   automatic: () => boolean;
   proactive: () => boolean;
-  state: { outcome?: Outcome };
+  // Asking: the call whose question is still open.
+  state: { outcome?: Outcome; asking?: string };
   compile: Compile;
 };
 function proposalOffer({
@@ -177,7 +182,7 @@ function proposalOffer({
     }
     work.store(p);
     return {
-      content: [{ type: "text", text: pendingResult }],
+      content: pendingContent,
       details: undefined,
       isError: false,
     };
@@ -254,9 +259,14 @@ function commitProposal(services: Services) {
       return false;
     };
     const review = { services, ctx, resolved, view, verify, declined, timeout };
-    return decision.v !== 1
-      ? saveBatch(review, decision)
-      : saveSingle(review, decision, p.leaf);
+    state.asking = p.call;
+    try {
+      return await (decision.v !== 1
+        ? saveBatch(review, decision)
+        : saveSingle(review, decision, p.leaf));
+    } finally {
+      state.asking = undefined;
+    }
   }
 }
 type Review = {
@@ -380,6 +390,76 @@ function reporter({ state, allowed }: Services) {
     return { messages: [...messages.slice(0, -1), { ...last, content }] };
   }
 }
+const editCall = /^pictx (?:(?:exclude|summarize|restore|tidy) |apply$)/u;
+// An approved edit is saved directly after its pending result. Without that
+// record this branch has no edit, whether the person declined, the question
+// expired or Pi stopped. Derived for each request, so that every later one,
+// also after a resume or a fork, shows the same refusal. Waiting prompts and
+// other passing states must not decide this: the text would change again.
+function refusals(
+  { state, proactive }: Services,
+  enabled: (ctx: ExtensionContext) => boolean,
+) {
+  const unsaved = (ctx: ExtensionContext) => {
+    const branch = ctx.sessionManager.getBranch();
+    return !proactive() || !enabled(ctx)
+      ? []
+      : branch.flatMap((entry, i) =>
+          entry.type === "message" &&
+          entry.message.role === "toolResult" &&
+          entry.message.toolCallId !== state.asking &&
+          entry.message.isError === false &&
+          isDeepStrictEqual(entry.message.content, pendingContent) &&
+          !modelDecision(branch[i + 1])
+            ? [{ leaf: entry.parentId, message: entry.message }]
+            : [],
+        );
+  };
+  function refuse(
+    view: View,
+    messages: ContextEvent["messages"],
+    ctx: ExtensionContext,
+  ) {
+    const refused = unsaved(ctx).filter(({ leaf, message }) => {
+      const at = view.rows.findIndex((row) => row.id === leaf);
+      const call = calledBy(view.rows[at]?.message, message.toolCallId);
+      return (
+        !!leaf &&
+        editCall.test(call) &&
+        uniqueCall(view, { leaf, call: message.toolCallId, command: call }) &&
+        isDeepStrictEqual(view.rows[at + 1]?.message, message)
+      );
+    });
+    if (!refused.length) {
+      return messages;
+    }
+    const content = [{ type: "text" as const, text: refusal }];
+    return messages.map((m) =>
+      m.role === "toolResult" &&
+      refused.some(({ message }) => isDeepStrictEqual(message, m))
+        ? { ...m, content }
+        : m,
+    );
+  }
+  const hasOutcome = (ctx: ExtensionContext) =>
+    !!state.outcome || unsaved(ctx).length > 0;
+  return { refuse, hasOutcome };
+}
+const modelDecision = (entry: SessionEntry | undefined) =>
+  entry?.type === "custom" &&
+  entry.customType === kind &&
+  field(entry.data, "origin") === "model";
+function calledBy(
+  message: View["rows"][number]["message"] | undefined,
+  id: string,
+) {
+  const call =
+    message?.role === "assistant" &&
+    message.content.find((c) => c.type === "toolCall" && c.id === id);
+  const command: unknown =
+    call && call.type === "toolCall" ? call.arguments.command : undefined;
+  return typeof command === "string" ? command : "";
+}
 function verifiedLeaf(ctx: ExtensionContext, outcome: Outcome) {
   const { session, result, saved } = outcome;
   const manager = ctx.sessionManager;
@@ -407,6 +487,6 @@ function outcomeText(saved: Outcome["saved"]) {
     return;
   }
   return !saved
-    ? "Not approved. No change. Do not retry automatically."
+    ? refusal
     : `Applied: ${saved.action} (${saved.v !== 1 ? saved.targets.length + " Bash pairs" : "1 Bash pair"}, ${saved.authorization}). History preserved.`;
 }

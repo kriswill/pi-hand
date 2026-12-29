@@ -14,6 +14,7 @@ import {
   scratch,
   turn,
 } from "./dev-receipts-workspace.ts";
+import { declinedEdits } from "./declined-wire.ts";
 import { messageText, server } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
@@ -213,7 +214,7 @@ async function unproven() {
   const later = await turn(session);
   assert.equal(receipts(later.last).length, 2);
   const texts = tools(later.last).slice(-4);
-  assert.ok(texts[0]?.startsWith(pending));
+  assert.match(required(texts[0]), /^Not approved\. No change/);
   assert.match(required(texts[1]), /declined this run/);
   assert.ok(texts[2]?.startsWith(fake));
   assert.match(required(texts[3]), /declined|No proposal/);
@@ -369,6 +370,7 @@ try {
   await unproven();
   await rejected(await exportApply());
   await checkpoint();
+  await declinedEdits();
   assert.ok(existsSync(session));
   console.log(
     "Dev receipts: confirmed summary, reopen, inspect, restore, operator lock, unproven calls, export, script, apply and checkpoint passed.",
