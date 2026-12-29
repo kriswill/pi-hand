@@ -126,7 +126,7 @@ fn arrange(mut a: App, width: u16, height: u16) {
     let editor = editor_rows(a, height)
     a.width = last
     let following = a.list.is_following_tail() || a.width == 0
-    let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), less(height.to_u64(), editor + staged_rows(a))) }
+    let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), menu_room(a, height)) }
     let waits = waiting_rows(mut a, width, height)
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
@@ -135,6 +135,9 @@ fn arrange(mut a: App, width: u16, height: u16) {
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
 }
+
+/// Where a list of the menu, its place and the status have to fit.
+fn menu_room(a: App, height: u16) -> u64 { less(height.to_u64(), editor_rows(a, height) + staged_rows(a) + working_rows(a, height) + badge_rows(a)) }
 
 /// What the waiting prompts take above the prompt.
 fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
@@ -149,7 +152,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
     if a.chat.asked.clone() is .Some(q) && q.kind != .Model { return draw_question(mut a, mut v, q) }
     arrange(mut a, v.width(), v.height())
     let editor = editor_rows(a, v.height())
-    let listed = if beside_chat(a) { [] } else { a.menu.rows(v.width().to_u64(), less(v.height().to_u64(), editor + staged_rows(a))) }
+    let listed = if beside_chat(a) { [] } else { a.menu.rows(v.width().to_u64(), menu_room(a, v.height())) }
     let working = working_rows(a, v.height())
     // The working line follows the last row of a short conversation.
     let content = if working > 0 { std.num.min(a.rows, a.list.total_rows()) } else { a.rows }
@@ -209,11 +212,15 @@ fn status(a: App) -> Option<str> {
 
 fn unusual(a: App) -> str {
     let quit = if a.windows { "/quit leaves" } else { "Ctrl+C quits" }
+    if a.waiting.adrift { return "The session changed · Esc goes on in the prompt" }
+    if a.ended.is_some() && a.queue.pending() { return "Pi stopped · /quit discard leaves and loses what waits here" }
     if a.copied is .Some(c) { return if a.copy_far { "Sent ${c.name} to the terminal’s clipboard" } else if a.copy_ok { "✓ Copied ${c.name}" } else { "Copy failed · clipboard unavailable" } }
+    if a.queue.pending() && !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.reload is .Some(why) && reload_waits(a) is .Some(what) && what != "a pause in typing" { return "$why · reload waits for $what" }
     if a.ended.is_some() { return "Pi stopped · $quit" }
     if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.chat.shell is .Some(s) { return "Running ${s.1} · Esc to cancel${if s.0.private { " · excluded from model context" } else { "" }}" }
+    if beside_chat(a) && a.waiting.escape_down { return HELD_ESCAPE }
     if beside_chat(a) { return "The model waits for your answer · ${engine(a)}" }
     if a.offered.is_some() { return "Nothing is opened until you say so" }
     if a.loading > 0 { return "Reading image… · Esc to cancel" }

@@ -243,3 +243,147 @@ test "the working line moves by itself, and leaves pictures alone" {
     feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
     assert next_beat(a) == 0 && !a.beating
 }
+
+const HELD_DOWN: terminal.Event = .Key { code: terminal.KEY_ESCAPE, mods: 0, kind: terminal.KEY_REPEAT }
+
+fn sends(a: App, what: str) -> bool { a.chat.outbox.any { l => l.contains(what) } }
+
+fn asks_sure(mut a: App) fails { pi.FrameError } { feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"c\",\"method\":\"confirm\",\"title\":\"Sure?\",\"message\":\"\"}")? }
+
+test "a prompt stopped before Pi has begun it lets no other go" {
+    let a = listed_two()?
+    let _ = update(mut a, .Waiting { what: .Stop })
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    a.chat.outbox.clear()
+    keys(mut a, "gamma")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.stopping
+    reply(mut a, id, "prompt", "{\"disposition\":\"started\"}")?
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    assert !sends(a, "first") && a.queue.here.count() == 2
+}
+
+test "a press on the handle is free for dragging, one on the text selects" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = frame(mut a, mut t)
+    let at = a.waiting.at.to_u16()
+    assert t.click(2, at).is_none() && t.click(8, at + 1).is_some()
+}
+
+test "one Escape does one thing, also when it is held down" {
+    // The one that closed the list is no answer to a question.
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = frame(mut a, mut t)
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    asks_sure(mut a)?
+    assert frame(mut a, mut t).contains("Esc ignored until another key")
+    let _ = on_event(mut a, HELD_DOWN, [])
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.asked.is_some()
+    let _ = on_event(mut a, .Key { code: terminal.KEY_ESCAPE, mods: 0, kind: terminal.KEY_RELEASE }, [])
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.asked.is_none()
+    // Nor does the answer to a question stop the run.
+    let _ = on_event(mut a, HELD_DOWN, [])
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert !a.chat.stopping
+}
+
+test "leaving an edit does not close the list too" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = frame(mut a, mut t)
+    for _ in 0..2u64 { let _ = on_event(mut a, key(terminal.KEY_ENTER), []) }
+    assert a.waiting.editing
+    for _ in 0..2u64 { let _ = on_event(mut a, key(terminal.KEY_ESCAPE), []) }
+    assert a.waiting.open && !a.waiting.editing && frame(mut a, mut t).contains("Click Done or press another key first")
+    let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert !a.waiting.open
+}
+
+test "after Pi has ended the screen says how to leave" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = frame(mut a, mut t)
+    let _ = update(mut a, .Ended { reason: "gone" })
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert on_event(mut a, .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, []) is .Redraw
+    assert frame(mut a, mut t).contains("Pi stopped · /quit discard leaves")
+    keys(mut a, "/quit discard")
+    assert on_event(mut a, key(terminal.KEY_ENTER), []) is .Quit
+}
+
+test "signing in does not lose what waits" {
+    let a = running()?
+    queue_up(mut a, "alpha", LATER, "\"steering\":[],\"followUp\":[\"alpha\"]")?
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    keys(mut a, "/login")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.chat.hint.contains("Before signing in") && a.asks.is_empty() && a.queue.total() == 1
+}
+
+test "a list opened again while Pi is idle starts nothing" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = on_event(mut a, key(terminal.KEY_DELETE), [])
+    t.resize(30, 9)
+    let _ = frame(mut a, mut t)
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    t.resize(80, 24)
+    let _ = frame(mut a, mut t)
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    assert frame(mut a, mut t).contains("Esc done, waits for your next prompt")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert !a.waiting.open && !sends(a, "second") && a.queue.here.count() == 1
+}
+
+test "what is typed for the list never becomes a prompt of another session" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    a.chat.outbox.clear()
+    asks_about(mut a, "n1", "new", "other")?
+    reply(mut a, string(std.json.Cursor.new(a.chat.outbox[0]), "id"), "get_state", "{\"sessionId\":\"other\",\"sessionFile\":\"/o.jsonl\"}")?
+    keys(mut a, "half")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert a.editor.is_empty() && frame(mut a, mut t).contains("The session changed · Esc goes on in the prompt")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    keys(mut a, "mine")
+    assert a.editor.text() == "mine"
+}
+
+test "the hint about Ctrl+C goes with the run" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    for _ in 0..2u64 { let _ = on_event(mut a, key(terminal.KEY_DELETE), []) }
+    for _ in 0..2u64 { let _ = on_event(mut a, key(terminal.KEY_ESCAPE), []) }
+    assert frame(mut a, mut t).contains("Ctrl+C stops the job")
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert !frame(mut a, mut t).contains("Ctrl+C stops the job")
+}
+
+test "the status stays in view under every list during a run" {
+    for text in ["/", "?"] {
+        for wide in [60u16, 80, 100] {
+            for high in 12u16..34 {
+                let a = running()?
+                let t = tui.TestApp.new<Msg>(wide, high)
+                for i in 0..30u64 { say(mut a, "assistant", "reply $i")? }
+                queue_up(mut a, "one", LATER, "\"steering\":[],\"followUp\":[\"one\"]")?
+                a.waiting.note = "NOTE"
+                keys(mut a, text)
+                let _ = frame(mut a, mut t)
+                assert t.row(high.to_u64() - 1).contains("context")
+            }
+        }
+    }
+}

@@ -99,7 +99,7 @@ fn key_rows(a: App, width: u64, height: u64) -> u64 {
     if !a.shows_keys || !a.editor.is_empty() || a.menu.active() || beside_chat(a) || a.offered.is_some() { return 0 }
     let n = shortcuts(a).len()
     let columns = columns_of_keys(width)
-    std.num.min((n + columns - 1) / columns, less(height, 6))
+    std.num.min((n + columns - 1) / columns, less(height, usual_rows(a, height.to_u16()) + working_rows(a, height.to_u16()) + badge_rows(a) + 1))
 }
 
 fn draw_keys(a: App, mut v: tui.View<Msg>, rows: u64) {

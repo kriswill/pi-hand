@@ -7,6 +7,8 @@ const CARD: u16 = 100
 /// The question about trust, as wide as today's client has it.
 const FIRST: u16 = 68
 const NARROWEST: u16 = 32
+/// Escape has just done something else, and may still be down.
+const HELD_ESCAPE: str = "Esc ignored until another key"
 
 fn close_question(mut a: App) {
     a.watched = .None
@@ -168,7 +170,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
                 }
             }
         } else {
-            v.text(if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
+            v.text(if a.waiting.escape_down { HELD_ESCAPE } else if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
         }
     }
 }

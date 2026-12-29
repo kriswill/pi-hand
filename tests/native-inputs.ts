@@ -353,6 +353,56 @@ const scenes: Record<string, () => Promise<void>> = {
       inOrder("gamma three", "alpha one", "beta two");
     });
   },
+  /** Rows move under the mouse, and a Stop before the run begins holds the rest. */
+  async held() {
+    writeFileSync(
+      join(agent, "extensions/slow.js"),
+      `export default (pi) => pi.on("before_agent_start", async (e) => {
+  if (e.prompt.includes("gamma")) await new Promise((r) => setTimeout(r, 1500));
+});`,
+    );
+    await during(usual, async (terminal) => {
+      const { keys, waitFor, screen } = terminal;
+      const release = await begin(terminal);
+      await queue(terminal, "follow one", 1);
+      await queue(terminal, "follow two", 2);
+      keys("\u001b[A");
+      await waitFor("› ⠿ #1 Later  follow one");
+      const y = screen()
+        .split("\n")
+        .findIndex((line) => line.includes("#1 Later"));
+      keys(`\u001b[<0;3;${y + 1}M`);
+      await waitFor("Drag within lane");
+      keys(`\u001b[<32;3;${y + 2}M`);
+      await waitFor("Drop below #2");
+      keys(`\u001b[<0;3;${y + 2}m`);
+      await waitFor(/#2 Later +follow two[^]*#1 Later +follow one/u);
+      const stop = screen()
+        .split("\n")
+        .findIndex((line) => line.includes("[Stop]"));
+      keys(`\u001b[<0;106;${stop + 1}M`);
+      await waitFor("Queue held · waits for your next prompt");
+      keys("Escape");
+      await waitFor("[2 queued here] · wait for your next prompt");
+      release();
+      await waitFor("Interrupted");
+      requests.length = 0;
+      keys("gamma three");
+      await waitFor("gamma three");
+      keys("Enter");
+      await waitFor("Sending…");
+      keys("Escape");
+      await waitFor("Sending…", true);
+      await waitFor("? for shortcuts");
+      // Long enough for one that should not have gone.
+      await Bun.sleep(700);
+      assert.ok(!JSON.stringify(requests).includes("follow"));
+      await waitFor("[2 queued here] · wait for your next prompt");
+      keys("/quit discard");
+      await waitFor("/quit discard");
+      keys("Enter");
+    });
+  },
   /** From a file, the clipboard and a dropped path. Pi gets the very bytes. */
   async pictures() {
     const file = readFileSync(join(import.meta.dir, "assets/checks.png"));

@@ -21,8 +21,17 @@ pub struct Waits {
     note: str,
     /// The prompt when the user asked for the list.
     composer: (str, Vec<u64>),
-    /// Escape has just closed the list.
+    /// Escape has just closed the list or done something else here, and must not stop the
+    /// run too. It may still be down, and so may an Enter that opened or saved an edit.
     fence: bool,
+    escape_down: bool,
+    enter_down: bool,
+    /// It was pressed again meanwhile.
+    asked_again: bool,
+    /// The session changed under the open list. What is being typed was for the list.
+    adrift: bool,
+    /// The prompts as last wrapped, for the width there was.
+    wrapped: Vec<Wrapped>,
     /// The prompt came out of the queue.
     recalled: Option<queue.Lane>,
 }
@@ -30,7 +39,7 @@ pub struct Waits {
 fn Waits.new() -> Waits {
     Waits {
         open: false, index: 0, top: 0, scroll: 0, drag: .None, editing: false, field: tui.TextInputState.multiline(), hint: "", listed: 0, detailed: 0, at: 0,
-        note: "", composer: ("", []), fence: false, recalled: .None,
+        note: "", composer: ("", []), fence: false, escape_down: false, enter_down: false, asked_again: false, adrift: false, wrapped: [], recalled: .None,
     }
 }
 
@@ -51,7 +60,7 @@ fn open_list(mut a: App) {
     }
     a.waiting.hint = ""
     a.waiting.note = ""
-    a.waiting.fence = false
+    a.waiting.freed()
 }
 
 /// The rows as they stand in the list, with what is being typed. Drafts get these.
@@ -81,7 +90,8 @@ fn move_row(mut a: App, id: u64, to: i64) {
 fn finish_list(mut a: App) {
     let _ = a.queue.here.commit()
     a.waiting.open = false
-    a.waiting.fence = true
+    a.waiting.wrapped = []
+    a.waiting.used_escape()
     a.queue.retry()
     go_on(mut a)
 }
@@ -89,6 +99,7 @@ fn finish_list(mut a: App) {
 fn list_press(mut a: App, what: Press) {
     if !a.waiting.open { return }
     a.waiting.hint = ""
+    a.waiting.escape_down = false
     match what {
         .Row(i) => if !a.waiting.editing { select(mut a, i.to_i64()) }
         .Edit => if !a.waiting.editing && chosen_row(a) is .Some(x) {
@@ -128,18 +139,24 @@ fn list_key(mut a: App, ev: terminal.Event) {
     }
     if code == terminal.KEY_ESCAPE {
         if again { return }
+        if a.waiting.escape_down {
+            a.waiting.hint = "Click Done or press another key first"
+            return
+        }
         if !list_fits(a, a.width, a.height) {
             // Nobody sees what would be sent. It stays as it is until the list is opened again.
             if !a.waiting.editing && a.queue.here.changes() == 0 { return finish_list(mut a) }
             a.waiting.open = false
-            a.waiting.fence = true
+            a.waiting.used_escape()
             a.waiting.note = "Edit kept"
             return
         }
         if a.waiting.drag.is_some() {
             a.waiting.drag = .None
+            a.waiting.used_escape()
         } else if a.waiting.editing {
             a.waiting.editing = false
+            a.waiting.used_escape()
         } else {
             finish_list(mut a)
         }
@@ -147,7 +164,10 @@ fn list_key(mut a: App, ev: terminal.Event) {
     }
     if a.waiting.drag.is_some() || !list_fits(a, a.width, a.height) { return }
     if code == terminal.KEY_ENTER && mods == 0 {
-        if !again { list_press(mut a, if a.waiting.editing { .Save } else { .Edit }) }
+        if !again && !a.waiting.enter_down {
+            list_press(mut a, if a.waiting.editing { .Save } else { .Edit })
+            a.waiting.enter_down = true
+        }
         return
     }
     if a.waiting.editing {
@@ -186,7 +206,9 @@ fn list_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
     let rows = a.queue.here.rows()
     let at = a.waiting.top + less(row, first)
     if kind == terminal.MOUSE_PRESS && button == 0 {
+        a.waiting.freed()
         a.waiting.drag = if over && col < 4 && at < rows.len() { .Some((rows[at].id, .None)) } else { .None }
+        if a.waiting.drag.is_some() { select(mut a, at.to_i64()) }
         return over
     }
     let .Some((id, to)) = a.waiting.drag else { return false }
@@ -221,6 +243,23 @@ fn file_name(path: str) -> str {
     let last: str = ""
     for p in parts { last = p.clone() }
     last
+}
+
+/// A prompt as the list shows it. It can be long, and the list is drawn ten times a second.
+struct Wrapped { id: u64, text: str, width: u64, name: str, lines: Vec<str> }
+
+fn wrap_rows(mut a: App, items: Vec<queue.Item>, width: u64) {
+    let old = std.mem.take(mut a.waiting.wrapped)
+    let out: Vec<Wrapped> = []
+    for x in items {
+        let at = old.find_index({ w => w.id == x.id && w.width == width && w.text == x.text })
+        if at is .Some(i) {
+            out.push(std.mem.replace(mut old[i], Wrapped { id: 0, text: "", width: 0, name: "", lines: [] }))
+        } else {
+            out.push(Wrapped { id: x.id, text: x.text.clone(), width, name: label.cut(list_label(x), width), lines: details(x, width) })
+        }
+    }
+    a.waiting.wrapped = move out
 }
 
 /// The first phrases that fit, whole.
@@ -297,8 +336,9 @@ fn compose_rows(mut a: App, wide: u64, room: u64) -> Vec<Vec<Piece>> {
     let (changes, late, blocked) = (a.queue.here.changes(), a.queue.here.late(), a.queue.here.blocked())
     let two = wide < 37 && changes > 0
     let body = less(room, if two { 5 } else { 4 })
+    wrap_rows(mut a, items, wide)
     let wanted: u64 = 0
-    for x in items { wanted = std.num.max(wanted, details(x, wide).len()) }
+    for w in a.waiting.wrapped { wanted = std.num.max(wanted, w.lines.len()) }
     let reserve = std.num.min(wanted, less(body, 1) / 2)
     a.waiting.listed = std.num.min(items.len(), std.num.max(less(body, reserve), 1))
     // The same height for every selection, so choosing a row never moves the list.
@@ -315,10 +355,13 @@ fn compose_rows(mut a: App, wide: u64, room: u64) -> Vec<Vec<Piece>> {
         let on = i == index
         let flag = if target == .Some(i) { if i < index { "↑" } else { "↓" } } else if on { "›" } else { " " }
         let tone: ink.Ink = if target == .Some(i) || on { .Accent } else { .Text }
-        let text = label.cut("$flag ${list_label(items[i])}", wide)
-        out.push([Piece { text, style: ink.Style { ink: tone, bold: on }, press: .Some(.Row(i)) }])
+        let style = ink.Style { ink: tone, bold: on }
+        // A press on what can be clicked never becomes a drag.
+        let name = label.cut(a.waiting.wrapped[i].name, less(wide, 2))
+        let handle = "⠿ ".len()
+        out.push([Piece { text: "$flag ${name[..handle]}", style, press: .None }, Piece { text: name[handle..].clone(), style, press: .Some(.Row(i)) }])
     }
-    if index < items.len() && detailed > 0 { out.append_move(detail_rows(mut a, details(items[index], wide), wide)) }
+    if index < items.len() && detailed > 0 { out.append_move(detail_rows(mut a, a.waiting.wrapped[index].lines.clone(), wide)) }
     let bar: Vec<(str, u64, Press)> = if index < items.len() { [("Edit", 1u64, Press.Edit), ("Remove", 8, .Remove)] } else { [] }
     bar.push(("Done", 17, .Done))
     if changes > 0 && !two { bar.push(("Undo", 24, .Undo)) }

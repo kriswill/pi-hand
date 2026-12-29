@@ -162,7 +162,14 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         return .Redraw
     }
     if beside_chat(a) && scrolled(mut a, ev) { return .Redraw }
+    let held = a.waiting.escape_down
+    if ev is .Key { code, kind, .. } { heed_held(mut a, code, kind) }
     if a.chat.asked.is_some() {
+        if ev is .Key { code, kind, .. } && code == terminal.KEY_ESCAPE && a.trusting.is_empty() {
+            // One press acts on one surface.
+            if kind == terminal.KEY_REPEAT || held { return .Redraw }
+            if kind == terminal.KEY_PRESS && (a.waiting.open || a.queue.total() > 0) { a.waiting.used_escape() }
+        }
         return match ev {
             // Ctrl+C is no answer either. The runtime would quit on None.
             .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0, kind) } else { question_key(mut a, code, mods, kind) }
@@ -176,10 +183,13 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         }
     }
     if ev is .Paste(_) | .Key { .. } { a.touched = a.now }
-    if ev is .Key { code, kind, .. } {
-        // Where the terminal tells, only the press that closed the list counts.
-        if kind == terminal.KEY_RELEASE && code == terminal.KEY_ESCAPE && a.windows { a.waiting.fence = false }
-        if kind != terminal.KEY_RELEASE && code != terminal.KEY_ESCAPE && !a.waiting.open { a.waiting.fence = false }
+    if a.waiting.adrift {
+        if ev is .Mouse { .. } { return if scrolled(mut a, ev) { .Redraw } else { .None } }
+        if ev is .Key { code, kind, .. } && code == terminal.KEY_ESCAPE && kind == terminal.KEY_PRESS && !held {
+            a.waiting.adrift = false
+            a.waiting.used_escape()
+        }
+        return .Redraw
     }
     if a.waiting.open {
         match ev {
@@ -224,6 +234,8 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     let .Key { code, mods, kind, .. } = ev else { return .None }
     if kind == terminal.KEY_RELEASE { return .None }
+    // Held down, it has done its work.
+    if code == terminal.KEY_ESCAPE && kind == terminal.KEY_REPEAT { return .Redraw }
     if code == terminal.KEY_ESCAPE && mods == 0 && !a.menu.active() && queue_escape(mut a) { return .Redraw }
     if code == terminal.KEY_UP && mods == 0 && can_review(a) {
         if kind == terminal.KEY_PRESS { review(mut a, false) }

@@ -11,7 +11,15 @@ fn empty_session(a: App) -> bool {
 
 fn not_here(mut a: App) { tell(mut a, "Sign-in needs an empty session. Open pi-hand in a new terminal, use /login, then reopen this session.") }
 
+/// The prompts would go with this client and its Pi.
+fn prompts_wait(mut a: App) -> bool {
+    if a.queue.total() == 0 { return false }
+    a.chat.hint = "Before signing in: send or remove the waiting prompts."
+    true
+}
+
 fn sign_in(mut a: App) {
+    if prompts_wait(mut a) { return }
     if !empty_session(a) { return not_here(mut a) }
     tell(mut a, "Choose a provider. Pi will take over the terminal for sign-in, then pi-hand will reopen. Never enter keys in chat.")
     // The filter has the keys at once, even while the list loads.
@@ -38,6 +46,7 @@ fn choose_provider(mut a: App, i: u64) {
     let p = std.mem.take(mut a.providers)[i].clone()
     leave_list(mut a)
     set_prompt(mut a, "")
+    if prompts_wait(mut a) { return }
     if !empty_session(a) { return not_here(mut a) }
     if p.args.is_empty() { return tell(mut a, "Configure this provider outside Pi, then restart pi-hand.") }
     a.leaving = .SignIn { name: p.name.clone(), args: p.args.clone() }
