@@ -41,7 +41,7 @@ await waitFor("tool details");
 keys("Escape");
 await waitFor("tool details", true);
 keys("/help", "Enter");
-await waitFor("Conversation");
+await waitFor("have the model summarize earlier messages");
 await waitFor("Fixture question");
 keys("/context", "Enter");
 await waitFor("No messages yet");

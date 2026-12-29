@@ -303,7 +303,7 @@ try {
   await wait("EXIT=0");
   await configure(agent, true, 100_000, true);
   terminal.start(
-    `${cmd.replace("my session", "telemetry")} --no-tools; echo EXIT=$?; exec bash --norc`,
+    `${cmd.replace("my session", "telemetry")} --hand-telemetry --no-tools; echo EXIT=$?; exec bash --norc`,
   );
   await terminal.ready();
   const marker = "[pi-hand: turn ";
@@ -358,7 +358,7 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   terminal.start(
-    `bun start --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
+    `bun start --hand-telemetry --no-mcp --no-extensions --provider localtest --model fixture; echo EXIT=$?; exec bash --norc`,
   );
   await terminal.ready();
   fixture.reply = "SHORT RESUME ANSWER";
@@ -371,7 +371,7 @@ try {
   const hint = required(terminal.view.text(true).trim().split("\n")[0]);
   assert.match(
     hint,
-    /^bun start --resume [0-9a-f]{8} --no-mcp --no-extensions$/,
+    /^bun start --resume [0-9a-f]{8} --hand-telemetry --no-mcp --no-extensions$/,
   );
   terminal.start(`${hint}; echo EXIT=$?; exec bash --norc`);
   await wait("SHORT RESUME ANSWER");
@@ -382,7 +382,7 @@ try {
   submit("/quit");
   await wait("EXIT=0");
   terminal.start(
-    `${hint} --no-hand-telemetry --hand-read-only --hand-confirm-edits; echo EXIT=$?; exec bash --norc`,
+    `${hint.replace(" --hand-", " --no-hand-")} --hand-read-only --hand-confirm-edits; echo EXIT=$?; exec bash --norc`,
   );
   await wait("SHORT RESUME ANSWER");
   await wait("Loading session", true);
@@ -406,7 +406,7 @@ try {
   await wait("EXIT=0");
   assert.equal(
     terminal.view.text(true).trim().split("\n")[0],
-    `${hint.replace(" --no-mcp", " --no-hand-telemetry --no-mcp")} --hand-read-only --hand-confirm-edits`,
+    `${hint.replace(" --hand-", " --no-hand-")} --hand-read-only --hand-confirm-edits`,
   );
   await rm(join(agent, "models.json"));
   terminal.start(

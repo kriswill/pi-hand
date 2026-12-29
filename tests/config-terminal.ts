@@ -109,8 +109,8 @@ async function approve() {
   );
   assert.equal(introduction(), "Keep the soundings for this harbor.");
   await ask("/hand", "");
-  const status = await wait(/settings [0-9a-f]{12} \(project\)/u);
-  console.log("STATUS", /settings .*?\)/u.exec(status)?.[0]);
+  const status = await wait(/settings\s+[0-9a-f]{12}\s+\(project\)/u);
+  console.log("STATUS", /settings\s.*?\)/su.exec(status)?.[0]);
 }
 async function reload() {
   keys("/reload", "Enter");

@@ -198,6 +198,7 @@ export class SessionSync {
       checkpoint?.clear();
       drafts.changeSession(e.data.sessionId, this.approved);
       this.client.run.queued = 0;
+      this.client.run.starting = false;
       session.usage = null;
       session.observedSession = session.origin = undefined;
       edit.finish();
@@ -262,7 +263,7 @@ export class SessionSync {
       return;
     }
     session.ready = true;
-    status(run.busy ? "working" : "idle");
+    status(run.working ? "working" : "idle");
     if (session.firstSync && !scripted) {
       session.firstSync = false;
       restart.restoreInput();

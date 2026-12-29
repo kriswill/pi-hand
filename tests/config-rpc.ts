@@ -114,10 +114,14 @@ async function session(
   files: Files,
   steps: (send: Send, path: string, stream: Stream) => Promise<void>,
   extra: Array<string> = [],
+  counters = true,
 ) {
   const events: Array<Event> = [];
   const path = join(home, `session-${sessions++}.jsonl`);
-  const flags = ["", "-client", "-review-v1", "-confirm-edits", "-telemetry"];
+  const flags = ["", "-client", "-review-v1", "-confirm-edits"];
+  if (counters) {
+    flags.push("-telemetry");
+  }
   const rpc = rpcTransport(
     {
       cwd: checkout,
