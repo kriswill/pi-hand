@@ -59,6 +59,11 @@ pub struct Held {
 @derive(Eq, Copy)
 pub struct Tokens { pub fresh: u64, pub cached: u64, pub written: u64, pub output: u64 }
 
+/// More than any run can use. A provider can say anything, and sums must not overflow.
+const MOST_TOKENS: u64 = 1_000_000_000_000_000
+
+fn counted(c: std.json.Cursor, key: str) -> u64 { std.num.min(number(c, key), MOST_TOKENS) }
+
 fn Tokens.none() -> Tokens { Tokens { fresh: 0, cached: 0, written: 0, output: 0 } }
 fn Tokens.plus(t: Tokens, o: Tokens) -> Tokens { Tokens { fresh: t.fresh + o.fresh, cached: t.cached + o.cached, written: t.written + o.written, output: t.output + o.output } }
 
@@ -115,6 +120,8 @@ pub struct Chat {
     pub changed: u64,
     /// The reply being written, before its record is complete.
     pub partial: str,
+    /// Where it stands among the entries. What comes meanwhile stays below it.
+    pub partial_at: u64,
     /// A prompt is on its way and Pi has not started or refused it.
     pub starting: bool,
     pub running: bool,
@@ -231,7 +238,7 @@ pub struct Command { pub name: str, pub description: str, pub source: str }
 /// `expected` is the ID that --resume found, or empty.
 pub fn Chat.new(expected: str) -> Chat {
     Chat {
-        entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
+        entries: [], changed: 0, partial: "", partial_at: 0, starting: false, running: false, stopping: false, ready: false, failed: false,
         model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, compacting: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
@@ -274,6 +281,9 @@ pub fn Chat.pending(c: Chat) -> bool { !c.ask_prompt.is_empty() }
 
 /// Pi can take a prompt in this session now.
 pub fn Chat.open_now(c: Chat) -> bool { c.ready && !c.pending() && c.shell.is_none() && c.ask_setting.is_empty() }
+
+/// The same, or as soon as Pi has answered the last prompt.
+pub fn Chat.open_soon(c: Chat) -> bool { c.ready && !c.commanding() && c.shell.is_none() && c.ask_setting.is_empty() }
 
 /// An extension's command is still at work. It may open another session.
 pub fn Chat.commanding(c: Chat) -> bool { c.pending() && c.sent_command }
@@ -554,7 +564,16 @@ fn each(c: std.json.Cursor, key: str, found: std.json.Cursor -> ()) {
 
 fn assistant(mut c: Chat, message: std.json.Cursor) {
     close_calls(mut c, "")
+    let at = if c.partial.is_empty() { c.entries.len() } else { std.num.min(c.partial_at, c.entries.len()) }
+    let since = c.entries[at..].to_vec()
+    c.entries.truncate(at)
+    if !since.is_empty() { c.changed = std.num.min(c.changed, at) }
     c.partial = ""
+    answer(mut c, message)
+    c.entries.append_move(move since)
+}
+
+fn answer(mut c: Chat, message: std.json.Cursor) {
     c.stop = text(message, "stopReason")
     // Copying an answer copies all its text, also around tool calls.
     let whole = ""
@@ -1170,7 +1189,7 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
 
 fn usage(r: std.json.Cursor) -> Tokens {
     let .Some(u) = field(r, "usage") else { return Tokens.none() }
-    Tokens { fresh: number(u, "input"), cached: number(u, "cacheRead"), written: number(u, "cacheWrite"), output: number(u, "output") }
+    Tokens { fresh: counted(u, "input"), cached: counted(u, "cacheRead"), written: counted(u, "cacheWrite"), output: counted(u, "output") }
 }
 
 pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
@@ -1204,6 +1223,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
             c.spending = usage(r)
             if field(r, "assistantMessageEvent") is .Some(e) && text(e, "type") == "text_delta" {
                 c.phase = "Writing"
+                if c.partial.is_empty() { c.partial_at = c.entries.len() }
                 c.partial.push(text(e, "delta"))
             }
         }

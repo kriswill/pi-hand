@@ -19,9 +19,10 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, loading: std.sync.Atomic<u64>, jobs: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, loading: std.sync.Atomic<u64>, listing: std.sync.Atomic<u64>, jobs: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     if !leaving { want_pictures(mut a) }
     loading.store(a.loading, .Release)
+    listing.store(if a.awaiting == .Providers { 1 } else { 0 }, .Release)
     settle(mut a, sessions_at, theme_at, model_at, jobs)
     // While the terminal still shows this screen: the pictures belong to it.
     if leaving { forget_pictures(mut a) } else { place_pictures(mut a) }
@@ -135,6 +136,8 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let model_at = site.model_at.clone()
     // The picture that the user still waits for.
     let loading = std.sync.Atomic.new(0u64)
+    // Not 0 while the user waits for the ways to sign in.
+    let listing = std.sync.Atomic.new(0u64)
     app.chat.start()
     let pid = std.sync.Atomic.new(0u64)
     // When the link is to wake the screen. 0 is never.
@@ -142,20 +145,20 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let env = site.env.clone()
     if !trust.is_empty() { env.push("PI_HAND_TRUST=$trust") }
     let dev = app.dev
-    flush(mut app, alarm, outbox, at, theme_at, model_at, loading, jobs, gate, false)
+    flush(mut app, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, false)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
     let idle = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move idle)
     scope {
         let link = fork { run_pi(program, args, env, inbox, outbox, waker, pid, alarm, asks, gate, done) }
-        let helper = fork { work(site, jobs, loading, inbox, waker, idle) }
+        let helper = fork { work(site, jobs, loading, listing, inbox, waker, idle) }
         let ear = fork { if dev { hear_parent(inbox, waker, outbox) } }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v); after_frame(mut s, alarm) },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, jobs, gate, next is .Quit); next } },
-            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, jobs, gate, next is .Quit); next } },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); next } },
+            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); next } },
         )
         // Only if the terminal ended it: nobody could tell the pictures to go before.
         forget_pictures(mut app)

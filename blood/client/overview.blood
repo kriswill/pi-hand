@@ -19,6 +19,8 @@ fn described(mut a: App, session: str, short: str, origin: Option<sessions.Origi
     // A later question has replaced it.
     if !(a.overview is .Some(o) && o.session == session) { return }
     let .Some(o) = std.mem.replace(mut a.overview, .None) else { return }
+    // The screen says that another session was opened by mistake.
+    if a.chat.failed { return }
     if a.chat.place.id != session { return fault(mut a, "Session changed. Retry ${o.command}.") }
     let from: Option<(str, str)> = match origin { .Some(x) => .Some(origin_row(x)), .None => .None }
     // Pi writes a fork only with its first new message.

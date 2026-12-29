@@ -11,7 +11,9 @@ fn drafted(a: App) -> bool { !a.editor.is_empty() || !a.chat.staged.is_empty() }
 fn reachable(a: App) -> bool { a.ended.is_none() && a.chat.open_now() && a.chat.place.id == a.queue.here.session }
 
 /// The list may take the keyboard.
-fn list_free(a: App) -> bool { reachable(a) && a.chat.asked.is_none() && !a.menu.active() && a.offered.is_none() && a.loading == 0 && !a.waiting.open }
+fn list_free(a: App) -> bool { reachable(a) && keyboard_free(a) }
+
+fn keyboard_free(a: App) -> bool { a.chat.asked.is_none() && !a.menu.active() && a.offered.is_none() && a.loading == 0 && !a.waiting.open }
 
 fn world(a: App) -> queue.World {
     // It must not open under someone who has started to write.
@@ -163,13 +165,20 @@ fn send_later(mut a: App) {
 }
 
 /// ↑ in an empty prompt takes the waiting ones back.
-fn can_review(a: App) -> bool { list_free(a) && !drafted(a) && a.recalled.is_none() && a.queue.total() > 0 }
+fn can_review(a: App) -> bool { a.ended.is_none() && a.chat.open_soon() && a.chat.place.id == a.queue.here.session && keyboard_free(a) && !drafted(a) && a.recalled.is_none() && a.queue.total() > 0 }
 
 /// `clicked`: what is here already opens as a list, also a single one.
 fn review(mut a: App, clicked: bool) {
-    if !list_free(a) { return }
+    if !list_free(a) && !can_review(a) { return }
     a.waiting.note = ""
     a.waiting.composer = composer(a)
+    if !reachable(a) {
+        // Pi has yet to answer the last prompt. The list opens after that.
+        let w = world(a)
+        if !w.busy { a.queue.stop(w) }
+        a.queue.request(w)
+        return act_on(mut a)
+    }
     // Closed with changes that nobody could see, it is still open for the queue.
     if a.queue.here.open() {
         if !a.chat.running { a.queue.stop(world(a)) }

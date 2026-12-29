@@ -138,11 +138,11 @@ fn lay_out(mut a: App, width: u16) {
     if a.chat.entries.len() < a.shown_entries { a.folds.other = a.folds.other.filter { f => f.0 < a.chat.changed } }
     a.shown_entries = a.chat.entries.len()
     // The unfinished reply is always new, and a command can join the unit before it.
-    let keep = a.units.len()
+    let keep = a.units.find_index({ u => u.live() }) ?? a.units.len()
     while keep > 1 {
         let u = a.units[keep - 1].from
         let shell = u < a.chat.entries.len() && is_shell(a.chat.entries[u])
-        if a.units[keep - 1].to <= a.chat.changed && !a.units[keep - 1].live() && !(shell && keep == a.units.len()) { break }
+        if a.units[keep - 1].to <= a.chat.changed && !a.units[keep - 1].live() && !(shell && a.units[keep - 1].to >= a.chat.changed) { break }
         keep -= 1
     }
     if a.chat.changed == 0 || keep == 0 {
@@ -156,13 +156,20 @@ fn lay_out(mut a: App, width: u16) {
         a.list.truncate(keep)
     }
     let i = a.units[a.units.len() - 1].to
-    while i < a.chat.entries.len() { i = add_entry(mut a, i) }
-    a.chat.changed = i
-    if !a.chat.partial.is_empty() {
-        a.live_at = .Some(i)
-        let text = a.chat.partial.clone()
-        add_reply(mut a, LIVE, LIVE, text, "", true)
+    let live = !a.chat.partial.is_empty()
+    let at = std.num.max(std.num.min(a.chat.partial_at, a.chat.entries.len()), i)
+    while i < a.chat.entries.len() {
+        if live && i == at { add_live(mut a, at) }
+        i = add_entry(mut a, i)
     }
+    if live && at == i { add_live(mut a, at) }
+    a.chat.changed = i
+}
+
+fn add_live(mut a: App, at: u64) {
+    a.live_at = .Some(at)
+    let text = a.chat.partial.clone()
+    add_reply(mut a, LIVE, LIVE, text, "", true)
 }
 
 /// The place of the unfinished reply, which is no entry yet.

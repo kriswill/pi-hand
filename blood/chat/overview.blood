@@ -60,7 +60,7 @@ pub fn Overview.count(mut o: Overview, stats: std.json.Cursor) {
     o.calls = number(stats, "toolCalls")
     o.saved_at = text(stats, "sessionFile")
     if field(stats, "cost") is .Some(c) { o.cost = std.json.Cursor.as_f64(c) ?? 0.0 }
-    if field(stats, "tokens") is .Some(t) { o.tokens = Tokens { fresh: number(t, "input"), cached: number(t, "cacheRead"), written: number(t, "cacheWrite"), output: number(t, "output") } }
+    if field(stats, "tokens") is .Some(t) { o.tokens = Tokens { fresh: counted(t, "input"), cached: counted(t, "cacheRead"), written: counted(t, "cacheWrite"), output: counted(t, "output") } }
     if field(stats, "contextUsage") is .Some(u) {
         if number(u, "contextWindow") > 0 { o.window = number(u, "contextWindow") }
         if field(u, "tokens") is .Some(n) { o.used = (try std.json.Cursor.as_u64(n)).ok() }

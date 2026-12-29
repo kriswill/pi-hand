@@ -387,3 +387,19 @@ test "the status stays in view under every list during a run" {
         }
     }
 }
+
+test "up right after a prompt waits for Pi's answer to it" {
+    let a = running()?
+    queue_up(mut a, "one", LATER, "\"steering\":[],\"followUp\":[\"one\"]")?
+    keys(mut a, "two")
+    let _ = on_event(mut a, LATER, [])
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    feed(mut a, "{\"type\":\"queue_update\",\"steering\":[],\"followUp\":[\"one\",\"two\"]}")?
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    // Not the prompt before, from the history.
+    assert a.editor.is_empty() && a.queue.waiting(world(a)) && !sends(a, "clear_queue")
+    asks_about(mut a, "q3", "waiting", "s")?
+    reply(mut a, id, "prompt", "{\"disposition\":\"queued\"}")?
+    cleared(mut a)?
+    assert a.waiting.open && a.queue.here.rows().len() == 2
+}

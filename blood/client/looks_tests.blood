@@ -630,3 +630,44 @@ test "a full context is said once, until there is room again" {
     run_to(mut a, 90)?
     assert alerts(a) == 3
 }
+
+test "what the user asks for during a reply stands below it, and stays there" {
+    let a = ready()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    for i in 0..40u64 {
+        feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"line $i\\n\\n\"}}")?
+        if i == 30 {
+            t.draw { mut v => draw(mut a, mut v) }
+            tell(mut a, "ASKED FOR")
+        }
+        t.draw { mut v => draw(mut a, mut v) }
+    }
+    assert t.contains("line 39") && t.contains("ASKED FOR")
+    let row = 0u64
+    let last = 0u64
+    for i in 0..24u64 {
+        if t.row(i).contains("ASKED FOR") { row = i }
+        if t.row(i).contains("line 39") { last = i }
+    }
+    assert row > last
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"whole\"},{\"type\":\"toolCall\",\"id\":\"c\",\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}]}}")?
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"toolResult\",\"toolCallId\":\"c\",\"toolName\":\"bash\",\"isError\":false,\"content\":[{\"type\":\"text\",\"text\":\"out\"}]}}")?
+    let n = a.chat.entries.len()
+    assert a.chat.entries[n - 1] == .Note { text: "ASKED FOR", error: false }
+    assert a.chat.entries[n - 2] is .Tool { call, .. } && call.output == .Some("out")
+    t.draw { mut v => draw(mut a, mut v) }
+    assert t.contains("whole") && t.contains("ASKED FOR") && a.units.filter({ u => u.live() }).is_empty()
+}
+
+test "a provider cannot count so high that sums overflow" {
+    let a = ready()?
+    a.chat.ask_overview("/status")
+    let huge = "{\"input\":18000000000000000000,\"cacheRead\":18000000000000000000,\"cacheWrite\":18000000000000000000,\"output\":18000000000000000000}"
+    reply(mut a, last_ask(a).0, "get_state", "{\"sessionId\":\"s\"}")?
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":$huge}")?
+    assert a.chat.entries.any({ e => e is .Sheet { .. } })
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    for _ in 0..3u64 { feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":$huge}}")? }
+    assert a.chat.tokens().fresh > 0
+}
