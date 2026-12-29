@@ -6,7 +6,7 @@ import { root, usesBun } from "./layout.ts";
 import { doctor, resumeLauncher } from "./doctor.ts";
 import { signIn } from "./login.ts";
 
-import { selfUpdate } from "./self-update.ts";
+import { InstallFailure, selfUpdate } from "./self-update.ts";
 import { setup } from "./bun-launcher.ts";
 import {
   backend,
@@ -243,10 +243,13 @@ if (args.length === 1 && args[0] === "--version") {
 } else if (args.length === 1 && args[0] === "--update") {
   try {
     await selfUpdate(pkg.version);
-  } catch {
+  } catch (error) {
     console.error(
       "Update failed. Check pi-hand --version and use your original installer.",
     );
+    if (InstallFailure.is(error)) {
+      console.error(error.message);
+    }
     process.exitCode = 1;
   }
 } else if (args.includes("--help")) {

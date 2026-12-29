@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- Fixed: `pi-hand --update` with npm says before the question when you cannot write to the install, and prints the `sudo npm` command to run. If npm or Bun fails, you now see its error code.
+
 ## 0.6.3
 
 - The standalone terminal opens with a question when a folder has its own Pi settings, skills or extensions: trust it and remember that, trust it for this session, or continue without trust. Pi starts after your answer. Before, it left them out without a word. [#80](https://github.com/kriswill/pi-hand/pull/80)
