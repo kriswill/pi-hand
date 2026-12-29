@@ -93,13 +93,11 @@ async function controls() {
   const next = await turn(fileName, { calls: [preview] });
   assert.deepEqual(
     refused.calls.map((r) => system(r).includes("pictx export")),
-    [true, false, false, false],
+    [true, true, true, true],
   );
   assert.ok(
     next.output.includes("pictx export") &&
-      !tools(refused.last)
-        .slice(-2)
-        .some((t) => t.includes("pictx export")),
+      !required(tools(refused.last).at(-2)).includes("pictx export"),
   );
   log("DENIAL", {
     block: occurrences(system(first.first), "pictx · Working context"),

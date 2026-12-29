@@ -92,7 +92,7 @@ If the saved model is unavailable, check `/status` before sending a prompt. Choo
 
 ## Settings
 
-pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands it can use now. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it.
+pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands this session offers. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it.
 
 To change it, create `~/.config/pi-hand/config.toml` (on Windows, `%APPDATA%\pi-hand\config.toml`):
 
@@ -143,7 +143,7 @@ Approvals and reminder markers live in `$XDG_STATE_HOME/pi-hand` (default `~/.lo
 
 The chosen files stay fixed. pi-hand rereads them when you send a message to an idle session and keeps one snapshot for that whole run. An invalid edit keeps the last valid settings and warns once; `/hand` marks them `latest edit invalid`. A project file whose trust or approval is gone is dropped even then. If a session has never had valid settings, nothing is sent and your text and images return to the editor.
 
-The reference follows current access. While a message is queued or after a declined edit, it drops your introduction and the edit commands. These changes, like a changed guide or introduction, alter the system prompt and may cost cache reuse; this has not been measured.
+The reference lists what the session offers. A queued message or a declined edit does not change it, so the system prompt stays the same; the edit commands are refused until edits are possible again. A changed guide or introduction, trust, tools or model can alter the system prompt and may cost cache reuse.
 
 When you resume a session under a different profile, with a model that accepts system messages mid-conversation, pi-hand replaces each superseded preamble of its own that carries access hints or a guide. It does so in the request copy, with the fixed protections. Plain development preambles from `bun start` are replaced too. Plain installed ones, for example from a `--no-tools` session, stay. Saved history is unchanged. This may also cost cache reuse once. Sessions saved by 0.4.0 or earlier may keep their old hints.
 

@@ -16,7 +16,6 @@ import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
 import { explicitPin, layeredPin } from "../src/config/source.ts";
 import { opening } from "../src/config/guide.ts";
-import { protections } from "../src/prompt.ts";
 import { rpcTransport } from "../tui/rpc.ts";
 import type { Event } from "../tui/rpc.ts";
 
@@ -30,6 +29,7 @@ import {
   overlappingApproval,
   unusableApproval,
 } from "./config-rpc.ts";
+import { stablePrompt } from "./config-stable.ts";
 const personal = join(home, ".config/pi-hand/config.toml"),
   project = join(checkout, ".pi-hand/config.toml"),
   selected = join(checkout, "trial.toml");
@@ -340,10 +340,10 @@ async function access() {
     const count = (text: string) =>
       run.calls.map((r) => system(r).split(text).length - 1);
     assert.equal(run.dialogs.length, 1);
-    assert.deepEqual(count(opening), [1, 0, 0]);
+    assert.deepEqual(count(opening), [1, 1, 1]);
     assert.deepEqual(count("pictx · Working context"), [0, 0, 0]);
-    assert.equal(outputs(last).at(-1), protections);
-    assert.deepEqual(count("make your first tool call"), [1, 0, 0]);
+    assert.equal(outputs(last).at(-1), opening);
+    assert.deepEqual(count("make your first tool call"), [1, 1, 1]);
   });
   write(selected, '[pictx]\nguide = "inline"\nintroduction = "Trial text."');
   for (const extra of [
@@ -498,6 +498,10 @@ try {
   check("PRIVATE requests", requests.length, 53);
   await production();
   reports();
+  for (const guide of ["inline", "first-call"]) {
+    write(selected, `pictx.guide = "${guide}"`);
+    await stablePrompt(explicit(), guide);
+  }
   console.log("\nCOMPLETE_CONFIG");
 } finally {
   await server.stop(true);

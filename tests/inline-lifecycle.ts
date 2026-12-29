@@ -392,8 +392,8 @@ async function lease() {
     calls: [call("pictx export"), preview, script, call("pictx apply")],
   });
   const active = required(results(r.last).at(-3));
-  assert.match(active, /Fill only summary in the approved JSON/u);
-  assert.ok(systems(r.first).join("\n").includes("pictx export"));
+  assert.match(active, /In the JSON, fill in summary only/u);
+  assert.ok(systems(r.first).join("\n").includes(active));
   assert.match(required(results(r.last).at(-1)), /^\[Model edit, confirmed\]/u);
   check(
     "LEASE",
@@ -407,7 +407,7 @@ async function lease() {
     {
       dialogs: 2,
       previewMatches: true,
-      export: false,
+      export: true,
       apply: true,
       receipt: true,
     },
