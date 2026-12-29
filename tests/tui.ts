@@ -60,7 +60,20 @@ async function launch(name: string, ...args: Array<string>) {
     40,
   );
   await waitFor("fixture");
+  // Pi draws its screen before it takes prompts, and lists extensions after that.
+  if (args.includes("-e")) {
+    await waitFor("[Extensions]");
+  }
   return session;
+}
+// Plain Pi lists nothing. It puts an early prompt back, so send it again.
+async function accepted() {
+  for (let i = 0; i < 60 && requests.length === 0; i++) {
+    if (screen().includes("Startup is still in progress")) {
+      keys("Enter");
+    }
+    await Bun.sleep(100);
+  }
 }
 function once(text: string, marker: string) {
   assert.equal(
@@ -285,6 +298,7 @@ try {
   assert.ok(!stockScreen.includes("pi-hand  v"));
   fixture.bashCall = { command: "printf STOCK_OUTPUT" };
   keys("test task", "Enter");
+  await accepted();
   await waitFor(" OK");
   assert.ok((await readFile(stock, "utf8")).includes("STOCK_OUTPUT"));
   assert.equal(
