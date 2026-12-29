@@ -214,7 +214,7 @@ export class QueueControls {
   }
   // Opened while Pi is idle, the prompts wait for the user's next one.
   private rest() {
-    if (!this.client.run.busy) {
+    if (!this.client.run.working) {
       this.handoff.stop();
     }
   }
@@ -292,20 +292,19 @@ export class QueueControls {
   }
   // Pi's queue takes every prompt, except while earlier ones wait here.
   enqueue(text: string, followUp: boolean, message?: string) {
-    const { handoff, owner } = this;
+    const { handoff } = this;
     if (!this.now.valid || !handoff.queues) {
       return false;
     }
     handoff.retry();
     const { pictures } = this.drafts;
-    if (
-      this.owner.append({
-        lane: followUp ? "followUp" : "steer",
-        text,
-        message,
-        pictures: message === undefined ? pictures.current : [],
-      })
-    ) {
+    const refused = handoff.accept({
+      lane: followUp ? "followUp" : "steer",
+      text,
+      message,
+      pictures: message === undefined ? pictures.current : [],
+    });
+    if (!refused) {
       if (message === undefined) {
         pictures.show();
       }
@@ -314,9 +313,7 @@ export class QueueControls {
       }
     } else {
       this.client.editor.setText(text);
-      this.notice = owner.blocked
-        ? " Not queued · Pi is stopping"
-        : " Not queued · review prompt";
+      this.notice = ` Not queued · ${refused}`;
     }
     handoff.advance();
     return true;
@@ -486,8 +483,8 @@ export class QueueControls {
       return;
     }
     this.handoff.stop();
-    if (this.client.run.busy) {
-      this.client.api.send({ type: "abort" });
+    if (this.client.run.working) {
+      this.client.session.compaction.abort(this.client);
     }
   };
   private panelKey(data: string) {
@@ -496,9 +493,9 @@ export class QueueControls {
       return true;
     }
     if (matchesKey(data, "ctrl+c")) {
-      if (!isKeyRepeat(data) && this.client.run.busy) {
+      if (!isKeyRepeat(data) && this.client.run.working) {
         this.handoff.stop();
-        this.client.api.send({ type: "abort" });
+        this.client.session.compaction.abort(this.client);
       }
     } else if (
       !isKeyRepeat(data) ||

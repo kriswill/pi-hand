@@ -81,7 +81,6 @@ export class Playback {
   }
 
   advance(e: JsonAgentSessionEvent) {
-    const { chat } = this.client;
     if (
       this.handoff === "repair" &&
       e.type === "message_end" &&
@@ -101,9 +100,6 @@ export class Playback {
       !e.aborted &&
       !e.errorMessage
     ) {
-      chat.note(
-        "◆ Context compacted · Pi saved a summary for the next request.",
-      );
       this.handoff = "compacted";
     }
   }
