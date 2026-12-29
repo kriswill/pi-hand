@@ -57,8 +57,8 @@ export function launcherMatches(home: string, prefix: string, win = windows) {
   }
   return npmShim(shim);
 }
-// npm replaces the package inside its scope folder and links the launcher
-// again. Under sudo it can have another prefix, so the command names this one.
+// Upgrading writes in the package's scope folder and the launcher's folder only.
+// Under sudo npm can have another prefix, so the command names this one.
 export function systemInstall(
   prefix: string,
   version: string,
@@ -68,24 +68,33 @@ export function systemInstall(
   if (win) {
     return;
   }
-  const modules = join(prefix, "lib/node_modules");
-  const scope = join(modules, "@kriswill");
-  const folders = [join(scope, "pi-hand"), scope, modules, join(prefix, "bin")];
-  const denied = folders.find((folder) => {
+  const refused = new Map<unknown, string>();
+  for (const folder of ["lib/node_modules/@kriswill", "bin"]) {
     try {
-      access(folder, constants.W_OK | constants.X_OK);
-      return false;
-    } catch {
-      return true;
+      access(join(prefix, folder), constants.W_OK | constants.X_OK);
+    } catch (error) {
+      refused.set(field(error, "code"), join(prefix, folder));
     }
-  });
+  }
+  // npm expands ${NAME}; a terminal hides or changes the other characters.
+  const unsafe =
+    /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]|(?! )\p{Zs}|\$\{/u.test(
+      prefix,
+    );
+  const shown = (folder: string) =>
+    unsafe ? "its folder" : JSON.stringify(folder);
+  const readOnly = refused.get("EROFS");
+  if (readOnly) {
+    return `pi-hand cannot be updated here: ${shown(readOnly)} is on a read-only file system. Use your original installer.`;
+  }
+  const denied = refused.get("EACCES") ?? refused.get("EPERM");
   if (!denied) {
     return;
   }
-  return clean(
-    `pi-hand is installed system-wide: you cannot write to ${JSON.stringify(denied)}. To update it, run:\n` +
-      `sudo npm install --global --prefix=${quotePosix(prefix)} --ignore-scripts ${name}@${version}`,
-  );
+  const problem = `pi-hand is installed system-wide: you cannot write to ${shown(denied)}.`;
+  return unsafe
+    ? `${problem} The path has characters that are not safe to show in a command. Use your original installer.`
+    : `${problem} To update it, run:\nsudo npm install --global --prefix=${quotePosix(prefix)} --ignore-scripts ${name}@${version}`;
 }
 export class InstallFailure extends Error {
   static is(value: unknown): value is InstallFailure {
@@ -99,17 +108,19 @@ export class InstallFailure extends Error {
 // The error repeats the installer's whole log, which can hold credentials.
 // Name only its code.
 export function failureReason(manager: string, error: unknown) {
-  const text = (key: string) => {
+  const text = (key: string, form: RegExp) => {
     const value = field(error, key);
-    return typeof value === "string" ? value : "";
+    return typeof value === "string" && form.test(value) ? value : "";
   };
-  const log = clean(text("stderr"));
+  const log = clean(text("stderr", /./));
   const status = field(error, "status");
   const reason =
-    /^npm (?:error|ERR!) code ([A-Z][A-Z0-9_]+)\s*$/m.exec(log)?.[1] ||
-    text("code") ||
+    /^npm (?:error|ERR!) code (E[A-Z0-9_]{1,24})\s*$/m.exec(log)?.[1] ||
+    text("code", /^E[A-Z0-9_]{1,24}$/) ||
     /\b(?:EACCES|EPERM|ENOSPC|EROFS)\b/.exec(log)?.[0] ||
-    (typeof status === "number" ? `exit code ${status}` : text("signal")) ||
+    (typeof status === "number"
+      ? `exit code ${status}`
+      : text("signal", /^SIG[A-Z0-9]{1,10}$/)) ||
     "an unknown error";
   return `Reason: ${manager} failed with ${reason}.`;
 }

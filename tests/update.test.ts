@@ -186,35 +186,119 @@ test("Bun global ownership requires a direct registry dependency, lock and match
   }
 });
 
-test("an npm install this user cannot write names the folder and the exact sudo command", () => {
+const refuse = (refused: Record<string, string>): typeof accessSync => {
+  return (path) => {
+    const code = refused[String(path)];
+    if (code) {
+      throw Object.assign(Error(code), { code });
+    }
+  };
+};
+const sudo = (folder: string, prefix: string) =>
+  `pi-hand is installed system-wide: you cannot write to ${JSON.stringify(folder)}. To update it, run:\n` +
+  `sudo npm install --global --prefix=${prefix} --ignore-scripts @kriswill/pi-hand@1.2.3`;
+
+test("only the scope and launcher folders must be writable for an npm upgrade", () => {
   const prefix = realpathSync(mkdtempSync(join(tmpdir(), "pi-hand it's ")));
   const modules = join(prefix, "lib/node_modules");
   const scope = join(modules, "@kriswill");
-  const folders = [join(scope, "pi-hand"), scope, modules, join(prefix, "bin")];
-  const quoted = prefix.replaceAll("'", String.raw`'\''`);
-  const told = (folder: string) =>
-    `pi-hand is installed system-wide: you cannot write to ${JSON.stringify(folder)}. To update it, run:\n` +
-    `sudo npm install --global --prefix='${quoted}' --ignore-scripts @kriswill/pi-hand@1.2.3`;
+  const pkg = join(scope, "pi-hand");
+  const launchers = join(prefix, "bin");
+  const quoted = `'${prefix.replaceAll("'", String.raw`'\''`)}'`;
   try {
-    for (const folder of folders) {
+    for (const folder of [pkg, launchers]) {
       mkdirSync(folder, { recursive: true });
     }
     expect(systemInstall(prefix, "1.2.3", false)).toBeUndefined();
-    for (const folder of folders) {
+    for (const folder of [modules, pkg, scope, launchers]) {
       chmodSync(folder, 0o555);
       // Permission bits do not stop root, so refuse on its behalf.
-      const access: typeof accessSync = (path, mode) => {
-        if (process.getuid?.() === 0 && path === folder) {
-          throw Error("EACCES");
-        }
-        accessSync(path, mode);
-      };
-      expect(systemInstall(prefix, "1.2.3", false, access)).toBe(told(folder));
+      const access =
+        process.getuid?.() === 0 ? refuse({ [folder]: "EACCES" }) : accessSync;
+      const needed = folder === scope || folder === launchers;
+      expect(systemInstall(prefix, "1.2.3", false, access)).toBe(
+        needed ? sudo(folder, quoted) : undefined,
+      );
       expect(systemInstall(prefix, "1.2.3", true, access)).toBeUndefined();
       chmodSync(folder, 0o755);
     }
   } finally {
     rmSync(prefix, { recursive: true, force: true });
+  }
+});
+
+const check = (refused: Record<string, string>) =>
+  systemInstall("/opt/n", "1.2.3", false, refuse(refused));
+test("sudo is offered for EACCES and EPERM only, never on a read-only file system", () => {
+  const scope = "/opt/n/lib/node_modules/@kriswill";
+  for (const code of ["EACCES", "EPERM"]) {
+    expect(check({ "/opt/n/bin": code })).toBe(sudo("/opt/n/bin", "'/opt/n'"));
+  }
+  for (const code of ["ENOENT", "EIO"]) {
+    expect(check({ "/opt/n/bin": code })).toBeUndefined();
+    expect(check({ [scope]: code, "/opt/n/bin": "EACCES" })).toBe(
+      sudo("/opt/n/bin", "'/opt/n'"),
+    );
+  }
+  const readOnly =
+    'pi-hand cannot be updated here: "/opt/n/bin" is on a read-only file system. Use your original installer.';
+  expect(check({ "/opt/n/bin": "EROFS" })).toBe(readOnly);
+  expect(check({ [scope]: "EACCES", "/opt/n/bin": "EROFS" })).toBe(readOnly);
+});
+
+test("no command for a prefix that npm or a terminal reads differently", () => {
+  for (const part of [
+    "\u001B[31m",
+    "\n",
+    "\u009B",
+    "\u200B",
+    "\u202E",
+    "\u2028",
+    "\u00A0",
+    "\u3164",
+    "${HOME}",
+  ]) {
+    const prefix = `/opt/a${part}b`;
+    const told = (code: string) =>
+      systemInstall(
+        prefix,
+        "1.2.3",
+        false,
+        refuse({ [join(prefix, "bin")]: code }),
+      );
+    expect(told("EACCES")).toBe(
+      "pi-hand is installed system-wide: you cannot write to its folder. The path has characters that are not safe to show in a command. Use your original installer.",
+    );
+    expect(told("EROFS")).toBe(
+      "pi-hand cannot be updated here: its folder is on a read-only file system. Use your original installer.",
+    );
+  }
+  // Ordinary spaces, other scripts and a lone dollar sign stay exact.
+  expect(
+    systemInstall(
+      "/opt/é $x",
+      "1.2.3",
+      false,
+      refuse({ "/opt/é $x/bin": "EACCES" }),
+    ),
+  ).toBe(sudo("/opt/é $x/bin", "'/opt/é $x'"));
+});
+
+test("only short E codes and SIG names are accepted as a reason", () => {
+  const long = `E${"A".repeat(25)}`;
+  for (const [stderr, more, reason] of [
+    ["npm error code NPM_TOKEN\n", { status: 1 }, "exit code 1"],
+    [`npm error code ${long}\n`, { status: 1 }, "exit code 1"],
+    [`npm error code ${long.slice(1)}\n`, { code: "ENOENT" }, "ENOENT"],
+    [`npm error code ${long.slice(0, 25)}\n`, {}, long.slice(0, 25)],
+    ["npm error code ERR_SOCKET_TIMEOUT\n", {}, "ERR_SOCKET_TIMEOUT"],
+    ["", { code: "SECRET", status: 2 }, "exit code 2"],
+    ["", { code: long, signal: "SIGKILL" }, "SIGKILL"],
+    ["", { code: "ENOENT\nSECRET" }, "an unknown error"],
+    ["", { signal: "SECRET" }, "an unknown error"],
+    ["", { signal: `SIG${"A".repeat(11)}` }, "an unknown error"],
+  ] as const) {
+    expect(failed(stderr, more)).toBe(`Reason: npm failed with ${reason}.`);
   }
 });
 
