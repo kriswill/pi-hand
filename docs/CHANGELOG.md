@@ -3,9 +3,9 @@
 ## Unreleased
 
 - The standalone terminal opens with a question when a folder has its own Pi settings, skills or extensions: trust it and remember that, trust it for this session, or continue without trust. Pi starts after your answer. Before, it left them out without a word.
-- `/compact [guidance]` in the standalone terminal asks Pi for one compaction, also when ordinary prompts are refused because the context is full. The summary must still fit and can fail. Every compaction, automatic ones included, now ends with one line: the result, Pi’s error or `Compaction cancelled`.
+- `/compact [guidance]` in the standalone terminal asks Pi for one compaction, also when ordinary prompts are refused because the context is full. The summary must still fit and can fail. Every compaction, automatic ones included, now ends with one line: the result, Pi’s error or `Compaction cancelled`. An extension command named `compact` is not reachable there.
 - Changed: the model no longer gets a line with counters in each request, because that line changed the end of every request. `--hand-telemetry` or `/hand telemetry on` brings it back. Without it the model gets no `REVIEW` or `HIGH` signal and no `[pictx.reminders]`. The numbers in your terminal stay. This default is temporary.
-- Fixed: since 0.5.0, a waiting prompt or a declined edit changed the system prompt during a session, which can cost the provider’s prompt cache. It now stays the same. Permissions are still checked at each use.
+- Fixed: since 0.5.0, a waiting prompt or a declined edit changed the system prompt during a session in the standalone terminal, which can cost the provider’s prompt cache. It now stays the same. Permissions are still checked at each use.
 - The default instructions tell the model that only Pi or you can compact the session, and never to fill the context on purpose.
 
 ## 0.6.1
