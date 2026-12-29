@@ -71,7 +71,7 @@ sha256sum dist/npm/pi-hand.tgz
 
 ## One qualification per main commit
 
-GitHub runs a quick smoke test. All other tests run on your machine with `bun run ci`. A **PR check** tests the proposed change. A **qualification** builds the distributions of a specific `main` commit and tries them. **Release validation** selects those same bytes; it never runs CI. **Publication** uploads them to npm. A **GitHub Release** is the separate public release page and downloads. A signed tag alone is not a GitHub Release.
+For pull requests and `main`, GitHub runs a quick smoke test. The full test run is on your machine: `bun run ci`. A **PR check** tests the proposed change. A **qualification** builds the distributions of a specific `main` commit and tries them. **Release validation** selects those same bytes; it never runs CI. **Publication** uploads them to npm. A **GitHub Release** is the separate public release page and downloads. A signed tag alone is not a GitHub Release.
 
 | Event | What runs |
 | --- | --- |
@@ -83,7 +83,7 @@ GitHub runs a quick smoke test. All other tests run on your machine with `bun ru
 
 macOS does not qualify a release: GitHub often has no Mac free. [Nightly coverage](#nightly-and-manual-coverage) tests it. An uploaded artifact alone is never a pass. Pull requests never qualify a release.
 
-Not on GitHub, only in `bun run ci`: format, types and lint of the whole project, workflow fixtures, loopback, terminal, live reload, login, update, settings, stock Pi and ZIP suites, and the release rehearsal. It runs them one after the other with one temporary stock Pi, which it downloads. Rerun `ci:build` after source changes before testing distributions. The internal `scripts/ci.sh task` interface expects `PI_HAND_TEST_BIN` for some tasks. The local consumer checks only the current host, not the native Windows installer.
+These runs leave the rest to `bun run ci`: format, types and lint of the whole project, workflow fixtures, loopback, terminal, live reload, login, update, settings, stock Pi and ZIP suites, and the release rehearsal. It runs them one after the other with one temporary stock Pi, which it downloads. Of these, nightly coverage repeats live reload. Rerun `ci:build` after source changes before testing distributions. The internal `scripts/ci.sh task` interface expects `PI_HAND_TEST_BIN` for some tasks. The local consumer checks only the current host, not the native Windows installer.
 
 `ci.yml` serializes runs by ref and SHA. `scripts/qualified-run.sh` looks only at this repository’s `ci.yml` runs for that exact SHA on `main` (push or manual dispatch). It requires a successful `qualified` job, including prior attempts, not a green PR, a skipped job or an identical tree on another commit. A persistent `pi-hand/main-qualified` commit status prevents an automatic rebuild if run history is lost. The status alone cannot select an artifact. API errors fail closed.
 
@@ -91,7 +91,7 @@ Use **Re-run failed jobs** for a failed qualification. On retry, the build refus
 
 ## Nightly and manual coverage
 
-[**Nightly coverage**](../.github/workflows/nightly.yml) runs at 04:23 UTC and from **Actions → Nightly coverage → Run workflow**. Choose `main`; other refs fail before checkout. These read-only checks never qualify, rebuild or publish a package. Its macOS job is the only hosted macOS check. During rollout, keep the existing development gate until the reload repair passes main CI and the new workflow passes both scheduled and manual checks.
+[**Nightly coverage**](../.github/workflows/nightly.yml) runs at 04:23 UTC and from **Actions → Nightly coverage → Run workflow**. Choose `main`; other refs fail before checkout. These read-only checks never qualify, rebuild or publish a package. Its macOS job is the only hosted macOS check.
 
 - **Development** tests the triggering `main` SHA on Ubuntu. It runs the full `reload` task (checkout smoke, checkpoints, reload, driver and worktrees) even if selection or macOS fails. A manual package selection does not change this source SHA.
 - **macOS** tests the newest qualified run by CI run number among the last 20 `main` runs of `ci.yml`. Leave both inputs blank for this search. Only same-repository pushes and manual runs with a successful `qualified` job count. A later skipped duplicate, overall run conclusion or commit status is not proof. The selector checks all attempts (at most 100 jobs and 100 artifacts per run; incomplete evidence fails). A failed-jobs retry can qualify an earlier successful build.

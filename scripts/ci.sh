@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Without an argument: every suite, on your machine, before a merge or a release.
-# GitHub only runs a smoke test (pr, build). Never rebuild in a test suite.
+# GitHub runs a smoke test (pr, build) and nightly live reload (stock, reload).
+# Never rebuild in a test suite.
 set -euo pipefail
 unset CDPATH
 cd -P -- "$(dirname -- "$0")/.."
