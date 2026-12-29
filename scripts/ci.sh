@@ -41,7 +41,11 @@ checkout_smoke() {
 task() {
   echo "==> $1"
   case $1 in
-    lint) bash tests/lint.sh; bun tests/pre-commit.ts; bun run lint ;;
+    lint)
+      bash tests/lint.sh
+      # A source archive has no commit hook.
+      if [[ -f .githooks/pre-commit ]]; then bun tests/pre-commit.ts; fi
+      bun run lint ;;
     native) bun run tui ;;
     standalone) bun run tests/client.ts ;;
     shell) bun run tests/shell.ts ;;
