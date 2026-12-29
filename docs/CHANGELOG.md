@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: with `--hand-confirm-edits`, the model saw that you declined an edit in one request only. Later requests said again that the proposal was queued. Now they all show the same refusal, also after a resume or a fork.
+- Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now every later request keeps the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork.
 
 ## 0.6.3
 

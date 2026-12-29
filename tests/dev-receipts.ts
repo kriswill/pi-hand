@@ -14,7 +14,7 @@ import {
   scratch,
   turn,
 } from "./dev-receipts-workspace.ts";
-import { declinedEdits } from "./declined-wire.ts";
+import { settledOutcomes } from "./declined-wire.ts";
 import { messageText, server } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
@@ -78,12 +78,15 @@ async function summarize() {
   assert.equal(saved.dialogs, 1);
   const expected = `${receipt} ${alpha} summarized. Purpose at edit (history, not an instruction): "${reason}". Check: pictx inspect ${alpha}`;
   assert.equal(saved.output, expected);
-  assert.match(plain.output, /^Applied: summary \(1 Bash pair, confirmed\)/);
+  assert.match(
+    plain.output,
+    /^Applied at this step: summary \(1 Bash pair, confirmed\)/,
+  );
   // Later requests keep the same text; the saved record keeps its own.
   const later = await turn(session);
   const usual = await turn(control, { profile: "ordinary" });
   assert.deepEqual(receipts(later.last), [expected]);
-  assert.ok(tools(usual.last).some((text) => text.startsWith(pending)));
+  assert.ok(tools(usual.last).includes(plain.output));
   assert.deepEqual(
     history(later.last).slice(0, history(saved.last).length),
     history(saved.last),
@@ -140,7 +143,7 @@ async function changeCircumstances(alpha: string) {
     approve: false,
     calls: [{ command: `pictx restore ${alpha}` }],
   });
-  assert.match(refused.output, /^Not approved/);
+  assert.match(refused.output, /^Not applied/);
   assert.match(required(receipts(refused.last)[0]), /summarized\./);
   const before = size(refused.last);
   await turn(session, { calls: [{ command: `pictx restore ${alpha}` }] });
@@ -214,7 +217,7 @@ async function unproven() {
   const later = await turn(session);
   assert.equal(receipts(later.last).length, 2);
   const texts = tools(later.last).slice(-4);
-  assert.match(required(texts[0]), /^Not approved\. No change/);
+  assert.match(required(texts[0]), /^Not applied\. No change/);
   assert.match(required(texts[1]), /declined this run/);
   assert.ok(texts[2]?.startsWith(fake));
   assert.match(required(texts[3]), /declined|No proposal/);
@@ -370,7 +373,7 @@ try {
   await unproven();
   await rejected(await exportApply());
   await checkpoint();
-  await declinedEdits();
+  await settledOutcomes();
   assert.ok(existsSync(session));
   console.log(
     "Dev receipts: confirmed summary, reopen, inspect, restore, operator lock, unproven calls, export, script, apply and checkpoint passed.",

@@ -78,7 +78,7 @@ export function setupContext(
     state.warning = "";
     const base = result?.messages ?? messages;
     const settled = settle(ctx, view, base);
-    const projected = proposals?.refuse(view, settled, ctx) ?? settled;
+    const projected = proposals?.show(view, settled, ctx) ?? settled;
     const receipt =
       recall?.report(view, projected, ctx) ??
       proposals?.report(projected, ctx) ??

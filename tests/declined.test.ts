@@ -16,7 +16,7 @@ import { api, context } from "./pi-fixture.ts";
 import { hooks } from "./pi-hooks.ts";
 import { required } from "./required.ts";
 
-const refusal = "Not approved. No change. Do not retry automatically.";
+const notApplied = "Not applied. No change. Do not retry automatically.";
 const text = (value: string) => [{ type: "text" as const, text: value }];
 type Saved = {
   command?: string;
@@ -62,6 +62,10 @@ function decide(manager: Manager, data: object = {}) {
   });
 }
 const model = { origin: "model", authorization: "confirmed" };
+const applied = (what: string) =>
+  text(
+    `Applied at this step: ${what}. History preserved. Later changes do not show here; check pictx inspect.`,
+  );
 
 type Options = {
   proactive?: boolean;
@@ -112,7 +116,7 @@ const answer = async (manager: Manager, options?: Options) =>
     m.role === "toolResult" && m.toolCallId === "edit" ? m.content : [],
   );
 
-test("a saved pending edit without a decision is refused in every later request", async () => {
+test("a saved pending edit without a decision reads as not applied in every later request", async () => {
   for (const change of [
     {},
     { prose: true },
@@ -123,9 +127,9 @@ test("a saved pending edit without a decision is refused in every later request"
     const manager = saved(change);
     later(manager);
     const before = structuredClone(manager.getBranch());
-    expect(await answer(manager)).toEqual(text(refusal));
+    expect(await answer(manager)).toEqual(text(notApplied));
     later(manager);
-    expect(await answer(manager)).toEqual(text(refusal));
+    expect(await answer(manager)).toEqual(text(notApplied));
     // Only the request copy differs, and only in that one result.
     expect(manager.getBranch().slice(0, before.length)).toEqual(before);
     const { messages } = manager.buildSessionProjection();
@@ -156,26 +160,62 @@ test("results that do not match exactly keep their saved text", async () => {
   }
 });
 
-test("only the model's own decision directly after the result counts as approval", async () => {
-  const applied = saved();
-  decide(applied, model);
-  later(applied);
-  expect(await answer(applied)).toEqual(text(pendingResult));
-  // Neither a compaction nor a reset makes an approved edit a refused one.
-  applied.append({
+test("an applied edit keeps the outcome that was saved with it", async () => {
+  const manager = saved();
+  decide(manager, model);
+  const first = await answer(manager);
+  expect(first).toEqual(applied("exclude (1 Bash pair, confirmed)"));
+  later(manager);
+  expect(await answer(manager)).toEqual(first);
+  // Neither an undo nor a reset rewrites what happened then.
+  decide(manager, { action: "restore" });
+  expect(await answer(manager)).toEqual(first);
+  manager.append({
     type: "custom",
     customType: kind,
     data: { v: 1, action: "reset" },
   });
-  expect(await answer(applied)).toEqual(text(pendingResult));
+  expect(await answer(manager)).toEqual(first);
+  const summary = saved({ command: "pictx summarize id-1 Passed" });
+  decide(summary, {
+    ...model,
+    authorization: "automatic",
+    action: "summary",
+    text: "Passed",
+  });
+  expect(await answer(summary)).toEqual(
+    applied("summary (1 Bash pair, automatic)"),
+  );
+});
+
+test("only the model's own matching decision counts as approval", async () => {
+  // Saved by a version that did not record who allowed it, or for another call.
+  for (const [command, data] of [
+    ["pictx exclude id-1", { origin: "model" }],
+    ["pictx exclude id-9", model],
+    ["pictx restore id-1", model],
+  ] as const) {
+    const manager = saved({ command });
+    decide(manager, data);
+    if (!("authorization" in data)) {
+      // Current replay refuses such a record until a reset retires it.
+      manager.append({
+        type: "custom",
+        customType: kind,
+        data: { v: 1, action: "reset" },
+      });
+    }
+    later(manager);
+    expect(await answer(manager)).toEqual(text(pendingResult));
+  }
   // The operator's own edit after a decline does not approve the proposal.
   const manual = saved();
   decide(manual);
   later(manual);
-  expect(await answer(manual)).toEqual(text(refusal));
+  expect(await answer(manual)).toEqual(text(notApplied));
 });
 
-test("a decline stays on its own branch", async () => {
+test("an outcome stays on its own branch", async () => {
   const declined = saved();
   const approved = saved();
   decide(approved, model);
@@ -183,9 +223,12 @@ test("a decline stays on its own branch", async () => {
   for (const manager of [declined, approved, early]) {
     later(manager);
   }
-  expect(await answer(declined)).toEqual(text(refusal));
-  expect(await answer(approved)).toEqual(text(pendingResult));
-  expect(JSON.stringify(await harness(early).send())).not.toContain(refusal);
+  expect(await answer(declined)).toEqual(text(notApplied));
+  expect(await answer(approved)).toEqual(
+    applied("exclude (1 Bash pair, confirmed)"),
+  );
+  const sent = JSON.stringify(await harness(early).send());
+  expect(sent).not.toMatch(/Not applied|Applied at/u);
 });
 
 // Offers a proposal and saves its pending result, as Pi does.
@@ -221,7 +264,7 @@ test("a timed-out or interrupted question reads the same in the first and later 
     waiting = false;
     const live = await propose({ input, waits: () => waiting });
     const first = await live.send();
-    expect(first.at(-1)).toMatchObject({ content: text(refusal) });
+    expect(first.at(-1)).toMatchObject({ content: text(notApplied) });
     later(live.manager);
     expect((await live.send()).slice(0, first.length)).toEqual(first);
     waiting = !waiting;
@@ -238,5 +281,5 @@ test("no text claims an outcome while the question is open", async () => {
   const meanwhile = await live.send();
   expect(meanwhile.at(-1)).toMatchObject({ content: text(pendingResult) });
   question.resolve("");
-  expect((await first).at(-1)).toMatchObject({ content: text(refusal) });
+  expect((await first).at(-1)).toMatchObject({ content: text(notApplied) });
 });

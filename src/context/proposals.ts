@@ -1,4 +1,5 @@
 import { parse } from "./proposal-parser.ts";
+import { outcomes, pendingResult } from "./outcomes.ts";
 import { pendingWork } from "./pending.ts";
 import { clientAttached } from "../client-channel.ts";
 import type { Pair } from "./inventory.ts";
@@ -11,12 +12,10 @@ import { canReview, reviewBatch } from "./batch.ts";
 import type { Batch } from "./batch.ts";
 import { exclusionGrant } from "./grant.ts";
 import { isDeepStrictEqual } from "node:util";
-import { field } from "../values.ts";
 import type {
   ContextEvent,
   ExtensionAPI,
   ExtensionContext,
-  SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { kind, readView } from "./projection.ts";
 import type { Decision } from "./projection.ts";
@@ -24,10 +23,7 @@ import type { Helper } from "./pictx.ts";
 
 export const proposalHint =
   "To propose one change alone, use pictx exclude ID, summarize ID TEXT, or restore ID (model edits only). Never assume approval.";
-export const pendingResult =
-  "Proposal queued for pre-call validation, not an approval. Check pictx inspect before relying on it.";
-const pendingContent = [{ type: "text" as const, text: pendingResult }];
-const refusal = "Not approved. No change. Do not retry automatically.";
+export { pendingResult };
 type View = ReturnType<typeof readView>;
 // The parser reads request: the command itself or, for a development-only
 // pictx apply, the summarize or tidy command compiled from an exported copy.
@@ -67,8 +63,8 @@ export function setupProposals(
   const grant = exclusionGrant();
   const batches = (ctx: ExtensionContext) =>
     batchEnabled() && canReview(pi, ctx);
-  // A pending tool result is durable. Only its immediately following request
-  // (or a retry at that same leaf) can carry this outcome. See refusals.
+  // A pending tool result is durable. With --hand-pictx only its immediately
+  // following request (or a retry at that same leaf) can carry this outcome.
   const state: Services["state"] = {};
   const work = pendingWork<Pending>(pi, () => {
     grant.clear();
@@ -101,12 +97,19 @@ export function setupProposals(
     state,
     compile,
   };
+  // The default profile derives a text for every request instead.
+  const derived = outcomes(
+    (ctx) => proactive() && enabled(ctx),
+    () => state.asking,
+  );
   return {
     offer: proposalOffer(services),
     commit: commitProposal(services),
     permission,
     report: reporter(services),
-    ...refusals(services, enabled),
+    show: derived.show,
+    hasOutcome: (ctx: ExtensionContext) =>
+      !!state.outcome || derived.pending(ctx).length > 0,
     declined: work.declined,
   };
 }
@@ -182,7 +185,7 @@ function proposalOffer({
     }
     work.store(p);
     return {
-      content: pendingContent,
+      content: [{ type: "text", text: pendingResult }],
       details: undefined,
       isError: false,
     };
@@ -358,7 +361,7 @@ async function saveSingle(
   );
   return true;
 }
-function reporter({ state, allowed }: Services) {
+function reporter({ state, allowed, proactive }: Services) {
   return report; // Called only after successful replay/projection. Never replace matching
   // text alone: bind the result and (if accepted) its exact decision child.
   function report(messages: ContextEvent["messages"], ctx: ExtensionContext) {
@@ -367,14 +370,14 @@ function reporter({ state, allowed }: Services) {
       return;
     }
     const { saved, call } = outcome;
-    const entry = verifiedLeaf(ctx, outcome);
+    const entry = proactive() ? undefined : verifiedLeaf(ctx, outcome);
     if (!entry) {
       return;
     }
     const { result } = outcome;
     const last = messages.at(-1);
     if (
-      entry?.id !== result ||
+      entry.id !== result ||
       entry.type !== "message" ||
       last?.role !== "toolResult" ||
       last.toolCallId !== call ||
@@ -389,76 +392,6 @@ function reporter({ state, allowed }: Services) {
     const content = [{ type: "text" as const, text }];
     return { messages: [...messages.slice(0, -1), { ...last, content }] };
   }
-}
-const editCall = /^pictx (?:(?:exclude|summarize|restore|tidy) |apply$)/u;
-// An approved edit is saved directly after its pending result. Without that
-// record this branch has no edit, whether the person declined, the question
-// expired or Pi stopped. Derived for each request, so that every later one,
-// also after a resume or a fork, shows the same refusal. Waiting prompts and
-// other passing states must not decide this: the text would change again.
-function refusals(
-  { state, proactive }: Services,
-  enabled: (ctx: ExtensionContext) => boolean,
-) {
-  const unsaved = (ctx: ExtensionContext) => {
-    const branch = ctx.sessionManager.getBranch();
-    return !proactive() || !enabled(ctx)
-      ? []
-      : branch.flatMap((entry, i) =>
-          entry.type === "message" &&
-          entry.message.role === "toolResult" &&
-          entry.message.toolCallId !== state.asking &&
-          entry.message.isError === false &&
-          isDeepStrictEqual(entry.message.content, pendingContent) &&
-          !modelDecision(branch[i + 1])
-            ? [{ leaf: entry.parentId, message: entry.message }]
-            : [],
-        );
-  };
-  function refuse(
-    view: View,
-    messages: ContextEvent["messages"],
-    ctx: ExtensionContext,
-  ) {
-    const refused = unsaved(ctx).filter(({ leaf, message }) => {
-      const at = view.rows.findIndex((row) => row.id === leaf);
-      const call = calledBy(view.rows[at]?.message, message.toolCallId);
-      return (
-        !!leaf &&
-        editCall.test(call) &&
-        uniqueCall(view, { leaf, call: message.toolCallId, command: call }) &&
-        isDeepStrictEqual(view.rows[at + 1]?.message, message)
-      );
-    });
-    if (!refused.length) {
-      return messages;
-    }
-    const content = [{ type: "text" as const, text: refusal }];
-    return messages.map((m) =>
-      m.role === "toolResult" &&
-      refused.some(({ message }) => isDeepStrictEqual(message, m))
-        ? { ...m, content }
-        : m,
-    );
-  }
-  const hasOutcome = (ctx: ExtensionContext) =>
-    !!state.outcome || unsaved(ctx).length > 0;
-  return { refuse, hasOutcome };
-}
-const modelDecision = (entry: SessionEntry | undefined) =>
-  entry?.type === "custom" &&
-  entry.customType === kind &&
-  field(entry.data, "origin") === "model";
-function calledBy(
-  message: View["rows"][number]["message"] | undefined,
-  id: string,
-) {
-  const call =
-    message?.role === "assistant" &&
-    message.content.find((c) => c.type === "toolCall" && c.id === id);
-  const command: unknown =
-    call && call.type === "toolCall" ? call.arguments.command : undefined;
-  return typeof command === "string" ? command : "";
 }
 function verifiedLeaf(ctx: ExtensionContext, outcome: Outcome) {
   const { session, result, saved } = outcome;
@@ -487,6 +420,6 @@ function outcomeText(saved: Outcome["saved"]) {
     return;
   }
   return !saved
-    ? refusal
+    ? "Not approved. No change. Do not retry automatically."
     : `Applied: ${saved.action} (${saved.v !== 1 ? saved.targets.length + " Bash pairs" : "1 Bash pair"}, ${saved.authorization}). History preserved.`;
 }
