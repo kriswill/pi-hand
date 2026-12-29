@@ -2,8 +2,15 @@ import { bunLayout } from "../tui/bun-update.ts";
 import { expect, test } from "bun:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { lookup, newer, updateLabel, updates } from "../tui/update.ts";
-import { globalTarget, launcherMatches } from "../tui/self-update.ts";
 import {
+  failureReason,
+  globalTarget,
+  launcherMatches,
+  systemInstall,
+} from "../tui/self-update.ts";
+import {
+  accessSync,
+  chmodSync,
   mkdtempSync,
   realpathSync,
   mkdirSync,
@@ -177,4 +184,61 @@ test("Bun global ownership requires a direct registry dependency, lock and match
   } finally {
     rmSync(prefix, { recursive: true, force: true });
   }
+});
+
+test("an npm install this user cannot write names the folder and the exact sudo command", () => {
+  const prefix = realpathSync(mkdtempSync(join(tmpdir(), "pi-hand it's ")));
+  const modules = join(prefix, "lib/node_modules");
+  const scope = join(modules, "@kriswill");
+  const folders = [join(scope, "pi-hand"), scope, modules, join(prefix, "bin")];
+  const quoted = prefix.replaceAll("'", String.raw`'\''`);
+  const told = (folder: string) =>
+    `pi-hand is installed system-wide: you cannot write to ${JSON.stringify(folder)}. To update it, run:\n` +
+    `sudo npm install --global --prefix='${quoted}' --ignore-scripts @kriswill/pi-hand@1.2.3`;
+  try {
+    for (const folder of folders) {
+      mkdirSync(folder, { recursive: true });
+    }
+    expect(systemInstall(prefix, "1.2.3", false)).toBeUndefined();
+    for (const folder of folders) {
+      chmodSync(folder, 0o555);
+      // Permission bits do not stop root, so refuse on its behalf.
+      const access: typeof accessSync = (path, mode) => {
+        if (process.getuid?.() === 0 && path === folder) {
+          throw Error("EACCES");
+        }
+        accessSync(path, mode);
+      };
+      expect(systemInstall(prefix, "1.2.3", false, access)).toBe(told(folder));
+      expect(systemInstall(prefix, "1.2.3", true, access)).toBeUndefined();
+      chmodSync(folder, 0o755);
+    }
+  } finally {
+    rmSync(prefix, { recursive: true, force: true });
+  }
+});
+
+const failed = (stderr: string, more: object = { status: 243 }) =>
+  failureReason("npm", Object.assign(Error(stderr), { stderr, ...more }));
+test("a failed installer is reduced to one code, never its log", () => {
+  const secret = "npm error //registry.npmjs.org/:_authToken=npm_SECRET\n";
+  for (const [stderr, code] of [
+    [`${secret}npm error code EACCES\nnpm error syscall rename\n`, "EACCES"],
+    ["npm ERR! code ENOSPC\r\n", "ENOSPC"],
+    ["npm \u001B[31merror\u001B[39m \u001B[94mcode\u001B[39m E404\n", "E404"],
+    ["error: ENOSPC: no space left on device", "ENOSPC"],
+    [secret, "exit code 243"],
+    ["npm error code npm_SECRET\n", "exit code 243"],
+  ] as const) {
+    expect(failed(stderr)).toBe(`Reason: npm failed with ${code}.`);
+  }
+  expect(failed("", { code: "ETIMEDOUT", status: null })).toBe(
+    "Reason: npm failed with ETIMEDOUT.",
+  );
+  expect(failed("", { status: null, signal: "SIGKILL" })).toBe(
+    "Reason: npm failed with SIGKILL.",
+  );
+  expect(failureReason("bun", Error(secret))).toBe(
+    "Reason: bun failed with an unknown error.",
+  );
 });
