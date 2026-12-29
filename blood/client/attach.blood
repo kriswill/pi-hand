@@ -42,7 +42,7 @@ fn detach(mut a: App, what: str) {
 /// As the shell would read it, but only `~`.
 fn image_path(a: App, path: str) -> str {
     if path == "~" || path.starts_with("~/") || (a.windows && path.starts_with("~\\")) { return normal(join(a.home, path[std.num.min(2, path.len())..].clone())) }
-    normal(if std.path.is_abs_in(std.path.host_flavor(), path) { path } else { join(a.cwd, path) })
+    resolved(a.cwd, path)
 }
 
 fn next_load(mut a: App) -> u64 {
@@ -249,7 +249,7 @@ fn image_links(a: App) -> Vec<str> {
                 let .Some(path) = percent(link) else { continue }
                 let low = path.lower()
                 if label.trim(path) != path || odd_path(path) || path.contains("\\") || path.starts_with("//") || scheme(path) || ![".png", ".jpg", ".jpeg", ".webp", ".gif"].any({ x => low.ends_with(x) }) { continue }
-                let whole = normal(if std.path.is_abs_in(std.path.host_flavor(), path) { path } else { join(a.cwd, path) })
+                let whole = resolved(a.cwd, path)
                 if !out.contains(whole) && out.len() < 12 { out.push(whole) }
             }
             return out

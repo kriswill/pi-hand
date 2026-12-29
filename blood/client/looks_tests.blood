@@ -525,6 +525,11 @@ test "a pasted path is opened only when the user says so" {
     assert a.asks[0] is .Load { path, look: false, .. } && path == normal("/a b.png")
 }
 
+test "a rooted path on Windows is on the drive of the folder" {
+    assert on_drive("D:\\work", "\\tmp\\x.png") == "D:\\tmp\\x.png" && on_drive("D:\\work", "\\\\server\\x.png") == "\\\\server\\x.png"
+    assert on_drive("D:\\work", "C:\\x.png") == "C:\\x.png" && on_drive("/work", "/tmp/x.png") == "/tmp/x.png"
+}
+
 test "the clipboard's picture on macOS is read from its digits" {
     assert apple_data("«data PNGf89504E47»\n") == .Some([0x89, 0x50, 0x4e, 0x47])
     assert apple_data("«data TIFF00»").is_none() && apple_data("«data PNGf8»").is_none() && apple_data("«data PNGfzz»").is_none()

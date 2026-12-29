@@ -8,6 +8,16 @@ fn normal(path: str) -> str { std.path.normalize_in(std.path.host_flavor(), path
 
 fn above(path: str) -> str { std.path.parent_in(std.path.host_flavor(), path) ?? "" }
 
+/// Where a path leads from `cwd`.
+fn resolved(cwd: str, path: str) -> str { on_drive(cwd, normal(if std.path.is_abs_in(std.path.host_flavor(), path) { path } else { join(cwd, path) })) }
+
+/// On Windows `\tmp` is on the drive of the folder that it is named in. Two of them start
+/// a network path.
+fn on_drive(cwd: str, path: str) -> str {
+    let rooted = path.starts_with("\\") && !path.starts_with("\\\\")
+    if rooted && cwd.len() > 2 && std.text.is_ascii_alpha(cwd.byte(0)) && cwd.byte(1) == ':' { "${cwd[..2]}$path" } else { path.clone() }
+}
+
 /// Windows ignores case.
 fn same_path(flavor: std.path.PathFlavor, a: str, b: str) -> bool {
     let left = std.path.normalize_in(flavor, a)
