@@ -185,6 +185,8 @@ const archiveExtras = [
   "oxlint.config.ts",
   "lint-baseline.txt",
   "scripts/lint.ts",
+  "scripts/pre-commit.ts",
+  ".githooks/pre-commit",
   "tests/*.ts",
   "tests/release-ci.sh",
   "tests/lint.sh",
