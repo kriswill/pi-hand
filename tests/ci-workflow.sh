@@ -16,6 +16,11 @@ bun - <<'JS'
   const mandatory = step => step.if === undefined && !step["continue-on-error"];
   assert(mandatory(steps("linux").at(-1)));
   assert.equal(steps("linux").at(-1).run,"bun run ci:pr");
+  assert.equal(jobs.suites.if, jobs.linux.if);
+  assert(!jobs.suites["continue-on-error"]);
+  assert.deepEqual(jobs.suites.strategy,{"fail-fast":false,matrix:{suite:["terminal","development"]}});
+  assert(steps("suites").every(mandatory));
+  assert.equal(steps("suites").at(-1).run,"bash scripts/ci.sh ${{ matrix.suite }}");
   assert(!jobs.consumer["continue-on-error"]);
   assert(!jobs.qualified["continue-on-error"]);
   const distribution = ["installed", "packages"];
