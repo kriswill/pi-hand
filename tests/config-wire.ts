@@ -84,12 +84,12 @@ const sources = {
   defaults: [
     "Keep the evidence you need. Set aside output that no longer helps.",
     0,
-    1185,
+    1798,
     "570d83264e57 (built in)",
   ],
-  personal: ["Personal text.", 0, 1133, "ac8f426421ca (personal)"],
-  project: ["Project text.", 1, 1132, "7adb1988d785 (personal + project)"],
-  "--config": ["Trial text.", 0, 1130, "ddfe1d7b5cc2 (selected)"],
+  personal: ["Personal text.", 0, 1746, "ac8f426421ca (personal)"],
+  project: ["Project text.", 1, 1745, "7adb1988d785 (personal + project)"],
+  "--config": ["Trial text.", 0, 1743, "ddfe1d7b5cc2 (selected)"],
 } as const;
 async function coldExtension() {
   const count = requests.length;
