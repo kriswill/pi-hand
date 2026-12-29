@@ -101,7 +101,7 @@ To change it, create `~/.config/pi-hand/config.toml` (on Windows, `%APPDATA%\pi-
 guide = "inline" # inline | first-call | off
 introduction = "Retain the measurements you still need."
 
-# Reminders are off unless you list them, and need --hand-telemetry.
+# Reminders are off unless you list them, and need active telemetry.
 # Keys are context percentages.
 [pictx.reminders]
 "40" = "At a natural break, review earlier results with pictx."
@@ -152,7 +152,7 @@ When you resume a session under a different profile, with a model that accepts s
 
 Results become eligible only after a later message from you. During one long task, a cue is therefore usually a request to keep reads narrow, and its level is still used up. After switching branches in a session, a level reached on the other branch stays silent.
 
-Milestones require per-call telemetry, which is off by default, and a compatible model: start with `--hand-telemetry`. Pi’s estimate is not an edit target. The first reading establishes a baseline. A jump uses the highest new level, not a backlog. Insufficient headroom, disabled compaction, no eligible originals or a paused edit path substitutes a narrow-read cue. While configured, cues replace overlapping simple pressure prompts, not reserve checks. Each reached configured level (including skipped levels) claims a private empty file in the personal state directory before dispatch. The hash scopes it to session, latest compaction entry and level. Branches sharing a session and compaction share claims conservatively. Reopening, dips and retries cannot replay a claimed level while these files remain. They persist until removed; no automatic cleanup. A failed claim skips the cue. If telemetry is off, the model or prompt is incompatible, or a private marker cannot be written, pi-hand warns locally once per session. Already claimed levels stay silent. This is at-most-once scheduling, not proof the provider received anything.
+Milestones require active per-call telemetry, which is off by default, and a compatible model: start with `--hand-telemetry`, or use `/hand telemetry on` until the next reload or session change. Pi’s estimate is not an edit target. The first reading establishes a baseline. A jump uses the highest new level, not a backlog. Insufficient headroom, disabled compaction, no eligible originals or a paused edit path substitutes a narrow-read cue. While configured, cues replace overlapping simple pressure prompts, not reserve checks. Each reached configured level (including skipped levels) claims a private empty file in the personal state directory before dispatch. The hash scopes it to session, latest compaction entry and level. Branches sharing a session and compaction share claims conservatively. Reopening, dips and retries cannot replay a claimed level while these files remain. They persist until removed; no automatic cleanup. A failed claim skips the cue. If telemetry is off, the model or prompt is incompatible, or a private marker cannot be written, pi-hand warns locally once per session. Already claimed levels stay silent. This is at-most-once scheduling, not proof the provider received anything.
 
 ### Launchers and the project folder
 
@@ -215,7 +215,7 @@ Pi skill expansions appear as `/skill:NAME` followed by your request. Click the 
 `/compact` asks Pi to replace earlier messages with a summary from the model. Add guidance for that summary if you like: `/compact keep the test results`. You can request it even when ordinary prompts are refused. The summary request must still fit and can fail. It is one compaction, which Pi never follows with a run by itself. The summary can take more than one model request, and each can be billed.
 
 - **Only while idle:** during a run, a shell command, a settings or session change, a reload or another compaction, pi-hand says what to wait for and keeps your text.
-- **While it works** the status line says `Compacting…`, for as long as Pi takes. A prompt you send meanwhile [waits here](#waiting-prompts) and goes out once afterwards, also if the compaction fails. Drafts and staged images stay.
+- **While it works** the status line says `Compacting…`, for as long as Pi takes. A prompt you send meanwhile [waits here](#waiting-prompts) and goes out once afterwards, also if the compaction fails. If prompts already wait after a Stop, the new one stays in the editor instead: send it again after the compaction, and the others follow. Drafts and staged images stay.
 - **To cancel,** press Esc, or Ctrl+C except on Windows. This asks Pi to stop and can come too late; the result line says what happened. Prompts that wait here then follow your next one, which you can send once the compaction has ended. If an extension cancels, they go out by themselves.
 - **The result** is one line, with the tokens before and Pi's estimate after, or Pi's own error, such as `Nothing to compact (session too small)`. If you or an extension stop it, the line says `Compaction cancelled`. An automatic compaction ends with one such line too. After a successful compaction, the footer shows `?` until the next reply.
 
