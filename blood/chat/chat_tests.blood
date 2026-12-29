@@ -97,9 +97,9 @@ test "a refused prompt comes back and can be sent again" {
 test "private and slash commands never reach the model" {
     let c = ready()?
     for s in ["!!cat secret", " !ls", "/login"] {
-        assert !c.submit(s) && !c.hint.is_empty()
+        assert !c.submit(s)
     }
-    assert c.outbox.is_empty()
+    assert c.outbox.is_empty() && !c.hint.is_empty()
 }
 
 test "a handled prompt ends its wait and asks which session is open" {

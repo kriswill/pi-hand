@@ -50,6 +50,17 @@ pub fn trim(s: str) -> str {
     s[from..to].clone()
 }
 
+/// As JavaScript's trimStart.
+pub fn trim_start(s: str) -> str {
+    let from: u64 = 0
+    while from < s.len() {
+        let c = std.text.decode_char(s, from)
+        if !is_space(c.c) { break }
+        from += c.len
+    }
+    s[from..].clone()
+}
+
 /// Where the last byte that can end a sequence is, of each kind. Without this, text full of
 /// beginnings would be searched to its end for each of them.
 @derive(Copy)

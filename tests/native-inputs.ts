@@ -1,5 +1,5 @@
 // What the user can do besides prompts in the native client, on real Pi: models and
-// reasoning effort, and questions that take text. Run by scripts/blood-build.ts.
+// reasoning effort, questions that take text, and `!` commands. Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
 import {
   existsSync,
@@ -180,6 +180,40 @@ const scenes: Record<string, () => Promise<void>> = {
       await Bun.sleep(500);
       keys(" more", "Enter");
       await waitFor('GOT ["feat/y","first line more"]');
+    });
+  },
+  /** `!` and `!!`: what the model gets to see, stopping one, and resuming. */
+  async shell() {
+    await during([...usual, "--session", join(home, "s.jsonl")], async (t) => {
+      const { keys, waitFor } = t;
+      keys("!echo SHARED; false");
+      await waitFor("shared with your next message");
+      keys("Enter");
+      await waitFor("exit 1");
+      await waitFor("The model will see this output");
+      keys("!!echo PRI''VATE");
+      await waitFor("not sent to the model");
+      keys("Enter");
+      await waitFor("PRIVATE");
+      await waitFor("Not sent to the model.");
+      keys("!sh: sleep 30");
+      await waitFor("sleep 30");
+      keys("Enter");
+      await waitFor("Running sh · Esc to cancel");
+      keys("Escape");
+      await waitFor("Cancelled");
+      fixture.reply = "SEEN";
+      keys("What did it say?", "Enter");
+      await waitFor("SEEN");
+      await waitFor("Enter sends");
+      const sent = JSON.stringify(requests.at(-1));
+      assert.match(sent, /SHARED/u);
+      assert.doesNotMatch(sent, /PRIVATE|PRI''VATE/u);
+    });
+    await during([...usual, "--session", join(home, "s.jsonl")], async (t) => {
+      await t.waitFor("SEEN");
+      t.keys("\u001b[5~");
+      await t.waitFor("! echo SHARED;");
     });
   },
 };

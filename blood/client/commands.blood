@@ -48,6 +48,7 @@ fn help(a: App) -> str {
     let keys: Vec<(str, str)> = [
         ("/", "commands")
         ("@", "find a file")
+        ("!", "run in Bash, output shared with the model · !! without sharing")
         ("Enter", "send")
         ("Alt+Enter", "new line")
         ("↑ ↓", "history or select")
@@ -67,6 +68,14 @@ fn enter(mut a: App) -> bool {
     let input = label.trim(text)
     if input == "/quit" || input == "/exit" { return true }
     if a.ended.is_some() || input.is_empty() { return false }
+    if a.chat.shell.is_some() {
+        a.chat.hint = "Wait for the shell or press Esc to cancel."
+        return false
+    }
+    if input.starts_with("!") {
+        run_shell(mut a, text)
+        return false
+    }
     let name = if input.starts_with("/") { input[1..label.word_end(input)].clone() } else { "" }
     let rest = if name.is_empty() { "" } else { label.trim(input[name.len() + 1..]) }
     let ours = name == "sync" || missing(name) || local_commands().any({ c => c.name == name })

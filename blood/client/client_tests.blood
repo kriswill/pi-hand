@@ -122,7 +122,8 @@ test "a prompt that comes back never joins what was typed since" {
     a.chat.returned = "second"
     say(mut a, "assistant", "y")?
     assert a.editor.text() == "!!cat secret" && a.chat.held.len() == 1 && a.chat.held[0].text == "second"
-    assert !enter(mut a) && a.chat.outbox.is_empty()
+    // It runs, and the model hears nothing of it.
+    assert !enter(mut a) && a.chat.outbox == ["{\"id\":\"hand-4\",\"type\":\"bash\",\"command\":\"cat secret\",\"excludeFromContext\":true}"] && a.past.is_empty()
 }
 
 fn key(code: u32) -> terminal.Event { .Key { code, mods: 0, kind: terminal.KEY_PRESS } }
@@ -243,7 +244,7 @@ test "a command that must wait stays in the prompt" {
 
 test "commands that this preview lacks are named, and never sent" {
     let a = ready()?
-    for text in ["/status", "/nonsense x", "/new now", "!!cat secret"] {
+    for text in ["/status", "/nonsense x", "/new now", "!", "!!  ", "!nope: x"] {
         set_prompt(mut a, text)
         assert !enter(mut a) && !a.chat.hint.is_empty() && a.editor.text() == text
     }
@@ -395,4 +396,29 @@ test "Windows paths: the session folder, case, and which git is trusted" {
     assert outside(.Windows, "C:\\Git\\cmd", "C:\\work") && outside(.Windows, "C:\\work2", "C:\\work")
     for bad in ["/work", "/work/", "/work/sub/..", "/work/bin", "bin", ""] { assert !outside(.Posix, bad, "/work") }
     assert outside(.Posix, "/usr/bin", "/work")
+}
+
+test "a command of the user's runs alone, and only its own answer ends it" {
+    let a = ready()?
+    a.width = 100
+    set_prompt(mut a, "!ls")
+    assert status(a).starts_with("! shell · shared with your next message")
+    assert !enter(mut a) && a.editor.is_empty() && status(a) == "Running Bash · Esc to cancel"
+    a.chat.outbox.clear()
+    for text in ["hello", "/new", "!ls"] {
+        set_prompt(mut a, text)
+        assert !enter(mut a) && a.chat.outbox.is_empty() && a.editor.text() == text
+    }
+    set_prompt(mut a, "")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("abort_bash") && a.chat.shell.is_some()
+    let answer = "{\"output\":\"a\\nb\\n\",\"exitCode\":0,\"cancelled\":false,\"truncated\":false}"
+    reply(mut a, "hand-99", "bash", answer)?
+    assert a.chat.shell.is_some()
+    reply(mut a, "hand-4", "bash", answer)?
+    assert a.chat.shell.is_none() && a.chat.entries[0] is .Ran { ran } && ran.output == "a\nb\n" && ran.exit == .Some(0) && !ran.private
+    // While the model works it waits.
+    a.chat.running = true
+    set_prompt(mut a, "!!ls")
+    assert !enter(mut a) && a.editor.text() == "!!ls" && a.chat.shell.is_none()
 }

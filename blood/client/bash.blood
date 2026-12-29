@@ -1,0 +1,71 @@
+/// `!` and `!!`: commands that the user runs through Pi. Agrees with tui/shell.ts and
+/// tui/shell-selector.ts.
+namespace client
+
+fn interpreters() -> Vec<(str, str)> {
+    let power = "-NoProfile -NonInteractive -Command"
+    [("bash", "bash -c"), ("sh", "sh -c"), ("zsh", "zsh -c"), ("fish", "fish -c"), ("nu", "nu -c"), ("nushell", "nu -c"), ("pwsh", "pwsh $power"), ("powershell", "powershell $power"), ("cmd", "cmd.exe /d /s /c")]
+}
+
+struct Wrong { why: str }
+
+fn single(s: str) -> str { "'${s.replace("'", "'\\''")}'" }
+
+/// The script for Pi's Bash, and the name of the shell that runs it.
+fn select_shell(command: str, windows: bool) -> (str, str) fails { Wrong } {
+    let end: u64 = 0
+    while end < command.len() && (std.text.is_ascii_alnum(command.byte(end)) || (end > 0 && (command.byte(end) == '_' || command.byte(end) == '-'))) { end += 1 }
+    let named = end > 0 && end < command.len() && command.byte(end) == ':' && std.text.is_ascii_alpha(command.byte(0))
+    // A drive or a URL names no shell.
+    if !named || end == 1 || command[end + 1..].starts_with("//") { return (command.clone(), "Bash") }
+    let name = command[..end].lower()
+    let script = label.trim_start(command[end + 1..])
+    let found = interpreters().find { x => x.0 == name }
+    let names = std.text.join(interpreters().map { x => x.0.clone() }, ", ")
+    let .Some(shell) = found else { fail Wrong { why: "Choose a shell with !shell: command or !!shell: command ($names)." } }
+    if script.is_empty() { fail Wrong { why: "Choose a shell with !shell: command or !!shell: command ($names)." } }
+    if name == "cmd" && !windows { fail Wrong { why: "cmd: requires Windows." } }
+    // MSYS would rewrite arguments such as /c, and paths in scripts.
+    let native = name == "cmd" || name == "powershell" || name == "pwsh" || name == "nu" || name == "nushell"
+    let prefix = if windows && native { "MSYS2_ARG_CONV_EXCL='*' " } else { "" }
+    // CMD does not decode the backslashes that MSYS puts before quotes.
+    if name == "cmd" && script.contains("\"") { return ("${prefix}PI_HAND_DQ='\"' exec ${shell.1} ${single(script.replace("\"", "%PI_HAND_DQ%"))}", name) }
+    ("${prefix}exec ${shell.1} ${single(script)}", name)
+}
+
+/// Enter on a prompt that starts with `!`.
+fn run_shell(mut a: App, text: str) {
+    let input = label.trim(text)
+    let private = input.starts_with("!!")
+    let command = label.trim(input[if private { 2u64 } else { 1u64 }..]).clone()
+    if command.is_empty() {
+        a.chat.hint = "Use !command for Bash or !!command to exclude it from model context."
+        return
+    }
+    if !a.chat.unsettled().is_empty() {
+        a.chat.hint = "Wait for the current operation before starting a shell."
+        return
+    }
+    let (script, shell) = select_shell(command, a.windows) catch { Wrong { why } => {
+        a.chat.hint = why
+        return
+    } }
+    a.chat.run(command, script, shell, private)
+    remember(mut a, text)
+    set_prompt(mut a, "")
+    a.list.set_follow_tail(true, a.rows)
+}
+
+/// Whether the prompt is a command for the shell, and whether the model sees it.
+fn shell_prefix(text: str) -> str {
+    let input = label.trim_start(text)
+    if input.starts_with("!!") { "!!" } else if input.starts_with("!") { "!" } else { "" }
+}
+
+/// Before anything runs, who will see it.
+fn shell_hint(prefix: str, width: u64) -> str {
+    let shared = prefix == "!"
+    let all = if shared { ["! shell · shared with your next message · !! runs without sharing", "! shell · shared with next message", "! shared"] } else { ["!! shell · not sent to the model · Pi can still save it locally", "!! shell · not sent to model", "!! private"] }
+    for s in all { if label.width(s) <= width { return s.clone() } }
+    all[2].clone()
+}

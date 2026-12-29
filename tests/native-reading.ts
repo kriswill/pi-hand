@@ -14,6 +14,7 @@ import { colorCases } from "./native-colors.ts";
 import { historyCases } from "./native-history.ts";
 import { checkFile, files, terminalCases } from "./native-pictures.ts";
 import { random } from "./native-random.ts";
+import { ranCases, shellCases } from "./native-ran.ts";
 import { samples } from "./native-samples.ts";
 
 const [client] = process.argv.slice(2);
@@ -46,6 +47,8 @@ historyCases((ask, expected) =>
   cases.push({ ask, expected: expected.map(bare) }),
 );
 terminalCases((ask, expected) => cases.push({ ask, expected }));
+shellCases((ask, expected) => cases.push({ ask, expected }));
+ranCases((ask, expected) => cases.push({ ask, expected: expected.map(bare) }));
 callCases((ask, draw) => cases.push({ ask, expected: drawn(draw) }));
 for (const text of samples()) {
   // In a column of one, Pi breaks the frame around a wide character.

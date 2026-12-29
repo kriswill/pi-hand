@@ -151,7 +151,11 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
         if beside_chat(a) {
             draw_panel(mut a, mut v)
         } else {
-            v.divider()
+            if shell_prefix(a.editor.text()).is_empty() || a.menu.choosing() {
+                v.divider()
+            } else {
+                v.rich(.{ width: .Fill }) { mut v => v.span(std.text.repeat("─", a.width.to_u64()), styled(a, ink.plain(.Shell))) }
+            }
             tui.text_input(mut v, "prompt", mut a.editor, "Ask anything", .{ height: .Fixed(editor.to_u16()) })
         }
         for r in listed {
@@ -172,6 +176,9 @@ fn status(a: App) -> str {
     if a.reload is .Some(why) && reload_waits(a) is .Some(what) && what != "a pause in typing" { return "$why · reload waits for $what" }
     if a.ended.is_some() { return "Pi stopped · $quit" }
     if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
+    if a.chat.shell is .Some(s) { return "Running ${s.1} · Esc to cancel${if s.0.private { " · excluded from model context" } else { "" }}" }
+    let prefix = shell_prefix(a.editor.text())
+    if !prefix.is_empty() && !a.menu.choosing() { return shell_hint(prefix, a.width.to_u64()) }
     if a.chat.mistaken() { return "Different session opened · $quit" }
     if a.chat.failed { return "Session not loaded · /sync retries · $quit" }
     if a.chat.busy() && a.chat.stopping { return "Stopping… · $quit" }

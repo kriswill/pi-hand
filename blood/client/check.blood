@@ -70,6 +70,17 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             m.change(text)
             m.names()
         }
+        "shell" => match try select_shell(text, yes(c, "windows")) {
+            .Ok(x) => [x.0, x.1]
+            .Err(e) => [e.why]
+        }
+        "ran" => {
+            let r = reading.Ran { command: text.clone(), script: text, private: yes(c, "private"), output: string(c, "output"), exit: if yes(c, "exited") { .Some(count(c, "exit").to_i64()) } else { .None }, cancelled: yes(c, "cancelled"), truncated: yes(c, "truncated"), whole: string(c, "whole") }
+            let sheet = reading.ran(r, count(c, "width"))
+            let out = sheet.rows.map { x => std.text.trim_end(x.text()) }
+            for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
+            out
+        }
         "approval" => [approval(string(c, "challenge"), text)]
         "launch" => match try launch.parse(strings(c, "args")) {
             .Ok(l) => {

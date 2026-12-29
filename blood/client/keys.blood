@@ -191,6 +191,10 @@ fn interrupt(mut a: App) -> tui.Action {
         set_prompt(mut a, "")
         return .Redraw
     }
+    if a.ended.is_none() && a.chat.shell.is_some() {
+        a.chat.stop_shell()
+        return .Redraw
+    }
     if a.ended.is_none() && a.chat.busy() {
         if a.chat.stopping { return .Quit }
         a.chat.abort()
@@ -240,6 +244,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
     match key {
         .Enter => if enter(mut a) { .Quit } else { .Redraw }
         .Escape => {
+            a.chat.stop_shell()
             a.chat.abort()
             .Redraw
         }

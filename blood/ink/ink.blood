@@ -7,7 +7,7 @@ pub enum Ink {
     Text, Muted, Dim, Accent, Success, Warning, Error, Handoff,
     Heading, Link, Code, Quote,
     Comment, Keyword, String, Number, Type, Function, Variable, Operator,
-    Executable, Subcommand,
+    Executable, Subcommand, Shell,
 }
 
 @derive(Copy, Eq, std.Show)

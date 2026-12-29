@@ -16,6 +16,8 @@ pub enum Entry {
     Picture { data: str, key: u64, local: bool = false },
     Note { text: str, error: bool, times: u64 = 1 },
     Finished { outcome: Outcome, took: u64 },
+    /// The user ran it, with `!`.
+    Ran { ran: reading.Ran },
 }
 
 /// Where a session is, for what the screen says about it.
@@ -131,6 +133,9 @@ pub struct Chat {
     priv ask_prompts: str,
     priv ask_prompt: str,
     priv ask_replace: str,
+    priv ask_shell: str,
+    /// The command that runs now, and in which shell.
+    pub shell: Option<(reading.Ran, str)>,
     priv ask_restore: str,
     priv ask_list: str,
     priv ask_setting: str,
@@ -157,7 +162,7 @@ pub fn Chat.new(expected: str) -> Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
         model: "", provider: "", effort: "", wish: Wish.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, simple: true, wants_reload: false, open: [], stop: "", seq: 0,
-        ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_restore: "", ask_list: "", ask_setting: "",
+        ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
     }
 }
@@ -198,16 +203,16 @@ pub fn Chat.submit(mut c: Chat, text: str) -> bool {
     c.hint = ""
     let input = label.trim(text)
     if input.is_empty() || c.busy() { return false }
+    if c.shell.is_some() {
+        c.hint = "Wait for the shell or press Esc to cancel."
+        return false
+    }
     if !c.ready {
         c.explain()
         return false
     }
-    // Never send a command to the model instead: a private !! command must not reach a
-    // provider.
-    if input.starts_with("!") {
-        c.hint = "This preview has no ! commands"
-        return false
-    }
+    // The caller runs these. A private one must not reach a provider.
+    if input.starts_with("!") { return false }
     let wire = text.clone()
     c.sent_command = false
     if input.starts_with("/") {
@@ -243,7 +248,7 @@ pub fn Chat.busy(c: Chat) -> bool { c.starting || c.running }
 /// Whether the session can be left now. The draft must be gone first. If it cannot, the
 /// hint says why.
 pub fn Chat.free(mut c: Chat, draft: bool) -> bool {
-    c.hint = if draft { "Before switching: clear draft." } else if c.busy() { "Before switching: wait for run." } else if !c.ready { "Before switching: wait for session." } else if c.held.any({ h => h.session == c.place.id }) { "Use /recover to resolve held drafts before switching." } else { "" }
+    c.hint = if draft { "Before switching: clear draft." } else if c.shell.is_some() { "Before switching: wait for shell." } else if c.busy() { "Before switching: wait for run." } else if !c.ready { "Before switching: wait for session." } else if c.held.any({ h => h.session == c.place.id }) { "Use /recover to resolve held drafts before switching." } else { "" }
     c.hint.is_empty()
 }
 
@@ -303,6 +308,36 @@ pub fn Chat.abort(mut c: Chat) {
     if !c.busy() { return }
     c.stopping = true
     let _ = ask(mut c, "abort", "")
+}
+
+/// Runs a command of the user's through Pi's Bash. The caller has checked `unsettled`.
+pub fn Chat.run(mut c: Chat, command: str, script: str, shell: str, private: bool) {
+    c.hint = ""
+    c.ask_shell = ask(mut c, "bash", ",\"command\":${quoted(script)},\"excludeFromContext\":$private")
+    c.shell = .Some((reading.Ran { command: command.clone(), script: script.clone(), private, output: "", exit: .None, cancelled: false, truncated: false, whole: "" }, shell.clone()))
+}
+
+pub fn Chat.stop_shell(mut c: Chat) { if c.shell.is_some() { let _ = ask(mut c, "abort_bash", "") } }
+
+/// What a command said, in Pi's answer or in its history.
+fn ran(r: std.json.Cursor, move out: reading.Ran) -> reading.Ran {
+    out.output = text(r, "output")
+    out.exit = if field(r, "exitCode") is .Some(n) { (try std.json.Cursor.as_i64(n)).ok() } else { .None }
+    out.cancelled = flag(r, "cancelled")
+    out.truncated = flag(r, "truncated")
+    out.whole = text(r, "fullOutputPath")
+    if out.whole.is_empty() { out.whole = text(r, "fullOutputError") }
+    out
+}
+
+fn show_ran(mut c: Chat, move r: reading.Ran, live: bool) {
+    let private = r.private
+    c.entries.push(.Ran { ran: move r })
+    if private {
+        note(mut c, "Not sent to the model. Pi can still save this command and output locally.", false)
+    } else if live {
+        note(mut c, "The model will see this output with your next message (!! runs without sharing).", false)
+    }
 }
 
 fn field(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
@@ -589,6 +624,10 @@ fn message(mut c: Chat, m: std.json.Cursor) {
         }
         "assistant" => assistant(mut c, m)
         "toolResult" => result(mut c, m)
+        "bashExecution" => {
+            let script = text(m, "command")
+            show_ran(mut c, ran(m, reading.Ran { command: script.clone(), script, private: flag(m, "excludeFromContext"), output: "", exit: .None, cancelled: false, truncated: false, whole: "" }), false)
+        }
         "custom" => if flag(m, "display") { note(mut c, content(m), false) }
         _ => {}
     }
@@ -646,6 +685,16 @@ fn state(mut c: Chat, data: std.json.Cursor) {
 /// What Pi does not have in its history.
 fn is_note(e: Entry) -> bool { e is .Note { .. } | .Finished { .. } | .Picture { local: true, .. } }
 
+/// Pi keeps the script that ran. Where the screen has what the user typed, it stays.
+fn typed(mut c: Chat, old: Vec<Entry>) {
+    for i in 0..c.entries.len() {
+        let e = c.entries[i].clone()
+        if e is .Ran { ran: now } {
+            for o in old { if o is .Ran { ran: was } && was.script == now.script && was.output == now.output { c.entries[i] = .Ran { ran: was.clone() } } }
+        }
+    }
+}
+
 /// Shows the history that Pi has. What is on screen stays if it says the same.
 fn history(mut c: Chat, data: std.json.Cursor) {
     // A run can hold a result that an extension still replaces. Read it all again once
@@ -663,6 +712,7 @@ fn history(mut c: Chat, data: std.json.Cursor) {
     }
     close_calls(mut c, "")
     if !c.simple { unfinished(mut c) }
+    typed(mut c, old)
     let spoken = c.entries.filter { e => !is_note(e) }
     if !c.moved && old.filter({ e => !is_note(e) }) == spoken {
         c.entries = move old
@@ -712,6 +762,7 @@ fn wanted(mut c: Chat, command: str, id: str) -> bool {
         "get_commands" => claim(mut c.ask_commands, id)
         "get_fork_messages" => claim(mut c.ask_prompts, id)
         "prompt" => claim(mut c.ask_prompt, id)
+        "bash" => claim(mut c.ask_shell, id)
         "get_available_models" | "get_available_thinking_levels" => claim(mut c.ask_list, id)
         "set_model" | "set_thinking_level" => claim(mut c.ask_setting, id)
         "new_session" | "clone" | "fork" | "switch_session" => claim(mut c.ask_replace, id)
@@ -739,6 +790,10 @@ fn refused(mut c: Chat, command: str, error: str) {
             note(mut c, "Session refresh failed. Enter /sync to retry or /exit to quit.", true)
         }
         "get_fork_messages" => c.prompts = .Some([])
+        "bash" => {
+            c.shell = .None
+            note(mut c, error, true)
+        }
         "get_available_models" => {
             c.models = .Some([])
             note(mut c, error, true)
@@ -792,6 +847,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
     }
     let .Some(data) = field(r, "data") else { return }
     match command {
+        "bash" => if std.mem.replace(mut c.shell, .None) is .Some(s) { show_ran(mut c, ran(data, s.0.clone()), true) }
         "get_available_models" => models(mut c, data)
         "get_available_thinking_levels" => levels(mut c, data)
         "set_model" => {

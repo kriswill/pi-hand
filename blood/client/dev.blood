@@ -65,6 +65,7 @@ fn reload_waits(a: App) -> Option<str> {
     if a.menu.active() { return .Some("close the list") }
     if !a.chat.held.is_empty() { return .Some("/recover the held draft") }
     if a.ended.is_none() {
+        if a.chat.shell.is_some() { return .Some("the shell") }
         if a.chat.busy() { return .Some("the run") }
         if !a.chat.ready && !a.chat.failed { return .Some("the session") }
     }

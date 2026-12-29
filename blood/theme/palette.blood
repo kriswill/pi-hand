@@ -51,6 +51,7 @@ pub fn Palette.color(p: Palette, i: ink.Ink) -> Rgb {
             .Variable => rgb(40, 122, 129)
             .Executable => rgb(102, 62, 160)
             .Subcommand => rgb(0, 100, 140)
+            .Shell => rgb(176, 24, 79)
         }
     }
     match i {
@@ -71,5 +72,6 @@ pub fn Palette.color(p: Palette, i: ink.Ink) -> Rgb {
         .Variable => rgb(93, 179, 186)
         .Executable => rgb(187, 154, 247)
         .Subcommand => rgb(104, 195, 223)
+        .Shell => rgb(255, 71, 126)
     }
 }
