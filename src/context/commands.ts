@@ -50,17 +50,20 @@ export function setupContext(
     if (!enabled()) {
       return;
     }
+    let quiet = false;
     try {
       if (proposals && (await proposals.commit(messages, ctx))) {
         reset(ctx);
       }
-      if (!hasWork(ctx)) {
+      // An old outcome text alone is no reason to report a changed request.
+      quiet = !hasWork();
+      if (quiet && !proposals?.pending(ctx).length) {
         return;
       }
       return projection(messages, ctx);
     } catch (error) {
       recall?.expire();
-      const reason = `Working context unchanged: ${String(error)}`;
+      const reason = quiet ? state.warning : unchanged(error);
       if (reason !== state.warning && ctx.hasUI) {
         ctx.ui.notify(reason, "warning");
       }
@@ -69,8 +72,8 @@ export function setupContext(
     return undefined;
   });
 
-  function hasWork(ctx: ExtensionContext) {
-    return state.pending || proposals?.hasOutcome(ctx) || recall?.pending();
+  function hasWork() {
+    return state.pending || proposals?.hasOutcome() || recall?.pending();
   }
   function projection(messages: ContextMessages, ctx: ExtensionContext) {
     const view = readView(ctx.sessionManager);
@@ -88,6 +91,8 @@ export function setupContext(
   }
   return operator(pi, enabled, state, reset);
 }
+const unchanged = (error: unknown) =>
+  `Working context unchanged: ${String(error)}`;
 function replaced(ctx: ExtensionContext) {
   try {
     ctx.isIdle();

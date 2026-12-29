@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now every later request keeps the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork.
+- Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now the model’s normal requests all keep the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork. `--hand-pictx` is unchanged.
 - Fixed: on Linux and macOS with npm, `pi-hand --update` says before the question when you cannot write to the install, and prints the `sudo npm` command to run. If npm or Bun fails, you now see the reason where there is one.
 
 ## 0.6.3

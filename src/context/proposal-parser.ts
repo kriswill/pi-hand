@@ -6,6 +6,28 @@ import type { Batch, Target } from "./batch.ts";
 import { validModelSummary } from "./projection.ts";
 import type { readView, Decision } from "./projection.ts";
 type View = ReturnType<typeof readView>;
+const singleEdit =
+  /^pictx (exclude|summarize|restore) ([\w-]{1,64})(?: (.+))?$/;
+// What a saved edit command names, read without the session it was sent in.
+export function named(command: string) {
+  if (command.startsWith("pictx tidy ")) {
+    const targets = tidyItems(command)?.map((item) => {
+      const parts: Array<unknown> = Array.isArray(item) ? item : [item];
+      const [id, text, ...rest] = parts;
+      return { id: rest.length ? undefined : id, text };
+    });
+    return { action: "tidy", targets };
+  }
+  const [, op, ...ids] = command.split(" ");
+  if (op === "exclude") {
+    return { action: op, targets: ids.map((id) => ({ id, text: undefined })) };
+  }
+  const [, verb, id, text] = singleEdit.exec(command) ?? [];
+  return {
+    action: verb === "summarize" ? "summary" : verb,
+    targets: [{ id, text }],
+  };
+}
 export function parse(
   view: View,
   command: string,
@@ -50,8 +72,7 @@ function single(
   command: string,
   eligible: (id: string) => boolean,
 ): Decision | undefined {
-  const match =
-    /^pictx (exclude|summarize|restore) ([\w-]{1,64})(?: (.+))?$/.exec(command);
+  const match = singleEdit.exec(command);
   if (!match) {
     return;
   }
@@ -89,18 +110,21 @@ function singleDecision(
   return undefined;
 }
 
+function tidyItems(command: string): Array<unknown> | undefined {
+  try {
+    const input: unknown = JSON.parse(command.slice("pictx tidy ".length));
+    return Array.isArray(input) ? input : undefined;
+  } catch {
+    return undefined;
+  }
+}
 function tidy(
   view: View,
   command: string,
   automatic: boolean,
 ): Batch | undefined {
-  let input: unknown;
-  try {
-    input = JSON.parse(command.slice("pictx tidy ".length));
-  } catch {
-    return;
-  }
-  if (!Array.isArray(input)) {
+  const input = tidyItems(command);
+  if (!input) {
     return;
   }
   const targets: Array<Target> = [];

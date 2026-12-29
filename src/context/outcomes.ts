@@ -5,8 +5,9 @@ import type {
   SessionEntry,
 } from "@earendil-works/pi-coding-agent";
 import { field } from "../values.ts";
-import { kind } from "./projection.ts";
+import { kind, projectedRows } from "./projection.ts";
 import type { ContextMessages, readView } from "./projection.ts";
+import { named } from "./proposal-parser.ts";
 import { uniqueCall } from "./receipt.ts";
 
 type View = ReturnType<typeof readView>;
@@ -25,7 +26,7 @@ const editCall = /^pictx (?:(?:exclude|summarize|restore|tidy) |apply$)/u;
 // must not decide this either.
 export function outcomes(
   enabled: (ctx: ExtensionContext) => boolean,
-  // The call whose question is still open.
+  // The result whose question is still open.
   asking: () => string | undefined,
 ) {
   const pending = (ctx: ExtensionContext) => {
@@ -35,11 +36,12 @@ export function outcomes(
       : branch.flatMap((entry, i) =>
           entry.type === "message" &&
           entry.message.role === "toolResult" &&
-          entry.message.toolCallId !== asking() &&
+          entry.id !== asking() &&
           entry.message.isError === false &&
           isDeepStrictEqual(entry.message.content, pendingContent)
             ? [
                 {
+                  id: entry.id,
                   leaf: entry.parentId,
                   message: entry.message,
                   next: branch[i + 1],
@@ -49,30 +51,32 @@ export function outcomes(
         );
   };
   function show(view: View, messages: ContextMessages, ctx: ExtensionContext) {
-    const found = pending(ctx).flatMap(({ leaf, message, next }) => {
+    const found = pending(ctx).flatMap(({ id, leaf, message, next }) => {
       const call = message.toolCallId;
       const at = view.rows.findIndex((row) => row.id === leaf);
       const command = calledBy(view.rows[at]?.message, call);
+      // A provider may use the ID again later. That changes nothing here.
+      const until = { ...view, rows: view.rows.slice(0, at + 2) };
       const exact =
         !!leaf &&
         editCall.test(command) &&
-        uniqueCall(view, { leaf, call, command }) &&
+        uniqueCall(until, { leaf, call, command }) &&
         isDeepStrictEqual(view.rows[at + 1]?.message, message);
       const text = exact && textFor(next, command);
-      return text ? [[call, { message, text }] as const] : [];
+      return text ? [[id, { message, text }] as const] : [];
     });
+    if (!found.length) {
+      return messages;
+    }
     const texts = new Map(found);
-    return !texts.size
-      ? messages
-      : messages.map((m) => {
-          const to = m.role === "toolResult" && texts.get(m.toolCallId);
-          return to && isDeepStrictEqual(to.message, m)
-            ? {
-                ...to.message,
-                content: [{ type: "text" as const, text: to.text }],
-              }
-            : m;
-        });
+    const originals = view.rows.map((row) => row.message);
+    const rows = projectedRows(view, originals);
+    return messages.map((m, i) => {
+      const to = texts.get(rows[i]?.id ?? "");
+      return to && isDeepStrictEqual(to.message, m)
+        ? { ...to.message, content: [{ type: "text" as const, text: to.text }] }
+        : m;
+    });
   }
   return { show, pending };
 }
@@ -84,14 +88,18 @@ function textFor(next: SessionEntry | undefined, command: string) {
 }
 // The decision must be the one that this command asked for.
 function requested(command: string, data: unknown) {
-  const action = field(data, "action"),
-    group = field(data, "targets");
-  const verb = action === "summary" ? "summarize" : action;
-  const targets: Array<unknown> = Array.isArray(group) ? group : [data];
+  const group = field(data, "targets");
+  const members: Array<unknown> = Array.isArray(group) ? group : [data];
+  const targets = members.map((target) => ({
+    id: field(target, "id"),
+    text: field(target, "text"),
+  }));
   return (
     command === "pictx apply" ||
-    (command.startsWith(`pictx ${verb} `) &&
-      targets.every((t) => command.includes(String(field(t, "id")))))
+    isDeepStrictEqual(named(command), {
+      action: field(data, "action"),
+      targets,
+    })
   );
 }
 const modelDecision = (entry: SessionEntry | undefined): entry is CustomEntry =>
