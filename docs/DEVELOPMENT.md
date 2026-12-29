@@ -138,8 +138,8 @@ Run `bun run hooks` once per clone. Each commit then checks format, lint and typ
 `devenv shell` sets a guard for the worktree it is entered in. Both the Git that enters the shell and the Git that commits must be 2.54 or later: an older one does not run the guard. From then on `git commit` there runs the same check inside that shell and is refused outside it, also in the shell of another worktree. For one commit, use `devenv shell -- git commit`. Other worktrees and your own hooks stay as they are, and `bun run hooks` is not needed.
 
 - A fresh clone or worktree has **no guard until its shell was entered once**. A branch without `scripts/devenv-guard.sh` has none either.
-- Like every commit hook, it does not stop `git commit --no-verify`. Commits that Git makes itself during a merge or rebase are neither checked nor refused.
-- To turn it off for the clone: `git config hook.pi-hand-devenv.enabled false`.
+- `git commit --no-verify` skips it. Commits that Git makes itself during a merge or rebase are neither checked nor refused.
+- To turn it off for the clone: `git config hook.pi-hand-devenv.enabled false`. To turn it on again: `git config --unset hook.pi-hand-devenv.enabled`.
 
 Use the same typing standard in fixtures and production. TypeScript strict mode is supplemented by checked indexed access, explicit returns and overrides, switch fallthrough checks, and errors for unreachable code and unused declarations. Prefer a discriminated union for mutually exclusive states and a narrow interface for a dependency. Treat external data as `unknown` until checked. Validate every field the declared type promises, not just a tag. Do not use `any`, chained casts, non-null assertions or suppressions to satisfy the checker. Construct complete test values or use real in-memory Pi services.
 

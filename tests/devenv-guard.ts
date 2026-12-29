@@ -18,22 +18,27 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dir, "..");
+// Without comments: what is commented out must not count.
+const nix = (path: string) =>
+  readFileSync(join(root, path), "utf8").replaceAll(
+    /\/\*[\s\S]*?\*\/|^\s*#.*$/gmu,
+    "",
+  );
+const imported = /^\s*imports = \[ (\.\/\S+) \];/mu.exec(nix("devenv.nix"));
+assert.ok(imported?.[1], "devenv.nix must import the guard");
+const module = nix(imported[1]);
+const marker = /^\s*env\.(\w+) = "(\w+)";/mu.exec(module);
+const entry = /^\s*enterShell = ''(.*?)'';/msu.exec(module);
+assert.ok(marker?.[1] && marker[2] && entry?.[1]);
+const [, variable, value] = marker;
+const enterShell = entry[1];
+
 const work = realpathSync(mkdtempSync(join(tmpdir(), "pi-hand-guard-")));
 const primary = join(work, "primary");
 const linked = join(work, "linked");
 const sibling = join(work, "sibling");
 const bin = join(work, "bin");
 const log = join(work, "log");
-const imported = /imports = \[ (\.\/\S+) \];/u.exec(
-  readFileSync(join(root, "devenv.nix"), "utf8"),
-);
-assert.ok(imported?.[1], "devenv.nix must import the guard");
-const module = readFileSync(join(root, imported[1]), "utf8");
-const marker = /env\.(\w+) = "(\w+)";/u.exec(module);
-const entry = /enterShell = ''(.*?)'';/su.exec(module);
-assert.ok(marker?.[1] && marker[2] && entry?.[1]);
-const [, variable, value] = marker;
-const enterShell = entry[1];
 type Env = Record<string, string | undefined>;
 const outside: Env = {
   PATH: `${bin}:${process.env.PATH}`,
@@ -155,10 +160,15 @@ function sameName() {
   const mine = `echo mine >>'${log}'`;
   for (const scope of ["--global", "--local"]) {
     git(primary, "config", scope, `${key}.command`, mine);
+    assert.match(enter(linked), /already has other settings/u);
     git(primary, "config", scope, `${key}.event`, "pre-commit");
     const before = config();
     const text = enter(linked);
     assert.match(text, /already has other settings\. Nothing changed/u);
+    assert.match(
+      text,
+      /git config --remove-section hook\.pi-hand-devenv \(with --global .*Then enter the shell again/u,
+    );
     assert.ok(text.includes(`${scope.slice(2)}\t${key}.command ${mine}\n`));
     const guard = "scripts/devenv-guard.sh";
     assert.ok(!run(linked, shell(linked), "bash", guard, "install").ok);
@@ -231,7 +241,7 @@ function existingHooks() {
   accepts(sibling, outside);
   // Switched off by the user: it stays off, and the older check is back.
   git(primary, "config", "hook.pi-hand-devenv.enabled", "false");
-  assert.match(enter(linked), /hook\.pi-hand-devenv\.enabled false/u);
+  assert.match(enter(linked), /neither hook\.pi-hand-devenv\.enabled nor/u);
   accepts(linked, outside);
   git(primary, "config", "--unset", "hook.pi-hand-devenv.enabled");
   git(primary, "config", "--unset", "core.hooksPath");
@@ -247,6 +257,46 @@ function existingHooks() {
   refuses(linked, outside, ["own", "folder"]);
   git(primary, "config", "--remove-section", "hook.own");
   rmSync(join(primary, ".git/hooks/pre-commit"));
+}
+
+// The first entry in a new worktree of a clone whose settings are not fresh.
+function firstEntries() {
+  const key = "hook.pi-hand-devenv";
+  const fresh = (name: string) => {
+    git(primary, "worktree", "add", "-q", join(work, name));
+    return join(work, name);
+  };
+  const complete = config();
+  // Switched off and on again: the switch is the person's, and no obstacle.
+  git(primary, "config", `${key}.enabled`, "true");
+  const switched = config();
+  const first = fresh("first");
+  assert.match(enter(first), /now need its devenv shell/u);
+  assert.equal(config(), switched);
+  refuses(first, outside);
+  git(primary, "config", "--unset", `${key}.enabled`);
+
+  // An interrupted entry left only the command.
+  git(primary, "config", "--unset", `${key}.event`);
+  const second = fresh("second");
+  enter(second);
+  assert.equal(config(), complete);
+  refuses(second, outside);
+
+  // Another entry holds the lock: for good, then for a moment. Newer Git also
+  // waits by itself, older Git may not.
+  git(primary, "config", "--global", "core.configLockTimeout", "0");
+  git(primary, "config", "--remove-section", key);
+  const third = fresh("third");
+  const lock = join(primary, ".git/config.lock");
+  writeFileSync(lock, "");
+  assert.match(enter(third), /No commit guard: cannot write .*config\.lock/u);
+  accepts(third, outside, [""]);
+  const release = `(sleep 0.2; rm '${lock}') &\n${enterShell}\nwait`;
+  const { text } = run(third, shell(third), "bash", "-ec", release);
+  git(primary, "config", "--global", "--unset", "core.configLockTimeout");
+  assert.match(text, /now need its devenv shell/u);
+  refuses(third, outside);
 }
 
 function moved() {
@@ -276,17 +326,31 @@ function missingGuard(main: string, folder: string) {
       "config",
       ...(on ? ["core.hooksPath", ".githooks"] : ["--unset", "core.hooksPath"]),
     );
-  // Deleted but not staged: the branch still has a guard, so nothing passes.
-  rmSync(join(folder, guard));
-  for (const on of [true, false]) {
+  // Deleted or emptied but not staged: the branch still has a guard, so
+  // nothing passes.
+  for (const [on, empty] of [
+    [true, false],
+    [false, false],
+    [true, true],
+    [false, true],
+  ] as const) {
     olderCheck(on);
+    rmSync(join(folder, guard), { force: true });
+    if (empty) {
+      writeFileSync(join(folder, guard), "");
+    }
     for (const env of [outside, shell(folder)]) {
       const { ok, text, ran } = commit(folder, env, "--allow-empty");
       assert.ok(!ok, "a missing guard must refuse");
-      assert.match(text, /devenv-guard\.sh: No such file/u);
+      assert.match(
+        text,
+        /^Not committed\. .*git restore scripts\/devenv-guard\.sh\n.*devenv shell, .*devenv shell -- git commit\n$/u,
+      );
       assert.deepEqual(ran, [""]);
     }
   }
+  git(folder, "restore", guard);
+  refuses(folder, outside);
   // A branch without the guard: only its own check, if it is turned on.
   git(folder, "rm", "-q", "--cached", guard);
   accepts(folder, outside, [""]);
@@ -319,6 +383,7 @@ try {
     worktrees();
     stagedCheck();
     existingHooks();
+    firstEntries();
     moved();
     console.log(
       "Devenv guard: worktrees, siblings, other shells, moves, existing hooks and old Git passed.",
