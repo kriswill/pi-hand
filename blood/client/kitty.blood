@@ -115,8 +115,8 @@ fn spots(a: App) -> Vec<(u64, Spot)> {
         if to > from { out.push((i, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64() })) }
     }
     if thumb(a) is .Some(p) {
-        // Below the history and the line.
-        out.push((ABOVE, Spot { line: (a.rows + 2).to_u64(), skip: 0, rows: a.pictures[p].rows }))
+        // Right below the history.
+        out.push((ABOVE, Spot { line: (a.rows + 1).to_u64(), skip: 0, rows: a.pictures[p].rows }))
     }
     out
 }

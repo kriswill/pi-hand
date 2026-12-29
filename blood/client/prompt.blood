@@ -1,0 +1,119 @@
+/// The prompt between its two lines, and what stands below it. Agrees with HandEditor in
+/// tui/input.ts, footerLine in src/presentation.ts and tui/shortcuts.ts.
+namespace client
+
+fn line_across(a: App, mut v: tui.View<Msg>, color: ink.Ink) { v.rich(.{ width: .Fill }) { mut v => v.span(std.text.repeat("─", a.width.to_u64()), styled(a, ink.plain(color))) } }
+
+/// The lines around the prompt, and the status. A small window does without the second.
+fn frame_rows(height: u16) -> u64 { if height >= 12 { 3 } else { 2 } }
+
+fn draw_prompt(mut a: App, mut v: tui.View<Msg>, rows: u16) {
+    let shell = !shell_prefix(a.editor.text()).is_empty() && !a.menu.choosing()
+    line_across(a, mut v, if shell { .Shell } else { .Dim })
+    // The cursor stands before the hint, not on its first letter.
+    let hint = if !a.chat.ready || a.chat.busy() { "" } else if a.menu.choosing() { " Type to filter" } else { " Ask anything · / commands · @ files" }
+    let mark = styled(a, ink.plain(.Accent))
+    v.row(tui.Box { width: .Fill }) { mut v =>
+        if !shell { v.rich(.{ width: .Fixed(2) }) { mut v => v.span("› ", mark) } }
+        tui.text_input(mut v, "prompt", mut a.editor, hint, .{ height: .Fixed(rows) })
+    }
+}
+
+/// How full the context is: `context ━━━──── 12%`.
+fn meter(width: u64, percent: Option<f64>) -> ink.Styled {
+    let known = match percent { .Some(p) => p >= 0.0, .None => false }
+    let p = percent ?? 0.0
+    let level = if known { "${(p + 0.5).floor().to_u64()}%" } else { "?" }
+    let out = ink.Styled.new()
+    if width >= 24 { out.push("context ", ink.plain(.Muted)) }
+    if known && width >= 55 {
+        let size = std.num.clamp(width / 4, 12, 40)
+        let filled = std.num.min((p * size.to_f64() / 100.0 + 0.5).floor().to_u64(), size)
+        out.push(std.text.repeat("━", filled), ink.plain(.Accent))
+        out.push(std.text.repeat("─", size - filled), ink.plain(.Dim))
+        out.push(" ", ink.plain(.Muted))
+    }
+    out.push(level, ink.plain(if known && width >= 55 { .Text } else { .Muted }))
+    out
+}
+
+/// The model, what a key does now, and the context, over the whole width.
+fn footer_line(width: u64, model: str, hint: str, percent: Option<f64>) -> ink.Styled {
+    let usage = meter(width, percent)
+    let room = less(width, usage.width())
+    if room < 3 { return usage.shorten(width) }
+    let more = if hint.is_empty() { "" } else { "   $hint" }
+    let left = ink.Styled.of(if label.width(model) + label.width(more) + 4 <= room { "$model$more" } else { model }, .Muted).shorten(room - 2)
+    left.push(std.text.repeat(" ", room - left.width()), ink.plain(.Muted))
+    left.append(usage)
+    left
+}
+
+fn draw_status(a: App, mut v: tui.View<Msg>) {
+    let room = std.num.max(less(a.width.to_u64(), 4), 1)
+    let row = ink.Styled.of("  ", .Muted)
+    let prefix = shell_prefix(a.editor.text())
+    match status(a) {
+        // Who sees a command matters more than the model.
+        .Some(s) if !prefix.is_empty() && s == shell_hint(prefix, room) => {
+            let name = "${engine(a)}   "
+            if label.width(name) + label.width(s) <= room { row.push(name, ink.plain(.Muted)) }
+            let word = prefix.len() + (if s[prefix.len()..].starts_with(" shell") { " shell".len() } else { 0 })
+            row.push(s[..word], ink.plain(.Shell))
+            row.push(s[word..], ink.plain(.Muted))
+        }
+        .Some(s) => row.append(ink.Styled.of(label.one_line(s), if a.chat.shell.is_some() { .Accent } else { .Muted }).shorten(room))
+        .None => row.append(footer_line(room, if a.chat.ready && a.chat.no_model { "/login · Connect provider" } else { engine(a) }, if a.chat.busy() { "Working… · Esc stops" } else { "? for shortcuts" }, a.chat.usage))
+    }
+    v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, row) }
+}
+
+fn shortcuts(windows: bool) -> Vec<(str, str)> {
+    [
+        ("/", "commands")
+        ("!cmd", "Bash → context")
+        ("!!cmd", "Bash (no context)")
+        ("!shell:", "e.g. !!pwsh: pwd")
+        ("@", "find a file")
+        ("enter", "send")
+        ("alt+enter", "new line")
+        ("↑ ↓", "history or select")
+        ("tab", "complete")
+        ("esc", "dismiss or stop")
+        ("ctrl+o", "tool details")
+        ("ctrl+v", "paste image")
+        ("pgup pgdn", "scroll")
+        if windows { ("/quit", "exit (or /exit)") } else { ("ctrl+c", "stop, clear, quit") }
+        ("?", "shortcuts")
+    ]
+}
+
+fn columns_of_keys(width: u64) -> u64 { std.num.clamp(width / 31, 1, 3) }
+
+/// The rows of the list of keys, if it is open and the window has room for it.
+fn key_rows(a: App, width: u64, height: u64) -> u64 {
+    if !a.shows_keys || !a.editor.is_empty() || a.menu.active() || beside_chat(a) || a.offered.is_some() { return 0 }
+    let n = shortcuts(a.windows).len()
+    let columns = columns_of_keys(width)
+    std.num.min((n + columns - 1) / columns, less(height, 6))
+}
+
+fn draw_keys(a: App, mut v: tui.View<Msg>, rows: u64) {
+    let all = shortcuts(a.windows)
+    let columns = columns_of_keys(a.width.to_u64())
+    let n = (all.len() + columns - 1) / columns
+    let size = a.width.to_u64() / columns
+    for i in 0..std.num.min(rows, n) {
+        let row = ink.Styled.new()
+        for j in 0..columns {
+            if i + n * j >= all.len() { continue }
+            let (key, does) = all[i + n * j]
+            let cell = ink.Styled.of("  ${label.pad(key, 11)}", .Accent)
+            cell.push(does, ink.plain(.Muted))
+            cell = cell.shorten(size)
+            cell.push(std.text.repeat(" ", less(size, cell.width())), ink.plain(.Muted))
+            row.append(cell)
+        }
+        v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, row) }
+    }
+}

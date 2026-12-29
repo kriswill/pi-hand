@@ -128,7 +128,7 @@ fn arrange(mut a: App, width: u16, height: u16) {
     let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), less(height.to_u64(), editor + staged_rows(a))) }
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
-    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - staged_rows(a).to_i64() - 2, 1)
+    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height)).to_i64(), 1)
     lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
@@ -154,19 +154,17 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
         if beside_chat(a) {
             draw_panel(mut a, mut v)
         } else if a.offered.is_some() {
-            v.divider()
+            line_across(a, mut v, .Dim)
             let accent = styled(a, ink.plain(.Accent))
             let rows: Vec<str> = if offer_fits(a, v.width(), v.height()) { offer_rows(a, v.width().to_u64()) } else { ["Resize to review path. Esc cancels."] }
             for r in rows { v.rich(.{ width: .Fill }) { mut v => v.span(r, accent) } }
         } else {
-            if shell_prefix(a.editor.text()).is_empty() || a.menu.choosing() {
-                v.divider()
-            } else {
-                v.rich(.{ width: .Fill }) { mut v => v.span(std.text.repeat("─", a.width.to_u64()), styled(a, ink.plain(.Shell))) }
-            }
             draw_staged(mut a, mut v)
-            tui.text_input(mut v, "prompt", mut a.editor, "Ask anything", .{ height: .Fixed(editor.to_u16()) })
+            draw_prompt(mut a, mut v, editor.to_u16())
         }
+        if frame_rows(v.height()) == 3 { line_across(a, mut v, if shell_prefix(a.editor.text()).is_empty() || a.menu.choosing() || beside_chat(a) { .Dim } else { .Shell }) }
+        let keys = key_rows(a, v.width().to_u64(), v.height().to_u64())
+        if keys > 0 { draw_keys(a, mut v, keys) }
         for r in listed {
             v.row(tui.Box { width: .Fill }) { mut v =>
                 v.text_untrusted(r.bright, .{ bold: r.selected })
@@ -175,11 +173,17 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
                 if r.item is .Some(item) { v.on_click(.Picked { item }) }
             }
         }
-        v.text_untrusted(status(a), .{ dim: true })
+        draw_status(a, mut v)
     }
 }
 
-fn status(a: App) -> str {
+/// What is out of the ordinary. None leaves the row to the model and the context.
+fn status(a: App) -> Option<str> {
+    let said = unusual(a)
+    if said.is_empty() { .None } else { .Some(said) }
+}
+
+fn unusual(a: App) -> str {
     let quit = if a.windows { "/quit leaves" } else { "Ctrl+C quits" }
     if a.copied is .Some(c) { return if a.copy_far { "Sent ${c.name} to the terminal’s clipboard" } else if a.copy_ok { "✓ Copied ${c.name}" } else { "Copy failed · clipboard unavailable" } }
     if a.reload is .Some(why) && reload_waits(a) is .Some(what) && what != "a pause in typing" { return "$why · reload waits for $what" }
@@ -190,14 +194,12 @@ fn status(a: App) -> str {
     if a.offered.is_some() { return "Nothing is opened until you say so" }
     if a.loading > 0 { return "Reading image… · Esc to cancel" }
     let prefix = shell_prefix(a.editor.text())
-    if !prefix.is_empty() && !a.menu.choosing() { return shell_hint(prefix, a.width.to_u64()) }
+    if !prefix.is_empty() && !a.menu.choosing() { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }
     if a.chat.mistaken() { return "Different session opened · $quit" }
     if a.chat.failed { return "Session not loaded · /sync retries · $quit" }
     if a.chat.busy() && a.chat.stopping { return "Stopping… · $quit" }
-    if a.chat.busy() { return "Working… · Esc stops · ${engine(a)}" }
     if !a.chat.ready { return if a.chat.place.id.is_empty() { "Starting Pi…" } else { "Loading session…" } }
-    if a.chat.no_model { return "Enter sends · /login connects a provider · $quit" }
-    "Enter sends · / commands · @ files · $quit · ${engine(a)}"
+    ""
 }
 
 /// The model, and how hard it thinks.

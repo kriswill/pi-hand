@@ -95,6 +95,11 @@ pub struct Chat {
     /// How hard the model thinks, as Pi names it.
     pub effort: str,
     pub wish: Wish,
+    /// How full the context is, in percent, if Pi knows.
+    pub usage: Option<f64>,
+    /// It may have changed since Pi was asked.
+    priv used: bool,
+    priv ask_stats: str,
     /// Lists that were asked for. The caller takes them. None are empty if Pi refused.
     pub models: Option<Vec<Model>>,
     pub levels: Option<Vec<str>>,
@@ -174,7 +179,7 @@ pub struct Command { pub name: str, pub description: str, pub source: str }
 pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
-        model: "", provider: "", effort: "", wish: Wish.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
+        model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, used: true, ask_stats: "", models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
@@ -269,6 +274,20 @@ fn unready(c: Chat) -> str {
 
 /// Says why nothing can be sent yet.
 pub fn Chat.explain(mut c: Chat) { c.hint = unready(c) }
+
+/// Asks how full the context is, one question at a time. The host calls it after every
+/// change, so what comes in a burst is asked about once more at its end.
+pub fn Chat.sample(mut c: Chat) {
+    if !c.used || !c.ready || !c.ask_stats.is_empty() { return }
+    c.used = false
+    c.ask_stats = ask(mut c, "get_session_stats", "")
+}
+
+fn stats(mut c: Chat, data: std.json.Cursor) {
+    if text(data, "sessionId") != c.place.id { return }
+    c.usage = .None
+    if field(data, "contextUsage") is .Some(u) && field(u, "percent") is .Some(p) { c.usage = (try std.json.Cursor.as_f64(p)).ok() }
+}
 
 /// Nothing has been said yet. Notes and what only this client shows do not count.
 pub fn Chat.silent(c: Chat) -> bool { !c.entries.any({ e => !is_note(e) }) }
@@ -678,6 +697,7 @@ fn message(mut c: Chat, m: std.json.Cursor) {
 
 /// Another session is on screen now, or will be once its history has loaded.
 fn enter(mut c: Chat, place: Place) {
+    c.usage = .None
     if !c.place.id.is_empty() && !c.approved { c.left = c.place.id.clone() }
     // Its reply may never come. A command can open a session itself and still answer.
     if c.starting && !c.sent_command {
@@ -816,6 +836,7 @@ fn wanted(mut c: Chat, command: str, id: str) -> bool {
         "get_fork_messages" => claim(mut c.ask_prompts, id)
         "prompt" => claim(mut c.ask_prompt, id)
         "bash" => claim(mut c.ask_shell, id)
+        "get_session_stats" => claim(mut c.ask_stats, id)
         "get_available_models" | "get_available_thinking_levels" => claim(mut c.ask_list, id)
         "set_model" | "set_thinking_level" => claim(mut c.ask_setting, id)
         "new_session" | "clone" | "fork" | "switch_session" => claim(mut c.ask_replace, id)
@@ -843,6 +864,8 @@ fn refused(mut c: Chat, command: str, error: str) {
             note(mut c, "Session refresh failed. Enter /sync to retry or /exit to quit.", true)
         }
         "get_fork_messages" => c.prompts = .Some([])
+        // The prompt works without it.
+        "get_session_stats" => {}
         "bash" => {
             c.shell = .None
             note(mut c, error, true)
@@ -900,7 +923,11 @@ fn response(mut c: Chat, r: std.json.Cursor) {
     }
     let .Some(data) = field(r, "data") else { return }
     match command {
-        "bash" => if std.mem.replace(mut c.shell, .None) is .Some(s) { show_ran(mut c, ran(data, s.0.clone()), true) }
+        "bash" => if std.mem.replace(mut c.shell, .None) is .Some(s) {
+            c.used = true
+            show_ran(mut c, ran(data, s.0.clone()), true)
+        }
+        "get_session_stats" => stats(mut c, data)
         "get_available_models" => models(mut c, data)
         "get_available_thinking_levels" => levels(mut c, data)
         "set_model" => {
@@ -929,6 +956,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
     }
     if (command == "get_messages" || command == "get_commands") && c.ask_history.is_empty() && c.ask_commands.is_empty() {
         c.ready = true
+        c.used = true
         if c.first { regret(mut c) }
         c.first = false
     }
@@ -1039,6 +1067,7 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
 }
 
 pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
+    if frame.kind == "message_end" || frame.kind == "agent_settled" || frame.kind == "compaction_end" { c.used = true }
     let r = std.json.Cursor.new(frame.line)
     match frame.kind {
         "agent_start" => {

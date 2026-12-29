@@ -402,8 +402,8 @@ test "a command of the user's runs alone, and only its own answer ends it" {
     let a = ready()?
     a.width = 100
     set_prompt(mut a, "!ls")
-    assert status(a).starts_with("! shell · shared with your next message")
-    assert !enter(mut a) && a.editor.is_empty() && status(a) == "Running Bash · Esc to cancel"
+    assert unusual(a).starts_with("! shell · shared with your next message")
+    assert !enter(mut a) && a.editor.is_empty() && unusual(a) == "Running Bash · Esc to cancel"
     a.chat.outbox.clear()
     for text in ["hello", "/new", "!ls"] {
         set_prompt(mut a, text)

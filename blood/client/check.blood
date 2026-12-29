@@ -88,6 +88,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             a.chat.entries.push(.Reply { text, whole: "" })
             image_links(a)
         }
+        "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }).text()]
         "approval" => [approval(string(c, "challenge"), text)]
         "launch" => match try launch.parse(strings(c, "args")) {
             .Ok(l) => {

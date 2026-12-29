@@ -78,7 +78,7 @@ async function open(args: Array<string> = [], from?: { home: string }) {
     ...terminal,
     home,
     cwd,
-    idle: () => terminal.waitFor("Enter sends"),
+    idle: () => terminal.waitFor("? for shortcuts"),
     path: (id: string) => saved(sessions, id),
     /** Each saved session, by the end of its ID. */
     files: () =>
@@ -225,7 +225,7 @@ const scenes: Record<string, (lab: Lab) => Promise<void>> = {
     await lab.waitFor(" ❯ Before: TWO");
     lab.keys("Enter");
     await lab.waitFor("Its text is back in the editor, pictures are not.");
-    await lab.waitFor(/─\n *TWO/u);
+    await lab.waitFor(/─\n› *TWO/u);
     await lab.idle();
     assert.equal(requests.length, 3);
     fixture.reply = "AFTER";
@@ -261,7 +261,7 @@ const scenes: Record<string, (lab: Lab) => Promise<void>> = {
     await lab.waitFor(` ❯ ${first}`);
     lab.keys("Enter");
     await lab.waitFor(`Now in ${first}`);
-    await lab.command("recover", /─\n *DRAFT/u);
+    await lab.command("recover", /─\n› *DRAFT/u);
   },
   async "files without Git"(lab) {
     plant(lab);

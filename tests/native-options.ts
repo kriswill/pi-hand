@@ -2,6 +2,8 @@
 // native-lists.ts to ask both clients.
 import { pinFlag } from "../src/config/source.ts";
 import type { JsonObject } from "../src/values.ts";
+import { stripTerminalSequences } from "@earendil-works/pi-tui";
+import { footerLine } from "../src/presentation.ts";
 import { filter } from "../tui/filter.ts";
 import { parseLaunch, resumeFlags } from "../tui/launch.ts";
 import { resumeCommand } from "../tui/platform.ts";
@@ -158,5 +160,25 @@ function filters(random: (n: number) => number, pick: Pick, same: Same) {
         text,
       ).map(({ name }) => name),
     );
+  }
+}
+/** The model, a hint and the context meter, at every width. */
+export function footerCases(random: (n: number) => number, same: Same) {
+  for (let width = 1; width <= 200; width++) {
+    for (const model of ["m", "gpt-6.3-astra · medium", "模型 · off"]) {
+      const known = random(5) > 0;
+      const tenths = random(1200);
+      const hint = random(3) ? "? for shortcuts" : "";
+      const line = footerLine(
+        width,
+        model,
+        known ? tenths / 10 : null,
+        undefined,
+        hint,
+      );
+      same({ ask: "footer", text: model, width, hint, known, tenths }, [
+        stripTerminalSequences(line),
+      ]);
+    }
   }
 }

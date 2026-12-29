@@ -25,6 +25,7 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     settle(mut a, sessions_at, theme_at, model_at, jobs)
     // While the terminal still shows this screen: the pictures belong to it.
     if leaving { forget_pictures(mut a) } else { place_pictures(mut a) }
+    if !leaving { a.chat.sample() }
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
     if std.mem.replace(mut a.chat.wants_reload, false) && a.dev { a.for_parent.push("{\"type\":\"build\"}") }

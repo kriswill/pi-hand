@@ -106,7 +106,7 @@ async function reloaded(title: string) {
   await waitFor(title, false, 40_000);
   await waitFor("Reloaded · built in");
   await waitFor("REPLY ONE");
-  await waitFor(/Enter sends/u);
+  await waitFor(/\? for shortcuts/u);
 }
 try {
   await waitFor("Do you trust this folder?", false, 30_000);
@@ -114,11 +114,11 @@ try {
   keys("2");
   await waitFor("❯ 2. ");
   keys("Enter");
-  await waitFor("Enter sends", false, 30_000);
+  await waitFor("? for shortcuts", false, 30_000);
   fixture.reply = "REPLY ONE";
   keys("one", "Enter");
   await waitFor("REPLY ONE");
-  await waitFor("Enter sends");
+  await waitFor("? for shortcuts");
 
   step("answered");
   // An edit starts the next client in the same session, with what was typed.
@@ -129,7 +129,7 @@ try {
   await reloaded("SECOND CLIENT");
   // The answer holds without asking again.
   assert.ok(existsSync(loaded), "Trust was lost");
-  assert.match(screen(), /─\nhalf a thought/u);
+  assert.match(screen(), /─\n› half a thought/u);
   terminal.clear();
   await waitFor("Ask anything");
 
@@ -180,7 +180,7 @@ try {
     '        let args = std.os.args()\n        if std.sys.Env.var("PI_HAND_DEV").is_some() { std.sys.Process.exit(9) }\n',
   );
   await waitFor("The new build ended with code 9", false, 40_000);
-  await waitFor("Enter sends");
+  await waitFor("? for shortcuts");
   await waitFor("REPLY TWO");
 
   step("client died");

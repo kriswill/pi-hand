@@ -53,7 +53,7 @@ async function reading() {
     SSH_TTY: "/dev/pts/0",
   });
   const { keys, waitFor } = terminal;
-  await waitFor("Enter sends");
+  await waitFor("? for shortcuts");
   await waitFor("├─ ✓ Print a word");
   assert.ok(!terminal.screen().includes("echo NATIVE"));
   keys("\u000f");
@@ -74,7 +74,7 @@ async function reading() {
     "Look:\n\n```ts\nconst answer = 42;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |";
   keys("show code", "Enter");
   await waitFor("│ 1 │ 2 │");
-  await waitFor("Enter sends");
+  await waitFor("? for shortcuts");
   keys("/copy");
   await waitFor("/copy");
   keys("Enter");
@@ -93,7 +93,7 @@ async function quit() {
   assert.equal(code, 0, `Expected the client to quit:\n${terminal.screen()}`);
 }
 try {
-  await terminal.waitFor("Enter sends");
+  await terminal.waitFor("? for shortcuts");
   assert.equal(requests.length, 0);
 
   fixture.reply = "Grüße aus dem Fixture 你好";
@@ -101,7 +101,7 @@ try {
   await terminal.waitFor("Say hello");
   terminal.keys("Enter");
   await terminal.waitFor("Grüße aus dem Fixture 你好");
-  await terminal.waitFor("Enter sends");
+  await terminal.waitFor("? for shortcuts");
   assert.equal(requests.length, 1);
 
   fixture.bashCall = { command: "echo NATIVE", description: "Print a word" };
@@ -110,7 +110,7 @@ try {
   terminal.keys("run it", "Enter");
   await terminal.waitFor("├─ ✓ Print a word");
   await terminal.waitFor("Tool finished");
-  await terminal.waitFor("Enter sends");
+  await terminal.waitFor("? for shortcuts");
   assert.equal(requests.length, 3);
   fixture.bashCall = undefined;
 
@@ -127,7 +127,7 @@ try {
   await terminal.waitFor("Interrupted");
   fixture.hold = undefined;
   required(release)();
-  await terminal.waitFor("Enter sends");
+  await terminal.waitFor("? for shortcuts");
   assert.match(terminal.screen(), /later/);
   assert.equal(requests.length, 4);
 
@@ -148,7 +148,7 @@ try {
   await terminal.close();
   terminal = await nativeTerminal(command, cwd, env);
   await terminal.waitFor("Tool finished");
-  await terminal.waitFor("Enter sends");
+  await terminal.waitFor("? for shortcuts");
   assert.equal(requests.length, 5);
   await quit();
   console.log(

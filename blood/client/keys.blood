@@ -212,6 +212,17 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         unstage_last(mut a)
         return .Redraw
     }
+    if a.editor.is_empty() && !a.menu.choosing() {
+        // Its own key opens and closes it, and Escape closes it first.
+        if code == '?' && mods & (terminal.MOD_CTRL | terminal.MOD_ALT) == 0 {
+            a.shows_keys = !a.shows_keys
+            return .Redraw
+        }
+        if a.shows_keys && code == terminal.KEY_ESCAPE {
+            a.shows_keys = false
+            return .Redraw
+        }
+    }
     a.finder.waiting = .None
     // On Windows it only copies what the terminal has selected. Escape stops there, and
     // /quit leaves. The runtime would quit if this answered that nothing happened.
@@ -313,6 +324,7 @@ fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
 
 /// The user changed the prompt. A paste does not open the list of files.
 fn edited(mut a: App, by_key: bool) {
+    a.shows_keys = false
     a.just_staged = false
     a.chat.hint = ""
     a.recalled = .None

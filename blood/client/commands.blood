@@ -51,6 +51,7 @@ fn help(a: App) -> str {
     let keys: Vec<(str, str)> = [
         ("/", "commands")
         ("@", "find a file")
+        ("?", "keys, below an empty prompt")
         (if a.windows { "Ctrl+V / Alt+V" } else { "Ctrl+V" }, "attach an image from the clipboard")
         ("!", "run in Bash, output shared with the model · !! without sharing")
         ("Enter", "send")

@@ -291,7 +291,7 @@ fn thumb_room(a: App) -> Room { Room { width: std.num.max(a.width.to_u64(), 6) -
 fn thumb(a: App) -> Option<u64> {
     if a.offered.is_some() || beside_chat(a) || hidden(a) { return .None }
     // With a list, a long draft and some of the history.
-    let taken = editor_rows(a, a.height) + THUMB + if a.menu.active() { 12 } else { 6 }
+    let taken = editor_rows(a, a.height) + THUMB + if a.menu.active() { 13 } else { 7 }
     if a.height.to_u64() < std.num.max(taken, 16) { return .None }
     let key = thumb_key(a)?
     a.pictures.find_index { p => p.key == key && p.rows > 0 && p.rows <= THUMB && p.columns + 4 <= a.width.to_u64() }

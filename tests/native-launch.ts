@@ -172,7 +172,7 @@ export default (pi) => pi.registerCommand("hop", { handler: async (_, ctx) => {
 }
 
 async function chooseKey({ keys, waitFor }: Running) {
-  await waitFor("/login connects a provider");
+  await waitFor("/login · Connect provider");
   keys("/login");
   await waitFor("/login ");
   keys("Enter");
@@ -194,7 +194,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
     writeFileSync(join(box.cwd, "trial.toml"), toml("Trial text."));
     await during(await box.start(model), async (terminal) => {
       const { keys, waitFor } = terminal;
-      await waitFor("Enter sends");
+      await waitFor("? for shortcuts");
       fixture.reply = "FIRST REPLY";
       keys("Check the quay.");
       await waitFor("Check the quay.");
@@ -204,7 +204,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       await waitFor(/1\. No.*still be sent/u);
       keys("Escape");
       await waitFor("Nothing was sent");
-      await waitFor(/─\n *Check the quay\./u);
+      await waitFor(/─\n› *Check the quay\./u);
       assert.equal(requests.length, 0);
       await askAgain(terminal);
       keys("Enter", "2");
@@ -212,7 +212,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       keys("Enter");
       await waitFor("FIRST REPLY");
       assert.equal(introduction(), "Keep the soundings.");
-      await waitFor("Enter sends");
+      await waitFor("? for shortcuts");
       await quit(terminal);
     });
     // Approved once. A named file needs no approval, and resuming names it again.
@@ -220,12 +220,12 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
     let hint = "";
     await during(await box.start(named), async (terminal) => {
       const { keys, waitFor } = terminal;
-      await waitFor("Enter sends");
+      await waitFor("? for shortcuts");
       fixture.reply = "TRIAL REPLY";
       keys("Again.", "Enter");
       await waitFor("TRIAL REPLY");
       assert.equal(introduction(), "Trial text.");
-      await waitFor("Enter sends");
+      await waitFor("? for shortcuts");
       await quit(terminal);
       const screen = terminal.screen().replaceAll("\n", "");
       hint = required(/--resume [0-9a-f]{8} .*$/u.exec(screen))[0];
@@ -238,7 +238,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
     const resumed = [...model, "--resume", hint.slice(9, 17)];
     await during(await box.start(resumed), async (terminal) => {
       await terminal.waitFor("TRIAL REPLY");
-      await terminal.waitFor("Enter sends");
+      await terminal.waitFor("? for shortcuts");
       await quit(terminal);
     });
   },
@@ -280,7 +280,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
     await during(await start(), async (terminal) => {
       await terminal.waitFor("Type yes to retry");
       terminal.keys("yes", "Enter");
-      await terminal.waitFor("Enter sends");
+      await terminal.waitFor("? for shortcuts");
       await quit(terminal);
     });
   },
@@ -325,7 +325,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
           await waitFor(`❯ ${key}. `);
           keys("Enter");
           await waitFor("Do you trust this folder?", true);
-          await waitFor(/Enter sends|Ask anything/u);
+          await waitFor(/\? for shortcuts/u);
           if (key === "2") {
             await hop(terminal);
           } else {
@@ -339,7 +339,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
         [box.cwd]: true,
       });
       await during(await begin(), async (terminal) => {
-        await terminal.waitFor(/Enter sends|Ask anything/u);
+        await terminal.waitFor(/\? for shortcuts/u);
         await quit(terminal);
       });
       assert.ok(ran(), "It was remembered");

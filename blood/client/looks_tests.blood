@@ -12,7 +12,7 @@ test "/theme offers modes and colours, and keeps what the user picks" {
     type_all(mut a, "light")
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.look.mode == .Light && !a.menu.active() && a.editor.is_empty()
-    assert seen_at(mut a, 70, 20).contains("Enter sends")
+    assert seen_at(mut a, 70, 20).contains("? for shortcuts")
     assert a.asks == [.SaveTheme { text: "{\"mode\":\"light\",\"accent\":\"#ff9500\"}\n" }]
     run(mut a, "/theme highlight")
     type_all(mut a, "teal")
@@ -150,14 +150,14 @@ test "a picture is sent once, cut where the history ends, and freed when it has 
     let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 20, rows: 10, w: 200, h: 200, png: "QUJD", cells: [] } })
     place_pictures(mut a)
     let said = std.text.from_utf8_lossy(a.for_terminal.view_of())
-    assert said.contains("a=t,f=100") && said.contains("QUJD") && placed(a) == [.Some(Spot { line: 8, skip: 0, rows: 10 })]
+    assert said.contains("a=t,f=100") && said.contains("QUJD") && placed(a) == [.Some(Spot { line: 7, skip: 0, rows: 10 })]
     a.for_terminal.clear()
     place_pictures(mut a)
     assert a.for_terminal.is_empty()
     a.list.scroll_by(-6, a.rows)
     place_pictures(mut a)
     let said = std.text.from_utf8_lossy(a.for_terminal.view_of())
-    assert !said.contains("a=t") && said.contains("y=0,w=200,h=80") && placed(a) == [.Some(Spot { line: 14, skip: 0, rows: 4 })]
+    assert !said.contains("a=t") && said.contains("y=0,w=200,h=80") && placed(a) == [.Some(Spot { line: 13, skip: 0, rows: 4 })]
     // Under a question there is none.
     confirm(mut a, "m", 0)?
     place_pictures(mut a)
@@ -528,4 +528,46 @@ test "a pasted path is opened only when the user says so" {
 test "the clipboard's picture on macOS is read from its digits" {
     assert apple_data("«data PNGf89504E47»\n") == .Some([0x89, 0x50, 0x4e, 0x47])
     assert apple_data("«data TIFF00»").is_none() && apple_data("«data PNGf8»").is_none() && apple_data("«data PNGfzz»").is_none()
+}
+
+test "the prompt stands between two lines, above the model and the context" {
+    let a = ready()?
+    a.chat.usage = .Some(12.4)
+    let rows = seen_at(mut a, 80, 20).split("\n")
+    assert rows[16].starts_with("────") && rows[17].starts_with("›  Ask anything · / commands · @ files") && rows[18].starts_with("────")
+    assert rows[19].starts_with("  m   ? for shortcuts") && rows[19].contains("context ━━────") && std.text.trim_end(rows[19]).ends_with("12%")
+    let _ = tap(mut a, '?')
+    let seen = seen_at(mut a, 80, 20)
+    assert seen.contains("ctrl+v     paste image") && seen.contains("? for shortcuts") && a.editor.is_empty()
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert !seen_at(mut a, 80, 20).contains("paste image")
+    let _ = tap(mut a, '?')
+    let _ = tap(mut a, 'a')
+    let _ = tap(mut a, '?')
+    assert a.editor.text() == "a?" && !seen_at(mut a, 80, 20).contains("paste image")
+    set_prompt(mut a, "!ls")
+    assert seen_at(mut a, 80, 20).split("\n")[17].starts_with("!ls")
+    // Every size keeps the last row.
+    set_prompt(mut a, "")
+    for h in 6..30u16 { for w in [20u16, 40, 80, 120] { for keys in [false, true] {
+        a.shows_keys = keys
+        let rows = seen_at(mut a, w, h).split("\n")
+        assert rows[h.to_u64() - 1].contains("m") && rows[h.to_u64() - 1].contains("12%")
+    } } }
+}
+
+test "the context is asked about once at a time, and again after a burst" {
+    let a = ready()?
+    a.chat.sample()
+    a.chat.sample()
+    assert a.chat.outbox.len() == 1
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    say(mut a, "assistant", "one")?
+    say(mut a, "assistant", "two")?
+    a.chat.sample()
+    assert a.chat.outbox.len() == 1
+    reply(mut a, id, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"contextUsage\":{\"percent\":41.6}}")?
+    assert a.chat.usage == .Some(41.6)
+    a.chat.sample()
+    assert a.chat.outbox.len() == 2
 }

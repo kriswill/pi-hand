@@ -66,7 +66,7 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
   async refuse({ keys, clear, waitFor, quit }) {
     keys("hello", "Enter");
     await waitFor("No API key");
-    await waitFor(/─\s*hello/);
+    await waitFor(/─\s*› hello/);
     clear();
     await waitFor("Ask anything");
     await quit(4000);
@@ -74,7 +74,7 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
   async handled({ keys, waitFor, quit }) {
     keys("hello", "Enter");
     await waitFor("TOOK IT");
-    await waitFor("Enter sends");
+    await waitFor("? for shortcuts");
     await waitFor("Ask anything");
     await quit(4000);
   },
@@ -149,7 +149,7 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     assert.equal(width, 640);
     assert.ok(!screen().includes("▀"));
     assert.equal(sentTo(session), readFileSync(picture, "base64"));
-    resize(50, 14);
+    resize(50, 15);
     await shown(46, true);
     assert.deepEqual(
       images().known.map((image) => image.id),
@@ -229,7 +229,7 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     await waitFor("PI SIGNS IN");
     keys("C-c");
     await waitFor("Sign-in cancelled or incomplete.");
-    await waitFor("Enter sends");
+    await waitFor("? for shortcuts");
     const pid = Number(/^auth (\d+)$/m.exec(log())?.[1]);
     assert.throws(() => process.kill(pid, 0), "sign-in still runs");
     // Now the list never comes. Quitting does not wait for it, or leave it behind.
@@ -298,7 +298,7 @@ async function run(client: string, mode: string) {
       await terminal.waitFor("READY");
     }
     // Before that, Enter keeps the prompt.
-    await terminal.waitFor("Enter sends");
+    await terminal.waitFor("? for shortcuts");
     await modes[mode]?.({ ...terminal, quit, log });
   } finally {
     await terminal.close();
