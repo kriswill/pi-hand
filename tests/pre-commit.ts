@@ -103,6 +103,28 @@ try {
     assert.equal(git("config", "--local", "core.hooksPath"), ".githooks\n");
   }
 
+  // A source archive inside another repository must not touch that repository.
+  const unpacked = join(work, "outer/unpacked");
+  mkdirSync(join(unpacked, "scripts"), { recursive: true });
+  for (const path of ["scripts/pre-commit.ts", "package.json"]) {
+    cpSync(join(root, path), join(unpacked, path));
+  }
+  git("init", "-q", join(work, "outer"));
+  for (const hook of ["missing", "present"]) {
+    if (hook === "present") {
+      cpSync(join(root, ".githooks"), join(unpacked, ".githooks"), {
+        recursive: true,
+      });
+    }
+    const { ok, text } = run("bun", "run", `--cwd=${unpacked}`, "hooks");
+    assert.ok(!ok, `a ${hook} hook must not be installed`);
+    assert.match(text, /needs a Git checkout of pi-hand/);
+    assert.doesNotMatch(
+      git("-C", unpacked, "config", "--local", "--list"),
+      /hookspath/i,
+    );
+  }
+
   for (const [text, problem] of [
     [ugly, /src\/new\.ts/],
     [wrongType, /TS2322/],

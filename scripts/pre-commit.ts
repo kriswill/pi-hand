@@ -29,6 +29,14 @@ function git(...args: Array<string>) {
 }
 // Never switch off hooks that are already there.
 function install() {
+  // In a source archive, Git would answer for a repository around it.
+  if (
+    !existsSync(`${hooks}/pre-commit`) ||
+    git("rev-parse", "--show-prefix").trim()
+  ) {
+    say("Nothing changed: the commit hook needs a Git checkout of pi-hand.");
+    return false;
+  }
   const { stdout } = Bun.spawnSync([
     "git",
     "config",
