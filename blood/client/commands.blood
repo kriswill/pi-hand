@@ -18,6 +18,9 @@ fn local_commands() -> Vec<menu.Item> {
         menu.Item.new("image", "attach an image: /image PATH")
         menu.Item.new("detach", "remove an attached image: /detach N, or all")
         menu.Item.new("preview", "look at a local image: /preview PATH")
+        menu.Item.new("status", "model, account, context and usage of this session")
+        menu.Item.new("usage", "the same overview, above all what this session has used")
+        menu.Item.new("skills", "list the skills that Pi has")
         menu.Item.new("theme", "light, dark or system, and the highlight color")
         menu.Item.new("copy", "copy an answer, code, a table or a command")
         menu.Item.new("help", "commands and keys")
@@ -28,7 +31,7 @@ fn local_commands() -> Vec<menu.Item> {
 /// Commands of the TypeScript client that would otherwise be reported as unknown.
 fn missing(name: str) -> bool {
     match name {
-        "context" | "status" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "update" | "skills" | "reload" => true
+        "context" | "checkpoint" | "diff" | "undo" | "discard" | "update" | "reload" => true
         _ => false
     }
 }
@@ -141,6 +144,8 @@ fn enter(mut a: App) -> bool {
     match name {
         "theme" => set_theme(mut a, rest)
         "copy" => offer_copies(mut a)
+        "status" | "usage" => a.chat.ask_overview("/$name")
+        "skills" => list_skills(mut a)
         "help" => tell(mut a, help(a))
         "new" => a.chat.fresh()
         "resume" => browse(mut a)
@@ -310,6 +315,7 @@ pub fn report(mut a: App, arrival: chat.Arrival, keys: Vec<str>, saved: bool) {
         .None => return
         .Resumed => match origin { .Some(o) => "Now in $here · ${o.relation()}", .None => "Now in $here" }
         .Forked { from, back } => {
+            a.forked = .Some((a.chat.place.id.clone(), sessions.Origin { id: sessions.short(keys, from.id), name: label.one_line(from.name), copied: true }))
             let lines = "Forked from ${place(keys, from)}\nNow in      $here"
             if back is .Some(prompt) { lines.push(give_back(mut a, prompt)) }
             if !saved { lines.push("\nNot saved until you send a message.") }

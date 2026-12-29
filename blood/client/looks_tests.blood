@@ -576,3 +576,57 @@ test "the context is asked about once at a time, and again after a burst" {
     a.chat.sample()
     assert a.chat.outbox.len() == 2
 }
+
+/// The ID and type of the last request.
+fn last_ask(a: App) -> (str, str) {
+    let c = std.json.Cursor.new(a.chat.outbox[a.chat.outbox.len() - 1])
+    (string(c, "id"), string(c, "type"))
+}
+
+test "an overview belongs to the session it was asked in" {
+    let a = ready()?
+    set_prompt(mut a, "/status")
+    let _ = enter(mut a)
+    assert last_ask(a).1 == "get_state"
+    reply(mut a, last_ask(a).0, "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\",\"thinkingLevel\":\"off\"}")?
+    assert last_ask(a).1 == "get_session_stats"
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"assistantMessages\":2}")?
+    assert a.asks == [.Describe { session: "s", file: "/s.jsonl" }] && a.chat.silent()
+    let _ = update(mut a, .Described { session: "other", short: "x", origin: .None })
+    assert !a.chat.entries.any({ e => e is .Sheet { .. } })
+    let _ = update(mut a, .Described { session: "s", short: "ab12", origin: .Some(sessions.Origin { id: "", name: "", copied: false }) })
+    assert a.chat.entries.any({ e => e is .Sheet { rows, .. } && rows.contains(("ID", "ab12")) && rows.contains(("Started from", "another session")) })
+    // It is no part of the conversation, and Pi's answers name the session they are for.
+    assert a.chat.silent()
+    set_prompt(mut a, "/usage")
+    let _ = enter(mut a)
+    reply(mut a, last_ask(a).0, "get_state", "{\"sessionId\":\"t\"}")?
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"t\",\"tokens\":{}}")?
+    assert a.chat.entries[a.chat.entries.len() - 1] == .Note { text: "Session changed. Retry /usage.", error: true }
+}
+
+/// A run that ends with the context this full.
+fn run_to(mut a: App, percent: u64) fails { pi.FrameError } {
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"stopReason\":\"stop\"}}")?
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    a.chat.sample()
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"contextUsage\":{\"percent\":$percent}}")?
+}
+
+fn alerts(a: App) -> u64 { a.chat.entries.filter({ e => e is .Alert { .. } }).len() }
+
+test "a full context is said once, until there is room again" {
+    let a = ready()?
+    // The count that came with the session is no reason to warn.
+    a.chat.sample()
+    reply(mut a, last_ask(a).0, "get_session_stats", "{\"sessionId\":\"s\",\"tokens\":{},\"contextUsage\":{\"percent\":99}}")?
+    assert alerts(a) == 0
+    for (percent, all) in [(84u64, 0u64), (85, 1), (92, 1), (80, 1), (90, 1), (60, 1), (88, 2)] {
+        run_to(mut a, percent)?
+        assert alerts(a) == all
+    }
+    feed(mut a, "{\"type\":\"compaction_end\"}")?
+    run_to(mut a, 90)?
+    assert alerts(a) == 3
+}

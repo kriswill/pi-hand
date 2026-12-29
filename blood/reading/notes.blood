@@ -58,6 +58,41 @@ pub fn note(text: str, error: bool, times: u64, width: u64) -> Sheet {
     move out
 }
 
+/// A notice that stands out.
+pub fn alert(text: str, width: u64) -> Sheet {
+    let out = Sheet.new()
+    out.rows.push(ink.Styled.new())
+    for r in ink.Styled.of(text, .Warning).wrap(less(width, 2)) {
+        let row = muted(" ")
+        row.append(r)
+        out.rows.push(row)
+    }
+    move out
+}
+
+const NAMES: u64 = 16
+
+/// What the user asked for, and then its rows: a name, and what it is.
+pub fn overview(command: str, rows: Vec<(str, str)>, width: u64) -> Sheet {
+    let out = Sheet.new()
+    let head = ink.Styled.of(" › ", .Accent)
+    head.push(command, ink.plain(.Text))
+    out.rows = [ink.Styled.new(), head.shorten(width)]
+    let stacked = width < 34
+    let pad = if stacked { 2 } else { NAMES }
+    for (name, said) in rows {
+        let content = ink.Styled.of(label.spaced(said), .Text).wrap(less(width, pad))
+        if stacked { out.rows.push(muted(" $name")) }
+        for i in 0..content.len() {
+            let row = muted(if stacked { "  " } else if i == 0 { " ${label.pad(name, NAMES - 1)}" } else { std.text.repeat(" ", NAMES) })
+            row.append(content[i])
+            out.rows.push(row)
+        }
+    }
+    out.rows.push(ink.Styled.new())
+    move out
+}
+
 fn tenths(ms: u64) -> str {
     // As the other client rounds: to the nearest tenth.
     let t = (ms + 50) / 100

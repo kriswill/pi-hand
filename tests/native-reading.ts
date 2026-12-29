@@ -16,6 +16,7 @@ import { checkFile, files, terminalCases } from "./native-pictures.ts";
 import { random } from "./native-random.ts";
 import { ranCases, shellCases } from "./native-ran.ts";
 import { samples } from "./native-samples.ts";
+import { statusCases } from "./native-status.ts";
 
 const [client] = process.argv.slice(2);
 if (!client) {
@@ -44,6 +45,9 @@ function reply(text: string, width: number) {
 }
 colorCases((ask, expected) => cases.push({ ask, expected }));
 historyCases((ask, expected) =>
+  cases.push({ ask, expected: expected.map(bare) }),
+);
+statusCases((ask, expected) =>
   cases.push({ ask, expected: expected.map(bare) }),
 );
 terminalCases((ask, expected) => cases.push({ ask, expected }));

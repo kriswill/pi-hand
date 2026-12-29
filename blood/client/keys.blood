@@ -75,6 +75,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Copied { ok, text } => copied(mut a, ok, text)
         .Loaded { id, look, owner, found } => loaded(mut a, id, look, owner, move found)
         .Drawn { picture } => drawn(mut a, picture)
+        .Described { session, short, origin } => described(mut a, session, short, origin)
         .Waiting { what } => list_press(mut a, what)
         .Counted => review(mut a, true)
         // The model's question goes out with Enter, like in today's client.
@@ -124,6 +125,7 @@ fn answered(mut a: App) {
     }
     if std.mem.replace(mut a.chat.prompts, .None) is .Some(found) { prompts(mut a, found) }
     settings_arrived(mut a)
+    overview_arrived(mut a)
     if a.chat.arrived != .None {
         a.asks.push(.Report { arrival: std.mem.replace(mut a.chat.arrived, .None), file: a.chat.place.file.clone() })
     }

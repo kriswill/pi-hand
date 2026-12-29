@@ -287,6 +287,22 @@ pub fn clean(s: str) -> str {
     out
 }
 
+/// `clean`, with every run of space as one.
+pub fn spaced(s: str) -> str {
+    let out = ""
+    let gap = false
+    for c in clean(s).chars() {
+        if is_space(c) {
+            if !gap { out.push(" ") }
+            gap = true
+        } else {
+            gap = false
+            out.push_char(c)
+        }
+    }
+    out
+}
+
 /// Cuts at the end with three dots, as Pi does.
 pub fn shorten(s: str, size: u64) -> str {
     if width(s) <= size { return s.clone() }

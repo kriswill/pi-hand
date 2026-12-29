@@ -90,6 +90,14 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         }
         "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }).text()]
         "working" => ["● ${working_text(text, count(c, "seconds"), chat.Tokens { fresh: count(c, "fresh"), cached: count(c, "cached"), written: count(c, "written"), output: count(c, "output") }, count(c, "width"), yes(c, "stops"))}"]
+        "status" => {
+            let o = chat.Overview.of(text, std.json.Cursor.new(string(c, "state")))
+            o.count(std.json.Cursor.new(string(c, "stats")))
+            let p = std.json.Cursor.new(string(c, "profile"))
+            let from: Option<(str, str)> = if yes(c, "forked") { .Some(origin_row(sessions.Origin { id: string(c, "from"), name: string(c, "from_name"), copied: yes(c, "copied") })) } else { .None }
+            let rows = o.rows(chat.Profile { account: std.json.Cursor.opt_str(p, "account") ?? .None, auth: std.json.Cursor.opt_str(p, "auth") ?? .None, mcp: std.json.Cursor.opt_str(p, "mcp") ?? .None }, chat.Around { runtime: string(c, "runtime"), frontend: string(c, "frontend"), skills: count(c, "skills"), home: string(c, "home"), id: string(c, "id"), from })
+            reading.overview(o.command, rows, count(c, "width")).rows.map { r => std.text.trim_end(r.text()) }
+        }
         "approval" => [approval(string(c, "challenge"), text)]
         "launch" => match try launch.parse(strings(c, "args")) {
             .Ok(l) => {

@@ -28,6 +28,8 @@ pub enum Msg {
     CopyUnit { unit: u64, source: u64 },
     Copied { ok: bool, text: str },
     Drawn { picture: Drawn },
+    /// Where the session of an overview comes from, and its short ID.
+    Described { session: str, short: str, origin: Option<sessions.Origin> },
     Loaded { id: u64, look: bool, owner: str, found: Result<chat.Staged, str> },
     /// A click on this answer.
     Answered { option: u64 },
@@ -75,6 +77,7 @@ pub enum Ask {
     ReadFolder { dir: str },
     ListSessions { current: str },
     ListProviders,
+    Describe { session: str, file: str },
     Copy { text: str },
     Draw { key: u64, data: str, room: Room },
     /// Quick, like the first three.
@@ -173,6 +176,13 @@ pub struct App {
     pub now: u64,
     /// Where the session that is being opened was forked from.
     origin: Option<sessions.Origin>,
+    /// What was forked here, and from what: until it is saved, no file says so.
+    forked: Option<(str, sessions.Origin)>,
+    /// An overview that waits for the host.
+    overview: Option<chat.Overview>,
+    /// For `/status`, from the launcher.
+    pub runtime: str,
+    pub platform: str,
     /// What the /fork list offers after "Copy whole conversation".
     forks: Vec<chat.Prompt>,
     /// What the /login list offers.
@@ -246,7 +256,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
         chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), ctrl_q: windows, motion: false, beat_at: 0, beating: false, editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
-        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
+        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
         offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], copy_next: .None, copied: .None, copy_ok: false, copy_far: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
     }
 }

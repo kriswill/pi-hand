@@ -82,7 +82,12 @@ pub fn session_keys(dir: str) -> Vec<str> needs { std.sys.Fs } { sessions.keys(n
 
 /// Reads a session line by line, or only its first. Follows no link and does not wait
 /// on a pipe. `stop` ends it early.
-fn scan(path: str, whole: bool, stop: () -> bool) -> sessions.Scan needs { std.sys.Fs } fails { std.sys.IoError, std.io.TooLong } {
+fn scan(path: str, whole: bool, stop: () -> bool) -> sessions.Scan needs { std.sys.Fs } fails { std.sys.IoError, std.io.TooLong } { scan_until(path, if whole { std.u64.MAX } else { 1 }, stop)? }
+
+/// Enough to tell a copy: the header and the entry after it.
+fn scan_start(path: str) -> sessions.Scan needs { std.sys.Fs } fails { std.sys.IoError, std.io.TooLong } { scan_until(path, 2, { => false })? }
+
+fn scan_until(path: str, entries: u64, stop: () -> bool) -> sessions.Scan needs { std.sys.Fs } fails { std.sys.IoError, std.io.TooLong } {
     let s = sessions.Scan.new()
     let fd = std.sys.Fs.open(path, .ReadNonBlockNoFollow)?
     let kind = (try std.sys.Fs.stat_fd(fd)).ok()
@@ -91,7 +96,7 @@ fn scan(path: str, whole: bool, stop: () -> bool) -> sessions.Scan needs { std.s
     if !(kind is .Some(k) && k.kind is .File) { fail std.sys.IoError { kind: .Invalid, path: path.clone() } }
     while std.io.FdLineReader.next_line_bytes(mut reader)? is .Some(line) {
         s.line(line)
-        if s.foreign || (!whole && !s.id.is_empty()) || stop() { break }
+        if s.foreign || s.entries >= entries || stop() { break }
     }
     s
 }
@@ -148,6 +153,16 @@ fn original(path: str, dir: str, stop: () -> bool) -> str needs { std.sys.Fs } {
     if sessions.named(name) is .Some(id) { return id.clone() }
     if above(path) != dir { return "" }
     match (try scan(path, false, stop)).ok() { .Some(s) => s.id.clone(), .None => "" }
+}
+
+/// Where a saved session comes from. Only this project's are opened for their name.
+fn find_origin(site: Site, file: str, stop: () -> bool) -> Option<sessions.Origin> needs { std.sys.Fs } {
+    let s = (try scan_start(file)).ok()?
+    if s.parent.is_empty() { return .None }
+    let from = normal(s.parent)
+    let id = original(from, above(file), stop)
+    let read: Option<sessions.Scan> = if above(from) == above(file) { try scan(from, true, stop) } else { .None }
+    .Some(sessions.Origin { id: if id.is_empty() { "" } else { sessions.short(session_keys(site.sessions_at), id) }, name: match read { .Some(x) => x.name.clone(), .None => "" }, copied: s.copied })
 }
 
 /// Milliseconds, moved from UTC to the local clock.
@@ -300,6 +315,7 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, loading: std.sync.Atomic<u6
             .ListFiles => .Files { listing: list_files(site, { => jobs.is_closed() }) }
             .ReadFolder { dir } => .Folder { dir: dir.clone(), names: files.ordered(read_folder(dir, true)) }
             .ListSessions { current } => .Sessions { saved: project_sessions(site, current, { => jobs.is_closed() }) }
+            .Describe { session, file } => .Described { session: session.clone(), short: sessions.short(session_keys(site.sessions_at), session), origin: find_origin(site, file, { => jobs.is_closed() }) }
             .ListProviders => .Providers { found: list_providers(site, { => jobs.is_closed() }) }
             .Copy { text } => .Copied { ok: copy_text(site, text), text: text.clone() }
             .Load { id, path, said, look, owner } => .Loaded { id, look, owner: owner.clone(), found: match try named_picture(site, path, said, { => jobs.is_closed() || loading.load(.Acquire) != id }) { .Ok(p) => .Ok(p), .Err(e) => .Err(e.why) } }

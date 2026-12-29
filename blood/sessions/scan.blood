@@ -15,7 +15,7 @@ pub struct Scan {
     priv latest: Option<str>,
     priv made: Option<i64>,
     priv active: i64,
-    priv entries: u64,
+    pub entries: u64,
     /// The file does not start with a session header.
     pub foreign: bool,
 }

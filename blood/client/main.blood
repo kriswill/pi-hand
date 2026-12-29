@@ -192,7 +192,7 @@ struct Given {
     command: str,
 }
 
-fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_ASK_TRUST", "PI_HAND_TRUST", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND", "PI_HAND_DEV"] }
+fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_ASK_TRUST", "PI_HAND_TRUST", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND", "PI_HAND_RUNTIME", "PI_HAND_PLATFORM", "PI_HAND_DEV"] }
 
 /// The program is Bun when Pi is a script. The project's .env and bunfig.toml are not ours.
 fn through_bun(script: str) -> Vec<str> { ["--no-env-file", if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }, script.clone()] }
@@ -292,6 +292,8 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
         app.fixed = l.args.any({ x => x == "--session" || x == "--continue" })
         app.signed_in = signed_in
         app.chat.simple = !l.args.contains("--hand-pictx")
+        app.runtime = std.sys.Env.var("PI_HAND_RUNTIME") ?? ""
+        app.platform = std.sys.Env.var("PI_HAND_PLATFORM") ?? ""
         app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
         app.look = read_theme(site.theme_at)
         app.remembers = !l.args.any({ x => x == "--model" || x == "--provider" || x == "--session" || x == "--continue" || x == "--no-session" })

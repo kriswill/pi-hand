@@ -1,0 +1,41 @@
+/// `/status`, `/usage` and `/skills`. Agree with tui/session-stats.ts and tui/submit.ts.
+namespace client
+
+/// Pi has answered. Where the session comes from is in its file.
+fn overview_arrived(mut a: App) {
+    let .Some(o) = std.mem.replace(mut a.chat.overview, .None) else { return }
+    let (session, file) = (o.session.clone(), o.file.clone())
+    a.overview = .Some(move o)
+    if file.is_empty() { return described(mut a, session, "", .None) }
+    a.asks.push(.Describe { session, file })
+}
+
+fn origin_row(o: sessions.Origin) -> (str, str) {
+    let id = if o.id.is_empty() { "another session" } else { o.id.clone() }
+    (if o.copied { "Fork of" } else { "Started from" }, if o.name.is_empty() { id } else { "$id · ${o.name}" })
+}
+
+fn described(mut a: App, session: str, short: str, origin: Option<sessions.Origin>) {
+    // A later question has replaced it.
+    if !(a.overview is .Some(o) && o.session == session) { return }
+    let .Some(o) = std.mem.replace(mut a.overview, .None) else { return }
+    if a.chat.place.id != session { return fault(mut a, "Session changed. Retry ${o.command}.") }
+    let from: Option<(str, str)> = match origin { .Some(x) => .Some(origin_row(x)), .None => .None }
+    // Pi writes a fork only with its first new message.
+    if from.is_none() && a.forked is .Some(f) && f.0 == session { from = .Some(origin_row(f.1)) }
+    let rows = o.rows(a.chat.profile, chat.Around {
+        runtime: if a.runtime.is_empty() { "unknown" } else { a.runtime.clone() },
+        frontend: "Native preview · ${if a.platform.is_empty() { "unknown" } else { a.platform.clone() }}",
+        skills: a.chat.commands.filter({ c => c.source == "skill" }).len(), home: a.home.clone(), id: short.clone(), from,
+    })
+    a.chat.entries.push(.Sheet { command: o.command.clone(), rows })
+    a.list.set_follow_tail(true, a.rows)
+}
+
+fn list_skills(mut a: App) {
+    let all: Vec<str> = []
+    for c in a.chat.commands {
+        if c.source == "skill" && a.menu.commands.find({ i => i.name == c.name }) is .Some(i) { all.push("/${i.name}  ${i.description}") }
+    }
+    tell(mut a, if all.is_empty() { "No skill commands available." } else { std.text.join(all, "\n") })
+}

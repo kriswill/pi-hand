@@ -26,6 +26,7 @@ on:
       - tests/native-random.ts
       - tests/native-reading.ts
       - tests/native-samples.ts
+      - tests/native-status.ts
       - dev/native.ts
       - dev/native-providers.ts
       - src/config/**
@@ -40,6 +41,7 @@ on:
       - tui/artifacts.ts
       - tui/paste.ts
       - tui/activity.ts
+      - tui/status.ts
       - tui/pi-queue.ts
       - tui/queue-handoff.ts
       - tui/queue-hold.ts

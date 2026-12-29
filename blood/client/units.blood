@@ -104,6 +104,8 @@ fn add_entry(mut a: App, i: u64) -> u64 {
             add(mut a, i, to, 0, reading.calls(calls, if open { beside(width) } else { width }, open), .None)
             return to
         }
+        .Alert { text } => add(mut a, i, i + 1, 0, reading.alert(text, width), .None)
+        .Sheet { command, rows } => add(mut a, i, i + 1, 0, reading.overview(command, rows, width), .None)
         .Ran { ran } => add(mut a, i, i + 1, 0, reading.ran(ran, beside(width)), .None)
         .Picture { key, .. } => {
             let (sheet, picture) = picture_unit(a, key)

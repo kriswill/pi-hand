@@ -50,6 +50,8 @@ function launch(home: string, cwd: string, agent: string, args: Array<string>) {
         "../node_modules/@earendil-works/pi-coding-agent/dist/bun/cli.js",
       ),
       PI_HAND_EXTENSION: join(import.meta.dir, "../src/standalone.ts"),
+      PI_HAND_RUNTIME: "pi-hand TEST",
+      PI_HAND_PLATFORM: "TEST-CPU",
     },
     { cols: 110, rows: 40 },
   );
@@ -59,6 +61,13 @@ function saved(sessions: string, id: string) {
     readdirSync(join(sessions, dir)).map((name) => join(sessions, dir, name)),
   );
   return required(all.find((path) => path.endsWith(`${id}.jsonl`)));
+}
+function addSkill(agent: string) {
+  mkdirSync(join(agent, "skills/tidy"), { recursive: true });
+  writeFileSync(
+    join(agent, "skills/tidy/SKILL.md"),
+    "---\nname: tidy\ndescription: Tidies up.\n---\nTidy.",
+  );
 }
 type Lab = Awaited<ReturnType<typeof open>>;
 async function open(args: Array<string> = [], from?: { home: string }) {
@@ -71,6 +80,7 @@ async function open(args: Array<string> = [], from?: { home: string }) {
     mkdirSync(join(agent, "extensions"), { recursive: true });
     await configure(agent);
     writeFileSync(join(agent, "extensions/switcher.js"), switcher);
+    addSkill(agent);
   }
   const terminal = await launch(home, cwd, agent, args);
   const sessions = join(agent, "sessions");
@@ -152,6 +162,32 @@ function plant(lab: Lab) {
 }
 
 const scenes: Record<string, (lab: Lab) => Promise<void>> = {
+  /** What the session is and has used, also during a run, and where a fork is from. */
+  async overview(lab) {
+    const { keys, waitFor, screen } = lab;
+    await lab.command("skills", "/skill:tidy  skill · Tidies up.");
+    await lab.ask("Hello");
+    const { promise, resolve: release } = Promise.withResolvers<void>();
+    fixture.hold = promise;
+    keys("Go on", "Enter");
+    await waitFor("enter queues a message");
+    const n = requests.length;
+    keys("/status");
+    await waitFor("› /status");
+    keys("Enter");
+    await waitFor(/Runtime +pi-hand TEST/u);
+    await waitFor(/Frontend +Native preview · TEST-CPU/u);
+    await waitFor(/Model +fixture · off · localtest/u);
+    await waitFor(/This session +replies 1 · tool calls 0/u);
+    await waitFor(/Extras .* 1 skill commands/u);
+    assert.doesNotMatch(screen(), /Fork of/u);
+    fixture.hold = undefined;
+    release();
+    await rename(lab, "First one");
+    await lab.command("clone", "Forked from");
+    await lab.command("usage", /Fork of +\S+ · First one/u);
+    assert.ok(requests.length <= n + 1);
+  },
   async forks(lab) {
     await lab.command("clone", "Nothing to fork yet. Send a message first.");
     await lab.ask("ONE");

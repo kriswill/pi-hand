@@ -16,6 +16,10 @@ pub enum Entry {
     Picture { data: str, key: u64, local: bool = false },
     Note { text: str, error: bool, times: u64 = 1 },
     Finished { outcome: Outcome, took: u64 },
+    /// Something to act on, that only this client says.
+    Alert { text: str },
+    /// An overview that the user asked for, as it was then.
+    Sheet { command: str, rows: Vec<(str, str)> },
     /// The user ran it, with `!`.
     Ran { ran: reading.Ran },
 }
@@ -131,6 +135,17 @@ pub struct Chat {
     /// It may have changed since Pi was asked.
     priv used: bool,
     priv ask_stats: str,
+    /// A run has ended, and so the next count can warn. Then its request, and whether the
+    /// user has been told.
+    priv weigh: bool,
+    priv ask_weight: str,
+    priv warned: bool,
+    /// What `/status` shows, once Pi has answered twice. The caller takes it.
+    pub overview: Option<Overview>,
+    priv overview_from: Option<Overview>,
+    priv overview_for: str,
+    priv ask_about: str,
+    pub profile: Profile,
     /// Lists that were asked for. The caller takes them. None are empty if Pi refused.
     pub models: Option<Vec<Model>>,
     pub levels: Option<Vec<str>>,
@@ -217,7 +232,7 @@ pub struct Command { pub name: str, pub description: str, pub source: str }
 pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
-        model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, used: true, ask_stats: "", models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
+        model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, compacting: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
@@ -363,6 +378,7 @@ pub fn Chat.sample(mut c: Chat) {
     if !c.used || !c.ready || !c.ask_stats.is_empty() { return }
     c.used = false
     c.ask_stats = ask(mut c, "get_session_stats", "")
+    if std.mem.replace(mut c.weigh, false) { c.ask_weight = c.ask_stats.clone() }
 }
 
 fn stats(mut c: Chat, data: std.json.Cursor) {
@@ -780,6 +796,11 @@ fn message(mut c: Chat, m: std.json.Cursor) {
 /// Another session is on screen now, or will be once its history has loaded.
 fn enter(mut c: Chat, place: Place) {
     c.usage = .None
+    c.weigh = false
+    c.ask_weight = ""
+    c.warned = false
+    c.ask_about = ""
+    c.overview = .None
     if !c.place.id.is_empty() && !c.approved { c.left = c.place.id.clone() }
     // Its reply may never come. A command can open a session itself and still answer.
     if c.starting && !c.sent_command {
@@ -830,7 +851,7 @@ fn state(mut c: Chat, data: std.json.Cursor) {
 }
 
 /// What Pi does not have in its history.
-fn is_note(e: Entry) -> bool { e is .Note { .. } | .Finished { .. } | .Picture { local: true, .. } }
+fn is_note(e: Entry) -> bool { e is .Note { .. } | .Alert { .. } | .Sheet { .. } | .Finished { .. } | .Picture { local: true, .. } }
 
 /// Pi keeps the script that ran. Where the screen has what the user typed, it stays.
 fn typed(mut c: Chat, old: Vec<Entry>) {
@@ -992,6 +1013,7 @@ fn replaced(mut c: Chat, command: str, data: std.json.Cursor) {
 
 fn response(mut c: Chat, r: std.json.Cursor) {
     let command = text(r, "command")
+    if overviewed(mut c, r) { return }
     if restored(mut c, command, text(r, "id"), flag(r, "success"), text(r, "error")) { return }
     if !wanted(mut c, command, text(r, "id")) { return }
     if !flag(r, "success") { return refused(mut c, command, text(r, "error")) }
@@ -1009,7 +1031,13 @@ fn response(mut c: Chat, r: std.json.Cursor) {
             c.used = true
             show_ran(mut c, ran(data, s.0.clone()), true)
         }
-        "get_session_stats" => stats(mut c, data)
+        "get_session_stats" => {
+            stats(mut c, data)
+            if !c.ask_weight.is_empty() && text(r, "id") == c.ask_weight {
+                c.ask_weight = ""
+                if c.usage is .Some(p) && text(data, "sessionId") == c.place.id { warn(mut c, p) }
+            }
+        }
         "get_available_models" => models(mut c, data)
         "get_available_thinking_levels" => levels(mut c, data)
         "set_model" => {
@@ -1112,6 +1140,13 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
             if key == "pi-hand:dev-reload" && c.running && text(r, "statusText") == c.place.id { c.wants_reload = true }
             // Its question is over: answered, or its time is up.
             if key == ASKED && c.asked is .Some(q) && q.kind == .Model && q.token == text(r, "statusText") { c.asked = .None }
+            let said: Option<str> = if field(r, "statusText").is_some() { .Some(text(r, "statusText")) } else { .None }
+            match key {
+                "pi-hand:account" => c.profile.account = said
+                "pi-hand:auth" => c.profile.auth = said
+                "pi-hand:mcp" => c.profile.mcp = said
+                _ => {}
+            }
             if key == "pi-hand:show-v1" { show_picture(mut c, text(r, "statusText")) }
         }
         "select" if text(r, "title") == ASKED => model_asks(mut c, r)
@@ -1152,6 +1187,9 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
                 c.tools = 0
             }
             c.phase = "Thinking"
+            // What was asked before says nothing about this run.
+            c.weigh = false
+            c.ask_weight = ""
             c.running = true
             // Pi answers a prompt before its run starts, so without an answer this is
             // another's run, and the prompt can still be refused.
@@ -1192,6 +1230,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
                 let outcome: Outcome = if flag(r, "aborted") || c.stop == "aborted" { .Interrupted } else if c.stop == "length" { .Truncated } else if c.stop == "stop" { .Completed } else { .Failed }
                 close_calls(mut c, if outcome == .Interrupted { "Interrupted · no completed result" } else { "" })
                 unfinished(mut c)
+                c.weigh = outcome == .Completed || outcome == .Truncated
                 c.entries.push(.Finished { outcome, took: (c.now - std.num.min(c.began, c.now)) / 1_000_000 })
             }
             if c.replay { c.start() }
@@ -1212,6 +1251,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
         "compaction_end" => {
             c.phase = "Thinking"
             c.compacting = false
+            if text(r, "errorMessage").is_empty() && !flag(r, "aborted") { c.warned = false }
             failure(mut c, text(r, "errorMessage"))
         }
         "extension_error" => note(mut c, text(r, "error"), true)
