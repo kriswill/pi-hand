@@ -2,6 +2,7 @@
 # Turn on once per clone with: bun run hooks
 # With the guard from scripts/devenv-guard.sh, Git runs this check through it.
 if [[ -e $(git rev-parse --git-dir)/pi-hand-devenv ]] &&
+  git ls-files --error-unmatch scripts/devenv-guard.sh >/dev/null 2>&1 &&
   git hook list pre-commit 2>/dev/null | grep -x pi-hand-devenv >/dev/null; then
   exit 0
 fi

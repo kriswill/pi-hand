@@ -1,6 +1,6 @@
 // Commits only through the devenv shell, with real commits in temporary
 // clones. The shell is simulated: its variable and its entry command come from
-// scripts/devenv-guard.nix. Not part of bun test, like tests/pre-commit.ts.
+// the module that devenv.nix imports. Not part of bun test, like tests/pre-commit.ts.
 import assert from "node:assert/strict";
 import {
   chmodSync,
@@ -24,7 +24,11 @@ const linked = join(work, "linked");
 const sibling = join(work, "sibling");
 const bin = join(work, "bin");
 const log = join(work, "log");
-const module = readFileSync(join(root, "scripts/devenv-guard.nix"), "utf8");
+const imported = /imports = \[ (\.\/\S+) \];/u.exec(
+  readFileSync(join(root, "devenv.nix"), "utf8"),
+);
+assert.ok(imported?.[1], "devenv.nix must import the guard");
+const module = readFileSync(join(root, imported[1]), "utf8");
 const marker = /env\.(\w+) = "(\w+)";/u.exec(module);
 const entry = /enterShell = ''(.*?)'';/su.exec(module);
 assert.ok(marker?.[1] && marker[2] && entry?.[1]);
@@ -128,6 +132,9 @@ function oldGit() {
   assert.match(enter(linked, env), /2\.39\.5 does not run it.*Git 2\.54/u);
   assert.equal(config(), before);
   accepts(linked, outside, [""]);
+  git(primary, "config", "core.hooksPath", ".githooks");
+  accepts(linked, outside);
+  git(primary, "config", "--unset", "core.hooksPath");
 }
 
 function sourceArchive() {
@@ -142,9 +149,39 @@ function sourceArchive() {
   assert.equal(config(outer), before);
 }
 
+// Someone's own hook of the guard's name stays, wherever it is set.
+function sameName() {
+  const key = "hook.pi-hand-devenv";
+  const mine = `echo mine >>'${log}'`;
+  for (const scope of ["--global", "--local"]) {
+    git(primary, "config", scope, `${key}.command`, mine);
+    git(primary, "config", scope, `${key}.event`, "pre-commit");
+    const before = config();
+    const text = enter(linked);
+    assert.match(text, /already has other settings\. Nothing changed/u);
+    assert.ok(text.includes(`${scope.slice(2)}\t${key}.command ${mine}\n`));
+    const guard = "scripts/devenv-guard.sh";
+    assert.ok(!run(linked, shell(linked), "bash", guard, "install").ok);
+    assert.equal(config(), before);
+    accepts(linked, outside, ["mine"]);
+    git(primary, "config", scope, "--remove-section", key);
+  }
+}
+
+// A wrapper's Git variables must not lead the installer to its repository.
+function inheritedVariables() {
+  const outer = join(work, "outer");
+  const before = config(outer);
+  for (const name of ["GIT_DIR", "GIT_COMMON_DIR"]) {
+    const env = { ...shell(linked), [name]: join(outer, ".git") };
+    const text = enter(linked, env);
+    assert.equal(config(outer), before, `${name} must not count`);
+    assert.equal(/now need its devenv shell/u.test(text), name === "GIT_DIR");
+  }
+}
+
 function worktrees() {
   // Only the worktree whose shell was entered is guarded.
-  assert.match(enter(linked), /now need its devenv shell/u);
   refuses(linked, outside);
   accepts(linked, shell(linked));
   accepts(primary, outside, [""]);
@@ -194,7 +231,7 @@ function existingHooks() {
   accepts(sibling, outside);
   // Switched off by the user: it stays off, and the older check is back.
   git(primary, "config", "hook.pi-hand-devenv.enabled", "false");
-  assert.match(enter(linked), /enabled must not be false/u);
+  assert.match(enter(linked), /hook\.pi-hand-devenv\.enabled false/u);
   accepts(linked, outside);
   git(primary, "config", "--unset", "hook.pi-hand-devenv.enabled");
   git(primary, "config", "--unset", "core.hooksPath");
@@ -208,11 +245,6 @@ function existingHooks() {
   assert.equal(config(), before);
   accepts(linked, shell(linked), ["bun", "own", "folder"]);
   refuses(linked, outside, ["own", "folder"]);
-  // The guard repairs its own entry, and only that.
-  git(primary, "config", "hook.pi-hand-devenv.command", "true");
-  git(primary, "config", "hook.pi-hand-devenv.event", "pre-push");
-  enter(linked);
-  assert.equal(config(), before);
   git(primary, "config", "--remove-section", "hook.own");
   rmSync(join(primary, ".git/hooks/pre-commit"));
 }
@@ -233,23 +265,69 @@ function moved() {
   accepts(elsewhere, shell(elsewhere));
   refuses(away, outside);
   accepts(sibling, outside, [""]);
-  // A branch from before the guard can still be committed to.
-  git(away, "rm", "-q", "--cached", "scripts/devenv-guard.sh");
-  rmSync(join(away, "scripts/devenv-guard.sh"));
-  accepts(away, outside, [""]);
+  missingGuard(elsewhere, away);
 }
+
+function missingGuard(main: string, folder: string) {
+  const guard = "scripts/devenv-guard.sh";
+  const olderCheck = (on: boolean) =>
+    git(
+      main,
+      "config",
+      ...(on ? ["core.hooksPath", ".githooks"] : ["--unset", "core.hooksPath"]),
+    );
+  // Deleted but not staged: the branch still has a guard, so nothing passes.
+  rmSync(join(folder, guard));
+  for (const on of [true, false]) {
+    olderCheck(on);
+    for (const env of [outside, shell(folder)]) {
+      const { ok, text, ran } = commit(folder, env, "--allow-empty");
+      assert.ok(!ok, "a missing guard must refuse");
+      assert.match(text, /devenv-guard\.sh: No such file/u);
+      assert.deepEqual(ran, [""]);
+    }
+  }
+  // A branch without the guard: only its own check, if it is turned on.
+  git(folder, "rm", "-q", "--cached", guard);
+  accepts(folder, outside, [""]);
+  olderCheck(true);
+  accepts(folder, outside);
+}
+
+// Asked of the host's Git itself, not of the installer under test.
+const configuredHooks = () =>
+  run(
+    primary,
+    outside,
+    "git",
+    "-c",
+    "hook.probe.event=pre-commit",
+    "-c",
+    "hook.probe.command=true",
+    "hook",
+    "list",
+    "pre-commit",
+  ).text.includes("probe\n");
 
 try {
   setUp();
   oldGit();
   sourceArchive();
-  worktrees();
-  stagedCheck();
-  existingHooks();
-  moved();
-  console.log(
-    "Devenv guard: worktrees, siblings, other shells, moves, existing hooks and old Git passed.",
-  );
+  if (configuredHooks()) {
+    sameName();
+    inheritedVariables();
+    worktrees();
+    stagedCheck();
+    existingHooks();
+    moved();
+    console.log(
+      "Devenv guard: worktrees, siblings, other shells, moves, existing hooks and old Git passed.",
+    );
+  } else {
+    console.log(
+      "Devenv guard: old Git and source archive passed. SKIPPED, needs Git 2.54: worktrees, siblings, other shells, moves and existing hooks.",
+    );
+  }
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
