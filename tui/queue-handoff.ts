@@ -136,6 +136,10 @@ export class QueueHandoff {
     );
   }
 
+  // A prompt sent now would not be refused.
+  get accepts() {
+    return !this.owner.blocked || this.leads;
+  }
   // Without a reason, the prompt now waits here.
   accept(input: WaitingInput) {
     const { owner, leads } = this;
@@ -176,6 +180,12 @@ export class QueueHandoff {
   stop() {
     this.halted = true;
     this.aborting = this.client.run.working;
+    // Pi still starts the run of a prompt that it is about to abort. Without
+    // work to stop, that run goes on and releases the others.
+    if (this.aborting) {
+      this.own = undefined;
+      this.began = false;
+    }
     this.owner.stop();
   }
   private release() {

@@ -211,7 +211,7 @@ Pi skill expansions appear as `/skill:NAME` followed by your request. Click the 
 
 ### Compact the conversation
 
-`/compact` asks Pi to replace earlier messages with a summary from the model. Add guidance for that summary if you like: `/compact keep the test results`. It works when a full context makes the provider refuse every prompt, and it is one compaction, which Pi never follows with a run by itself. The summary is a model request and can be billed.
+`/compact` asks Pi to replace earlier messages with a summary from the model. Add guidance for that summary if you like: `/compact keep the test results`. You can request it even when ordinary prompts are refused. The summary request must still fit and can fail. It is one compaction, which Pi never follows with a run by itself. The summary is a model request and can be billed.
 
 - **Only while idle:** during a run, a shell command, a settings or session change, a reload or another compaction, pi-hand says what to wait for and keeps your text.
 - **While it works** the status line says `Compacting…`, for as long as Pi takes. A prompt you send meanwhile [waits here](#waiting-prompts) and goes out once afterwards, also if the compaction fails. Drafts and staged images stay.

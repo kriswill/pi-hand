@@ -179,6 +179,11 @@ export class Submission {
       client.editor.addToHistory(text);
     } else {
       client.editor.putBack(text);
+      // Pi says nothing when a run fails before it starts. Ask, so that an old
+      // state refuses only once.
+      if (client.session.state?.isStreaming) {
+        this.sync.refresh();
+      }
     }
   }
 

@@ -290,7 +290,9 @@ function input(
         : run.busy
           ? "Write to the model; it reads this before its next step"
           : run.compacting
-            ? "Write the next prompt; it is sent after the compaction"
+            ? session.queue?.holds
+              ? "Write the next prompt; it is sent after the compaction"
+              : ""
             : "Ask anything · / commands · @ files",
     pending,
   );

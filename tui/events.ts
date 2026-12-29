@@ -328,6 +328,9 @@ export class Events {
     if (e.type === "thinking_level_changed" && session.state) {
       session.state.thinkingLevel = e.level;
     }
+    if (e.type === "agent_settled" && session.state) {
+      session.state.isStreaming = false;
+    }
     if (e.type === "agent_settled" && e.aborted) {
       edit.finish();
     }

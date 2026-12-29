@@ -135,6 +135,9 @@ const blockers: Record<string, (h: ReturnType<typeof idle>) => void> = {
   "session change": ({ sync }) => {
     sync.replace("new_session");
   },
+  "run that Pi is still preparing": ({ session }) => {
+    session.state = { ...state.data, isStreaming: true };
+  },
   "unanswered prompt": ({ drafts }) => drafts.sent("open", { text: "open" }),
 };
 for (const [name, block] of Object.entries(blockers)) {
@@ -150,6 +153,48 @@ for (const [name, block] of Object.entries(blockers)) {
     expect(chat(h)).not.toContain("Unsupported command");
   });
 }
+
+test("an old state refuses /compact only until Pi answers", () => {
+  const h = idle();
+  h.session.state = { ...state.data, isStreaming: true };
+  h.submit("/compact");
+  expect(compacts(h)).toEqual([]);
+  expect(typed(h, "get_state")).toHaveLength(1);
+  h.events.receive({ ...state, id: h.session.syncing });
+  h.submit("/compact");
+  expect(compacts(h)).toHaveLength(1);
+});
+
+test("a run that has ended no longer refuses /compact", () => {
+  const h = idle();
+  h.events.receive({ type: "agent_start" });
+  h.session.state = { ...state.data, isStreaming: true };
+  h.events.receive({ type: "agent_settled", aborted: false });
+  h.submit("/compact");
+  expect(compacts(h)).toHaveLength(1);
+});
+
+const hint = "Write the next prompt; it is sent after the compaction";
+test("the prompt box offers to hold a prompt only when it would", () => {
+  using h = resting();
+  const pi = compacting(h);
+  pi.start();
+  expect(h.screen()).toContain(hint);
+  h.key(esc);
+  expect(h.screen()).not.toContain(hint);
+  h.submit("REFUSED");
+  expect(h.editor.getText()).toBe("REFUSED");
+  h.editor.setText("");
+  pi.fail("Compaction cancelled", true);
+  // Pi compacts before the run of this prompt, and has not answered it.
+  h.submit("GO");
+  h.pi.emit({ type: "compaction_start", reason: "threshold" });
+  expect(h.screen()).toContain("Compacting…");
+  expect(h.screen()).not.toContain(hint);
+  h.submit("REFUSED");
+  expect(h.editor.getText()).toBe("REFUSED");
+  expect(prompts(h)).toHaveLength(1);
+});
 
 test("a pending reload refuses /compact", () => {
   const h = fixture("empty");
@@ -335,6 +380,29 @@ test("after Esc a held prompt waits for the next one, as after any Stop", () => 
   h.type("NEXT", enter);
   h.pi.finish();
   expect(h.pi.delivered).toEqual(["NEXT", "HELD"]);
+});
+
+test("opening the list just before a run starts does not hold the rest", () => {
+  using h = resting();
+  const pi = compacting(h);
+  pi.start();
+  h.type("A", enter, "B", enter);
+  h.key(esc);
+  pi.fail("Compaction cancelled", true);
+  h.key("GO");
+  h.key(enter);
+  h.pi.emit({
+    type: "response",
+    command: "prompt",
+    id: String(h.sent.length),
+    success: true,
+    data: { disposition: "started" },
+  });
+  h.key(up);
+  h.pi.emit({ type: "agent_start" });
+  h.key(esc);
+  expect(h.screen()).not.toContain("wait for your next prompt");
+  expect(prompts(h)).toHaveLength(2);
 });
 
 test("after an earlier Stop, a prompt typed during /compact leads", () => {

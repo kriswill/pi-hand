@@ -27,6 +27,9 @@ import {
 } from "./client-workspace.ts";
 
 const veto = join(home, "veto");
+// While this exists, no run gets past its preparation.
+const slow = join(home, "slow");
+const preparing = join(home, "preparing");
 const filler = (mark: string) => `${mark} ${"word ".repeat(100)}`;
 const count = (text: string) => terminal.screen().split(text).length - 1;
 const work = /(?:Compacting|Thinking|Writing|Running|Retrying[^\n]*)…/u;
@@ -165,6 +168,34 @@ async function waits() {
   assert.equal(required(prompts.at(-1)).wire.split("NEXT").length, 2);
   assert.equal(required(prompts.at(-1)).wire.split("DRAFT").length, 2);
 }
+// The context is still full, so Pi compacts before the run of the next prompt.
+// A Stop there cancels that prompt and holds the others until one more.
+async function stoppedAgain(held: ReadonlyArray<string>) {
+  const { length } = summaries;
+  const stops = count("Compaction cancelled");
+  const release = hold("summary");
+  keys("GO", "Enter");
+  await until(() => summaries.length > length, "a summary before the run");
+  await waitFor("Compacting…");
+  keys("Escape");
+  await until(() => count("Compaction cancelled") > stops, "another Stop");
+  release();
+  await rest();
+  assert.deepEqual(
+    held.map(sent),
+    held.map(() => 0),
+  );
+  assert.match(terminal.screen(), /queued here\] · wait for your next prompt/u);
+  keys("LAST", "Enter");
+  await until(() => held.every((text) => sent(text) === 1), "what waited");
+  await rest();
+  assert.equal(sent("LAST"), 1);
+  assert.deepEqual(
+    held.map(sent),
+    held.map(() => 1),
+  );
+  assert.equal(count("queued"), 0);
+}
 
 const cases: Record<string, () => Promise<void>> = {
   async "automatic success"() {
@@ -203,6 +234,68 @@ const cases: Record<string, () => Promise<void>> = {
     await waitFor("Compaction cancelled");
     release();
     await waits();
+  },
+  async "a held prompt, and a Stop before the next run"() {
+    await open();
+    await say(filler("ALPHA"));
+    let release = hold("summary");
+    model.tokens = 95_000;
+    keys(filler("BETA"), "Enter");
+    await until(() => summaries.length === 1, "a summary request");
+    model.tokens = 60_000;
+    await waitFor("Compacting…");
+    keys("Escape");
+    await waitFor("Compaction cancelled");
+    release();
+    await rest();
+    release = hold("summary");
+    keys("/compact", "Enter");
+    await until(() => summaries.length === 2, "the summary of /compact");
+    keys("HELD", "Enter");
+    await waitFor("[1 queued here]");
+    keys("Escape");
+    await until(() => count("Compaction cancelled") === 2, "the first Stop");
+    release();
+    await waitFor("wait for your next prompt");
+    await rest();
+    await stoppedAgain(["HELD"]);
+  },
+  async "follow-ups taken back, and a Stop before the next run"() {
+    await open();
+    const release = await filled();
+    keys("C-a", "\u000b", "THEN", "M-Enter");
+    await waitFor("[2 queued]");
+    keys("Escape");
+    await waitFor("Compaction cancelled");
+    release();
+    await waitFor("wait for your next prompt");
+    await rest();
+    keys("Up");
+    await waitFor("⠿ #1");
+    keys("Escape");
+    await waitFor("[2 queued here] · wait for your next prompt");
+    await stoppedAgain(["NEXT", "THEN"]);
+  },
+  async "an extension's run that is being prepared"() {
+    await open();
+    await say(filler("ALPHA"));
+    await say(filler("BETA"));
+    await writeFile(slow, "");
+    keys("/go", "Enter");
+    await until(() => existsSync(preparing), "the preparation");
+    await rest();
+    keys("/compact", "Enter");
+    await waitFor("Before compacting: wait for run.");
+    assert.match(terminal.screen(), /› \/compact/u);
+    await rm(slow);
+    await waitFor("REPLY-3");
+    await until(() => count("Worked for") === 3, "the end of that run");
+    assert.equal(sent("EXTENSION_RUN"), 1);
+    assert.equal(summaries.length, 0);
+    keys("Enter");
+    await waitFor("Context compacted");
+    await rest();
+    lines({ done: 1 });
   },
   async "automatic, vetoed"() {
     await writeFile(veto, "");
@@ -331,7 +424,9 @@ Object.assign(cases, {
 const seconds = 25;
 async function play(name: string) {
   reset();
-  await rm(veto, { force: true });
+  for (const mark of [veto, slow, preparing]) {
+    await rm(mark, { force: true });
+  }
   await configure(agent);
   await settings();
   const { promise, reject } = Promise.withResolvers<never>();
@@ -358,9 +453,21 @@ try {
   await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
   await writeFile(
     join(agent, "extensions/veto.ts"),
-    `import { existsSync } from "node:fs";
-export default (pi) => pi.on("session_before_compact", () =>
-  existsSync(${JSON.stringify(veto)}) ? { cancel: true } : undefined);`,
+    `import { existsSync, writeFileSync } from "node:fs";
+export default (pi) => {
+  pi.on("session_before_compact", () =>
+    existsSync(${JSON.stringify(veto)}) ? { cancel: true } : undefined);
+  pi.on("before_agent_start", async () => {
+    while (existsSync(${JSON.stringify(slow)})) {
+      writeFileSync(${JSON.stringify(preparing)}, "");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  });
+  pi.registerCommand("go", {
+    description: "Start a run",
+    handler: async () => pi.sendUserMessage("EXTENSION_RUN"),
+  });
+};`,
   );
   assert.ok(!existsSync(veto));
   let failed = 0;

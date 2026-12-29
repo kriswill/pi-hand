@@ -109,9 +109,9 @@ function blocker(client: Client, reloading: boolean) {
   if (reloading) {
     return "wait for reload";
   }
-  // Pi has a prompt, or is about to say what it did with one.
-  return (
-    exclusive(client) ??
-    (run.starting || session.queue?.handoff.moving ? "wait for run" : undefined)
-  );
+  // Pi has a prompt, or is about to say what it did with one. An extension's run
+  // shows only in Pi's state until it starts.
+  const preparing =
+    run.starting || session.queue?.handoff.moving || session.state?.isStreaming;
+  return exclusive(client) ?? (preparing ? "wait for run" : undefined);
 }
