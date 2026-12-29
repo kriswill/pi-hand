@@ -159,8 +159,8 @@ bun run eval:maintenance         # six-stage synthetic invoice exercise
 bun run eval:compare             # two scripted rounds of ten profiles
 bun run preview                  # one-turn local RPC rendering experiment
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
-bun run ci:pr                    # Linux PR checks and basic npm install (requires jq)
-bun run ci                       # main qualification only; excludes PR checks
+bun run ci:pr                    # the smoke test that a pull request gets (requires jq)
+bun run ci                       # every suite; run it before a merge and before a release
 ```
 
 ### Terminal integration

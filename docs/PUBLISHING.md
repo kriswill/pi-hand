@@ -52,9 +52,8 @@ Use Linux with Node 24, npm 11.5.1+ (current npm 11 recommended), Bun 1.5.0, Bas
 
 ```sh
 bun install --frozen-lockfile --ignore-scripts
-bun run ci:pr  # Linux pull-request path
-# Separate main qualification (does not include the PR checks):
-bun run ci
+bun run ci     # everything; run it before a merge and before a release
+bun run ci:pr  # only the smoke test that a pull request gets
 # Or rerun individual suites. Only build writes the two distributions:
 bun run ci:build          # npm tarball, Windows ZIP and checksum
 bun run ci:terminal       # lint fixtures, native and standalone TUI, shell, product
@@ -72,25 +71,19 @@ sha256sum dist/npm/pi-hand.tgz
 
 ## One qualification per main commit
 
-A **PR check** tests the proposed change. A **qualification** tests a specific `main` commit and its distributions. **Release validation** selects those same bytes; it never runs CI. **Publication** uploads them to npm. A **GitHub Release** is the separate public release page and downloads. A signed tag alone is not a GitHub Release.
+GitHub runs a quick smoke test. All other tests run on your machine with `bun run ci`. A **PR check** tests the proposed change. A **qualification** builds the distributions of a specific `main` commit and tries them. **Release validation** selects those same bytes; it never runs CI. **Publication** uploads them to npm. A **GitHub Release** is the separate public release page and downloads. A signed tag alone is not a GitHub Release.
 
 | Event | What runs |
 | --- | --- |
-| Pull request | Linux format check, offline workflow fixtures, `bun run check` (typecheck, lint, unit and loopback tests), pack, the `release.yml` manifest condition on that package, then an isolated npm install with scripts disabled, license checks, lifecycle scan, RPC self-test, version check and settings launch rules. Beside it, the terminal and development suites of the qualification. No release artifacts. |
-| Push to `main` | Build distributions in parallel with terminal and development tests. Check lint, login, update, settings, installed-package and Windows ZIP behavior. Do not repeat PR formatting, typecheck, unit tests or source loopback suites. Ubuntu and Windows consumers install the same npm artifact. Windows also tests the installer. Only then does `qualified` record success. |
+| Pull request | Format, types, lint, workflow fixtures and unit tests on Linux. Then pack, install that package with scripts disabled, and run its self-test. No release artifacts. |
+| Push to `main` | Build the npm tarball and the Windows ZIP. Install the same tarball fresh on Ubuntu and Windows and run its self-test. Windows also tests the installer. Only then does `qualified` record success. |
 | Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
 | Signed version tag | Validate the qualified artifact, request protected npm approval if enabled, upload, then independently verify registry availability. |
 
-On a cache miss, `build`, `terminal` and `development` start independently. After `build` succeeds, three groups run in parallel:
+macOS does not qualify a release: GitHub often has no Mac free. [Nightly coverage](#nightly-and-manual-coverage) tests it. An uploaded artifact alone is never a pass. Pull requests never qualify a release.
 
-- `installed` downloads the npm tarball and tests login, project trust, updates and settings (on Node and Bun) against the frozen checkout dependencies. It needs neither a separate stock Pi installation nor the ZIP.
-- `packages` downloads the same tarball and the Windows ZIP with its checksum. It installs pinned stock Pi for npm integration and checks the Windows installer on Linux.
-- The checkout-free `consumer` matrix tests fresh installs on Ubuntu and Windows. macOS does not qualify a release: GitHub often has no Mac free. [Nightly coverage](#nightly-and-manual-coverage) tests it.
-
-The `qualified` job requires all of them. An uploaded artifact alone is never a pass. Pull requests run the `linux` check and, beside it, the terminal and development suites. They upload no artifacts and never qualify a release.
-
-Locally, `bun run ci` runs the same tasks sequentially with one temporary stock Pi. Rerun `ci:build` after source changes before testing distributions. Use the `ci:*` commands locally; the internal `scripts/ci.sh task` interface expects GitHub to have set up the job environment. The local consumer checks only the current host, not the native Windows installer. Hosted Linux jobs install only missing system tools (`zip` for building, `tmux` for `development`, `installed`, `packages` and the pull request suites; the terminal job uses [Ghostty VT](DEVELOPMENT.md#terminal-integration)).
+Not on GitHub, only in `bun run ci`: loopback, terminal, live reload, login, update, settings, stock Pi and ZIP suites, and the release rehearsal. It runs them one after the other with one temporary stock Pi, which it downloads. Rerun `ci:build` after source changes before testing distributions. The internal `scripts/ci.sh task` interface expects `PI_HAND_TEST_BIN` for some tasks. The local consumer checks only the current host, not the native Windows installer.
 
 `ci.yml` serializes runs by ref and SHA. `scripts/qualified-run.sh` looks only at this repository’s `ci.yml` runs for that exact SHA on `main` (push or manual dispatch). It requires a successful `qualified` job, including prior attempts, not a green PR, a skipped job or an identical tree on another commit. A persistent `pi-hand/main-qualified` commit status prevents an automatic rebuild if run history is lost. The status alone cannot select an artifact. API errors fail closed.
 
