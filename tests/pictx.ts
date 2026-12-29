@@ -71,12 +71,12 @@ try {
   assert.match(JSON.stringify(refused.first.messages[0]), /Bare pictx in Bash/);
   assert.equal(refused.dialogs, 1);
   assert.ok(originalPresent(refused));
-  assert.match(refused.output, /Not approved/);
+  assert.match(refused.output, /^Not applied/);
   const saved = await act(`exclude ${id}`);
   assert.equal(saved.dialogs, 0);
   assert.match(saved.output, /automatic/);
   assert.ok(!originalPresent(saved));
-  assert.match(saved.output, /Applied: exclude/);
+  assert.match(saved.output, /Applied at this step: exclude/);
   const blocked = await act(`read ${id} 1:1`);
   assert.equal(blocked.dialogs, 1);
   assert.match(blocked.output, /Recall not approved/);
@@ -162,7 +162,10 @@ try {
   const applied = await run(mixed, tidy, []);
   assert.equal(applied.dialogs, 0);
   assert.equal(transactions().length, 1);
-  assert.match(applied.output, /Applied: tidy .*3 Bash pairs, automatic/);
+  assert.match(
+    applied.output,
+    /Applied at this step: tidy .*3 Bash pairs, automatic/,
+  );
   assert.ok(!originalPresent(applied));
   const hasFact = (r: typeof applied) =>
     r.last.messages.some(
@@ -183,7 +186,7 @@ try {
     "GROUP",
   );
   assert.deepEqual(confirmedGroup.timeouts, [60_000]);
-  assert.match(confirmedGroup.output, /Not approved/);
+  assert.match(confirmedGroup.output, /^Not applied/);
   const group = await run(
     lifecycle,
     `pictx exclude ${twinIds.join(" ")}`,
@@ -192,7 +195,7 @@ try {
   );
   assert.equal(group.dialogs, 0);
   assert.match(group.output, /automatic/);
-  assert.match(group.output, /Applied: exclude .*2 Bash pairs/);
+  assert.match(group.output, /Applied at this step: exclude .*2 Bash pairs/);
   const readonly = await run(
     target,
     `pictx exclude ${id}`,

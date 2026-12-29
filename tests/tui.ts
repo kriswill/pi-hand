@@ -66,13 +66,23 @@ async function launch(name: string, ...args: Array<string>) {
   }
   return session;
 }
-// Plain Pi lists nothing. It puts an early prompt back, so send it again.
-async function accepted() {
-  for (let i = 0; i < 60 && requests.length === 0; i++) {
-    if (screen().includes("Startup is still in progress")) {
+// Plain Pi lists nothing. It puts an early prompt back and says so, so send it
+// again. One deadline covers it all, from the first Enter to the answer.
+async function answered(prompt: string, mark: string) {
+  keys(prompt, "Enter");
+  const answer = waitFor(mark);
+  const again = setInterval(() => {
+    if (
+      requests.length === 0 &&
+      screen().includes("Startup is still in progress")
+    ) {
       keys("Enter");
     }
-    await Bun.sleep(100);
+  }, 100);
+  try {
+    return await answer;
+  } finally {
+    clearInterval(again);
   }
 }
 function once(text: string, marker: string) {
@@ -236,7 +246,7 @@ try {
   await waitFor("Cleanup complete"); // No operator input after submission.
   const edited = JSON.stringify(required(requests.at(-1)).messages);
   assert.doesNotMatch(edited, /RETIRED_LOG/);
-  assert.match(edited, /Applied: exclude .*automatic/);
+  assert.match(edited, /Applied at this step: exclude .*automatic/);
   fixture.repeat = undefined;
   fixture.reply = undefined;
   terminal.close();
@@ -297,9 +307,7 @@ try {
   const stockScreen = screen();
   assert.ok(!stockScreen.includes("pi-hand  v"));
   fixture.bashCall = { command: "printf STOCK_OUTPUT" };
-  keys("test task", "Enter");
-  await accepted();
-  await waitFor(" OK");
+  await answered("test task", " OK");
   assert.ok((await readFile(stock, "utf8")).includes("STOCK_OUTPUT"));
   assert.equal(
     requests[1]?.messages.find((m) => m.role === "tool")?.content,

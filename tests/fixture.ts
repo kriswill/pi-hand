@@ -140,6 +140,8 @@ export const fixture: {
   bashCall?: BashCall;
   sequence?: Array<BashCall>;
   parallelCall?: BashCall;
+  // Some providers use a call ID again.
+  callId?: string;
   repeat?: number;
   summaryDelay?: number;
   overflows?: number;
@@ -314,7 +316,7 @@ export async function configure(
 function fixtureCalls(command: BashCall | undefined) {
   const tool = {
     index: 0,
-    id: `call_fixture_${requests.length}`,
+    id: fixture.callId ?? `call_fixture_${requests.length}`,
     type: "function",
     function: { name: "bash", arguments: JSON.stringify(command) },
   };

@@ -39,6 +39,25 @@ jobs:
       - name: Linux checks and basic installed-package self-test
         run: bun run ci:pr
 
+  # The suites that main runs later, so that they fail before a merge.
+  suites:
+    if: github.event_name == 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [terminal, development]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/linux-setup
+        with:
+          tool: tmux
+      - name: Same tasks as the qualification
+        run: bash scripts/ci.sh ${{ matrix.suite }}
+
   qualification:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest

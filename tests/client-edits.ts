@@ -359,7 +359,7 @@ assert.match(automatic, /context ━/);
 await waitFor("Automatic cleanup done");
 const wire = JSON.stringify(required(requests.at(-1)).messages);
 assert.match(wire, /CHECKPOINT_MARK/);
-assert.match(wire, /Applied: exclude .*automatic/);
+assert.match(wire, /Applied at this step: exclude .*automatic/);
 assert.doesNotMatch(wire, /OLD_LOG|pi-hand:edit-v1|editing its own context/);
 assert.match(
   await waitFor("The model edited its own context"),

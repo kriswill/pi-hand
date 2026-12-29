@@ -56,6 +56,7 @@ src/context/inspector.ts
 src/context/inventory.ts
 src/context/monitor.ts
 src/context/older.ts
+src/context/outcomes.ts
 src/context/pending.ts
 src/context/picker.ts
 src/context/pictx.ts

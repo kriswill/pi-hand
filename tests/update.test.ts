@@ -2,8 +2,15 @@ import { bunLayout } from "../tui/bun-update.ts";
 import { expect, test } from "bun:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { lookup, newer, updateLabel, updates } from "../tui/update.ts";
-import { globalTarget, launcherMatches } from "../tui/self-update.ts";
 import {
+  failureReason,
+  globalTarget,
+  launcherMatches,
+  systemInstall,
+} from "../tui/self-update.ts";
+import {
+  accessSync,
+  chmodSync,
   mkdtempSync,
   realpathSync,
   mkdirSync,
@@ -177,4 +184,148 @@ test("Bun global ownership requires a direct registry dependency, lock and match
   } finally {
     rmSync(prefix, { recursive: true, force: true });
   }
+});
+
+const refuse = (refused: Record<string, string>): typeof accessSync => {
+  return (path) => {
+    const code = refused[String(path)];
+    if (code) {
+      throw Object.assign(Error(code), { code });
+    }
+  };
+};
+const sudo = (folder: string, prefix: string) =>
+  `pi-hand is installed system-wide: you cannot write to ${JSON.stringify(folder)}. To update it, run:\n` +
+  `sudo npm install --global --prefix=${prefix} --ignore-scripts @kriswill/pi-hand@1.2.3`;
+
+test("only the scope and launcher folders must be writable for an npm upgrade", () => {
+  const prefix = realpathSync(mkdtempSync(join(tmpdir(), "pi-hand it's ")));
+  const modules = join(prefix, "lib/node_modules");
+  const scope = join(modules, "@kriswill");
+  const pkg = join(scope, "pi-hand");
+  const launchers = join(prefix, "bin");
+  const quoted = `'${prefix.replaceAll("'", String.raw`'\''`)}'`;
+  try {
+    for (const folder of [pkg, launchers]) {
+      mkdirSync(folder, { recursive: true });
+    }
+    expect(systemInstall(prefix, "1.2.3", false)).toBeUndefined();
+    for (const folder of [modules, pkg, scope, launchers]) {
+      chmodSync(folder, 0o555);
+      // Permission bits do not stop root, so refuse on its behalf.
+      const access =
+        process.getuid?.() === 0 ? refuse({ [folder]: "EACCES" }) : accessSync;
+      const needed = folder === scope || folder === launchers;
+      expect(systemInstall(prefix, "1.2.3", false, access)).toBe(
+        needed ? sudo(folder, quoted) : undefined,
+      );
+      expect(systemInstall(prefix, "1.2.3", true, access)).toBeUndefined();
+      chmodSync(folder, 0o755);
+    }
+  } finally {
+    rmSync(prefix, { recursive: true, force: true });
+  }
+});
+
+const check = (refused: Record<string, string>) =>
+  systemInstall("/opt/n", "1.2.3", false, refuse(refused));
+test("sudo is offered for EACCES and EPERM only, never on a read-only file system", () => {
+  const scope = "/opt/n/lib/node_modules/@kriswill";
+  for (const code of ["EACCES", "EPERM"]) {
+    expect(check({ "/opt/n/bin": code })).toBe(sudo("/opt/n/bin", "'/opt/n'"));
+  }
+  for (const code of ["ENOENT", "EIO"]) {
+    expect(check({ "/opt/n/bin": code })).toBeUndefined();
+    expect(check({ [scope]: code, "/opt/n/bin": "EACCES" })).toBe(
+      sudo("/opt/n/bin", "'/opt/n'"),
+    );
+  }
+  const readOnly =
+    'pi-hand cannot be updated here: "/opt/n/bin" is on a read-only file system. Use your original installer.';
+  expect(check({ "/opt/n/bin": "EROFS" })).toBe(readOnly);
+  expect(check({ [scope]: "EACCES", "/opt/n/bin": "EROFS" })).toBe(readOnly);
+});
+
+test("no command for a prefix that npm or a terminal reads differently", () => {
+  for (const part of [
+    "\u001B[31m",
+    "\n",
+    "\u009B",
+    "\u200B",
+    "\u202E",
+    "\u2028",
+    "\u00A0",
+    "\u3164",
+    "${HOME}",
+  ]) {
+    const prefix = `/opt/a${part}b`;
+    const told = (code: string) =>
+      systemInstall(
+        prefix,
+        "1.2.3",
+        false,
+        refuse({ [join(prefix, "bin")]: code }),
+      );
+    expect(told("EACCES")).toBe(
+      "pi-hand is installed system-wide: you cannot write to its folder. The path has characters that are not safe to show in a command. Use your original installer.",
+    );
+    expect(told("EROFS")).toBe(
+      "pi-hand cannot be updated here: its folder is on a read-only file system. Use your original installer.",
+    );
+  }
+  // Ordinary spaces, other scripts and a lone dollar sign stay exact.
+  expect(
+    systemInstall(
+      "/opt/é $x",
+      "1.2.3",
+      false,
+      refuse({ "/opt/é $x/bin": "EACCES" }),
+    ),
+  ).toBe(sudo("/opt/é $x/bin", "'/opt/é $x'"));
+});
+
+test("only short E codes and SIG names are accepted as a reason", () => {
+  const long = `E${"A".repeat(25)}`;
+  for (const [stderr, more, reason] of [
+    ["npm error code NPM_TOKEN\n", { status: 1 }, "exit code 1"],
+    [`npm error code ${long}\n`, { status: 1 }, "exit code 1"],
+    [`npm error code ${long.slice(1)}\n`, { code: "ENOENT" }, "ENOENT"],
+    [`npm error code ${long.slice(0, 25)}\n`, {}, long.slice(0, 25)],
+    ["npm error code ERR_SOCKET_TIMEOUT\n", {}, "ERR_SOCKET_TIMEOUT"],
+    ["", { code: "SECRET", status: 2 }, "exit code 2"],
+    ["", { code: long, signal: "SIGKILL" }, "SIGKILL"],
+    ["", { code: "ENOENT\nSECRET" }, "an unknown error"],
+    ["", { signal: "SECRET" }, "an unknown error"],
+    ["", { signal: `SIG${"A".repeat(11)}` }, "an unknown error"],
+  ] as const) {
+    expect(failed(stderr, more)).toBe(`Reason: npm failed with ${reason}.`);
+  }
+});
+
+const failed = (stderr: string, more: object = { status: 243 }) =>
+  failureReason("npm", Object.assign(Error(stderr), { stderr, ...more }));
+test("a failed installer is reduced to one code, never its log", () => {
+  const secret = "npm error //registry.npmjs.org/:_authToken=npm_SECRET\n";
+  for (const [stderr, code] of [
+    [`${secret}npm error code EACCES\nnpm error syscall rename\n`, "EACCES"],
+    ["npm ERR! code ENOSPC\r\n", "ENOSPC"],
+    ["npm \u001B[31merror\u001B[39m \u001B[94mcode\u001B[39m E404\n", "E404"],
+    ["error: ENOSPC: no space left on device", "ENOSPC"],
+    ["error: ENOENT: no such file or directory", "ENOENT"],
+    ["npm error code CERT_HAS_EXPIRED\n", "CERT_HAS_EXPIRED"],
+    ["npm error code CERT_SECRET\n", "exit code 243"],
+    [secret, "exit code 243"],
+    ["npm error code npm_SECRET\n", "exit code 243"],
+  ] as const) {
+    expect(failed(stderr)).toBe(`Reason: npm failed with ${code}.`);
+  }
+  expect(failed("", { code: "ETIMEDOUT", status: null })).toBe(
+    "Reason: npm failed with ETIMEDOUT.",
+  );
+  expect(failed("", { status: null, signal: "SIGKILL" })).toBe(
+    "Reason: npm failed with SIGKILL.",
+  );
+  expect(failureReason("bun", Error(secret))).toBe(
+    "Reason: bun failed with an unknown error.",
+  );
 });

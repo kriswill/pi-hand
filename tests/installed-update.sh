@@ -3,7 +3,7 @@
 set -euo pipefail
 # Pi and pi-hand resolve paths; macOS temporary directories are symlinked.
 work=$(cd "$(mktemp -d)" && pwd -P)
-trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; rm -rf -- "$work"' EXIT
+trap 'tmux -S "$work/socket" kill-server 2>/dev/null || :; chmod -f u+w "$work/test prefix/"{bin,lib/node_modules,lib/node_modules/@kriswill/pi-hand} || :; rm -rf -- "$work"' EXIT
 archive=${1:-dist/npm/pi-hand.tgz}
 bash tests/bun-launcher.sh "$archive"
 prefix="$work/test prefix"
@@ -34,6 +34,10 @@ else {
   assert.equal(args.at(-1),'@kriswill/pi-hand@99.0.0');
   for (const flag of ['--ignore-scripts','--global',`--prefix=${prefix}`,'--registry=https://registry.npmjs.org/']) assert(args.includes(flag));
   fs.writeFileSync(process.env.HOME+'/install','called',{flag:'wx'});
+  if (process.env.FAIL) {
+    console.error(`npm error token npm_SECRET\n${process.env.FAIL}`);
+    process.exit(7);
+  }
   const root = prefix+'/lib/node_modules/@kriswill/pi-hand';
   fs.writeFileSync(root+'/package.json',JSON.stringify({...require(root+'/package.json'),version:'99.0.0'}));
   if (!process.env.STALE) fs.writeFileSync(root+'/bin/pi-hand.mjs',"console.log('pi-hand 99.0.0')");
@@ -81,6 +85,62 @@ wait_for 'Type yes'
 tm send-keys Enter
 wait_for 'RESULT=0'
 [[ $screen == *Cancelled* && ! -e install ]]
+# A folder of another user: no question, no npm install, the command instead.
+# Permission bits do not stop root, so refuse on its behalf.
+cat > "$work/denied.mjs" <<'JS'
+import fs from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
+const access = fs.accessSync;
+fs.accessSync = (path,mode) => {
+  const code = process.env.DENIED || (process.getuid() === 0 && 'EACCES');
+  if (code && path === process.env.PREFIX+'/bin') throw Object.assign(Error(code),{code});
+  access(path,mode);
+};
+syncBuiltinESMExports();
+JS
+chmod a-w "$prefix/bin"
+tm respawn-pane -k "NODE_OPTIONS=\"--import \$HOME/../denied.mjs\" $cmd"
+wait_for 'RESULT='
+chmod u+w "$prefix/bin"
+screen=$(tm capture-pane -pJ)
+[[ $screen == *"pi-hand is installed system-wide: you cannot write to \"$prefix/bin\". To update it, run:"* ]] || { echo "$screen"; exit 1; }
+[[ $screen == *"sudo npm install --global --prefix='$prefix' --ignore-scripts @kriswill/pi-hand@99.0.0"*'RESULT=1'* ]]
+[[ $screen != *'Type yes'* && $screen != *'Update failed'* && ! -e install ]]
+# npm replaces the package from its scope folder: these two may be read-only.
+chmod a-w "$modules" "$pkg"
+tm respawn-pane -k "$cmd"
+wait_for 'Type yes'
+tm send-keys Enter
+wait_for 'RESULT=0'
+chmod u+w "$modules" "$pkg"
+denied='NODE_OPTIONS="--import $HOME/../denied.mjs"'
+tm respawn-pane -k "DENIED=ENOENT $denied $cmd"
+wait_for 'Type yes'
+tm send-keys Enter
+wait_for 'RESULT=0'
+tm respawn-pane -k "DENIED=EROFS $denied $cmd"
+wait_for 'RESULT=1'
+screen=$(tm capture-pane -pJ)
+[[ $screen == *"\"$prefix/bin\" is on a read-only file system. Use your original installer."* && $screen != *sudo* && $screen != *'Type yes'* ]] || { echo "$screen"; exit 1; }
+# npm would expand this prefix.
+odd="$work/odd \${HOME}"
+cp -RP "$prefix" "$odd"
+ln -sfn "$odd/lib/node_modules/@kriswill/pi-hand/bin/pi-hand.mjs" "$odd/bin/pi-hand"
+tm respawn-pane -k "export PREFIX='$odd'; DENIED=EACCES $denied $cmd"
+wait_for 'RESULT=1'
+screen=$(tm capture-pane -pJ)
+[[ $screen == *'not safe to show in a command. Use your original installer.'* && $screen != *sudo* && $screen != *'Type yes'* ]] || { echo "$screen"; exit 1; }
+rm -r "$odd"
+[[ ! -e install ]]
+for failure in 'npm error code EACCES|EACCES' 'npm error other|exit code 7' 'npm error code NPM_SECRET|exit code 7'; do
+  tm respawn-pane -k "FAIL='${failure%|*}' $cmd"
+  wait_for 'Type yes'
+  tm send-keys yes Enter
+  wait_for 'RESULT=1'
+  [[ -f install && $screen == *'Update failed. Check pi-hand --version and use your original installer.'*"Reason: npm failed with ${failure#*|}."* && $screen != *SECRET* ]] || { echo "$screen"; exit 1; }
+  rm install
+done
+echo 'Packed update: system-wide install explained, npm failure reduced to its code.'
 for stale in 1 ''; do
   tm respawn-pane -k "STALE=$stale $cmd"
   wait_for 'Type yes'
@@ -118,6 +178,7 @@ if [ "$1" != add ]; then
 fi
 [ "$*" = 'add --global --exact --ignore-scripts --registry=https://registry.npmjs.org/ @kriswill/pi-hand@99.0.0' ]
 [ "$(cd "$HOME" && pwd -P)" = "$(pwd -P)" ] && [ -z "${NODE_OPTIONS:-}${PREFIX:-}" ] || exit 1
+if [ -e "$BUN_INSTALL/fail" ]; then echo 'error: ENOSPC: npm_SECRET' >&2; exit 1; fi
 cd "$BUN_INSTALL/install/global"
 (set -C; echo called > called)
 echo '{"dependencies":{"@kriswill/pi-hand":"99.0.0"}}' >package.json
@@ -191,6 +252,13 @@ wait_for 'Type yes'
 tm send-keys Enter
 wait_for 'RESULT=0'
 [[ $screen == *Cancelled* && ! -e $global/called ]]
+touch "$bun_prefix/fail"
+tm respawn-pane -k "$cmd"
+wait_for 'Type yes'
+tm send-keys yes Enter
+wait_for 'RESULT=1'
+[[ $screen == *'Update failed.'*'Reason: bun failed with ENOSPC.'* && $screen != *SECRET* && ! -e $global/called ]]
+rm "$bun_prefix/fail"
 tm respawn-pane -k "$cmd"
 wait_for 'Type yes'
 mv "$bun_prefix/bin/pi-hand" "$bun_prefix/bin/other"

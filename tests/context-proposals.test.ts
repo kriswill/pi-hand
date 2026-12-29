@@ -138,10 +138,18 @@ async function trial(mode: string, during?: string) {
   await p.commit(messages, ctx);
   const resolved = () =>
     p.report(project(readView(manager), messages)?.messages ?? messages, ctx);
-  if (mode === "retry" || mode === "denied") {
+  if (mode === "denied") {
+    // The default profile derives its text from the branch instead.
+    const shown = () => p.show(readView(manager), messages, ctx);
+    const first = shown();
+    expect(JSON.stringify(first.at(-1))).toContain("Not applied.");
+    await p.commit(messages, ctx);
+    expect(shown()).toEqual(first);
+    expect(resolved()).toBeUndefined();
+  } else if (mode === "retry") {
     const first = resolved();
     expect(JSON.stringify(first?.messages?.at(-1))).toContain(
-      mode === "retry" ? "Applied: exclude" : "Not approved.",
+      "Applied: exclude",
     );
     expect(JSON.stringify(messages.at(-1))).toContain("not an approval");
     await p.commit(messages, ctx);

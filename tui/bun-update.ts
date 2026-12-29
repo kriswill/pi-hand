@@ -85,6 +85,7 @@ export function bunInstall(prefix: string, binary: string, target: string) {
       ],
       {
         cwd,
+        encoding: "utf8",
         env: { HOME: cwd, BUN_INSTALL: prefix },
         timeout: 120_000,
         stdio: ["ignore", "pipe", "pipe"],
