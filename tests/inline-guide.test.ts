@@ -248,6 +248,9 @@ const editable = {
   attempts: 0,
   images: false,
 };
+const custom = 'pictx.introduction="Retain the measurements you still need."';
+const notesOnly =
+  /Status notes|until compact|LARGE|REVIEW|HIGH|pressure pending/u;
 const rule = (text: string) => {
   const line = text
     .split("\n")
@@ -256,21 +259,27 @@ const rule = (text: string) => {
   return required(line[0]);
 };
 test("the default instructions say who compacts, and never to fill the context for it", async () => {
-  const config = await parseGuide("");
   const paused = { ...editable, edit: false, paused: true };
-  const cases: Array<[string, boolean, boolean]> = [
-    // text, may edit, may name /compact
-    [renderGuide(config, editable, true), true, true],
-    [renderGuide(config, paused, true), false, true],
-  ];
-  for (const standalone of [true, false]) {
+  // text, may edit, may name /compact, telemetry at launch
+  const cases: Array<[string, boolean, boolean, boolean]> = [];
+  for (const telemetry of [true, false]) {
+    for (const toml of ["", custom]) {
+      const config = await parseGuide(toml);
+      cases.push(
+        [renderGuide(config, editable, telemetry), true, true, telemetry],
+        [renderGuide(config, paused, telemetry), false, true, telemetry],
+      );
+    }
     for (const edit of [true, false]) {
       for (const command of [true, false]) {
-        cases.push([unguided(standalone, edit, true, command), edit, command]);
+        cases.push(
+          [unguided(true, edit, telemetry, command), edit, command, telemetry],
+          [unguided(false, edit, telemetry, command), edit, command, telemetry],
+        );
       }
     }
   }
-  for (const [text, edit, command] of cases) {
+  for (const [text, edit, command, telemetry] of cases) {
     const said = rule(text);
     expect(said.split(/\s+/u).length).toBeLessThanOrEqual(80);
     expect(said).toContain("Only Pi, on its own, or the person");
@@ -284,8 +293,16 @@ test("the default instructions say who compacts, and never to fill the context f
     );
     expect(said.includes("with pictx. That is not compaction.")).toBe(edit);
     // True with a line on every call, with rare notices and with none.
-    expect(text).toContain("Status notes from pi-hand may or may not appear.");
     expect(text).not.toMatch(/per-call|every call|each call|will warn/iu);
+    // The notes have their own line, and only the launch setting decides it.
+    const notes = text
+      .split("\n")
+      .filter((l) =>
+        l.startsWith("Status notes from pi-hand may or may not appear."),
+      );
+    expect(notes).toHaveLength(telemetry ? 1 : 0);
+    expect(said).not.toMatch(notesOnly);
+    expect(notesOnly.test(text)).toBe(telemetry);
   }
 });
 test("every signal a session can receive is explained, and no other", async () => {
@@ -304,24 +321,30 @@ test("every signal a session can receive is explained, and no other", async () =
   expect(readonly).toContain("until compact");
   expect(readonly).not.toMatch(/LARGE|REVIEW|HIGH|pressure pending/u);
 });
+test("a custom introduction replaces only the introduction", async () => {
+  const text = "Retain the measurements you still need.";
+  const plain = await parseGuide(""),
+    own = await parseGuide(custom);
+  for (const telemetry of [true, false]) {
+    expect(renderGuide(own, editable, telemetry)).toBe(
+      renderGuide(plain, editable, telemetry).replace(
+        plain.introduction,
+        () => text,
+      ),
+    );
+  }
+});
 test("an opt-out receives no compaction or signal instructions", async () => {
   const fresh = /ompact|your job|LARGE|REVIEW|HIGH|pressure/u;
-  for (const toml of [
-    'pictx.guide="off"',
-    'pictx.guide="first-call"',
-    'pictx.introduction="Retain the measurements you still need."',
-  ]) {
+  for (const toml of ['pictx.guide="off"', 'pictx.guide="first-call"']) {
     const config = await parseGuide(toml);
     for (const edit of [true, false]) {
-      const text = renderGuide(config, { ...editable, edit }, true);
-      expect(text.replace(opening, "")).not.toMatch(fresh);
+      for (const telemetry of [true, false]) {
+        const text = renderGuide(config, { ...editable, edit }, telemetry);
+        expect(text.replace(opening, "")).not.toMatch(fresh);
+      }
     }
   }
-  const config = await parseGuide("");
-  expect(renderGuide(config, editable, false)).not.toMatch(fresh);
-  // Without telemetry the 0.6.1 text stays, byte for byte.
-  expect(unguided(false, true, false)).toBe(PREAMBLE + old061.edit);
-  expect(unguided(false, false, false)).toBe(PREAMBLE + old061.readonly);
 });
 test("a resumed 0.6.1 preamble is still recognized, and so is the new one", () => {
   const texts = [PREAMBLE, STANDALONE_PREAMBLE].flatMap((prefix) => [
@@ -333,10 +356,12 @@ test("a resumed 0.6.1 preamble is still recognized, and so is the new one", () =
       texts.push(
         unguided(standalone, edit, true, true),
         unguided(standalone, edit, true, false),
+        unguided(standalone, edit, false, true),
+        unguided(standalone, edit, false, false),
       );
     }
   }
-  expect(new Set(texts).size).toBe(12);
+  expect(new Set(texts).size).toBe(20);
   const active = system("ACTIVE");
   for (const text of texts) {
     expect(projectGuide([system(text), active])).toEqual([

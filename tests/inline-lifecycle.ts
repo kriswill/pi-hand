@@ -150,7 +150,7 @@ async function midRun(send: ReturnType<typeof promptFor>) {
     },
     {
       first: reading("0.9%"),
-      second: reading("0.4%"),
+      second: reading("0.5%"),
       preview: true,
       notes: 0,
     },
