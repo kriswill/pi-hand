@@ -12,9 +12,11 @@ const singleEdit =
 export function named(command: string) {
   if (command.startsWith("pictx tidy ")) {
     const targets = tidyItems(command)?.map((item) => {
-      const parts: Array<unknown> = Array.isArray(item) ? item : [item];
-      const [id, text, ...rest] = parts;
-      return { id: rest.length ? undefined : id, text };
+      const pair: Array<unknown> = Array.isArray(item)
+        ? item
+        : [item, undefined];
+      const [id, text] = pair;
+      return { id: pair.length === 2 ? id : undefined, text };
     });
     return { action: "tidy", targets };
   }

@@ -24,6 +24,7 @@ type Saved = {
   command?: string;
   text?: string;
   isError?: boolean;
+  toolName?: string;
   // Real models often reason or write beside the call.
   prose?: boolean;
   twice?: boolean;
@@ -45,6 +46,7 @@ function saved(change: Saved = {}) {
       ...result,
       toolCallId: "edit",
       isError: change.isError ?? false,
+      toolName: change.toolName ?? "bash",
       content: text(change.text ?? pendingResult),
     },
   });
@@ -156,6 +158,7 @@ test("results that do not match exactly keep their saved text", async () => {
     { command: "pictx apply extra" },
     { text: `${pendingResult} ` },
     { isError: true },
+    { toolName: "read" },
     { twice: true },
   ]) {
     const manager = saved(change);
@@ -203,6 +206,8 @@ test("only the model's own matching decision counts as approval", async () => {
     ["pictx exclude id-1", { origin: "model" }],
     ["pictx exclude id-9", model],
     ["pictx restore id-1", model],
+    // An exported copy holds summaries only.
+    ["pictx apply", model],
   ] as const) {
     const manager = saved({ command });
     decide(manager, data);
@@ -257,6 +262,7 @@ test("a group counts only for a command with the same IDs, order and texts", asy
     '[["id-3","Passed"],"id-1"]',
     '["id-1",["id-3","Failed"]]',
     '["id-1","id-3"]',
+    '[["id-1"],["id-3","Passed"]]',
     '["id-1",["id-3","Passed","id-3"]]',
     '["id-1",["id-9","Passed"]]',
     '["id-1",["id-3","Passed"],"id-5"]',
@@ -277,6 +283,7 @@ test("a single edit counts only for its own ID and text", async () => {
     ["pictx summarize id-3 see id-1", text(pendingResult)],
     ["pictx summarize id-1 see id-3", text(pendingResult)],
     ['pictx tidy [["id-1","see id-1"]]', text(pendingResult)],
+    ["pictx apply", applied("summary (1 Bash pair, confirmed)")],
   ] as const) {
     const manager = saved({ command });
     decide(manager, summary);

@@ -311,6 +311,9 @@ test("a failed installer is reduced to one code, never its log", () => {
     ["npm ERR! code ENOSPC\r\n", "ENOSPC"],
     ["npm \u001B[31merror\u001B[39m \u001B[94mcode\u001B[39m E404\n", "E404"],
     ["error: ENOSPC: no space left on device", "ENOSPC"],
+    ["error: ENOENT: no such file or directory", "ENOENT"],
+    ["npm error code CERT_HAS_EXPIRED\n", "CERT_HAS_EXPIRED"],
+    ["npm error code CERT_SECRET\n", "exit code 243"],
     [secret, "exit code 243"],
     ["npm error code npm_SECRET\n", "exit code 243"],
   ] as const) {

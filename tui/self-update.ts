@@ -105,6 +105,12 @@ export class InstallFailure extends Error {
     );
   }
 }
+const certificate =
+  "CERT_HAS_EXPIRED|SELF_SIGNED_CERT_IN_CHAIN|DEPTH_ZERO_SELF_SIGNED_CERT|UNABLE_TO_GET_ISSUER_CERT_LOCALLY|UNABLE_TO_VERIFY_LEAF_SIGNATURE";
+const npmCode = new RegExp(
+  `^npm (?:error|ERR!) code (E[A-Z0-9_]{1,24}|${certificate})\\s*$`,
+  "m",
+);
 // The error repeats the installer's whole log, which can hold credentials.
 // Name only its code.
 export function failureReason(manager: string, error: unknown) {
@@ -115,9 +121,11 @@ export function failureReason(manager: string, error: unknown) {
   const log = clean(text("stderr", /./));
   const status = field(error, "status");
   const reason =
-    /^npm (?:error|ERR!) code (E[A-Z0-9_]{1,24})\s*$/m.exec(log)?.[1] ||
+    npmCode.exec(log)?.[1] ||
     text("code", /^E[A-Z0-9_]{1,24}$/) ||
-    /\b(?:EACCES|EPERM|ENOSPC|EROFS)\b/.exec(log)?.[0] ||
+    /\b(?:EACCES|EPERM|ENOSPC|EROFS|ENOENT|ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT)\b/.exec(
+      log,
+    )?.[0] ||
     (typeof status === "number"
       ? `exit code ${status}`
       : text("signal", /^SIG[A-Z0-9]{1,10}$/)) ||

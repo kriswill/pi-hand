@@ -88,7 +88,7 @@ On a cache miss, `build`, `terminal` and `development` start independently. Afte
 - `packages` downloads the same tarball and the Windows ZIP with its checksum. It installs pinned stock Pi for npm integration and checks the Windows installer on Linux.
 - The checkout-free `consumer` matrix tests fresh installs on Ubuntu and Windows. macOS does not qualify a release: GitHub often has no Mac free. [Nightly coverage](#nightly-and-manual-coverage) tests it.
 
-The `qualified` job requires all of them. An uploaded artifact alone is never a pass. The PR path remains the `linux` check and does not upload artifacts.
+The `qualified` job requires all of them. An uploaded artifact alone is never a pass. Pull requests run the `linux` check and, beside it, the terminal and development suites. They upload no artifacts and never qualify a release.
 
 Locally, `bun run ci` runs the same tasks sequentially with one temporary stock Pi. Rerun `ci:build` after source changes before testing distributions. Use the `ci:*` commands locally; the internal `scripts/ci.sh task` interface expects GitHub to have set up the job environment. The local consumer checks only the current host, not the native Windows installer. Hosted Linux jobs install only missing system tools (`zip` for building, `tmux` for `development`, `installed`, `packages` and the pull request suites; the terminal job uses [Ghostty VT](DEVELOPMENT.md#terminal-integration)).
 

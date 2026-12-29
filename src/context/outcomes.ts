@@ -36,6 +36,7 @@ export function outcomes(
       : branch.flatMap((entry, i) =>
           entry.type === "message" &&
           entry.message.role === "toolResult" &&
+          entry.message.toolName === "bash" &&
           entry.id !== asking() &&
           entry.message.isError === false &&
           isDeepStrictEqual(entry.message.content, pendingContent)
@@ -94,13 +95,13 @@ function requested(command: string, data: unknown) {
     id: field(target, "id"),
     text: field(target, "text"),
   }));
-  return (
-    command === "pictx apply" ||
-    isDeepStrictEqual(named(command), {
-      action: field(data, "action"),
-      targets,
-    })
-  );
+  // An exported copy holds summaries only.
+  return command === "pictx apply"
+    ? targets.every((target) => typeof target.text === "string")
+    : isDeepStrictEqual(named(command), {
+        action: field(data, "action"),
+        targets,
+      });
 }
 const modelDecision = (entry: SessionEntry | undefined): entry is CustomEntry =>
   entry?.type === "custom" &&
