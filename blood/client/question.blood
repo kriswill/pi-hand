@@ -28,19 +28,24 @@ fn watch_question(mut a: App) {
     // Yes or no starts at No. In a list the user has to pick first.
     if q.sure { a.picked = .Some(0) }
     if !a.trusting.is_empty() { a.picked = .Some(DECLINE) }
+    if takes_text(q) || q.kind == .Model { begin_answer(mut a, q) }
     a.deadline = if q.limit == 0 { std.u64.MAX } else { a.now + std.num.min(q.limit, 86_400_000) * 1_000_000 }
 }
 
 /// Every key goes to the question while there is one.
-fn question_key(mut a: App, code: u32, mods: u8) -> tui.Action {
+fn question_key(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
     if code == terminal.KEY_ESCAPE && !a.trusting.is_empty() { return .Quit }
     if a.now < a.quiet_until { return .Redraw }
     if code == terminal.KEY_ESCAPE {
         answer_question(mut a, .None)
         return .Redraw
     }
-    let n = match a.chat.asked { .Some(q) => q.options.len(), .None => 0 }
     // Nobody can agree to what they could not read.
+    if a.chat.asked.clone() is .Some(q) && (takes_text(q) || q.kind == .Model) {
+        if a.readable { answer_key(mut a, q, code, mods, kind) }
+        return .Redraw
+    }
+    let n = match a.chat.asked { .Some(q) => q.options.len(), .None => 0 }
     if !a.readable || n == 0 || (mods != 0 && code != terminal.KEY_TAB) { return .Redraw }
     if code == terminal.KEY_ENTER {
         let picked = a.picked
@@ -98,7 +103,9 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     let (title, message) = parts(q)
     // The border, two blank rows and the keys.
     let needs = 5 + height(title, body) + height(message, body)
-    if q.sure { needs += 1 } else { for o in q.options { needs += height(o, body - 5) } }
+    let typing = takes_text(q)
+    let field = field_rows(a, q, v.height())
+    if typing { needs += field.to_i64() } else if q.sure { needs += 1 } else { for o in q.options { needs += height(o, body - 5) } }
     a.readable = v.width() >= NARROWEST && needs <= v.height().to_i64()
     if !a.readable {
         a.typed = ""
@@ -138,7 +145,9 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
                 v.text_untrusted(message, .{ width: .Fill, wrap: true })
             }
             v.text(" ")
-            if q.sure {
+            if typing {
+                draw_field(mut a, mut v, q, field)
+            } else if q.sure {
                 v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false, faint, tui.Color {}) } }
             } else {
                 for i in 0..q.options.len() {
@@ -155,7 +164,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
                 }
             }
         } else {
-            v.text(if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
+            v.text(if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
         }
     }
 }

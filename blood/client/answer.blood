@@ -1,0 +1,137 @@
+/// Questions that take text, and the model's own: tui/feedback.ts and questionInput in
+/// tui/dialog.ts. What the user types goes to a field of its own, so the draft stays.
+namespace client
+
+/// So long after it has come, an Enter was meant for the prompt.
+const STARTLED: u64 = 400_000_000
+const LIMIT: u64 = 500
+const PANEL: u64 = 34
+
+fn takes_text(q: chat.Question) -> bool { q.kind == .Line || q.kind == .Page || (q.kind == .Model && q.options.is_empty()) }
+
+/// The model's question leaves the conversation on screen.
+fn beside_chat(a: App) -> bool { match a.chat.asked { .Some(q) => q.kind == .Model, .None => false } }
+
+fn begin_answer(mut a: App, q: chat.Question) {
+    a.answer = if q.kind == .Page { tui.TextInputState.multiline() } else { tui.TextInputState.single_line() }
+    if !q.prefill.is_empty() { a.answer.set_text(q.prefill.clone()) }
+    if q.kind == .Model && !q.options.is_empty() { a.picked = .Some(0) }
+    a.startled_until = a.now + STARTLED
+}
+
+/// Only what could stand on one line goes to the model.
+fn sayable(s: str) -> str {
+    let out = ""
+    for c in s.chars() { if label.is_control(c) || label.is_format(c) || c == 0x2028 || c == 0x2029 { out.push(" ") } else { out.push_char(c) } }
+    out
+}
+
+fn too_long(a: App) -> bool { units(a.answer.text()) > LIMIT }
+
+/// As JavaScript counts them.
+fn units(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xffff { 2 } else { 1 } }
+    n
+}
+
+fn send_answer(mut a: App, q: chat.Question) {
+    if a.now < a.startled_until { return }
+    let text = a.answer.text()
+    if q.kind == .Model {
+        if q.options.is_empty() {
+            text = label.trim(sayable(text)).clone()
+            if text.is_empty() || units(text) > LIMIT { return }
+        } else {
+            let .Some(i) = a.picked else { return }
+            text = q.options[i].clone()
+        }
+    } else if q.hint.starts_with(REVIEW) {
+        // Typed approval of exactly these words. Anything else is none.
+        let approved = text == "yes" && label.clean(q.title) == q.title
+        if !approved {
+            a.chat.answer(.None)
+            return close_question(mut a)
+        }
+        text = approval(q.hint, q.title)
+    }
+    a.chat.answer_text(text)
+    close_question(mut a)
+}
+
+const REVIEW: str = "pi-hand-review-v1:"
+
+/// `response` in src/context/batch.ts.
+fn approval(challenge: str, title: str) -> str { "yes:${std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(std.json.encode<Vec<str>>([challenge.clone(), title.clone()]))))}" }
+
+/// A key while such a question is open. Escape has been handled.
+fn answer_key(mut a: App, q: chat.Question, code: u32, mods: u8, kind: u8) {
+    if code == terminal.KEY_ENTER && mods == 0 {
+        if kind == terminal.KEY_PRESS { send_answer(mut a, q) }
+        return
+    }
+    if takes_text(q) {
+        // Alt+Enter is a new line, as in the prompt.
+        let _ = a.answer.handle_key(tui.KeyEvent { code, mods, kind })
+        return
+    }
+    let n = q.options.len()
+    let at = a.picked ?? 0
+    if code == terminal.KEY_UP { a.picked = .Some(at - std.num.min(at, 1)) }
+    if code == terminal.KEY_DOWN || code == terminal.KEY_TAB { a.picked = .Some((at + 1) % n) }
+    if mods == 0 && code >= '1' && code < '1' + n.to_u32() { a.picked = .Some((code - '1').to_u64()) }
+}
+
+/// The rows of the model's question that replace the prompt, without the line above.
+fn panel_height(a: App, width: u16) -> i64 {
+    let .Some(q) = a.chat.asked else { return 0 }
+    let room = std.num.max(width.to_u64(), 12) - 4
+    let rows = height(q.title, room) + height(panel_hint(a, q), room)
+    if q.options.is_empty() { rows += 1 } else { for o in q.options { rows += height(o, room - 5) } }
+    rows
+}
+
+fn panel_hint(a: App, q: chat.Question) -> str {
+    if too_long(a) { "Feedback is limited to $LIMIT characters · Esc skips" } else if q.options.is_empty() { "Enter sends to model · Esc skips" } else { "↑↓ or number to choose · Enter sends to model · Esc skips" }
+}
+
+fn panel_fits(a: App, width: u16, high: u16) -> bool { width.to_u64() >= PANEL && panel_height(a, width) <= high.to_i64() - 5 }
+
+fn draw_panel(mut a: App, mut v: tui.View<Msg>) {
+    let .Some(q) = a.chat.asked.clone() else { return }
+    let accent = styled(a, ink.plain(.Accent))
+    let faint = styled(a, ink.plain(.Muted))
+    let line = styled(a, ink.plain(.Dim))
+    a.readable = panel_fits(a, v.width(), v.height())
+    let title = " Model question "
+    v.rich(.{ width: .Fill }) { mut v =>
+        v.span("──", line)
+        v.span(title, accent)
+        v.span(std.text.repeat("─", std.num.max(v_width(a), 20) - title.len() - 2), line)
+    }
+    if !a.readable {
+        v.text("Resize for feedback · Esc skips", .{})
+        return
+    }
+    let hint = panel_hint(a, q)
+    v.col(tui.Box { width: .Fill, padding: tui.Insets.x(2) }) { mut v =>
+        v.text_untrusted(q.title, .{ width: .Fill, wrap: true })
+        if q.options.is_empty() {
+            tui.text_input(mut v, "answer", mut a.answer, "Type your feedback", .{ height: .Fixed(1) })
+        } else {
+            for i in 0..q.options.len() { option(mut v, q, i, a.picked, true, faint, accent.foreground) }
+        }
+        v.text(hint, .{ width: .Fill, wrap: true, foreground: faint.foreground, dim: faint.dim })
+    }
+}
+
+fn v_width(a: App) -> u64 { a.width.to_u64() }
+
+/// Below the words of another question, in its card.
+fn draw_field(mut a: App, mut v: tui.View<Msg>, q: chat.Question, rows: u16) {
+    let hint = if q.hint.is_empty() || q.hint.starts_with(REVIEW) || label.trim(q.hint).lower() == "yes" { "" } else { "Hint: ${label.one_line(q.hint)}" }
+    tui.text_input(mut v, "answer", mut a.answer, hint, .{ height: .Fixed(rows) })
+}
+
+/// The rows that the field takes.
+fn field_rows(a: App, q: chat.Question, high: u16) -> u16 { if q.kind == .Page { std.num.clamp(a.answer.line_count(), 3, std.num.max(high.to_u64() / 3, 3)).to_u16() } else { 1 } }

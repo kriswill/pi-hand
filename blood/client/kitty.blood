@@ -103,7 +103,7 @@ pub fn App.shows_pictures(a: App) -> bool { a.sent.any { s => s.at.is_some() } }
 /// Where each picture is on the screen now.
 fn spots(a: App) -> Vec<(u64, Spot)> {
     let out: Vec<(u64, Spot)> = []
-    if a.chat.asked.is_some() { return out }
+    if a.chat.asked.is_some() && !beside_chat(a) { return out }
     let shown = a.list.visible_range(a.rows, 0)
     for i in shown.first..shown.end {
         let .Some(p) = a.units[i].picture else { continue }

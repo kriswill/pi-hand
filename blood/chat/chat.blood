@@ -26,6 +26,11 @@ pub struct Place { pub id: str, pub name: str, pub file: str }
 @derive(Eq)
 pub struct Held { pub session: str, pub text: str, pub uncertain: bool }
 
+/// What a question takes: yes or no, one of a list, a line, or a longer text. The last is
+/// the model's own, through our extension: one of a list, or a line without one.
+@derive(Eq, Copy)
+pub enum Kind { Sure, List, Line, Page, Model }
+
 /// A question that an extension waits on. Nothing in it is ours.
 @derive(Eq)
 pub struct Question {
@@ -38,6 +43,12 @@ pub struct Question {
     pub sure: bool,
     /// Milliseconds after which nobody waits any more. 0 is never.
     pub limit: u64,
+    pub kind: Kind = .List,
+    /// What a text starts with, and what it may look like.
+    pub prefill: str = "",
+    pub hint: str = "",
+    /// Our extension takes its question back by this.
+    pub token: str = "",
 }
 
 @derive(Eq)
@@ -837,6 +848,31 @@ pub fn Chat.answer(mut c: Chat, picked: Option<u64>) {
     c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(q.id)},$said}")
 }
 
+/// The same for one that takes text, as the user typed it.
+pub fn Chat.answer_text(mut c: Chat, said: str) {
+    let .Some(q) = std.mem.replace(mut c.asked, .None) else { return }
+    c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(q.id)},\"value\":${quoted(said)}}")
+}
+
+const ASKED: str = "pi-hand:question-v1"
+
+/// The model asks. Our extension has checked what it asks.
+fn model_asks(mut c: Chat, r: std.json.Cursor) {
+    let given = choices(r)
+    let id = text(r, "id")
+    if c.asked.is_some() {
+        // So that the model learns why there is no answer.
+        c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(id)},\"value\":\"\\u0000busy\"}")
+        return
+    }
+    let payload = std.json.Cursor.new(if given.len() == 2 { given[1] } else { "{}" })
+    let options: Vec<str> = []
+    each(payload, "choices") { x => options.push(label.one_line(std.json.Cursor.as_str(x) ?? "")) }
+    let title = label.one_line(text(payload, "text"))
+    if label.is_blank(title) || options.len() == 1 || options.len() > 5 || options.any({ o => label.is_blank(o) }) { return cancel(mut c, id) }
+    c.asked = .Some(Question { id, title, message: "", options, sure: false, limit: number(r, "timeout"), kind: .Model, token: given[0].clone() })
+}
+
 /// A picture that the model shows with our Bash. The model does not get it.
 fn show_picture(mut c: Chat, payload: str) {
     let p = std.json.Cursor.new(payload)
@@ -857,8 +893,8 @@ fn can_ask(r: std.json.Cursor) -> bool {
     text(r, "method") == "confirm" || (!title.starts_with("pi-hand:") && !choices(r).is_empty())
 }
 
-/// Text cannot be asked for yet, nor what our extension shows as a page. Cancel the others: an unanswered request
-/// would leave the extension waiting.
+/// What our extension shows as a page cannot be asked for yet. Cancel it: an unanswered
+/// request would leave the extension waiting.
 fn dialog(mut c: Chat, r: std.json.Cursor) {
     if asks_waiting(mut c, r) { return }
     match text(r, "method") {
@@ -868,13 +904,20 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
             if key == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
             // The model has changed the client or its extension, and asks for a restart.
             if key == "pi-hand:dev-reload" && c.running && text(r, "statusText") == c.place.id { c.wants_reload = true }
+            // Its question is over: answered, or its time is up.
+            if key == ASKED && c.asked is .Some(q) && q.kind == .Model && q.token == text(r, "statusText") { c.asked = .None }
             if key == "pi-hand:show-v1" { show_picture(mut c, text(r, "statusText")) }
+        }
+        "select" if text(r, "title") == ASKED => model_asks(mut c, r)
+        "input" | "editor" if !text(r, "title").starts_with("pi-hand:") => {
+            if c.asked.is_some() { return cancel(mut c, text(r, "id")) }
+            c.asked = .Some(Question { id: text(r, "id"), title: text(r, "title"), message: "", options: [], sure: false, limit: number(r, "timeout"), kind: if text(r, "method") == "input" { .Line } else { .Page }, prefill: text(r, "prefill"), hint: text(r, "placeholder") })
         }
         "confirm" | "select" if can_ask(r) => {
             // Never point the keys at another question than the one being read.
             if c.asked.is_some() { return cancel(mut c, text(r, "id")) }
             let sure = text(r, "method") == "confirm"
-            c.asked = .Some(Question { id: text(r, "id"), title: text(r, "title"), message: text(r, "message"), options: if sure { ["No", "Yes"] } else { choices(r) }, sure, limit: number(r, "timeout") })
+            c.asked = .Some(Question { id: text(r, "id"), title: text(r, "title"), message: text(r, "message"), options: if sure { ["No", "Yes"] } else { choices(r) }, sure, limit: number(r, "timeout"), kind: if sure { .Sure } else { .List } })
         }
         "confirm" | "select" | "input" | "editor" => {
             cancel(mut c, text(r, "id"))

@@ -107,13 +107,21 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
     }
 }
 
-fn editor_rows(a: App, height: u16) -> u64 { std.num.clamp(a.editor.line_count(), 1, std.num.max(height.to_u64() / 3, 1)) }
+/// The rows between the history and the status: the prompt, or the model's question.
+fn editor_rows(a: App, height: u16) -> u64 {
+    if beside_chat(a) { return if panel_fits(a, a.width, height) { panel_height(a, a.width).to_u64() } else { 1 } }
+    std.num.clamp(a.editor.line_count(), 1, std.num.max(height.to_u64() / 3, 1))
+}
 
 /// Lays out the history for a window, and decides what of it is on screen.
 fn arrange(mut a: App, width: u16, height: u16) {
+    // How the question wraps depends on it.
+    let last = a.width
+    if beside_chat(a) { a.width = width }
     let editor = editor_rows(a, height)
+    a.width = last
     let following = a.list.is_following_tail() || a.width == 0
-    let listed = a.menu.rows(width.to_u64(), height.to_u64() - std.num.min(editor, height.to_u64()))
+    let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), height.to_u64() - std.num.min(editor, height.to_u64())) }
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
     a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - 2, 1)
@@ -126,10 +134,10 @@ fn arrange(mut a: App, width: u16, height: u16) {
 }
 
 fn draw_all(mut a: App, mut v: tui.View<Msg>) {
-    if a.chat.asked.clone() is .Some(q) { return draw_question(mut a, mut v, q) }
+    if a.chat.asked.clone() is .Some(q) && q.kind != .Model { return draw_question(mut a, mut v, q) }
     arrange(mut a, v.width(), v.height())
     let editor = editor_rows(a, v.height())
-    let listed = a.menu.rows(v.width().to_u64(), v.height().to_u64() - std.num.min(editor, v.height().to_u64()))
+    let listed = if beside_chat(a) { [] } else { a.menu.rows(v.width().to_u64(), v.height().to_u64() - std.num.min(editor, v.height().to_u64())) }
     let shown = a.list.visible_range(a.rows, 0)
     v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
         v.col(tui.Box { width: .Fill, height: .Fixed(a.rows.to_u16()), clip: true }) { mut v =>
@@ -140,8 +148,12 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
                 for at in from..std.num.max(to, 0).to_u64() { draw_row(a, mut v, i, at) }
             }
         }
-        v.divider()
-        tui.text_input(mut v, "prompt", mut a.editor, "Ask anything", .{ height: .Fixed(editor.to_u16()) })
+        if beside_chat(a) {
+            draw_panel(mut a, mut v)
+        } else {
+            v.divider()
+            tui.text_input(mut v, "prompt", mut a.editor, "Ask anything", .{ height: .Fixed(editor.to_u16()) })
+        }
         for r in listed {
             v.row(tui.Box { width: .Fill }) { mut v =>
                 v.text_untrusted(r.bright, .{ bold: r.selected })

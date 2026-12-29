@@ -65,7 +65,8 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
         .Copied { ok, text } => copied(mut a, ok, text)
         .Drawn { picture } => drawn(mut a, picture)
-        .Answered { option } => if a.readable && a.chat.asked.is_some() { answer_question(mut a, .Some(option)) }
+        // The model's question goes out with Enter, like in today's client.
+        .Answered { option } => if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
         .Picked { item } => if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
     }
     if !a.chat.returned.is_empty() {
@@ -115,6 +116,17 @@ fn continue_with(mut a: App) -> tui.Action {
     }
 }
 
+/// Reading on while the model waits for an answer.
+fn scrolled(mut a: App, ev: terminal.Event) -> bool {
+    let by: i64 = match ev {
+        .Mouse { kind, .. } => if kind == terminal.MOUSE_SCROLL_UP { -3 } else if kind == terminal.MOUSE_SCROLL_DOWN { 3 } else { 0 }
+        .Key { code, kind, .. } => if kind == terminal.KEY_RELEASE { 0 } else if code == terminal.KEY_PAGE_UP { 1 - a.rows } else if code == terminal.KEY_PAGE_DOWN { a.rows - 1 } else { 0 }
+        _ => 0
+    }
+    if by != 0 { a.list.scroll_by(by, a.rows) }
+    by != 0
+}
+
 pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     if ev is .Resize { cols, rows, width, height, .. } {
         // Some terminals say here how large they are in pixels.
@@ -125,11 +137,17 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         grounded(mut a, light, rgb)
         return .Redraw
     }
+    if beside_chat(a) && scrolled(mut a, ev) { return .Redraw }
     if a.chat.asked.is_some() {
         return match ev {
             // Ctrl+C is no answer either. The runtime would quit on None.
-            .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0) } else { question_key(mut a, code, mods) }
-            .Paste(_) => .Redraw
+            .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0, kind) } else { question_key(mut a, code, mods, kind) }
+            .Paste(span) => {
+                if a.readable && (match a.chat.asked { .Some(q) => takes_text(q), .None => false }) {
+                    let _ = a.answer.paste(std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? "")
+                }
+                .Redraw
+            }
             _ => .None
         }
     }

@@ -26,6 +26,7 @@ import {
   sorted,
   within,
 } from "../tui/at-files.ts";
+import { response, reviewPrefix } from "../src/context/batch.ts";
 import { atToken, cutMiddle, pathText } from "../tui/at-list.ts";
 import { CommandMenu } from "../tui/commands.ts";
 import { resolveShortSession } from "../tui/resume.ts";
@@ -383,6 +384,13 @@ for (const text of [
     expected = [error instanceof Error ? error.message : String(error)];
   }
   same({ ask: "resume", text }, expected);
+}
+
+for (const title of ["Exclude 2?", 'é \n\t“quoted” \\ "x"', "漢字 🏳️‍🌈"]) {
+  const challenge = `${reviewPrefix}${title.length}`;
+  same({ ask: "approval", challenge, text: title }, [
+    response(challenge, title),
+  ]);
 }
 
 async function compare(

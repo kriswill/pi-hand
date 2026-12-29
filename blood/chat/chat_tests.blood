@@ -72,7 +72,7 @@ test "a result lands on its own call" {
 
 test "only one question is on screen, and only its answer goes to Pi" {
     let c = ready()?
-    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"p\",\"method\":\"input\",\"title\":\"Name?\"}")?
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"p\",\"method\":\"select\",\"options\":[],\"title\":\"Name?\"}")?
     assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"p\",\"cancelled\":true}"]
     c.outbox.clear()
     feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"confirm\",\"title\":\"Delete?\",\"message\":\"m\"}")?
@@ -255,10 +255,10 @@ test "our extension learns once that no prompts wait here" {
 test "what cannot be shown yet is cancelled" {
     let c = ready()?
     feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"pi-hand:question-v1\",\"method\":\"select\",\"options\":[\"a\"]}")?
-    for method in ["select\",\"options\":[],\"x\":\"", "input", "editor"] {
+    for method in ["select\",\"options\":[],\"x\":\""] {
         feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"t\",\"method\":\"$method\"}")?
     }
-    assert c.outbox.len() == 4 && c.asked.is_none()
+    assert c.outbox.len() == 2 && c.asked.is_none()
 }
 
 fn refuse(mut c: Chat, command: str) fails { pi.FrameError } {
@@ -388,4 +388,18 @@ test "a model that the user chooses is reported once Pi uses it" {
     c.set_model("p", "x")
     reply(mut c, "set_model", "{\"id\":\"x\",\"provider\":\"p\"}")?
     assert c.chosen == .Some(("p", "x")) && notes(c).contains("Model: p/x")
+}
+
+test "the model's question is taken back by its token alone" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"title\":\"pi-hand:question-v1\",\"method\":\"select\",\"timeout\":5000,\"options\":[\"t1\",\"{\\\"text\\\":\\\"Which?\\\",\\\"choices\\\":[\\\"a\\\",\\\"b\\\"]}\"]}")?
+    assert c.asked is .Some(q) && q.kind == .Model && q.title == "Which?" && q.options == ["a", "b"] && q.limit == 5000
+    // Another waits for it, and its model learns why.
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"r\",\"title\":\"pi-hand:question-v1\",\"method\":\"select\",\"options\":[\"t2\",\"{}\"]}")?
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"r\",\"value\":\"\\u0000busy\"}"]
+    feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"s\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:question-v1\",\"statusText\":\"t2\"}")?
+    assert c.asked.is_some()
+    c.outbox.clear()
+    c.answer_text("b")
+    assert c.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"b\"}"] && c.asked.is_none()
 }

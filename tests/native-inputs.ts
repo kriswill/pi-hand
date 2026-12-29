@@ -1,5 +1,5 @@
 // What the user can do besides prompts in the native client, on real Pi: models and
-// reasoning effort. Run by scripts/blood-build.ts.
+// reasoning effort, and questions that take text. Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
 import {
   existsSync,
@@ -64,6 +64,10 @@ async function command({ keys, waitFor }: NativeTerminal, text: string) {
   await waitFor(text);
   keys("Enter");
 }
+const ask = (question: object) => ({
+  description: "Ask the user",
+  command: `pi-hand:ask ${JSON.stringify(question)}`,
+});
 const lastModel = () => field(requests.at(-1), "model");
 
 const scenes: Record<string, () => Promise<void>> = {
@@ -127,6 +131,55 @@ const scenes: Record<string, () => Promise<void>> = {
     await during([], async ({ waitFor }) => {
       await waitFor("Saved model unavailable.");
       await waitFor(/Enter sends.*fixture/u);
+    });
+  },
+  /** The model asks for a choice and for words, and an extension for a line. */
+  async questions() {
+    writeFileSync(
+      join(agent, "extensions/asker.js"),
+      `export default (pi) => pi.registerCommand("name-it", { description: "asks", handler: async (_, ctx) => {
+  const name = await ctx.ui.input("Name the branch", "feat/x");
+  const text = await ctx.ui.editor("Edit the note", "first line");
+  ctx.ui.notify("GOT " + JSON.stringify([name, text]));
+} });`,
+    );
+    await during(usual, async (terminal) => {
+      const { keys, waitFor } = terminal;
+      fixture.bashCall = ask({
+        text: "Which layout?",
+        choices: ["Stacked", "Split"],
+      });
+      fixture.reply = "THANKS";
+      keys("Plan it", "Enter");
+      await waitFor("❯ 1. Stacked");
+      await waitFor("Plan it");
+      await Bun.sleep(500);
+      keys("2");
+      await waitFor("❯ 2. Split");
+      keys("Enter");
+      await waitFor("THANKS");
+      await waitFor("Enter sends");
+      requests.length = 0;
+      fixture.bashCall = ask({ text: "What is missing?" });
+      keys("Go on", "Enter");
+      await waitFor("Type your feedback");
+      await Bun.sleep(500);
+      keys("a footer");
+      await waitFor("a footer");
+      keys("Enter");
+      await waitFor("You: a footer");
+      await waitFor("Enter sends");
+      const sent = JSON.stringify(requests.at(-1));
+      assert.match(sent, /User answer: Split/u);
+      assert.match(sent, /User answer: a footer/u);
+      await command(terminal, "/name-it");
+      await waitFor("Name the branch");
+      await Bun.sleep(500);
+      keys("feat/y", "Enter");
+      await waitFor("first line");
+      await Bun.sleep(500);
+      keys(" more", "Enter");
+      await waitFor('GOT ["feat/y","first line more"]');
     });
   },
 };

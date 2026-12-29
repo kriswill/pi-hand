@@ -206,3 +206,79 @@ test "the question before Pi starts has an answer of its own" {
     a.ask_trust("")
     assert a.trusting.is_empty()
 }
+
+fn asks(mut a: App, method: str, more: str) fails { pi.FrameError } {
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"$method\",$more}")?
+}
+
+fn type_in(mut a: App, text: str) { for c in text.chars() { let _ = tap(mut a, c) } }
+
+test "a question for text has a field of its own" {
+    let a = ready()?
+    let _ = a.editor.insert("draft")
+    asks(mut a, "input", "\"title\":\"Branch name?\",\"placeholder\":\"feat/x\"")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("Branch name?") && seen.contains("Hint: feat/x") && !seen.contains("draft")
+    // An Enter that was meant for the prompt.
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.asked.is_some()
+    a.now += STARTLED
+    type_in(mut a, "a 1")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"a 1\"}"] && a.editor.text() == "draft"
+    a.chat.outbox.clear()
+    asks(mut a, "editor", "\"title\":\"Summary\",\"prefill\":\"one\\ntwo\"")?
+    a.now += STARTLED
+    assert seen_at(mut a, 60, 20).contains("two")
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert a.chat.outbox[0].contains("\"cancelled\":true")
+}
+
+test "only a typed yes approves a batch, and it names what was read" {
+    for (typed, title, ok) in [("yes", "Exclude 2 entries?", true), ("Yes", "Exclude 2 entries?", false), ("yes", "Exclude\\u001b[2J", false)] {
+        let a = ready()?
+        asks(mut a, "input", "\"title\":\"$title\",\"placeholder\":\"pi-hand-review-v1:c1\"")?
+        assert !seen_at(mut a, 60, 20).contains("review-v1")
+        a.now += STARTLED
+        type_in(mut a, typed)
+        let _ = tap(mut a, terminal.KEY_ENTER)
+        assert a.chat.outbox[0].contains("\"value\":\"yes:") == ok && a.chat.outbox[0].contains("cancelled") != ok
+    }
+}
+
+test "the model's question leaves the conversation readable" {
+    let a = ready()?
+    for i in 0..30u64 { say(mut a, "assistant", "reply $i")? }
+    let _ = a.editor.insert("draft")
+    let two = "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Which layout?\\\",\\\"choices\\\":[\\\"Stacked\\\",\\\"Split\\\"]}\"]"
+    asks(mut a, "select", two)?
+    let seen = seen_at(mut a, 70, 20)
+    assert seen.contains("reply 29") && seen.contains("── Model question ─") && seen.contains("❯ 1. Stacked") && !seen.contains("draft")
+    let _ = tap(mut a, terminal.KEY_PAGE_UP)
+    assert !seen_at(mut a, 70, 20).contains("reply 29") && a.chat.asked.is_some()
+    a.now += STARTLED
+    let _ = tap(mut a, '2')
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox[0].contains("\"value\":\"Split\"") && seen_at(mut a, 70, 20).contains("draft")
+    // A window too small to read it takes no answer.
+    a.chat.outbox.clear()
+    asks(mut a, "select", two)?
+    a.now += STARTLED
+    assert seen_at(mut a, 30, 20).contains("Resize for feedback")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox.is_empty()
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert a.chat.outbox[0].contains("cancelled")
+    a.chat.outbox.clear()
+    asks(mut a, "select", "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Why?\\\"}\"]")?
+    a.now += STARTLED
+    assert seen_at(mut a, 70, 20).contains("Type your feedback")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox.is_empty()
+    type_in(mut a, std.text.repeat("x", 501))
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox.is_empty() && seen_at(mut a, 70, 20).contains("limited to 500")
+    let _ = tap(mut a, terminal.KEY_BACKSPACE)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.chat.outbox.len() == 1
+}

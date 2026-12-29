@@ -70,6 +70,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             m.change(text)
             m.names()
         }
+        "approval" => [approval(string(c, "challenge"), text)]
         "launch" => match try launch.parse(strings(c, "args")) {
             .Ok(l) => {
                 let out: Vec<str> = ["${l.telemetry}", "${l.workspace}", l.short ?? "none"]
