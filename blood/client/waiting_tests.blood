@@ -403,3 +403,67 @@ test "up right after a prompt waits for Pi's answer to it" {
     cleared(mut a)?
     assert a.waiting.open && a.queue.here.rows().len() == 2
 }
+
+/// An idle client that has asked for a compaction, which Pi has begun.
+fn compacting() -> App fails { pi.FrameError } {
+    let a = running()?
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    a.chat.outbox.clear()
+    keys(mut a, "/compact keep it")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert sends(a, "\"type\":\"compact\",\"customInstructions\":\"keep it\"") && a.editor.is_empty()
+    move a
+}
+
+fn compact_id(a: App) -> str { string(std.json.Cursor.new((a.chat.outbox.find({ l => l.contains("\"compact\"") })) ?? ""), "id") }
+
+const BEGINS: str = "{\"type\":\"compaction_start\",\"reason\":\"manual\"}"
+const RESULT: str = "{\"summary\":\"s\",\"tokensBefore\":12345,\"estimatedTokensAfter\":678}"
+
+test "a compaction holds what is sent meanwhile, and ends with one line" {
+    let a = compacting()?
+    let t = tui.TestApp.new<Msg>(90, 24)
+    let id = compact_id(a)
+    assert frame(mut a, mut t).contains("Compacting…") && frame(mut a, mut t).contains("Write the next prompt; it is sent after the compaction")
+    feed(mut a, BEGINS)?
+    a.chat.outbox.clear()
+    keys(mut a, "next")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert !sends(a, "next") && frame(mut a, mut t).contains("[1 queued here] · held · Pi is compacting")
+    // A second one is refused and stays in the prompt.
+    set_prompt(mut a, "/compact again")
+    assert !enter(mut a) && a.chat.hint == "Before compacting: wait for compaction." && a.editor.text() == "/compact again"
+    set_prompt(mut a, "")
+    feed(mut a, "{\"type\":\"compaction_end\",\"reason\":\"manual\",\"result\":$RESULT,\"aborted\":false,\"willRetry\":false}")?
+    // Only the reply lets anything out.
+    assert !sends(a, "\"prompt\"") && a.chat.compacting()
+    asks_about(mut a, "q9", "waiting", "s")?
+    reply(mut a, id, "compact", RESULT)?
+    assert sends(a, "\"message\":\"next\"") && !a.chat.compacting()
+    let screen = frame(mut a, mut t)
+    assert screen.contains("Context compacted · 12,345 tokens before · about 678 after (Pi’s estimate)")
+    assert a.chat.entries.filter({ e => e is .Note { text, .. } && text.starts_with("Context compacted") }).len() == 1
+}
+
+test "Escape stops a compaction, also before Pi can hear it" {
+    let a = compacting()?
+    let id = compact_id(a)
+    a.chat.outbox.clear()
+    keys(mut a, "held")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.stopping && !sends(a, "\"abort\"")
+    feed(mut a, BEGINS)?
+    assert sends(a, "\"abort\"")
+    feed(mut a, "{\"type\":\"compaction_end\",\"reason\":\"manual\",\"aborted\":true,\"willRetry\":false}")?
+    feed(mut a, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"compact\",\"success\":false,\"error\":\"Compaction cancelled\"}")?
+    asks_about(mut a, "q9", "waiting", "s")?
+    assert !a.chat.busy() && !a.chat.stopping && !sends(a, "\"prompt\"") && a.queue.here.count() == 1
+    assert a.chat.entries.filter({ e => e is .Note { text: "Compaction cancelled", .. } }).len() == 1
+}
+
+test "a refusal without any event ends the work and is shown" {
+    let a = compacting()?
+    feed(mut a, "{\"type\":\"response\",\"id\":\"${compact_id(a)}\",\"command\":\"compact\",\"success\":false,\"error\":\"Nothing to compact\"}")?
+    assert !a.chat.busy() && a.chat.entries[a.chat.entries.len() - 1] == .Note { text: "Nothing to compact", error: true }
+}

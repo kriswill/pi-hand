@@ -19,10 +19,13 @@ fn world(a: App) -> queue.World {
     // It must not open under someone who has started to write.
     let takes: queue.Takes = if !list_free(a) || composer(a) != a.waiting.composer { .Nothing } else if drafted(a) { .List } else { .Prompt }
     queue.World {
-        session: a.chat.place.id.clone(), ready: reachable(a), busy: a.chat.running, compacting: a.chat.compacting,
+        session: a.chat.place.id.clone(), ready: reachable(a), busy: a.chat.running, compacting: a.chat.compacting(),
         command: a.chat.commanding(), images: a.chat.sees || a.chat.no_model, windows: a.windows, takes,
     }
 }
+
+/// Work goes on, and Enter would give a prompt back.
+fn refuses(a: App) -> bool { a.chat.working() && !(reachable(a) && (!a.queue.queues(world(a)) || a.queue.accepts())) }
 
 /// Escape does something else now than stop the run.
 fn holds_escape(a: App) -> bool { a.waiting.open || a.waiting.fence || a.queue.waiting(world(a)) }
@@ -31,7 +34,7 @@ fn holds_escape(a: App) -> bool { a.waiting.open || a.waiting.fence || a.queue.w
 /// extension in Pi.
 fn overheard(mut a: App, kind: str, line: str) -> bool {
     let .Some(e) = queue.read(kind, line) else { return false }
-    let ours = a.queue.receive(e)
+    let ours = a.queue.receive(e, a.chat.running)
     act_on(mut a)
     // An extension can open another session at any time, and Pi does not say so. Nothing may
     // go there before the client has left the old one.
@@ -43,7 +46,7 @@ fn overheard(mut a: App, kind: str, line: str) -> bool {
 fn observe(mut a: App, settled: Option<bool>) {
     let w = world(a)
     // Also one that was stopped before Pi had begun it: it must not let the others go.
-    if a.chat.stopping { a.queue.stop(w) }
+    if a.chat.cut_short { a.queue.stop(w) }
     a.queue.follow(w, list_texts(a))
     act_on(mut a)
     match settled {
@@ -112,15 +115,14 @@ fn send(mut a: App, text: str, lane: queue.Lane) {
     let .Some(w) = a.chat.wire(text) else { return }
     let item = queue.Item.new(text, lane)
     if w.command { item.message = .Some(w.text.clone()) } else { item.pictures = a.chat.staged.clone() }
-    if !w.extension && a.queue.queues() {
+    if !w.extension && a.queue.queues(world(a)) {
         a.queue.retry()
-        let blocked = a.queue.here.blocked()
-        if a.queue.here.append(item) {
+        if a.queue.accept(item) is .Some(why) {
+            a.waiting.note = "Not queued · $why"
+        } else {
             if !w.command { a.chat.staged.clear() }
             set_prompt(mut a, "")
             a.waiting.sent()
-        } else {
-            a.waiting.note = if blocked { "Not queued · Pi is stopping" } else { "Not queued · review prompt" }
         }
         return go_on(mut a)
     }
@@ -181,7 +183,7 @@ fn review(mut a: App, clicked: bool) {
     }
     // Closed with changes that nobody could see, it is still open for the queue.
     if a.queue.here.open() {
-        if !a.chat.running { a.queue.stop(world(a)) }
+        if !a.chat.working() { a.queue.stop(world(a)) }
         return open_list(mut a)
     }
     let w = world(a)

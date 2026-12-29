@@ -110,6 +110,7 @@ pub fn read(kind: str, line: str) -> Option<Event> {
 fn matters(e: Event) -> bool {
     match e {
         .Unsent | .Over | .Asks { .. } => false
+        // One to /compact changes nothing in the queue.
         .Response { command, .. } => command == "prompt" || command == "clear_queue"
         _ => true
     }

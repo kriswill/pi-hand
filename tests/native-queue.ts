@@ -151,7 +151,8 @@ class Conversation {
   }
   private look(name: string) {
     const { handoff: h, owner } = this;
-    const flags = [h.waiting, h.moving, h.holding, h.queues, h.pi.safe];
+    const { waiting, moving, holding, queues, accepts } = h;
+    const flags = [waiting, moving, holding, queues, accepts, h.pi.safe];
     this.seen.push(
       [
         name,
@@ -172,14 +173,15 @@ class Conversation {
         this.handoff.receive(e);
       }
     });
-    if (e.type === "agent_start") {
-      run.started ??= 0;
-    } else if (e.type === "agent_settled") {
-      run.started = undefined;
-    } else if (e.type === "compaction_start") {
-      run.compacting = true;
-    } else if (e.type === "compaction_end") {
-      run.compacting = false;
+    if (
+      e.type === "agent_start" ||
+      e.type === "agent_settled" ||
+      e.type === "compaction_start" ||
+      e.type === "compaction_end"
+    ) {
+      run.event(e);
+    } else if (e.type === "response" && e.command === "compact") {
+      run.compact(false);
     }
     this.follow();
     if (e.type === "agent_settled") {
@@ -219,7 +221,7 @@ class Conversation {
     if (this.handoff.queues) {
       this.op("retry", {}, () => this.handoff.retry());
       this.op("append", more, () => {
-        this.done.push(`took ${this.owner.append(prompt)}`);
+        this.done.push(`took ${this.handoff.accept(prompt) ?? "true"}`);
       });
       this.advance();
       return;
@@ -253,6 +255,7 @@ class Conversation {
       },
     },
     { times: 1, act: () => this.choose() },
+    { times: 1, act: () => this.compact() },
     {
       times: 1,
       act: () => {
@@ -273,6 +276,13 @@ class Conversation {
       this.change(this.edit);
     } else {
       this.deeds[random(this.deeds.length)]?.();
+    }
+  }
+  private compact() {
+    const { run } = this.client;
+    if (!run.working && !this.handoff.moving) {
+      run.compact(true);
+      this.pi.write({ id: "compact", type: "compact" });
     }
   }
   private review() {

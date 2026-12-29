@@ -239,6 +239,13 @@ export class RandomPi {
   private read(command: object) {
     const id = "id" in command ? String(command.id) : "";
     const type = "type" in command ? command.type : "";
+    if (type === "compact") {
+      this.summarize(id);
+    } else {
+      this.obey(id, type, command);
+    }
+  }
+  private obey(id: string, type: unknown, command: object) {
     if (type === "extension_ui_response") {
       if (id === this.question && random(12)) {
         this.ask("value" in command ? String(command.value) : "");
@@ -253,6 +260,20 @@ export class RandomPi {
       const text = "message" in command ? String(command.message) : "";
       this.accept(id, text, lane, sources(command));
     }
+  }
+  // Now and then Pi refuses it without any event.
+  private summarize(id: string) {
+    if (random(4)) {
+      this.compact();
+      this.compact();
+    }
+    this.emit({
+      type: "response",
+      command: "compact",
+      id,
+      success: false,
+      error: "Nothing to compact",
+    });
   }
   private clear(id: string) {
     if (random(8) === 0) {

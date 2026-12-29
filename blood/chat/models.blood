@@ -55,7 +55,7 @@ pub fn Chat.ask_models(mut c: Chat) { c.ask_list = ask(mut c, "get_available_mod
 pub fn Chat.ask_levels(mut c: Chat) { c.ask_list = ask(mut c, "get_available_thinking_levels", "") }
 
 /// Why no setting can change now, or empty.
-pub fn Chat.unsettled(c: Chat) -> str { if c.shell.is_some() { "wait for shell" } else if !c.ask_setting.is_empty() { "wait for settings" } else if c.busy() { "wait for run" } else if !c.ready { "wait for session" } else { "" } }
+pub fn Chat.unsettled(c: Chat) -> str { if c.shell.is_some() { "wait for shell" } else if c.compacting() { "wait for compaction" } else if !c.ask_setting.is_empty() { "wait for settings" } else if c.busy() { "wait for run" } else if !c.ready { "wait for session" } else { "" } }
 
 pub fn Chat.set_model(mut c: Chat, provider: str, id: str) {
     c.ask_setting = ask(mut c, "set_model", ",\"provider\":${quoted(provider)},\"modelId\":${quoted(id)}")

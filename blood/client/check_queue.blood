@@ -26,7 +26,7 @@ fn queue_op(mut h: queue.Handoff, c: std.json.Cursor, w: queue.World) -> str {
     let id = count(c, "id")
     match string(c, "op") {
         "event" => {
-            if ((try pi.parse(string(c, "line"))).ok() ?? .None) is .Some(f) && queue.read(f.kind, f.line) is .Some(e) { let _ = h.receive(e) }
+            if ((try pi.parse(string(c, "line"))).ok() ?? .None) is .Some(f) && queue.read(f.kind, f.line) is .Some(e) { let _ = h.receive(e, w.busy) }
             ""
         }
         "follow" => {
@@ -79,7 +79,7 @@ fn queue_op(mut h: queue.Handoff, c: std.json.Cursor, w: queue.World) -> str {
             h.here.abandon()
             ""
         }
-        "append" => "took ${h.here.append(queue_input(c))}"
+        "append" => "took ${h.accept(queue_input(c)) ?? "true"}"
         "rewrite" => "took ${h.here.rewrite(id, string(c, "text"))}"
         "remove" => "took ${h.here.remove(id)}"
         "shift" => "took ${h.here.shift(id, count(c, "to"))}"
@@ -113,7 +113,7 @@ fn check_queue(ops: Vec<str>) -> Vec<str> {
         let run = match h.here.run { .Active => "active", .Finishing => "finishing", .Stopped => "stopped" }
         let out: Vec<str> = [
             string(c, "op"),
-            "${h.waiting(w)} ${h.moving()} ${h.holding()} ${h.queues()} ${h.pi.safe()} ${h.total()} ${h.here.count()} $run",
+            "${h.waiting(w)} ${h.moving()} ${h.holding()} ${h.queues(w)} ${h.accepts()} ${h.pi.safe()} ${h.total()} ${h.here.count()} $run",
             "${h.awaited(w)}|${h.label(w, .Key)}|${h.label(w, .Nothing)}",
         ]
         if h.here.first() is .Some(x) { out.push(queue_row(x)) }

@@ -290,7 +290,7 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
             own.push(g.settings.clone())
         }
         let args = g.before.clone()
-        args.append_cloned(pi_args(g.extension, own, l.telemetry))
+        args.append_cloned(pi_args(g.extension, own, l.telemetry ?? false))
         let app = App.new(site.cwd, site.home, std.os.windows(), expected)
         app.fixed = l.args.any({ x => x == "--session" || x == "--continue" })
         app.signed_in = signed_in

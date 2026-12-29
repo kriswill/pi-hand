@@ -262,9 +262,9 @@ test "the working line knows what the run does and has used" {
     assert c.doing() == "Running" && c.tokens() == Tokens { fresh: 6, cached: 1, written: 0, output: 3 }
     feed(mut c, "{\"type\":\"compaction_start\",\"reason\":\"threshold\"}")?
     feed(mut c, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"t\",\"toolName\":\"bash\",\"result\":{},\"isError\":false}")?
-    assert c.doing() == "Compacting" && c.compacting
+    assert c.doing() == "Compacting" && c.compacting()
     feed(mut c, "{\"type\":\"compaction_end\"}")?
-    assert c.doing() == "Thinking" && !c.compacting
+    assert c.doing() == "Thinking" && !c.compacting()
 }
 
 test "drafts of a session that was left come back in their order" {

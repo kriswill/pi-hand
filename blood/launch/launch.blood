@@ -30,13 +30,14 @@ pub struct Launch {
     /// For Pi, as the user wrote them.
     pub args: Vec<str>,
     pub workspace: bool,
-    pub telemetry: bool,
+    /// Only an explicit choice: without one, each launch uses its own default.
+    pub telemetry: Option<bool>,
     /// What `--resume` names.
     pub short: Option<str>,
 }
 
 pub fn parse(argv: Vec<str>) -> Launch fails { Refused } {
-    let out = Launch { args: [], workspace: false, telemetry: true, short: .None }
+    let out = Launch { args: [], workspace: false, telemetry: .None, short: .None }
     let telemetry: Option<bool> = .None
     let i: u64 = 0
     while i < argv.len() {
@@ -66,7 +67,7 @@ pub fn parse(argv: Vec<str>) -> Launch fails { Refused } {
             }
         }
     }
-    out.telemetry = telemetry ?? true
+    out.telemetry = telemetry
     if out.short.is_some() && out.args.any({ x => x == "--session" || x == "--continue" || x == "--no-session" }) {
         fail Refused { why: "Use --resume without other session options." }
     }
@@ -110,7 +111,7 @@ fn plain_name(s: str) -> bool {
 /// misread it. Never an arbitrary value, and never fewer restrictions.
 pub fn repeated(l: Launch, settings: str, windows: bool) -> Option<Vec<str>> {
     let experiment = l.args.contains("--hand-pictx")
-    let out: Vec<str> = if l.telemetry { [] } else { ["--no-hand-telemetry"] }
+    let out: Vec<str> = match l.telemetry { .Some(true) => ["--hand-telemetry"], .Some(false) => ["--no-hand-telemetry"], .None => [] }
     let .Some(file) = selected(settings, windows) else { return .None }
     out.append_cloned(file)
     let i: u64 = 0

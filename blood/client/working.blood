@@ -5,13 +5,13 @@ namespace client
 const TENTH: u64 = 100_000_000
 const SECOND: u64 = 1_000_000_000
 
-fn elapsed(a: App) -> f64 { less(a.now, a.chat.began).to_f64() / SECOND.to_f64() }
+fn elapsed(a: App) -> f64 { less(a.now, a.chat.since()).to_f64() / SECOND.to_f64() }
 
 /// When the line looks different by itself. 0 while nothing works.
 pub fn next_beat(a: App) -> u64 {
-    if !a.chat.running || a.ended.is_some() || (a.chat.asked.is_some() && !beside_chat(a)) { return 0 }
+    if !a.chat.working() || a.ended.is_some() || (a.chat.asked.is_some() && !beside_chat(a)) { return 0 }
     if a.motion { return a.now + TENTH }
-    a.now + SECOND - less(a.now, a.chat.began) % SECOND
+    a.now + SECOND - less(a.now, a.chat.since()) % SECOND
 }
 
 /// 1.2k, as JavaScript's compact numbers are.
@@ -54,7 +54,7 @@ fn working_text(phase: str, seconds: u64, t: chat.Tokens, width: u64, stops: boo
 
 /// The rows of it: a line down from the answer, the words, and a blank one.
 fn working_rows(a: App, height: u16) -> u64 {
-    if !a.chat.running || a.ended.is_some() { return 0 }
+    if !a.chat.working() || a.ended.is_some() { return 0 }
     1 + (if height >= 10 { 1 } else { 0 }) + (if height >= 14 { 1 } else { 0 })
 }
 

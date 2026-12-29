@@ -101,7 +101,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         "approval" => [approval(string(c, "challenge"), text)]
         "launch" => match try launch.parse(strings(c, "args")) {
             .Ok(l) => {
-                let out: Vec<str> = ["${l.telemetry}", "${l.workspace}", l.short ?? "none"]
+                let out: Vec<str> = [match l.telemetry { .Some(x) => "$x", .None => "undefined" }, "${l.workspace}", l.short ?? "none"]
                 out.append_cloned(l.args)
                 out
             }

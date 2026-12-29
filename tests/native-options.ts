@@ -81,7 +81,11 @@ function parsed(args: Array<string>) {
     return error instanceof Error ? (error.message.split("\n")[0] ?? "") : "";
   }
 }
-function flags(args: Array<string>, telemetry: boolean, windows: boolean) {
+function flags(
+  args: Array<string>,
+  telemetry: boolean | undefined,
+  windows: boolean,
+) {
   const config = { args, telemetry, cwd: "", env: {}, bin: "" };
   return resumeFlags(config, windows) ?? ["none"];
 }

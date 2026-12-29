@@ -329,7 +329,7 @@ fn compose_list(mut a: App, width: u16, height: u16) -> Vec<Vec<Piece>> {
     if a.waiting.editing { compose_edit(a, wide, room) } else { compose_rows(mut a, wide, room) }
 }
 
-fn stop_button(a: App, wide: u64) -> Vec<(str, u64, Press)> { if a.queue.here.blocked() || !a.chat.running { [] } else { [("Stop", less(wide, 7), .Stop)] } }
+fn stop_button(a: App, wide: u64) -> Vec<(str, u64, Press)> { if a.queue.here.blocked() || !a.chat.working() { [] } else { [("Stop", less(wide, 7), .Stop)] } }
 
 fn compose_rows(mut a: App, wide: u64, room: u64) -> Vec<Vec<Piece>> {
     let items = a.queue.here.rows()

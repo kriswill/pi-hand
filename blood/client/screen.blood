@@ -14,7 +14,7 @@ fn styled(a: App, s: ink.Style) -> tui.Style {
 
 /// The name of the program, as today's client has it.
 fn wordmark(a: App, mut v: tui.View<Msg>) {
-    let shine: Option<f64> = if a.motion && a.chat.running { .Some(elapsed(a)) } else { .None }
+    let shine: Option<f64> = if a.motion && a.chat.working() { .Some(elapsed(a)) } else { .None }
     v.span("π", if a.mono { tui.Style {} } else { tui.Style { foreground: painted(theme.faded(a.palette.light, a.look.accent, 0.0)) } })
     v.span("   ", tui.Style {})
     for i in 0..theme.NAME.len() {

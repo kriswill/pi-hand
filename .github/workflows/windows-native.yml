@@ -16,6 +16,8 @@ on:
       - tests/native-inputs.ts
       - tests/native-ran.ts
       - tests/native-calls.ts
+      - tests/native-compact.ts
+      - tests/compact-model.ts
       - tests/native-colors.ts
       - tests/native-history.ts
       - tests/native-lists.ts
@@ -41,6 +43,7 @@ on:
       - tui/artifacts.ts
       - tui/paste.ts
       - tui/activity.ts
+      - tui/compaction.ts
       - tui/status.ts
       - tui/pi-queue.ts
       - tui/queue-handoff.ts
@@ -146,3 +149,6 @@ jobs:
       - name: Models, questions, commands and pictures on real Pi
         if: ${{ !cancelled() }}
         run: bun tests/native-inputs.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Compact a conversation on real Pi
+        if: ${{ !cancelled() }}
+        run: bun tests/native-compact.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

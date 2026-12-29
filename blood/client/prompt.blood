@@ -14,7 +14,7 @@ fn draw_prompt(mut a: App, mut v: tui.View<Msg>, rows: u16) {
     let shell = !shell_prefix(a.editor.text()).is_empty() && !a.menu.choosing()
     line_across(a, mut v, if shell { .Shell } else { .Dim })
     // The cursor stands before the hint, not on its first letter.
-    let hint = if !a.chat.ready { "" } else if a.chat.running { " Write to the model; it reads this before its next step" } else if a.chat.busy() { "" } else if a.menu.choosing() { " Type to filter" } else { " Ask anything · / commands · @ files" }
+    let hint = if !a.chat.ready { "" } else if refuses(a) { "" } else if a.chat.running { " Write to the model; it reads this before its next step" } else if a.chat.compacting() { " Write the next prompt; it is sent after the compaction" } else if a.chat.busy() { "" } else if a.menu.choosing() { " Type to filter" } else { " Ask anything · / commands · @ files" }
     let mark = styled(a, ink.plain(.Accent))
     v.row(tui.Box { width: .Fill }) { mut v =>
         if !shell { v.rich(.{ width: .Fixed(2) }) { mut v => v.span("› ", mark) } }
@@ -66,7 +66,7 @@ fn draw_status(a: App, mut v: tui.View<Msg>) {
             row.push(s[word..], ink.plain(.Muted))
         }
         .Some(s) => row.append(ink.Styled.of(label.one_line(s), if a.chat.shell.is_some() { .Accent } else { .Muted }).shorten(room))
-        .None => row.append(footer_line(room, if a.chat.ready && a.chat.no_model { "/login · Connect provider" } else { engine(a) }, if a.waiting.open || a.chat.commanding() || !a.chat.ready { "" } else if a.chat.running { "enter queues a message" } else if a.chat.busy() { "Sending… · Esc stops" } else { "? for shortcuts" }, a.chat.usage))
+        .None => row.append(footer_line(room, if a.chat.ready && a.chat.no_model { "/login · Connect provider" } else { engine(a) }, if a.waiting.open || a.chat.commanding() || !a.chat.ready || refuses(a) { "" } else if a.chat.working() { "enter queues a message" } else if a.chat.busy() { "Sending… · Esc stops" } else { "? for shortcuts" }, a.chat.usage))
     }
     v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, row) }
 }

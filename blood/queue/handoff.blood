@@ -13,6 +13,7 @@ pub struct World {
     /// It and the connection can take a prompt now.
     pub ready: bool,
     pub busy: bool,
+    /// Also from the moment that the user asked for it, until Pi's reply.
     pub compacting: bool,
     /// An extension command has no reply yet.
     pub command: bool,
@@ -21,6 +22,9 @@ pub struct World {
     pub windows: bool,
     pub takes: Takes,
 }
+
+/// Something is going on that Escape stops.
+fn World.working(w: World) -> bool { w.busy || w.compacting }
 
 /// What the client has to do, in this order.
 @derive(Eq)
@@ -113,10 +117,25 @@ fn Handoff.reason(h: Handoff, w: World) -> str {
 }
 
 /// A new prompt goes behind these, or nowhere while Pi is stopping: Pi would put it behind
-/// those that a Stop leaves in its queue. After that it leads.
-pub fn Handoff.queues(h: Handoff) -> bool {
+/// those that a Stop leaves in its queue. After that it leads. During a compaction without a
+/// run Pi would refuse it.
+pub fn Handoff.queues(h: Handoff, w: World) -> bool {
+    if w.compacting && !w.busy { return true }
     let early = h.aborting && h.pi.count() > 0
     (h.holding() || early) && (h.aborting || !h.here.blocked())
+}
+
+/// What a Stop left waiting goes only after the user's next prompt has started, so during a
+/// compaction that one cannot wait here too.
+pub fn Handoff.accepts(h: Handoff) -> bool { !h.here.blocked() || (!h.aborting && h.total() == 0) }
+
+/// None if the prompt now waits here, or why it does not.
+pub fn Handoff.accept(mut h: Handoff, move input: Item) -> Option<str> {
+    if h.accepts() {
+        if h.here.blocked() { h.release() }
+        return if h.here.append(input) { .None } else { .Some("review prompt") }
+    }
+    .Some(if !h.aborting { "Pi is compacting" } else if h.here.editing() { "finish the open list first" } else { "Pi is stopping" })
 }
 
 pub fn Handoff.request(mut h: Handoff, w: World) {
@@ -139,7 +158,7 @@ pub fn Handoff.pending(h: Handoff) -> bool { h.here.count() > 0 || h.moving() }
 /// The user wants to see the prompts. What is all here opens at once, the rest has to come
 /// back from Pi first. Opened while Pi is idle, they wait for the user's next prompt.
 pub fn Handoff.review(mut h: Handoff, w: World) {
-    if !w.busy { h.stop(w) }
+    if !w.working() { h.stop(w) }
     if h.here.count() > 0 && !h.moving() && h.pi.count() == 0 { h.open(w, 0) } else { h.request(w) }
 }
 
@@ -152,7 +171,13 @@ pub fn Handoff.cancel(mut h: Handoff) {
 
 pub fn Handoff.stop(mut h: Handoff, w: World) {
     h.halted = true
-    h.aborting = w.busy
+    h.aborting = w.working()
+    // Pi still starts the run of a prompt that it is about to abort. Without work to stop,
+    // that run goes on and releases the others.
+    if h.aborting {
+        h.own = ""
+        h.began = false
+    }
     h.here.stop()
 }
 
@@ -262,8 +287,8 @@ pub fn Handoff.sent(mut h: Handoff, id: str, input: Item) {
 }
 
 /// Before anything else sees the event. Its order carries the meaning. True if it is only
-/// between this client and its extension.
-pub fn Handoff.receive(mut h: Handoff, e: Event) -> bool {
+/// between this client and its extension. `busy`: a run goes on, as far as the client knew.
+pub fn Handoff.receive(mut h: Handoff, e: Event, busy: bool) -> bool {
     if h.hold.receive(e) { return true }
     h.look()
     if std.mem.replace(mut h.ahead, .None) is .Some(a) {
@@ -278,8 +303,9 @@ pub fn Handoff.receive(mut h: Handoff, e: Event) -> bool {
             h.aborting = false
             h.began = false
         }
-        .CompactionEnd => h.retry()
-        .Response { .. } => {
+        .CompactionEnd => h.compacted(busy)
+        .Response { command, .. } => {
+            if command == "compact" { h.compacted(busy) }
             h.claim(e)
             h.answered(e)
         }
@@ -288,6 +314,12 @@ pub fn Handoff.receive(mut h: Handoff, e: Event) -> bool {
         _ => {}
     }
     false
+}
+
+fn Handoff.compacted(mut h: Handoff, busy: bool) {
+    // Without a run, nothing else says that Pi has stopped.
+    h.aborting = h.aborting && busy
+    h.retry()
 }
 
 /// What Pi's queue has here is no draft of the session before.

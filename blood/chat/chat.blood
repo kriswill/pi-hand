@@ -193,7 +193,14 @@ pub struct Chat {
     /// What the run does now, and the calls that have not ended.
     priv phase: str,
     priv tools: u64,
-    pub compacting: bool,
+    /// By Pi's own events, and by request.
+    priv summarizing: bool,
+    priv compact: Option<Compacting>,
+    priv compacted_since: u64,
+    /// Pi's state said that it runs. It had not said so itself.
+    priv streaming: bool,
+    /// Stopped before Pi had begun the run.
+    pub cut_short: bool,
     priv spent: Tokens,
     /// Of the answer that is being written.
     priv spending: Tokens,
@@ -240,7 +247,7 @@ pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", partial_at: 0, starting: false, running: false, stopping: false, ready: false, failed: false,
         model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
-        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, compacting: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
+        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, summarizing: false, compact: .None, compacted_since: 0, streaming: false, cut_short: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
     }
@@ -367,10 +374,13 @@ pub fn Chat.park(mut c: Chat, session: str, move left: Vec<Held>) {
 pub fn Chat.claimed(mut c: Chat, id: str) { c.held = c.held.filter { h => h.sent != id } }
 
 /// What the run does now, in one word.
-pub fn Chat.doing(c: Chat) -> str { if c.tools > 0 { "Running" } else { c.phase.clone() } }
+pub fn Chat.doing(c: Chat) -> str { if c.tools > 0 { "Running" } else if c.compacting() { "Compacting" } else { c.phase.clone() } }
 
 /// What the run has used so far.
-pub fn Chat.tokens(c: Chat) -> Tokens { c.spent.plus(c.spending) }
+pub fn Chat.tokens(c: Chat) -> Tokens {
+    // Those of the last run are not this compaction's.
+    if c.compacting() && !c.running { Tokens.none() } else { c.spent.plus(c.spending) }
+}
 
 /// Pi opened another session than the user chose. Reading it again does not help.
 pub fn Chat.mistaken(c: Chat) -> bool { c.failed && !c.expected.is_empty() }
@@ -400,13 +410,13 @@ fn stats(mut c: Chat, data: std.json.Cursor) {
 /// Nothing has been said yet. Notes and what only this client shows do not count.
 pub fn Chat.silent(c: Chat) -> bool { !c.entries.any({ e => !is_note(e) }) }
 
-/// Answers whether a run is starting or running.
-pub fn Chat.busy(c: Chat) -> bool { c.starting || c.running }
+/// Answers whether a run is starting or running, or a compaction goes on.
+pub fn Chat.busy(c: Chat) -> bool { c.starting || c.working() }
 
 /// Whether the session can be left now. The draft must be gone first. If it cannot, the
 /// hint says why.
 pub fn Chat.free(mut c: Chat, draft: bool) -> bool {
-    c.hint = if draft { "Before switching: clear draft." } else if !c.staged.is_empty() { "Before switching: detach images." } else if c.shell.is_some() { "Before switching: wait for shell." } else if c.busy() { "Before switching: wait for run." } else if !c.ready { "Before switching: wait for session." } else if c.held.any({ h => h.session == c.place.id }) { "Use /recover to resolve held drafts before switching." } else { "" }
+    c.hint = if draft { "Before switching: clear draft." } else if !c.staged.is_empty() { "Before switching: detach images." } else if c.shell.is_some() { "Before switching: wait for shell." } else if c.compacting() { "Before switching: wait for compaction." } else if c.busy() { "Before switching: wait for run." } else if !c.ready { "Before switching: wait for session." } else if c.held.any({ h => h.session == c.place.id }) { "Use /recover to resolve held drafts before switching." } else { "" }
     c.hint.is_empty()
 }
 
@@ -469,7 +479,8 @@ fn give_back(mut c: Chat) {
 pub fn Chat.abort(mut c: Chat) {
     if !c.busy() { return }
     c.stopping = true
-    let _ = ask(mut c, "abort", "")
+    c.cut_short = !c.working()
+    if cancels(mut c) { let _ = ask(mut c, "abort", "") }
 }
 
 /// Runs a command of the user's through Pi's Bash. The caller has checked `unsettled`.
@@ -863,6 +874,7 @@ fn state(mut c: Chat, data: std.json.Cursor) {
         c.sees = false
         each(m, "input") { x => if (std.json.Cursor.as_str(x) ?? "") == "image" { c.sees = true } }
     }
+    c.streaming = flag(data, "isStreaming") && !c.running
     c.no_model = c.model.is_empty() || (c.model == "unknown" && c.provider == "unknown")
     if restore(mut c, data) { return }
     c.ask_history = ask(mut c, "get_messages", "")
@@ -1032,7 +1044,7 @@ fn replaced(mut c: Chat, command: str, data: std.json.Cursor) {
 
 fn response(mut c: Chat, r: std.json.Cursor) {
     let command = text(r, "command")
-    if overviewed(mut c, r) { return }
+    if overviewed(mut c, r) || compacted(mut c, r) { return }
     if restored(mut c, command, text(r, "id"), flag(r, "success"), text(r, "error")) { return }
     if !wanted(mut c, command, text(r, "id")) { return }
     if !flag(r, "success") { return refused(mut c, command, text(r, "error")) }
@@ -1209,6 +1221,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
             // What was asked before says nothing about this run.
             c.weigh = false
             c.ask_weight = ""
+            c.streaming = false
             c.running = true
             // Pi answers a prompt before its run starts, so without an answer this is
             // another's run, and the prompt can still be refused.
@@ -1244,6 +1257,8 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
             c.running = false
             c.starting = !c.ask_prompt.is_empty()
             c.stopping = false
+            c.cut_short = false
+            c.streaming = false
             c.partial = ""
             c.tools = 0
             if was {
@@ -1264,16 +1279,8 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
             c.phase = "Thinking"
             failure(mut c, text(r, "finalError"))
         }
-        "compaction_start" => {
-            c.phase = "Compacting"
-            c.compacting = true
-        }
-        "compaction_end" => {
-            c.phase = "Thinking"
-            c.compacting = false
-            if text(r, "errorMessage").is_empty() && !flag(r, "aborted") { c.warned = false }
-            failure(mut c, text(r, "errorMessage"))
-        }
+        "compaction_start" => compaction_starts(mut c, r)
+        "compaction_end" => compaction_ends(mut c, r)
         "extension_error" => note(mut c, text(r, "error"), true)
         _ => {}
     }
