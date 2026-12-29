@@ -103,7 +103,7 @@ export function parseLaunch(argv: Array<string>, usage: string) {
   return {
     args,
     workspace,
-    telemetry: telemetry ?? true,
+    telemetry,
     short,
   };
 }
@@ -128,6 +128,13 @@ function selectedFile(args: Array<string>, windows: boolean) {
     ? undefined
     : ["--config", `'${file.replaceAll("'", "''")}'`];
 }
+// Only an explicit choice: without one, the next launch uses its default.
+function telemetryFlag({ telemetry }: Options) {
+  if (telemetry === undefined) {
+    return [];
+  }
+  return [telemetry ? "--hand-telemetry" : "--no-hand-telemetry"];
+}
 export function resumeFlags(
   config: Options,
   windows = process.platform === "win32",
@@ -137,7 +144,7 @@ export function resumeFlags(
   if (!selected) {
     return undefined;
   }
-  const result = config.telemetry === false ? ["--no-hand-telemetry"] : [];
+  const result = telemetryFlag(config);
   result.push(...selected);
   for (const { policy, tokens } of forwarded(config.args)) {
     if (
@@ -179,9 +186,7 @@ export function reloadPlan(config: Options, state: RpcSessionState) {
   if (config.workspace) {
     args.push("--workspace");
   }
-  if (config.telemetry === false) {
-    args.push("--no-hand-telemetry");
-  }
+  args.push(...telemetryFlag(config));
   for (const { policy, tokens } of forwarded(config.args)) {
     if (
       policy.reload === "replace" ||

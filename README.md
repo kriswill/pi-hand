@@ -55,7 +55,7 @@ Run `pi-hand` in a trusted project. Bash can change files. See [updating pi-hand
 
 **First time?** In a fresh standalone session, type `/login` to [connect a provider](docs/CLIENT.md#connect-a-provider), then `/model` to choose a model. No separate Pi installation is required.
 
-In trusted projects, `pi-hand` and `pi --hand` send [context, usage, cost and timing counters](docs/M2.md#m2c--per-call-telemetry) to compatible models with each request. Use `/hand telemetry off` for a temporary comparison or add `--no-hand-telemetry` at launch to disable counters from the first request.
+`pi-hand` and `pi --hand` can send [context, usage, cost and timing counters](docs/M2.md#m2c--per-call-telemetry) to compatible models with each request in trusted projects. This is off by default. Add `--hand-telemetry` at launch, or use `/hand telemetry on` for a temporary comparison. The counters in your terminal do not need it.
 
 Developing pi-hand itself? In a trusted source checkout, run `bun install --frozen-lockfile --ignore-scripts` and `bun start`. See [live reload and parallel worktrees](docs/DEVELOPMENT.md#live-checkout).
 

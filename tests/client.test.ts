@@ -20,6 +20,7 @@ import {
   paint,
   transcriptImage,
 } from "../tui/view.ts";
+import { standaloneArgs } from "../tui/launch.ts";
 import { options } from "../tui/options.ts";
 
 const pixel = {
@@ -169,8 +170,14 @@ test("client honors Pi selection flags and does not accept mode changes or impli
   }
 });
 
-test("standalone telemetry defaults on and accepts an explicit launch opt-out", () => {
-  expect(options([]).telemetry).toBe(true);
+test("standalone telemetry defaults off and accepts an explicit launch choice", () => {
+  expect(options([]).telemetry).toBeUndefined();
+  expect(standaloneArgs(options([]))).not.toContain(
+    "--standalone-hand-telemetry",
+  );
+  expect(standaloneArgs(options(["--hand-telemetry"]))).toContain(
+    "--standalone-hand-telemetry",
+  );
   expect(options(["--hand-telemetry"]).telemetry).toBe(true);
   const disabled = options(["--no-hand-telemetry", "--no-tools"]);
   expect(disabled.telemetry).toBe(false);

@@ -224,6 +224,12 @@ function exporter(
   open: (slots: Array<Slot>) => string,
 ): Helper {
   return async (command, call, ctx, signal) => {
+    // The open file can hold summaries. Only apply or a lifecycle event ends it.
+    if (work.pending()) {
+      return reply(
+        "An export is already open. Finish it first: run pictx apply alone. Nothing changed.",
+      );
+    }
     work.expire();
     if (work.declined()) {
       return reply("Export declined this run. Do not retry automatically.");

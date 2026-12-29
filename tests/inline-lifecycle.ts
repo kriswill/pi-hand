@@ -30,6 +30,8 @@ const env = {
   PI_OFFLINE: "1",
   npm_config_offline: "true",
 };
+// These checks read the counter line, so they ask for it.
+const asked = "--hand-telemetry";
 const bin = join(cwd, "scripts/bun-bin/pi");
 const file = (name: string) => join(home, name + ".jsonl");
 function flags(args: Array<string>, more: Record<string, string> = {}) {
@@ -68,7 +70,7 @@ const preview = call("pictx system-prompt");
 async function processTurns(
   path: string,
   steps: (send: ReturnType<typeof promptFor>) => Promise<void>,
-  args = ["--hand-confirm-edits"],
+  args = [asked, "--hand-confirm-edits"],
   more: Record<string, string> = {},
 ) {
   const events: Array<Event> = [];
@@ -150,7 +152,7 @@ async function midRun(send: ReturnType<typeof promptFor>) {
     },
     {
       first: reading("0.9%"),
-      second: reading("0.5%"),
+      second: reading("0.6%"),
       preview: true,
       notes: 0,
     },
@@ -235,7 +237,7 @@ async function usage() {
       plan([100]);
       await send("Compare.");
     },
-    [],
+    [asked],
   );
   check("NO_TARGET", requests.slice(empty).map(inspect), [
     reading("0.9%"),
@@ -250,7 +252,11 @@ async function unavailableReminders() {
   const blocked = join(home, "project-state");
   mkdirSync(join(blocked, ".git"), { recursive: true });
   const observed: Array<string> = [];
-  for (const reason of ["off", "model", "state"]) {
+  const choices = new Map([
+    ["default", []],
+    ["off", ["--no-hand-telemetry"]],
+  ]);
+  for (const reason of ["default", "off", "model", "state"]) {
     await configure(agent, false, 100_000, reason !== "model");
     const start = requests.length;
     await processTurns(
@@ -266,7 +272,7 @@ async function unavailableReminders() {
           );
         }
       },
-      reason === "off" ? ["--no-hand-telemetry"] : [],
+      choices.get(reason) ?? [asked],
       reason === "state" ? { XDG_STATE_HOME: blocked } : {},
     );
     const calls = requests.slice(start);
@@ -275,7 +281,8 @@ async function unavailableReminders() {
     assert.doesNotMatch(JSON.stringify(calls), /pictx reminders unavailable/u);
   }
   assert.deepEqual(observed, [
-    "pictx reminders unavailable: telemetry is off.",
+    "pictx reminders unavailable: telemetry is off; start with --hand-telemetry.",
+    "pictx reminders unavailable: telemetry is off; start with --hand-telemetry.",
     "pictx reminders unavailable: incompatible model or prompt.",
     "pictx reminders unavailable: cannot write private state.",
   ]);
@@ -324,9 +331,14 @@ async function restrictions() {
 }
 function profileFlags(flag: string) {
   if (flag === "--system-prompt") {
-    return [...flags([]), flag, "CUSTOM"];
+    return [...flags([asked]), flag, "CUSTOM"];
   }
-  return flag === "--no-approve" ? [...flags([]), flag] : flags([flag]);
+  if (flag === "--no-hand-telemetry") {
+    return flags([flag]);
+  }
+  return flag === "--no-approve"
+    ? [...flags([asked]), flag]
+    : flags([asked, flag]);
 }
 async function freshLimits() {
   settings(config("Guide Alpha"));
@@ -423,7 +435,7 @@ try {
   await restrictions();
   await freshLimits();
   await lease();
-  check("COMPLETE_LIFECYCLE", requests.length, 54);
+  check("COMPLETE_LIFECYCLE", requests.length, 57);
 } finally {
   await server.stop(true);
   await rm(home, { recursive: true, force: true });

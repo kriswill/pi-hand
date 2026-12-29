@@ -2,7 +2,7 @@
 // system prompt must stay the same, and each command must still be refused.
 import assert from "node:assert/strict";
 import { session } from "./config-rpc.ts";
-import { messageText } from "./fixture.ts";
+import { messageText, requests } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { required } from "./required.ts";
 import type { Files } from "../src/config/source.ts";
@@ -19,6 +19,9 @@ function answers(calls: Array<RequestBody>, count: number) {
 }
 const fill =
   'f=$(echo "$TMPDIR"/pi-hand-context-*/working.json); sed \'s/"summary":null/"summary":"Depth 37"/\' "$f" > "$TMPDIR/filled" && cat "$TMPDIR/filled" > "$f"';
+
+const copies =
+  'echo "copies=$(find "$TMPDIR" -name "pi-hand-context-*" | wc -l)"';
 
 type Send = Parameters<Parameters<typeof session>[1]>[0];
 type Turn = NonNullable<Parameters<Send>[1]>;
@@ -60,6 +63,14 @@ async function queuedScenes(scene: Scene, during: () => void) {
   );
   assert.match(required(waiting.answers[1]), /^No proposal: /u);
   assert.equal(waiting.dialogs.length, 0);
+  // A Yes is ready, so a missing permission check would write the file.
+  const exported = await scene(
+    "export while queued",
+    ["sleep 1; echo four", "pictx export", copies],
+    { during, approve: [true] },
+  );
+  assert.equal(exported.dialogs.length, 0);
+  assert.match(required(exported.answers[2]), /^copies=0$/mu);
   return edit;
 }
 async function declinedScenes(scene: Scene, edit: string) {
@@ -80,16 +91,24 @@ async function declinedScenes(scene: Scene, edit: string) {
 async function appliedScenes(scene: Scene) {
   const applied = await scene(
     "export applied",
-    ["pictx export", "echo three", fill, "pictx apply"],
+    ["pictx export", "echo three", fill, "pictx export", "pictx apply"],
     { approve: [true, true] },
   );
+  // The second export asks nothing and leaves the filled-in file to apply.
+  assert.match(required(applied.answers[3]), /^An export is already open\./u);
   assert.equal(applied.dialogs.length, 2);
   // Only the approved apply changed anything.
   const after = await scene("afterwards", ["pictx status"]);
   assert.match(required(after.answers[0]), / · 1 edited\./u);
 }
+// With the counter line and, as by default, without it.
 export async function stablePrompt(pin: Files, label: string) {
-  await session(pin, async (send, _path, { rpc }) => {
+  await stableScenes(pin, label, true);
+  await stableScenes(pin, label, false);
+}
+async function stableScenes(pin: Files, label: string, counters: boolean) {
+  const from = requests.length;
+  const steps: Parameters<typeof session>[1] = async (send, _path, { rpc }) => {
     const { prompts, scene } = recorder(send);
     await scene("ordinary", []);
     // Unlike a steering message, a follow-up waits until the run ends.
@@ -106,7 +125,14 @@ export async function stablePrompt(pin: Files, label: string) {
     const changed = prompts.flatMap(([name, text]) =>
       text === first ? [] : [name],
     );
-    assert.deepEqual([prompts.length, changed], [24, []], label);
-    console.log(`STABLE ${label} ${prompts.length} requests`);
-  });
+    assert.deepEqual([prompts.length, changed], [30, []], label);
+    const lines = requests
+      .slice(from)
+      .filter((r) => JSON.stringify(r.messages).includes("[pi-hand: turn "));
+    assert.equal(lines.length, counters ? prompts.length : 0, label);
+    console.log(
+      `STABLE ${label} counters ${counters ? "on" : "off"} ${prompts.length} requests`,
+    );
+  };
+  await session(pin, steps, [], counters);
 }

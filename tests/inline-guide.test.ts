@@ -12,6 +12,7 @@ import {
 import { instruction } from "../src/context/strategy.ts";
 import { PREAMBLE, STANDALONE_PREAMBLE } from "../src/profile.ts";
 import { required } from "./required.ts";
+import { meanings } from "./signal-meanings.ts";
 
 const parseGuide = async (text: string) =>
   merge([{ origin: "personal", settings: await parseSettings(text) }]).config;
@@ -206,13 +207,6 @@ const old061 = {
   edit: hint061("eligible evidence and controls."),
   readonly: hint061("eligible evidence. Read-only metadata."),
 };
-const signals = [
-  "until compact",
-  "LARGE",
-  "REVIEW",
-  "HIGH",
-  "pressure pending",
-];
 const unguided = (
   standalone: boolean,
   edit: boolean,
@@ -283,7 +277,7 @@ test("the default instructions say who compacts, and never to fill the context f
     const said = rule(text);
     expect(said.split(/\s+/u).length).toBeLessThanOrEqual(80);
     expect(said).toContain("Only Pi, on its own, or the person");
-    expect(said).toContain("If asked to compact, say so");
+    expect(said).toContain("If asked to compact this session, say so");
     expect(said).toContain(
       "Never read, print or repeat anything only to use up context",
     );
@@ -291,7 +285,13 @@ test("the default instructions say who compacts, and never to fill the context f
     expect(said.includes("managing your working context is your job")).toBe(
       edit,
     );
-    expect(said.includes("with pictx. That is not compaction.")).toBe(edit);
+    // Neither a duty after each task nor a rule about other texts.
+    expect(
+      said.includes(
+        "when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction.",
+      ),
+    ).toBe(edit);
+    expect(said).not.toMatch(/asked to compact(?! this session)/u);
     // True with a line on every call, with rare notices and with none.
     expect(text).not.toMatch(/per-call|every call|each call|will warn/iu);
     // The notes have their own line, and only the launch setting decides it.
@@ -313,12 +313,12 @@ test("every signal a session can receive is explained, and no other", async () =
     renderGuide(config, { ...editable, edit: false, paused: true }, true),
     unguided(false, true, true),
   ]) {
-    for (const signal of signals) {
-      expect(text).toContain(signal);
+    for (const [, meaning] of meanings) {
+      expect(text).toMatch(meaning);
     }
   }
   const readonly = unguided(false, false, true);
-  expect(readonly).toContain("until compact");
+  expect(readonly).toMatch(required(meanings[0])[1]);
   expect(readonly).not.toMatch(/LARGE|REVIEW|HIGH|pressure pending/u);
 });
 test("a custom introduction replaces only the introduction", async () => {

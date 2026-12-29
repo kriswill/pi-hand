@@ -426,7 +426,7 @@ try {
   await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
   const trial = await launch("telemetry", "-e", root, "--hand");
   const marker = "[pi-hand: turn ";
-  for (const [i, mode] of ["default", "off", "on"].entries()) {
+  for (const [i, mode] of ["default", "on", "off"].entries()) {
     if (mode !== "default") {
       keys(`/hand telemetry ${mode}`, "Enter");
       await waitFor(mode === "off" ? "telemetry off" : "telemetry per call");
@@ -437,7 +437,7 @@ try {
     assert.equal(requests.length, i + 1);
     const messages = required(requests[i]).messages;
     const tail = required(messages.at(-1));
-    if (mode === "off") {
+    if (mode !== "on") {
       assert.equal(tail.role, "user");
       assert.ok(!JSON.stringify(tail).includes(marker));
     } else {

@@ -158,7 +158,7 @@ export class GuideSettings {
       return;
     }
     if (!this.p.telemetry.requested()) {
-      this.warn(ctx, "telemetry is off");
+      this.warn(ctx, "telemetry is off; start with --hand-telemetry");
     } else if (!this.p.telemetry.active(ctx) || !this.p.state.policy?.(ctx)) {
       this.warn(ctx, "incompatible model or prompt");
     }

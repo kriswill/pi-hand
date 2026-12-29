@@ -263,7 +263,7 @@ Receipts are derived for each request from the saved call, its result and the de
 
 For several summaries at once, the model can edit a file with an ordinary script:
 
-1. `pictx export` alone asks you to approve a private temporary copy of up to 12 unedited eligible outputs, largest first, 128 KiB in total. It contains only results already visible to the model. Approval does not cover recall or any edit.
+1. `pictx export` alone asks you to approve a private temporary copy of up to 12 unedited eligible outputs, largest first, 128 KiB in total. It contains only results already visible to the model. Approval does not cover recall or any edit. While a copy is open, another export changes nothing and points to `pictx apply`.
 2. An ordinary Bash command sets `summary` on entries in `.slots` of `working.json`. That command and its output stay in history like any other.
 3. `pictx apply` alone checks the whole file against the live branch, then shows the normal confirmation for one summary or one atomic group (4,096 characters in total). Any changed original, order, count or invalid summary rejects everything.
 
@@ -283,5 +283,7 @@ In these sessions, an empty `pictx` also lists export and apply. Run `bun tests/
 The `pi --hand` extension reads no settings files. Every client replaces superseded pi-hand preambles when a session is resumed under another profile.
 
 `Bun.TOML.parse` reads the file where it exists. Node loads [`smol-toml`](https://github.com/squirrelchat/smol-toml) when it first has a file to parse, and never otherwise. An error from either is final. pi-hand checks the parsed values itself, so both give the same settings and identifier.
+
+**Keep the cached prefix.** The system prompt and earlier messages must stay byte-identical during a session. Intended exceptions: `pictx` edits and recall, older images, compaction. Momentary state (a waiting message, a declined edit, an open export, counters) must not change them. Describe what the session offers, check permission when a command is used, show live numbers in the terminal. Guards: `stablePrompt` in `tests/config-stable.ts`; `unchangedHistory`, `switched` and `toggled` in `tests/compaction-guidance.ts`.
 
 Run `bun tests/inline-guide.ts`, `bun tests/inline-lifecycle.ts`, `bun tests/config-wire.ts` and `bun tests/config-terminal.ts` for the loopback checks. The responder scripts every call and reports synthetic usage, so these checks show delivery, not model behavior or cache use.
