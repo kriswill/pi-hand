@@ -9,6 +9,7 @@ import { continuation, handoffKey } from "./dev-handoff.ts";
 import { liveReload, ReloadDraft } from "./reload.ts";
 import { checkoutLauncher } from "./platform.ts";
 import { root } from "./layout.ts";
+import { answerName } from "../src/config/trusted.ts";
 
 export function readBoot() {
   const reloadStarted = Number(process.env.PI_HAND_RELOAD_STARTED);
@@ -181,6 +182,7 @@ export class Restart {
           args,
           id,
           handoff: this.outgoing,
+          trust: process.env[answerName],
           restartAt: this.restartAt,
         });
         process.disconnect?.();

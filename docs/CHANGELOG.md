@@ -1,5 +1,9 @@
 # pi-hand changelog
 
+## Unreleased
+
+- The standalone terminal opens with a question when a folder has its own Pi settings, skills or extensions: trust it and remember that, trust it for this session, or continue without trust. Pi starts after your answer. Before, it left them out without a word.
+
 ## 0.6.1
 
 - Find project files with `@` in the standalone terminal. Type `@` and part of a name. Enter, Tab or a click puts in the path and does not send the prompt. The model gets only the path, not the file. `@../` and `@~/` reach other folders. Nothing else needs to be installed. [#75](https://github.com/kriswill/pi-hand/pull/75)
