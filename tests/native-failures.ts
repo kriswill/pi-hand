@@ -249,7 +249,7 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
   async hung({ keys, stop, paste, waitFor, quit }) {
     paste("x".repeat(300_000));
     keys("Enter");
-    await waitFor("Working…");
+    await waitFor("Sending…");
     stop();
     await waitFor("Stopping…");
     await quit(9000);

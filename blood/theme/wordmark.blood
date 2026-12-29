@@ -13,5 +13,45 @@ pub fn faded(light: bool, accent: Rgb, strength: f64) -> Rgb {
     rgb(toward(base, accent.r, strength), toward(base, accent.g, strength), toward(base, accent.b, strength))
 }
 
-/// The colour of a letter of NAME while nothing moves.
-pub fn letter(light: bool, accent: Rgb, i: u64) -> Rgb { faded(light, accent, (i + 1).to_f64() / NAME.len().to_f64()) }
+/// The colour of a letter of NAME. A highlight crosses it while `seconds` go by.
+pub fn letter(light: bool, accent: Rgb, i: u64, seconds: Option<f64>) -> Rgb {
+    let shine = match seconds { .Some(s) => sweep(s, NAME.len(), i), .None => 0.0 }
+    faded(light, accent, (i + 1).to_f64() / NAME.len().to_f64() * (1.0 - 0.8 * shine))
+}
+
+fn round(x: f64) -> f64 { (x + 0.5).floor() }
+
+/// How bright the highlight is on one letter of so many. It crosses in three seconds.
+fn sweep(seconds: f64, length: u64, index: u64) -> f64 {
+    let center = (seconds % 3.0) / 3.0 * (length.to_f64() + 6.0) - 3.0
+    let d = index.to_f64() - center
+    std.f64.exp(-(d * d) / 5.0)
+}
+
+fn moved(c: u8, by: f64) -> u8 { std.f64.clamp(c.to_f64() + by, 0.0, 255.0).to_u8() }
+
+const GLYPHS: str = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+
+/// The sign before the phase while a command runs. Otherwise it is a dot.
+pub fn spinner(seconds: f64) -> str {
+    let at = ((seconds * 10.0).floor() % 10.0).to_u64() * 3
+    GLYPHS[at..at + 3].clone()
+}
+
+/// Its colour: the accent, which pulses.
+pub fn beat(light: bool, accent: Rgb, seconds: f64) -> Rgb {
+    let pulse = round(21.0 * (1.0 - std.f64.cos(seconds * std.f64.PI)))
+    let shift = if light { -pulse } else { pulse }
+    rgb(moved(accent.r, shift), moved(accent.g, shift), moved(accent.b, shift))
+}
+
+/// What stands beside it at rest.
+pub fn quiet(light: bool) -> Rgb { if light { rgb(90, 90, 90) } else { rgb(160, 160, 160) } }
+
+/// The colour of a letter of the phase, which the same highlight crosses.
+pub fn phase(light: bool, seconds: f64, length: u64, index: u64) -> Rgb {
+    let base = if light { 90.0 } else { 160.0 }
+    let reach = if light { -70.0 } else { 81.0 }
+    let v = (base + round(reach * sweep(seconds, length, index))).to_u8()
+    rgb(v, v, v)
+}

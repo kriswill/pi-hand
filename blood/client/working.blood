@@ -1,0 +1,92 @@
+/// The line that says what a run does. Agrees with tui/activity.ts and activityRows in
+/// tui/screen.ts.
+namespace client
+
+const TENTH: u64 = 100_000_000
+const SECOND: u64 = 1_000_000_000
+
+fn elapsed(a: App) -> f64 { less(a.now, a.chat.began).to_f64() / SECOND.to_f64() }
+
+/// When the line looks different by itself. 0 while nothing works.
+pub fn next_beat(a: App) -> u64 {
+    if !a.chat.running || a.ended.is_some() || (a.chat.asked.is_some() && !beside_chat(a)) { return 0 }
+    if a.motion { return a.now + TENTH }
+    a.now + SECOND - less(a.now, a.chat.began) % SECOND
+}
+
+/// 1.2k, as JavaScript's compact numbers are.
+fn amount(n: u64) -> str {
+    if n < 1000 { return "$n" }
+    let unit: u64 = 1000
+    let step: u64 = 0
+    // 999,950 is already 1M.
+    while step < 3 && (n * 10 + unit / 2) / unit >= 10_000 {
+        unit *= 1000
+        step += 1
+    }
+    let sign = match step { 0 => "k", 1 => "M", 2 => "B", _ => "T" }
+    let tenths = (n * 10 + unit / 2) / unit
+    if tenths % 10 == 0 { "${tenths / 10}$sign" } else { "${tenths / 10}.${tenths % 10}$sign" }
+}
+
+/// What follows the time in \`room\` columns: the tokens, and what Escape does if it stops.
+fn usage_suffix(t: chat.Tokens, room: u64, stops: bool) -> str {
+    let (stop, short) = if stops { (" · esc to interrupt", " · esc") } else { ("", "") }
+    if t != chat.Tokens.none() {
+        let count = " · turn ↑ ${amount(t.fresh)} fresh"
+        if t.cached > 0 { count.push(" · cached ${amount(t.cached)}") }
+        if t.written > 0 { count.push(" · written ${amount(t.written)}") }
+        count.push(" · ↓ ${amount(t.output)}")
+        if room >= label.width("$count$short") { return "$count${if room >= label.width("$count$stop") { stop } else { short }}" }
+        let brief = "${count.replace(" · ", " ").replace(" written ", " write ")}$short"
+        if room >= label.width(brief) { return brief }
+    }
+    if room >= label.width(stop) { stop } else if room >= label.width(short) { short } else { "" }
+}
+
+fn clock(seconds: u64) -> str { if seconds < 60 { "${seconds}s" } else { "${seconds / 60}m ${if seconds % 60 < 10 { "0" } else { "" }}${seconds % 60}s" } }
+
+/// The words of the line, after its dot.
+fn working_text(phase: str, seconds: u64, t: chat.Tokens, width: u64, stops: bool) -> str {
+    let base = "$phase…  ${clock(seconds)}"
+    label.shorten("$base${usage_suffix(t, less(width, label.width(base) + 2), stops)}", less(width, 2))
+}
+
+/// The rows of it: a line down from the answer, the words, and a blank one.
+fn working_rows(a: App, height: u16) -> u64 {
+    if !a.chat.running || a.ended.is_some() { return 0 }
+    1 + (if height >= 10 { 1 } else { 0 }) + (if height >= 14 { 1 } else { 0 })
+}
+
+fn draw_working(a: App, mut v: tui.View<Msg>, rows: u64) {
+    if rows == 0 { return }
+    let rail = styled(a, ink.plain(.Dim))
+    // Only the end of the conversation leads to it.
+    if rows > 1 { v.rich(.{ width: .Fill }) { mut v => v.span(if a.list.is_following_tail() { " ┆" } else { " " }, rail) } }
+    let phase = "${a.chat.doing()}…"
+    let seconds = elapsed(a)
+    let light = a.palette.light
+    let text = working_text(a.chat.doing(), seconds.floor().to_u64(), a.chat.tokens(), less(a.width.to_u64(), 1), !holds_escape(a) && !a.chat.stopping)
+    let words = if text.starts_with(phase) { phase.len() } else { 0 }
+    let rest = styled(a, ink.plain(.Muted))
+    v.rich(.{ width: .Fill }) { mut v =>
+        if a.motion {
+            v.span(" ${if a.chat.doing() == "Running" { theme.spinner(seconds) } else { "●" }} ", tui.Style { foreground: painted(theme.beat(light, a.palette.accent, seconds)) })
+            let count: u64 = 0
+            for _ in phase.chars() { count += 1 }
+            let at: u64 = 0
+            let index: u64 = 0
+            while at < words {
+                let to = at + std.text.decode_char(text, at).len
+                v.span(text[at..to], tui.Style { foreground: painted(theme.phase(light, seconds, count, index)) })
+                at = to
+                index += 1
+            }
+        } else {
+            v.span(" ● ", styled(a, ink.plain(.Accent)))
+            v.span(text[..words], rest)
+        }
+        v.span(text[words..], rest)
+    }
+    if rows > 2 { v.text(" ") }
+}

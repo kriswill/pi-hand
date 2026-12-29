@@ -1,0 +1,244 @@
+/// Prompts that wait while Pi works: what sends them, takes them back and counts them.
+/// The rules are in the queue package. Agrees with tui/queue-controls.ts.
+namespace client
+
+/// The text and the pictures of the prompt.
+fn composer(a: App) -> (str, Vec<u64>) { (a.editor.text(), a.chat.staged.map({ p => p.id })) }
+
+fn drafted(a: App) -> bool { !a.editor.is_empty() || !a.chat.staged.is_empty() }
+
+/// Pi can take a prompt now, in the session that the waiting ones belong to.
+fn reachable(a: App) -> bool { a.ended.is_none() && a.chat.open_now() && a.chat.place.id == a.queue.here.session }
+
+/// The list may take the keyboard.
+fn list_free(a: App) -> bool { reachable(a) && a.chat.asked.is_none() && !a.menu.active() && a.offered.is_none() && a.loading == 0 && !a.waiting.open }
+
+fn world(a: App) -> queue.World {
+    // It must not open under someone who has started to write.
+    let takes: queue.Takes = if !list_free(a) || composer(a) != a.waiting.composer { .Nothing } else if drafted(a) { .List } else { .Prompt }
+    queue.World {
+        session: a.chat.place.id.clone(), ready: reachable(a), busy: a.chat.running, compacting: a.chat.compacting,
+        command: a.chat.commanding(), images: a.chat.sees || a.chat.no_model, windows: a.windows, takes,
+    }
+}
+
+/// Escape does something else now than stop the run.
+fn holds_escape(a: App) -> bool { a.waiting.open || a.waiting.fence || a.queue.waiting(world(a)) }
+
+/// Before anything else sees the record. True if it is only between this client and its
+/// extension in Pi.
+fn overheard(mut a: App, kind: str, line: str) -> bool {
+    let .Some(e) = queue.read(kind, line) else { return false }
+    let ours = a.queue.receive(e)
+    act_on(mut a)
+    // An extension can open another session at any time, and Pi does not say so. Nothing may
+    // go there before the client has left the old one.
+    if ours && a.queue.hold.session is .Some(there) && !a.chat.place.id.is_empty() && there != a.chat.place.id { a.chat.start() }
+    ours
+}
+
+/// After everything that Pi says. `settled`: the run has ended, and whether it was stopped.
+fn observe(mut a: App, settled: Option<bool>) {
+    let w = world(a)
+    a.queue.follow(w, list_texts(a))
+    act_on(mut a)
+    match settled {
+        .Some(true) => a.queue.stop(world(a))
+        .Some(false) => a.queue.here.finish()
+        .None => {}
+    }
+    go_on(mut a)
+}
+
+/// Returns what can go back to Pi, and asks for what was wanted.
+fn go_on(mut a: App) {
+    let w = world(a)
+    a.queue.advance(w)
+    act_on(mut a)
+}
+
+fn held(x: queue.Item, uncertain: bool, session: str, sent: str) -> chat.Held { chat.Held { session: session.clone(), text: x.text.clone(), uncertain, pictures: x.pictures.clone(), sent: sent.clone() } }
+
+fn act_on(mut a: App) {
+    for act in std.mem.take(mut a.queue.acts) {
+        match act {
+            .Line(line) => a.chat.outbox.push(line.clone())
+            .Notice(said) => a.waiting.note = said.clone()
+            .Claim(id) => a.chat.claimed(id)
+            .Doubt(x) => restore(mut a, x)
+            .Recalled(x) => {
+                set_prompt(mut a, x.text)
+                a.chat.staged = x.pictures.clone()
+                a.waiting.note = ""
+                a.waiting.recalled = .Some(x.lane)
+            }
+            .Opened { sent } => {
+                open_list(mut a)
+                a.waiting.hint = if sent > 0 { "$sent already sent to the model" } else { "" }
+            }
+            .Moved => {
+                if a.waiting.open { a.waiting.fence = true }
+                a.waiting.open = false
+                a.waiting.editing = false
+                a.waiting.recalled = .None
+            }
+            .Park { session, left } => a.chat.park(session, left.map({ x => held(x.item, x.uncertain, session, x.sent) }))
+        }
+    }
+}
+
+/// The model may have had it already, so only the user sends it again.
+fn restore(mut a: App, x: queue.Item) {
+    if !drafted(a) && !a.menu.choosing() && a.offered.is_none() && a.loading == 0 {
+        set_prompt(mut a, x.text)
+        a.chat.staged = x.pictures.clone()
+    } else {
+        a.chat.held.push(held(x, true, a.chat.place.id, ""))
+        tell(mut a, "Draft held in memory until you exit. Use /recover with an empty editor.")
+    }
+    fault(mut a, "Pi may already have accepted this submission. Check the original session before resending.")
+}
+
+/// Sends the prompt, or puts it behind the ones that wait here. Pi's own queue takes every
+/// other one.
+fn send(mut a: App, text: str, lane: queue.Lane) {
+    let .Some(w) = a.chat.wire(text) else { return }
+    let item = queue.Item.new(text, lane)
+    if w.command { item.message = .Some(w.text.clone()) } else { item.pictures = a.chat.staged.clone() }
+    if !w.extension && a.queue.queues() {
+        a.queue.retry()
+        let blocked = a.queue.here.blocked()
+        if a.queue.here.append(item) {
+            if !w.command { a.chat.staged.clear() }
+            set_prompt(mut a, "")
+            a.waiting.sent()
+        } else {
+            a.waiting.note = if blocked { "Not queued · Pi is stopping" } else { "Not queued · review prompt" }
+        }
+        return go_on(mut a)
+    }
+    let id = a.chat.send(text, w, lane.name())
+    a.queue.sent(id, item)
+    remember(mut a, text)
+    set_prompt(mut a, "")
+    a.waiting.sent()
+    // The answer comes at the end.
+    a.list.set_follow_tail(true, a.rows)
+}
+
+fn Waits.sent(mut l: Waits) {
+    l.note = ""
+    l.recalled = .None
+}
+
+/// The key that lets the model finish before it reads the prompt. Windows Terminal keeps
+/// Alt+Enter for itself.
+fn later_key(a: App) -> str { if a.ctrl_q { "Ctrl+Q" } else { "Alt+Enter" } }
+
+fn is_later(a: App, ev: terminal.Event) -> bool { if a.ctrl_q { tui.matches_chord(tui.chord('q', terminal.MOD_CTRL), ev) } else { tui.matches_chord(tui.chord(terminal.KEY_ENTER, terminal.MOD_ALT), ev) } }
+
+/// Only what the model reads. A command runs with a deliberate Enter.
+fn send_later(mut a: App) {
+    if a.menu.choosing() || a.ended.is_some() { return }
+    let text = a.editor.text()
+    let input = label.trim(text)
+    if input.is_empty() { return }
+    if a.loading > 0 {
+        a.chat.hint = "Reading the image… Press ${later_key(a)} again when it is there, or Esc to cancel."
+        return
+    }
+    let slash = input.starts_with("/")
+    let known: Option<chat.Command> = if slash { a.chat.commands.find({ c => c.name == input[1..label.word_end(input)] }) } else { .None }
+    if input.starts_with("!") || (slash && (match known { .Some(c) => c.source == "extension", .None => true })) {
+        a.chat.hint = "${later_key(a)} queues prompts. Press Enter to run a command."
+        return
+    }
+    a.menu.close()
+    send(mut a, text, .Later)
+}
+
+/// ↑ in an empty prompt takes the waiting ones back.
+fn can_review(a: App) -> bool { list_free(a) && !drafted(a) && a.recalled.is_none() && a.queue.total() > 0 }
+
+/// `clicked`: what is here already opens as a list, also a single one.
+fn review(mut a: App, clicked: bool) {
+    if !list_free(a) { return }
+    a.waiting.note = ""
+    a.waiting.composer = composer(a)
+    // Closed with changes that nobody could see, it is still open for the queue.
+    if a.queue.here.open() { return open_list(mut a) }
+    let w = world(a)
+    if clicked && a.queue.here.count() > 0 { w.takes = .List }
+    a.queue.review(w)
+    act_on(mut a)
+    go_on(mut a)
+}
+
+/// Stops the run. What waits stays until the user's next prompt.
+fn stop_run(mut a: App) {
+    if !a.chat.busy() { return }
+    a.queue.stop(world(a))
+    a.chat.abort()
+}
+
+/// An Escape that the queue has a use for. The one that closed the list, held down or
+/// pressed again, must not stop the run: another key has to come between.
+fn queue_escape(mut a: App) -> bool {
+    if a.queue.waiting(world(a)) {
+        a.queue.cancel()
+        act_on(mut a)
+        a.waiting.fence = true
+        return true
+    }
+    if !a.waiting.fence { return false }
+    if a.chat.busy() || a.chat.shell.is_some() { a.waiting.note = if a.windows { "↓ then Esc stops the job" } else { "Ctrl+C stops the job" } }
+    true
+}
+
+/// Whether the client may end. What waits here would be lost, so that takes more than a key.
+fn may_quit(mut a: App) -> bool {
+    if !a.queue.pending() { return true }
+    let n = a.queue.here.count()
+    a.chat.hint = "${if n == 1 { "A prompt waits" } else if n == 0 { "Prompts wait" } else { "$n prompts wait" }} here${if list_free(a) { " · ↑ opens" } else { "" }} · /quit discard loses ${if n == 1 { "it" } else { "them" }}"
+    false
+}
+
+/// Whether the session can be left.
+fn can_leave(mut a: App) -> bool {
+    if a.queue.pending() {
+        a.chat.hint = "Before switching: send or remove the prompts that wait here."
+        return false
+    }
+    a.chat.free(false)
+}
+
+/// What stands above the prompt while the list is closed: what became of the queue, and how
+/// many wait.
+fn badge(a: App) -> (str, str) {
+    if a.waiting.open || a.chat.place.id != a.queue.here.session { return ("", "") }
+    let w = world(a)
+    let open = a.chat.ready && !a.chat.commanding() && a.ended.is_none()
+    let count = a.queue.label(w, if !open { .Nothing } else if drafted(a) { .Click } else { .Key })
+    let note = if a.queue.waiting(w) { a.queue.awaited(w) } else { a.waiting.note.clone() }
+    if note.is_empty() && drafted(a) && a.waiting.recalled is .Some(lane) { note = if lane == .Later { "Unsent · ${later_key(a)} later" } else { "Unsent · Enter steers" } }
+    (note, count)
+}
+
+fn badge_rows(a: App) -> u64 {
+    let (note, count) = badge(a)
+    (if note.is_empty() { 0 } else { 1 }) + (if count.is_empty() { 0 } else { 1 })
+}
+
+fn draw_badge(a: App, mut v: tui.View<Msg>) {
+    let (note, count) = badge(a)
+    let room = std.num.max(less(a.width.to_u64(), 1), 1)
+    if !note.is_empty() { v.rich(.{ width: .Fill }) { mut v => v.span(" ${label.shorten(label.one_line(note), room)}", styled(a, ink.plain(.Muted))) } }
+    if !count.is_empty() {
+        v.row(tui.Box { width: .Fill }) { mut v =>
+            v.row(tui.Box {}) { mut v =>
+                v.rich(.{}) { mut v => v.span(" ${label.shorten(count, room)}", styled(a, ink.plain(.Accent))) }
+                v.on_click(.Counted)
+            }
+        }
+    }
+}

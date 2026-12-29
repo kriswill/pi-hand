@@ -1,0 +1,478 @@
+/// What Pi holds, read from its one ordered stream of records, and which moments are safe.
+/// Agrees with tui/pi-queue.ts, rule by rule.
+///
+/// Pi takes prompts out of its queue right after turn_end, after agent_end and as a run
+/// starts, but announces each only later. In that stretch a prompt that clear_queue returns
+/// may be sent anyway.
+///
+/// Pi's list is not its queue. For every user message, also one that was never queued, Pi
+/// removes the first equal text from the list. So leaving the list only hides a row here.
+/// Its own announcement removes it.
+namespace queue
+
+/// One prompt in Pi. Without an input, an extension queued it.
+struct Row {
+    text: str,
+    lane: Lane,
+    input: Option<Item>,
+    /// The ID of the prompt that brought it.
+    sent: str,
+    /// Pi no longer lists it, but may still send it.
+    hidden: bool,
+    /// Announced, but Pi's list dropped an equal one and still shows this.
+    gone: bool,
+    /// Nothing else can have taken this row.
+    sure: bool,
+    /// Why nobody can tell what this row is. Pi sends each prompt once, with its own
+    /// pictures, so it is left alone.
+    doubt: str,
+    /// The new rows that one prompt with pictures may have got.
+    rivals: Option<Vec<u64>>,
+}
+
+fn Row.new(text: str, lane: Lane) -> Row { Row { text: text.clone(), lane, input: .None, sent: "", hidden: false, gone: false, sure: false, doubt: "", rivals: .None } }
+
+fn Row.queued(r: Row) -> Item {
+    match r.input {
+        .Some(x) => x.clone()
+        .None => Item { foreign: true, ..Item.new(r.text, r.lane) }
+    }
+}
+
+/// `uncertain`: nobody knows whether the model has seen it.
+@derive(Eq)
+pub struct Left { pub item: Item, pub uncertain: bool, pub sent: str }
+
+fn left(r: Row, sure: bool) -> Left { Left { item: r.queued(), uncertain: !sure || !r.doubt.is_empty(), sent: "" } }
+
+const UNOWNED: str = "a picture may belong to either of two prompts"
+const TWINS: str = "two equal prompts wait"
+
+/// Everything Pi held, less what it has announced since. `sure`: Pi had taken none of the
+/// rows that are left.
+struct Cleared { rows: Vec<u64>, total: u64, sure: bool }
+
+struct Asked {
+    id: str,
+    refused: Option<str>,
+    /// Since an update that left Pi's list empty. Only the reply tells whether that was our
+    /// clear or a prompt leaving the list.
+    since: Option<Vec<Event>>,
+    cleared: Option<Cleared>,
+}
+
+/// A prompt without a reply, and every row that Pi has added since.
+struct Sent { id: str, input: Item, fresh: Vec<u64> }
+
+pub struct Taken { pub rows: Vec<Left>, pub sent: u64, pub refused: Option<str> }
+
+pub struct PiQueue {
+    /// Every row there has been. The lists below hold places in it.
+    all: Vec<Row>,
+    /// Steering first, as Pi sends them.
+    rows: Vec<u64>,
+    certain: bool,
+    idle: bool,
+    /// Between agent_end and either the next agent_start or agent_settled.
+    between: bool,
+    /// The first message of a run started from idle was never in the queue.
+    opening: bool,
+    /// Hidden since the last user message, so the next one announces its text: Pi takes
+    /// that from its list just before it adds any note.
+    leaving: Option<u64>,
+    asked: Option<Asked>,
+    /// Announced, or an equal one was that is still among the rows.
+    suspects: Vec<u64>,
+    sending: Vec<Sent>,
+}
+
+pub fn PiQueue.new() -> PiQueue { PiQueue { all: [], rows: [], certain: true, idle: true, between: false, opening: false, leaving: .None, asked: .None, suspects: [], sending: [] } }
+
+fn wording(x: Item) -> str { if x.message is .Some(m) { m.clone() } else { x.text.clone() } }
+
+fn PiQueue.entries(q: PiQueue) -> Vec<u64> { q.rows.filter { i => !q.all[i].gone } }
+pub fn PiQueue.count(q: PiQueue) -> u64 { q.entries().len() }
+
+/// Nothing Pi has taken is still unannounced, and no row still waits for the reply that
+/// tells whose picture it has.
+pub fn PiQueue.safe(q: PiQueue) -> bool { q.certain && !q.sending.any({ s => !s.input.pictures.is_empty() && !s.fresh.is_empty() }) }
+
+fn PiQueue.doubt(q: PiQueue) -> str {
+    for i in q.entries() { if !q.all[i].doubt.is_empty() { return q.all[i].doubt.clone() } }
+    ""
+}
+
+pub fn PiQueue.asking(q: PiQueue) -> bool { q.asked.is_some() }
+fn PiQueue.owns(q: PiQueue, id: str) -> bool { q.rows.any { i => q.all[i].sent == id } }
+
+/// Returning one that an extension queued with a slash would run it.
+fn PiQueue.runs_command(q: PiQueue) -> bool { q.entries().any { i => q.all[i].input.is_none() && q.all[i].text.starts_with("/") } }
+
+fn PiQueue.sent(mut q: PiQueue, id: str, input: Item) { q.sending.push(Sent { id: id.clone(), input: input.clone(), fresh: [] }) }
+fn PiQueue.ask(mut q: PiQueue, id: str) { q.asked = .Some(Asked { id: id.clone(), refused: .None, since: .None, cleared: .None }) }
+
+/// Once, and only when every prompt Pi took has been announced.
+fn PiQueue.collect(mut q: PiQueue) -> Option<Taken> {
+    let ready = match q.asked { .Some(a) => a.refused.is_some() || (match a.cleared { .Some(c) => c.sure, .None => false }), .None => false }
+    if !ready { return .None }
+    let .Some(a) = std.mem.take(mut q.asked) else { return .None }
+    if a.refused.is_some() { return .Some(Taken { rows: [], sent: 0, refused: a.refused.clone() }) }
+    let .Some(c) = a.cleared else { return .None }
+    let out: Vec<Left> = []
+    for i in std.mem.take(mut q.suspects) { out.push(left(q.all[i], true)) }
+    for i in c.rows { out.push(left(q.all[i], true)) }
+    let taken = Taken { rows: move out, sent: c.total - c.rows.len(), refused: .None }
+    q.tidy()
+    .Some(move taken)
+}
+
+/// The session that gave this reply is gone, and so is what it had queued.
+fn PiQueue.missed(mut q: PiQueue, e: Event) -> Vec<Left> {
+    let .Response { id, .. } = e else { return [] }
+    if q.asked is .Some(a) && a.id == id {
+        q.catch_up()
+        q.asked = .None
+    }
+    match q.replied_to(id) {
+        .Some(s) => if joined(e) { [Left { item: s.input.clone(), uncertain: true, sent: "" }] } else { [] }
+        .None => []
+    }
+}
+
+fn PiQueue.replied_to(mut q: PiQueue, id: str) -> Option<Sent> {
+    let i = q.sending.find_index({ s => s.id == id })?
+    (try q.sending.remove(i)).ok()
+}
+
+/// That queue is gone. Pi had returned some prompts for certain. The model may have seen any
+/// other, and an extension's text is not the user's to keep. What has no reply yet may have
+/// reached the next session.
+fn PiQueue.leave(mut q: PiQueue) -> Vec<Left> {
+    let out: Vec<Left> = []
+    let gone = std.mem.take(mut q.suspects)
+    gone.append_cloned(q.entries())
+    for i in gone { if q.all[i].input is .Some(x) { out.push(Left { item: x.clone(), uncertain: true, sent: "" }) } }
+    if std.mem.take(mut q.asked) is .Some(a) {
+        if a.cleared is .Some(c) {
+            for i in c.rows { out.push(left(q.all[i], c.sure)) }
+        } else if a.refused.is_none() {
+            q.asked = .Some(Asked { id: a.id.clone(), refused: .None, since: .None, cleared: .None })
+        }
+    }
+    q.leaving = .None
+    // Pi replies right after the update that lists a prompt. So one without a reply is not
+    // among the rows seen here, whatever their text.
+    for i in 0..q.sending.len() { q.sending[i].fresh = [] }
+    q.rows = []
+    q.tidy()
+    out
+}
+
+/// Forgets rows, and their pictures, once nothing speaks of them.
+fn PiQueue.tidy(mut q: PiQueue) {
+    if q.rows.is_empty() && q.asked.is_none() && q.suspects.is_empty() && q.leaving.is_none() && !q.sending.any({ s => !s.fresh.is_empty() }) { q.all.clear() }
+}
+
+fn empties(e: Event) -> bool { e is .QueueUpdate { steering, later } && steering.is_empty() && later.is_empty() }
+fn joined(e: Event) -> bool { e is .Response { success: true, command, disposition, .. } && command == "prompt" && disposition == "queued" }
+
+fn PiQueue.receive(mut q: PiQueue, e: Event) {
+    let (open, id, buffers) = match q.asked { .Some(a) => (a.cleared.is_none(), a.id.clone(), a.since.is_some()), .None => (false, "", false) }
+    if !open { return q.apply(e) }
+    if e is .Response { id: other, .. } && other == id { return q.answered(e) }
+    if empties(e) {
+        // The one before was not our clear, so a prompt had left the list.
+        q.catch_up()
+        if q.asked is .Some(_) { q.set_since(.Some([e.clone()])) }
+    } else if buffers {
+        q.push_since(e)
+    } else {
+        q.apply(e)
+    }
+}
+
+fn PiQueue.set_since(mut q: PiQueue, move since: Option<Vec<Event>>) {
+    let .Some(a) = std.mem.take(mut q.asked) else { return }
+    a.since = move since
+    q.asked = .Some(move a)
+}
+
+fn PiQueue.push_since(mut q: PiQueue, e: Event) {
+    let .Some(a) = std.mem.take(mut q.asked) else { return }
+    let all = std.mem.take(mut a.since) ?? []
+    all.push(e.clone())
+    a.since = .Some(move all)
+    q.asked = .Some(move a)
+}
+
+fn PiQueue.catch_up(mut q: PiQueue) {
+    let .Some(a) = std.mem.take(mut q.asked) else { return }
+    let since = std.mem.take(mut a.since) ?? []
+    q.asked = .Some(move a)
+    for e in since { q.apply(e) }
+}
+
+fn PiQueue.answered(mut q: PiQueue, e: Event) {
+    let .Response { success, error, .. } = e else { return }
+    let rows = q.entries()
+    let .Some(a) = std.mem.take(mut q.asked) else { return }
+    if success {
+        a.cleared = .Some(Cleared { rows: rows.clone(), total: rows.len(), sure: q.certain })
+        q.rows = []
+        // The first is the update of our clear.
+        if std.mem.take(mut a.since) is .Some(all) { a.since = .Some(if all.is_empty() { [] } else { all[1..].to_vec() }) }
+    } else {
+        a.refused = .Some(error.clone())
+    }
+    q.asked = .Some(move a)
+    q.catch_up()
+}
+
+fn PiQueue.apply(mut q: PiQueue, e: Event) {
+    match e {
+        .AgentStart => {
+            q.opening = q.idle
+            q.idle = false
+            q.certain = false
+            q.between = false
+        }
+        .TurnEnd => q.certain = false
+        // Pi may go on with a waiting prompt. It takes that one before the next agent_start,
+        // which a slow extension can delay.
+        .AgentEnd => {
+            q.between = true
+            q.certain = false
+        }
+        // Between runs, Pi takes nothing until the compaction is over. In mid-run it may
+        // hold a prompt that it has not announced.
+        .CompactionStart => if q.between { q.settle() }
+        .CompactionEnd => if q.between { q.certain = false }
+        .AgentSettled => {
+            q.idle = true
+            q.between = false
+            q.settle()
+        }
+        .MessageStart { role, text: said, images } => q.begun(role, said, images)
+        .QueueUpdate { steering, later } => q.update(steering, later)
+        .Announced => q.settle()
+        .Response { id, .. } => q.acknowledge(id, joined(e))
+        _ => {}
+    }
+}
+
+fn PiQueue.settle(mut q: PiQueue) {
+    q.certain = true
+    q.opening = false
+    let .Some(a) = std.mem.take(mut q.asked) else { return }
+    if std.mem.take(mut a.cleared) is .Some(c) { a.cleared = .Some(Cleared { sure: true, ..c }) }
+    q.asked = .Some(move a)
+}
+
+fn PiQueue.begun(mut q: PiQueue, role: str, said: str, images: Vec<u64>) {
+    if role == "assistant" { return q.settle() }
+    if role == "system" { return }
+    let opening = std.mem.replace(mut q.opening, false)
+    if role != "user" { return }
+    if !opening { q.announced(said, images) }
+    q.leaving = .None
+}
+
+fn PiQueue.shots(q: PiQueue, i: u64) -> Vec<u64> { match q.all[i].input { .Some(x) => x.pictures.map { p => p.key }, .None => [] } }
+/// It may have a picture.
+fn PiQueue.able(q: PiQueue, i: u64) -> bool { q.all[i].input.is_none() || !q.shots(i).is_empty() }
+
+fn units(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xffff { 2 } else { 1 } }
+    n
+}
+
+/// Only for a text that did not just leave Pi's list. Pi adds notes about resized pictures
+/// below it. A pasted note looks the same, but then the pictures differ.
+fn PiQueue.find(q: PiQueue, rows: Vec<u64>, said: str, sent: Vec<u64>) -> Option<u64> {
+    let best: Option<u64> = .None
+    let size: u64 = 0
+    for i in rows {
+        let text = q.all[i].text.clone()
+        let fits = if text == said { q.all[i].input.is_none() || q.shots(i) == sent } else { q.able(i) && said.starts_with("$text\n\n") }
+        if fits && (best.is_none() || units(text) > size) {
+            best = .Some(i)
+            size = units(text)
+        }
+    }
+    if best.is_some() { return best }
+    rows.find { i => q.all[i].text == said }
+}
+
+/// Which of the rows with one text was announced. If Pi changed the pictures, it is the first
+/// in its lane. With different ones in both lanes, or after an earlier doubt, nothing tells.
+/// Nor does a picture that waits in both lanes, if a different one waits too: which lane went
+/// decides about that one.
+fn PiQueue.tell(q: PiQueue, rows: Vec<u64>, said: str, sent: Vec<u64>) -> (Option<u64>, bool) {
+    let some = rows.filter { i => q.able(i) }
+    let alike = rows.filter { i => q.shots(i) == sent }
+    if !alike.is_empty() && q.all[alike[0]].text == said {
+        let lane = q.all[alike[0]].lane
+        let sure = sent.is_empty() || !alike.any({ i => q.all[i].lane != lane }) || !some.any({ i => !alike.contains(i) })
+        return (.Some(alike[0]), sure)
+    }
+    let row: Option<u64> = if !some.is_empty() { .Some(some[0]) } else if !rows.is_empty() { .Some(rows[0]) } else { .None }
+    let doubted = some.any { i => !q.all[i].doubt.is_empty() }
+    let sure = !some.any { i =>
+        let same = q.shots(i) == q.shots(some[0])
+        let first = match row { .Some(r) => q.all[i].lane == q.all[r].lane, .None => false }
+        !(same || (first && !doubted))
+    }
+    (row, sure)
+}
+
+fn PiQueue.went(mut q: PiQueue, equal: Vec<u64>, said: str, images: Vec<u64>) -> Option<u64> {
+    let (row, sure) = q.tell(equal, said, images)
+    if row is .Some(i) {
+        q.all[i].gone = true
+        if !sure || q.all[i].rivals.is_some() { q.suspects.push(i) }
+    }
+    if !sure { for i in equal { if q.able(i) { q.all[i].doubt = TWINS } } }
+    row
+}
+
+/// Whether another row leaves open what this one was.
+fn PiQueue.doubts(q: PiQueue, row: u64, other: u64) -> bool {
+    if q.all[other].doubt.is_empty() { return false }
+    q.all[other].text == q.all[row].text || (match q.all[row].rivals { .Some(r) => r.contains(other), .None => false })
+}
+
+fn PiQueue.cleared_rows(q: PiQueue) -> (Vec<u64>, bool) {
+    match q.asked {
+        .Some(a) => match a.cleared { .Some(c) => (c.rows.clone(), c.sure), .None => ([], true) }
+        .None => ([], true)
+    }
+}
+
+/// Pi has taken this one. It may have done so before our clear.
+fn PiQueue.announced(mut q: PiQueue, said: str, images: Vec<u64>) {
+    let (cleared, sure) = q.cleared_rows()
+    let known: Vec<u64> = if sure { [] } else { cleared.clone() }
+    known.append_cloned(q.entries().filter { i => q.all[i].hidden })
+    // The one that left the list may only have the same text.
+    let like = if q.leaving.is_some() { q.leaving } else { q.find(known, said, images) }
+    let equal: Vec<u64> = []
+    if like is .Some(l) {
+        let text = q.all[l].text.clone()
+        for i in known { if q.all[i].text == text { equal.push(i) } }
+        for i in q.entries() { if q.all[i].text == text { equal.push(i) } }
+    }
+    let row = q.went(equal, said, images)
+    if std.mem.take(mut q.asked) is .Some(a) {
+        if std.mem.take(mut a.cleared) is .Some(c) { a.cleared = .Some(Cleared { rows: c.rows.filter { i => row != .Some(i) }, total: c.total, sure: c.sure }) }
+        q.asked = .Some(move a)
+    }
+    q.rows = q.rows.filter { i => !q.all[i].gone || !q.all[i].hidden }
+    let rest = q.cleared_rows().0
+    rest.append_cloned(q.entries())
+    q.suspects = q.suspects.filter { i => rest.any { other => q.doubts(i, other) } }
+}
+
+/// Pi adds at the end of a lane, and removes the first of equal texts. After it opens the same
+/// session again, its list starts anew and can be as long.
+fn PiQueue.update(mut q: PiQueue, steering: Vec<str>, later: Vec<str>) {
+    let before = q.rows.len()
+    let listed = q.rows.filter { i => !q.all[i].hidden }
+    let rows = q.lane(.Steer, steering)
+    rows.append_move(q.lane(.Later, later))
+    q.rows = move rows
+    // A prompt that Pi announces next is all that such an update changes.
+    let hidden = listed.filter { i => q.all[i].hidden }
+    if hidden.len() == 1 && q.rows.len() == before { q.leaving = .Some(hidden[0]) }
+}
+
+fn PiQueue.lane(mut q: PiQueue, lane: Lane, given: Vec<str>) -> Vec<u64> {
+    let rows = q.rows.filter { i => q.all[i].lane == lane }
+    let listed = rows.filter { i => !q.all[i].hidden }
+    loop {
+        let odd: Option<u64> = .None
+        for n in 0..listed.len() { if odd.is_none() && (n >= given.len() || q.all[listed[n]].text != given[n]) { odd = .Some(n) } }
+        let .Some(n) = odd else { break }
+        let text = q.all[listed[n]].text.clone()
+        let first = listed.find_index({ i => q.all[i].text == text }) ?? n
+        q.all[listed[first]].hidden = true
+        listed = listed.filter { i => i != listed[first] }
+    }
+    for n in listed.len()..given.len() {
+        let i = q.all.len()
+        q.all.push(Row.new(given[n], lane))
+        for s in 0..q.sending.len() { q.sending[s].fresh.push(i) }
+        rows.push(i)
+    }
+    rows
+}
+
+/// Only a new row without a rival is certainly this prompt's. An input hook may have changed
+/// its text, and queued an equal one itself.
+fn PiQueue.own(mut q: PiQueue, s: Sent) {
+    let rows = s.fresh.filter { i => q.all[i].lane == s.input.lane && !q.all[i].sure }
+    for i in rows {
+        if rows.len() == 1 {
+            q.all[i].sure = true
+        } else if !s.input.pictures.is_empty() {
+            q.all[i].doubt = UNOWNED
+            q.all[i].rivals = .Some(rows.clone())
+        }
+    }
+}
+
+/// Pi lists every prompt that it queues. If no row is new, its list started anew and the last
+/// text there is this prompt's, not that of an older equal one.
+fn PiQueue.anew(mut q: PiQueue, mut s: Sent) {
+    if s.fresh.any({ i => q.all[i].lane == s.input.lane }) { return }
+    let at: Option<u64> = .None
+    for n in 0..q.rows.len() { if q.all[q.rows[n]].lane == s.input.lane && !q.all[q.rows[n]].hidden { at = .Some(n) } }
+    let .Some(n) = at else { return }
+    let old = q.rows[n]
+    let i = q.all.len()
+    q.all.push(Row.new(q.all[old].text.clone(), q.all[old].lane))
+    q.all[old].hidden = true
+    q.leaving = .None
+    let rows: Vec<u64> = []
+    for k in 0..q.rows.len() {
+        rows.push(q.rows[k])
+        if k == n { rows.push(i) }
+    }
+    q.rows = move rows
+    s.fresh.push(i)
+}
+
+/// Which new row a queued prompt got. Pi lists each just before its reply, so take the newest.
+/// But two prompts can be listed before the first reply, and replies come in the order of the
+/// rows: leave one row for each of the others.
+fn PiQueue.choose(q: PiQueue, s: Sent) -> Option<u64> {
+    let rows = s.fresh.filter { i => q.all[i].lane == s.input.lane && q.all[i].input.is_none() && !q.all[i].gone }
+    let others: Vec<Item> = []
+    for x in q.sending { if x.input.lane == s.input.lane { others.push(x.input.clone()) } }
+    let mine = rows.filter { i => q.all[i].text == wording(s.input) }
+    let rivals: u64 = 0
+    if !mine.is_empty() {
+        for x in others { if wording(x) == wording(s.input) { rivals += 1 } }
+    } else {
+        // A template or an input hook changed the text. Most of what has a message is a
+        // command, which gets no row.
+        let free = rows.filter { i => !others.any({ x => q.all[i].text == wording(x) }) }
+        mine = if free.is_empty() { rows.clone() } else { move free }
+        for x in others { if x.message.is_none() && !rows.any({ i => q.all[i].text == wording(x) }) { rivals += 1 } }
+    }
+    if mine.is_empty() { return .None }
+    let last = mine.len() - 1
+    .Some(mine[last - std.num.min(rivals, last)])
+}
+
+/// Any other answer than "queued" means that Pi added no row for it.
+fn PiQueue.acknowledge(mut q: PiQueue, id: str, queued: bool) {
+    let .Some(s) = q.replied_to(id) else { return }
+    if !queued { return }
+    q.anew(mut s)
+    q.own(s)
+    if q.choose(s) is .Some(i) {
+        q.all[i].input = .Some(s.input.clone())
+        q.all[i].sent = id.clone()
+    }
+}

@@ -5,7 +5,7 @@
 Workspace {
     members: [
         "blood/hand", "blood/pi", "blood/label", "blood/files", "blood/sessions",
-        "blood/ink", "blood/theme", "blood/reading", "blood/menu", "blood/launch", "blood/chat", "blood/client", "blood/screen"
+        "blood/ink", "blood/theme", "blood/reading", "blood/menu", "blood/launch", "blood/chat", "blood/queue", "blood/client", "blood/screen"
     ]
     grants: [Grant { via: ["tui", "terminal"], caps: [.Env], allow_ffi: true }]
 }

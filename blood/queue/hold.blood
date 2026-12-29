@@ -1,0 +1,61 @@
+/// While prompts wait, the model may not change its own context. Our extension asks Pi
+/// whether any do, and Pi cannot see the ones held here. So the extension keeps one question
+/// open, and this answers it. An answer to a question that is gone goes nowhere. Agrees with
+/// tui/queue-hold.ts.
+namespace queue
+
+pub struct Hold {
+    question: Option<str>,
+    /// What the extension has noted. Empty from an answer to its confirmation.
+    noted: str,
+    /// The session of the instance that asks. None: nobody asks.
+    pub session: Option<str>,
+    /// The session that asked last, also while its extension is being replaced.
+    latest: Option<str>,
+    /// Counts sessions, so that one entered twice is not taken for the same visit.
+    pub arrival: u64,
+    /// Pi is replacing the extension, and the new instance has not asked yet.
+    pub ended: bool,
+}
+
+pub fn Hold.new() -> Hold { Hold { question: .None, noted: "", session: .None, latest: .None, arrival: 0, ended: false } }
+
+/// The extension asks, but has not noted yet that prompts wait. One that never asked has no
+/// rules.
+fn Hold.blocks(h: Hold) -> bool { h.session.is_some() && h.noted != "waiting" }
+
+/// The line for Pi, if there is something new to say.
+fn Hold.tell(mut h: Hold, waiting: bool) -> Option<str> {
+    let value = if waiting { "waiting" } else { "clear" }
+    if h.noted == value { return .None }
+    let id = std.mem.replace(mut h.question, .None)?
+    h.noted = ""
+    .Some("{\"type\":\"extension_ui_response\",\"id\":${quoted(id)},\"value\":\"$value\"}")
+}
+
+/// True if the event is only between this client and its extension.
+fn Hold.receive(mut h: Hold, e: Event) -> bool {
+    match e {
+        .Asks { id, noted, session } => {
+            h.noted = noted.clone()
+            h.session = .Some(session.clone())
+            if h.latest != .Some(session.clone()) {
+                h.latest = .Some(session.clone())
+                h.arrival += 1
+            }
+            h.question = .Some(id.clone())
+            h.ended = false
+            true
+        }
+        .Over => {
+            h.question = .None
+            h.noted = ""
+            h.session = .None
+            h.ended = true
+            true
+        }
+        _ => false
+    }
+}
+
+fn quoted(s: str) -> str { std.json.encode<str>(s) }

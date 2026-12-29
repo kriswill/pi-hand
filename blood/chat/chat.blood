@@ -33,9 +33,40 @@ pub fn Staged.new(move data: str, mime: str, name: str) -> Staged {
     Staged { id: 0, key, data, mime: mime.clone(), name: name.clone() }
 }
 
+/// Pictures as Pi takes them, in JSON.
+pub fn pictures_json(all: Vec<Staged>) -> str {
+    let out = all.map { x => "{\"type\":\"image\",\"data\":${quoted(x.data)},\"mimeType\":${quoted(x.mime)}}" }
+    "[${std.text.join(out, ",")}]"
+}
+
 /// A prompt that did not reach the session it was for.
 @derive(Eq)
-pub struct Held { pub session: str, pub text: str, pub uncertain: bool, pub pictures: Vec<Staged> }
+pub struct Held {
+    pub session: str,
+    pub text: str,
+    /// Pi may have it already.
+    pub uncertain: bool,
+    pub pictures: Vec<Staged>,
+    /// The request that it went out with. Its reply may still come.
+    pub sent: str = "",
+}
+
+/// The tokens of one run, as the provider counts them.
+@derive(Eq, Copy)
+pub struct Tokens { pub fresh: u64, pub cached: u64, pub written: u64, pub output: u64 }
+
+fn Tokens.none() -> Tokens { Tokens { fresh: 0, cached: 0, written: 0, output: 0 } }
+fn Tokens.plus(t: Tokens, o: Tokens) -> Tokens { Tokens { fresh: t.fresh + o.fresh, cached: t.cached + o.cached, written: t.written + o.written, output: t.output + o.output } }
+
+/// What a text becomes for Pi.
+@derive(Eq)
+pub struct Wire {
+    pub text: str,
+    /// One of Pi's commands, a template or a skill.
+    pub command: bool,
+    /// An extension's command runs at once. It never queues.
+    pub extension: bool,
+}
 
 /// What a question takes: yes or no, one of a list, a line, or a longer text. The last is
 /// the model's own, through our extension: one of a list, or a line without one.
@@ -136,7 +167,14 @@ pub struct Chat {
     pub outbox: Vec<str>,
     /// The host's clock in nanoseconds, set before every record.
     pub now: u64,
-    priv began: u64,
+    pub began: u64,
+    /// What the run does now, and the calls that have not ended.
+    priv phase: str,
+    priv tools: u64,
+    pub compacting: bool,
+    priv spent: Tokens,
+    /// Of the answer that is being written.
+    priv spending: Tokens,
     /// Commands are shown by what they are for.
     pub simple: bool,
     /// Set when the model asks for a restart. The caller passes it on and clears it.
@@ -180,7 +218,7 @@ pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
         model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, used: true, ask_stats: "", models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
-        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, simple: true, wants_reload: false, open: [], stop: "", seq: 0,
+        prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, compacting: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
     }
@@ -216,54 +254,98 @@ fn command_in(c: Chat, text: str) -> Option<(Command, str)> {
     .Some((found, if rest.is_empty() { "/$name" } else { "/$name $rest" }))
 }
 
-/// Sends a prompt, or a command of Pi's. Answers false, and sends nothing, when Pi
-/// cannot take one now.
-pub fn Chat.submit(mut c: Chat, text: str) -> bool {
+/// A prompt has no reply yet. Nothing else goes out before.
+pub fn Chat.pending(c: Chat) -> bool { !c.ask_prompt.is_empty() }
+
+/// Pi can take a prompt in this session now.
+pub fn Chat.open_now(c: Chat) -> bool { c.ready && !c.pending() && c.shell.is_none() && c.ask_setting.is_empty() }
+
+/// An extension's command is still at work. It may open another session.
+pub fn Chat.commanding(c: Chat) -> bool { c.pending() && c.sent_command }
+
+/// What goes to Pi for this text, or None, with a hint, when nothing can.
+pub fn Chat.wire(mut c: Chat, text: str) -> Option<Wire> {
     c.hint = ""
     let input = label.trim(text)
-    if input.is_empty() || c.busy() { return false }
+    if input.is_empty() { return .None }
     // It could still go to the old one.
     if !c.ask_setting.is_empty() {
         c.hint = "The model is changing. Press Enter again when it is ready."
-        return false
+        return .None
     }
     if c.shell.is_some() {
         c.hint = "Wait for the shell or press Esc to cancel."
-        return false
+        return .None
     }
     if !c.ready {
         c.explain()
-        return false
+        return .None
+    }
+    if c.pending() {
+        c.hint = if c.sent_command { "A command is still running. Press Enter again when it has ended." } else { "Pi has not answered your last message yet. Press Enter again when it has." }
+        return .None
     }
     // The caller runs these. A private one must not reach a provider.
-    if input.starts_with("!") { return false }
-    let wire = text.clone()
-    let images = ""
-    c.sent_command = false
-    c.sent_pictures.clear()
+    if input.starts_with("!") { return .None }
     if input.starts_with("/") {
         let .Some(found) = command_in(c, text) else {
             c.hint = "Unsupported command. Use /help for available controls."
-            return false
+            return .None
         }
-        wire = found.1.clone()
-        c.sent_command = found.0.source == "extension"
-    } else if !c.staged.is_empty() {
-        if !c.sees && !c.no_model {
-            c.hint = "This model does not accept images. Use /detach."
-            return false
-        }
-        images = ",\"images\":[${std.text.join(c.staged.map({ x => "{\"type\":\"image\",\"data\":${quoted(x.data)},\"mimeType\":${quoted(x.mime)}}" }), ",")}]"
-        c.sent_pictures = std.mem.take(mut c.staged)
+        return .Some(Wire { text: found.1.clone(), command: true, extension: found.0.source == "extension" })
     }
-    c.ask_prompt = ask(mut c, "prompt", ",\"message\":${quoted(wire)}$images")
-    // Pi reports the start later. A second Enter must not send twice.
-    c.starting = true
-    c.stopping = false
-    c.sent = text.clone()
-    c.sent_in = c.place.id.clone()
+    if !c.staged.is_empty() && !c.sees && !c.no_model {
+        c.hint = "This model does not accept images. Use /detach."
+        return .None
+    }
+    .Some(Wire { text: text.clone(), command: false, extension: false })
+}
+
+/// Sends a prompt, or a command of Pi's. Answers false, and sends nothing, when Pi
+/// cannot take one now.
+pub fn Chat.submit(mut c: Chat, text: str) -> bool {
+    let .Some(w) = c.wire(text) else { return false }
+    let _ = c.send(text, w, "steer")
     true
 }
+
+/// Answers the ID of the request. During a run Pi queues the prompt: `behavior` says
+/// whether the model reads it before its next step, or once it is done.
+pub fn Chat.send(mut c: Chat, text: str, w: Wire, behavior: str) -> str {
+    let images = ""
+    c.sent_command = w.extension
+    c.sent_pictures.clear()
+    if !w.command && !c.staged.is_empty() {
+        images = ",\"images\":${pictures_json(c.staged)}"
+        c.sent_pictures = std.mem.take(mut c.staged)
+    }
+    c.ask_prompt = ask(mut c, "prompt", ",\"message\":${quoted(w.text)}$images,\"streamingBehavior\":\"$behavior\"")
+    // Pi reports the start later. A second Enter must not send twice.
+    c.starting = true
+    if !c.running { c.stopping = false }
+    c.sent = text.clone()
+    c.sent_in = c.place.id.clone()
+    c.ask_prompt.clone()
+}
+
+/// Drafts of a session that was left, first one first. What its prompt held comes back
+/// before them, and all of them before those of other sessions.
+pub fn Chat.park(mut c: Chat, session: str, move left: Vec<Held>) {
+    let own = c.held.filter { h => h.session == session }
+    c.held = c.held.filter { h => h.session != session }
+    left.reverse()
+    c.held.append_move(move left)
+    c.held.append_move(move own)
+}
+
+/// Pi has this one after all, in the session on screen.
+pub fn Chat.claimed(mut c: Chat, id: str) { c.held = c.held.filter { h => h.sent != id } }
+
+/// What the run does now, in one word.
+pub fn Chat.doing(c: Chat) -> str { if c.tools > 0 { "Running" } else { c.phase.clone() } }
+
+/// What the run has used so far.
+pub fn Chat.tokens(c: Chat) -> Tokens { c.spent.plus(c.spending) }
 
 /// Pi opened another session than the user chose. Reading it again does not help.
 pub fn Chat.mistaken(c: Chat) -> bool { c.failed && !c.expected.is_empty() }
@@ -644,7 +726,7 @@ fn owner(mut c: Chat, id: str, name: str) -> Option<u64> {
     .None
 }
 
-fn key_of(data: str) -> u64 {
+pub fn key_of(data: str) -> u64 {
     let key: u64 = 0xcbf2_9ce4_8422_2325
     for i in 0..data.len() { key = std.u64.wrapping_mul(key ^ data.byte(i).to_u64(), 0x100_0000_01b3) }
     key
@@ -702,7 +784,7 @@ fn enter(mut c: Chat, place: Place) {
     // Its reply may never come. A command can open a session itself and still answer.
     if c.starting && !c.sent_command {
         c.starting = false
-        c.held.push(Held { session: c.sent_in.clone(), text: std.mem.take(mut c.sent), uncertain: true, pictures: std.mem.take(mut c.sent_pictures) })
+        c.held.push(Held { session: c.sent_in.clone(), text: std.mem.take(mut c.sent), uncertain: true, pictures: std.mem.take(mut c.sent_pictures), sent: c.ask_prompt.clone() })
         c.ask_prompt = ""
     }
     if !c.approved { c.arrival = .None }
@@ -950,7 +1032,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
             // Its run has started, or is about to. Pi has the pictures now.
             c.sent_pictures.clear()
             c.sent_command = false
-            if c.running { c.starting = false }
+            if c.running || text(data, "disposition") == "queued" { c.starting = false }
         }
         _ => {}
     }
@@ -960,20 +1042,6 @@ fn response(mut c: Chat, r: std.json.Cursor) {
         if c.first { regret(mut c) }
         c.first = false
     }
-}
-
-/// Our extension keeps one question open: do prompts wait here? Until it is answered in
-/// a new session it assumes so, and the model may not tidy its context. None ever wait
-/// here. The question that confirms this answer stays open.
-fn asks_waiting(mut c: Chat, r: std.json.Cursor) -> bool {
-    let title = "pi-hand:waiting"
-    if text(r, "method") != "input" || text(r, "title") != title { return false }
-    let note = text(r, "placeholder")
-    if note.starts_with("$title clear ") { return true }
-    // Another extension may use the title. Its question is like any other.
-    if !note.starts_with("$title new ") && !note.starts_with("$title waiting ") { return false }
-    c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(text(r, "id"))},\"value\":\"clear\"}")
-    true
 }
 
 fn cancel(mut c: Chat, id: str) { c.outbox.push("{\"type\":\"extension_ui_response\",\"id\":${quoted(id)},\"cancelled\":true}") }
@@ -1035,7 +1103,6 @@ fn can_ask(r: std.json.Cursor) -> bool {
 /// What our extension shows as a page cannot be asked for yet. Cancel it: an unanswered
 /// request would leave the extension waiting.
 fn dialog(mut c: Chat, r: std.json.Cursor) {
-    if asks_waiting(mut c, r) { return }
     match text(r, "method") {
         "notify" => note(mut c, text(r, "message"), text(r, "notifyType") == "error")
         "setStatus" => {
@@ -1066,6 +1133,11 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
     }
 }
 
+fn usage(r: std.json.Cursor) -> Tokens {
+    let .Some(u) = field(r, "usage") else { return Tokens.none() }
+    Tokens { fresh: number(u, "input"), cached: number(u, "cacheRead"), written: number(u, "cacheWrite"), output: number(u, "output") }
+}
+
 pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
     if frame.kind == "message_end" || frame.kind == "agent_settled" || frame.kind == "compaction_end" { c.used = true }
     let r = std.json.Cursor.new(frame.line)
@@ -1073,24 +1145,49 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
         "agent_start" => {
             // A command that is still at work may have opened the session of this run.
             if c.starting && c.sent_command { c.start() }
-            if !c.running { c.began = c.now }
+            if !c.running {
+                c.began = c.now
+                c.spent = Tokens.none()
+                c.spending = Tokens.none()
+                c.tools = 0
+            }
+            c.phase = "Thinking"
             c.running = true
             // Pi answers a prompt before its run starts, so without an answer this is
             // another's run, and the prompt can still be refused.
             c.starting = !c.ask_prompt.is_empty()
             c.stop = ""
         }
-        "message_update" => if field(r, "assistantMessageEvent") is .Some(e) {
-            if text(e, "type") == "text_delta" { c.partial.push(text(e, "delta")) }
+        "message_start" => {
+            c.spending = Tokens.none()
+            c.phase = "Thinking"
         }
-        "tool_execution_end" => completed(mut c, r)
-        "message_end" => if field(r, "message") is .Some(m) { message(mut c, m) }
+        "message_update" => {
+            c.spending = usage(r)
+            if field(r, "assistantMessageEvent") is .Some(e) && text(e, "type") == "text_delta" {
+                c.phase = "Writing"
+                c.partial.push(text(e, "delta"))
+            }
+        }
+        "tool_execution_start" => c.tools += 1
+        "tool_execution_end" => {
+            c.tools -= std.num.min(c.tools, 1)
+            completed(mut c, r)
+        }
+        "message_end" => if field(r, "message") is .Some(m) {
+            if text(m, "role") == "assistant" {
+                c.spending = Tokens.none()
+                c.spent = c.spent.plus(usage(m))
+            }
+            message(mut c, m)
+        }
         "agent_settled" => {
             let was = c.running
             c.running = false
             c.starting = !c.ask_prompt.is_empty()
             c.stopping = false
             c.partial = ""
+            c.tools = 0
             if was {
                 let outcome: Outcome = if flag(r, "aborted") || c.stop == "aborted" { .Interrupted } else if c.stop == "length" { .Truncated } else if c.stop == "stop" { .Completed } else { .Failed }
                 close_calls(mut c, if outcome == .Interrupted { "Interrupted · no completed result" } else { "" })
@@ -1103,8 +1200,20 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
         "extension_ui_request" => dialog(mut c, r)
         "thinking_level_changed" => c.effort = text(r, "level")
         "session_info_changed" => c.place.name = text(r, "name")
-        "auto_retry_end" => failure(mut c, text(r, "finalError"))
-        "compaction_end" => failure(mut c, text(r, "errorMessage"))
+        "auto_retry_start" => c.phase = "Retrying ${number(r, "attempt")}/${number(r, "maxAttempts")}"
+        "auto_retry_end" => {
+            c.phase = "Thinking"
+            failure(mut c, text(r, "finalError"))
+        }
+        "compaction_start" => {
+            c.phase = "Compacting"
+            c.compacting = true
+        }
+        "compaction_end" => {
+            c.phase = "Thinking"
+            c.compacting = false
+            failure(mut c, text(r, "errorMessage"))
+        }
         "extension_error" => note(mut c, text(r, "error"), true)
         _ => {}
     }

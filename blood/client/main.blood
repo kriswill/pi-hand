@@ -48,6 +48,8 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     let next = if a.deadline == 0 { std.u64.MAX } else { a.deadline }
     if a.copied_until != 0 { next = std.num.min(next, a.copied_until) }
     if a.resting_at != 0 { next = std.num.min(next, a.resting_at) }
+    a.beat_at = next_beat(a)
+    if a.beat_at != 0 { next = std.num.min(next, a.beat_at) }
     if a.upload.is_some() || a.overwritten { next = std.num.max(a.now, 1) }
     alarm.store(if next == std.u64.MAX { 0 } else { next }, .Release)
 }
@@ -89,7 +91,8 @@ fn after_frame(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, s
     if a.resized { return after_resize(mut a, alarm) }
     // A frame may write over them: WezTerm clears what is under text, and after a stop the
     // runtime starts with an empty screen. Placing them again costs little.
-    if a.shows_pictures() {
+    // The working line is not above one, and moves ten times a second.
+    if a.shows_pictures() && !a.beating {
         a.overwritten = true
         alarm.store(std.sys.Clock.now(), .Release)
     }
@@ -298,6 +301,9 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
         }
         app.ground_light = theme.light_ground(std.sys.Env.var("COLORFGBG") ?? "")
         app.mono = (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb"
+        app.motion = !app.mono && (std.sys.Env.var("PI_HAND_REDUCED_MOTION") ?? "") != "1"
+        // Windows Terminal keeps Alt+Enter for itself.
+        app.ctrl_q = std.os.windows() || ["WSL_DISTRO_NAME", "WSL_INTEROP", "WSLENV"].any({ name => (std.sys.Env.var(name) ?? "") != "" })
         app.ask_trust(g.ask)
         if !g.ask.is_empty() { app.quiet_until = std.sys.Clock.now() + SETTLING }
         let end = interactive(g.program, args, g.trust, site, move app)

@@ -14,10 +14,11 @@ fn styled(a: App, s: ink.Style) -> tui.Style {
 
 /// The name of the program, as today's client has it.
 fn wordmark(a: App, mut v: tui.View<Msg>) {
+    let shine: Option<f64> = if a.motion && a.chat.running { .Some(elapsed(a)) } else { .None }
     v.span("π", if a.mono { tui.Style {} } else { tui.Style { foreground: painted(theme.faded(a.palette.light, a.look.accent, 0.0)) } })
     v.span("   ", tui.Style {})
     for i in 0..theme.NAME.len() {
-        v.span(theme.NAME[i..i + 1], if a.mono { tui.Style {} } else { tui.Style { foreground: painted(theme.letter(a.palette.light, a.look.accent, i)) } })
+        v.span(theme.NAME[i..i + 1], if a.mono { tui.Style {} } else { tui.Style { foreground: painted(theme.letter(a.palette.light, a.look.accent, i, shine)) } })
     }
 }
 
@@ -126,12 +127,20 @@ fn arrange(mut a: App, width: u16, height: u16) {
     a.width = last
     let following = a.list.is_following_tail() || a.width == 0
     let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), less(height.to_u64(), editor + staged_rows(a))) }
+    let waits = waiting_rows(mut a, width, height)
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
-    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height)).to_i64(), 1)
+    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height) + working_rows(a, height) + waits).to_i64(), 1)
     lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
+}
+
+/// What the waiting prompts take above the prompt.
+fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
+    if beside_chat(a) { return 0 }
+    if !a.waiting.open { return badge_rows(a) }
+    compose_list(mut a, width, height).len() + field_height(a, width, height)
 }
 
 fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
@@ -141,14 +150,29 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
     arrange(mut a, v.width(), v.height())
     let editor = editor_rows(a, v.height())
     let listed = if beside_chat(a) { [] } else { a.menu.rows(v.width().to_u64(), less(v.height().to_u64(), editor + staged_rows(a))) }
+    let working = working_rows(a, v.height())
+    // The working line follows the last row of a short conversation.
+    let content = if working > 0 { std.num.min(a.rows, a.list.total_rows()) } else { a.rows }
     let shown = a.list.visible_range(a.rows, 0)
     v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
-        v.col(tui.Box { width: .Fill, height: .Fixed(a.rows.to_u16()), clip: true }) { mut v =>
+        v.col(tui.Box { width: .Fill, height: .Fixed(content.to_u16()), clip: true }) { mut v =>
             for i in shown.first..shown.end {
                 let top = a.list.top(i)
                 let from = std.num.max(shown.offset_y - top, 0).to_u64()
                 let to = std.num.min(shown.offset_y + a.rows - top, a.units[i].sheet.rows.len().to_i64())
                 for at in from..std.num.max(to, 0).to_u64() { draw_row(a, mut v, i, at) }
+            }
+        }
+        draw_working(a, mut v, working)
+        if content < a.rows { v.col(tui.Box { width: .Fill, height: .Fixed((a.rows - content).to_u16()) }) { _ => } }
+        if !beside_chat(a) {
+            if a.waiting.open {
+                a.waiting.at = a.rows.to_u64() + working + 1
+                let rows = compose_list(mut a, v.width(), v.height())
+                let field = field_height(a, v.width(), v.height())
+                draw_list(mut a, mut v, rows, field)
+            } else {
+                draw_badge(a, mut v)
             }
         }
         if beside_chat(a) {
@@ -160,7 +184,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
             for r in rows { v.rich(.{ width: .Fill }) { mut v => v.span(r, accent) } }
         } else {
             draw_staged(mut a, mut v)
-            draw_prompt(mut a, mut v, editor.to_u16())
+            if a.waiting.open { draw_draft(a, mut v, editor.to_u16()) } else { draw_prompt(mut a, mut v, editor.to_u16()) }
         }
         if frame_rows(v.height()) == 3 { line_across(a, mut v, if shell_prefix(a.editor.text()).is_empty() || a.menu.choosing() || beside_chat(a) { .Dim } else { .Shell }) }
         let keys = key_rows(a, v.width().to_u64(), v.height().to_u64())

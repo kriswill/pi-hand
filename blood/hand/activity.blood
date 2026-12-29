@@ -7,19 +7,16 @@ const LIGHT: u8 = 1
 const ANIMATE: u8 = 2
 const SPINNER: u8 = 4
 const HEADER: u64 = 12
-const GLYPHS: str = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 
 @derive(Copy)
-struct Frame { light: bool, animate: bool, spinner: bool, r: f64, g: f64, b: f64, seconds: f64 }
+struct Frame { light: bool, animate: bool, spinner: bool, accent: theme.Rgb, seconds: f64 }
 
 fn frame_of(input: [u8]) -> Frame {
     Frame {
         light: input[0] & LIGHT != 0,
         animate: input[0] & ANIMATE != 0,
         spinner: input[0] & SPINNER != 0,
-        r: input[1].to_f64(),
-        g: input[2].to_f64(),
-        b: input[3].to_f64(),
+        accent: theme.Rgb { r: input[1], g: input[2], b: input[3] },
         seconds: std.f64.from_bits(std.bytes.load_u64_le(input, 4)),
     }
 }
@@ -27,27 +24,16 @@ fn frame_of(input: [u8]) -> Frame {
 /// JavaScript's Math.round, which rounds halves up.
 fn round(x: f64) -> f64 { (x + 0.5).floor() }
 
-fn sweep(seconds: f64, length: u64, index: u64) -> f64 {
-    let center = (seconds % 3.0) / 3.0 * (length.to_f64() + 6.0) - 3.0
-    let d = index.to_f64() - center
-    std.f64.exp(-(d * d) / 5.0)
-}
-
-fn paint(mut out: std.bytes.Bytes, text: str, r: f64, g: f64, b: f64) {
+fn paint(mut out: std.bytes.Bytes, text: str, c: theme.Rgb) {
     out.push_str("\x1b[38;2;")
-    out.push_u64(r.to_u64())
+    out.push_u64(c.r.to_u64())
     out.push_byte(';')
-    out.push_u64(g.to_u64())
+    out.push_u64(c.g.to_u64())
     out.push_byte(';')
-    out.push_u64(b.to_u64())
+    out.push_u64(c.b.to_u64())
     out.push_byte('m')
     out.push_str(text)
     out.push_str("\x1b[39m")
-}
-
-fn ink(mut out: std.bytes.Bytes, f: Frame, text: str, strength: f64) {
-    let c = theme.faded(f.light, theme.Rgb { r: f.r.to_u8(), g: f.g.to_u8(), b: f.b.to_u8() }, strength)
-    paint(mut out, text, c.r.to_f64(), c.g.to_f64(), c.b.to_f64())
 }
 
 @export("hand_wordmark")
@@ -55,13 +41,10 @@ pub fn hand_wordmark(input: [u8], mut output: [u8]) -> u32 {
     let f = frame_of(input)
     let name = theme.NAME
     let out = std.bytes.Bytes.with_capacity(256)
-    ink(mut out, f, "π", 0.0)
+    paint(mut out, "π", theme.faded(f.light, f.accent, 0.0))
     out.push_str("   ")
-    for i in 0..name.len() {
-        let light = if f.animate { sweep(f.seconds, name.len(), i) } else { 0.0 }
-        let step = (i + 1).to_f64() / name.len().to_f64()
-        ink(mut out, f, name[i..i + 1], step * (1.0 - 0.8 * light))
-    }
+    let seconds: Option<f64> = if f.animate { .Some(f.seconds) } else { .None }
+    for i in 0..name.len() { paint(mut out, name[i..i + 1], theme.letter(f.light, f.accent, i, seconds)) }
     reply(out.view_of(), mut output)
 }
 
@@ -70,29 +53,15 @@ pub fn hand_activity(input: [u8], mut output: [u8]) -> u32 {
     let f = frame_of(input)
     let label = std.text.from_utf8_slice(input[HEADER..input.len()]) ?? ""
     let out = std.bytes.Bytes.with_capacity(512)
-    let pulse = if f.animate { round(21.0 * (1.0 - std.f64.cos(f.seconds * std.f64.PI))) } else { 0.0 }
-    let shift = if f.light { -pulse } else { pulse }
-    let glyph = if f.spinner {
-        let at = ((f.seconds * 10.0).floor() % 10.0).to_u64() * 3
-        GLYPHS[at..at + 3]
-    } else { "●" }
-    paint(
-        mut out,
-        "$glyph ",
-        std.f64.clamp(f.r + shift, 0.0, 255.0),
-        std.f64.clamp(f.g + shift, 0.0, 255.0),
-        std.f64.clamp(f.b + shift, 0.0, 255.0),
-    )
-    let muted = if f.light { 90.0 } else { 160.0 }
-    let reach = if f.light { -70.0 } else { 81.0 }
+    // Today's client asks for this only while it moves.
+    paint(mut out, "${if f.spinner { theme.spinner(f.seconds) } else { "●" }} ", theme.beat(f.light, f.accent, f.seconds))
     let count: u64 = 0
     for _ in label.chars() { count += 1 }
     let from: u64 = 0
     let index: u64 = 0
     while from < label.len() {
         let to = from + std.text.decode_char(label, from).len
-        let v = muted + round(reach * sweep(f.seconds, count, index))
-        paint(mut out, label[from..to], v, v, v)
+        paint(mut out, label[from..to], theme.phase(f.light, f.seconds, count, index))
         from = to
         index += 1
     }

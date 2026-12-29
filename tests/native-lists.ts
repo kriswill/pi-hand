@@ -34,7 +34,7 @@ import { resolveShortSession } from "../tui/resume.ts";
 import { oneLine, promptLine } from "../tui/session-file.ts";
 import { middle, sessionItems } from "../tui/session-list.ts";
 import { projectSessions } from "../tui/sessions.ts";
-import { footerCases, optionCases } from "./native-options.ts";
+import { lineCases, optionCases } from "./native-options.ts";
 import type { Json, JsonObject } from "../src/values.ts";
 
 const [client] = process.argv.slice(2);
@@ -395,7 +395,7 @@ for (const title of ["Exclude 2?", 'é \n\t“quoted” \\ "x"', "漢字 🏳️
 }
 
 attachCases(random, pick, same, project);
-footerCases(random, same);
+lineCases(random, same);
 
 async function compare(
   list: Array<Case>,

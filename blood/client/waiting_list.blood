@@ -1,0 +1,442 @@
+/// The list of waiting prompts, above the prompt. Nothing in it reaches the model while it
+/// is open. Agrees with tui/queue-panel.ts and tui/queue-layout.ts.
+namespace client
+
+pub struct Waits {
+    open: bool,
+    index: u64,
+    top: u64,
+    /// The first line of the prompt below the list that shows.
+    scroll: u64,
+    /// The row that is being dragged, and where it would go.
+    drag: Option<(u64, Option<u64>)>,
+    editing: bool,
+    field: tui.TextInputState,
+    hint: str,
+    /// As last drawn: the rows of prompts, of the text below them, and the first one's place.
+    listed: u64,
+    detailed: u64,
+    at: u64,
+    /// What became of the queue. Stands above the count.
+    note: str,
+    /// The prompt when the user asked for the list.
+    composer: (str, Vec<u64>),
+    /// Escape has just closed the list.
+    fence: bool,
+    /// The prompt came out of the queue.
+    recalled: Option<queue.Lane>,
+}
+
+fn Waits.new() -> Waits {
+    Waits {
+        open: false, index: 0, top: 0, scroll: 0, drag: .None, editing: false, field: tui.TextInputState.multiline(), hint: "", listed: 0, detailed: 0, at: 0,
+        note: "", composer: ("", []), fence: false, recalled: .None,
+    }
+}
+
+/// A click in the list.
+@derive(std.Eq, Copy)
+pub enum Press { Row(u64), Edit, Remove, Undo, Done, Stop, Save, Cancel }
+
+/// Below this many rows nobody could see a prompt and what can be done with it.
+const LEAST: u64 = 6
+
+fn open_list(mut a: App) {
+    a.waiting.open = true
+    a.waiting.index = std.num.min(a.waiting.index, less(a.queue.here.rows().len(), 1))
+    if !a.waiting.editing {
+        a.waiting.index = 0
+        a.waiting.top = 0
+        a.waiting.scroll = 0
+    }
+    a.waiting.hint = ""
+    a.waiting.note = ""
+    a.waiting.fence = false
+}
+
+/// The rows as they stand in the list, with what is being typed. Drafts get these.
+fn list_texts(a: App) -> Vec<(u64, str)> {
+    let rows = a.queue.here.rows()
+    let out = rows.map { x => (x.id, x.text.clone()) }
+    if a.waiting.editing && a.waiting.index < out.len() { out[a.waiting.index].1 = a.waiting.field.text() }
+    out
+}
+
+fn chosen_row(a: App) -> Option<queue.Item> {
+    let rows = a.queue.here.rows()
+    if a.waiting.index < rows.len() { .Some(rows[a.waiting.index].clone()) } else { .None }
+}
+
+fn select(mut a: App, index: i64) {
+    let last = less(a.queue.here.rows().len(), 1).to_i64()
+    a.waiting.index = std.num.clamp(index, 0, last).to_u64()
+    a.waiting.scroll = 0
+}
+
+fn move_row(mut a: App, id: u64, to: i64) {
+    if to >= 0 && a.queue.here.shift(id, to.to_u64()) { a.waiting.index = to.to_u64() } else { a.waiting.hint = "Move within the same lane" }
+}
+
+/// Closes the list and keeps what changed.
+fn finish_list(mut a: App) {
+    let _ = a.queue.here.commit()
+    a.waiting.open = false
+    a.waiting.fence = true
+    a.queue.retry()
+    go_on(mut a)
+}
+
+fn list_press(mut a: App, what: Press) {
+    if !a.waiting.open { return }
+    a.waiting.hint = ""
+    match what {
+        .Row(i) => if !a.waiting.editing { select(mut a, i.to_i64()) }
+        .Edit => if !a.waiting.editing && chosen_row(a) is .Some(x) {
+            if x.foreign {
+                a.waiting.hint = "Queued by an extension · move or remove only"
+            } else {
+                a.waiting.field.set_text(x.text)
+                a.waiting.editing = true
+            }
+        }
+        .Save => if a.waiting.editing && chosen_row(a) is .Some(x) {
+            if a.queue.here.rewrite(x.id, a.waiting.field.text()) { a.waiting.editing = false } else { a.waiting.hint = "Use plain prompt text" }
+        }
+        .Cancel => a.waiting.editing = false
+        .Remove => if !a.waiting.editing && chosen_row(a) is .Some(x) {
+            let _ = a.queue.here.remove(x.id)
+            select(mut a, a.waiting.index.to_i64())
+        }
+        .Undo => {
+            let id: u64 = match chosen_row(a) { .Some(x) => x.id, .None => 0 }
+            a.queue.here.undo()
+            select(mut a, (a.queue.here.rows().find_index({ x => x.id == id }) ?? 0).to_i64())
+        }
+        .Done => if !a.waiting.editing { finish_list(mut a) }
+        .Stop => stop_run(mut a)
+    }
+}
+
+/// Every key goes to the list while it is open.
+fn list_key(mut a: App, ev: terminal.Event) {
+    let .Key { code, mods, kind, .. } = ev else { return }
+    let again = kind == terminal.KEY_REPEAT
+    a.waiting.hint = ""
+    if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) {
+        if !again && !a.windows { stop_run(mut a) }
+        return
+    }
+    if code == terminal.KEY_ESCAPE {
+        if again { return }
+        if !list_fits(a, a.width, a.height) {
+            // Nobody sees what would be sent. It stays as it is until the list is opened again.
+            if !a.waiting.editing && a.queue.here.changes() == 0 { return finish_list(mut a) }
+            a.waiting.open = false
+            a.waiting.fence = true
+            a.waiting.note = "Edit kept"
+            return
+        }
+        if a.waiting.drag.is_some() {
+            a.waiting.drag = .None
+        } else if a.waiting.editing {
+            a.waiting.editing = false
+        } else {
+            finish_list(mut a)
+        }
+        return
+    }
+    if a.waiting.drag.is_some() || !list_fits(a, a.width, a.height) { return }
+    if code == terminal.KEY_ENTER && mods == 0 {
+        if !again { list_press(mut a, if a.waiting.editing { .Save } else { .Edit }) }
+        return
+    }
+    if a.waiting.editing {
+        let _ = a.waiting.field.handle_key(tui.KeyEvent { code, mods, kind })
+        return
+    }
+    let at = a.waiting.index.to_i64()
+    let up = code == terminal.KEY_UP || code == 'k'
+    let down = code == terminal.KEY_DOWN || code == 'j'
+    if (up || down) && (mods == 0 || mods == terminal.MOD_ALT) {
+        let to = if up { at - 1 } else { at + 1 }
+        if mods == 0 { select(mut a, to) } else if chosen_row(a) is .Some(x) { move_row(mut a, x.id, to) }
+    } else if code == terminal.KEY_HOME {
+        select(mut a, 0)
+    } else if code == terminal.KEY_END {
+        select(mut a, a.queue.here.rows().len().to_i64())
+    } else if code == terminal.KEY_DELETE && !again {
+        list_press(mut a, .Remove)
+    } else if tui.matches_chord(tui.chord('z', terminal.MOD_CTRL), ev) {
+        list_press(mut a, .Undo)
+    }
+}
+
+/// Dragging by ⠿, and the wheel over the list. Answers whether it was for the list.
+fn list_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
+    if a.waiting.editing || !list_fits(a, a.width, a.height) { return false }
+    let first = a.waiting.at
+    let over = row >= first && row < first + a.waiting.listed
+    if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN {
+        let up = kind == terminal.MOUSE_SCROLL_UP
+        if over { select(mut a, a.waiting.index.to_i64() + if up { -1 } else { 1 }) }
+        let below = row >= first + a.waiting.listed && row < first + a.waiting.listed + a.waiting.detailed
+        if below { a.waiting.scroll = if up { less(a.waiting.scroll, 1) } else { a.waiting.scroll + 1 } }
+        return over || below
+    }
+    let rows = a.queue.here.rows()
+    let at = a.waiting.top + less(row, first)
+    if kind == terminal.MOUSE_PRESS && button == 0 {
+        a.waiting.drag = if over && col < 4 && at < rows.len() { .Some((rows[at].id, .None)) } else { .None }
+        return over
+    }
+    let .Some((id, to)) = a.waiting.drag else { return false }
+    let from = rows.find_index({ x => x.id == id }) ?? 0
+    if kind == terminal.MOUSE_DRAG {
+        let legal = over && at < rows.len() && at != from && from < rows.len() && rows[at].lane == rows[from].lane
+        a.waiting.drag = .Some((id, if legal { .Some(at) } else { .None }))
+    } else if kind == terminal.MOUSE_RELEASE {
+        a.waiting.drag = .None
+        if to is .Some(i) { move_row(mut a, id, i.to_i64()) } else if over && at < rows.len() && at != from { a.waiting.hint = "Move within the same lane" }
+    }
+    true
+}
+
+fn item_title(x: queue.Item) -> str { "#${x.id} ${if x.lane == .Steer { "Steer" } else { "Later" }}${if x.foreign { " (extension)" } else { "" }}${if x.pictures.is_empty() { "" } else { " +${x.pictures.len()} img" }}" }
+
+fn list_label(x: queue.Item) -> str { "⠿ ${item_title(x)}  ${label.one_line(x.text)}" }
+
+/// The prompt again, below the list, if its row cannot show all of it.
+fn details(x: queue.Item, width: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let size = std.num.max(less(width, 14), 1)
+    let names = x.pictures.map { p => label.one_line(file_name(p.name)) }
+    if !names.is_empty() { out.push(label.shorten("Images: ${std.text.join(names, ", ")}", size)) }
+    let text = label.trim(label.clean(x.text))
+    if label.width(list_label(x)) + 2 > width || text.contains("\n") { for r in ink.Styled.of(text, .Muted).wrap(size) { out.push(r.text()) } }
+    out
+}
+
+fn file_name(path: str) -> str {
+    let parts = path.replace("\\", "/").split("/")
+    let last: str = ""
+    for p in parts { last = p.clone() }
+    last
+}
+
+/// The first phrases that fit, whole.
+fn phrases(items: Vec<str>, width: u64) -> str {
+    let line = ""
+    for x in items {
+        let next = if line.is_empty() { " $x" } else { "$line · $x" }
+        if label.width(next) > width { break }
+        line = next
+    }
+    if line.is_empty() && !items.is_empty() { label.shorten(" ${items[0]}", width) } else { line }
+}
+
+/// A row of the list on screen: pieces of text, some of which can be clicked.
+struct Piece { text: str, style: ink.Style, press: Option<Press> }
+
+fn piece(text: str, tone: ink.Ink) -> Piece { Piece { text: text.clone(), style: ink.plain(tone), press: .None } }
+
+/// Each button has its own column, so one that comes or goes moves no other.
+fn buttons(all: Vec<(str, u64, Press)>, width: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    let at: u64 = 0
+    for (name, x, press) in all {
+        if x < at || x + name.len() + 2 > width { continue }
+        out.push(piece(std.text.repeat(" ", x - at), .Muted))
+        out.push(Piece { text: "[$name]", style: ink.plain(.Accent), press: .Some(press) })
+        at = x + name.len() + 2
+    }
+    out
+}
+
+/// A line across, up to its buttons.
+fn ruled(all: Vec<(str, u64, Press)>, wide: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = [piece(std.text.repeat("─", if all.is_empty() { wide } else { less(all[0].1, 1) }), .Dim)]
+    for b in all {
+        out.push(piece(" ", .Dim))
+        out.push(Piece { text: "[${b.0}]", style: ink.plain(.Accent), press: .Some(b.2) })
+    }
+    out
+}
+
+fn heading(items: Vec<str>, tail: str, width: u64) -> Vec<Piece> {
+    let end = if tail.is_empty() { "" } else { " $tail ─" }
+    let title = phrases(items, less(width, 3 + label.width(end)))
+    let fill = less(width, 3 + label.width(title) + label.width(end))
+    [piece("──", .Dim), piece("$title ", .Accent), piece(std.text.repeat("─", fill), .Dim), piece(end, .Dim)]
+}
+
+/// What the list may use: what the window has left beside the conversation's last row, and
+/// not much more than half of it.
+fn list_room(a: App, width: u16, height: u16) -> u64 {
+    let others = usual_rows(a, height) + key_rows(a, width.to_u64(), height.to_u64()) + working_rows(a, height)
+    std.num.min(less(height.to_u64(), others + 1), 1 + std.num.max(LEAST, height.to_u64() / 2))
+}
+
+fn list_fits(a: App, width: u16, height: u16) -> bool { width >= 32 && height >= 10 && list_room(a, width, height) >= LEAST }
+
+/// All rows of it, for this window. Notes what is where for the mouse.
+fn compose_list(mut a: App, width: u16, height: u16) -> Vec<Vec<Piece>> {
+    let wide = width.to_u64()
+    if !list_fits(a, width, height) {
+        let kept = a.waiting.editing || a.queue.here.changes() > 0
+        let done = if a.queue.here.blocked() { "Esc done, stays held" } else { "Esc done" }
+        return [[piece(phrases([if kept { "Esc close, keep edit" } else { done }, "enlarge to edit"], wide), .Accent)]]
+    }
+    let room = list_room(a, width, height)
+    if a.waiting.editing { compose_edit(a, wide, room) } else { compose_rows(mut a, wide, room) }
+}
+
+fn stop_button(a: App, wide: u64) -> Vec<(str, u64, Press)> { if a.queue.here.blocked() || !a.chat.running { [] } else { [("Stop", less(wide, 7), .Stop)] } }
+
+fn compose_rows(mut a: App, wide: u64, room: u64) -> Vec<Vec<Piece>> {
+    let items = a.queue.here.rows()
+    let (changes, late, blocked) = (a.queue.here.changes(), a.queue.here.late(), a.queue.here.blocked())
+    let two = wide < 37 && changes > 0
+    let body = less(room, if two { 5 } else { 4 })
+    let wanted: u64 = 0
+    for x in items { wanted = std.num.max(wanted, details(x, wide).len()) }
+    let reserve = std.num.min(wanted, less(body, 1) / 2)
+    a.waiting.listed = std.num.min(items.len(), std.num.max(less(body, reserve), 1))
+    // The same height for every selection, so choosing a row never moves the list.
+    a.waiting.detailed = std.num.min(wanted, less(body, a.waiting.listed))
+    let (index, listed, detailed) = (a.waiting.index, a.waiting.listed, a.waiting.detailed)
+    a.waiting.top = std.num.min(std.num.min(index, std.num.max(less(index + 1, listed), a.waiting.top)), less(items.len(), listed))
+    let place = if listed < items.len() { "${index + 1}/${items.len()}" } else { "" }
+    let head: Vec<str> = if blocked { ["Queue held", "waits for your next prompt"] } else { ["Queue paused", "agent ${if a.queue.here.run == .Finishing { "finished" } else if wide < 40 { "working" } else { "still working" }}"] }
+    if changes > 0 { head.push("$changes edit${if changes == 1 { "" } else { "s" }}") }
+    let out: Vec<Vec<Piece>> = [heading(head, if wide < 40 { "" } else { place }, wide)]
+    if items.is_empty() { out.push([piece(if late > 0 { " All listed prompts removed" } else { " No prompts left" }, .Muted)]) }
+    let target: Option<u64> = match a.waiting.drag { .Some(d) => d.1, .None => .None }
+    for i in a.waiting.top..a.waiting.top + listed {
+        let on = i == index
+        let flag = if target == .Some(i) { if i < index { "↑" } else { "↓" } } else if on { "›" } else { " " }
+        let tone: ink.Ink = if target == .Some(i) || on { .Accent } else { .Text }
+        let text = label.cut("$flag ${list_label(items[i])}", wide)
+        out.push([Piece { text, style: ink.Style { ink: tone, bold: on }, press: .Some(.Row(i)) }])
+    }
+    if index < items.len() && detailed > 0 { out.append_move(detail_rows(mut a, details(items[index], wide), wide)) }
+    let bar: Vec<(str, u64, Press)> = if index < items.len() { [("Edit", 1u64, Press.Edit), ("Remove", 8, .Remove)] } else { [] }
+    bar.push(("Done", 17, .Done))
+    if changes > 0 && !two { bar.push(("Undo", 24, .Undo)) }
+    if !two { bar.append_move(stop_button(a, wide)) }
+    out.push(buttons(bar, wide))
+    if two {
+        let more: Vec<(str, u64, Press)> = [("Undo", 1, .Undo)]
+        more.append_move(stop_button(a, wide))
+        out.push(buttons(more, wide))
+    }
+    // The count stands on the last of these rows while the list is closed. Neither holds a
+    // button, so repeating the click that opened the list does nothing.
+    out.push(keys_of(caption(a, items, target, late, place, wide), a.waiting.hint.is_empty()))
+    if late > 0 {
+        out.push([piece(phrases(["+$late new", if blocked { "held too" } else { "Done sends ${if late == 1 { "it" } else { "them" }} too" }], wide), .Accent)])
+    } else {
+        let more: Vec<str> = if items.len() > 1 { ["↑↓ select", "Alt+↑↓ reorder", "drag ⠿"] } else { [] }
+        if changes > 0 { more.push("Ctrl+Z undo") }
+        out.push(keys_of(if more.is_empty() { "" } else { phrases(more, wide) }, true))
+    }
+    out
+}
+
+fn caption(a: App, items: Vec<queue.Item>, target: Option<u64>, late: u64, place: str, wide: u64) -> str {
+    if !a.waiting.hint.is_empty() { return label.shorten(" ${a.waiting.hint}", wide) }
+    if a.waiting.drag.is_some() {
+        return phrases([match target { .Some(i) => "Drop ${if i < a.waiting.index { "above" } else { "below" }} #${items[i].id}", .None => "Drag within lane" }, "Esc cancel"], wide)
+    }
+    let close = if items.len() + late == 0 { "Esc done" } else if !a.queue.here.blocked() { "Esc done, resumes" } else if wide < 40 { "Esc done, stays held" } else { "Esc done, waits for your next prompt" }
+    let all: Vec<str> = [close]
+    if wide < 40 && !place.is_empty() { all.push(place.clone()) }
+    if a.waiting.index < items.len() {
+        all.push("Enter edit")
+        all.push("Del remove")
+    }
+    phrases(all, wide)
+}
+
+/// The keys of a line of hints in the theme's colour, and what they do in grey.
+fn keys_of(line: str, keys: bool) -> Vec<Piece> {
+    if !keys { return [piece(line, .Muted)] }
+    let out: Vec<Piece> = []
+    let first = true
+    for part in line.split(" · ") {
+        if !first { out.push(piece(" · ", .Muted)) }
+        let lead = if first { " " } else { "" }
+        let said = part[lead.len()..].clone()
+        first = false
+        let end = std.text.find(said, " ") ?? said.len()
+        let key = match said[..end] { "Esc" | "Enter" | "Del" | "↑↓" | "Alt+↑↓" | "Ctrl+Z" | "Ctrl+J" => true, _ => false }
+        out.push(piece(lead, .Muted))
+        out.push(piece(said[..end].clone(), if key { .Accent } else { .Muted }))
+        out.push(piece(said[end..].clone(), .Muted))
+    }
+    out
+}
+
+fn detail_rows(mut a: App, lines: Vec<str>, wide: u64) -> Vec<Vec<Piece>> {
+    let rows = a.waiting.detailed
+    let last = less(lines.len(), rows)
+    a.waiting.scroll = std.num.min(a.waiting.scroll, last)
+    let scroll = a.waiting.scroll
+    let out: Vec<Vec<Piece>> = []
+    for i in 0..rows {
+        let above = if i == 0 && scroll > 0 { "↑$scroll" } else { "" }
+        let below = if i + 1 == rows && last > scroll { "${if above.is_empty() { "" } else { " " }}↓${last - scroll}" } else { "" }
+        let text = if scroll + i < lines.len() { "    │ ${lines[scroll + i]}" } else { "" }
+        let more = "$above$below"
+        out.push([piece(text, .Muted), piece(if more.is_empty() { "" } else { std.text.repeat(" ", std.num.max(less(wide, label.width(text) + label.width(more)), 1)) }, .Muted), piece(more, .Muted)])
+    }
+    out
+}
+
+/// The buttons stand above the text, away from Done. The field itself is drawn between the
+/// second row and the third.
+fn compose_edit(a: App, wide: u64, _room: u64) -> Vec<Vec<Piece>> {
+    let name = match chosen_row(a) { .Some(x) => if wide < 40 { "#${x.id}" } else { item_title(x) }, .None => "" }
+    let hint = if a.waiting.hint.is_empty() { phrases(["Enter save", "Esc cancel edit"], wide) } else { label.shorten(" ${a.waiting.hint}", wide) }
+    [
+        heading(["Editing $name", if a.queue.here.blocked() { "queue held" } else { "queue paused" }], "", wide)
+        buttons([("Save", 1u64, Press.Save), ("Cancel", if wide >= 37 { 8 } else { 24 }, .Cancel)], wide)
+        ruled(stop_button(a, wide), wide)
+        keys_of(hint, a.waiting.hint.is_empty())
+        keys_of(phrases(["Ctrl+J new line"], wide), true)
+    ]
+}
+
+/// The rows of the text that is being edited.
+fn field_height(a: App, width: u16, height: u16) -> u64 { if a.waiting.editing && list_fits(a, width, height) { std.num.clamp(a.waiting.field.line_count(), 1, less(list_room(a, width, height), 5)) } else { 0 } }
+
+fn draw_list(mut a: App, mut v: tui.View<Msg>, rows: Vec<Vec<Piece>>, field: u64) {
+    for i in 0..rows.len() {
+        if i == 2 && field > 0 {
+            v.row(tui.Box { width: .Fill }) { mut v =>
+                v.text(" ")
+                tui.text_input(mut v, "waiting", mut a.waiting.field, "", .{ height: .Fixed(field.to_u16()) })
+            }
+        }
+        v.row_keyed("waiting:$i", tui.Box { width: .Fill }) { mut v =>
+            if rows[i].is_empty() { v.text(" ") }
+            for p in rows[i] {
+                if p.text.is_empty() { continue }
+                v.row(tui.Box {}) { mut v =>
+                    v.rich(.{}) { mut v => v.span(terminal.sanitize(p.text), styled(a, p.style)) }
+                    if p.press is .Some(what) { v.on_click(.Waiting { what }) }
+                }
+            }
+        }
+    }
+}
+
+/// The draft while the list has the keyboard: to be read, not to be written in.
+fn draw_draft(a: App, mut v: tui.View<Msg>, rows: u16) {
+    line_across(a, mut v, .Dim)
+    let text = a.editor.text()
+    let faint = styled(a, ink.plain(.Dim))
+    v.row(tui.Box { width: .Fill, height: .Fixed(rows), clip: true }) { mut v =>
+        v.text("› ", .{ foreground: faint.foreground, dim: true })
+        v.text_untrusted(if label.is_blank(text) { "Close the queue to write" } else { text }, .{ width: .Fill, wrap: true, foreground: faint.foreground, dim: faint.dim })
+    }
+}

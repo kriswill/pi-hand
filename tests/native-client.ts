@@ -114,17 +114,20 @@ try {
   assert.equal(requests.length, 3);
   fixture.bashCall = undefined;
 
-  // Escape stops a run. A prompt typed meanwhile stays in the editor.
+  // Escape stops a run. A prompt sent meanwhile waits, and ↑ brings it back.
   let release: (() => void) | undefined;
   fixture.hold = new Promise((resolve) => {
     release = resolve;
   });
   terminal.keys("wait", "Enter");
-  await terminal.waitFor("Working…");
+  await terminal.waitFor("esc to interrupt");
   terminal.keys("later", "Enter");
-  await terminal.waitFor("later");
+  await terminal.waitFor("[1 queued] ↑ review");
   terminal.keys("Escape");
   await terminal.waitFor("Interrupted");
+  await terminal.waitFor("wait for your next prompt · ↑ review");
+  terminal.keys("\u001b[A");
+  await terminal.waitFor("Unsent · Enter steers");
   fixture.hold = undefined;
   required(release)();
   await terminal.waitFor("? for shortcuts");

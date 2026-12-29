@@ -1,0 +1,417 @@
+/// Prompts wait in Pi. When the user asks, this takes them all back with clear_queue, and
+/// later returns what is left, one at a time and in order. Agrees with tui/queue-handoff.ts.
+namespace queue
+
+/// Where returned prompts can go: a list that needs the keyboard, or an empty prompt.
+@derive(Eq, Copy)
+pub enum Takes { Nothing, List, Prompt }
+
+/// What the client knows, as it is at each step.
+pub struct World {
+    /// The session on screen. Empty before the first.
+    pub session: str,
+    /// It and the connection can take a prompt now.
+    pub ready: bool,
+    pub busy: bool,
+    pub compacting: bool,
+    /// An extension command has no reply yet.
+    pub command: bool,
+    /// The model takes them, as far as anyone knows.
+    pub images: bool,
+    pub windows: bool,
+    pub takes: Takes,
+}
+
+/// What the client has to do, in this order.
+@derive(Eq)
+pub enum Act {
+    Notice(str),
+    /// The model may have had this one.
+    Doubt(Item),
+    /// The only one goes into the empty prompt.
+    Recalled(Item),
+    /// The list is open. Pi had sent so many of what it held.
+    Opened { sent: u64 },
+    /// The session changed: close the list.
+    Moved,
+    /// Drafts of a session that was left, first one first.
+    Park { session: str, left: Vec<Left> },
+    /// Pi has this prompt after all, in the session on screen.
+    Claim(str),
+    /// For Pi.
+    Line(str),
+}
+
+struct Returning { id: str, item: Item, refused: Option<str> }
+
+/// What the next session's queue did before the client knew that session, with the replies
+/// that Pi gave there in their places.
+struct Ahead { session: str, arrival: u64, events: Vec<Event> }
+
+pub struct Handoff {
+    pub pi: PiQueue,
+    pub here: Waiting,
+    pub hold: Hold,
+    /// Asked for by the user, but not of Pi yet.
+    wanted: bool,
+    /// Escape after asking Pi: everything goes straight back.
+    abandoned: bool,
+    /// After a Stop, or once reviewed while Pi is idle, nothing goes back until a prompt of
+    /// the user's own starts a run.
+    halted: bool,
+    /// The run being stopped has not ended yet.
+    aborting: bool,
+    /// The last prompt the user sent, and whether Pi has begun a run with it.
+    own: str,
+    began: bool,
+    returning: Option<Returning>,
+    retried: u64,
+    refusal: str,
+    ahead: Option<Ahead>,
+    /// Queued in a session that was left before the client knew it.
+    astray: Vec<Left>,
+    /// The answer to clear_queue comes from the next session. Nobody asked there, so
+    /// everything goes straight back.
+    crossed: bool,
+    seq: u64,
+    /// The caller takes them.
+    pub acts: Vec<Act>,
+}
+
+pub fn Handoff.new() -> Handoff {
+    Handoff {
+        pi: PiQueue.new(), here: Waiting.new(), hold: Hold.new(), wanted: false, abandoned: false, halted: false, aborting: false, own: "", began: false,
+        returning: .None, retried: 0, refusal: "", ahead: .None, astray: [], crossed: false, seq: 0, acts: [],
+    }
+}
+
+fn runs_command(x: Item) -> bool { x.foreign && x.text.starts_with("/") }
+
+fn Handoff.say(mut h: Handoff, text: str) { h.acts.push(.Notice(text.clone())) }
+
+/// What a review that the user asked for waits for.
+pub fn Handoff.awaited(h: Handoff, w: World) -> str {
+    let what = if h.wanted && w.command { "the command to finish" } else { "Pi to finish this step" }
+    "Waiting for $what · Esc cancels"
+}
+
+/// On Windows, a request that Escape cancelled leaves that key to the run.
+pub fn Handoff.waiting(h: Handoff, w: World) -> bool { h.wanted || (h.pi.asking() && !(w.windows && h.abandoned)) }
+/// On the way out of Pi or back into it.
+pub fn Handoff.moving(h: Handoff) -> bool { h.pi.asking() || h.returning.is_some() }
+/// Some prompts are not in Pi, so a new one must go behind them.
+pub fn Handoff.holding(h: Handoff) -> bool { h.moving() || h.here.count() > 0 }
+pub fn Handoff.total(h: Handoff) -> u64 { h.here.count() + h.pi.count() + if h.returning.is_some() { 1 } else { 0 } }
+
+fn Handoff.reason(h: Handoff, w: World) -> str {
+    let .Some(first) = h.here.first() else { return "" }
+    if h.returning.is_some() { return "" }
+    if h.hold.ended { return "waiting for pi-hand's extension in Pi" }
+    if w.compacting { return "Pi is compacting" }
+    if !first.pictures.is_empty() && !w.images { return "this model takes no images" }
+    h.refusal.clone()
+}
+
+/// A new prompt goes behind these, or nowhere while Pi is stopping: Pi would put it behind
+/// those that a Stop leaves in its queue. After that it leads.
+pub fn Handoff.queues(h: Handoff) -> bool {
+    let early = h.aborting && h.pi.count() > 0
+    (h.holding() || early) && (h.aborting || !h.here.blocked())
+}
+
+pub fn Handoff.request(mut h: Handoff, w: World) {
+    if h.pi.asking() {
+        h.abandoned = false
+        h.crossed = false
+        return
+    }
+    if h.pi.runs_command() {
+        h.say("An extension queued a prompt that starts with / · returning it would run it")
+        return
+    }
+    h.wanted = true
+    h.advance(w)
+}
+
+/// Some prompts are only here. What Pi still holds is not at risk.
+pub fn Handoff.pending(h: Handoff) -> bool { h.here.count() > 0 || h.moving() }
+
+/// The user wants to see the prompts. What is all here opens at once, the rest has to come
+/// back from Pi first. Opened while Pi is idle, they wait for the user's next prompt.
+pub fn Handoff.review(mut h: Handoff, w: World) {
+    if !w.busy { h.stop(w) }
+    if h.here.count() > 0 && !h.moving() && h.pi.count() == 0 { h.open(w, 0) } else { h.request(w) }
+}
+
+pub fn Handoff.cancel(mut h: Handoff) {
+    h.wanted = false
+    h.abandoned = h.pi.asking()
+    h.say("Queue unchanged")
+    h.tell()
+}
+
+pub fn Handoff.stop(mut h: Handoff, w: World) {
+    h.halted = true
+    h.aborting = w.busy
+    h.here.stop()
+}
+
+fn Handoff.release(mut h: Handoff) {
+    h.halted = false
+    h.began = false
+    h.here.resume()
+    h.retry()
+}
+
+/// Deliberately opening or closing the list, or sending more, tries again.
+pub fn Handoff.retry(mut h: Handoff) {
+    h.refusal = ""
+    h.retried = 0
+}
+
+/// What waited in one session may not go to another, and a prompt without a reply may have
+/// been sent already. The user decides, from that session's drafts. `texts` are those of the
+/// open list, by row, with what was being typed.
+pub fn Handoff.follow(mut h: Handoff, w: World, texts: Vec<(u64, str)>) {
+    h.look()
+    let from = h.here.session.clone()
+    if w.session.is_empty() { return }
+    if w.session == from {
+        if h.elsewhere().is_none() { for x in std.mem.take(mut h.astray) { h.acts.push(.Doubt(x.item.clone())) } }
+        return
+    }
+    // An extension there that never asks leaves the old name standing.
+    if h.hold.latest == .Some(from.clone()) { h.hold.latest = .Some(w.session.clone()) }
+    let ahead: Vec<Event> = match h.ahead { .Some(a) => if a.session == w.session { a.events.clone() } else { [] }, .None => [] }
+    if ahead.is_empty() { h.lose() }
+    h.ahead = .None
+    // Before the first session there was nothing to leave behind.
+    if from.is_empty() {
+        let _ = h.here.leave(w.session)
+        for e in ahead { h.pi.receive(e) }
+        return
+    }
+    h.acts.push(.Moved)
+    let left = h.pi.leave()
+    if std.mem.replace(mut h.returning, .None) is .Some(r) { left.push(Left { item: r.item.clone(), uncertain: true, sent: r.id.clone() }) }
+    for x in h.here.leave(w.session) {
+        let text = x.text.clone()
+        for t in texts { if t.0 == x.id { text = t.1.clone() } }
+        left.push(Left { item: Item { text, ..x.clone() }, uncertain: false, sent: "" })
+    }
+    left.append_move(std.mem.take(mut h.astray))
+    h.crossed = h.pi.asking()
+    h.wanted = false
+    h.abandoned = false
+    h.aborting = false
+    h.own = ""
+    h.release()
+    for e in ahead { h.pi.receive(e) }
+    if !left.is_empty() { h.acts.push(.Park { session: from, left }) }
+    for e in ahead { h.claim(e) }
+}
+
+/// Pi has left that session too. Its queue is gone, with the prompts in it.
+fn Handoff.lose(mut h: Handoff) {
+    let events: Vec<Event> = match h.ahead { .Some(a) => a.events.clone(), .None => [] }
+    for e in events { h.astray.append_move(h.pi.missed(e)) }
+}
+
+/// Keeps one buffer for each visit to a session that the client does not know.
+fn Handoff.look(mut h: Handoff) {
+    let there = h.elsewhere()
+    let old = match h.ahead { .Some(a) => there.is_none() || a.arrival != h.hold.arrival, .None => false }
+    if old {
+        h.lose()
+        h.ahead = .None
+    }
+    if there is .Some(session) && h.ahead.is_none() { h.ahead = .Some(Ahead { session, arrival: h.hold.arrival, events: [] }) }
+}
+
+/// Pi is in another session already. The extension there says so before anything can run,
+/// and the client may ask Pi more than once to verify it.
+fn Handoff.elsewhere(h: Handoff) -> Option<str> {
+    if h.hold.latest == .Some(h.here.session.clone()) { .None } else { h.hold.latest.clone() }
+}
+
+/// How the user can get at the prompts now: with ↑, with a click on their count, or not.
+@derive(Eq, Copy)
+pub enum Reach { Key, Click, Nothing }
+
+/// Says what the prompts wait for: the user, a reason, or only their turn.
+pub fn Handoff.label(h: Handoff, w: World, reach: Reach) -> str {
+    let free = reach == .Key
+    let (count, total) = (h.here.count(), h.total())
+    if count > 0 && h.here.editing() { return "[$count queued here] · held${if reach == .Nothing { "" } else { " · Recover" }}" }
+    // Pi keeps its queue after a Stop, and sends it along with the next prompt.
+    let stranded = h.pi.count() > 0 && !w.busy && !h.moving()
+    if if count > 0 { h.here.blocked() && !h.hold.ended } else { stranded } {
+        // Some may be back in Pi already.
+        let queued = if total > count { "[$total queued]" } else { "[$count queued here]" }
+        return "$queued · wait for your next prompt${if free { " · ↑ review" } else { "" }}"
+    }
+    let reason = h.reason(w)
+    if !reason.is_empty() { return "[$count queued here] · held · $reason" }
+    if total > 0 { "[$total queued]${if free { " ↑ review" } else { "" }}" } else { "" }
+}
+
+/// The user's own prompt is on its way to Pi.
+pub fn Handoff.sent(mut h: Handoff, id: str, input: Item) {
+    h.own = id.clone()
+    h.pi.sent(id, input)
+}
+
+/// Before anything else sees the event. Its order carries the meaning. True if it is only
+/// between this client and its extension.
+pub fn Handoff.receive(mut h: Handoff, e: Event) -> bool {
+    if h.hold.receive(e) { return true }
+    h.look()
+    if std.mem.replace(mut h.ahead, .None) is .Some(a) {
+        if matters(e) { a.events.push(e.clone()) }
+        h.ahead = .Some(move a)
+    } else {
+        h.pi.receive(e)
+    }
+    match e {
+        .AgentStart => if h.began || !h.halted { h.release() }
+        .AgentSettled => {
+            h.aborting = false
+            h.began = false
+        }
+        .CompactionEnd => h.retry()
+        .Response { .. } => {
+            h.claim(e)
+            h.answered(e)
+        }
+        // The profile stopped it before any request, yet Pi reports success.
+        .Unsent => if std.mem.replace(mut h.returning, .None) is .Some(r) { h.returning = .Some(Returning { refused: .Some("stopped before it was sent"), ..r }) }
+        _ => {}
+    }
+    false
+}
+
+/// What Pi's queue has here is no draft of the session before.
+fn Handoff.claim(mut h: Handoff, e: Event) { if e is .Response { id, .. } && !id.is_empty() && h.pi.owns(id) { h.acts.push(.Claim(id.clone())) } }
+
+/// What a Stop left here follows the user's next prompt, never leads it.
+fn Handoff.answered(mut h: Handoff, e: Event) {
+    let .Response { id, command, success, error, disposition } = e else { return }
+    if id.is_empty() { return }
+    if h.returning is .Some(r) && r.id == id { return h.returned(if success { .None } else { .Some(error.clone()) }) }
+    if id != h.own { return }
+    h.own = ""
+    let took = success && command == "prompt"
+    h.began = took && disposition == "started"
+    // It joined a run that an extension had started.
+    if took && disposition == "queued" && !h.aborting { h.release() }
+}
+
+fn Handoff.returned(mut h: Handoff, error: Option<str>) {
+    let .Some(r) = std.mem.replace(mut h.returning, .None) else { return }
+    let why = if error.is_some() { error.clone() } else { r.refused.clone() }
+    let .Some(refused) = why else {
+        h.retried = 0
+        return
+    }
+    let id = r.item.id
+    h.here.put_back(r.item.clone())
+    // Its compaction may have ended before the refusal arrived.
+    if refused.lower().contains("compaction") && h.retried != id { h.retried = id } else { h.refusal = refused }
+}
+
+/// Runs after the list closes and after every event.
+pub fn Handoff.advance(mut h: Handoff, w: World) {
+    h.collect(w)
+    if h.wanted { h.ask(w) } else if !h.pi.asking() { h.give_back(w) }
+    h.tell()
+}
+
+/// From before Pi's queue is emptied until nothing is held or on its way.
+fn Handoff.tell(mut h: Handoff) { if h.hold.tell(h.wanted || h.holding()) is .Some(line) { h.acts.push(.Line(line)) } }
+
+fn Handoff.next(mut h: Handoff) -> str {
+    h.seq += 1
+    "queue-${h.seq}"
+}
+
+/// After a Stop, only the user's next prompt lets the doubtful ones out.
+fn Handoff.leave_it(mut h: Handoff, why: str) {
+    h.wanted = false
+    h.say(if h.halted && !h.pi.doubt().is_empty() { "$why · sent after your next prompt" } else { "Queue unchanged · $why" })
+}
+
+fn Handoff.ask(mut h: Handoff, w: World) {
+    if h.returning.is_some() || !w.ready { return }
+    if h.pi.count() == 0 {
+        h.wanted = false
+        if h.here.count() > 0 { h.open(w, 0) } else { h.say("Nothing left to review · already sent") }
+        return
+    }
+    let doubt = h.pi.doubt()
+    if !doubt.is_empty() { return h.leave_it(doubt) }
+    if h.hold.session.is_none() { return h.leave_it("pi-hand could not pause context changes") }
+    if h.hold.blocks() || !h.pi.safe() { return }
+    h.wanted = false
+    let id = h.next()
+    h.acts.push(.Line("{\"id\":\"$id\",\"type\":\"clear_queue\"}"))
+    h.pi.ask(id)
+}
+
+fn Handoff.collect(mut h: Handoff, w: World) {
+    let .Some(taken) = h.pi.collect() else { return }
+    let abandoned = std.mem.replace(mut h.abandoned, false)
+    let crossed = std.mem.replace(mut h.crossed, false)
+    if taken.refused is .Some(why) {
+        if !crossed { h.say("Queue unchanged · $why") }
+        return
+    }
+    let rows: Vec<Item> = []
+    let unclear: u64 = 0
+    for x in taken.rows {
+        if x.uncertain {
+            unclear += 1
+            h.acts.push(.Doubt(x.item.clone()))
+        } else {
+            rows.push(x.item.clone())
+        }
+    }
+    h.here.load(rows, w.busy)
+    if h.halted { h.here.stop() }
+    if !crossed {
+        if h.here.count() == 0 {
+            h.say("Nothing left to review · already sent")
+        } else if !abandoned {
+            // A doubtful one has just gone into the empty prompt.
+            h.open(World { takes: if unclear > 0 && w.takes == .Prompt { .Nothing } else { w.takes }, ..w.clone() }, taken.sent)
+        }
+    }
+    if unclear > 0 { h.say("Some may have been sent · review before resending") }
+}
+
+/// Pi returned its queue and nothing it lists is still on its way. The list takes the
+/// keyboard, so it must not open under someone who has started to write.
+fn Handoff.open(mut h: Handoff, w: World, sent: u64) {
+    if w.takes == .Nothing { return h.say("Queue unchanged · open it again when ready") }
+    if w.takes == .Prompt && h.here.withdraw() is .Some(x) {
+        h.acts.push(.Recalled(x))
+        if sent > 0 { h.say("$sent already sent to the model") }
+        return
+    }
+    let _ = h.here.begin()
+    h.acts.push(.Opened { sent })
+}
+
+fn Handoff.give_back(mut h: Handoff, w: World) {
+    let .Some(item) = h.here.first() else { return }
+    if h.returning.is_some() || h.here.paused() || !h.reason(w).is_empty() || h.hold.blocks() || !w.ready { return }
+    if runs_command(item) {
+        h.refusal = "starts with / and would run as a command"
+        return
+    }
+    let id = h.next()
+    let images = if item.pictures.is_empty() { "" } else { ",\"images\":${chat.pictures_json(item.pictures)}" }
+    h.acts.push(.Line("{\"id\":\"$id\",\"type\":\"prompt\",\"message\":${quoted(wording(item))}$images,\"streamingBehavior\":\"${item.lane.name()}\"}"))
+    let _ = h.here.take()
+    h.pi.sent(id, item)
+    h.returning = .Some(Returning { id, item, refused: .None })
+}

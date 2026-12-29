@@ -69,8 +69,10 @@ fn reload_waits(a: App) -> Option<str> {
     if a.ended.is_none() {
         if a.chat.shell.is_some() { return .Some("the shell") }
         if a.chat.busy() { return .Some("the run") }
+        if a.queue.total() > 0 { return .Some("the waiting prompts") }
         if !a.chat.ready && !a.chat.failed { return .Some("the session") }
     }
+    if a.queue.pending() { return .Some("the waiting prompts") }
     if a.now < a.touched + PAUSE { return .Some("a pause in typing") }
     .None
 }

@@ -1,0 +1,116 @@
+/// What the queue reads of Pi's records.
+namespace queue
+
+@derive(Eq)
+pub enum Event {
+    AgentStart,
+    TurnEnd,
+    AgentEnd,
+    CompactionStart,
+    CompactionEnd,
+    AgentSettled,
+    /// `text` and the keys of its pictures, for a user's message.
+    MessageStart { role: str, text: str, images: Vec<u64> },
+    QueueUpdate { steering: Vec<str>, later: Vec<str> },
+    /// Our extension: Pi has announced all it took from its queue.
+    Announced,
+    /// Our extension stopped a prompt before any request.
+    Unsent,
+    /// Our extension is being replaced.
+    Over,
+    /// Our extension asks whether prompts wait here.
+    Asks { id: str, noted: str, session: str },
+    Response { id: str, command: str, success: bool, error: str, disposition: str },
+}
+
+const WAITING: str = "pi-hand:waiting"
+
+fn field(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> { (try std.json.Cursor.opt_field(c, key)).ok() ?? .None }
+
+fn text(c: std.json.Cursor, key: str) -> str {
+    match field(c, key) {
+        .Some(v) => std.json.Cursor.as_str(v) ?? ""
+        .None => ""
+    }
+}
+
+fn texts(c: std.json.Cursor, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(all) = field(c, key) else { return out }
+    let rest = all
+    while ((try std.json.Cursor.next_elem(mut rest)).ok() ?? .None) is .Some(x) { out.push(std.json.Cursor.as_str(x) ?? "") }
+    out
+}
+
+fn started(m: std.json.Cursor) -> Event {
+    let role = text(m, "role")
+    let said = ""
+    let images: Vec<u64> = []
+    // Nothing else is compared, and other messages can be large.
+    if role == "user" && field(m, "content") is .Some(parts) {
+        let whole = (try std.json.Cursor.as_str(parts)).ok()
+        if whole is .Some(s) {
+            said = s.clone()
+        } else {
+            let rest = parts
+            while ((try std.json.Cursor.next_elem(mut rest)).ok() ?? .None) is .Some(part) {
+                match text(part, "type") {
+                    "text" => said.push(text(part, "text"))
+                    "image" => images.push(chat.key_of(text(part, "data")))
+                    _ => {}
+                }
+            }
+        }
+    }
+    .MessageStart { role, text: said, images }
+}
+
+/// `new|waiting|clear` and the session, whatever Pi allows in one.
+fn asks(r: std.json.Cursor) -> Option<Event> {
+    let note = text(r, "placeholder")
+    for noted in ["new", "waiting", "clear"] {
+        let start = "$WAITING $noted "
+        if note.starts_with(start) && note.len() > start.len() { return .Some(.Asks { id: text(r, "id"), noted: noted.clone(), session: note[start.len()..].clone() }) }
+    }
+    .None
+}
+
+/// None if the record changes nothing here.
+pub fn read(kind: str, line: str) -> Option<Event> {
+    let r = std.json.Cursor.new(line)
+    match kind {
+        "agent_start" => .Some(.AgentStart)
+        "turn_end" => .Some(.TurnEnd)
+        "agent_end" => .Some(.AgentEnd)
+        "compaction_start" => .Some(.CompactionStart)
+        "compaction_end" => .Some(.CompactionEnd)
+        "agent_settled" => .Some(.AgentSettled)
+        "message_start" => match field(r, "message") { .Some(m) => .Some(started(m)), .None => .None }
+        "queue_update" => .Some(.QueueUpdate { steering: texts(r, "steering"), later: texts(r, "followUp") })
+        "response" => {
+            let disposition = match field(r, "data") { .Some(d) => text(d, "disposition"), .None => "" }
+            let ok = match field(r, "success") { .Some(v) => std.json.Cursor.as_bool(v) ?? false, .None => false }
+            .Some(.Response { id: text(r, "id"), command: text(r, "command"), success: ok, error: text(r, "error"), disposition })
+        }
+        "extension_ui_request" => match text(r, "method") {
+            "input" => if text(r, "title") == WAITING { asks(r) } else { .None }
+            "setStatus" => match text(r, "statusKey") {
+                "pi-hand:announced" => .Some(.Announced)
+                "pi-hand:unsent" => .Some(.Unsent)
+                "pi-hand:over" => .Some(.Over)
+                _ => .None
+            }
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+/// Whether it can change what Pi holds.
+fn matters(e: Event) -> bool {
+    match e {
+        .Unsent | .Over | .Asks { .. } => false
+        .Response { command, .. } => command == "prompt" || command == "clear_queue"
+        _ => true
+    }
+}

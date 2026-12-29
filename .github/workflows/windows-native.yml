@@ -21,6 +21,8 @@ on:
       - tests/native-lists.ts
       - tests/native-options.ts
       - tests/native-pictures.ts
+      - tests/native-queue.ts
+      - tests/native-queue-pi.ts
       - tests/native-random.ts
       - tests/native-reading.ts
       - tests/native-samples.ts
@@ -37,6 +39,11 @@ on:
       - tui/launch.ts
       - tui/artifacts.ts
       - tui/paste.ts
+      - tui/activity.ts
+      - tui/pi-queue.ts
+      - tui/queue-handoff.ts
+      - tui/queue-hold.ts
+      - tui/waiting.ts
       - tui/shell*.ts
       - tui/login.ts
       - tests/native-sessions.ts
@@ -122,6 +129,9 @@ jobs:
       - name: Compare files and sessions with the TypeScript client
         if: ${{ !cancelled() }}
         run: bun tests/native-lists.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Compare the waiting prompts with the TypeScript client
+        if: ${{ !cancelled() }}
+        run: bun tests/native-queue.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
       - name: Compare what replies and tools look like
         if: ${{ !cancelled() }}
         run: bun tests/native-reading.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

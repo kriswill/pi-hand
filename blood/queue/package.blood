@@ -1,0 +1,7 @@
+/// Prompts that wait while Pi works: here, in Pi, and on the way between. No host.
+Package {
+    name: "queue"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "chat" }, Dep { name: "label" }]
+}

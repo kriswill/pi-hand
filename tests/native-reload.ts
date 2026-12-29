@@ -152,7 +152,7 @@ try {
   });
   fixture.reply = "REPLY TWO";
   keys("two", "Enter");
-  await waitFor("Working…");
+  await waitFor("esc to interrupt");
   edit(screenFile, "THIRD CLIENT", "FOURTH CLIENT");
   await waitFor("reload waits for the run", false, 40_000);
   const sent = requests.length;

@@ -46,7 +46,7 @@ test "nothing is sent before Pi is ready, and a prompt is sent once" {
     assert c.submit("say \"hi\"\n")
     assert !c.submit("again")
     assert c.outbox.len() == 1
-    assert c.outbox[0] == "{\"id\":\"hand-4\",\"type\":\"prompt\",\"message\":\"say \\\"hi\\\"\\n\"}"
+    assert c.outbox[0] == "{\"id\":\"hand-4\",\"type\":\"prompt\",\"message\":\"say \\\"hi\\\"\\n\",\"streamingBehavior\":\"steer\"}"
 }
 
 test "a streamed reply is replaced by its finished message" {
@@ -243,13 +243,41 @@ test "settling clears the partial reply, and failures are shown" {
     assert c.entries.len() == 3
 }
 
-test "our extension learns once that no prompts wait here" {
+test "a prompt can follow another during a run, once Pi has answered that one" {
     let c = ready()?
-    for note in ["new", "clear"] {
-        feed(mut c, "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"input\",\"title\":\"pi-hand:waiting\",\"placeholder\":\"pi-hand:waiting $note s\"}")?
-    }
-    assert c.entries.is_empty() && c.outbox.len() == 1
-    assert c.outbox[0] == "{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"clear\"}"
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    assert c.submit("one") && !c.submit("two") && c.hint.contains("has not answered")
+    feed(mut c, "{\"type\":\"response\",\"id\":\"hand-4\",\"command\":\"prompt\",\"success\":true,\"data\":{\"disposition\":\"queued\"}}")?
+    assert c.submit("two") && c.outbox.len() == 2 && c.running
+}
+
+test "the working line knows what the run does and has used" {
+    let c = ready()?
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    assert c.doing() == "Thinking"
+    feed(mut c, "{\"type\":\"message_update\",\"usage\":{\"input\":5,\"output\":2,\"cacheRead\":1,\"cacheWrite\":0},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"x\"}}")?
+    assert c.doing() == "Writing" && c.tokens() == Tokens { fresh: 5, cached: 1, written: 0, output: 2 }
+    feed(mut c, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":{\"input\":6,\"output\":3,\"cacheRead\":1,\"cacheWrite\":0}}}")?
+    feed(mut c, "{\"type\":\"tool_execution_start\",\"toolCallId\":\"t\",\"toolName\":\"bash\",\"args\":{}}")?
+    assert c.doing() == "Running" && c.tokens() == Tokens { fresh: 6, cached: 1, written: 0, output: 3 }
+    feed(mut c, "{\"type\":\"compaction_start\",\"reason\":\"threshold\"}")?
+    feed(mut c, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"t\",\"toolName\":\"bash\",\"result\":{},\"isError\":false}")?
+    assert c.doing() == "Compacting" && c.compacting
+    feed(mut c, "{\"type\":\"compaction_end\"}")?
+    assert c.doing() == "Thinking" && !c.compacting
+}
+
+test "drafts of a session that was left come back in their order" {
+    let c = ready()?
+    c.hold("a", "composer")
+    c.hold("b", "other")
+    let left: Vec<Held> = []
+    for s in ["one", "two", "three"] { left.push(Held { session: "a", text: s.clone(), uncertain: false, pictures: [], sent: s.clone() }) }
+    c.park("a", left)
+    c.claimed("two")
+    let order: Vec<str> = []
+    while c.recover(true) is .Some(h) { order.push(h.text) }
+    assert order == ["composer", "one", "three", "other"]
 }
 
 test "what cannot be shown yet is cancelled" {

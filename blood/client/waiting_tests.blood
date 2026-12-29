@@ -1,0 +1,245 @@
+/// Prompts that wait while Pi works, as the user sees them. The rules themselves are
+/// compared with the TypeScript client in tests/native-queue.ts.
+namespace client
+
+const ASKS: str = "{\"type\":\"extension_ui_request\",\"method\":\"input\",\"title\":\"pi-hand:waiting\",\"id\":"
+
+fn frame(mut a: App, mut t: tui.TestApp<Msg>) -> str {
+    a.recolor()
+    t.draw { mut v => draw(mut a, mut v) }
+    let out = ""
+    for i in 0..a.height.to_u64() { out.push("${std.text.trim_end(t.row(i))}\n") }
+    out
+}
+
+fn asks_about(mut a: App, id: str, noted: str, session: str) fails { pi.FrameError } { feed(mut a, "$ASKS\"$id\",\"placeholder\":\"pi-hand:waiting $noted $session\"}")? }
+
+/// A run on a session whose extension has asked about waiting prompts.
+fn running() -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.width = 80
+    a.height = 24
+    asks_about(mut a, "q1", "new", "s")?
+    asks_about(mut a, "q2", "clear", "s")?
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    feed(mut a, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")?
+    a.chat.outbox.clear()
+    move a
+}
+
+/// Types a prompt that Pi puts into its queue: all that it lists afterwards.
+fn queue_up(mut a: App, text: str, ev: terminal.Event, listed: str) fails { pi.FrameError } {
+    a.chat.outbox.clear()
+    let _ = a.editor.insert(text)
+    let _ = on_event(mut a, ev, [])
+    assert a.editor.is_empty() && a.chat.outbox.len() == 1
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    feed(mut a, "{\"type\":\"queue_update\",$listed}")?
+    reply(mut a, id, "prompt", "{\"disposition\":\"queued\"}")?
+    a.chat.outbox.clear()
+}
+
+const LATER: terminal.Event = .Key { code: terminal.KEY_ENTER, mods: terminal.MOD_ALT, kind: terminal.KEY_PRESS }
+
+/// Pi gives back all it holds.
+fn cleared(mut a: App) fails { pi.FrameError } {
+    let line = a.chat.outbox[a.chat.outbox.len() - 1].clone()
+    assert string(std.json.Cursor.new(line), "type") == "clear_queue"
+    a.chat.outbox.clear()
+    feed(mut a, "{\"type\":\"queue_update\",\"steering\":[],\"followUp\":[]}")?
+    reply(mut a, string(std.json.Cursor.new(line), "id"), "clear_queue", "{\"steering\":[],\"followUp\":[]}")?
+}
+
+/// Two prompts wait, and the list of them is open.
+fn listed_two() -> App fails { pi.FrameError } {
+    let a = running()?
+    queue_up(mut a, "first", key(terminal.KEY_ENTER), "\"steering\":[\"first\"],\"followUp\":[]")?
+    queue_up(mut a, "second", LATER, "\"steering\":[\"first\"],\"followUp\":[\"second\"]")?
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    // The extension notes first that prompts wait.
+    assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q2\",\"value\":\"waiting\"}"]
+    asks_about(mut a, "q3", "waiting", "s")?
+    cleared(mut a)?
+    assert a.waiting.open
+    move a
+}
+
+test "prompts go to Pi during a run, to steer it or to follow it" {
+    let a = running()?
+    let t = tui.TestApp.new<Msg>(80, 20)
+    queue_up(mut a, "first", key(terminal.KEY_ENTER), "\"steering\":[\"first\"],\"followUp\":[]")?
+    let _ = a.editor.insert("second")
+    let _ = on_event(mut a, LATER, [])
+    assert a.chat.outbox[0].contains("\"streamingBehavior\":\"followUp\"")
+    let screen = frame(mut a, mut t)
+    assert screen.contains("[1 queued]") && screen.contains("Thinking…") && screen.contains("esc to interrupt")
+}
+
+test "up takes the prompts back into a list, and Escape returns them" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let screen = frame(mut a, mut t)
+    assert screen.contains("Queue paused · agent still working") && screen.contains("› ⠿ #1 Steer  first") && screen.contains("  ⠿ #2 Later  second")
+    assert screen.contains("Esc done, resumes · Enter edit · Del remove") && screen.contains("[Edit] [Remove] [Done]") && screen.contains("[Stop]")
+    // Not in this list: they would change lanes.
+    let _ = on_event(mut a, .Key { code: terminal.KEY_DOWN, mods: terminal.MOD_ALT, kind: terminal.KEY_PRESS }, [])
+    assert frame(mut a, mut t).contains("Move within the same lane")
+    let _ = on_event(mut a, key('j'), [])
+    let _ = on_event(mut a, key(terminal.KEY_DELETE), [])
+    let removed = frame(mut a, mut t)
+    assert !removed.contains("second") && removed.contains("1 edit") && removed.contains("[Undo]")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert !a.waiting.open && a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("\"message\":\"first\"") && a.chat.outbox[0].contains("\"streamingBehavior\":\"steer\"")
+    // The same key, held down or pressed again, does not stop the run.
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.outbox.len() == 1 && !a.chat.stopping && frame(mut a, mut t).contains("Ctrl+C stops the job")
+    let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.stopping
+}
+
+test "a prompt is edited in place, and the draft stays" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = on_event(mut a, key('!'), [])
+    assert frame(mut a, mut t).contains("Editing #1 Steer · queue paused") && frame(mut a, mut t).contains("first!")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    assert !a.waiting.editing && a.queue.here.rows()[0].text == "first!" && a.queue.here.rows()[1].text == "second"
+    let _ = on_event(mut a, .Key { code: 'z', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert a.queue.here.rows()[0].text == "first" && a.editor.is_empty()
+}
+
+test "the only one goes back into the prompt" {
+    let a = running()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    queue_up(mut a, "just this", LATER, "\"steering\":[],\"followUp\":[\"just this\"]")?
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    asks_about(mut a, "q3", "waiting", "s")?
+    cleared(mut a)?
+    assert !a.waiting.open && a.editor.text() == "just this" && frame(mut a, mut t).contains("Unsent · Alt+Enter later")
+}
+
+test "the list does not open under someone who writes" {
+    let a = running()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    queue_up(mut a, "first", key(terminal.KEY_ENTER), "\"steering\":[\"first\"],\"followUp\":[]")?
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    assert frame(mut a, mut t).contains("Waiting for Pi to finish this step · Esc cancels") && !frame(mut a, mut t).contains("esc to interrupt")
+    let _ = on_event(mut a, key('x'), [])
+    asks_about(mut a, "q3", "waiting", "s")?
+    cleared(mut a)?
+    assert !a.waiting.open && a.editor.text() == "x" && frame(mut a, mut t).contains("Queue unchanged · open it again when ready")
+    assert a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("\"message\":\"first\"")
+}
+
+test "a stop holds what waits, and nothing is lost by quitting" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = update(mut a, .Waiting { what: .Stop })
+    assert a.chat.stopping && a.chat.outbox[a.chat.outbox.len() - 1].contains("\"abort\"")
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    assert frame(mut a, mut t).contains("Queue held · waits for your next prompt")
+    a.chat.outbox.clear()
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert !a.waiting.open && a.chat.outbox.is_empty() && frame(mut a, mut t).contains("[2 queued here] · wait for your next prompt · ↑ review")
+    let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
+    set_prompt(mut a, "/quit")
+    assert !enter(mut a) && a.chat.hint.contains("2 prompts wait here")
+    set_prompt(mut a, "/new")
+    assert !enter(mut a) && a.chat.hint.contains("Before switching") && a.editor.text() == "/new"
+    set_prompt(mut a, "/quit discard")
+    assert enter(mut a)
+}
+
+test "a question leaves the list as it was" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = on_event(mut a, key('!'), [])
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"c\",\"method\":\"confirm\",\"title\":\"Sure?\",\"message\":\"\"}")?
+    assert frame(mut a, mut t).contains("Sure?")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.waiting.open && a.waiting.editing && frame(mut a, mut t).contains("first!")
+}
+
+test "prompts of a session that was left become its drafts" {
+    let a = listed_two()?
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    let _ = on_event(mut a, key('!'), [])
+    a.chat.outbox.clear()
+    asks_about(mut a, "n1", "new", "other")?
+    assert !a.chat.ready && a.waiting.open
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    reply(mut a, id, "get_state", "{\"sessionId\":\"other\",\"sessionFile\":\"/o.jsonl\"}")?
+    assert !a.waiting.open && a.queue.total() == 0
+    let order: Vec<str> = []
+    while a.chat.recover(true) is .Some(h) { order.push(h.text) }
+    assert order == ["first!", "second"]
+}
+
+test "a small window keeps the edits and says what Escape does" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    let _ = on_event(mut a, key(terminal.KEY_DELETE), [])
+    t.resize(30, 9)
+    assert frame(mut a, mut t).contains("Esc close, keep edit")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert !a.waiting.open && a.queue.here.changes() == 1 && a.chat.outbox.is_empty()
+    t.resize(80, 24)
+    let _ = frame(mut a, mut t)
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    assert a.waiting.open && frame(mut a, mut t).contains("1 edit")
+}
+
+test "rows are drawn where the mouse finds them" {
+    let a = running()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    queue_up(mut a, "one", LATER, "\"steering\":[],\"followUp\":[\"one\"]")?
+    queue_up(mut a, "two", LATER, "\"steering\":[],\"followUp\":[\"one\",\"two\"]")?
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    asks_about(mut a, "q3", "waiting", "s")?
+    cleared(mut a)?
+    let _ = frame(mut a, mut t)
+    let at: u32 = a.waiting.at.to_u32()
+    assert t.row(at.to_u64()).contains("one")
+    for (kind, row) in [(terminal.MOUSE_PRESS, at), (terminal.MOUSE_DRAG, at + 1)] { let _ = on_event(mut a, .Mouse { kind, button: 0, col: 2, row, mods: 0 }, []) }
+    assert frame(mut a, mut t).contains("Drop below #2 · Esc cancel")
+    let _ = on_event(mut a, .Mouse { kind: terminal.MOUSE_RELEASE, button: 0, col: 2, row: at + 1, mods: 0 }, [])
+    assert a.queue.here.rows()[0].text == "two" && a.waiting.index == 1
+}
+
+test "every size of window has room for what it shows" {
+    let a = listed_two()?
+    let t = tui.TestApp.new<Msg>(80, 24)
+    for i in 0..30u64 { say(mut a, "assistant", "reply $i")? }
+    for wide in [20u16, 31, 32, 36, 37, 39, 60, 100] {
+        for high in 5u16..30 {
+            t.resize(wide, high)
+            for editing in [false, true] {
+                a.waiting.editing = editing
+                let _ = frame(mut a, mut t)
+                assert std.text.trim(t.row(high.to_u64() - 1)) != "" || high < 6
+                if list_fits(a, wide, high) && !editing { assert t.row(a.waiting.at).contains("#1") }
+            }
+        }
+    }
+}
+
+test "the working line moves by itself, and leaves pictures alone" {
+    let a = running()?
+    a.motion = true
+    a.now = 5_000_000_000
+    a.beat_at = next_beat(a)
+    assert a.beat_at == 5_100_000_000
+    // A picture has to be placed again: nothing else is due.
+    a.overwritten = true
+    assert update(mut a, .Alarm) is .None && !a.beating
+    a.now = 5_100_000_000
+    assert update(mut a, .Alarm) is .Redraw && a.beating
+    a.motion = false
+    a.now = 5_250_000_000
+    assert next_beat(a) == a.chat.began + 6_000_000_000
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    assert next_beat(a) == 0 && !a.beating
+}

@@ -89,6 +89,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             image_links(a)
         }
         "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }).text()]
+        "working" => ["● ${working_text(text, count(c, "seconds"), chat.Tokens { fresh: count(c, "fresh"), cached: count(c, "cached"), written: count(c, "written"), output: count(c, "output") }, count(c, "width"), yes(c, "stops"))}"]
         "approval" => [approval(string(c, "challenge"), text)]
         "launch" => match try launch.parse(strings(c, "args")) {
             .Ok(l) => {
@@ -143,6 +144,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             for i in 1..a.units.len() { for r in a.units[i].sheet.rows { out.push(std.text.trim_end(r.text())) } }
             out
         }
+        "queue" => check_queue(strings(c, "ops"))
         "kitty" => [if takes_kitty({ name => string(c, name) }) { "yes" } else { "no" }]
         "picture" => {
             let room = Room { width: count(c, "width"), rows: count(c, "rows"), canvas: Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() } }

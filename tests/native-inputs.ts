@@ -71,6 +71,46 @@ const ask = (question: object) => ({
   description: "Ask the user",
   command: `pi-hand:ask ${JSON.stringify(question)}`,
 });
+const later = process.platform === "win32" ? "\u0011" : "\u001b\r";
+/** Types a prompt during a run. It is then one of `count` that wait. */
+async function queue(terminal: NativeTerminal, text: string, count: number) {
+  const { keys, waitFor, screen } = terminal;
+  keys(text);
+  await waitFor(text);
+  const key = text.startsWith("follow") ? later : "Enter";
+  keys(key);
+  // A slow machine may still wait for Pi's reply to the one before.
+  const early = "Press Enter again when it has.";
+  await waitFor(/\[\d queued\] ↑ review|again when it has/u);
+  if (screen().includes(early)) {
+    await waitFor(early, true);
+    keys(key);
+  }
+  await waitFor(`[${count} queued] ↑ review`);
+}
+/** Starts a run that goes on until the answer is called. */
+async function begin({ keys, waitFor }: NativeTerminal) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  fixture.hold = promise;
+  fixture.reply = "DONE";
+  keys("Begin", "Enter");
+  await waitFor("esc to interrupt");
+  return () => {
+    fixture.hold = undefined;
+    resolve();
+  };
+}
+/** What the last request says, in this order, and nothing of the rest. */
+function inOrder(...texts: Array<string>) {
+  const said = JSON.stringify(requests.at(-1));
+  const places = texts.map((text) => said.indexOf(text));
+  assert.ok(!places.includes(-1), said);
+  assert.deepEqual(
+    places,
+    places.toSorted((a, b) => a - b),
+  );
+  return said;
+}
 /** At a picture that an answer names. Only Ctrl+P opens it. */
 async function look(terminal: NativeTerminal) {
   const { keys, waitFor } = terminal;
@@ -249,6 +289,68 @@ const scenes: Record<string, () => Promise<void>> = {
       await t.waitFor("SEEN");
       t.keys("\u001b[5~");
       await t.waitFor("! echo SHARED;");
+    });
+  },
+  /** Prompts typed during a run: kept in Pi, taken back, changed and returned. */
+  async waiting() {
+    await during(usual, async (terminal) => {
+      const { keys, waitFor } = terminal;
+      const release = await begin(terminal);
+      await queue(terminal, "steer this", 1);
+      await queue(terminal, "follow one", 2);
+      await queue(terminal, "follow two", 3);
+      await queue(terminal, "follow three", 4);
+      await waitFor(/Thinking… +[1-9]s/u);
+      keys("\u001b[A");
+      await waitFor("Queue paused · agent still working");
+      await waitFor("› ⠿ #1 Steer  steer this");
+      keys("jj");
+      await waitFor("› ⠿ #3 Later  follow two");
+      keys("\u001b[3~");
+      await waitFor("follow two", true);
+      keys("Enter");
+      await waitFor("Editing #4 Later");
+      keys(" and a half");
+      await waitFor("follow three and a half");
+      keys("Enter");
+      await waitFor("2 edits");
+      keys("\u001bk");
+      await waitFor("3 edits");
+      keys("Escape");
+      await waitFor("[3 queued] ↑ review");
+      release();
+      await waitFor("queued]", true);
+      await waitFor("? for shortcuts");
+      const half = "follow three and a half";
+      const said = inOrder("Begin", "steer this", half, "follow one");
+      assert.ok(!said.includes("follow two"));
+    });
+  },
+  /** What a Stop leaves goes behind the next prompt, and quitting does not lose it. */
+  async stopped() {
+    await during(usual, async (terminal) => {
+      const { keys, waitFor } = terminal;
+      const release = await begin(terminal);
+      await queue(terminal, "alpha one", 1);
+      await queue(terminal, "beta two", 2);
+      keys("Escape");
+      await waitFor("[2 queued] · wait for your next prompt · ↑ review");
+      keys("\u001b[A");
+      await waitFor("Queue held · waits for your next prompt");
+      keys("Escape");
+      await waitFor("[2 queued here] · wait for your next prompt");
+      keys("/quit");
+      await waitFor("/quit");
+      keys("Enter");
+      await waitFor("2 prompts wait here · ↑ opens · /quit discard loses them");
+      release();
+      requests.length = 0;
+      keys("gamma three");
+      await waitFor("gamma three");
+      keys("Enter");
+      await waitFor("queued", true);
+      await waitFor("? for shortcuts");
+      inOrder("gamma three", "alpha one", "beta two");
     });
   },
   /** From a file, the clipboard and a dropped path. Pi gets the very bytes. */

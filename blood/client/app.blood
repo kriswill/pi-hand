@@ -31,6 +31,9 @@ pub enum Msg {
     Loaded { id: u64, look: bool, owner: str, found: Result<chat.Staged, str> },
     /// A click on this answer.
     Answered { option: u64 },
+    /// A click in the list of waiting prompts, and on their count.
+    Waiting { what: Press },
+    Counted,
 }
 
 @derive(std.Eq)
@@ -109,6 +112,16 @@ enum Awaited { Nothing, Sessions, Prompts, Providers, Models, Levels }
 
 pub struct App {
     pub chat: chat.Chat,
+    /// The prompts that wait while Pi works, and the list of them.
+    pub queue: queue.Handoff,
+    pub waiting: Waits,
+    /// Ctrl+Q queues a follow-up here, not Alt+Enter: on Windows and WSL.
+    pub ctrl_q: bool,
+    /// The working line and the name may move.
+    pub motion: bool,
+    /// When they do next, or 0, and whether that is all that this frame changes.
+    pub beat_at: u64,
+    pub beating: bool,
     pub editor: tui.TextInputState,
     pub menu: menu.Menu,
     pub finder: Finder,
@@ -230,7 +243,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     let m = menu.Menu.new()
     m.commands = local_commands()
     App {
-        chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
+        chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), ctrl_q: windows, motion: false, beat_at: 0, beating: false, editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,

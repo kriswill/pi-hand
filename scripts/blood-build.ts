@@ -20,11 +20,13 @@ export const stamp = join(root, "blood/hand.sha256");
 /** Ties the committed module to its sources and compiler, for tests without Blood. */
 export function fingerprint() {
   const hash = createHash("sha256");
-  // Only what the module is built from: the native client's packages are not in it.
-  const sources = readdirSync(join(root, "blood/hand"))
-    .filter((file) => file.endsWith(".blood"))
-    .toSorted()
-    .map((file) => `blood/hand/${file}`);
+  // Only what draws in the module: the native client's packages are not in it.
+  const sources = ["blood/hand", "blood/theme"].flatMap((folder) =>
+    readdirSync(join(root, folder))
+      .filter((file) => file.endsWith(".blood"))
+      .toSorted()
+      .map((file) => `${folder}/${file}`),
+  );
   for (const file of [...sources, "package.lock", "blood-toolchain.json"]) {
     const text = readFileSync(join(root, file), "utf8");
     hash.update(`${file}\0${text.replaceAll("\r\n", "\n")}\0`);
@@ -73,7 +75,7 @@ async function native() {
     wasm("screen.screen_text", screen);
     // They share nothing but the two programs.
     await Promise.all(
-      ["pi-frames", "native-lists"]
+      ["pi-frames", "native-lists", "native-queue"]
         .concat("native-client", "native-failures", "native-sessions")
         .concat("native-launch", "native-reading", "native-reload")
         .concat("native-inputs")

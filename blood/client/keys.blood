@@ -2,11 +2,12 @@
 namespace client
 
 pub fn update(mut a: App, move msg: Msg) -> tui.Action {
-    let before = (a.chat.ready, a.chat.busy(), a.chat.shell.is_some(), a.loading)
+    a.beating = false
+    let before = (a.chat.ready, a.chat.busy(), a.chat.shell.is_some(), a.loading, a.chat.pending())
     let next = receive(mut a, msg)
     watch_question(mut a)
     // What the hint waited for has come.
-    if before.0 != a.chat.ready || before.1 != a.chat.busy() || (before.2 && a.chat.shell.is_none()) || (before.3 != 0 && a.loading == 0) { a.chat.hint = "" }
+    if before.0 != a.chat.ready || before.1 != a.chat.busy() || (before.2 && a.chat.shell.is_none()) || (before.3 != 0 && a.loading == 0) || (before.4 && !a.chat.pending()) { a.chat.hint = "" }
     next
 }
 
@@ -16,8 +17,12 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
             a.heard = true
             a.chat.now = a.now
             let reply = kind == "response"
-            a.chat.apply(pi.Frame { kind, line })
-            if reply { answered(mut a) }
+            let aborted: Option<bool> = if kind == "agent_settled" { .Some(yes(std.json.Cursor.new(line), "aborted")) } else { .None }
+            if !overheard(mut a, kind, line) {
+                a.chat.apply(pi.Frame { kind, line })
+                if reply { answered(mut a) }
+            }
+            observe(mut a, aborted)
         }
         .Ended { reason } => {
             if !a.heard && launch.conflict(reason) is .Some(line) {
@@ -42,10 +47,14 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Providers { found } => offer_providers(mut a, found)
         // Pi stopped waiting too.
         .Alarm => {
+            let beat = a.beat_at != 0 && a.now >= a.beat_at
             let due = (a.deadline != 0 && a.now >= a.deadline) || (a.resting_at != 0 && a.now >= a.resting_at) || (a.copied_until != 0 && a.now >= a.copied_until)
             if std.mem.replace(mut a.overwritten, false) { a.placed_again = true }
             // Only pictures wait for it. Another frame would write over them again.
-            if !due && !a.resized { return .None }
+            if !due && !a.resized {
+                a.beating = beat
+                return if beat { .Redraw } else { .None }
+            }
             if a.deadline != 0 && a.now >= a.deadline {
                 a.chat.asked = .None
                 close_question(mut a)
@@ -66,6 +75,8 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Copied { ok, text } => copied(mut a, ok, text)
         .Loaded { id, look, owner, found } => loaded(mut a, id, look, owner, move found)
         .Drawn { picture } => drawn(mut a, picture)
+        .Waiting { what } => list_press(mut a, what)
+        .Counted => review(mut a, true)
         // The model's question goes out with Enter, like in today's client.
         .Answered { option } => if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
         .Picked { item } => if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
@@ -140,6 +151,7 @@ fn scrolled(mut a: App, ev: terminal.Event) -> bool {
 }
 
 pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    a.beating = false
     if ev is .Resize { cols, rows, width, height, .. } {
         // Some terminals say here how large they are in pixels.
         if cols > 0 && rows > 0 && width >= cols && height >= rows { a.canvas = Canvas { cell_w: (width / cols).to_u64(), cell_h: (height / rows).to_u64(), ..a.canvas } }
@@ -164,6 +176,20 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         }
     }
     if ev is .Paste(_) | .Key { .. } { a.touched = a.now }
+    if ev is .Key { code, kind, .. } {
+        // Where the terminal tells, only the press that closed the list counts.
+        if kind == terminal.KEY_RELEASE && code == terminal.KEY_ESCAPE && a.windows { a.waiting.fence = false }
+        if kind != terminal.KEY_RELEASE && code != terminal.KEY_ESCAPE && !a.waiting.open { a.waiting.fence = false }
+    }
+    if a.waiting.open {
+        match ev {
+            .Key { kind, .. } => if kind != terminal.KEY_RELEASE { list_key(mut a, ev) }
+            .Paste(span) => if a.waiting.editing { let _ = a.waiting.field.paste(std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? "") }
+            .Mouse { kind, button, col, row, .. } => if !list_mouse(mut a, kind, button, col.to_u64(), row.to_u64()) && !scrolled(mut a, ev) { return .None }
+            _ => return .None
+        }
+        return .Redraw
+    }
     // Windows Terminal keeps Ctrl+V for itself. For a picture it pastes nothing, and then
     // reports only that the key was let go. Neither alone is meant.
     if ev is .Key { kind, .. } && kind == terminal.KEY_RELEASE && a.now < a.emptied_until && tui.matches_chord(tui.chord('v', terminal.MOD_CTRL), pressed(ev)) {
@@ -198,6 +224,15 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     let .Key { code, mods, kind, .. } = ev else { return .None }
     if kind == terminal.KEY_RELEASE { return .None }
+    if code == terminal.KEY_ESCAPE && mods == 0 && !a.menu.active() && queue_escape(mut a) { return .Redraw }
+    if code == terminal.KEY_UP && mods == 0 && can_review(a) {
+        if kind == terminal.KEY_PRESS { review(mut a, false) }
+        return .Redraw
+    }
+    if is_later(a, ev) {
+        if kind == terminal.KEY_PRESS { send_later(mut a) }
+        return .Redraw
+    }
     if takes_pictures(a) && (tui.matches_chord(tui.chord('v', terminal.MOD_CTRL), ev) || (a.windows && tui.matches_chord(tui.chord('v', terminal.MOD_ALT), ev))) {
         from_clipboard(mut a)
         return .Redraw
@@ -253,15 +288,17 @@ fn interrupt(mut a: App) -> tui.Action {
         return .Redraw
     }
     if a.ended.is_none() && a.chat.busy() {
-        if a.chat.stopping { return .Quit }
-        a.chat.abort()
+        if a.chat.stopping { return quit(mut a) }
+        stop_run(mut a)
         return .Redraw
     }
-    if a.editor.is_empty() { return .Quit }
+    if a.editor.is_empty() { return quit(mut a) }
     remember(mut a, a.editor.text())
     set_prompt(mut a, "")
     .Redraw
 }
+
+fn quit(mut a: App) -> tui.Action { if may_quit(mut a) { .Quit } else { .Redraw } }
 
 fn menu_key(code: u32) -> Option<menu.Key> {
     if code == terminal.KEY_UP { return .Some(.Up) }
@@ -302,7 +339,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
         .Enter => if enter(mut a) { .Quit } else { .Redraw }
         .Escape => {
             a.chat.stop_shell()
-            a.chat.abort()
+            stop_run(mut a)
             .Redraw
         }
         .Up | .Down => if recall(mut a, key == .Up) { .Redraw } else { typed(mut a, code, 0, terminal.KEY_PRESS) }
@@ -327,6 +364,8 @@ fn edited(mut a: App, by_key: bool) {
     a.shows_keys = false
     a.just_staged = false
     a.chat.hint = ""
+    a.waiting.note = ""
+    if a.editor.is_empty() { a.waiting.recalled = .None }
     a.recalled = .None
     if a.editor.is_empty() { a.finder.opened = .None }
     a.menu.change(a.editor.text())

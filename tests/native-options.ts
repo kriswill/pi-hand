@@ -4,6 +4,7 @@ import { pinFlag } from "../src/config/source.ts";
 import type { JsonObject } from "../src/values.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { footerLine } from "../src/presentation.ts";
+import { activity } from "../tui/activity.ts";
 import { filter } from "../tui/filter.ts";
 import { parseLaunch, resumeFlags } from "../tui/launch.ts";
 import { resumeCommand } from "../tui/platform.ts";
@@ -162,8 +163,31 @@ function filters(random: (n: number) => number, pick: Pick, same: Same) {
     );
   }
 }
+/** What a run does, for how long, and what it has used. */
+function workingCases(random: (n: number) => number, same: Same) {
+  const size = () => (random(3) ? Math.floor(10 ** (random(90) / 10)) : 0);
+  for (let width = 12; width <= 160; width++) {
+    for (const text of ["Thinking", "Running", "Retrying 2/5"]) {
+      const seconds = random(4000);
+      const [fresh, cached, written, output] = [size(), size(), size(), size()];
+      const stops = random(4) > 0;
+      const tokens = { fresh, cached, written, output };
+      const line = activity(
+        text,
+        seconds,
+        { ...tokens, escape: stops },
+        width,
+        false,
+        true,
+      );
+      same({ ask: "working", text, seconds, ...tokens, width, stops }, [
+        stripTerminalSequences(line),
+      ]);
+    }
+  }
+}
 /** The model, a hint and the context meter, at every width. */
-export function footerCases(random: (n: number) => number, same: Same) {
+function footerCases(random: (n: number) => number, same: Same) {
   for (let width = 1; width <= 200; width++) {
     for (const model of ["m", "gpt-6.3-astra · medium", "模型 · off"]) {
       const known = random(5) > 0;
@@ -181,4 +205,8 @@ export function footerCases(random: (n: number) => number, same: Same) {
       ]);
     }
   }
+}
+export function lineCases(random: (n: number) => number, same: Same) {
+  footerCases(random, same);
+  workingCases(random, same);
 }

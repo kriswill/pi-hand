@@ -54,9 +54,10 @@ fn help(a: App) -> str {
         ("?", "keys, below an empty prompt")
         (if a.windows { "Ctrl+V / Alt+V" } else { "Ctrl+V" }, "attach an image from the clipboard")
         ("!", "run in Bash, output shared with the model · !! without sharing")
-        ("Enter", "send")
-        ("Alt+Enter", "new line")
-        ("↑ ↓", "history or select")
+        ("Enter", "send, or steer the run")
+        (later_key(a), "queue a follow-up, for when the run is done")
+        (if a.ctrl_q { "Alt+Enter or Ctrl+J" } else { "Shift+Enter or Ctrl+J" }, "new line")
+        ("↑ ↓", "waiting prompts, history or select")
         ("Tab", "complete")
         ("Esc", "dismiss or stop")
         ("PgUp PgDn", "scroll")
@@ -71,7 +72,12 @@ fn help(a: App) -> str {
 fn enter(mut a: App) -> bool {
     let text = a.editor.text()
     let input = label.trim(text)
-    if input == "/quit" || input == "/exit" { return true }
+    if input == "/quit discard" { return true }
+    if input == "/quit" || input == "/exit" {
+        let quits = may_quit(mut a)
+        if !quits { set_prompt(mut a, "") }
+        return quits
+    }
     if a.ended.is_some() || input.is_empty() { return false }
     // Sent now, the prompt would go without its picture.
     if a.loading > 0 {
@@ -90,13 +96,8 @@ fn enter(mut a: App) -> bool {
     let rest = if name.is_empty() { "" } else { label.trim(input[name.len() + 1..]) }
     let ours = name == "sync" || missing(name) || local_commands().any({ c => c.name == name })
     if !ours {
-        // Keep the draft when Pi cannot take it now.
-        if a.chat.submit(text) {
-            remember(mut a, text)
-            set_prompt(mut a, "")
-            // The answer comes at the end.
-            a.list.set_follow_tail(true, a.rows)
-        }
+        // It keeps the draft when Pi cannot take it now.
+        send(mut a, text, .Steer)
         return false
     }
     a.chat.hint = ""
@@ -135,7 +136,7 @@ fn enter(mut a: App) -> bool {
         return false
     }
     // Keep the command until the session can be left.
-    if (name == "new" || name == "resume" || name == "fork" || name == "clone") && !a.chat.free(false) { return false }
+    if (name == "new" || name == "resume" || name == "fork" || name == "clone") && !can_leave(mut a) { return false }
     set_prompt(mut a, "")
     match name {
         "theme" => set_theme(mut a, rest)
@@ -276,13 +277,13 @@ fn chosen(mut a: App, i: u64) {
         let saved = a.menu.sessions[i].clone()
         a.menu.close()
         set_prompt(mut a, "")
-        if !saved.current && a.chat.free(false) { a.asks.push(.Open { saved }) }
+        if !saved.current && can_leave(mut a) { a.asks.push(.Open { saved }) }
         return
     }
     let found = std.mem.take(mut a.forks)
     a.menu.close()
     set_prompt(mut a, "")
-    if !a.chat.free(false) { return }
+    if !can_leave(mut a) { return }
     if i == 0 { a.chat.clone_all() } else if i <= found.len() { a.chat.fork_before(found[i - 1].entry) }
 }
 
