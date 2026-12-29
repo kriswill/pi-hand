@@ -24,9 +24,18 @@ pub enum Entry {
 @derive(Eq)
 pub struct Place { pub id: str, pub name: str, pub file: str }
 
+/// A picture that goes out with the next prompt, in Base64. The caller numbers them.
+@derive(Eq)
+pub struct Staged { pub id: u64, pub key: u64, pub data: str, pub mime: str, pub name: str }
+
+pub fn Staged.new(move data: str, mime: str, name: str) -> Staged {
+    let key = key_of(data)
+    Staged { id: 0, key, data, mime: mime.clone(), name: name.clone() }
+}
+
 /// A prompt that did not reach the session it was for.
 @derive(Eq)
-pub struct Held { pub session: str, pub text: str, pub uncertain: bool }
+pub struct Held { pub session: str, pub text: str, pub uncertain: bool, pub pictures: Vec<Staged> }
 
 /// What a question takes: yes or no, one of a list, a line, or a longer text. The last is
 /// the model's own, through our extension: one of a list, or a line without one.
@@ -102,6 +111,10 @@ pub struct Chat {
     pub hint: str,
     /// A prompt Pi did not take. The caller puts it back in the editor and clears it.
     pub returned: str,
+    pub returned_pictures: Vec<Staged>,
+    pub staged: Vec<Staged>,
+    /// The model can look at pictures.
+    pub sees: bool,
     /// Set when an extension opened another session: the draft belongs to this one. The
     /// caller hands it to `hold` and clears it.
     pub left: str,
@@ -111,6 +124,7 @@ pub struct Chat {
     pub prompts: Option<Vec<Prompt>>,
     pub held: Vec<Held>,
     priv sent: str,
+    priv sent_pictures: Vec<Staged>,
     priv sent_in: str,
     priv sent_command: bool,
     /// Lines for Pi. The caller sends and clears them.
@@ -160,7 +174,7 @@ pub struct Command { pub name: str, pub description: str, pub source: str }
 pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
-        model: "", provider: "", effort: "", wish: Wish.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
+        model: "", provider: "", effort: "", wish: Wish.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
@@ -214,6 +228,7 @@ pub fn Chat.submit(mut c: Chat, text: str) -> bool {
     // The caller runs these. A private one must not reach a provider.
     if input.starts_with("!") { return false }
     let wire = text.clone()
+    let images = ""
     c.sent_command = false
     if input.starts_with("/") {
         let .Some(found) = command_in(c, text) else {
@@ -222,8 +237,15 @@ pub fn Chat.submit(mut c: Chat, text: str) -> bool {
         }
         wire = found.1.clone()
         c.sent_command = found.0.source == "extension"
+    } else if !c.staged.is_empty() {
+        if !c.sees && !c.no_model {
+            c.hint = "This model does not accept images. Use /detach."
+            return false
+        }
+        images = ",\"images\":[${std.text.join(c.staged.map({ x => "{\"type\":\"image\",\"data\":${quoted(x.data)},\"mimeType\":${quoted(x.mime)}}" }), ",")}]"
+        c.sent_pictures = std.mem.take(mut c.staged)
     }
-    c.ask_prompt = ask(mut c, "prompt", ",\"message\":${quoted(wire)}")
+    c.ask_prompt = ask(mut c, "prompt", ",\"message\":${quoted(wire)}$images")
     // Pi reports the start later. A second Enter must not send twice.
     c.starting = true
     c.stopping = false
@@ -248,7 +270,7 @@ pub fn Chat.busy(c: Chat) -> bool { c.starting || c.running }
 /// Whether the session can be left now. The draft must be gone first. If it cannot, the
 /// hint says why.
 pub fn Chat.free(mut c: Chat, draft: bool) -> bool {
-    c.hint = if draft { "Before switching: clear draft." } else if c.shell.is_some() { "Before switching: wait for shell." } else if c.busy() { "Before switching: wait for run." } else if !c.ready { "Before switching: wait for session." } else if c.held.any({ h => h.session == c.place.id }) { "Use /recover to resolve held drafts before switching." } else { "" }
+    c.hint = if draft { "Before switching: clear draft." } else if !c.staged.is_empty() { "Before switching: detach images." } else if c.shell.is_some() { "Before switching: wait for shell." } else if c.busy() { "Before switching: wait for run." } else if !c.ready { "Before switching: wait for session." } else if c.held.any({ h => h.session == c.place.id }) { "Use /recover to resolve held drafts before switching." } else { "" }
     c.hint.is_empty()
 }
 
@@ -277,8 +299,10 @@ pub fn Chat.open(mut c: Chat, file: str, id: str) {
 pub fn Chat.rename(mut c: Chat, name: str) { let _ = ask(mut c, "set_session_name", ",\"name\":${quoted(name)}") }
 pub fn Chat.ask_prompts(mut c: Chat) { c.ask_prompts = ask(mut c, "get_fork_messages", "") }
 
-pub fn Chat.hold(mut c: Chat, session: str, text: str) {
-    if !label.is_blank(text) { c.held.push(Held { session: session.clone(), text: text.clone(), uncertain: false }) }
+pub fn Chat.hold(mut c: Chat, session: str, text: str) { c.hold_all(session, text, []) }
+
+pub fn Chat.hold_all(mut c: Chat, session: str, text: str, move pictures: Vec<Staged>) {
+    if !label.is_blank(text) || !pictures.is_empty() { c.held.push(Held { session: session.clone(), text: text.clone(), uncertain: false, pictures }) }
 }
 
 /// Takes the newest draft held for this session, or for another one with `parked`.
@@ -296,11 +320,13 @@ fn give_back(mut c: Chat) {
     if !c.starting || c.sent.is_empty() { return }
     c.starting = false
     let text = std.mem.take(mut c.sent)
+    let pictures = std.mem.take(mut c.sent_pictures)
     if c.sent_in == c.place.id {
         c.returned = text
+        c.returned_pictures = move pictures
         return
     }
-    c.hold(c.sent_in.clone(), text)
+    c.hold_all(c.sent_in.clone(), text, move pictures)
     note(mut c, "Rejected command held in memory. Use /recover parked.", false)
 }
 
@@ -590,9 +616,17 @@ fn owner(mut c: Chat, id: str, name: str) -> Option<u64> {
     .None
 }
 
-fn picture(mut c: Chat, move data: str, local: bool) {
+fn key_of(data: str) -> u64 {
     let key: u64 = 0xcbf2_9ce4_8422_2325
     for i in 0..data.len() { key = std.u64.wrapping_mul(key ^ data.byte(i).to_u64(), 0x100_0000_01b3) }
+    key
+}
+
+/// Shows a picture that Pi never gets.
+pub fn Chat.show(mut c: Chat, move data: str) { picture(mut c, data, true) }
+
+fn picture(mut c: Chat, move data: str, local: bool) {
+    let key = key_of(data)
     c.entries.push(.Picture { data, key, local })
 }
 
@@ -639,7 +673,7 @@ fn enter(mut c: Chat, place: Place) {
     // Its reply may never come. A command can open a session itself and still answer.
     if c.starting && !c.sent_command {
         c.starting = false
-        c.held.push(Held { session: c.sent_in.clone(), text: std.mem.take(mut c.sent), uncertain: true })
+        c.held.push(Held { session: c.sent_in.clone(), text: std.mem.take(mut c.sent), uncertain: true, pictures: std.mem.take(mut c.sent_pictures) })
         c.ask_prompt = ""
     }
     if !c.approved { c.arrival = .None }
@@ -675,6 +709,8 @@ fn state(mut c: Chat, data: std.json.Cursor) {
     if field(data, "model") is .Some(m) {
         c.model = text(m, "id")
         c.provider = text(m, "provider")
+        c.sees = false
+        each(m, "input") { x => if (std.json.Cursor.as_str(x) ?? "") == "image" { c.sees = true } }
     }
     c.no_model = c.model.is_empty() || (c.model == "unknown" && c.provider == "unknown")
     if restore(mut c, data) { return }
@@ -866,7 +902,8 @@ fn response(mut c: Chat, r: std.json.Cursor) {
             c.starting = false
             c.start()
         } else {
-            // Its run has started, or is about to.
+            // Its run has started, or is about to. Pi has the pictures now.
+            c.sent_pictures.clear()
             c.sent_command = false
             if c.running { c.starting = false }
         }

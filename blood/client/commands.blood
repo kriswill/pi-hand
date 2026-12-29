@@ -15,6 +15,9 @@ fn local_commands() -> Vec<menu.Item> {
         menu.Item.new("login", "connect a provider in a fresh session")
         menu.Item.new("model", "choose from available models")
         menu.Item.new("effort", "choose reasoning effort for this model")
+        menu.Item.new("image", "attach an image: /image PATH")
+        menu.Item.new("detach", "remove an attached image: /detach N, or all")
+        menu.Item.new("preview", "look at a local image: /preview PATH")
         menu.Item.new("theme", "light, dark or system, and the highlight color")
         menu.Item.new("copy", "copy an answer, code, a table or a command")
         menu.Item.new("help", "commands and keys")
@@ -25,7 +28,7 @@ fn local_commands() -> Vec<menu.Item> {
 /// Commands of the TypeScript client that would otherwise be reported as unknown.
 fn missing(name: str) -> bool {
     match name {
-        "context" | "image" | "preview" | "detach" | "status" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "update" | "skills" | "reload" => true
+        "context" | "status" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "update" | "skills" | "reload" => true
         _ => false
     }
 }
@@ -48,6 +51,7 @@ fn help(a: App) -> str {
     let keys: Vec<(str, str)> = [
         ("/", "commands")
         ("@", "find a file")
+        (if a.windows { "Ctrl+V / Alt+V" } else { "Ctrl+V" }, "attach an image from the clipboard")
         ("!", "run in Bash, output shared with the model · !! without sharing")
         ("Enter", "send")
         ("Alt+Enter", "new line")
@@ -68,6 +72,11 @@ fn enter(mut a: App) -> bool {
     let input = label.trim(text)
     if input == "/quit" || input == "/exit" { return true }
     if a.ended.is_some() || input.is_empty() { return false }
+    // Sent now, the prompt would go without its picture.
+    if a.loading > 0 {
+        a.chat.hint = "Reading the image… Press Enter again when it is there, or Esc to cancel."
+        return false
+    }
     if a.chat.shell.is_some() {
         a.chat.hint = "Wait for the shell or press Esc to cancel."
         return false
@@ -105,7 +114,7 @@ fn enter(mut a: App) -> bool {
         if rest.is_empty() { sign_in(mut a) } else { fault(mut a, "Use /login without arguments. Never enter keys in chat.") }
         return false
     }
-    if !rest.is_empty() && name != "rename" && name != "recover" && name != "theme" {
+    if !rest.is_empty() && name != "rename" && name != "recover" && name != "theme" && name != "image" && name != "detach" && name != "preview" {
         a.chat.hint = "Use /$name without arguments."
         return false
     }
@@ -135,6 +144,9 @@ fn enter(mut a: App) -> bool {
         "resume" => browse(mut a)
         "fork" | "clone" => copy(mut a, if name == "clone" { .All } else { .UpToPrompt })
         "recover" => recover(mut a, rest)
+        "image" => if rest.is_empty() { fault(mut a, "Usage: /image PATH") } else { load(mut a, rest, false) }
+        "detach" => detach(mut a, rest)
+        "preview" => preview(mut a, rest)
         "model" | "effort" => ask_setting(mut a, name)
         "rename" => if rest.is_empty() {
             set_prompt(mut a, "/rename ")
@@ -159,11 +171,16 @@ fn recover(mut a: App, what: str) {
         return
     }
     let parked = what == "parked"
+    if !a.chat.staged.is_empty() {
+        a.chat.hint = "Staged images block recovery. /detach removes them; attach them again if needed."
+        return set_prompt(mut a, if parked { "/recover parked" } else { "/recover" })
+    }
     let .Some(h) = a.chat.recover(parked) else {
         a.chat.hint = if parked { "No parked draft to recover." } else { "No held draft to recover." }
         return
     }
     set_prompt(mut a, h.text)
+    a.chat.staged = h.pictures.clone()
     if parked { tell(mut a, "Imported a draft from another session. Review before submitting.") }
     if h.uncertain { tell(mut a, "Pi may already have accepted this submission. Check the original session before resending.") }
 }
@@ -239,6 +256,12 @@ fn chosen(mut a: App, i: u64) {
         return set_theme(mut a, name)
     }
     if offer == .Model || offer == .Effort { return choose_setting(mut a, offer, i) }
+    if offer == .Preview {
+        let path = a.menu.path(i)
+        a.menu.close()
+        set_prompt(mut a, "")
+        return preview(mut a, path)
+    }
     if offer == .Copy {
         let all = std.mem.take(mut a.copying)
         let name = a.menu.path(i)

@@ -81,6 +81,13 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
             out
         }
+        "pasted" => [pasted_image(text, yes(c, "windows")) ?? "none"]
+        "escaped" => [escaped(text)]
+        "links" => {
+            let a = App.new(site.cwd, site.home, std.os.windows(), "")
+            a.chat.entries.push(.Reply { text, whole: "" })
+            image_links(a)
+        }
         "approval" => [approval(string(c, "challenge"), text)]
         "launch" => match try launch.parse(strings(c, "args")) {
             .Ok(l) => {

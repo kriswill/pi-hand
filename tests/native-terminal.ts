@@ -74,6 +74,9 @@ const keyCodes = new Map([
   ["C-c", "\u0003"],
 ]);
 
+// A cold Windows runner has needed more than ten seconds to start Pi.
+const patience = process.platform === "win32" ? 40_000 : 10_000;
+
 /** One emulator leaves out empty rows at the end, and so miscounts those at the top. */
 const inner = (text: string) => text.replaceAll(/^\n+|\n+$/gu, "");
 function watch(readers: Array<Reader>, listeners: Set<() => void>) {
@@ -90,7 +93,7 @@ function watch(readers: Array<Reader>, listeners: Set<() => void>) {
     last = first ?? last;
     return last;
   }
-  function waitFor(mark: string | RegExp, absent = false, timeout = 10_000) {
+  function waitFor(mark: string | RegExp, absent = false, timeout = patience) {
     return new Promise<void>((resolve, reject) => {
       function finish(error?: Error) {
         clearTimeout(timer);

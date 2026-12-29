@@ -114,8 +114,17 @@ fn spots(a: App) -> Vec<(u64, Spot)> {
         let to = std.num.min(top + rows, a.rows)
         if to > from { out.push((i, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64() })) }
     }
+    if thumb(a) is .Some(p) {
+        // Below the history and the line.
+        out.push((ABOVE, Spot { line: (a.rows + 2).to_u64(), skip: 0, rows: a.pictures[p].rows }))
+    }
     out
 }
+
+/// Instead of a unit: the small picture above the prompt.
+const ABOVE: u64 = 0xffff_ffff
+
+fn picture_of(a: App, unit: u64) -> Option<u64> { if unit == ABOVE { thumb(a) } else { a.units[unit].picture } }
 
 /// Terminals drop what they have too much of, and do not say so. Frees the oldest that are
 /// not on screen instead, before another comes. They are sent again when they come back.
@@ -156,7 +165,7 @@ pub fn place_pictures(mut a: App) {
     let taken: Vec<u64> = []
     for s in std.mem.take(mut a.sent) {
         // The same picture can be in the history twice. Each place has its own copy.
-        let spot = seen.find { x => !taken.contains(x.0) && match a.units[x.0].picture { .Some(p) => a.pictures[p].key == s.key , .None => false } }
+        let spot = seen.find { x => !taken.contains(x.0) && match picture_of(a, x.0) { .Some(p) => a.pictures[p].key == s.key , .None => false } }
         let .Some(x) = spot else {
             let ready = a.pictures.any { p => p.key == s.key }
             if !ready {
@@ -168,14 +177,14 @@ pub fn place_pictures(mut a: App) {
             continue
         }
         taken.push(x.0)
-        let .Some(p) = a.units[x.0].picture else { continue }
+        let .Some(p) = picture_of(a, x.0) else { continue }
         // For another window only its size changes. The terminal has the file.
         if s.at != .Some(x.1) || a.placed_again || s.room != a.pictures[p].room { put(mut out, s.id, a.pictures[p], x.1) }
         kept.push(Sent { key: s.key, room: a.pictures[p].room, bytes: s.bytes, id: s.id, at: .Some(x.1) })
     }
     for x in seen {
         if taken.contains(x.0) { continue }
-        let .Some(i) = a.units[x.0].picture else { continue }
+        let .Some(i) = picture_of(a, x.0) else { continue }
         make_room(mut out, mut kept, a.pictures[i].w * a.pictures[i].h * 4)
         a.next_picture = if a.next_picture >= 0xffff_fff0 { 1 } else { a.next_picture + 1 }
         let id = a.next_picture

@@ -302,6 +302,7 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg
             .ListSessions { current } => .Sessions { saved: project_sessions(site, current, { => jobs.is_closed() }) }
             .ListProviders => .Providers { found: list_providers(site, { => jobs.is_closed() }) }
             .Copy { text } => .Copied { ok: copy_text(site, text), text: text.clone() }
+            .Load { path, said, look, owner } => .Loaded { look, owner: owner.clone(), found: match try named_picture(site, path, said) { .Ok(p) => .Ok(p), .Err(e) => .Err(e.why) } }
             .Draw { key, data, room } => .Drawn { picture: draw_picture(key, data, room) }
             _ => continue
         }

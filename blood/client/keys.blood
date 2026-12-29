@@ -64,6 +64,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
         .Copied { ok, text } => copied(mut a, ok, text)
+        .Loaded { look, owner, found } => loaded(mut a, look, owner, move found)
         .Drawn { picture } => drawn(mut a, picture)
         // The model's question goes out with Enter, like in today's client.
         .Answered { option } => if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
@@ -71,11 +72,14 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
     }
     if !a.chat.returned.is_empty() {
         let back = std.mem.take(mut a.chat.returned)
-        if a.editor.is_empty() {
+        let pictures = std.mem.take(mut a.chat.returned_pictures)
+        if a.editor.is_empty() && a.chat.staged.is_empty() {
             set_prompt(mut a, back)
+            if !pictures.is_empty() { tell(mut a, "Draft: restored image attachments.") }
+            a.chat.staged = move pictures
         } else {
             // Joined, it could turn what was typed since from a command into a message.
-            a.chat.hold(a.chat.place.id.clone(), back)
+            a.chat.hold_all(a.chat.place.id.clone(), back, move pictures)
             tell(mut a, "Draft held in memory until you exit. Use /recover with an empty editor.")
         }
     }
@@ -99,7 +103,9 @@ fn answered(mut a: App) {
     if !a.chat.left.is_empty() {
         let owner = std.mem.take(mut a.chat.left)
         // The filter goes with its list. Left here, Enter would send it.
-        if a.menu.choosing() { leave_list(mut a) } else { a.chat.hold(owner, a.editor.text()) }
+        if a.menu.choosing() { leave_list(mut a) } else { a.chat.hold_all(owner, a.editor.text(), std.mem.take(mut a.chat.staged)) }
+        a.offered = .None
+        a.loading = 0
         set_prompt(mut a, "")
     }
     if std.mem.replace(mut a.chat.prompts, .None) is .Some(found) { prompts(mut a, found) }
@@ -115,6 +121,9 @@ fn continue_with(mut a: App) -> tui.Action {
         .None => .Redraw
     }
 }
+
+/// The same key as if it had just been pressed.
+fn pressed(ev: terminal.Event) -> terminal.Event { if ev is .Key { code, mods, .. } { .Key { code, mods, kind: terminal.KEY_PRESS } } else { ev } }
 
 /// Reading on while the model waits for an answer.
 fn scrolled(mut a: App, ev: terminal.Event) -> bool {
@@ -152,9 +161,29 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         }
     }
     if ev is .Paste(_) | .Key { .. } { a.touched = a.now }
+    // Windows Terminal keeps Ctrl+V for itself. For a picture it pastes nothing, and then
+    // reports only that the key was let go. Neither alone is meant.
+    if ev is .Key { kind, .. } && kind == terminal.KEY_RELEASE && a.now < a.emptied_until && tui.matches_chord(tui.chord('v', terminal.MOD_CTRL), pressed(ev)) {
+        a.emptied_until = 0
+        if takes_pictures(a) { from_clipboard(mut a) }
+        return .Redraw
+    }
+    if a.offered.is_some() {
+        if ev is .Key { kind, .. } && kind != terminal.KEY_RELEASE { offer_key(mut a, ev) }
+        return .Redraw
+    }
     if ev is .Paste(span) {
         let pasted = std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? ""
         a.finder.waiting = .None
+        if a.windows && pasted.is_empty() {
+            a.emptied_until = a.now + 500_000_000
+            return .None
+        }
+        if takes_pictures(a) && pasted_image(pasted, a.windows) is .Some(path) {
+            leave_commands(mut a)
+            a.offered = .Some(Offered { path, raw: pasted, look: false })
+            return .Redraw
+        }
         if !a.editor.paste(pasted) { return .None }
         edited(mut a, false)
         return .Redraw
@@ -166,6 +195,20 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     let .Key { code, mods, kind, .. } = ev else { return .None }
     if kind == terminal.KEY_RELEASE { return .None }
+    if takes_pictures(a) && (tui.matches_chord(tui.chord('v', terminal.MOD_CTRL), ev) || (a.windows && tui.matches_chord(tui.chord('v', terminal.MOD_ALT), ev))) {
+        from_clipboard(mut a)
+        return .Redraw
+    }
+    if a.loading > 0 && (code == terminal.KEY_ESCAPE || (!a.windows && tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev))) {
+        a.loading = 0
+        return .Redraw
+    }
+    // Before the text there is the last picture.
+    let undo = tui.matches_chord(tui.chord('-', terminal.MOD_CTRL), ev) || tui.matches_chord(tui.chord('_', terminal.MOD_CTRL), ev) || (a.windows && tui.matches_chord(tui.chord('z', terminal.MOD_CTRL), ev))
+    if !a.chat.staged.is_empty() && !a.menu.choosing() && ((code == terminal.KEY_BACKSPACE && a.editor.caret() == 0) || (a.just_staged && undo)) {
+        unstage_last(mut a)
+        return .Redraw
+    }
     a.finder.waiting = .None
     // On Windows it only copies what the terminal has selected. Escape stops there, and
     // /quit leaves. The runtime would quit if this answered that nothing happened.
@@ -267,6 +310,7 @@ fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
 
 /// The user changed the prompt. A paste does not open the list of files.
 fn edited(mut a: App, by_key: bool) {
+    a.just_staged = false
     a.chat.hint = ""
     a.recalled = .None
     if a.editor.is_empty() { a.finder.opened = .None }

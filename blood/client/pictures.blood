@@ -163,20 +163,22 @@ pub fn want_pictures(mut a: App) {
     let now = room(a)
     let here: Vec<u64> = []
     for e in a.chat.entries { if e is .Picture { key, .. } { here.push(key) } }
+    if thumb_key(a) is .Some(key) { here.push(key) }
     // Those of a session that was left.
     if a.pictures.any({ p => !here.contains(p.key) }) || a.drawing.any({ d => !here.contains(d.0) }) {
         a.pictures = a.pictures.filter { p => here.contains(p.key) }
         a.drawing = a.drawing.filter { d => here.contains(d.0) }
         redo_pictures(mut a)
     }
-    for e in a.chat.entries {
-        if e is .Picture { data, key, .. } {
-            if a.drawing.contains((key, now)) { continue }
-            a.drawing = a.drawing.filter { d => d.0 != key }
-            a.drawing.push((key, now))
-            a.asks.push(.Draw { key, data: data.clone(), room: now })
-        }
-    }
+    for e in a.chat.entries { if e is .Picture { data, key, .. } { want(mut a, key, data, now) } }
+    if thumb_key(a) is .Some(key) { want(mut a, key, a.chat.staged[a.chat.staged.len() - 1].data.clone(), thumb_room(a)) }
+}
+
+fn want(mut a: App, key: u64, data: str, now: Room) {
+    if a.drawing.contains((key, now)) { return }
+    a.drawing = a.drawing.filter { d => d.0 != key }
+    a.drawing.push((key, now))
+    a.asks.push(.Draw { key, data: data.clone(), room: now })
 }
 
 /// Half blocks without colours would all look the same.

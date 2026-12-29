@@ -1,5 +1,5 @@
 // What the user can do besides prompts in the native client, on real Pi: models and
-// reasoning effort, questions that take text, and `!` commands. Run by scripts/blood-build.ts.
+// reasoning effort, questions that take text, `!` commands and pictures. Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
 import {
   existsSync,
@@ -31,6 +31,7 @@ const usual = ["--provider", "localtest", "--model", "fixture"];
 async function during(
   args: Array<string>,
   scene: (terminal: NativeTerminal) => Promise<void>,
+  more: NodeJS.ProcessEnv = {},
 ) {
   const terminal = await nativeTerminal(
     [client ?? "", "--no-mcp", ...args],
@@ -45,6 +46,7 @@ async function during(
         "../node_modules/@earendil-works/pi-coding-agent/dist/bun/cli.js",
       ),
       PI_HAND_EXTENSION: join(import.meta.dir, "../src/standalone.ts"),
+      ...more,
     },
     { cols: 110, rows: 40 },
   );
@@ -68,6 +70,20 @@ const ask = (question: object) => ({
   description: "Ask the user",
   command: `pi-hand:ask ${JSON.stringify(question)}`,
 });
+/** At a picture that an answer names. Only Ctrl+P opens it. */
+async function look(terminal: NativeTerminal) {
+  const { keys, waitFor } = terminal;
+  fixture.reply = "See ![it](my%20chart.png)";
+  keys("Show it", "Enter");
+  await waitFor("See it");
+  await waitFor("Enter sends");
+  await command(terminal, "/preview");
+  await waitFor("Local preview only");
+  keys("Enter");
+  await waitFor("Ctrl+P preview");
+  keys("\u0010");
+  await waitFor(/Local preview only: \S/u);
+}
 const lastModel = () => field(requests.at(-1), "model");
 
 const scenes: Record<string, () => Promise<void>> = {
@@ -215,6 +231,58 @@ const scenes: Record<string, () => Promise<void>> = {
       t.keys("\u001b[5~");
       await t.waitFor("! echo SHARED;");
     });
+  },
+  /** From a file, the clipboard and a dropped path. Pi gets the very bytes. */
+  async pictures() {
+    const file = readFileSync(join(import.meta.dir, "assets/checks.png"));
+    writeFileSync(join(cwd, "my chart.png"), file);
+    // Stands for the clipboard of a Wayland desktop. The real one is not read.
+    const bin = join(home, "bin");
+    mkdirSync(bin);
+    const paste = `#!/bin/sh\ncat '${join(cwd, "my chart.png")}'\n`;
+    writeFileSync(join(bin, "wl-paste"), paste, { mode: 0o755 });
+    const windows = process.platform === "win32";
+    const more = windows
+      ? {}
+      : { WAYLAND_DISPLAY: "x", PATH: `${bin}:${process.env.PATH}` };
+    const pictures = () =>
+      JSON.stringify(requests.at(-1)).split(file.toString("base64")).length - 1;
+    await during(
+      usual,
+      async (terminal) => {
+        const { keys, waitFor, paste: drop } = terminal;
+        await command(terminal, "/image my chart.png");
+        await waitFor("[Image #1] Attached: my chart.png");
+        await waitFor("▀▀▀");
+        drop(join(cwd, windows ? "my chart.png" : String.raw`my\ chart.png`));
+        await waitFor("Pasted image path (escaped):");
+        await waitFor("my%20chart.png");
+        keys("\u0001");
+        await waitFor("[Image #1] [Image #2]");
+        if (!windows) {
+          keys("\u0016");
+          await waitFor("[Image #3] Attached: clipboard");
+        }
+        fixture.reply = "PICTURES SEEN";
+        keys("Compare them");
+        await waitFor("Compare them");
+        keys("Enter");
+        await waitFor("PICTURES SEEN");
+        await waitFor("Attached:", true);
+        await waitFor("Enter sends");
+        assert.equal(pictures(), windows ? 2 : 3);
+        await command(terminal, "/image nothing.png");
+        await waitFor("Image not found: nothing.png");
+        await command(terminal, "/image .");
+        await waitFor("Choose an image file, not a directory or device.");
+        await look(terminal);
+        fixture.reply = "LAST";
+        keys("Go on", "Enter");
+        await waitFor("LAST");
+        await waitFor("Enter sends");
+      },
+      more,
+    );
   },
 };
 

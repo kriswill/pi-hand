@@ -36,7 +36,7 @@ fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
     v.row_keyed("$unit:$at", tui.Box { width: .Fill, background: ground }) { mut v =>
         v.row(tui.Box { width: .Fill }) { mut v =>
             if picture is .Some(p) && at > 0 {
-                picture_row(a, mut v, p, at - 1)
+                picture_row(a, mut v, p, at - 1, false)
             } else {
                 v.rich(.{ width: .Fill }) { mut v =>
                     if unit == 0 && at == 1 && row.text().starts_with(BANNER) {
@@ -69,9 +69,9 @@ fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
     }
 }
 
-fn picture_row(a: App, mut v: tui.View<Msg>, picture: u64, line: u64) {
+fn picture_row(a: App, mut v: tui.View<Msg>, picture: u64, line: u64, alone: bool) {
     v.rich(.{ width: .Fill }) { mut v =>
-        v.span(if line == 0 { " ├─ " } else { " │  " }, styled(a, ink.plain(.Dim)))
+        v.span(if alone { "    " } else if line == 0 { " ├─ " } else { " │  " }, styled(a, ink.plain(.Dim)))
         // The terminal draws over blank cells.
         if a.pictures[picture].cells.is_empty() { return }
         let at: u64 = line * a.pictures[picture].columns
@@ -109,6 +109,7 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
 
 /// The rows between the history and the status: the prompt, or the model's question.
 fn editor_rows(a: App, height: u16) -> u64 {
+    if a.offered.is_some() { return if offer_fits(a, a.width, height) { offer_rows(a, a.width.to_u64()).len() } else { 1 } }
     if beside_chat(a) { return if panel_fits(a, a.width, height) { panel_height(a, a.width).to_u64() } else { 1 } }
     std.num.clamp(a.editor.line_count(), 1, std.num.max(height.to_u64() / 3, 1))
 }
@@ -117,14 +118,14 @@ fn editor_rows(a: App, height: u16) -> u64 {
 fn arrange(mut a: App, width: u16, height: u16) {
     // How the question wraps depends on it.
     let last = a.width
-    if beside_chat(a) { a.width = width }
+    a.width = width
     let editor = editor_rows(a, height)
     a.width = last
     let following = a.list.is_following_tail() || a.width == 0
     let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), height.to_u64() - std.num.min(editor, height.to_u64())) }
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
-    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - 2, 1)
+    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - staged_rows(a).to_i64() - 2, 1)
     // What the terminal showed may be gone or elsewhere now.
     if a.width != 0 && (width != a.width || height != a.height) { a.resized = true }
     a.height = height
@@ -150,12 +151,18 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
         }
         if beside_chat(a) {
             draw_panel(mut a, mut v)
+        } else if a.offered.is_some() {
+            v.divider()
+            let accent = styled(a, ink.plain(.Accent))
+            let rows: Vec<str> = if offer_fits(a, v.width(), v.height()) { offer_rows(a, v.width().to_u64()) } else { ["Resize to review path. Esc cancels."] }
+            for r in rows { v.rich(.{ width: .Fill }) { mut v => v.span(r, accent) } }
         } else {
             if shell_prefix(a.editor.text()).is_empty() || a.menu.choosing() {
                 v.divider()
             } else {
                 v.rich(.{ width: .Fill }) { mut v => v.span(std.text.repeat("─", a.width.to_u64()), styled(a, ink.plain(.Shell))) }
             }
+            draw_staged(mut a, mut v)
             tui.text_input(mut v, "prompt", mut a.editor, "Ask anything", .{ height: .Fixed(editor.to_u16()) })
         }
         for r in listed {
@@ -177,6 +184,9 @@ fn status(a: App) -> str {
     if a.ended.is_some() { return "Pi stopped · $quit" }
     if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.chat.shell is .Some(s) { return "Running ${s.1} · Esc to cancel${if s.0.private { " · excluded from model context" } else { "" }}" }
+    if a.offered.is_some() { return "Nothing is opened until you say so" }
+    if beside_chat(a) { return "The model waits for your answer · ${engine(a)}" }
+    if a.loading > 0 { return "Reading image… · Esc to cancel" }
     let prefix = shell_prefix(a.editor.text())
     if !prefix.is_empty() && !a.menu.choosing() { return shell_hint(prefix, a.width.to_u64()) }
     if a.chat.mistaken() { return "Different session opened · $quit" }

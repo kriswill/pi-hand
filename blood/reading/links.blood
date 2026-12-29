@@ -1,0 +1,26 @@
+/// Where the pictures of an answer are. Agrees with localImageLinks in tui/artifacts.ts.
+namespace reading
+
+pub fn pictures(text: str) -> Vec<str> { if text.contains("![") && !too_deep(text) { picture_links(text) } else { [] } }
+
+fn picture_links(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    md.parse_events(text, .Gfm, { b, mut inl =>
+        for event in b.events {
+            match event {
+                .Heading { text: s, .. } | .Para { text: s, .. } => inl.parse(s.slice(b.text), { i => if i is .Image { dest, .. } { out.push(lossy(dest)) } })
+                .Table { text: s, layout } => for line in lossy(s.slice(b.text)).lines() {
+                    let bytes = std.bytes.of_str(line)
+                    let found: Vec<md.Span> = []
+                    md.split_table_row(bytes, mut found)
+                    // What is beyond the last column is not shown.
+                    for n in 0..std.num.min(found.len(), layout.end - layout.start) {
+                        inl.parse_cell(found[n].slice(bytes), { i => if i is .Image { dest, .. } { out.push(lossy(dest)) } })
+                    }
+                }
+                _ => {}
+            }
+        }
+    })
+    out
+}

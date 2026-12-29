@@ -12,6 +12,9 @@ on:
       - tests/native-client.ts
       - tests/native-failures.ts
       - tests/native-launch.ts
+      - tests/native-attach.ts
+      - tests/native-inputs.ts
+      - tests/native-ran.ts
       - tests/native-calls.ts
       - tests/native-colors.ts
       - tests/native-history.ts
@@ -32,6 +35,9 @@ on:
       - tui/shell-layout.ts
       - tui/view*.ts
       - tui/launch.ts
+      - tui/artifacts.ts
+      - tui/paste.ts
+      - tui/shell*.ts
       - tui/login.ts
       - tests/native-sessions.ts
       - tui/at-files.ts
@@ -125,3 +131,6 @@ jobs:
       - name: Settings, sign-in and resuming on real Pi
         if: ${{ !cancelled() }}
         run: bun tests/native-launch.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Models, questions, commands and pictures on real Pi
+        if: ${{ !cancelled() }}
+        run: bun tests/native-inputs.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

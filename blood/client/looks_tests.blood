@@ -463,3 +463,69 @@ test "the lists of models and levels take the keys, and only a choice changes th
     assert a.asks[0] == .SaveModel { text: "{\"provider\":\"p\",\"id\":\"b\"}\n" }
     assert model_in("{\"provider\":\"p\",\"id\":\"b\"}") == .Some(("p", "b")) && model_in("{\"provider\":\"p\",\"id\":\"b\\n\"}").is_none() && model_in("[").is_none()
 }
+
+fn dot(name: str) -> chat.Staged { chat.Staged.new("AAAA", "image/png", name) }
+
+test "a prompt waits for its picture, and takes it along" {
+    let a = ready()?
+    a.chat.sees = true
+    set_prompt(mut a, "/image x.png")
+    assert !enter(mut a) && a.loading == 1 && a.asks[0] is .Load { path: "/work/x.png", look: false, .. }
+    set_prompt(mut a, "what is it?")
+    assert !enter(mut a) && a.chat.outbox.is_empty() && !a.chat.hint.is_empty()
+    let _ = update(mut a, .Loaded { look: false, owner: "s", found: .Ok(dot("x.png")) })
+    assert seen_at(mut a, 80, 20).contains("[Image #1] Attached: x.png · /detach N to remove")
+    // Not one that was asked for in another session.
+    a.loading = 1
+    let _ = update(mut a, .Loaded { look: false, owner: "other", found: .Ok(dot("y.png")) })
+    assert a.chat.staged.len() == 1 && a.loading == 0
+    assert !enter(mut a) && a.chat.staged.is_empty() && a.chat.outbox[0].contains("\"images\":[{\"type\":\"image\",\"data\":\"AAAA\",\"mimeType\":\"image/png\"}]")
+    // Refused, both come back.
+    let id = string(std.json.Cursor.new(a.chat.outbox[0]), "id")
+    feed(mut a, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"prompt\",\"success\":false,\"error\":\"no\"}")?
+    assert a.editor.text() == "what is it?" && a.chat.staged.len() == 1
+    // Before the text, Backspace takes it away.
+    for i in 0..11u64 { let _ = tap(mut a, terminal.KEY_LEFT) }
+    let _ = tap(mut a, terminal.KEY_BACKSPACE)
+    assert a.chat.staged.is_empty() && a.editor.text() == "what is it?"
+}
+
+test "pictures have limits, and a model that cannot see gets none" {
+    let a = ready()?
+    for i in 0..5u64 { stage(mut a, dot("a")) }
+    assert a.chat.staged.len() == 4
+    detach(mut a, "#2")
+    assert a.chat.staged.map({ x => x.id }) == [1, 3, 4]
+    detach(mut a, "9")
+    assert a.chat.staged.len() == 3
+    set_prompt(mut a, "look")
+    assert !enter(mut a) && a.chat.hint.contains("does not accept images") && a.chat.staged.len() == 3 && a.chat.outbox.is_empty()
+    // A command goes without them.
+    set_prompt(mut a, "/plan it")
+    assert !enter(mut a) && a.chat.staged.len() == 3 && !a.chat.outbox[0].contains("images")
+    a.chat.starting = false
+    assert !a.chat.free(false)
+    detach(mut a, "")
+    assert a.chat.free(false)
+}
+
+test "a pasted path is opened only when the user says so" {
+    let a = ready()?
+    a.width = 80
+    a.height = 24
+    a.offered = .Some(Offered { path: "/a b.png", raw: "/a\\ b.png", look: false })
+    assert seen_at(mut a, 80, 24).contains("/a%20b.png")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    let _ = tap(mut a, 'x')
+    assert a.offered.is_some() && a.asks.is_empty() && a.editor.is_empty()
+    let _ = on_event(mut a, .Key { code: 't', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert a.offered.is_none() && a.editor.text() == "/a\\ b.png" && a.asks.is_empty()
+    a.offered = .Some(Offered { path: "/a b.png", raw: "", look: false })
+    let _ = on_event(mut a, .Key { code: 'a', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert a.asks[0] is .Load { path: "/a b.png", look: false, .. }
+}
+
+test "the clipboard's picture on macOS is read from its digits" {
+    assert apple_data("«data PNGf89504E47»\n") == .Some([0x89, 0x50, 0x4e, 0x47])
+    assert apple_data("«data TIFF00»").is_none() && apple_data("«data PNGf8»").is_none() && apple_data("«data PNGfzz»").is_none()
+}

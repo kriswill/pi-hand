@@ -1,6 +1,7 @@
 // The native client must find, cut, sort and list exactly as the TypeScript client
 // does. Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
+import { attachCases } from "./native-attach.ts";
 import { execFileSync } from "node:child_process";
 import {
   chmodSync,
@@ -392,6 +393,8 @@ for (const title of ["Exclude 2?", 'é \n\t“quoted” \\ "x"', "漢字 🏳️
     response(challenge, title),
   ]);
 }
+
+attachCases(random, pick, same, project);
 
 async function compare(
   list: Array<Case>,

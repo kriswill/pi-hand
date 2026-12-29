@@ -62,6 +62,8 @@ fn heed(mut a: App, line: str) {
 /// What a reload waits for, or None if it can start now.
 fn reload_waits(a: App) -> Option<str> {
     if a.chat.asked.is_some() { return .Some("answer the question") }
+    if !a.chat.staged.is_empty() { return .Some("/detach the images") }
+    if a.offered.is_some() || a.loading > 0 { return .Some("finish the paste") }
     if a.menu.active() { return .Some("close the list") }
     if !a.chat.held.is_empty() { return .Some("/recover the held draft") }
     if a.ended.is_none() {
