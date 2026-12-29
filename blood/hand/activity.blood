@@ -46,20 +46,14 @@ fn paint(mut out: std.bytes.Bytes, text: str, r: f64, g: f64, b: f64) {
 }
 
 fn ink(mut out: std.bytes.Bytes, f: Frame, text: str, strength: f64) {
-    let base = if f.light { 24.0 } else { 255.0 }
-    paint(
-        mut out,
-        text,
-        base - round((base - f.r) * strength),
-        base - round((base - f.g) * strength),
-        base - round((base - f.b) * strength),
-    )
+    let c = theme.faded(f.light, theme.Rgb { r: f.r.to_u8(), g: f.g.to_u8(), b: f.b.to_u8() }, strength)
+    paint(mut out, text, c.r.to_f64(), c.g.to_f64(), c.b.to_f64())
 }
 
 @export("hand_wordmark")
 pub fn hand_wordmark(input: [u8], mut output: [u8]) -> u32 {
     let f = frame_of(input)
-    let name = "pi-hand"
+    let name = theme.NAME
     let out = std.bytes.Bytes.with_capacity(256)
     ink(mut out, f, "π", 0.0)
     out.push_str("   ")

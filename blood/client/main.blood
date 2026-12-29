@@ -109,6 +109,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     // Not the same numbers as another client that shares this terminal.
     app.next_picture = (std.sys.Clock.now() % 0x7fff_0000).to_u32() + 0x1_0000
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, caps, config)
+    rt.set_theme(own_colors(app.ground_light, caps.color))
     // A terminal that scrolls rows itself would take the pictures on them along.
     if app.canvas.kitty { rt.enc.hard_scroll = false }
     let wake = terminal.WakeChannel.open()

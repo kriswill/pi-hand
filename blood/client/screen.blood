@@ -12,6 +12,15 @@ fn styled(a: App, s: ink.Style) -> tui.Style {
     tui.Style { foreground: if usual { tui.Color {} } else { painted(a.palette.color(s.ink)) }, bold, dim, italic: s.italic, underline: s.underline, strike: s.strike }
 }
 
+/// The name of the program, as today's client has it.
+fn wordmark(a: App, mut v: tui.View<Msg>) {
+    v.span("π", if a.mono { tui.Style {} } else { tui.Style { foreground: painted(theme.faded(a.palette.light, a.look.accent, 0.0)) } })
+    v.span("   ", tui.Style {})
+    for i in 0..theme.NAME.len() {
+        v.span(theme.NAME[i..i + 1], if a.mono { tui.Style {} } else { tui.Style { foreground: painted(theme.letter(a.palette.light, a.look.accent, i)) } })
+    }
+}
+
 fn spans(a: App, mut v: tui.View<Msg>, row: ink.Styled) {
     row.parts { s, style => v.span(terminal.sanitize(s), styled(a, style)) }
 }
@@ -29,7 +38,15 @@ fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
             if picture is .Some(p) && at > 0 {
                 picture_row(a, mut v, p, at - 1)
             } else {
-                v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, row) }
+                v.rich(.{ width: .Fill }) { mut v =>
+                    if unit == 0 && at == 1 && row.text().starts_with(BANNER) {
+                        v.span("  ", tui.Style {})
+                        wordmark(a, mut v)
+                        v.span(row.text()[BANNER.len()..], styled(a, ink.plain(.Muted)))
+                    } else {
+                        spans(a, mut v, row)
+                    }
+                }
             }
             if folds { v.on_click(.Fold { unit }) }
         }
@@ -68,10 +85,21 @@ fn picture_row(a: App, mut v: tui.View<Msg>, picture: u64, line: u64) {
     }
 }
 
+/// The terminal keeps its own background and text. Blood would paint both.
+pub fn own_colors(light: bool, depth: terminal.ColorDepth) -> tui.Theme {
+    let t = tui.Theme.from(if light { .Light } else { .Dark }, depth)
+    t.base = tui.Color {}
+    t.text = tui.InkPen {}
+    t
+}
+
 pub fn draw(mut a: App, mut v: tui.View<Msg>) {
     a.recolor()
-    if a.mono || a.look.mode == .System { return draw_all(mut a, mut v) }
     let light = a.palette.light
+    if a.mono || a.look.mode == .System {
+        let depth = v.color_depth()
+        return v.with_theme(own_colors(light, depth)) { mut v => draw_all(mut a, mut v) }
+    }
     let ground = painted(a.palette.background)
     let depth = v.color_depth()
     v.with_theme(tui.Theme.from(if light { .Light } else { .Dark }, depth)) { mut v =>

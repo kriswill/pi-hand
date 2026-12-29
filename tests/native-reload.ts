@@ -124,7 +124,7 @@ try {
   // An edit starts the next client in the same session, with what was typed.
   keys("half a thought");
   await waitFor("half a thought");
-  edit(screenFile, "pi-hand (native preview)", "SECOND CLIENT");
+  edit(screenFile, "native preview", "SECOND CLIENT");
   rmSync(loaded);
   await reloaded("SECOND CLIENT");
   // The answer holds without asking again.

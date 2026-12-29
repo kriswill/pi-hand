@@ -1,0 +1,17 @@
+/// The gradient of the program's name, from near white, or near black on a light
+/// background, to the accent.
+namespace theme
+
+pub const NAME: str = "pi-hand"
+
+/// JavaScript's Math.round, which rounds halves up.
+fn toward(base: f64, channel: u8, strength: f64) -> u8 { (base - ((base - channel.to_f64()) * strength + 0.5).floor()).to_u8() }
+
+/// `strength` 1 is the accent itself.
+pub fn faded(light: bool, accent: Rgb, strength: f64) -> Rgb {
+    let base = if light { 24.0 } else { 255.0 }
+    rgb(toward(base, accent.r, strength), toward(base, accent.g, strength), toward(base, accent.b, strength))
+}
+
+/// The colour of a letter of NAME while nothing moves.
+pub fn letter(light: bool, accent: Rgb, i: u64) -> Rgb { faded(light, accent, (i + 1).to_f64() / NAME.len().to_f64()) }

@@ -25,13 +25,24 @@ fn Folds.toggle(mut f: Folds, from: u64, part: u64) {
     }
 }
 
-const TITLE: str = "pi-hand (native preview)"
+const TITLE: str = "native preview"
+const BANNER: str = "  π   pi-hand"
 
+/// Laid out like the header of today's client. draw_row paints the name.
 fn title() -> reading.Sheet {
-    let row = ink.Styled.of(" π ", .Accent)
-    row.push(TITLE, ink.Style { ink: .Text, bold: true })
+    let row = ink.Styled.of(BANNER, .Accent)
+    row.push("   ·   $TITLE", ink.plain(.Muted))
     let out = reading.Sheet.new()
-    out.rows = [row]
+    out.rows = [ink.Styled.new(), row]
+    out
+}
+
+/// Below it, where Pi works.
+fn header(a: App) -> reading.Sheet {
+    let out = title()
+    out.rows[1] = out.rows[1].shorten(a.width.to_u64())
+    out.rows.push(ink.Styled.of("      ${label.one_line(a.cwd)}", .Text).shorten(a.width.to_u64()))
+    out.rows.push(ink.Styled.new())
     out
 }
 
@@ -134,7 +145,7 @@ fn lay_out(mut a: App, width: u16) {
     if a.chat.changed == 0 || keep == 0 {
         a.units.clear()
         a.list.truncate(0)
-        add(mut a, 0, 0, 0, title(), .None)
+        add(mut a, 0, 0, 0, header(a), .None)
     } else {
         // All parts of an entry go together.
         while keep > 1 && keep < a.units.len() && a.units[keep - 1].from == a.units[keep].from && a.units[keep].from < a.units[keep].to { keep -= 1 }

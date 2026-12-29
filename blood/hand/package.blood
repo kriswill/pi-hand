@@ -5,6 +5,6 @@ Package {
     name: "hand"
     version: "0.1.0"
     caps: []
-    deps: [Dep { name: "image", source: .Blood, caps: [] }]
+    deps: [Dep { name: "theme" }, Dep { name: "image", source: .Blood, caps: [] }]
     ffi: Ffi { symbols: ["hand_wordmark", "hand_activity", "hand_thumbnail", "hand_png"] }
 }

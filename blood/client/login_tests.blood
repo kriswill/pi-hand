@@ -181,7 +181,7 @@ test "the question before Pi starts has an answer of its own" {
     a.ask_trust(TRUST)
     a.quiet_until = 5
     let seen = seen_at(mut a, 80, 24)
-    assert seen.contains("π pi-hand") && seen.contains("Do you trust") && seen.contains("1. Yes") && seen.contains("For good") && seen.contains("Esc quit")
+    assert seen.contains("π   pi-hand") && seen.contains("Do you trust") && seen.contains("1. Yes") && seen.contains("For good") && seen.contains("Esc quit")
     let _ = tap(mut a, '1')
     assert tap(mut a, terminal.KEY_ENTER) == .Redraw && a.trust.is_empty()
     a.now = 5
