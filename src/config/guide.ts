@@ -2,7 +2,7 @@ import { milestones } from "./milestones.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Profile } from "../index.ts";
 import { protections } from "../prompt.ts";
-import { reference, simpleAccess } from "../context/simple.ts";
+import { offeredAccess, reference } from "../context/simple.ts";
 import type { Access } from "../context/simple.ts";
 import type { Guide } from "./schema.ts";
 import { GuideSettings } from "./settings.ts";
@@ -15,8 +15,8 @@ export function renderGuide(config: Guide, access: Access) {
   if (config.guide === "off") {
     return protections;
   }
-  // Never substitute the inline reference: a declined or paused edit withdraws
-  // the startup instruction and leaves only the fixed protections.
+  // Never substitute the inline reference: a session without edits gets no
+  // startup instruction, only the fixed protections.
   if (config.guide === "first-call") {
     return access.edit ? opening : protections;
   }
@@ -27,9 +27,6 @@ export function renderGuide(config: Guide, access: Access) {
     ...reference(access),
     ...(access.edit && access.exports
       ? ["Apply only after an approved export of unedited originals."]
-      : []),
-    ...(access.edit && access.pendingApply
-      ? ["Fill only summary in the approved JSON. Group undo is operator-only."]
       : []),
     "Use only listed IDs. Mixed, parallel and protected results stay intact.",
     "Pi keeps session history. " + protections,
@@ -54,7 +51,7 @@ export function installGuide(p: Profile) {
     if (!config) {
       return;
     }
-    const access = simpleAccess(p, ctx);
+    const access = offeredAccess(p, ctx);
     return access && renderGuide(config, access);
   }
   p.state.preview = block;
