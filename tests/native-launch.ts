@@ -85,7 +85,10 @@ async function during(
   try {
     await scene(terminal);
   } catch (error) {
-    throw Error(`${String(error)}\n${terminal.screen()}`, { cause: error });
+    const screen =
+      terminal.screen().trim() ||
+      `Nothing. Written: ${JSON.stringify(terminal.raw().slice(-3000))}`;
+    throw Error(`${String(error)}\n${screen}`, { cause: error });
   } finally {
     await terminal.close();
   }
@@ -287,7 +290,10 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
     await configure(box.agent);
     const saved = join(box.agent, "trust.json");
     const { ran, hop } = plant(box);
-    for (const start of [box.start, box.startToday]) {
+    // Today's client starts another Pi on Windows, which this test does not have.
+    const clients =
+      process.platform === "win32" ? [box.start] : [box.start, box.startToday];
+    for (const start of clients) {
       const begin = () => start(model);
       if (process.platform !== "win32") {
         await during(await begin(), async ({ keys, waitFor, exit }) => {

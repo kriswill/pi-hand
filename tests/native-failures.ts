@@ -314,9 +314,8 @@ if (!client) {
 const names = Object.keys(modes).filter(
   (mode) =>
     !mode.startsWith("kitty") ||
-    // Windows cannot stop a process, or kill one like this.
-    (process.env.SCREEN_WASM &&
-      (process.platform !== "win32" || !/stopped|without/u.test(mode))),
+    // The Windows console keeps these commands from the terminal.
+    (process.env.SCREEN_WASM && process.platform !== "win32"),
 );
 const results = await Promise.allSettled(
   names.map((mode) => run(client, mode)),
