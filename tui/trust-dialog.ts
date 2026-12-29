@@ -22,7 +22,8 @@ const edge = (text: string) => paint("accent", text);
 
 export class TrustDialog implements Component {
   readonly capturesViewportInput = true;
-  private picked?: number | undefined;
+  /** One is always chosen. The last gives no trust. */
+  private picked: number;
   private shownAt?: number | undefined;
   /** Where each option is on the screen, or nothing while the card does not fit. */
   private places?: Array<{ from: number; to: number }> | undefined;
@@ -32,7 +33,9 @@ export class TrustDialog implements Component {
     private readonly ui: Pick<TUI, "requestRender" | "terminal">,
     private readonly question: TrustQuestion,
     private readonly answered: (picked: number | undefined) => void,
-  ) {}
+  ) {
+    this.picked = question.options.length - 1;
+  }
   invalidate() {
     this.places = undefined;
   }
@@ -51,25 +54,27 @@ export class TrustDialog implements Component {
     ) {
       return;
     }
-    if (key !== "enter") {
-      this.picked = this.moved(key);
-      this.ui.requestRender();
-    } else if (this.picked !== undefined) {
+    if (key === "enter") {
       this.answered(this.picked);
+      return;
     }
+    this.picked = this.moved(key);
+    this.ui.requestRender();
   }
   private moved(key: string | undefined) {
     const n = this.question.options.length;
     switch (key) {
       case "up":
+      case "k":
       case "shift+tab":
-        return ((this.picked ?? 0) + n - 1) % n;
+        return (this.picked + n - 1) % n;
       case "down":
+      case "j":
       case "tab":
-        return ((this.picked ?? -1) + 1) % n;
+        return (this.picked + 1) % n;
       default: {
         const number = Number(key);
-        return number >= 1 && number <= n ? number - 1 : undefined;
+        return number >= 1 && number <= n ? number - 1 : this.picked;
       }
     }
   }
@@ -142,7 +147,7 @@ export class TrustDialog implements Component {
             ({ rows }) => rows.length <= height,
           );
     if (!fitting) {
-      this.picked = undefined;
+      this.picked = this.question.options.length - 1;
       const { length } =
         width < narrowest ? { length: 0 } : this.card(size, true).rows;
       return [

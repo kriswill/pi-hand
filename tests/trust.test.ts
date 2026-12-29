@@ -156,12 +156,23 @@ test("only a chosen answer counts, and not one typed before it was shown", async
   seen();
   view.handleInput("1");
   view.handleInput("\r");
-  expect(seen().join()).not.toContain("❯");
-  await Bun.sleep(320);
-  view.handleInput("\r");
-  view.handleInput("x");
-  view.handleInput("\r");
+  // Trust is never what Enter gives by itself.
+  expect(seen().join("\n")).toContain("❯ 3. No, continue");
   expect(picked).toEqual([]);
+  await Bun.sleep(320);
+  const chosen = () => /❯ (\d)/u.exec(seen().join("\n"))?.[1];
+  const after = (...keys: Array<string>) => {
+    for (const key of keys) {
+      view.handleInput(key);
+    }
+    return chosen();
+  };
+  // Each number chooses, and no other key deselects.
+  expect(["1", "2", "3", "1"].map((key) => after(key)).join("")).toBe("1231");
+  expect(after("x", "9", "0", " ")).toBe("1");
+  expect(after("j")).toBe("2");
+  expect(after("j", "j")).toBe("1");
+  expect(after("k")).toBe("3");
   view.handleInput("2");
   expect(seen().join("\n")).toContain("❯ 2. Yes, for this session");
   view.handleInput("\u001b[B");

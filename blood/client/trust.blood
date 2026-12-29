@@ -8,6 +8,16 @@ pub fn App.ask_trust(mut a: App, given: str) {
     a.trusting = string(c, "folder")
     if a.trusting.is_empty() { return }
     a.chat.asked = .Some(chat.Question { id: "", title: string(c, "title"), message: string(c, "text"), options: strings(c, "options"), sure: false, limit: 0 })
+    a.picked = .Some(DECLINE)
+}
+
+/// The last option, which gives no trust. One is always chosen.
+const DECLINE: u64 = 2
+
+/// Nobody is in the middle of a sentence yet, so each key can act by itself.
+fn trust_key(mut a: App, code: u32, n: u64) {
+    let at = a.picked ?? DECLINE
+    a.picked = .Some(if code == 'j' { (at + 1) % n } else if code == 'k' { (at + n - 1) % n } else if code >= '1' && code < '1' + n.to_u32() { (code - '1').to_u64() } else { at })
 }
 
 /// The answers in the order of the options, as `answer` in src/config/trusted.ts.

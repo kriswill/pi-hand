@@ -185,9 +185,16 @@ test "the question before Pi starts has an answer of its own" {
     let _ = tap(mut a, '1')
     assert tap(mut a, terminal.KEY_ENTER) == .Redraw && a.trust.is_empty()
     a.now = 5
-    let _ = tap(mut a, terminal.KEY_ENTER)
-    assert a.trust.is_empty()
-    let _ = tap(mut a, '1')
+    // One is always chosen, at first the one that gives no trust.
+    assert a.picked == .Some(2)
+    // 1 2 x 9 j j k Backspace 1
+    let at: Vec<u64> = [0, 1, 1, 1, 2, 0, 2, 2, 0]
+    let i: u64 = 0
+    for code in [49u32, 50, 120, 57, 106, 106, 107, terminal.KEY_BACKSPACE, 49] {
+        let _ = tap(mut a, code)
+        assert a.picked == .Some(at[i])
+        i += 1
+    }
     let _ = tap(mut a, terminal.KEY_ENTER)
     // Nothing of it goes to Pi's commands.
     assert a.trust == "{\"folder\":\"/a \\\"b\",\"trusted\":true,\"remember\":true}" && a.chat.asked.is_none() && a.chat.outbox.is_empty()

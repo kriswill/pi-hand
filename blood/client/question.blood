@@ -27,6 +27,7 @@ fn watch_question(mut a: App) {
     close_question(mut a)
     // Yes or no starts at No. In a list the user has to pick first.
     if q.sure { a.picked = .Some(0) }
+    if !a.trusting.is_empty() { a.picked = .Some(DECLINE) }
     a.deadline = if q.limit == 0 { std.u64.MAX } else { a.now + std.num.min(q.limit, 86_400_000) * 1_000_000 }
 }
 
@@ -50,6 +51,10 @@ fn question_key(mut a: App, code: u32, mods: u8) -> tui.Action {
     if up || code == terminal.KEY_DOWN || code == terminal.KEY_RIGHT || code == terminal.KEY_TAB {
         a.typed = ""
         a.picked = .Some(match a.picked { .Some(i) => (i + if up { n - 1 } else { 1 }) % n, .None => if up { n - 1 } else { 0 } })
+        return .Redraw
+    }
+    if !a.trusting.is_empty() {
+        trust_key(mut a, code, n)
         return .Redraw
     }
     // The question can come in the middle of a sentence. Only a number by itself picks.
@@ -97,7 +102,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     a.readable = v.width() >= NARROWEST && needs <= v.height().to_i64()
     if !a.readable {
         a.typed = ""
-        a.picked = if q.sure { .Some(0) } else { .None }
+        a.picked = if q.sure { .Some(0) } else if first { .Some(DECLINE) } else { .None }
         v.col(tui.Box { width: .Fill }) { mut v =>
             let leave = if first { "Esc quits" } else { "Esc cancels" }
             v.text(if v.width() < NARROWEST { "$leave · Needs $NARROWEST columns" } else { "$leave · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
