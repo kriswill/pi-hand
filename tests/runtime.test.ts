@@ -9,7 +9,12 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { runtimeFiles, layout, stageRuntime } from "../scripts/runtime.mjs";
+import {
+  archiveExtras,
+  runtimeFiles,
+  layout,
+  stageRuntime,
+} from "../scripts/runtime.mjs";
 
 test("runtime inventory rejects missing nested modules before packing, even without Git", () => {
   const root = mkdtempSync(join(tmpdir(), "pi-hand-inventory-"));
@@ -63,6 +68,10 @@ test("all runtime layouts stage nested extension modules and only source ships r
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the source archive lists no hidden file, which scripts/package.sh rejects", () => {
+  expect(archiveExtras.filter((path) => /(?:^|\/)\./u.test(path))).toEqual([]);
 });
 
 test("the Windows ZIP carries smol-toml's runtime files and license, npm only depends on it", () => {
