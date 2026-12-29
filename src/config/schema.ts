@@ -13,7 +13,7 @@ export type Guide = {
 export type Settings = Partial<Guide>;
 export type Origin = "built in" | "selected" | "personal" | "project";
 
-const defaults: Guide = {
+export const defaults: Guide = {
   guide: "inline",
   introduction:
     "Keep the evidence you need. Set aside output that no longer helps.",

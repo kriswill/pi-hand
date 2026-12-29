@@ -84,7 +84,7 @@ const sources = {
   defaults: [
     "Keep the evidence you need. Set aside output that no longer helps.",
     0,
-    1185,
+    1798,
     "570d83264e57 (built in)",
   ],
   personal: ["Personal text.", 0, 1133, "ac8f426421ca (personal)"],

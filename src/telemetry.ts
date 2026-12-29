@@ -63,6 +63,7 @@ export function setupTelemetry(
   return {
     active,
     requested,
+    launched: () => enabled() && launchSetting(),
     set(value: boolean) {
       if (!value) {
         clearReceipt();
