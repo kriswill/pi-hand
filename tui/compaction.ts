@@ -36,7 +36,7 @@ export class Compaction {
   private request?: {
     id: string;
     started?: boolean;
-    reported?: boolean;
+    reported?: "done" | "error";
     cancelled?: boolean;
   };
   // False if nothing was sent. The caller then keeps the text.
@@ -73,7 +73,7 @@ export class Compaction {
         api.send({ type: "abort" });
       }
     } else if (e.type === "compaction_end") {
-      request.reported = true;
+      request.reported = e.errorMessage ? "error" : "done";
     }
   }
   receive({ chat, run, status }: Client, e: RpcResponse) {
@@ -87,7 +87,7 @@ export class Compaction {
       if (!request.reported) {
         chat.note(e.success ? summary(e.data) : e.error, !e.success);
       }
-      status(e.success || request.cancelled ? "done" : "error");
+      status(request.reported ?? (e.success ? "done" : "error"));
     }
     return true;
   }

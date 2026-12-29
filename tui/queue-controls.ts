@@ -290,10 +290,10 @@ export class QueueControls {
     }
     this.notice = "";
   }
-  // Enter would make a prompt wait here now.
-  get holds() {
+  // Enter would not give the prompt back.
+  get takes() {
     const { handoff, now } = this;
-    return now.reachable && handoff.queues && handoff.accepts;
+    return now.reachable && (!handoff.queues || handoff.accepts);
   }
   // Pi's queue takes every prompt, except while earlier ones wait here.
   enqueue(text: string, followUp: boolean, message?: string) {

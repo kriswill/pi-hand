@@ -124,33 +124,22 @@ export class QueueHandoff {
     const here = this.holding || early;
     return here && (this.aborting || !this.owner.blocked);
   }
-  // The user's next prompt after a Stop, held only for a compaction. It still
-  // goes first, and what the Stop left here follows it.
-  private get leads() {
-    const { owner, client } = this;
-    return (
-      client.run.compactingAlone &&
-      owner.blocked &&
-      !owner.editing &&
-      !this.aborting
-    );
-  }
-
-  // A prompt sent now would not be refused.
+  // What a Stop left waiting goes only after the user's next prompt has started,
+  // so during a compaction that one cannot wait here too.
   get accepts() {
-    return !this.owner.blocked || this.leads;
+    return !this.owner.blocked || (!this.aborting && !this.total);
   }
   // Without a reason, the prompt now waits here.
   accept(input: WaitingInput) {
-    const { owner, leads } = this;
-    if (owner.append(input, leads)) {
-      if (leads) {
+    const { owner } = this;
+    if (this.accepts) {
+      if (owner.blocked) {
         this.release();
       }
-      return;
+      return owner.append(input) ? undefined : "review prompt";
     }
-    if (!owner.blocked || leads) {
-      return "review prompt";
+    if (!this.aborting) {
+      return "Pi is compacting";
     }
     return owner.editing ? "finish the open list first" : "Pi is stopping";
   }

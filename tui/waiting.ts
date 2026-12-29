@@ -87,26 +87,20 @@ export class WaitingQueue {
     this.held = true;
     this.transaction = undefined;
   }
-  // One that leads goes ahead of what a Stop left here.
-  append(input: WaitingInput, leads = false) {
+  append(input: WaitingInput) {
     if (
       !this.available ||
-      (this.blocked && !leads) ||
+      this.blocked ||
       (input.message === undefined && !eligible(input.text))
     ) {
       return false;
     }
     this.revision++;
-    const row = {
+    this.items.push({
       ...input,
       id: this.next++,
       pictures: [...input.pictures],
-    };
-    if (leads) {
-      this.items.unshift(row);
-    } else {
-      this.items.push(row);
-    }
+    });
     return true;
   }
   // What Pi returned goes ahead of anything typed since. Keep it verbatim: it

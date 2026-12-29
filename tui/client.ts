@@ -37,7 +37,7 @@ import type { Origin } from "./session-file.ts";
 import type { Profile } from "./status.ts";
 import { DevHandoff } from "./dev-handoff.ts";
 
-import { mountScreen, presentationFooter } from "./screen.ts";
+import { mountScreen, presentationFooter, refuses } from "./screen.ts";
 import { Restart } from "./restart.ts";
 import type { readBoot } from "./restart.ts";
 import { Drafts } from "./drafts.ts";
@@ -285,14 +285,12 @@ function input(
   const editor = makeEditor(
     ui,
     () =>
-      !session.ready || session.commandPending
+      !session.ready || session.commandPending || refuses({ session, run })
         ? ""
         : run.busy
           ? "Write to the model; it reads this before its next step"
           : run.compacting
-            ? session.queue?.holds
-              ? "Write the next prompt; it is sent after the compaction"
-              : ""
+            ? "Write the next prompt; it is sent after the compaction"
             : "Ask anything · / commands · @ files",
     pending,
   );

@@ -191,6 +191,7 @@ test("the prompt box offers to hold a prompt only when it would", () => {
   h.pi.emit({ type: "compaction_start", reason: "threshold" });
   expect(h.screen()).toContain("Compacting…");
   expect(h.screen()).not.toContain(hint);
+  expect(h.screen()).not.toContain("enter queues a message");
   h.submit("REFUSED");
   expect(h.editor.getText()).toBe("REFUSED");
   expect(prompts(h)).toHaveLength(1);
@@ -405,7 +406,7 @@ test("opening the list just before a run starts does not hold the rest", () => {
   expect(prompts(h)).toHaveLength(2);
 });
 
-test("after an earlier Stop, a prompt typed during /compact leads", () => {
+test("after a Stop, a prompt typed during /compact stays in the editor", () => {
   using h = connected();
   h.session.firstSync = false;
   h.type("A", altEnter, "B", altEnter, up);
@@ -422,13 +423,85 @@ test("after an earlier Stop, a prompt typed during /compact leads", () => {
   expect(h.screen()).toContain("[2 queued here] · wait for your next prompt");
   const pi = compacting(h);
   pi.start();
-  h.type("LEAD", enter);
-  expect(h.pi.delivered).toEqual([]);
+  h.drafts.stagePath("tests/assets/checks.png");
+  h.type("LEAD");
+  expect(h.screen()).not.toContain("enter queues a message");
+  for (const key of [enter, altEnter]) {
+    h.type(key);
+    expect(h.editor.getText()).toBe("LEAD");
+    expect(h.drafts.pictures.count).toBe(1);
+    expect(h.screen()).toContain("Not queued · Pi is compacting");
+  }
   pi.done();
   h.pi.read();
+  expect(h.pi.delivered).toEqual([]);
+  expect(h.screen()).toContain("[2 queued here] · wait for your next prompt");
+  // The synthetic model takes none.
+  h.drafts.pictures.show();
+  h.type(enter);
   h.pi.finish();
   expect(h.pi.delivered).toEqual(["LEAD", "A", "B"]);
 });
+
+test("only Pi's reply to /compact lets anything out, not the event before", () => {
+  using h = resting();
+  const pi = compacting(h);
+  const id = String(h.sent.length);
+  const reply = { type: "response", command: "compact" } as const;
+  pi.start();
+  h.type("NEXT", enter);
+  const nothing = () => {
+    h.submit("/compact");
+    h.editor.setText("");
+    h.pi.read();
+    expect(prompts(h)).toEqual([]);
+    expect(compacts(h)).toHaveLength(1);
+  };
+  h.pi.emit(ended({ result }));
+  nothing();
+  h.pi.emit({ ...reply, id: "another", success: true, data: result });
+  nothing();
+  h.pi.emit({ ...reply, id, success: true, data: result });
+  h.pi.read();
+  expect(prompts(h)).toHaveLength(1);
+  expect(h.pi.delivered).toEqual(["NEXT"]);
+});
+
+const ends: Record<string, [Partial<End> | undefined, boolean, string]> = {
+  "a veto by an extension": [{ aborted: true }, false, "done"],
+  "a failure, then Esc before the reply": [
+    { errorMessage: "Compaction failed: X" },
+    true,
+    "error",
+  ],
+  "a refusal without the event, after Esc": [undefined, true, "error"],
+};
+for (const [name, [event, stop, expected]] of Object.entries(ends)) {
+  test(`the terminal status after ${name} is ${expected}`, () => {
+    using h = resting();
+    let last = "";
+    h.client.status = (status) => {
+      last = status;
+    };
+    const pi = compacting(h);
+    const id = String(h.sent.length);
+    if (event) {
+      pi.start();
+      h.pi.emit(ended(event));
+    }
+    if (stop) {
+      h.key(esc);
+    }
+    h.pi.emit({
+      type: "response",
+      command: "compact",
+      id,
+      success: false,
+      error: "X",
+    });
+    expect(last).toBe(expected);
+  });
+}
 
 test("a held prompt can be taken back during the compaction", () => {
   using h = resting();

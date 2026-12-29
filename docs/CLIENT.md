@@ -92,7 +92,7 @@ If the saved model is unavailable, check `/status` before sending a prompt. Choo
 
 ## Settings
 
-pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands this session offers. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it. It also makes the model responsible for setting aside output it no longer needs, says that only Pi or you, with `/compact`, can compact the session, and explains the [context signals](M2.md#context-signals). `--no-hand-telemetry` leaves out only the signals; `first-call` and `off` leave out both.
+pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands this session offers. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it. It also makes the model responsible for setting aside output it no longer needs, says that only Pi or you, with `/compact`, can compact the session, and explains the [context signals](M2.md#context-signals). `--no-hand-telemetry` leaves out only the signals; `first-call` and `off` leave out both. `--hand-read-only` does not use these settings, so there `first-call` and `off` do not remove the compaction rule.
 
 To change it, create `~/.config/pi-hand/config.toml` (on Windows, `%APPDATA%\pi-hand\config.toml`):
 
@@ -211,12 +211,12 @@ Pi skill expansions appear as `/skill:NAME` followed by your request. Click the 
 
 ### Compact the conversation
 
-`/compact` asks Pi to replace earlier messages with a summary from the model. Add guidance for that summary if you like: `/compact keep the test results`. You can request it even when ordinary prompts are refused. The summary request must still fit and can fail. It is one compaction, which Pi never follows with a run by itself. The summary is a model request and can be billed.
+`/compact` asks Pi to replace earlier messages with a summary from the model. Add guidance for that summary if you like: `/compact keep the test results`. You can request it even when ordinary prompts are refused. The summary request must still fit and can fail. It is one compaction, which Pi never follows with a run by itself. The summary can take more than one model request, and each can be billed.
 
 - **Only while idle:** during a run, a shell command, a settings or session change, a reload or another compaction, pi-hand says what to wait for and keeps your text.
 - **While it works** the status line says `Compacting…`, for as long as Pi takes. A prompt you send meanwhile [waits here](#waiting-prompts) and goes out once afterwards, also if the compaction fails. Drafts and staged images stay.
-- **To cancel,** press Esc, or Ctrl+C except on Windows. Nothing is replaced, and prompts that wait here then follow your next one.
-- **The result** is one line, with the tokens before and Pi's estimate after, or Pi's own error, such as `Nothing to compact (session too small)`. If you or an extension stop it, the line says `Compaction cancelled`. An automatic compaction ends with one such line too. The footer shows `?` until the next reply.
+- **To cancel,** press Esc, or Ctrl+C except on Windows. This asks Pi to stop and can come too late; the result line says what happened. Prompts that wait here then follow your next one, which you can send once the compaction has ended. If an extension cancels, they go out by themselves.
+- **The result** is one line, with the tokens before and Pi's estimate after, or Pi's own error, such as `Nothing to compact (session too small)`. If you or an extension stop it, the line says `Compaction cancelled`. An automatic compaction ends with one such line too. After a successful compaction, the footer shows `?` until the next reply.
 
 An extension command named `compact` is not reachable here.
 

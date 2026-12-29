@@ -3,7 +3,7 @@
 //   bun tests/client-outcomes.ts [CASE]
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   hold,
@@ -16,101 +16,33 @@ import {
 import { configure, server } from "./fixture.ts";
 import { required } from "./required.ts";
 import {
+  slow,
+  preparing,
+  filler,
+  count,
+  work,
+  until,
+  settings,
+  open,
+  say,
+  rest,
+  lines,
+  checkpoints,
+  filled,
+  manual,
+} from "./client-outcome.ts";
+import { stopCases } from "./client-stops.ts";
+import {
   agent,
   cwd,
   home,
   keys,
   paste,
-  restart,
   terminal,
   waitFor,
 } from "./client-workspace.ts";
 
 const veto = join(home, "veto");
-// While this exists, no run gets past its preparation.
-const slow = join(home, "slow");
-const preparing = join(home, "preparing");
-const filler = (mark: string) => `${mark} ${"word ".repeat(100)}`;
-const count = (text: string) => terminal.screen().split(text).length - 1;
-const work = /(?:Compacting|Thinking|Writing|Running|Retrying[^\n]*)…/u;
-const compacted =
-  /Context compacted · [\d,]+ tokens before · about [\d,]+ after \(Pi’s estimate\)/gu;
-async function until(done: () => boolean, label: string) {
-  for (let i = 0; i < 400 && !done(); i++) {
-    await Bun.sleep(20);
-  }
-  assert.ok(done(), `${label}\n${terminal.screen()}`);
-}
-const settings = (more: object = {}) =>
-  writeFile(
-    join(agent, "settings.json"),
-    JSON.stringify({
-      compaction: { enabled: true, keepRecentTokens: 50, ...more },
-    }),
-  );
-let files = 0;
-let file = "";
-async function open(flags = "") {
-  file = join(home, `outcome-${++files}.jsonl`);
-  restart(
-    `"$CLIENT" --provider localtest --model fixture --no-mcp ${flags} --session "${file}"`,
-  );
-  await terminal.ready();
-}
-async function say(text: string) {
-  const next = prompts.length + 1;
-  keys(text, "Enter");
-  await waitFor(`REPLY-${next}`);
-  await rest();
-}
-// Pi is idle and so is the screen, and it stays that way.
-async function rest() {
-  await waitFor("? for shortcuts");
-  await waitFor(work, true);
-  const { length } = prompts;
-  await Bun.sleep(250);
-  assert.doesNotMatch(terminal.screen(), work);
-  assert.equal(prompts.length, length, "nothing more goes out");
-}
-// Exactly these lines about compactions, each once.
-function lines(expected: {
-  done?: number;
-  cancelled?: number;
-  error?: string;
-}) {
-  const screen = terminal.screen();
-  assert.equal(
-    Array.from(screen.matchAll(compacted)).length,
-    expected.done ?? 0,
-    screen,
-  );
-  assert.equal(count("Compaction cancelled"), expected.cancelled ?? 0, screen);
-  const failures = screen.match(/ompaction failed:|recovery failed/gu) ?? [];
-  assert.equal(failures.length, expected.error ? 1 : 0, screen);
-  assert.equal(count("×2"), 0, screen);
-  if (expected.error) {
-    assert.equal(count(expected.error), 1, screen);
-  }
-}
-async function checkpoints(expected: number) {
-  const saved = await readFile(file, "utf8");
-  assert.equal(saved.split('"type":"compaction"').length - 1, expected);
-}
-// A reply that fills the context. Its compaction waits, with a follow-up and a
-// draft typed meanwhile.
-async function filled() {
-  await say(filler("ALPHA"));
-  const release = hold("summary");
-  model.tokens = 95_000;
-  keys(filler("BETA"), "Enter");
-  await until(() => summaries.length === 1, "a summary request");
-  model.tokens = 60_000;
-  await waitFor("Compacting…");
-  keys("NEXT", "M-Enter");
-  await waitFor("[1 queued]");
-  keys("DRAFT");
-  return release;
-}
 // The model refuses a short prompt, and Pi asks for a summary. The refusals go
 // on for as long as the text is in the conversation.
 async function overflowing(text: string) {
@@ -121,13 +53,6 @@ async function overflowing(text: string) {
   keys("BETA", "Enter");
   await until(() => summaries.length > 0, "a summary request");
   await waitFor("Compacting…");
-  return release;
-}
-async function manual() {
-  await say(filler("ALPHA"));
-  await say(filler("BETA"));
-  const release = hold("summary");
-  keys("/compact", "Enter");
   return release;
 }
 async function meanwhile() {
@@ -168,35 +93,6 @@ async function waits() {
   assert.equal(required(prompts.at(-1)).wire.split("NEXT").length, 2);
   assert.equal(required(prompts.at(-1)).wire.split("DRAFT").length, 2);
 }
-// The context is still full, so Pi compacts before the run of the next prompt.
-// A Stop there cancels that prompt and holds the others until one more.
-async function stoppedAgain(held: ReadonlyArray<string>) {
-  const { length } = summaries;
-  const stops = count("Compaction cancelled");
-  const release = hold("summary");
-  keys("GO", "Enter");
-  await until(() => summaries.length > length, "a summary before the run");
-  await waitFor("Compacting…");
-  keys("Escape");
-  await until(() => count("Compaction cancelled") > stops, "another Stop");
-  release();
-  await rest();
-  assert.deepEqual(
-    held.map(sent),
-    held.map(() => 0),
-  );
-  assert.match(terminal.screen(), /queued here\] · wait for your next prompt/u);
-  keys("LAST", "Enter");
-  await until(() => held.every((text) => sent(text) === 1), "what waited");
-  await rest();
-  assert.equal(sent("LAST"), 1);
-  assert.deepEqual(
-    held.map(sent),
-    held.map(() => 1),
-  );
-  assert.equal(count("queued"), 0);
-}
-
 const cases: Record<string, () => Promise<void>> = {
   async "automatic success"() {
     await open();
@@ -234,68 +130,6 @@ const cases: Record<string, () => Promise<void>> = {
     await waitFor("Compaction cancelled");
     release();
     await waits();
-  },
-  async "a held prompt, and a Stop before the next run"() {
-    await open();
-    await say(filler("ALPHA"));
-    let release = hold("summary");
-    model.tokens = 95_000;
-    keys(filler("BETA"), "Enter");
-    await until(() => summaries.length === 1, "a summary request");
-    model.tokens = 60_000;
-    await waitFor("Compacting…");
-    keys("Escape");
-    await waitFor("Compaction cancelled");
-    release();
-    await rest();
-    release = hold("summary");
-    keys("/compact", "Enter");
-    await until(() => summaries.length === 2, "the summary of /compact");
-    keys("HELD", "Enter");
-    await waitFor("[1 queued here]");
-    keys("Escape");
-    await until(() => count("Compaction cancelled") === 2, "the first Stop");
-    release();
-    await waitFor("wait for your next prompt");
-    await rest();
-    await stoppedAgain(["HELD"]);
-  },
-  async "follow-ups taken back, and a Stop before the next run"() {
-    await open();
-    const release = await filled();
-    keys("C-a", "\u000b", "THEN", "M-Enter");
-    await waitFor("[2 queued]");
-    keys("Escape");
-    await waitFor("Compaction cancelled");
-    release();
-    await waitFor("wait for your next prompt");
-    await rest();
-    keys("Up");
-    await waitFor("⠿ #1");
-    keys("Escape");
-    await waitFor("[2 queued here] · wait for your next prompt");
-    await stoppedAgain(["NEXT", "THEN"]);
-  },
-  async "an extension's run that is being prepared"() {
-    await open();
-    await say(filler("ALPHA"));
-    await say(filler("BETA"));
-    await writeFile(slow, "");
-    keys("/go", "Enter");
-    await until(() => existsSync(preparing), "the preparation");
-    await rest();
-    keys("/compact", "Enter");
-    await waitFor("Before compacting: wait for run.");
-    assert.match(terminal.screen(), /› \/compact/u);
-    await rm(slow);
-    await waitFor("REPLY-3");
-    await until(() => count("Worked for") === 3, "the end of that run");
-    assert.equal(sent("EXTENSION_RUN"), 1);
-    assert.equal(summaries.length, 0);
-    keys("Enter");
-    await waitFor("Context compacted");
-    await rest();
-    lines({ done: 1 });
   },
   async "automatic, vetoed"() {
     await writeFile(veto, "");
@@ -342,9 +176,16 @@ const cases: Record<string, () => Promise<void>> = {
     release();
     await until(() => sent("NEXT") === 1, "the follow-up");
     await rest();
+    const failure = "Context overflow recovery failed after one";
+    lines({ done: 1, error: failure });
+    const screen = terminal.screen();
+    assert.ok(
+      screen.indexOf("Context compacted") < screen.indexOf(failure),
+      screen,
+    );
     assert.equal(sent("NEXT"), 1);
     assert.equal(count("queued"), 0);
-    assert.match(terminal.screen(), /› DRAFT/u);
+    assert.match(screen, /› DRAFT/u);
   },
   async "manual success"() {
     await open();
@@ -399,6 +240,7 @@ async function crowded(flags: string) {
   paste(`BIG ${"word ".repeat(6200)}`);
   keys("Enter");
 }
+Object.assign(cases, stopCases);
 Object.assign(cases, {
   async "pictx, vetoed by its guard"() {
     await crowded("--hand-pictx");
@@ -463,6 +305,8 @@ export default (pi) => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   });
+  pi.on("input", ({ text }) =>
+    text === "HANDLED" ? { action: "handled" } : undefined);
   pi.registerCommand("go", {
     description: "Start a run",
     handler: async () => pi.sendUserMessage("EXTENSION_RUN"),

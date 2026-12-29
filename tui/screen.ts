@@ -182,13 +182,19 @@ function footerName(session: Client["session"]) {
         .filter(Boolean)
         .join(" · ");
 }
+// Work goes on, and Enter would give a prompt back.
+export const refuses = ({ session, run }: Pick<Client, "session" | "run">) =>
+  run.working && !(session.queue?.takes ?? run.busy);
 function standardFooter(
   { session, run, edit }: Client,
   width: number,
   name: string,
 ) {
   const hint =
-    session.queue?.open || !session.ready || session.commandPending
+    session.queue?.open ||
+    !session.ready ||
+    session.commandPending ||
+    refuses({ session, run })
       ? ""
       : run.working
         ? "enter queues a message"
