@@ -39,6 +39,8 @@ pub fn Chat.summarize(mut c: Chat, guidance: str) -> bool {
     let id = ask(mut c, "compact", if guidance.is_empty() { "" } else { ",\"customInstructions\":${quoted(guidance)}" })
     c.compact = .Some(Compacting { id, started: false, reported: false, cancelled: false })
     keep_time(mut c)
+    c.stopping = false
+    c.cut_short = false
     true
 }
 
@@ -87,7 +89,7 @@ fn compaction_ends(mut c: Chat, r: std.json.Cursor) {
 
 fn compaction_over(mut c: Chat) {
     keep_time(mut c)
-    if !c.working() && !c.starting { c.stopping = false }
+    rested(mut c)
 }
 
 /// Whether this is a reply to /compact.

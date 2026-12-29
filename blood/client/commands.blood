@@ -162,8 +162,8 @@ fn enter(mut a: App) -> bool {
         "model" | "effort" => ask_setting(mut a, name)
         "rename" => if rest.is_empty() {
             set_prompt(mut a, "/rename ")
-        } else if a.chat.busy() {
-            a.chat.hint = "Before changing settings: wait for run."
+        } else if !a.chat.unsettled().is_empty() {
+            a.chat.hint = "Before changing settings: ${a.chat.unsettled()}."
             set_prompt(mut a, text)
         } else {
             a.chat.rename(rest)

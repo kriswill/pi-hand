@@ -177,7 +177,7 @@ fn review(mut a: App, clicked: bool) {
     if !reachable(a) {
         // Pi has yet to answer the last prompt. The list opens after that.
         let w = world(a)
-        if !w.busy { a.queue.stop(w) }
+        if !a.chat.working() { a.queue.stop(w) }
         a.queue.request(w)
         return act_on(mut a)
     }

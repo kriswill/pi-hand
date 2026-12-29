@@ -461,6 +461,13 @@ pub fn Chat.recover(mut c: Chat, parked: bool) -> Option<Held> {
     .None
 }
 
+/// A Stop ends with what it stopped, also if no run came of it.
+fn rested(mut c: Chat) {
+    if c.busy() { return }
+    c.stopping = false
+    c.cut_short = false
+}
+
 /// The prompt did not run: back to the editor, or to the session it was for.
 fn give_back(mut c: Chat) {
     if !c.starting || c.sent.is_empty() { return }
@@ -838,6 +845,11 @@ fn enter(mut c: Chat, place: Place) {
         c.held.push(Held { session: c.sent_in.clone(), text: std.mem.take(mut c.sent), uncertain: true, pictures: std.mem.take(mut c.sent_pictures), sent: c.ask_prompt.clone() })
         c.ask_prompt = ""
     }
+    // Pi has ended both with the session.
+    c.summarizing = false
+    c.compact = .None
+    keep_time(mut c)
+    rested(mut c)
     if !c.approved { c.arrival = .None }
     if !c.first {
         c.entries.clear()
@@ -989,6 +1001,7 @@ fn refused(mut c: Chat, command: str, error: str) {
         "prompt" => {
             note(mut c, "$command: $error", true)
             give_back(mut c)
+            rested(mut c)
         }
         "get_state" | "get_messages" | "get_commands" => {
             c.failed = true
@@ -1085,6 +1098,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
         "prompt" => if text(data, "disposition") == "handled" {
             // It starts no run to settle, and it may have opened another session.
             c.starting = false
+            rested(mut c)
             c.sent_pictures.clear()
             c.start()
         } else {

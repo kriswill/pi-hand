@@ -467,3 +467,76 @@ test "a refusal without any event ends the work and is shown" {
     feed(mut a, "{\"type\":\"response\",\"id\":\"${compact_id(a)}\",\"command\":\"compact\",\"success\":false,\"error\":\"Nothing to compact\"}")?
     assert !a.chat.busy() && a.chat.entries[a.chat.entries.len() - 1] == .Note { text: "Nothing to compact", error: true }
 }
+
+/// An idle session whose extension has asked about waiting prompts.
+fn idle() -> App fails { pi.FrameError } {
+    let a = running()?
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":false}")?
+    a.chat.outbox.clear()
+    move a
+}
+
+/// Sends a prompt or command, and answers its ID.
+fn sent_now(mut a: App, text: str) -> str {
+    a.chat.outbox.clear()
+    set_prompt(mut a, text)
+    let _ = enter(mut a)
+    string(std.json.Cursor.new((a.chat.outbox.find({ l => l.contains("\"prompt\"") })) ?? ""), "id")
+}
+
+test "a Stop ends with a prompt that Pi refuses" {
+    let a = idle()?
+    let one = sent_now(mut a, "one")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    feed(mut a, "{\"type\":\"response\",\"id\":\"$one\",\"command\":\"prompt\",\"success\":false,\"error\":\"No API key\"}")?
+    assert !a.chat.stopping && !a.chat.cut_short
+    let two = sent_now(mut a, "two")
+    reply(mut a, two, "prompt", "{\"disposition\":\"started\"}")?
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    queue_up(mut a, "three", key(terminal.KEY_ENTER), "\"steering\":[\"three\"],\"followUp\":[]")?
+    assert sent_now(mut a, "four") != "" && a.waiting.note.is_empty()
+}
+
+test "a Stop ends with a command that starts no run" {
+    let a = idle()?
+    a.chat.commands.push(chat.Command { name: "tidy", description: "", source: "extension" })
+    let id = sent_now(mut a, "/tidy")
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert a.chat.stopping
+    reply(mut a, id, "prompt", "{\"disposition\":\"handled\"}")?
+    assert !a.chat.stopping && !a.chat.cut_short
+}
+
+test "up during the compaction before a run is no Stop" {
+    let a = compacting()?
+    let id = compact_id(a)
+    feed(mut a, BEGINS)?
+    for text in ["A", "B"] {
+        set_prompt(mut a, text)
+        let _ = enter(mut a)
+    }
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    feed(mut a, "{\"type\":\"compaction_end\",\"reason\":\"manual\",\"aborted\":true,\"willRetry\":false}")?
+    feed(mut a, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"compact\",\"success\":false,\"error\":\"Compaction cancelled\"}")?
+    asks_about(mut a, "q9", "waiting", "s")?
+    let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
+    let go = sent_now(mut a, "GO")
+    feed(mut a, "{\"type\":\"compaction_start\",\"reason\":\"threshold\"}")?
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    feed(mut a, "{\"type\":\"compaction_end\",\"reason\":\"threshold\",\"result\":$RESULT,\"aborted\":false,\"willRetry\":false}")?
+    reply(mut a, go, "prompt", "{\"disposition\":\"started\"}")?
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    if a.waiting.open {
+        a.waiting.escape_down = false
+        a.width = 80
+        a.height = 24
+        let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    }
+    assert sends(a, "\"message\":\"A\"")
+}
+
+test "a new name waits for a compaction, and says so" {
+    let a = compacting()?
+    set_prompt(mut a, "/rename x")
+    assert !enter(mut a) && a.chat.hint == "Before changing settings: wait for compaction." && a.editor.text() == "/rename x"
+}
