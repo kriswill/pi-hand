@@ -147,7 +147,16 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
                 }
             }
         }
-        v.text(if q.sure { "← → choose · Enter select · Esc cancel" } else { if first { "↑↓ choose · Enter select · Esc quit" } else { "↑↓ choose · Enter select · Esc cancel" } }, .{ dim: true })
+        if first {
+            v.rich(.{}) { mut v =>
+                for (key, does) in [("↑↓", " choose · "), ("Enter", " select · "), ("Esc", " quit")] {
+                    v.span(key, accent)
+                    v.span(does, faint)
+                }
+            }
+        } else {
+            v.text(if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
+        }
     }
 }
 

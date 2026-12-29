@@ -305,7 +305,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
         await during(await begin(), async (terminal) => {
           const { keys, waitFor } = terminal;
           await waitFor("Do you trust this folder?");
-          await waitFor("3. No, continue without them");
+          await waitFor("3. No, continue without trust");
           // What was typed before it could be read does not count.
           keys("1", "Enter");
           await Bun.sleep(500);

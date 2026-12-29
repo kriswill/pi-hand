@@ -1,15 +1,9 @@
 // Pi asks whether to trust a folder only in its own terminal. In RPC mode it goes on
 // without the folder's resources and says nothing. So our clients ask first, under the
 // same conditions, on their own screen: tui/trust-dialog.ts and blood/client/trust.blood.
-import {
-  closeSync,
-  existsSync,
-  openSync,
-  readSync,
-  realpathSync,
-} from "node:fs";
+import { closeSync, openSync, readSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve, sep } from "node:path";
+import { resolve, sep } from "node:path";
 import { isatty } from "node:tty";
 import {
   getAgentDir,
@@ -90,25 +84,6 @@ export function undecided(cwd: string, agent = getAgentDir()) {
   }
 }
 
-const kinds: Array<[name: string, kind: string]> = [
-  ["settings.json", "settings"],
-  ["mcp.json", "MCP servers"],
-  ["extensions", "extensions"],
-  ["skills", "skills"],
-  ["prompts", "prompts"],
-  ["themes", "themes"],
-  ["SYSTEM.md", "instructions"],
-  ["APPEND_SYSTEM.md", "instructions"],
-];
-/** What Pi found, in words. Skills can also come from `.agents` in a parent folder. */
-function found(folder: string) {
-  const own = kinds.flatMap(([name, kind]) =>
-    existsSync(join(folder, ".pi", name)) ? [kind] : [],
-  );
-  const all = [...new Set(own.length ? own : ["skills"])];
-  const last = all.pop() ?? "";
-  return all.length ? `${all.join(", ")} and ${last}` : last;
-}
 function short(folder: string) {
   const home = homedir();
   const path = folder.startsWith(home + sep)
@@ -127,14 +102,12 @@ export type TrustQuestion = {
 export const question = (folder: string): TrustQuestion => ({
   folder,
   title: "Do you trust this folder?",
-  text: `${short(folder)}
-
-Its Pi ${found(folder)} can run code on your computer.`,
+  text: short(folder),
   // In the order of `answer` in trusted.ts.
   options: [
     "Yes, and remember it\nAlso for the folders inside it",
     "Yes, for this session\npi-hand asks again next time",
-    "No, continue without them\nThe model cannot show pictures in the chat then",
+    "No, continue without trust\nThe model cannot show pictures in the chat then",
   ],
 });
 /** The question to ask before Pi starts, if there is one. */

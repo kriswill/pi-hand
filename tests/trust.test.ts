@@ -119,14 +119,9 @@ test("a later Pi of the same run does not save the answer again", () => {
   expect(repeated(answer("/a", 2))).toBe(answer("/a", 2));
 });
 
-test("the question says what is there, and cannot write to the terminal", () => {
-  const { cwd } = box();
-  mkdirSync(join(cwd, ".pi/skills"));
-  expect(question(cwd).text).toContain(
-    "Its Pi extensions and skills can run code",
-  );
-  expect(question("/a\u001b]0;x\u0007b\u202e").text).toStartWith(
-    "/a\u{fffd}]0;x\u{fffd}b\u{fffd}\n",
+test("a folder's name cannot write to the terminal", () => {
+  expect(question("/a\u001b]0;x\u0007b\u202e").text).toBe(
+    "/a\u{fffd}]0;x\u{fffd}b\u{fffd}",
   );
 });
 
@@ -209,7 +204,7 @@ test("a click answers where the option is, and nowhere else", () => {
 
 test("a question that does not fit cannot be answered", async () => {
   for (const [columns, rows] of [
-    [80, 10],
+    [80, 9],
     [24, 40],
   ] as const) {
     const { view, picked, seen } = dialog(columns, rows);
@@ -226,7 +221,7 @@ test("a question that does not fit cannot be answered", async () => {
   ] as const) {
     const lines = dialog(columns, rows).seen();
     expect(lines).toHaveLength(rows);
-    expect(lines.join()).toContain("3. No, continue without them");
+    expect(lines.join()).toContain("3. No, continue without trust");
   }
 });
 

@@ -20,6 +20,11 @@ const narrowest = 32;
 const settling = 300;
 const edge = (text: string) => paint("accent", text);
 
+const hints = [
+  ["↑↓", " choose"],
+  ["Enter", " select"],
+  ["Esc", " quit"],
+];
 type Layout = { spaced: boolean; airy: boolean; about: boolean };
 const smallest = { spaced: false, airy: false, about: false };
 /** The roomiest that fits is used. `head` is for the program's name above the card. */
@@ -138,13 +143,13 @@ export class TrustDialog implements Component {
       }
       return { from, to: rows.length };
     });
-    const keys = "↑↓ choose · Enter select · Esc quit";
-    const hint = visibleWidth(keys) <= width ? keys : "↑↓ · Enter · Esc";
+    const hint = (width >= 40 ? hints : hints.map(([key]) => [key, ""]))
+      .map(([key = "", does = ""]) => edge(key) + paint("muted", does))
+      .join(paint("muted", " · "));
     rows.push(
       ...blank,
       edge(`╰${"─".repeat(width - 2)}╯`),
-      " ".repeat(Math.floor((width - visibleWidth(hint)) / 2)) +
-        paint("muted", hint),
+      " ".repeat(Math.floor((width - visibleWidth(hint)) / 2)) + hint,
     );
     return { rows, places };
   }
