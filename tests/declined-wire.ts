@@ -32,6 +32,8 @@ async function open(
   path: string,
   profile: Profile,
   steps: (send: Send) => Promise<void>,
+  before: Array<string> = [],
+  notes: Array<string> = [],
 ) {
   const events: Array<Event> = [];
   const rpc = rpcTransport(
@@ -48,6 +50,7 @@ async function open(
         "fixture",
         "--session",
         path,
+        ...before,
         ...launch(profile),
       ],
     },
@@ -55,10 +58,11 @@ async function open(
   );
   const running = rpc.run();
   try {
-    await steps(
-      async (text, turn = {}) =>
-        (await converse(events, rpc, text, turn)).calls,
-    );
+    await steps(async (text, turn = {}) => {
+      const run = await converse(events, rpc, text, turn);
+      notes.push(...run.notes);
+      return run.calls;
+    });
   } finally {
     fixture.sequence = undefined;
     rpc.close();
@@ -192,8 +196,59 @@ async function automatic() {
     const other = last(await send("Again."));
     assert.deepEqual([outcomes(other), queued(other)], [[], 0]);
   });
+  await reused(copy(path), required(seen.at(-1)));
   await undo(path, required(seen.at(-1)));
   await compactApplied(after);
+}
+// A provider can use the ID of an earlier call again. The outcomes stay.
+async function reused(path: string, before: RequestBody) {
+  for (const command of ["pictx exclude", "pictx summarize"]) {
+    await open(path, "installed", async (send) => {
+      fixture.callId = wireId(path, command);
+      const calls = await send("Look.", { calls: ["echo seven"] });
+      fixture.callId = undefined;
+      calls.push(...(await send("Go on.")));
+      extended([before, ...calls], `applied: ID of ${command} used again`);
+      before = last(calls);
+      assert.deepEqual(outcomes(before), [omitted, summarized]);
+    });
+  }
+}
+// JSON can spell an ID in more than one way.
+async function escaped() {
+  await open(join(home, "escaped.jsonl"), "installed", async (send) => {
+    const path = join(home, "escaped.jsonl");
+    await send("Look.", { calls: ["echo one", "echo two"] });
+    const [one, two] = ["echo one", "echo two"].map(
+      (c) => required(commands(path, c)[0]).id,
+    );
+    const code = required(one?.codePointAt(0)).toString(16).padStart(4, "0");
+    const calls = [`pictx tidy ["\\u${code}${one?.slice(1)}","${two}"]`];
+    const edited = last(await send("Trim them.", { calls }));
+    const later = [...(await send("Go on.")), ...(await send("And on."))];
+    extended([edited, ...later], "applied: escaped ID");
+    assert.match(outcomes(last(later)).join("|"), /: tidy \(2 Bash pairs, /u);
+  });
+}
+// Only an old outcome, and another extension changes the requests: say nothing.
+async function rewritten(path: string) {
+  const notes: Array<string> = [];
+  const rewrite = ["-e", join(checkout, "tests/context-rewrite.ts")];
+  await open(
+    copy(path),
+    "ordinary",
+    async (send) => {
+      const body = last(await send("Again."));
+      assert.match(JSON.stringify(body.messages), /REWRITTEN/u);
+      assert.deepEqual([unapplied(body), queued(body)], [0, 2]);
+    },
+    rewrite,
+    notes,
+  );
+  assert.deepEqual(
+    notes.filter((n) => n.startsWith("Working context unchanged")),
+    [],
+  );
 }
 // A request without the given Bash pairs: all that an edit or its undo changes.
 function without(body: RequestBody, ids: Array<string>) {
@@ -339,6 +394,7 @@ async function reset() {
 export async function settledOutcomes() {
   await reset();
   await automatic();
+  await escaped();
   await siblings(true);
   await siblings(false);
   const paths: Array<[string, Profile]> = [];
@@ -347,6 +403,7 @@ export async function settledOutcomes() {
     paths.push([await scenes(profile), profile]);
   }
   const [path] = required(paths[1]);
+  await rewritten(path);
   await other(path, "installed", [2, 0]);
   await other(path, "installed-pictx", [0, 2]);
   await other(path, "readonly", [0, 2]);

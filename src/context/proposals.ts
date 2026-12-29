@@ -107,9 +107,8 @@ export function setupProposals(
     commit: commitProposal(services),
     permission,
     report: reporter(services),
-    show: derived.show,
-    hasOutcome: (ctx: ExtensionContext) =>
-      !!state.outcome || derived.pending(ctx).length > 0,
+    ...derived,
+    hasOutcome: () => !proactive() && !!state.outcome,
     declined: work.declined,
   };
 }
@@ -127,7 +126,7 @@ type Services = {
   batches: (ctx: ExtensionContext) => boolean;
   automatic: () => boolean;
   proactive: () => boolean;
-  // Asking: the call whose question is still open.
+  // Asking: the result whose question is still open.
   state: { outcome?: Outcome; asking?: string };
   compile: Compile;
 };
@@ -262,7 +261,7 @@ function commitProposal(services: Services) {
       return false;
     };
     const review = { services, ctx, resolved, view, verify, declined, timeout };
-    state.asking = p.call;
+    state.asking = resultId;
     try {
       return await (decision.v !== 1
         ? saveBatch(review, decision)

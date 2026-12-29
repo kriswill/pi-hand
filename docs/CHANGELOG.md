@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now every later request keeps the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork.
+- Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now the model’s normal requests all keep the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork. `--hand-pictx` is unchanged.
 
 ## 0.6.3
 

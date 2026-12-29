@@ -18,6 +18,8 @@ import { required } from "./required.ts";
 
 const notApplied = "Not applied. No change. Do not retry automatically.";
 const text = (value: string) => [{ type: "text" as const, text: value }];
+const start = () =>
+  state([user, ...pair("one", "Build"), ...pair("two", "Test"), stop, user]);
 type Saved = {
   command?: string;
   text?: string;
@@ -28,7 +30,7 @@ type Saved = {
 };
 // A pending edit as every version saves it, on a branch with one eligible pair.
 function saved(change: Saved = {}) {
-  const manager = state([user, ...pair("one", "Build"), stop, user]);
+  const manager = start();
   const { command = "pictx exclude id-1" } = change;
   const edit = { ...call, id: "edit", arguments: { command } };
   const content = [
@@ -49,6 +51,7 @@ function saved(change: Saved = {}) {
   return manager;
 }
 type Manager = ReturnType<typeof state>;
+type Messages = ReturnType<Manager["buildSessionProjection"]>["messages"];
 const later = (manager: Manager) => {
   manager.append({ type: "message", message: stop });
   manager.append({ type: "message", message: user });
@@ -72,10 +75,12 @@ type Options = {
   enabled?: boolean;
   input?: () => Promise<string | undefined>;
   waits?: () => boolean;
+  notes?: Array<string>;
 };
 // A new extension each time, so nothing can come from memory.
 function harness(manager: Manager, options: Options = {}) {
   const { proactive = true, enabled = true, input, waits } = options;
+  const { notes = [] } = options;
   const handlers = hooks();
   let writes = 0;
   const pi = api({
@@ -95,7 +100,10 @@ function harness(manager: Manager, options: Options = {}) {
     hasUI: true,
     isProjectTrusted: () => true,
     hasPendingMessages: () => waits?.() === true,
-    ui: { notify() {}, input: input ?? (() => Promise.resolve("")) },
+    ui: {
+      notify: (note) => notes.push(note),
+      input: input ?? (() => Promise.resolve("")),
+    },
   });
   const proposals = setupProposals(
     pi,
@@ -104,12 +112,13 @@ function harness(manager: Manager, options: Options = {}) {
     () => proactive,
   );
   setupContext(pi, () => true, proposals);
-  const send = async () => {
-    const { messages } = manager.buildSessionProjection();
+  const send = async (change = (messages: Messages) => messages) => {
+    const messages = change(manager.buildSessionProjection().messages);
     const next = await handlers.project(structuredClone(messages), ctx);
     return next?.messages ?? messages;
   };
-  return { send, ctx, proposals, writes: () => writes };
+  const start = () => handlers.fire("session_start", {}, ctx);
+  return { send, start, ctx, proposals, writes: () => writes };
 }
 const answer = async (manager: Manager, options?: Options) =>
   (await harness(manager, options).send()).flatMap((m) =>
@@ -215,11 +224,130 @@ test("only the model's own matching decision counts as approval", async () => {
   expect(await answer(manual)).toEqual(text(notApplied));
 });
 
+// The saved text of both pairs, as one group.
+function group(manager: Manager) {
+  const { pairs } = readView(manager);
+  const digest = (id: string) => required(pairs.get(id)).digest;
+  const targets = [
+    { id: "id-1", digest: digest("id-1") },
+    { id: "id-3", digest: digest("id-3"), text: "Passed" },
+  ];
+  manager.append({
+    type: "custom",
+    customType: kind,
+    data: { v: 3, action: "tidy", ...model, targets },
+  });
+}
+
+const tidy = async (json: string) => {
+  const manager = saved({ command: `pictx tidy ${json}` });
+  group(manager);
+  later(manager);
+  return answer(manager);
+};
+
+test("a group counts only for a command with the same IDs, order and texts", async () => {
+  for (const json of [
+    '["id-1",["id-3","Passed"]]',
+    String.raw`[ "\u0069d-1", ["id-3", "P\u0061ssed"] ]`,
+  ]) {
+    expect(await tidy(json)).toEqual(applied("tidy (2 Bash pairs, confirmed)"));
+  }
+  for (const json of [
+    '[["id-3","Passed"],"id-1"]',
+    '["id-1",["id-3","Failed"]]',
+    '["id-1","id-3"]',
+    '["id-1",["id-3","Passed","id-3"]]',
+    '["id-1",["id-9","Passed"]]',
+    '["id-1",["id-3","Passed"],"id-5"]',
+    '["id-1"',
+    '{"id-1":"id-3"}',
+  ]) {
+    expect(await tidy(json)).toEqual(text(pendingResult));
+  }
+});
+
+test("a single edit counts only for its own ID and text", async () => {
+  const summary = { ...model, action: "summary", text: "see id-1" };
+  for (const [command, expected] of [
+    [
+      "pictx summarize id-1 see id-1",
+      applied("summary (1 Bash pair, confirmed)"),
+    ],
+    ["pictx summarize id-3 see id-1", text(pendingResult)],
+    ["pictx summarize id-1 see id-3", text(pendingResult)],
+    ['pictx tidy [["id-1","see id-1"]]', text(pendingResult)],
+  ] as const) {
+    const manager = saved({ command });
+    decide(manager, summary);
+    later(manager);
+    expect(await answer(manager)).toEqual([...expected]);
+  }
+});
+
+test("a later use of the same call ID leaves each outcome as it was", async () => {
+  for (const approve of [true, false]) {
+    const manager = saved();
+    if (approve) {
+      decide(manager, model);
+    }
+    const first = await answer(manager);
+    const again = { ...call, id: "edit", arguments: { command: "echo 7" } };
+    later(manager);
+    manager.append({
+      type: "message",
+      message: { ...assistant, content: [again] },
+    });
+    const seven = { ...result, toolCallId: "edit", content: text("7") };
+    manager.append({ type: "message", message: seven });
+    expect(await answer(manager)).toEqual([...first, ...text("7")]);
+    // Even a second edit, equal in every byte, does not share the first text.
+    const [message] = manager
+      .getBranch()
+      .flatMap((e) =>
+        e.type === "message" &&
+        e.message.role === "toolResult" &&
+        Bun.deepEquals(e.message.content, text(pendingResult))
+          ? [e.message]
+          : [],
+      );
+    const edit = { ...call, id: "edit", arguments: { command: "pictx apply" } };
+    manager.append({
+      type: "message",
+      message: { ...assistant, content: [edit] },
+    });
+    manager.append({ type: "message", message: required(message) });
+    expect(await answer(manager)).toEqual([
+      ...first,
+      ...text("7"),
+      ...text(pendingResult),
+    ]);
+  }
+});
+
+const change = (messages: Messages) => messages.slice(1);
+test("only an outcome text at stake gives no warning when requests differ", async () => {
+  for (const approve of [false, true]) {
+    const manager = saved();
+    if (approve) {
+      decide(manager, model);
+    }
+    later(manager);
+    const notes: Array<string> = [];
+    const live = harness(manager, { notes });
+    const { messages } = manager.buildSessionProjection();
+    live.start();
+    expect(await live.send(change)).toEqual(change(messages));
+    // An active edit that cannot be applied is still reported.
+    expect(notes).toHaveLength(approve ? 1 : 0);
+  }
+});
+
 test("an outcome stays on its own branch", async () => {
   const declined = saved();
   const approved = saved();
   decide(approved, model);
-  const early = state([user, ...pair("one", "Build"), stop, user]);
+  const early = start();
   for (const manager of [declined, approved, early]) {
     later(manager);
   }
@@ -233,7 +361,7 @@ test("an outcome stays on its own branch", async () => {
 
 // Offers a proposal and saves its pending result, as Pi does.
 async function propose(options: Options) {
-  const manager = state([user, ...pair("one", "Build"), stop, user]);
+  const manager = start();
   const live = harness(manager, options);
   const command = "pictx exclude id-1";
   const edit = { ...call, id: "edit", arguments: { command } };
