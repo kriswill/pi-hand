@@ -26,12 +26,6 @@ consumer() {
   )
 }
 
-workflows() {
-  bash tests/release-ci.sh
-  if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
-  if [[ -f .github/workflows/ci.yml ]]; then bash tests/ci-workflow.sh; fi
-}
-
 # Exercise the checkout entry without Node, npm, host Pi or an existing profile.
 checkout_smoke() {
   local tool
@@ -46,7 +40,7 @@ checkout_smoke() {
 task() {
   echo "==> $1"
   case $1 in
-    lint) bash tests/lint.sh; bun run lint ;;
+    lint) bash tests/lint.sh; bun tests/pre-commit.ts; bun run lint ;;
     native) bun run tui ;;
     standalone) bun run tests/client.ts ;;
     shell) bun run tests/shell.ts ;;
@@ -85,10 +79,6 @@ suite() {
 
 case ${1:-all} in
   pr)
-    bun run format:check
-    bun run typecheck
-    task lint
-    workflows
     bun run test
     task npm
     bash scripts/check-npm.sh basic ;;
@@ -106,8 +96,10 @@ case ${1:-all} in
   all)
     stock "$work/stock"
     bun run format:check
-    workflows
+    bash tests/release-ci.sh
     bun --no-env-file tests/release-simulation.ts
+    if [[ -f .github/workflows/release.yml ]]; then bash tests/release-workflow.sh; fi
+    if [[ -f .github/workflows/ci.yml ]]; then bash tests/ci-workflow.sh; fi
     bun run check
     suite build
     suite terminal

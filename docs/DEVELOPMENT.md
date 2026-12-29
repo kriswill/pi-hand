@@ -131,7 +131,9 @@ Bun provides the checker, linter and formatter. `@types/bun` supplies declaratio
 
 Bun lint runs the pinned Cloudflare Oxlint preset with type-aware rules. Bun 1.5 does not support `allowMixedPromiseArrays`, so `await-thenable` runs without that option. Terminal entry points and test programs may use `console.log` and `console.error`. Keep files within **500 lines**, functions within **60 lines** (excluding comments and blanks), complexity at most **12**, and nesting at most **3**. Prefer code with a clear responsibility over extracting one-line wrappers.
 
-`bun run lint:strict` must pass with zero findings. `bun run lint` runs in `check` and CI; its migration baseline is now empty and must stay empty. PR CI also compares against the target branch. Run `bash tests/lint.sh` to exercise the gate in a temporary project.
+`bun run lint:strict` must pass with zero findings. `bun run lint` runs in `check`; its migration baseline is now empty and must stay empty. Run `bash tests/lint.sh` to exercise the gate in a temporary project.
+
+Run `bun run hooks` once per clone. Each commit then checks format, lint and types of the staged files, with the staged text and the project’s settings. It changes no file and leaves unstaged work alone. If you already have Git hooks, it changes nothing and tells you so. It does not see that a change breaks another file: `bun run ci` checks the whole project. GitHub runs none of the three.
 
 Use the same typing standard in fixtures and production. TypeScript strict mode is supplemented by checked indexed access, explicit returns and overrides, switch fallthrough checks, and errors for unreachable code and unused declarations. Prefer a discriminated union for mutually exclusive states and a narrow interface for a dependency. Treat external data as `unknown` until checked. Validate every field the declared type promises, not just a tag. Do not use `any`, chained casts, non-null assertions or suppressions to satisfy the checker. Construct complete test values or use real in-memory Pi services.
 
@@ -159,7 +161,7 @@ bun run eval:maintenance         # six-stage synthetic invoice exercise
 bun run eval:compare             # two scripted rounds of ten profiles
 bun run preview                  # one-turn local RPC rendering experiment
 PI_HAND_TEST_BIN="$PWD/node_modules/.bin/pi" bun run smoke  # pinned npm CLI, optional
-bun run ci:pr                    # the smoke test that a pull request gets (requires jq)
+bun run ci:pr                    # the smoke test that a pull request gets
 bun run ci                       # every suite; run it before a merge and before a release
 ```
 

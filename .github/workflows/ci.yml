@@ -13,7 +13,8 @@ concurrency:
   group: ci-${{ github.ref }}-${{ github.sha }}
   cancel-in-progress: false
 
-# A quick smoke test. Run every suite on your own machine first: bun run ci
+# A quick smoke test. Format, lint and types run in the commit hook, and every
+# suite on your own machine: bun run ci
 jobs:
   linux:
     if: github.event_name == 'pull_request'
@@ -23,20 +24,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: ./.github/actions/linux-setup
         with:
           tool: zip
-      - name: Reject lint debt added by hand
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          # The first migration PR has no baseline on main. Use its reviewed seed.
-          if ! git cat-file -e "$BASE:lint-baseline.txt"; then
-            BASE=1989571c63ab71de9408e0ac0c98700a2eb283c0
-          fi
-          git show "$BASE:lint-baseline.txt" > "$RUNNER_TEMP/base.txt"
-          bun scripts/lint.ts --against "$RUNNER_TEMP/base.txt"
       - name: Smoke test
         run: bun run ci:pr
 

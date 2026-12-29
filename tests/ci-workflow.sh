@@ -14,7 +14,8 @@ bun - <<'JS'
   const artifacts = (job, action) => steps(job).filter(s => s.uses?.startsWith(`actions/${action}-artifact@`)).map(s => s.with.name);
   assert.equal(jobs.linux.if, "github.event_name == 'pull_request'");
   const mandatory = step => step.if === undefined && !step["continue-on-error"];
-  assert(mandatory(steps("linux").at(-1)));
+  assert.equal(steps("linux").length, 3);
+  assert(steps("linux").every(mandatory));
   assert.equal(steps("linux").at(-1).run,"bun run ci:pr");
   // GitHub runs a smoke test. All other suites run locally with bun run ci.
   assert.deepEqual(Object.keys(jobs).sort(), ["build","consumer","linux","qualification","qualified"]);

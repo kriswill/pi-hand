@@ -48,6 +48,7 @@
     "test": "bun test",
     "typecheck": "bun check --no-script",
     "lint": "bun scripts/lint.ts",
+    "hooks": "bun --no-env-file scripts/pre-commit.ts --install",
     "lint:prune": "bun scripts/lint.ts --prune",
     "lint:strict": "bun lint --no-script --config=oxlint.config.ts --max-warnings=0 --all src tui tests scripts bin windows dev start.ts",
     "smoke": "bun run tests/smoke.ts",

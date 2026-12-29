@@ -75,7 +75,7 @@ GitHub runs a quick smoke test. All other tests run on your machine with `bun ru
 
 | Event | What runs |
 | --- | --- |
-| Pull request | Format, types, lint, workflow fixtures and unit tests on Linux. Then pack, install that package with scripts disabled, and run its self-test. No release artifacts. |
+| Pull request | Unit tests on Linux. Then pack, install that package with scripts disabled, and run its self-test. No release artifacts. |
 | Push to `main` | Build the npm tarball and the Windows ZIP. Install the same tarball fresh on Ubuntu and Windows and run its self-test. Windows also tests the installer. Only then does `qualified` record success. |
 | Manual **CI** on `main` | Same guard and qualification as a push. Use for a missing run, for example after a skipped push. A prior pass skips the expensive work. |
 | Manual **npm release** on `main` | Check eligibility, package manifest, integrity and proposed channel. No publishing. |
@@ -83,7 +83,7 @@ GitHub runs a quick smoke test. All other tests run on your machine with `bun ru
 
 macOS does not qualify a release: GitHub often has no Mac free. [Nightly coverage](#nightly-and-manual-coverage) tests it. An uploaded artifact alone is never a pass. Pull requests never qualify a release.
 
-Not on GitHub, only in `bun run ci`: loopback, terminal, live reload, login, update, settings, stock Pi and ZIP suites, and the release rehearsal. It runs them one after the other with one temporary stock Pi, which it downloads. Rerun `ci:build` after source changes before testing distributions. The internal `scripts/ci.sh task` interface expects `PI_HAND_TEST_BIN` for some tasks. The local consumer checks only the current host, not the native Windows installer.
+Not on GitHub, only in `bun run ci`: format, types and lint of the whole project, workflow fixtures, loopback, terminal, live reload, login, update, settings, stock Pi and ZIP suites, and the release rehearsal. It runs them one after the other with one temporary stock Pi, which it downloads. Rerun `ci:build` after source changes before testing distributions. The internal `scripts/ci.sh task` interface expects `PI_HAND_TEST_BIN` for some tasks. The local consumer checks only the current host, not the native Windows installer.
 
 `ci.yml` serializes runs by ref and SHA. `scripts/qualified-run.sh` looks only at this repository’s `ci.yml` runs for that exact SHA on `main` (push or manual dispatch). It requires a successful `qualified` job, including prior attempts, not a green PR, a skipped job or an identical tree on another commit. A persistent `pi-hand/main-qualified` commit status prevents an automatic rebuild if run history is lost. The status alone cannot select an artifact. API errors fail closed.
 
