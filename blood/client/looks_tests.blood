@@ -439,3 +439,27 @@ test "the oldest pictures off screen go before another comes" {
     make_room(mut out, mut kept, PICTURES / 3)
     assert kept.map({ s => s.id }) == [1, 3] && std.text.from_utf8_lossy(out.view_of()).contains("i=2,")
 }
+
+test "the lists of models and levels take the keys, and only a choice changes them" {
+    let a = ready()?
+    set_prompt(mut a, "/model")
+    assert !enter(mut a) && a.menu.choosing() && a.editor.is_empty()
+    set_prompt(mut a, "b")
+    a.menu.change("b")
+    let id = "hand-${a.chat.outbox.len() + 3}"
+    reply(mut a, id, "get_available_models", "{\"models\":[{\"provider\":\"p\",\"id\":\"m\",\"name\":\"M\"},{\"provider\":\"p\",\"id\":\"bad\\u202e\",\"name\":\"\"},{\"provider\":\"p\",\"id\":\"b\",\"name\":\"Bee\"}]}")?
+    a.chat.outbox.clear()
+    let seen = seen_at(mut a, 80, 20)
+    assert seen.contains("p/b") && !seen.contains("p/m") && !seen.contains("bad")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.editor.is_empty() && !a.menu.active() && a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("\"modelId\":\"b\"")
+    // Late lists open nothing.
+    a.chat.models = .Some([])
+    settings_arrived(mut a)
+    assert !a.menu.active()
+    a.remembers = true
+    a.chat.chosen = .Some(("p", "b"))
+    settings_arrived(mut a)
+    assert a.asks[0] == .SaveModel { text: "{\"provider\":\"p\",\"id\":\"b\"}\n" }
+    assert model_in("{\"provider\":\"p\",\"id\":\"b\"}") == .Some(("p", "b")) && model_in("{\"provider\":\"p\",\"id\":\"b\\n\"}").is_none() && model_in("[").is_none()
+}

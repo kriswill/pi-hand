@@ -163,8 +163,11 @@ fn status(a: App) -> str {
     if a.chat.mistaken() { return "Different session opened · $quit" }
     if a.chat.failed { return "Session not loaded · /sync retries · $quit" }
     if a.chat.busy() && a.chat.stopping { return "Stopping… · $quit" }
-    if a.chat.busy() { return "Working… · Esc stops · ${a.chat.model}" }
+    if a.chat.busy() { return "Working… · Esc stops · ${engine(a)}" }
     if !a.chat.ready { return if a.chat.place.id.is_empty() { "Starting Pi…" } else { "Loading session…" } }
     if a.chat.no_model { return "Enter sends · /login connects a provider · $quit" }
-    "Enter sends · / commands · @ files · $quit · ${a.chat.model}"
+    "Enter sends · / commands · @ files · $quit · ${engine(a)}"
 }
+
+/// The model, and how hard it thinks.
+fn engine(a: App) -> str { if a.chat.effort.is_empty() { a.chat.model.clone() } else { "${a.chat.model} · ${a.chat.effort}" } }

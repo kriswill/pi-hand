@@ -69,6 +69,15 @@ pub struct Chat {
     /// The session could not be loaded.
     pub failed: bool,
     pub model: str,
+    pub provider: str,
+    /// How hard the model thinks, as Pi names it.
+    pub effort: str,
+    pub wish: Wish,
+    /// Lists that were asked for. The caller takes them. None are empty if Pi refused.
+    pub models: Option<Vec<Model>>,
+    pub levels: Option<Vec<str>>,
+    /// The model that the user has just chosen, once Pi uses it. The caller saves it.
+    pub chosen: Option<(str, str)>,
     /// Pi has said which model it uses, and it is none.
     pub no_model: bool,
     /// The one question on screen.
@@ -111,6 +120,9 @@ pub struct Chat {
     priv ask_prompts: str,
     priv ask_prompt: str,
     priv ask_replace: str,
+    priv ask_restore: str,
+    priv ask_list: str,
+    priv ask_setting: str,
     /// The first session must be this one, if the user named it.
     priv expected: str,
     /// The file that a switch must open.
@@ -132,9 +144,9 @@ pub struct Command { pub name: str, pub description: str, pub source: str }
 pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", starting: false, running: false, stopping: false, ready: false, failed: false,
-        model: "", no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
+        model: "", provider: "", effort: "", wish: Wish.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, simple: true, wants_reload: false, open: [], stop: "", seq: 0,
-        ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "",
+        ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
     }
 }
@@ -607,13 +619,15 @@ fn state(mut c: Chat, data: std.json.Cursor) {
     if c.place.id != place.id { enter(mut c, place) }
     c.place = move place
     c.approved = false
-    let provider = ""
+    c.provider = ""
     c.model = ""
+    c.effort = text(data, "thinkingLevel")
     if field(data, "model") is .Some(m) {
         c.model = text(m, "id")
-        provider = text(m, "provider")
+        c.provider = text(m, "provider")
     }
-    c.no_model = c.model.is_empty() || (c.model == "unknown" && provider == "unknown")
+    c.no_model = c.model.is_empty() || (c.model == "unknown" && c.provider == "unknown")
+    if restore(mut c, data) { return }
     c.ask_history = ask(mut c, "get_messages", "")
     c.ask_commands = ask(mut c, "get_commands", "")
 }
@@ -687,6 +701,8 @@ fn wanted(mut c: Chat, command: str, id: str) -> bool {
         "get_commands" => claim(mut c.ask_commands, id)
         "get_fork_messages" => claim(mut c.ask_prompts, id)
         "prompt" => claim(mut c.ask_prompt, id)
+        "get_available_models" | "get_available_thinking_levels" => claim(mut c.ask_list, id)
+        "set_model" | "set_thinking_level" => claim(mut c.ask_setting, id)
         "new_session" | "clone" | "fork" | "switch_session" => claim(mut c.ask_replace, id)
         _ => true
     }
@@ -712,6 +728,14 @@ fn refused(mut c: Chat, command: str, error: str) {
             note(mut c, "Session refresh failed. Enter /sync to retry or /exit to quit.", true)
         }
         "get_fork_messages" => c.prompts = .Some([])
+        "get_available_models" => {
+            c.models = .Some([])
+            note(mut c, error, true)
+        }
+        "get_available_thinking_levels" => {
+            c.levels = .Some([])
+            note(mut c, error, true)
+        }
         "new_session" | "clone" | "fork" | "switch_session" => {
             note(mut c, error, true)
             stay(mut c)
@@ -744,14 +768,27 @@ fn replaced(mut c: Chat, command: str, data: std.json.Cursor) {
 
 fn response(mut c: Chat, r: std.json.Cursor) {
     let command = text(r, "command")
+    if restored(mut c, command, text(r, "id"), flag(r, "success"), text(r, "error")) { return }
     if !wanted(mut c, command, text(r, "id")) { return }
     if !flag(r, "success") { return refused(mut c, command, text(r, "error")) }
     if command == "set_session_name" {
         note(mut c, "Session renamed.", false)
         return c.start()
     }
+    if command == "set_thinking_level" {
+        note(mut c, "Reasoning effort updated.", false)
+        return c.start()
+    }
     let .Some(data) = field(r, "data") else { return }
     match command {
+        "get_available_models" => models(mut c, data)
+        "get_available_thinking_levels" => levels(mut c, data)
+        "set_model" => {
+            let (provider, id) = (text(data, "provider"), text(data, "id"))
+            note(mut c, "Model: $provider/$id", false)
+            c.chosen = .Some((provider, id))
+            c.start()
+        }
         "get_state" => state(mut c, data)
         "get_messages" => history(mut c, data)
         "get_commands" => commands(mut c, data)
@@ -770,6 +807,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
     }
     if (command == "get_messages" || command == "get_commands") && c.ask_history.is_empty() && c.ask_commands.is_empty() {
         c.ready = true
+        if c.first { regret(mut c) }
         c.first = false
     }
 }
@@ -880,6 +918,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
         }
         "response" => response(mut c, r)
         "extension_ui_request" => dialog(mut c, r)
+        "thinking_level_changed" => c.effort = text(r, "level")
         "session_info_changed" => c.place.name = text(r, "name")
         "auto_retry_end" => failure(mut c, text(r, "finalError"))
         "compaction_end" => failure(mut c, text(r, "errorMessage"))

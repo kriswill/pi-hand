@@ -86,6 +86,7 @@ fn leave_list(mut a: App) {
     a.menu.close()
     a.awaiting = .Nothing
     a.providers.clear()
+    a.models.clear()
     a.copying.clear()
     a.offer = .None
 }
@@ -101,6 +102,7 @@ fn answered(mut a: App) {
         set_prompt(mut a, "")
     }
     if std.mem.replace(mut a.chat.prompts, .None) is .Some(found) { prompts(mut a, found) }
+    settings_arrived(mut a)
     if a.chat.arrived != .None {
         a.asks.push(.Report { arrival: std.mem.replace(mut a.chat.arrived, .None), file: a.chat.place.file.clone() })
     }

@@ -336,3 +336,56 @@ test "a session with a held draft is not left" {
     let _ = c.recover(false)
     assert c.free(false)
 }
+
+fn decline(mut c: Chat, command: str) fails { pi.FrameError } {
+    let id = asked(c, command)
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$command\",\"success\":false,\"error\":\"no $command\"}")?
+}
+
+fn notes(c: Chat) -> str {
+    let out = ""
+    for e in c.entries { if e is .Note { text, .. } { out.push("$text\n") } }
+    out
+}
+
+test "the model of the last launch comes back before a prompt can go out" {
+    let c = Chat.new("")
+    c.wish.model = .Some(("p", "other"))
+    c.wish.effort = "high"
+    c.start()
+    let fresh = "{\"sessionId\":\"s\",\"messageCount\":0,\"model\":{\"id\":\"m1\",\"provider\":\"p\"}}"
+    reply(mut c, "get_state", fresh)?
+    assert asked(c, "get_messages").is_empty() && c.outbox[c.outbox.len() - 1].contains("\"modelId\":\"other\"")
+    reply(mut c, "set_model", "{\"id\":\"other\",\"provider\":\"p\"}")?
+    assert !c.ready && c.outbox[c.outbox.len() - 1].contains("\"level\":\"high\"")
+    let id = asked(c, "set_thinking_level")
+    feed(mut c, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"set_thinking_level\",\"success\":true}")?
+    session(mut c, "s", "")?
+    // Not a choice made now, so nothing is saved. This Pi did not say its effort.
+    assert c.ready && c.chosen.is_none() && notes(c).contains("Could not apply --thinking high")
+    // It is gone now: the session goes on with Pi's own, and says so.
+    let c = Chat.new("")
+    c.wish.model = .Some(("p", "gone"))
+    c.start()
+    reply(mut c, "get_state", fresh)?
+    decline(mut c, "set_model")?
+    session(mut c, "s", "")?
+    assert c.ready && notes(c).contains("Saved model unavailable.")
+    // A session that has messages keeps its model.
+    let c = Chat.new("")
+    c.wish.model = .Some(("p", "other"))
+    c.start()
+    reply(mut c, "get_state", "{\"sessionId\":\"s\",\"messageCount\":2,\"model\":{\"id\":\"m1\",\"provider\":\"p\"}}")?
+    assert asked(c, "set_model").is_empty() && !asked(c, "get_messages").is_empty()
+}
+
+test "a model that the user chooses is reported once Pi uses it" {
+    let c = ready()?
+    c.set_model("p", "x")
+    assert c.unsettled() == "wait for settings"
+    decline(mut c, "set_model")?
+    assert c.chosen.is_none() && c.unsettled().is_empty() && c.ready
+    c.set_model("p", "x")
+    reply(mut c, "set_model", "{\"id\":\"x\",\"provider\":\"p\"}")?
+    assert c.chosen == .Some(("p", "x")) && notes(c).contains("Model: p/x")
+}

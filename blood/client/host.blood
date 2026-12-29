@@ -25,6 +25,8 @@ pub struct Site {
     pub env: Vec<str>,
     /// Where /theme is saved, beside Pi's own settings.
     pub theme_at: str,
+    /// And the model for the next launch.
+    pub model_at: str,
     /// The terminal is on another computer, which has the clipboard.
     remote: bool,
     windows_at: str,
@@ -54,6 +56,7 @@ pub fn Site.here() -> Site needs { std.sys.Env, std.sys.FsSys } fails { std.sys.
     let env: Vec<str> = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"]
     for v in std.sys.Env.vars() { if v.0 != "GIT_NO_LAZY_FETCH" && v.0 != "GIT_ALLOW_PROTOCOL" { env.push("${v.0}=${v.1}") } }
     Site { sessions_at: session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""), path: std.sys.Env.var("PATH") ?? "", git_env: env, env: own, providers: [],
+        model_at: join(above(above(session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""))), "pi-hand-model.json"),
         theme_at: join(above(above(session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""))), "pi-hand-theme.json"),
         remote: std.sys.Env.var("SSH_CONNECTION").is_some() || std.sys.Env.var("SSH_TTY").is_some(),
         windows_at: std.sys.Env.var("SystemRoot") ?? "C:\\Windows",
@@ -308,12 +311,13 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, inbox: std.sync.Channel<Msg
 }
 
 /// Answers the quick questions, and hands the others to `work`.
-pub fn settle(mut a: App, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
+pub fn settle(mut a: App, sessions_at: str, theme_at: str, model_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
     for ask in std.mem.take(mut a.asks) {
         match ask {
             .Fork { file, kind } => can_fork(mut a, std.sys.Fs.exists(file) ?? false, kind)
             .Open { saved } => can_open(mut a, saved, unchanged(saved))
             .SaveTheme { text } => if (try std.sys.Fs.write_atomic(theme_at, std.bytes.of_str(text))).is_err() { fault(mut a, "Could not save theme preference.") }
+            .SaveModel { text } => if text.len() > 8192 || (try std.sys.Fs.write_atomic(model_at, std.bytes.of_str(text))).is_err() { fault(mut a, "Model selected for this session only. Could not save the pi-hand preference.") }
             .Report { arrival, file } => report(mut a, arrival, session_keys(sessions_at), file.is_empty() || (std.sys.Fs.exists(file) ?? false))
             _ => { let _ = jobs.try_send(ask.clone()) }
         }
@@ -366,6 +370,12 @@ fn copy_text(site: Site, text: str) -> bool needs { std.sys.Fs, std.sys.Process 
         if find_program(site.cwd, site.path, name) is .Some(program) && send_to(site.env, program, args, bytes) { return true }
     }
     false
+}
+
+pub fn read_model(path: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let .Ok(s) = try std.sys.Fs.stat(path) else { return .None }
+    if !(s.kind is .File) || s.len > 8192 { return .None }
+    model_in(std.sys.Fs.read_text(path) ?? "")
 }
 
 pub fn read_theme(path: str) -> theme.Choice needs { std.sys.Fs } {

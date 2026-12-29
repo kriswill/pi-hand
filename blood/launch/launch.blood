@@ -73,6 +73,13 @@ pub fn parse(argv: Vec<str>) -> Launch fails { Refused } {
     out
 }
 
+/// What the user gave the last such option, or empty.
+pub fn value(l: Launch, option: str) -> str {
+    let out = ""
+    for i in 1..l.args.len() { if l.args[i - 1] == option { out = l.args[i].clone() } }
+    out
+}
+
 /// A terminal could show such text as something else than it is.
 fn unsafe_text(s: str) -> bool { label.any(s, { c => label.is_control(c) || label.is_format(c) || c == 0x2028 || c == 0x2029 }) }
 

@@ -19,9 +19,9 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, jobs: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     if !leaving { want_pictures(mut a) }
-    settle(mut a, sessions_at, theme_at, jobs)
+    settle(mut a, sessions_at, theme_at, model_at, jobs)
     // While the terminal still shows this screen: the pictures belong to it.
     if leaving { forget_pictures(mut a) } else { place_pictures(mut a) }
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
@@ -127,6 +127,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let asks = !app.trusting.is_empty()
     let at = site.sessions_at.clone()
     let theme_at = site.theme_at.clone()
+    let model_at = site.model_at.clone()
     app.chat.start()
     let pid = std.sync.Atomic.new(0u64)
     // When the link is to wake the screen. 0 is never.
@@ -134,7 +135,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let env = site.env.clone()
     if !trust.is_empty() { env.push("PI_HAND_TRUST=$trust") }
     let dev = app.dev
-    flush(mut app, alarm, outbox, at, theme_at, jobs, gate, false)
+    flush(mut app, alarm, outbox, at, theme_at, model_at, jobs, gate, false)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
     let idle = std.sync.WaitFlag.new()
@@ -146,8 +147,8 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v); after_frame(mut s, alarm) },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, jobs, gate, next is .Quit); next } },
-            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, jobs, gate, next is .Quit); next } },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, model_at, jobs, gate, next is .Quit); next } },
+            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, jobs, gate, next is .Quit); next } },
         )
         // Only if the terminal ended it: nobody could tell the pictures to go before.
         forget_pictures(mut app)
@@ -286,6 +287,11 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
         app.chat.simple = !l.args.contains("--hand-pictx")
         app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
         app.look = read_theme(site.theme_at)
+        app.remembers = !l.args.any({ x => x == "--model" || x == "--provider" || x == "--session" || x == "--continue" || x == "--no-session" })
+        if app.remembers {
+            app.chat.wish.model = read_model(site.model_at)
+            if app.chat.wish.model.is_some() { app.chat.wish.effort = launch.value(l, "--thinking") }
+        }
         app.ground_light = theme.light_ground(std.sys.Env.var("COLORFGBG") ?? "")
         app.mono = (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb"
         app.ask_trust(g.ask)

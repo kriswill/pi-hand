@@ -75,11 +75,12 @@ pub enum Ask {
     Draw { key: u64, data: str, room: Room },
     /// Quick, like the first three.
     SaveTheme { text: str },
+    SaveModel { text: str },
 }
 
 /// What a list that only the client knows offers.
 @derive(std.Eq, Copy)
-enum Offer { None, Theme, Copy }
+enum Offer { None, Theme, Copy, Model, Effort }
 
 /// The list for the `@` that the cursor is in.
 pub struct Finder {
@@ -101,7 +102,7 @@ pub struct Finder {
 }
 
 @derive(std.Eq, Copy)
-enum Awaited { Nothing, Sessions, Prompts, Providers }
+enum Awaited { Nothing, Sessions, Prompts, Providers, Models, Levels }
 
 pub struct App {
     pub chat: chat.Chat,
@@ -180,6 +181,9 @@ pub struct App {
     /// When nobody waits for the answer any more. 0 without a question.
     pub deadline: u64,
     offer: Offer,
+    models: Vec<chat.Model>,
+    /// The next launch may start with the model that is chosen in this one.
+    pub remembers: bool,
     /// What the user chose with /theme, and the colours that follow from it.
     pub look: theme.Choice,
     palette: theme.Palette,
@@ -211,7 +215,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, quiet_until: 0, picked: .None, typed: "", readable: false, deadline: 0,
-        offer: .None, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], copy_next: .None, copied: .None, copy_ok: false, copy_far: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
+        offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], copy_next: .None, copied: .None, copy_ok: false, copy_far: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
     }
 }
 

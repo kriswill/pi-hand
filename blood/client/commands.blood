@@ -13,6 +13,8 @@ fn local_commands() -> Vec<menu.Item> {
         menu.Item.new("resume", "browse saved sessions and forks for this project")
         menu.Item.new("rename", "give this session a title: /rename TITLE")
         menu.Item.new("login", "connect a provider in a fresh session")
+        menu.Item.new("model", "choose from available models")
+        menu.Item.new("effort", "choose reasoning effort for this model")
         menu.Item.new("theme", "light, dark or system, and the highlight color")
         menu.Item.new("copy", "copy an answer, code, a table or a command")
         menu.Item.new("help", "commands and keys")
@@ -23,7 +25,7 @@ fn local_commands() -> Vec<menu.Item> {
 /// Commands of the TypeScript client that would otherwise be reported as unknown.
 fn missing(name: str) -> bool {
     match name {
-        "context" | "image" | "preview" | "detach" | "status" | "model" | "effort" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "update" | "skills" | "reload" => true
+        "context" | "image" | "preview" | "detach" | "status" | "usage" | "checkpoint" | "diff" | "undo" | "discard" | "update" | "skills" | "reload" => true
         _ => false
     }
 }
@@ -124,6 +126,7 @@ fn enter(mut a: App) -> bool {
         "resume" => browse(mut a)
         "fork" | "clone" => copy(mut a, if name == "clone" { .All } else { .UpToPrompt })
         "recover" => recover(mut a, rest)
+        "model" | "effort" => ask_setting(mut a, name)
         "rename" => if rest.is_empty() {
             set_prompt(mut a, "/rename ")
         } else if a.chat.busy() {
@@ -226,6 +229,7 @@ fn chosen(mut a: App, i: u64) {
         set_prompt(mut a, "")
         return set_theme(mut a, name)
     }
+    if offer == .Model || offer == .Effort { return choose_setting(mut a, offer, i) }
     if offer == .Copy {
         let all = std.mem.take(mut a.copying)
         let name = a.menu.path(i)

@@ -1,0 +1,165 @@
+// What the user can do besides prompts in the native client, on real Pi: models and
+// reasoning effort. Run by scripts/blood-build.ts.
+import assert from "node:assert/strict";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isolatedEnv } from "../tui/platform.ts";
+import { field, objectJSON } from "../src/values.ts";
+import { nativeTerminal, removeFolder } from "./native-terminal.ts";
+import type { NativeTerminal } from "./native-terminal.ts";
+import { required } from "./required.ts";
+
+const [client, only] = process.argv.slice(2);
+if (!client) {
+  throw Error("usage: native-inputs.ts NATIVE_CLIENT [SCENE]");
+}
+process.env.PI_HAND_TEST_BIN = process.execPath;
+const { configure, fixture, requests, server } = await import("./fixture.ts");
+const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-inputs-")));
+const cwd = join(home, "project");
+const agent = join(home, "agent");
+const usual = ["--provider", "localtest", "--model", "fixture"];
+/** Runs `scene` in a client that is gone afterwards. */
+async function during(
+  args: Array<string>,
+  scene: (terminal: NativeTerminal) => Promise<void>,
+) {
+  const terminal = await nativeTerminal(
+    [client ?? "", "--no-mcp", ...args],
+    cwd,
+    {
+      ...isolatedEnv(home, agent),
+      LANG: "C.UTF-8",
+      SSH_TTY: "/dev/pts/0",
+      PI_HAND_PI: process.execPath,
+      PI_HAND_PI_ENTRY: join(
+        import.meta.dir,
+        "../node_modules/@earendil-works/pi-coding-agent/dist/bun/cli.js",
+      ),
+      PI_HAND_EXTENSION: join(import.meta.dir, "../src/standalone.ts"),
+    },
+    { cols: 110, rows: 40 },
+  );
+  try {
+    await terminal.waitFor("Enter sends");
+    await scene(terminal);
+    terminal.leave();
+    assert.equal(await terminal.exit(8000), 0);
+  } catch (error) {
+    throw Error(`${String(error)}\n${terminal.screen()}`, { cause: error });
+  } finally {
+    await terminal.close();
+  }
+}
+async function command({ keys, waitFor }: NativeTerminal, text: string) {
+  keys(text);
+  await waitFor(text);
+  keys("Enter");
+}
+const lastModel = () => field(requests.at(-1), "model");
+
+const scenes: Record<string, () => Promise<void>> = {
+  async models() {
+    // A second model, which reasons.
+    const file = join(agent, "models.json");
+    const config = readFileSync(file, "utf8").replace(
+      '"models":[',
+      '"models":[{"id":"thinker","name":"The Thinker","reasoning":true,"input":["text"],"contextWindow":100000,"maxTokens":1000},',
+    );
+    writeFileSync(file, config);
+    const preference = join(agent, "pi-hand-model.json");
+    // A model on the command line: a choice is for this run alone.
+    await during(usual, async (terminal) => {
+      const { keys, waitFor } = terminal;
+      await command(terminal, "/model");
+      await waitFor("localtest/thinker");
+      await waitFor(/localtest\/fixture +current/u);
+      keys("think");
+      await waitFor("localtest/fixture", true);
+      keys("Enter");
+      await waitFor("Model: localtest/thinker");
+      await waitFor("Enter sends");
+      await command(terminal, "/effort");
+      await waitFor("Reasoning effort");
+      keys("high");
+      await waitFor("❯ high");
+      keys("Enter");
+      await waitFor("Reasoning effort updated.");
+      await waitFor("thinker · high");
+      fixture.reply = "THOUGHT";
+      keys("Hello", "Enter");
+      await waitFor("THOUGHT");
+      await waitFor("Enter sends");
+      assert.equal(lastModel(), "thinker");
+    });
+    assert.ok(!existsSync(preference));
+    await during([], async (terminal) => {
+      await command(terminal, "/model");
+      await terminal.waitFor("remember for future pi-hand launches");
+      terminal.keys("thinker", "Enter");
+      await terminal.waitFor("Model: localtest/thinker");
+      await terminal.waitFor("Enter sends");
+    });
+    assert.deepEqual(objectJSON(readFileSync(preference, "utf8")), {
+      provider: "localtest",
+      id: "thinker",
+    });
+    // Pi itself would start with another one.
+    writeFileSync(
+      join(agent, "settings.json"),
+      JSON.stringify({ defaultProvider: "localtest", defaultModel: "fixture" }),
+    );
+    await during(["--thinking", "low"], async ({ waitFor }) => {
+      await waitFor("thinker · low");
+    });
+    writeFileSync(
+      preference,
+      JSON.stringify({ provider: "localtest", id: "gone" }),
+    );
+    await during([], async ({ waitFor }) => {
+      await waitFor("Saved model unavailable.");
+      await waitFor(/Enter sends.*fixture/u);
+    });
+  },
+};
+
+if (only) {
+  mkdirSync(cwd);
+  mkdirSync(join(agent, "extensions"), { recursive: true });
+  try {
+    await configure(agent);
+    await required(scenes[only])();
+  } finally {
+    await server.stop(true);
+    await removeFolder(home);
+  }
+} else {
+  await server.stop(true);
+  await removeFolder(home);
+  const names = Object.keys(scenes);
+  const failed = await Promise.all(
+    names.map(async (name) => {
+      const run = Bun.spawn(
+        [process.execPath, "--no-env-file", import.meta.path, client, name],
+        { stdout: "pipe", stderr: "pipe" },
+      );
+      const said = await Promise.all([
+        new Response(run.stdout).text(),
+        new Response(run.stderr).text(),
+      ]);
+      return (await run.exited) ? `${name}:\n${said.join("\n")}` : "";
+    }),
+  );
+  if (failed.some(Boolean)) {
+    throw Error(failed.filter(Boolean).join("\n\n"));
+  }
+  console.log(`Native inputs: ${names.join(", ")} passed.`);
+}

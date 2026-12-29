@@ -1,0 +1,74 @@
+/// /model and /effort. Agrees with tui/model-controls.ts and tui/model-preference.ts.
+namespace client
+
+fn ask_setting(mut a: App, name: str) {
+    let why = a.chat.unsettled()
+    if !why.is_empty() {
+        a.chat.hint = "Before changing settings: $why."
+        return set_prompt(mut a, "/$name")
+    }
+    // The list takes the keys at once, so that a filter never becomes a message.
+    a.menu.choose(if name == "model" { "Loading models…" } else { "Loading reasoning levels…" }, [])
+    a.awaiting = if name == "model" { .Models } else { .Levels }
+    if name == "model" { a.chat.ask_models() } else { a.chat.ask_levels() }
+}
+
+/// Text that could mislead in a terminal names no model.
+fn printable_id(s: str) -> bool { !label.is_blank(s) && !label.any(s, { c => label.is_control(c) || label.is_format(c) || c == 0x2028 || c == 0x2029 }) }
+
+/// Lists that Pi has answered with, and a choice that it has made.
+fn settings_arrived(mut a: App) {
+    if std.mem.replace(mut a.chat.models, .None) is .Some(all) && a.awaiting == .Models && a.menu.choosing() {
+        a.awaiting = .Nothing
+        a.models = all.filter { m => printable_id("${m.provider}/${m.id}") }
+        if a.models.is_empty() {
+            leave_list(mut a)
+            set_prompt(mut a, "")
+            fault(mut a, "No models available. Retry /login, then /model. Check that you are using the same Pi profile.")
+        } else {
+            let items = a.models.map { m => menu.Item.new("${m.provider}/${m.id}", if m.provider == a.chat.provider && m.id == a.chat.model { "current" } else { label.one_line(m.name) }) }
+            offer_setting(mut a, .Model, if a.remembers { "Choose model · remember for future pi-hand launches" } else { "Choose model" }, items)
+        }
+    }
+    if std.mem.replace(mut a.chat.levels, .None) is .Some(all) && a.awaiting == .Levels && a.menu.choosing() {
+        a.awaiting = .Nothing
+        if all.is_empty() {
+            leave_list(mut a)
+            set_prompt(mut a, "")
+            tell(mut a, "No reasoning levels available for this model.")
+        } else {
+            offer_setting(mut a, .Effort, "Reasoning effort", all.map { x => menu.Item.new(x, if x == a.chat.effort { "current" } else { "" }) })
+        }
+    }
+    if std.mem.replace(mut a.chat.chosen, .None) is .Some(m) && a.remembers {
+        a.asks.push(.SaveModel { text: "{\"provider\":${std.json.encode<str>(m.0)},\"id\":${std.json.encode<str>(m.1)}}\n" })
+    }
+}
+
+fn offer_setting(mut a: App, offer: Offer, title: str, move items: Vec<menu.Item>) {
+    a.menu.choose(title, move items)
+    a.menu.change(a.editor.text())
+    a.offer = offer
+}
+
+fn choose_setting(mut a: App, offer: Offer, i: u64) {
+    let name = a.menu.path(i)
+    a.menu.close()
+    set_prompt(mut a, "")
+    let all = std.mem.take(mut a.models)
+    let why = a.chat.unsettled()
+    if !why.is_empty() {
+        a.chat.hint = "Before changing settings: $why."
+    } else if offer == .Effort {
+        a.chat.set_effort(name)
+    } else if i < all.len() {
+        a.chat.set_model(all[i].provider, all[i].id)
+    }
+}
+
+/// What the file for the next launch says. Pi gets it as it is, never as an option.
+fn model_in(text: str) -> Option<(str, str)> {
+    let c = std.json.Cursor.new(text)
+    let (provider, id) = (string(c, "provider"), string(c, "id"))
+    if printable_id(provider) && printable_id(id) { .Some((provider, id)) } else { .None }
+}
