@@ -167,7 +167,7 @@ function sameName() {
     assert.match(text, /already has other settings\. Nothing changed/u);
     assert.match(
       text,
-      /git config --remove-section hook\.pi-hand-devenv \(with --global .*Then enter the shell again/u,
+      /If they are from an older guard, remove them: git config --remove-section hook\.pi-hand-devenv \(add --global /u,
     );
     assert.ok(text.includes(`${scope.slice(2)}\t${key}.command ${mine}\n`));
     const guard = "scripts/devenv-guard.sh";
@@ -283,19 +283,22 @@ function firstEntries() {
   assert.equal(config(), complete);
   refuses(second, outside);
 
-  // Another entry holds the lock: for good, then for a moment. Newer Git also
-  // waits by itself, older Git may not.
+  // The settings cannot be written: no guard yet, and the next entry sets it.
+  // Git's own wait for the lock is not under test.
   git(primary, "config", "--global", "core.configLockTimeout", "0");
   git(primary, "config", "--remove-section", key);
   const third = fresh("third");
   const lock = join(primary, ".git/config.lock");
   writeFileSync(lock, "");
-  assert.match(enter(third), /No commit guard: cannot write .*config\.lock/u);
+  assert.match(
+    enter(third),
+    /No commit guard: \.git\/config could not be written\. Entering the shell again/u,
+  );
   accepts(third, outside, [""]);
-  const release = `(sleep 0.2; rm '${lock}') &\n${enterShell}\nwait`;
-  const { text } = run(third, shell(third), "bash", "-ec", release);
+  rmSync(lock);
   git(primary, "config", "--global", "--unset", "core.configLockTimeout");
-  assert.match(text, /now need its devenv shell/u);
+  assert.match(enter(third), /now need its devenv shell/u);
+  assert.equal(config(), complete);
   refuses(third, outside);
 }
 

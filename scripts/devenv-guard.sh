@@ -9,7 +9,7 @@ command='[ ! -e "$(git rev-parse --git-dir)/pi-hand-devenv" ] || ! git ls-files 
 say() { printf '%s\n' "$@" >&2; }
 
 install() {
-  local prefix marker hooks half ours found tries=0
+  local prefix marker hooks half ours found
   # A wrapper's GIT_DIR or GIT_COMMON_DIR would name another repository.
   unset CDPATH $(git rev-parse --local-env-vars)
   cd -P -- "$(dirname -- "$0")/.."
@@ -23,7 +23,7 @@ install() {
   found=$(git config --show-scope --get-regexp "^hook\.$name\.(command|event)$" 2>/dev/null) || true
   if [[ -n $found && $found != "$half" && $found != "$ours" ]]; then
     say "No commit guard: hook.$name already has other settings. Nothing changed:" "$found" \
-      "To remove them: git config --remove-section hook.$name (with --global if the line starts with global). Then enter the shell again."
+      "If they are from an older guard, remove them: git config --remove-section hook.$name (add --global for a global one)"
     return 1
   fi
   hooks=$(git -c "hook.$name.event=pre-commit" -c "hook.$name.command=true" hook list pre-commit 2>/dev/null) || true
@@ -31,11 +31,10 @@ install() {
     say "No commit guard: $(git --version) does not run it. It needs Git 2.54 or later, and neither hook.$name.enabled nor hook.pre-commit.enabled may be false."
     return 1
   fi
-  # Another first entry may hold the lock on the settings for a moment.
-  until [[ $found == "$ours" ]] || { git config --local "hook.$name.command" "$command" && git config --local "hook.$name.event" pre-commit; } 2>/dev/null; do
-    ((++tries < 5)) || { say "No commit guard: cannot write $(git rev-parse --git-common-dir)/config. Is an old config.lock beside it?"; return 1; }
-    sleep 0.1
-  done
+  if [[ $found != "$ours" ]] && ! { git config --local "hook.$name.command" "$command" && git config --local "hook.$name.event" pre-commit; }; then
+    say 'No commit guard: .git/config could not be written. Entering the shell again finishes it.'
+    return 1
+  fi
   marker=$(git rev-parse --git-dir)/$name
   if [[ ! -e $marker ]]; then
     : >"$marker"
