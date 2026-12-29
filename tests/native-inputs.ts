@@ -275,7 +275,7 @@ const scenes: Record<string, () => Promise<void>> = {
         await waitFor("▀▀▀");
         drop(join(cwd, windows ? "my chart.png" : String.raw`my\ chart.png`));
         await waitFor("Pasted image path (escaped):");
-        await waitFor("my%20chart.png");
+        await waitFor(windows ? "Ctrl+A attach" : "my%20chart.png");
         keys("\u0001");
         await waitFor("[Image #1] [Image #2]");
         if (!windows) {

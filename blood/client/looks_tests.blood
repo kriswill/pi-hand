@@ -470,7 +470,7 @@ test "a prompt waits for its picture, and takes it along" {
     let a = ready()?
     a.chat.sees = true
     set_prompt(mut a, "/image x.png")
-    assert !enter(mut a) && a.loading == 1 && a.asks[0] is .Load { path: "/work/x.png", look: false, .. }
+    assert !enter(mut a) && a.loading == 1 && a.asks[0] is .Load { path, look: false, .. } && path == normal("/work/x.png")
     set_prompt(mut a, "what is it?")
     assert !enter(mut a) && a.chat.outbox.is_empty() && !a.chat.hint.is_empty()
     let _ = update(mut a, .Loaded { id: 1, look: false, owner: "s", found: .Ok(dot("x.png")) })
@@ -522,7 +522,7 @@ test "a pasted path is opened only when the user says so" {
     assert a.offered.is_none() && a.editor.text() == "/a\\ b.png" && a.asks.is_empty()
     a.offered = .Some(Offered { path: "/a b.png", raw: "", look: false })
     let _ = on_event(mut a, .Key { code: 'a', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
-    assert a.asks[0] is .Load { path: "/a b.png", look: false, .. }
+    assert a.asks[0] is .Load { path, look: false, .. } && path == normal("/a b.png")
 }
 
 test "the clipboard's picture on macOS is read from its digits" {
