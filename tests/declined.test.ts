@@ -64,7 +64,7 @@ function decide(manager: Manager, data: object = {}) {
 const model = { origin: "model", authorization: "confirmed" };
 const applied = (what: string) =>
   text(
-    `Applied at this step: ${what}. History preserved. Later changes do not show here; check pictx inspect.`,
+    `Applied at this step: ${what}. History preserved. Later changes do not show here.`,
   );
 
 type Options = {

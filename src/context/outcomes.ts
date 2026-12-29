@@ -116,6 +116,6 @@ function appliedText(saved: unknown) {
     ? `${targets.length} Bash pairs`
     : "1 Bash pair";
   return typeof authorization === "string"
-    ? `Applied at this step: ${field(saved, "action")} (${pairs}, ${authorization}). History preserved. Later changes do not show here; check pictx inspect.`
+    ? `Applied at this step: ${field(saved, "action")} (${pairs}, ${authorization}). History preserved. Later changes do not show here.`
     : undefined;
 }

@@ -140,7 +140,7 @@ const outcomes = (body: RequestBody) =>
       : [],
   );
 const receipt = (action: string) =>
-  `Applied at this step: ${action} (1 Bash pair, automatic). History preserved. Later changes do not show here; check pictx inspect.`;
+  `Applied at this step: ${action} (1 Bash pair, automatic). History preserved. Later changes do not show here.`;
 const omitted = receipt("exclude"),
   summarized = receipt("summary");
 // The installed client as people start it: no flags, so edits apply unasked.
