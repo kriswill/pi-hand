@@ -7,6 +7,10 @@ test "a resumed session keeps its restrictions and no other values" {
     assert repeated(parse(["--tools", "a b"])?, "", false).is_none()
 }
 
+test "only a level that Pi knows is passed on for a saved model" {
+    assert effort(parse(["--thinking", "high"])?) == "high" && effort(parse(["--thinking", "hihg"])?).is_empty() && effort(parse([])?).is_empty()
+}
+
 test "the launcher's own flag is refused when typed" {
     assert (try parse(["--hand-settings", "{}"])).is_err()
     assert (try parse(["--resume", "12345678", "--continue"])).is_err()

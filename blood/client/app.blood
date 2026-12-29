@@ -28,7 +28,7 @@ pub enum Msg {
     CopyUnit { unit: u64, source: u64 },
     Copied { ok: bool, text: str },
     Drawn { picture: Drawn },
-    Loaded { look: bool, owner: str, found: Result<chat.Staged, str> },
+    Loaded { id: u64, look: bool, owner: str, found: Result<chat.Staged, str> },
     /// A click on this answer.
     Answered { option: u64 },
 }
@@ -78,7 +78,7 @@ pub enum Ask {
     SaveTheme { text: str },
     SaveModel { text: str },
     /// A picture for the prompt, or to look at. An empty path is the clipboard.
-    Load { path: str, said: str, look: bool, owner: str },
+    Load { id: u64, path: str, said: str, look: bool, owner: str },
 }
 
 /// What a list that only the client knows offers.
@@ -120,9 +120,10 @@ pub struct App {
     live_at: Option<u64>,
     landed: Option<u64>,
     pictures: Vec<Drawn>,
-    /// How many pictures are being read, a path that waits for an answer, the number of the
+    /// The picture that is being read, or 0, and the number of the last one; a path that waits for an answer, the number of the
     /// last one staged, and whether that has just been done.
-    loading: u64,
+    pub loading: u64,
+    loads: u64,
     offered: Option<Offered>,
     next_staged: u64,
     just_staged: bool,
@@ -187,6 +188,8 @@ pub struct App {
     /// What the user types for a question that takes text.
     answer: tui.TextInputState,
     startled_until: u64,
+    /// The question whose clock runs.
+    watched: Option<str>,
     /// The answer that Enter gives, and whether the whole question is on screen.
     picked: Option<u64>,
     /// The keys pressed on it since the last arrow.
@@ -227,8 +230,8 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     App {
         chat: chat.Chat.new(expected), editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
-        asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
-        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, picked: .None, typed: "", readable: false, deadline: 0,
+        asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
+        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forks: [], providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
         offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], copy_next: .None, copied: .None, copy_ok: false, copy_far: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
     }
 }

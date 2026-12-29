@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  renameSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -83,6 +84,23 @@ async function look(terminal: NativeTerminal) {
   await waitFor("Ctrl+P preview");
   keys("\u0010");
   await waitFor(/Local preview only: \S/u);
+}
+/** A clipboard that never answers: Esc gives it up, and nothing waits for it. */
+async function giveUp(terminal: NativeTerminal, program: string) {
+  const { keys, waitFor } = terminal;
+  // In one step: a system can refuse to run a file that has just been written.
+  const next = `${program}.next`;
+  writeFileSync(next, "#!/bin/sh\nexec sleep 30\n", { mode: 0o755 });
+  renameSync(next, program);
+  keys("\u0016");
+  await waitFor("Reading image…");
+  keys("Escape");
+  await waitFor("Reading image…", true);
+  assert.doesNotMatch(terminal.screen(), /No supported/u, "it ended early");
+  await command(terminal, "/image my chart.png");
+  await waitFor("Attached: my chart.png", false, 2000);
+  await command(terminal, "/detach");
+  await waitFor("Attached:", true);
 }
 const lastModel = () => field(requests.at(-1), "model");
 
@@ -276,6 +294,9 @@ const scenes: Record<string, () => Promise<void>> = {
         await command(terminal, "/image .");
         await waitFor("Choose an image file, not a directory or device.");
         await look(terminal);
+        if (!windows) {
+          await giveUp(terminal, join(bin, "wl-paste"));
+        }
         fixture.reply = "LAST";
         keys("Go on", "Enter");
         await waitFor("LAST");

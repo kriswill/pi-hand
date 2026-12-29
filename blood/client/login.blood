@@ -6,7 +6,7 @@ const LOADING_PROVIDERS: str = "Loading Pi providers…"
 
 /// Nothing is lost when the client closes and comes back.
 fn empty_session(a: App) -> bool {
-    a.chat.ready && !a.chat.busy() && !a.fixed && a.chat.held.is_empty() && a.chat.staged.is_empty() && a.chat.place.name.is_empty() && a.chat.asked.is_none() && !a.chat.entries.any({ e => !(e is .Note { .. }) })
+    a.chat.ready && !a.chat.busy() && !a.fixed && a.chat.held.is_empty() && a.chat.staged.is_empty() && a.chat.place.name.is_empty() && a.chat.asked.is_none() && a.chat.silent()
 }
 
 fn not_here(mut a: App) { tell(mut a, "Sign-in needs an empty session. Open pi-hand in a new terminal, use /login, then reopen this session.") }

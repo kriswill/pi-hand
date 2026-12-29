@@ -109,36 +109,38 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
 
 /// The rows between the history and the status: the prompt, or the model's question.
 fn editor_rows(a: App, height: u16) -> u64 {
-    if a.offered.is_some() { return if offer_fits(a, a.width, height) { offer_rows(a, a.width.to_u64()).len() } else { 1 } }
     if beside_chat(a) { return if panel_fits(a, a.width, height) { panel_height(a, a.width).to_u64() } else { 1 } }
+    if a.offered.is_some() { return if offer_fits(a, a.width, height) { offer_rows(a, a.width.to_u64()).len() } else { 1 } }
     std.num.clamp(a.editor.line_count(), 1, std.num.max(height.to_u64() / 3, 1))
 }
 
 /// Lays out the history for a window, and decides what of it is on screen.
 fn arrange(mut a: App, width: u16, height: u16) {
+    // What the terminal showed may be gone or elsewhere now.
+    if a.width != 0 && (width != a.width || height != a.height) { a.resized = true }
+    a.height = height
     // How the question wraps depends on it.
     let last = a.width
     a.width = width
     let editor = editor_rows(a, height)
     a.width = last
     let following = a.list.is_following_tail() || a.width == 0
-    let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), height.to_u64() - std.num.min(editor, height.to_u64())) }
+    let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), less(height.to_u64(), editor + staged_rows(a))) }
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
     a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - staged_rows(a).to_i64() - 2, 1)
-    // What the terminal showed may be gone or elsewhere now.
-    if a.width != 0 && (width != a.width || height != a.height) { a.resized = true }
-    a.height = height
     lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
 }
 
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
 fn draw_all(mut a: App, mut v: tui.View<Msg>) {
     if a.chat.asked.clone() is .Some(q) && q.kind != .Model { return draw_question(mut a, mut v, q) }
     arrange(mut a, v.width(), v.height())
     let editor = editor_rows(a, v.height())
-    let listed = if beside_chat(a) { [] } else { a.menu.rows(v.width().to_u64(), v.height().to_u64() - std.num.min(editor, v.height().to_u64())) }
+    let listed = if beside_chat(a) { [] } else { a.menu.rows(v.width().to_u64(), less(v.height().to_u64(), editor + staged_rows(a))) }
     let shown = a.list.visible_range(a.rows, 0)
     v.col(tui.Box { width: .Fill, height: .Fill }) { mut v =>
         v.col(tui.Box { width: .Fill, height: .Fixed(a.rows.to_u16()), clip: true }) { mut v =>
@@ -184,8 +186,8 @@ fn status(a: App) -> str {
     if a.ended.is_some() { return "Pi stopped · $quit" }
     if !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.chat.shell is .Some(s) { return "Running ${s.1} · Esc to cancel${if s.0.private { " · excluded from model context" } else { "" }}" }
-    if a.offered.is_some() { return "Nothing is opened until you say so" }
     if beside_chat(a) { return "The model waits for your answer · ${engine(a)}" }
+    if a.offered.is_some() { return "Nothing is opened until you say so" }
     if a.loading > 0 { return "Reading image… · Esc to cancel" }
     let prefix = shell_prefix(a.editor.text())
     if !prefix.is_empty() && !a.menu.choosing() { return shell_hint(prefix, a.width.to_u64()) }

@@ -45,23 +45,27 @@ fn image_path(a: App, path: str) -> str {
     normal(if std.path.is_abs_in(std.path.host_flavor(), path) { path } else { join(a.cwd, path) })
 }
 
+fn next_load(mut a: App) -> u64 {
+    a.loads += 1
+    a.loading = a.loads
+    a.loads
+}
+
 fn load(mut a: App, path: str, look: bool) {
-    a.loading += 1
-    a.asks.push(.Load { path: image_path(a, path), said: path.clone(), look, owner: a.chat.place.id.clone() })
+    a.asks.push(.Load { id: next_load(mut a), path: image_path(a, path), said: path.clone(), look, owner: a.chat.place.id.clone() })
 }
 
 fn from_clipboard(mut a: App) {
     leave_commands(mut a)
-    a.loading += 1
-    a.asks.push(.Load { path: "", said: "clipboard", look: false, owner: a.chat.place.id.clone() })
+    a.asks.push(.Load { id: next_load(mut a), path: "", said: "clipboard", look: false, owner: a.chat.place.id.clone() })
 }
 
 fn leave_commands(mut a: App) { if !a.menu.choosing() { a.menu.close() } }
 
-fn loaded(mut a: App, look: bool, owner: str, move found: Result<chat.Staged, str>) {
+fn loaded(mut a: App, id: u64, look: bool, owner: str, move found: Result<chat.Staged, str>) {
     // The user gave up on it, or is somewhere else now.
-    if a.loading == 0 { return }
-    a.loading -= 1
+    if a.loading != id { return }
+    a.loading = 0
     if owner != a.chat.place.id { return }
     match move found {
         .Err(why) => fault(mut a, why)
@@ -285,14 +289,17 @@ fn thumb_room(a: App) -> Room { Room { width: std.num.max(a.width.to_u64(), 6) -
 
 /// Which prepared picture stands above the prompt. A small window has no room for one.
 fn thumb(a: App) -> Option<u64> {
-    if a.height < 16 || a.offered.is_some() || hidden(a) { return .None }
+    if a.offered.is_some() || beside_chat(a) || hidden(a) { return .None }
+    // With a list, a long draft and some of the history.
+    let taken = editor_rows(a, a.height) + THUMB + if a.menu.active() { 12 } else { 6 }
+    if a.height.to_u64() < std.num.max(taken, 16) { return .None }
     let key = thumb_key(a)?
     a.pictures.find_index { p => p.key == key && p.rows > 0 && p.rows <= THUMB && p.columns + 4 <= a.width.to_u64() }
 }
 
 /// The rows between the line and the prompt.
 fn staged_rows(a: App) -> u64 {
-    if a.chat.staged.is_empty() || beside_chat(a) { return 0 }
+    if a.chat.staged.is_empty() || beside_chat(a) || a.offered.is_some() { return 0 }
     1 + (match thumb(a) { .Some(i) => a.pictures[i].rows, .None => 0 })
 }
 

@@ -217,6 +217,11 @@ pub fn Chat.submit(mut c: Chat, text: str) -> bool {
     c.hint = ""
     let input = label.trim(text)
     if input.is_empty() || c.busy() { return false }
+    // It could still go to the old one.
+    if !c.ask_setting.is_empty() {
+        c.hint = "The model is changing. Press Enter again when it is ready."
+        return false
+    }
     if c.shell.is_some() {
         c.hint = "Wait for the shell or press Esc to cancel."
         return false
@@ -230,6 +235,7 @@ pub fn Chat.submit(mut c: Chat, text: str) -> bool {
     let wire = text.clone()
     let images = ""
     c.sent_command = false
+    c.sent_pictures.clear()
     if input.starts_with("/") {
         let .Some(found) = command_in(c, text) else {
             c.hint = "Unsupported command. Use /help for available controls."
@@ -263,6 +269,9 @@ fn unready(c: Chat) -> str {
 
 /// Says why nothing can be sent yet.
 pub fn Chat.explain(mut c: Chat) { c.hint = unready(c) }
+
+/// Nothing has been said yet. Notes and what only this client shows do not count.
+pub fn Chat.silent(c: Chat) -> bool { !c.entries.any({ e => !is_note(e) }) }
 
 /// Answers whether a run is starting or running.
 pub fn Chat.busy(c: Chat) -> bool { c.starting || c.running }
@@ -723,10 +732,18 @@ fn is_note(e: Entry) -> bool { e is .Note { .. } | .Finished { .. } | .Picture {
 
 /// Pi keeps the script that ran. Where the screen has what the user typed, it stays.
 fn typed(mut c: Chat, old: Vec<Entry>) {
+    // Each stands for one, in order. The same command can have run twice.
+    let at: u64 = 0
     for i in 0..c.entries.len() {
         let e = c.entries[i].clone()
         if e is .Ran { ran: now } {
-            for o in old { if o is .Ran { ran: was } && was.script == now.script && was.output == now.output { c.entries[i] = .Ran { ran: was.clone() } } }
+            for j in at..old.len() {
+                if old[j] is .Ran { ran: was } && was.script == now.script && was.output == now.output && was.private == now.private && was.exit == now.exit && was.cancelled == now.cancelled {
+                    c.entries[i] = .Ran { ran: reading.Ran { command: was.command.clone(), ..now } }
+                    at = j + 1
+                    break
+                }
+            }
         }
     }
 }
@@ -900,6 +917,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
         "prompt" => if text(data, "disposition") == "handled" {
             // It starts no run to settle, and it may have opened another session.
             c.starting = false
+            c.sent_pictures.clear()
             c.start()
         } else {
             // Its run has started, or is about to. Pi has the pictures now.
@@ -960,7 +978,7 @@ fn model_asks(mut c: Chat, r: std.json.Cursor) {
     }
     let payload = std.json.Cursor.new(if given.len() == 2 { given[1] } else { "{}" })
     let options: Vec<str> = []
-    each(payload, "choices") { x => options.push(label.one_line(std.json.Cursor.as_str(x) ?? "")) }
+    each(payload, "choices") { x => options.push(std.json.Cursor.as_str(x) ?? "") }
     let title = label.one_line(text(payload, "text"))
     if label.is_blank(title) || options.len() == 1 || options.len() > 5 || options.any({ o => label.is_blank(o) }) { return cancel(mut c, id) }
     c.asked = .Some(Question { id, title, message: "", options, sure: false, limit: number(r, "timeout"), kind: .Model, token: given[0].clone() })

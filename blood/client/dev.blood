@@ -85,7 +85,7 @@ pub fn reload_now(mut a: App, next: tui.Action) -> tui.Action {
 /// For the parent: the session and the draft to go on with. A session without a message
 /// has no file yet, so there is nothing to open again.
 fn handover(a: App) -> str {
-    let empty = !a.chat.entries.any({ e => !(e is .Note { .. }) })
+    let empty = a.chat.silent()
     let file = if empty { "" } else { a.chat.place.file.clone() }
     "$MARK{\"type\":\"again\",\"known\":${!a.chat.place.id.is_empty()},\"file\":${std.json.encode<str>(file)},\"draft\":${std.json.encode<str>(a.editor.text())}}"
 }

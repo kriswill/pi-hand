@@ -2,11 +2,11 @@
 namespace client
 
 pub fn update(mut a: App, move msg: Msg) -> tui.Action {
-    let before = (a.chat.ready, a.chat.busy())
+    let before = (a.chat.ready, a.chat.busy(), a.chat.shell.is_some(), a.loading)
     let next = receive(mut a, msg)
     watch_question(mut a)
     // What the hint waited for has come.
-    if before.0 != a.chat.ready || before.1 != a.chat.busy() { a.chat.hint = "" }
+    if before.0 != a.chat.ready || before.1 != a.chat.busy() || (before.2 && a.chat.shell.is_none()) || (before.3 != 0 && a.loading == 0) { a.chat.hint = "" }
     next
 }
 
@@ -64,7 +64,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
         .Copied { ok, text } => copied(mut a, ok, text)
-        .Loaded { look, owner, found } => loaded(mut a, look, owner, move found)
+        .Loaded { id, look, owner, found } => loaded(mut a, id, look, owner, move found)
         .Drawn { picture } => drawn(mut a, picture)
         // The model's question goes out with Enter, like in today's client.
         .Answered { option } => if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
@@ -73,7 +73,8 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
     if !a.chat.returned.is_empty() {
         let back = std.mem.take(mut a.chat.returned)
         let pictures = std.mem.take(mut a.chat.returned_pictures)
-        if a.editor.is_empty() && a.chat.staged.is_empty() {
+        // The filter of a list goes with it, and a picture on its way belongs to another prompt.
+        if a.editor.is_empty() && a.chat.staged.is_empty() && !a.menu.choosing() && a.offered.is_none() && a.loading == 0 {
             set_prompt(mut a, back)
             if !pictures.is_empty() { tell(mut a, "Draft: restored image attachments.") }
             a.chat.staged = move pictures
@@ -103,7 +104,9 @@ fn answered(mut a: App) {
     if !a.chat.left.is_empty() {
         let owner = std.mem.take(mut a.chat.left)
         // The filter goes with its list. Left here, Enter would send it.
-        if a.menu.choosing() { leave_list(mut a) } else { a.chat.hold_all(owner, a.editor.text(), std.mem.take(mut a.chat.staged)) }
+        let choosing = a.menu.choosing()
+        if choosing { leave_list(mut a) }
+        a.chat.hold_all(owner, if choosing { "" } else { a.editor.text() }, std.mem.take(mut a.chat.staged))
         a.offered = .None
         a.loading = 0
         set_prompt(mut a, "")

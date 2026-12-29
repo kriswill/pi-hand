@@ -39,6 +39,13 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 - **Cause:** one message covers every reason. The usual one is `isProjectTrusted()` in `questions` in `src/index.ts`.
 - **In Blood:** the same, since the message comes from the extension in `src/`, which stays TypeScript. With trust, the native client shows the pictures.
 
+## 5. A prompt right after choosing a model can go to the old one
+
+- **Shows:** by reading the code, not seen yet. `/model` answers after Pi has checked the sign-in. A prompt sent before that starts with the model that Pi still has.
+- **To see it:** choose a model whose sign-in check is slow and send a prompt at once.
+- **Cause:** `ready` in `tui/submit.ts` does not look at `session.setting`.
+- **In Blood:** the prompt waits until Pi has answered.
+
 ## In Pi, not here
 
 `tests/native-reading.ts` compares replies in both clients. These differences come from Markdown in `@earendil-works/pi-tui`, which today’s client uses. The native client does not have them.

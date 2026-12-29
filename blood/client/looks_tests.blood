@@ -473,11 +473,11 @@ test "a prompt waits for its picture, and takes it along" {
     assert !enter(mut a) && a.loading == 1 && a.asks[0] is .Load { path: "/work/x.png", look: false, .. }
     set_prompt(mut a, "what is it?")
     assert !enter(mut a) && a.chat.outbox.is_empty() && !a.chat.hint.is_empty()
-    let _ = update(mut a, .Loaded { look: false, owner: "s", found: .Ok(dot("x.png")) })
+    let _ = update(mut a, .Loaded { id: 1, look: false, owner: "s", found: .Ok(dot("x.png")) })
     assert seen_at(mut a, 80, 20).contains("[Image #1] Attached: x.png · /detach N to remove")
     // Not one that was asked for in another session.
     a.loading = 1
-    let _ = update(mut a, .Loaded { look: false, owner: "other", found: .Ok(dot("y.png")) })
+    let _ = update(mut a, .Loaded { id: 1, look: false, owner: "other", found: .Ok(dot("y.png")) })
     assert a.chat.staged.len() == 1 && a.loading == 0
     assert !enter(mut a) && a.chat.staged.is_empty() && a.chat.outbox[0].contains("\"images\":[{\"type\":\"image\",\"data\":\"AAAA\",\"mimeType\":\"image/png\"}]")
     // Refused, both come back.

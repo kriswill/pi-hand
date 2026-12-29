@@ -73,10 +73,12 @@ pub fn parse(argv: Vec<str>) -> Launch fails { Refused } {
     out
 }
 
-/// What the user gave the last such option, or empty.
-pub fn value(l: Launch, option: str) -> str {
+/// What --thinking says, or empty. Pi takes a level that it does not know for the lowest.
+pub fn effort(l: Launch) -> str {
     let out = ""
-    for i in 1..l.args.len() { if l.args[i - 1] == option { out = l.args[i].clone() } }
+    for i in 1..l.args.len() {
+        if l.args[i - 1] == "--thinking" && ["off", "minimal", "low", "medium", "high", "xhigh", "max"].any({ x => x == l.args[i] }) { out = l.args[i].clone() }
+    }
     out
 }
 

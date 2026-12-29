@@ -9,6 +9,7 @@ const FIRST: u16 = 68
 const NARROWEST: u16 = 32
 
 fn close_question(mut a: App) {
+    a.watched = .None
     a.picked = .None
     a.typed = ""
     a.readable = false
@@ -20,11 +21,14 @@ fn answer_question(mut a: App, picked: Option<u64>) {
     close_question(mut a)
 }
 
-/// Starts the clock of a question that has just come. The host watches it.
+/// Starts the clock of a question that has just come. The host watches it. Nothing of one
+/// that is over, or that Pi has taken back, may reach the next.
 fn watch_question(mut a: App) {
-    if a.deadline != 0 { return }
-    let .Some(q) = a.chat.asked.clone() else { return }
+    let now: Option<str> = match a.chat.asked { .Some(q) => .Some(q.id.clone()), .None => .None }
+    if now == a.watched && (now.is_none() || a.deadline != 0) { return }
     close_question(mut a)
+    a.watched = now
+    let .Some(q) = a.chat.asked.clone() else { return }
     // Yes or no starts at No. In a list the user has to pick first.
     if q.sure { a.picked = .Some(0) }
     if !a.trusting.is_empty() { a.picked = .Some(DECLINE) }

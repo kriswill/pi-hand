@@ -3,10 +3,10 @@ namespace client
 
 struct Refusal { why: str }
 
-fn named_picture(site: Site, path: str, said: str) -> chat.Staged needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Refusal } {
+fn named_picture(site: Site, path: str, said: str, stop: () -> bool) -> chat.Staged needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { Refusal } {
     if path.is_empty() {
         let none = Refusal { why: "No supported clipboard image (up to 10 MiB). Try /image PATH." }
-        let .Some(bytes) = clipboard_picture(site) else { fail none }
+        let .Some(bytes) = clipboard_picture(site, stop) else { fail none }
         let found: Option<chat.Staged> = try staged(bytes, "clipboard")
         let .Some(p) = found else { fail none }
         return p
@@ -41,7 +41,7 @@ fn staged(bytes: [u8], name: str) -> chat.Staged fails { Refusal } {
 }
 
 /// What a program prints, up to somewhat more than a picture may have.
-fn output_of(site: Site, program: str, args: Vec<str>) -> Option<std.bytes.Bytes> needs { std.sys.Clock, std.sys.Process } {
+fn output_of(site: Site, stop: () -> bool, program: str, args: Vec<str>) -> Option<std.bytes.Bytes> needs { std.sys.Clock, std.sys.Process } {
     let command = std.sys.command(program)
     command.args = args.clone()
     command.env = .Some(site.env.clone())
@@ -54,7 +54,7 @@ fn output_of(site: Site, program: str, args: Vec<str>) -> Option<std.bytes.Bytes
             .Err(e) => !(e.kind is .TimedOut | .WouldBlock)
         }
         if ended { break }
-        if said.len() > MOST * 2 + 100 || std.sys.Clock.now() > end {
+        if stop() || said.len() > MOST * 2 + 100 || std.sys.Clock.now() > end {
             std.sys.IoChild.abort(move child)
             return .None
         }
@@ -64,24 +64,24 @@ fn output_of(site: Site, program: str, args: Vec<str>) -> Option<std.bytes.Bytes
 }
 
 /// Only when the user asks for it. Never text instead.
-fn clipboard_picture(site: Site) -> Option<Vec<u8>> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn clipboard_picture(site: Site, stop: () -> bool) -> Option<Vec<u8>> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     // A Wayland session counts on any system, as in tui/paste.ts.
     if site.clipboards.any({ x => x.0 == "wl-copy" }) && find_program(site.cwd, site.path, "wl-paste") is .Some(paste) {
-        return .Some(output_of(site, paste, ["--no-newline", "--type", "image/png"])?.view_of().to_vec())
+        return .Some(output_of(site, stop, paste, ["--no-newline", "--type", "image/png"])?.view_of().to_vec())
     }
     if site.remote { return .None }
     if std.os.windows() {
         let shell = join(join(join(join(site.windows_at, "System32"), "WindowsPowerShell"), "v1.0"), "powershell.exe")
         let script = "Add-Type -AssemblyName System.Windows.Forms,System.Drawing;$$i=[Windows.Forms.Clipboard]::GetImage();if(!$$i){exit 1};$$m=New-Object IO.MemoryStream;$$i.Save($$m,[Drawing.Imaging.ImageFormat]::Png);[Convert]::ToBase64String($$m.ToArray())"
-        let said = output_of(site, shell, ["-NoProfile", "-NonInteractive", "-STA", "-Command", script])?
+        let said = output_of(site, stop, shell, ["-NoProfile", "-NonInteractive", "-STA", "-Command", script])?
         return (try std.enc.base64_decode_vec_with(std.bytes.of_str(label.trim(std.text.from_utf8_lossy(said.view_of()))), .Standard, .Strict)).ok()
     }
     if runs("/usr/bin/osascript") {
-        let said = output_of(site, "/usr/bin/osascript", ["-e", "the clipboard as «class PNGf»"])?
+        let said = output_of(site, stop, "/usr/bin/osascript", ["-e", "the clipboard as «class PNGf»"])?
         return apple_data(std.text.from_utf8_lossy(said.view_of()))
     }
     let xclip = find_program(site.cwd, site.path, "xclip")?
-    .Some(output_of(site, xclip, ["-selection", "clipboard", "-t", "image/png", "-o"])?.view_of().to_vec())
+    .Some(output_of(site, stop, xclip, ["-selection", "clipboard", "-t", "image/png", "-o"])?.view_of().to_vec())
 }
 
 /// `«data PNGf8950…»`: the bytes in hexadecimal.
