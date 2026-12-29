@@ -17,3 +17,8 @@ coverage/
 
 # Local FreeHand session exports are not project artifacts.
 /freehand-*.html
+
+# devenv state and personal overrides
+.devenv*
+.direnv/
+devenv.local.nix
