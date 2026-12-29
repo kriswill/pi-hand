@@ -19,6 +19,9 @@ bun - <<'JS'
   assert.equal(jobs.suites.if, jobs.linux.if);
   assert(!jobs.suites["continue-on-error"]);
   assert.deepEqual(jobs.suites.strategy,{"fail-fast":false,matrix:{suite:["terminal","development"]}});
+  // Never skipped, no extra rights, the pinned checkout of the build.
+  assert.deepEqual([jobs.suites.needs,jobs.suites.permissions,jobs.suites["timeout-minutes"]],[undefined,undefined,15]);
+  assert.deepEqual(steps("suites").slice(0,-1),[steps("build")[0],{uses:"./.github/actions/linux-setup",with:{tool:"tmux"}}]);
   assert(steps("suites").every(mandatory));
   assert.equal(steps("suites").at(-1).run,"bash scripts/ci.sh ${{ matrix.suite }}");
   assert(!jobs.consumer["continue-on-error"]);
