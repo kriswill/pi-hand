@@ -7,6 +7,7 @@ import type { JsonAgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import { continuation, continuationText, isHandoff } from "./dev-handoff.ts";
 import type { Conversation } from "./view.ts";
 import { EarlierCalls } from "./earlier-calls.ts";
+import { outcome } from "./compaction.ts";
 
 type Message = Extract<
   JsonAgentSessionEvent,
@@ -71,7 +72,12 @@ export class Run {
   readonly earlier = new EarlierCalls();
   phase = "Thinking";
   queued = 0;
-  compacting = false;
+  // Pi has accepted a prompt and is about to begin its run.
+  starting = false;
+  // By request, until Pi's reply, and by Pi's own events.
+  private requested = false;
+  private summarizing = false;
+  private since?: number;
   private outcome = "";
   private input = 0;
   private cached = 0;
@@ -92,15 +98,29 @@ export class Run {
   get busy() {
     return this.started !== undefined;
   }
+  get compacting() {
+    return this.requested || this.summarizing;
+  }
+  // Without a run, Pi refuses prompts until the compaction is over.
+  get compactingAlone() {
+    return this.compacting && !this.busy;
+  }
+  // Something is going on that Escape stops.
+  get working() {
+    return this.busy || this.compacting;
+  }
   get elapsed() {
-    return this.started === undefined
-      ? 0
-      : (performance.now() - this.started) / 1000;
+    const start = this.started ?? this.since;
+    return start === undefined ? 0 : (performance.now() - start) / 1000;
   }
   get activityPhase() {
-    return this.tools ? "Running" : this.phase;
+    return this.tools ? "Running" : this.compacting ? "Compacting" : this.phase;
   }
   get turnTokens() {
+    // Those of the last run are not this compaction's.
+    if (this.compactingAlone) {
+      return { fresh: 0, cached: 0, written: 0, output: 0 };
+    }
     return {
       fresh: this.input + (this.partial?.input ?? 0),
       cached: this.cached + (this.partial?.cacheRead ?? 0),
@@ -236,6 +256,7 @@ export class Run {
   event(e: JsonAgentSessionEvent) {
     switch (e.type) {
       case "agent_start":
+        this.starting = false;
         if (!this.busy) {
           this.input = this.cached = this.written = 0;
           this.tokens = 0;
@@ -262,11 +283,21 @@ export class Run {
         this.message(e.message);
         break;
       case "agent_settled":
+        this.starting = false;
         return this.settle(e.aborted);
       default:
         this.activity(e);
     }
     return undefined;
+  }
+  compact(requested: boolean) {
+    this.requested = requested;
+    this.time();
+  }
+  private time() {
+    this.since = this.compacting
+      ? (this.since ?? performance.now())
+      : undefined;
   }
   private settle(aborted: boolean) {
     if (!this.busy) {
@@ -301,16 +332,17 @@ export class Run {
         this.phase = `Retrying ${e.attempt}/${e.maxAttempts}`;
         break;
       case "compaction_start":
-        this.compacting = true;
-        this.phase = "Compacting";
+        this.summarizing = true;
+        this.time();
         break;
-      case "compaction_end":
-        this.compacting = false;
-        if (e.errorMessage) {
-          this.chat.note(e.errorMessage, true);
-        }
+      case "compaction_end": {
+        this.summarizing = false;
+        this.time();
+        const { text, error } = outcome(e);
+        this.chat.note(text, error);
         this.phase = "Thinking";
         break;
+      }
       case "auto_retry_end":
         if (e.finalError) {
           this.chat.retryEnded(e.finalError);

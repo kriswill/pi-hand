@@ -109,6 +109,7 @@ tui/bun-update.ts
 tui/checkpoint.ts
 tui/client.ts
 tui/commands.ts
+tui/compaction.ts
 tui/confirmation.ts
 tui/copy.ts
 tui/dev-handoff.ts

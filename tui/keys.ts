@@ -250,13 +250,13 @@ export class Keys {
     return true;
   }
   private stop() {
-    const { api, run } = this.client;
+    const { run, session } = this.client;
     this.controls.playback.cancel();
-    if (!run.busy) {
+    if (!run.working) {
       return false;
     }
     this.queue?.stop();
-    api.send({ type: "abort" });
+    session.compaction.abort(this.client);
     return true;
   }
   private interrupt() {
@@ -292,7 +292,7 @@ export class Keys {
       this.interrupt();
     } else if (
       matchesKey(data, "escape") &&
-      (run.busy || this.windows) &&
+      (run.working || this.windows) &&
       !editor.isShowingAutocomplete()
     ) {
       return this.stop();

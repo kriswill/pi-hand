@@ -58,6 +58,11 @@ const local = [
     "recover",
     "recover a draft · parked imports from another session",
   ],
+  [
+    "Conversation",
+    "compact",
+    "have the model summarize earlier messages: /compact [GUIDANCE]",
+  ],
   ["Session", "new", "start a new session in this directory"],
   ["Session", "resume", "browse saved sessions and forks for this project"],
   ["Session", "rename", "give this session a title: /rename TITLE"],
@@ -89,6 +94,7 @@ const reserved = new Set<string>([
   "sync",
 ]);
 const acceptsArgs = new Set([
+  "/compact",
   "/theme",
   "/recover",
   "/image",

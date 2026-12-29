@@ -68,7 +68,7 @@ export function sendFollowUp(
   data: string,
 ) {
   const { editor, run, session, chat } = client;
-  if (isKeyRepeat(data) || !run.busy || covered(client, drafts)) {
+  if (isKeyRepeat(data) || !run.working || covered(client, drafts)) {
     return;
   }
   const text = editor.getExpandedText();

@@ -7,6 +7,7 @@ import {
 import type { Edit } from "../src/client-channel.ts";
 import type { Client, Controls } from "./client.ts";
 import type {
+  RpcResponse,
   RpcExtensionUIRequest,
   JsonAgentSessionEvent,
 } from "@earendil-works/pi-coding-agent";
@@ -64,12 +65,7 @@ export class Events {
     if (e.type === "extension_error") {
       chat.note(`Extension error (${e.event}): ${e.error}`, true);
     } else if (e.type === "response") {
-      if (
-        !session.shell.receive(this.client, e, () =>
-          this.controls.stats.schedule(),
-        ) &&
-        !this.sync.response(e)
-      ) {
+      if (!this.response(e)) {
         return;
       }
     } else if (e.type === "extension_ui_request") {
@@ -83,8 +79,26 @@ export class Events {
     this.controls.queue?.observe(
       e.type === "agent_settled" ? e.aborted : undefined,
     );
-    clock(run.busy && !dialog.active && !session.closing);
+    clock(run.working && !dialog.active && !session.closing);
     redraw();
+  }
+
+  // False if nothing here waited for it.
+  private response(e: RpcResponse) {
+    const { client } = this;
+    const { run, session } = client;
+    if (
+      e.command === "prompt" &&
+      e.success &&
+      e.data.disposition === "started"
+    ) {
+      run.starting = true;
+    }
+    return (
+      session.shell.receive(client, e, () => this.controls.stats.schedule()) ||
+      session.compaction.receive(client, e) ||
+      this.sync.response(e)
+    );
   }
 
   private previewEvent(e: Event) {
@@ -240,6 +254,7 @@ export class Events {
       devHandoff?.observe(e.message);
       stats.schedule();
     }
+    session.compaction.observe(this.client, e);
     const outcome = run.event(e);
     this.activity(e);
     playback.advance(e);
@@ -256,7 +271,7 @@ export class Events {
     }
   }
   private activity(e: JsonAgentSessionEvent) {
-    const { status } = this.client;
+    const { status, run } = this.client;
     const { stats } = this.controls;
     if (e.type === "entry_appended" && e.entry.type === "usage") {
       stats.schedule();
@@ -265,6 +280,12 @@ export class Events {
       stats.pressure.cancel();
       this.sync.checkCommandOwner();
       status("working");
+    }
+    if (e.type === "compaction_start") {
+      status("working");
+    }
+    if (e.type === "compaction_end" && !run.working) {
+      status(e.errorMessage ? "error" : "done");
     }
     if (e.type === "compaction_end" && !e.errorMessage && !e.aborted) {
       stats.pressure.reset();

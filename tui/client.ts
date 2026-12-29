@@ -1,6 +1,7 @@
 import { WaitingQueue } from "./waiting.ts";
 import { QueueControls } from "./queue-controls.ts";
 import { Shell } from "./shell.ts";
+import { Compaction } from "./compaction.ts";
 import type { Workspace } from "../src/client-channel.ts";
 import {
   CombinedAutocompleteProvider,
@@ -70,6 +71,7 @@ export type Reply<C extends RpcResponse["command"]> = Extract<
 class Session {
   queue?: QueueControls;
   readonly shell = new Shell();
+  readonly compaction = new Compaction();
   state?: RpcSessionState;
   observedSession?: string;
   trustedSession?: Workspace;
@@ -142,8 +144,8 @@ function createClient(
     (reply) => api.send(reply),
     () => {
       ui.setFocus(editor);
-      clock(run.busy && !session.closing);
-      status(run.busy ? "working" : "idle");
+      clock(run.working && !session.closing);
+      status(run.working ? "working" : "idle");
       redraw();
     },
     { ...dialogExtras(session), tell: (text) => chat.note(text) },
@@ -263,7 +265,7 @@ function stopWork(
   if (dialog.active) {
     dialog.cancel();
   }
-  if (run.busy) {
+  if (run.working) {
     api.send({ type: "abort" });
   }
   if (session.shell.running) {
@@ -287,7 +289,9 @@ function input(
         ? ""
         : run.busy
           ? "Write to the model; it reads this before its next step"
-          : "Ask anything · / commands · @ files",
+          : run.compacting
+            ? "Write the next prompt; it is sent after the compaction"
+            : "Ask anything · / commands · @ files",
     pending,
   );
   const menu = new CommandMenu(() => terminal.rows);
