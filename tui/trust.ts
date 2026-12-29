@@ -1,15 +1,14 @@
-// Every launcher calls this once it knows the options, before a client starts.
-import { settleTrust } from "../src/config/trust.ts";
+// What a client has to ask before it starts Pi, once the options are known.
+import { questionFor } from "../src/config/trust.ts";
 import { options } from "./options.ts";
 
-/** False if the user wants to leave. */
-export function mayStart(args: ReadonlyArray<string>) {
+export function trustQuestion(args: ReadonlyArray<string>) {
   let checked: Array<string>;
   try {
     checked = options([...args]).args;
   } catch {
-    // The client says what is wrong with them, and does not start either.
-    return true;
+    // The client says what is wrong with them, and does not start Pi.
+    return undefined;
   }
-  return settleTrust(checked, process.cwd());
+  return questionFor(checked, process.cwd());
 }

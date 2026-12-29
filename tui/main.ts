@@ -26,7 +26,9 @@ import type { Options } from "./rpc.ts";
 import { demo, options, usage } from "./options.ts";
 import { clean } from "./view.ts";
 import { wire } from "./client.ts";
-import { mayStart } from "./trust.ts";
+import { questionFor } from "../src/config/trust.ts";
+import { repeatAnswer } from "../src/config/trusted.ts";
+import { askTrust } from "./trust-dialog.ts";
 import { readBoot } from "./restart.ts";
 import { prepare } from "../src/config/launch.ts";
 
@@ -254,10 +256,7 @@ if (args.length === 1 && args[0] === "--version") {
 } else {
   const chosen = await settle();
   if (chosen && process.stdin.isTTY && process.stdout.isTTY) {
-    // start.ts has already asked for bun start.
-    if (checkoutLauncher || mayStart(args)) {
-      await interactive(chosen.pin);
-    }
+    await interactive(chosen.pin);
   } else if (chosen) {
     console.error("pi-hand requires an interactive terminal.");
     process.exitCode = 1;
@@ -302,6 +301,13 @@ async function interactive(pin?: string) {
   }
 }
 
+// A live reload goes on with what the user answered.
+async function trusted({ args: checked, cwd }: Options) {
+  const question =
+    checkoutLauncher && boot.reloadId ? undefined : questionFor(checked, cwd);
+  return !question || askTrust(question);
+}
+
 async function attempt(
   config: Options,
   sandbox: boolean,
@@ -333,6 +339,9 @@ async function runSessions(
   pending: { recovery?: ReloadDraft },
 ) {
   let signedIn: boolean | undefined;
+  if (!sandbox && !(await trusted(config))) {
+    return;
+  }
   for (;;) {
     const result = await attempt(config, sandbox, signedIn, pending.recovery);
     if (result === "retry") {
@@ -341,6 +350,7 @@ async function runSessions(
     if (result === "cancel") {
       break;
     }
+    repeatAnswer();
 
     if (result && "reconnect" in result) {
       pending.recovery = result.draft;

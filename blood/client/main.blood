@@ -19,7 +19,7 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, jobs: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     if !leaving { want_pictures(mut a) }
     settle(mut a, sessions_at, theme_at, jobs)
     // While the terminal still shows this screen: the pictures belong to it.
@@ -27,6 +27,7 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
     if std.mem.replace(mut a.chat.wants_reload, false) && a.dev { a.for_parent.push("{\"type\":\"build\"}") }
+    if !a.trust.is_empty() && !a.told_trust && a.dev { a.for_parent.push("{\"trust\":${std.json.encode<str>(a.trust)}}") }
     for line in a.for_parent { std.sys.Stdio.eprintln("$MARK$line") }
     a.for_parent.clear()
     if !a.for_terminal.is_empty() {
@@ -37,6 +38,10 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
             a.upload = .None
         }
         a.for_terminal.clear()
+    }
+    if !a.trust.is_empty() && !a.told_trust {
+        a.told_trust = true
+        let _ = gate.try_send(a.trust.clone())
     }
     let next = if a.deadline == 0 { std.u64.MAX } else { a.deadline }
     if a.copied_until != 0 { next = std.num.min(next, a.copied_until) }
@@ -96,7 +101,7 @@ fn canvas(usual: Canvas) -> Canvas needs { std.os.Libc } {
 }
 
 /// One run of the client with one Pi.
-fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let config = tui.RunConfig { title: "pi-hand" }
     let caps = terminal.caps_from_env()
     app.mux = caps.mux
@@ -115,6 +120,10 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
     defer std.sync.Channel.release(move outbox)
     let jobs = std.sync.Channel.new<Ask>(0)
     defer std.sync.Channel.release(move jobs)
+    // Pi starts when the user has answered.
+    let gate = std.sync.Channel.new<str>(0)
+    defer std.sync.Channel.release(move gate)
+    let asks = !app.trusting.is_empty()
     let at = site.sessions_at.clone()
     let theme_at = site.theme_at.clone()
     app.chat.start()
@@ -122,21 +131,22 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
     // When the link is to wake the screen. 0 is never.
     let alarm = std.sync.Atomic.new(0u64)
     let env = site.env.clone()
+    if !trust.is_empty() { env.push("PI_HAND_TRUST=$trust") }
     let dev = app.dev
-    flush(mut app, alarm, outbox, at, theme_at, jobs, false)
+    flush(mut app, alarm, outbox, at, theme_at, jobs, gate, false)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
     let idle = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move idle)
     scope {
-        let link = fork { run_pi(program, args, env, inbox, outbox, waker, pid, alarm, done) }
+        let link = fork { run_pi(program, args, env, inbox, outbox, waker, pid, alarm, asks, gate, done) }
         let helper = fork { work(site, jobs, inbox, waker, idle) }
         let ear = fork { if dev { hear_parent(inbox, waker, outbox) } }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v); after_frame(mut s, alarm) },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, jobs, next is .Quit); next } },
-            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, jobs, next is .Quit); next } },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, jobs, gate, next is .Quit); next } },
+            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, jobs, gate, next is .Quit); next } },
         )
         // Only if the terminal ended it: nobody could tell the pictures to go before.
         forget_pictures(mut app)
@@ -153,7 +163,7 @@ fn interactive(program: str, args: Vec<str>, site: Site, move app: App) -> Ended
         // Nothing can interrupt a read from a disk that is gone. Pi has ended by now.
         if !idle.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
         std.tasks.Task.join_ok(move helper)
-        Ended { status, leaving: app.leaving.clone(), handover: handover(app), session: to_resume(app) }
+        Ended { status, trust: app.trust.clone(), leaving: app.leaving.clone(), handover: handover(app), session: to_resume(app) }
     }
 }
 
@@ -166,11 +176,14 @@ struct Given {
     extension: str,
     /// The settings files that this session may read, for our extension alone.
     settings: str,
+    /// What to ask before Pi starts, as JSON, and then what the user answered.
+    ask: str,
+    trust: str,
     /// How the user started pi-hand, ready for a shell.
     command: str,
 }
 
-fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND", "PI_HAND_DEV"] }
+fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_ASK_TRUST", "PI_HAND_TRUST", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND", "PI_HAND_DEV"] }
 
 /// The program is Bun when Pi is a script. The project's .env and bunfig.toml are not ours.
 fn through_bun(script: str) -> Vec<str> { ["--no-env-file", if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }, script.clone()] }
@@ -180,12 +193,12 @@ fn given() -> Option<Given> needs { std.sys.Env } {
     .Some(Given {
         program: std.sys.Env.var("PI_HAND_PI") ?? "pi",
         before: match std.sys.Env.var("PI_HAND_PI_ENTRY") { .Some(entry) => through_bun(entry), .None => [] },
-        extension, settings: std.sys.Env.var("PI_HAND_SETTINGS") ?? "", command: std.sys.Env.var("PI_HAND_COMMAND") ?? "",
+        extension, settings: std.sys.Env.var("PI_HAND_SETTINGS") ?? "", ask: std.sys.Env.var("PI_HAND_ASK_TRUST") ?? "", trust: std.sys.Env.var("PI_HAND_TRUST") ?? "", command: std.sys.Env.var("PI_HAND_COMMAND") ?? "",
     })
 }
 
 /// How a run of the client ended.
-struct Ended { status: i32, leaving: Leaving, handover: str, session: Option<(str, str)> }
+struct Ended { status: i32, trust: str, leaving: Leaving, handover: str, session: Option<(str, str)> }
 
 /// The session can be opened again: it is known, and has something in it.
 fn to_resume(a: App) -> Option<(str, str)> {
@@ -252,8 +265,11 @@ fn without_extensions(line: str) -> bool needs { std.sys.Stdio } fails { std.sys
 
 enum End { Quit, Broken, Conflict { line: str }, Reload }
 
+/// Keys that come this soon were typed before the question about trust could be read.
+const SETTLING: u64 = 400_000_000
+
 /// Runs the client until the user quits: signing in ends one run, and the next goes on.
-fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
     let signed_in: Option<bool> = .None
     loop {
         let own = l.args.clone()
@@ -271,8 +287,16 @@ fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { 
         app.look = read_theme(site.theme_at)
         app.ground_light = theme.light_ground(std.sys.Env.var("COLORFGBG") ?? "")
         app.mono = (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb"
-        let end = interactive(g.program, args, site, move app)
+        app.ask_trust(g.ask)
+        if !g.ask.is_empty() { app.quiet_until = std.sys.Clock.now() + SETTLING }
+        let end = interactive(g.program, args, g.trust, site, move app)
         if end.status != 0 { return .Broken }
+        if !end.trust.is_empty() {
+            g.ask = ""
+            g.trust = end.trust.clone()
+        }
+        // Pi has not saved it if it did not start.
+        if !(end.leaving is .Conflict { .. }) { g.trust = repeated_trust(g.trust) }
         match end.leaving {
             .Quit => {
                 if end.session is .Some(s) { offer_resume(g, l, site, s)? }
@@ -291,18 +315,18 @@ fn rounds(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { 
 /// Keeps Ctrl+C from ending the client while Pi signs in. The client reads the key itself,
 /// so it only matters there. Linux blocks the signal per thread: this has to come before
 /// the client starts any.
-fn guarded(g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+fn guarded(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
     let watcher = std.sys.Signals.open([.Int])?
-    let end = try rounds(g, site, l, expected)
+    let end = try rounds(mut g, site, l, expected)
     // One that was for Pi must not end the client now.
     while ((try std.sys.Signals.try_recv(watcher)).ok() ?? .None).is_some() {}
     std.sys.SignalWatcher.close(move watcher)?
     end?
 }
 
-fn session(g: Given, site: Site, move l: launch.Launch, expected: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+fn session(mut g: Given, site: Site, move l: launch.Launch, expected: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
     loop {
-        let line = match guarded(g, site, l, expected)? {
+        let line = match guarded(mut g, site, l, expected)? {
             .Quit => return 0
             .Broken => return 1
             .Reload => return AGAIN
@@ -363,6 +387,6 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
             std.sys.Stdio.eprintln("pi-hand requires an interactive terminal.")
             return 1
         }
-        session(g, site, move l, expected)?
+        session(mut g, site, move l, expected)?
     }
 }

@@ -1,0 +1,21 @@
+/// Whether to trust the folder, before Pi starts: Pi itself would not ask. The words come
+/// from src/config/trust.ts, and our extension gives Pi the answer.
+namespace client
+
+/// Shows the question that the launcher settled, if there is one.
+pub fn App.ask_trust(mut a: App, given: str) {
+    let c = std.json.Cursor.new(if given.is_empty() { "{}" } else { given })
+    a.trusting = string(c, "folder")
+    if a.trusting.is_empty() { return }
+    a.chat.asked = .Some(chat.Question { id: "", title: string(c, "title"), message: string(c, "text"), options: strings(c, "options"), sure: false, limit: 0 })
+}
+
+/// The answers in the order of the options, as `answer` in src/config/trusted.ts.
+fn settle_trust(mut a: App, picked: u64) {
+    a.trust = "{\"folder\":${std.json.encode<str>(a.trusting)},\"trusted\":${picked < 2},\"remember\":${picked == 0}}"
+    a.trusting = ""
+    a.chat.asked = .None
+}
+
+/// For the next Pi of this run. The user may have changed what is saved since.
+fn repeated_trust(given: str) -> str { given.replace("\"remember\":true", "\"remember\":false") }

@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { prepare } from "../src/config/launch.ts";
 import { bunFlags } from "../tui/platform.ts";
-import { mayStart } from "../tui/trust.ts";
+import { trustQuestion } from "../tui/trust.ts";
 import { nativeEnv, shellCommand } from "./native-env.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -51,13 +51,11 @@ async function main() {
     );
     return;
   }
-  if (!mayStart(chosen.args)) {
-    return;
-  }
   await become(
     [client, ...chosen.args],
     nativeEnv({
       pin: chosen.pin,
+      ask: trustQuestion(chosen.args),
       extension: "src/standalone.ts",
       command: shellCommand(join(import.meta.dir, "native.ts"), client),
     }),

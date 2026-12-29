@@ -74,11 +74,17 @@ const keyCodes = new Map([
   ["C-c", "\u0003"],
 ]);
 
+/** One emulator leaves out empty rows at the end, and so miscounts those at the top. */
+const inner = (text: string) => text.replaceAll(/^\n+|\n+$/gu, "");
 function watch(readers: Array<Reader>, listeners: Set<() => void>) {
   let last = "";
   function screen() {
     const [first, second] = readers.map((reader) => reader.text());
-    if (first !== undefined && second !== undefined && first !== second) {
+    if (
+      first !== undefined &&
+      second !== undefined &&
+      inner(first) !== inner(second)
+    ) {
       throw Error(`The emulators disagree:\n${first}\n--- and ---\n${second}`);
     }
     last = first ?? last;

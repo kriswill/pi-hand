@@ -291,9 +291,9 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       const begin = () => start(model);
       if (process.platform !== "win32") {
         await during(await begin(), async ({ keys, waitFor, exit }) => {
-          await waitFor("Type 1, 2 or 3");
+          await waitFor("Do you trust this folder?");
           keys("C-c");
-          assert.notEqual(await exit(5000), undefined);
+          assert.equal(await exit(5000), 0);
         });
         assert.ok(!ran(), "Pi started");
       }
@@ -304,13 +304,19 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       ] as const) {
         await during(await begin(), async (terminal) => {
           const { keys, waitFor } = terminal;
-          await waitFor("Type 1, 2 or 3");
-          await waitFor(box.cwd);
-          // Enter alone chooses nothing.
+          await waitFor("Do you trust this folder?");
+          await waitFor("3. No, continue without them");
+          // What was typed before it could be read. Enter alone chooses nothing.
+          keys("1", "Enter");
+          await Bun.sleep(500);
           keys("Enter");
-          await waitFor(/Type 1, 2 or 3.*\n.*Type 1, 2 or 3/u);
+          await Bun.sleep(200);
+          assert.ok(!terminal.screen().includes("❯"), "Something is chosen");
           assert.ok(!ran(), "Pi started");
-          keys(key, "Enter");
+          keys(key);
+          await waitFor(`❯ ${key}. `);
+          keys("Enter");
+          await waitFor("Do you trust this folder?", true);
           await waitFor(/Enter sends|Ask anything/u);
           if (key === "2") {
             await hop(terminal);

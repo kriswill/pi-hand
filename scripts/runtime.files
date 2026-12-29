@@ -189,6 +189,7 @@ tui/status.ts
 tui/submit.ts
 tui/syntax.ts
 tui/theme.ts
+tui/trust-dialog.ts
 tui/trust.ts
 tui/update.ts
 tui/view-images.ts

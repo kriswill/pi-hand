@@ -5,6 +5,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { nativeEnv } from "../dev/native-env.ts";
+import type { TrustQuestion } from "../src/config/trust.ts";
+import { answerName, repeatAnswer } from "../src/config/trusted.ts";
 import { field, objectJSON } from "../src/values.ts";
 import type { Json } from "../src/values.ts";
 
@@ -69,15 +71,20 @@ type Next = {
   draft: string;
   note: string;
 };
+type Settled = {
+  pin?: string | undefined;
+  /** For the first client. The next ones get the answer. */
+  ask?: TrustQuestion | undefined;
+};
 function start(
   binary: string,
   args: Array<string>,
-  pin: string | undefined,
+  { pin, ask }: Settled,
   heard: (message: object) => void,
 ) {
   const child = Bun.spawn([binary, ...args], {
     env: {
-      ...nativeEnv({ pin, extension, command: "bun start --native" }),
+      ...nativeEnv({ pin, ask, extension, command: "bun start --native" }),
       PI_HAND_DEV: "1",
     },
     stdio: ["inherit", "inherit", "pipe", "pipe"],
@@ -218,7 +225,7 @@ class Dev {
   constructor(
     private readonly folder: string,
     private readonly args: Array<string>,
-    private readonly pin?: string,
+    private readonly settled: Settled,
   ) {
     this.builds = new Builds(this.blood, folder, (message) =>
       this.client?.tell(message),
@@ -227,6 +234,11 @@ class Dev {
   private heard(message: object) {
     const file = field(message, "file");
     const draft = field(message, "draft");
+    const trust = field(message, "trust");
+    if (typeof trust === "string") {
+      this.settled.ask = undefined;
+      process.env[answerName] = trust;
+    }
     if (field(message, "type") === "build") {
       this.builds.request("Reload requested");
     } else if (typeof file === "string" && typeof draft === "string") {
@@ -235,7 +247,7 @@ class Dev {
   }
   private async play({ binary, args, draft, note }: Next) {
     this.handover = undefined;
-    this.client = start(binary, args, this.pin, (message) => {
+    this.client = start(binary, args, this.settled, (message) => {
       this.heard(message);
     });
     if (draft) {
@@ -246,6 +258,7 @@ class Dev {
     }
     const code = await this.client.exited;
     await this.client.listening;
+    repeatAnswer();
     return code;
   }
   /** What to run after a client has ended, or nothing if the user is done. */
@@ -307,7 +320,7 @@ class Dev {
   }
 }
 
-export async function devNative(args: Array<string>, pin?: string) {
+export async function devNative(args: Array<string>, settled: Settled) {
   if (process.platform === "win32") {
     throw Error(
       "bun start --native does not work on Windows yet. Build the client and use dev/native.ts.",
@@ -315,7 +328,7 @@ export async function devNative(args: Array<string>, pin?: string) {
   }
   const folder = await mkdtemp(join(tmpdir(), "pi-hand-native-"));
   try {
-    process.exitCode = await new Dev(folder, args, pin).run();
+    process.exitCode = await new Dev(folder, args, settled).run();
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

@@ -4,6 +4,8 @@
 namespace client
 
 const CARD: u16 = 100
+/// The question about trust, as wide as today's client has it.
+const FIRST: u16 = 68
 const NARROWEST: u16 = 32
 
 fn close_question(mut a: App) {
@@ -14,7 +16,7 @@ fn close_question(mut a: App) {
 }
 
 fn answer_question(mut a: App, picked: Option<u64>) {
-    a.chat.answer(picked)
+    if a.trusting.is_empty() { a.chat.answer(picked) } else if picked is .Some(i) { settle_trust(mut a, i) }
     close_question(mut a)
 }
 
@@ -30,6 +32,8 @@ fn watch_question(mut a: App) {
 
 /// Every key goes to the question while there is one.
 fn question_key(mut a: App, code: u32, mods: u8) -> tui.Action {
+    if code == terminal.KEY_ESCAPE && !a.trusting.is_empty() { return .Quit }
+    if a.now < a.quiet_until { return .Redraw }
     if code == terminal.KEY_ESCAPE {
         answer_question(mut a, .None)
         return .Redraw
@@ -82,8 +86,10 @@ fn parts(q: chat.Question) -> (str, str) {
 }
 
 fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
-    let size = std.num.min(CARD, std.num.max(v.width(), 2) - 2)
-    let body = (std.num.max(size, 8) - 4).to_u64()
+    let first = !a.trusting.is_empty()
+    let size = std.num.min(if first { FIRST } else { CARD }, std.num.max(v.width(), 2) - 2)
+    let side: u8 = if first { 2 } else { 1 }
+    let body = (std.num.max(size, 8) - 2 - 2 * side.to_u16()).to_u64()
     let (title, message) = parts(q)
     // The border, two blank rows and the keys.
     let needs = 5 + height(title, body) + height(message, body)
@@ -93,29 +99,39 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
         a.typed = ""
         a.picked = if q.sure { .Some(0) } else { .None }
         v.col(tui.Box { width: .Fill }) { mut v =>
-            v.text(if v.width() < NARROWEST { "Esc cancels · Needs $NARROWEST columns" } else { "Esc cancels · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
+            let leave = if first { "Esc quits" } else { "Esc cancels" }
+            v.text(if v.width() < NARROWEST { "$leave · Needs $NARROWEST columns" } else { "$leave · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
             v.text("Input blocked. Resize to review.", .{ wrap: true, width: .Fill })
         }
         return
     }
     let picked = a.picked
+    let accent = styled(a, ink.plain(.Accent))
+    let bright = styled(a, ink.Style { ink: .Accent, bold: true })
+    let faint = styled(a, ink.plain(.Muted))
+    let headed = first && needs + 2 <= v.height().to_i64()
+    let airy = first && needs + 4 <= v.height().to_i64()
     v.col(tui.Box { width: .Fill, height: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.col(tui.Box { width: .Fixed(size), border: .Rounded, padding: tui.Insets.x(1) }) { mut v =>
-            v.text_untrusted(title, .{ width: .Fill, wrap: true, bold: true })
+        if headed {
+            v.rich(.{ width: .Fixed(size) }) { mut v => v.span(" π pi-hand", bright) }
+            v.text(" ")
+        }
+        v.col(tui.Box { width: .Fixed(size), border: .Rounded, border_color: if first { accent.foreground } else { tui.Color {} }, padding: if airy { tui.Insets.xy(side, 1) } else { tui.Insets.x(side) } }) { mut v =>
+            v.text_untrusted(title, .{ width: .Fill, wrap: true, bold: true, foreground: if first { accent.foreground } else { tui.Color {} } })
             v.text(" ")
             v.text_untrusted(message, .{ width: .Fill, wrap: true })
             v.text(" ")
             if q.sure {
-                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false) } }
+                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false, faint, tui.Color {}) } }
             } else {
-                for i in 0..q.options.len() { option(mut v, q, i, picked, true) }
+                for i in 0..q.options.len() { option(mut v, q, i, picked, true, faint, if first { accent.foreground } else { tui.Color {} }) }
             }
         }
-        v.text(if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
+        v.text(if q.sure { "← → choose · Enter select · Esc cancel" } else { if first { "↑↓ choose · Enter select · Esc quit" } else { "↑↓ choose · Enter select · Esc cancel" } }, .{ dim: true })
     }
 }
 
-fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, wide: bool) {
+fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, wide: bool, faint: tui.Style, chosen: tui.Color) {
     let on = picked == .Some(i)
     let name = q.options[i].clone()
     if !wide {
@@ -127,8 +143,13 @@ fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, w
     }
     v.row(tui.Box { width: .Fill }) { mut v =>
         let number = if i < 9 { "${i + 1}. " } else { "   " }
-        v.text(if on { "❯ $number" } else { "  $number" }, .{ bold: on })
-        v.text_untrusted(name, .{ width: .Fill, wrap: true, bold: on })
+        v.text(if on { "❯ $number" } else { "  $number" }, .{ bold: on, foreground: if on { chosen } else { tui.Color {} } })
+        // What it means, on a line of its own.
+        let end = std.text.find(name, "\n") ?? name.len()
+        v.col(tui.Box { width: .Fill }) { mut v =>
+            v.text_untrusted(name[..end], .{ width: .Fill, wrap: true, bold: on, foreground: if on { chosen } else { tui.Color {} } })
+            if end < name.len() { v.text_untrusted(name[end + 1..], .{ width: .Fill, wrap: true, foreground: faint.foreground, dim: faint.dim }) }
+        }
         v.on_click(.Answered { option: i })
     }
 }

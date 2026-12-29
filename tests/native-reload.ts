@@ -109,8 +109,11 @@ async function reloaded(title: string) {
   await waitFor(/Enter sends/u);
 }
 try {
-  await waitFor("Type 1, 2 or 3", false, 30_000);
-  keys("2", "Enter");
+  await waitFor("Do you trust this folder?", false, 30_000);
+  await Bun.sleep(500);
+  keys("2");
+  await waitFor("❯ 2. ");
+  keys("Enter");
   await waitFor("Enter sends", false, 30_000);
   fixture.reply = "REPLY ONE";
   keys("one", "Enter");

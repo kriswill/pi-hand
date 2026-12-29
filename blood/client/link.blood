@@ -151,12 +151,29 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
     }
 }
 
+/// Pi waits for what the user says about trust. None if they quit instead.
+fn await_answer(gate: std.sync.Channel<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) -> Option<str> needs { std.sys.Clock, terminal.TermWakeSys } {
+    while !outbox.is_closed() {
+        if gate.recv_timeout(POLL) is .Ok(answer) { return .Some(answer) }
+        let _ = ring(alarm, inbox, waker)
+    }
+    .None
+}
+
 /// Runs Pi to its end. Closing its input asks it to finish, then SIGTERM does, and
 /// only then is it killed. Sets `pid` while Pi runs and signals `done` at the end.
-pub fn run_pi(program: str, args: Vec<str>, env: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, pid: std.sync.Atomic<u64>, alarm: std.sync.Atomic<u64>, done: std.sync.WaitFlag) needs { std.sys.Clock, std.sys.Process, terminal.TermWakeSys } {
+pub fn run_pi(program: str, args: Vec<str>, env: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, pid: std.sync.Atomic<u64>, alarm: std.sync.Atomic<u64>, asks: bool, gate: std.sync.Channel<str>, done: std.sync.WaitFlag) needs { std.sys.Clock, std.sys.Process, terminal.TermWakeSys } {
+    let own = env.clone()
+    if asks {
+        let .Some(answer) = await_answer(gate, inbox, outbox, waker, alarm) else {
+            done.notify_all()
+            return
+        }
+        own.push("PI_HAND_TRUST=$answer")
+    }
     let command = std.sys.command(program)
     command.args = args.clone()
-    command.env = .Some(env.clone())
+    command.env = .Some(move own)
     let started = try std.sys.spawn_io(command, std.sys.SpawnOptions {
         stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: false,
     })

@@ -1,12 +1,22 @@
-// What the user answered when our launcher asked about trust. Pi's own --approve would
-// hold for every folder that the run opens later. This holds for the one they were shown.
+// What the user answered when we asked whether to trust a folder. Pi's own --approve
+// would hold for every folder that the run opens later. This holds for the one they saw.
 import { realpathSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { field, objectJSON } from "../values.ts";
 
 export const answerName = "PI_HAND_TRUST";
-export const answer = (folder: string, trusted: boolean) =>
-  JSON.stringify({ folder: realpathSync(folder), trusted });
+/** The three answers, in the order of the options in trust.ts. */
+export const answer = (folder: string, picked: number) =>
+  JSON.stringify({ folder, trusted: picked < 2, remember: picked === 0 });
+/** For the next Pi of this run. The user may have changed what is saved since. */
+export const repeated = (given: string) =>
+  JSON.stringify({ ...objectJSON(given), remember: false });
+export function repeatAnswer() {
+  const given = process.env[answerName];
+  if (given) {
+    process.env[answerName] = repeated(given);
+  }
+}
 
 /** Gives Pi the answer when it decides about that folder, and no other. */
 export function answerTrust(
@@ -21,13 +31,17 @@ export function answerTrust(
   }
   const said = objectJSON(given);
   const trusted = field(said, "trusted");
-  pi.on("project_trust", ({ cwd }) => ({
-    trusted:
-      typeof trusted === "boolean" &&
-      field(said, "folder") === realpathSync(cwd)
-        ? trusted
-          ? "yes"
-          : "no"
-        : "undecided",
-  }));
+  pi.on("project_trust", ({ cwd }) => {
+    if (
+      typeof trusted !== "boolean" ||
+      field(said, "folder") !== realpathSync(cwd)
+    ) {
+      return { trusted: "undecided" };
+    }
+    // Pi saves it where its own question does.
+    return {
+      trusted: trusted ? "yes" : "no",
+      remember: trusted && field(said, "remember") === true,
+    };
+  });
 }
