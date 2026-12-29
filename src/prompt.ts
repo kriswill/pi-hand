@@ -94,12 +94,12 @@ export const protections =
 // with or without telemetry: it must not mention status notes.
 export function compactionHint(edit: boolean, command: boolean) {
   const duty = edit
-    ? "During the work, managing your working context is your job: set aside output you no longer need with pictx. That is not compaction. "
+    ? "During the work, managing your working context is your job: when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction. "
     : "";
   const [person, answer] = command
     ? ["the person, with /compact,", "say so and point to /compact"]
     : ["the person", "say so"];
-  return `${duty}Only Pi, on its own, or ${person} can compact this session; you cannot start it. If asked to compact, ${answer}. Never read, print or repeat anything only to use up context.`;
+  return `${duty}Only Pi, on its own, or ${person} can compact this session; you cannot start it. If asked to compact this session, ${answer}. Never read, print or repeat anything only to use up context.`;
 }
 // What the status notes mean, for a launch with telemetry. It must hold with a
 // line on every call, with occasional notices and with neither.

@@ -28,6 +28,7 @@ import type { RequestBody } from "./fixture.ts";
 import { rpcTurn } from "./pictx-rpc.ts";
 import { pinFor } from "./pins.ts";
 import { required } from "./required.ts";
+import { meanings } from "./signal-meanings.ts";
 import { terminalDriver } from "./terminal-driver.ts";
 
 const home = await realpath(await mkdtemp(join(tmpdir(), "hand-compaction-")));
@@ -46,13 +47,6 @@ const duty = "managing your working context is your job";
 const added =
   /Only Pi, on its own|\/compact|your job|Status notes|LARGE:|REVIEW:|HIGH:/u;
 const notes = /\nStatus notes from pi-hand[^\n]*/u;
-const signals = [
-  "until compact",
-  "LARGE",
-  "REVIEW",
-  "HIGH",
-  "pressure pending",
-];
 const extension = ["-e", join(import.meta.dir, ".."), "--hand"];
 const asked = ["--hand-telemetry"],
   refused = ["--no-hand-telemetry"];
@@ -160,12 +154,12 @@ async function everyPoint() {
     assert.equal(prompt(body), text);
   }
   const lines = calls.map(line);
-  for (const signal of signals) {
+  for (const [signal, meaning] of meanings) {
     assert.ok(
       lines.some((l) => l.includes(signal)),
       `never sent: ${signal}`,
     );
-    assert.ok(text.includes(signal), `unexplained: ${signal}`);
+    assert.match(text, meaning, `unexplained: ${signal}`);
   }
   assert.match(line(after), /context compacted: manual/);
   console.log(`Compaction guidance: ${calls.length} calls, one system prompt`);

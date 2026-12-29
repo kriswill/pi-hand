@@ -88,8 +88,9 @@ export function setupTelemetry(
 
 const notForced: () => boolean = () => false;
 
-// Off by default for now: a line that the next request lacks costs Claude models
-// the cached conversation on every call. See docs/M2.md.
+// Off by default for now: by the provider's documented rules, a line that the
+// next request lacks costs Claude models the cached conversation on every call.
+// Simulated, not measured. See docs/M2.md.
 function registerFlags(pi: ExtensionAPI, optOut: boolean) {
   pi.registerFlag("hand-telemetry", {
     type: "boolean",

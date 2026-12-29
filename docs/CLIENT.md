@@ -92,7 +92,7 @@ If the saved model is unavailable, check `/status` before sending a prompt. Choo
 
 ## Settings
 
-pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands this session offers. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it. It also makes the model responsible for setting aside output it no longer needs, and says that only Pi or you, with `/compact`, can compact the session. A launch with `--hand-telemetry` also explains the [context signals](M2.md#context-signals). `first-call` and `off` leave out all of this.
+pi-hand works without a settings file. In a trusted, saved session with Bash, the default prompt and [editable context](EXTENSION.md#usage-and-context), the model sees a short reference to the `pictx` commands this session offers. It is part of the system prompt in each request. It adds no tool call, message or history entry, and it grants nothing: edits and recall keep their own approvals. `pictx system-prompt` in Bash prints it. It also makes the model responsible for setting aside output it no longer needs, and says that only Pi or you, with `/compact`, can compact the session. A launch with `--hand-telemetry` also explains the [context signals](M2.md#context-signals). `first-call` and `off` leave out these instructions, but not a counter line you asked for.
 
 To change it, create `~/.config/pi-hand/config.toml` (on Windows, `%APPDATA%\pi-hand\config.toml`):
 
