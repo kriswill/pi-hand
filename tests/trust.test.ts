@@ -122,7 +122,9 @@ test("a later Pi of the same run does not save the answer again", () => {
 test("the question says what is there, and cannot write to the terminal", () => {
   const { cwd } = box();
   mkdirSync(join(cwd, ".pi/skills"));
-  expect(question(cwd).text).toContain("its own Pi extensions and skills.");
+  expect(question(cwd).text).toContain(
+    "Its Pi extensions and skills can run code",
+  );
   expect(question("/a\u001b]0;x\u0007b\u202e").text).toStartWith(
     "/a\u{fffd}]0;x\u{fffd}b\u{fffd}\n",
   );

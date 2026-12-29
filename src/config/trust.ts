@@ -129,7 +129,7 @@ export const question = (folder: string): TrustQuestion => ({
   title: "Do you trust this folder?",
   text: `${short(folder)}
 
-It comes with its own Pi ${found(folder)}. Pi can run code from there and install packages, so say yes only if you know who wrote it.`,
+Its Pi ${found(folder)} can run code on your computer.`,
   // In the order of `answer` in trusted.ts.
   options: [
     "Yes, and remember it\nAlso for the folders inside it",

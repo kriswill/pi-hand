@@ -20,6 +20,17 @@ const narrowest = 32;
 const settling = 300;
 const edge = (text: string) => paint("accent", text);
 
+type Layout = { spaced: boolean; airy: boolean; about: boolean };
+const smallest = { spaced: false, airy: false, about: false };
+/** The roomiest that fits is used. `head` is for the program's name above the card. */
+const layouts = [
+  { head: 2, spaced: true, airy: true, about: true },
+  { head: 2, spaced: true, airy: false, about: true },
+  { head: 2, spaced: false, airy: false, about: true },
+  { head: 0, spaced: false, airy: false, about: true },
+  { head: 0, ...smallest },
+];
+
 export class TrustDialog implements Component {
   readonly capturesViewportInput = true;
   /** One is always chosen. The last gives no trust. */
@@ -90,13 +101,13 @@ export class TrustDialog implements Component {
     }
     return { handled: true, render: false };
   }
-  private card(width: number, tight: boolean) {
+  private card(width: number, { spaced, airy, about: explained }: Layout) {
     const body = width - 6;
     const row = (text = "") =>
       `${edge("│")}  ${text}${" ".repeat(Math.max(0, body - visibleWidth(text)))}  ${edge("│")}`;
     const wrap = (text: string, room = body) =>
       wrapTextWithAnsi(clean(text), room);
-    const blank = tight ? [] : [row()];
+    const blank = airy ? [row()] : [];
     const rows = [
       edge(`╭${"─".repeat(width - 2)}╮`),
       ...blank,
@@ -110,6 +121,9 @@ export class TrustDialog implements Component {
       row(),
     ];
     const places = this.question.options.map((option, i) => {
+      if (spaced && i) {
+        rows.push(row());
+      }
       const from = rows.length;
       const [name = "", about = ""] = option.split("\n");
       const on = this.picked === i;
@@ -117,22 +131,20 @@ export class TrustDialog implements Component {
         const lead = line ? "     " : `${on ? "❯" : " "} ${i + 1}. `;
         rows.push(row(paint(on ? "accent" : "text", lead + text)));
       });
-      if (!tight) {
+      if (explained) {
         for (const text of wrap(about, body - 5)) {
           rows.push(row(`     ${paint("muted", text)}`));
         }
       }
       return { from, to: rows.length };
     });
-    const keys =
-      body >= 44
-        ? "↑↓  Choose    Enter  Select    Esc  Quit"
-        : "↑↓   Enter   Esc";
+    const keys = "↑↓ choose · Enter select · Esc quit";
+    const hint = visibleWidth(keys) <= width ? keys : "↑↓ · Enter · Esc";
     rows.push(
-      row(),
-      row(paint("muted", keys)),
       ...blank,
       edge(`╰${"─".repeat(width - 2)}╯`),
+      " ".repeat(Math.floor((width - visibleWidth(hint)) / 2)) +
+        paint("muted", hint),
     );
     return { rows, places };
   }
@@ -143,21 +155,22 @@ export class TrustDialog implements Component {
     const fitting =
       width < narrowest
         ? undefined
-        : [this.card(size, false), this.card(size, true)].find(
-            ({ rows }) => rows.length <= height,
-          );
+        : layouts
+            .map(({ head, ...layout }) => ({
+              head,
+              ...this.card(size, layout),
+            }))
+            .find(({ rows, head }) => rows.length + head <= height);
     if (!fitting) {
       this.picked = this.question.options.length - 1;
       const { length } =
-        width < narrowest ? { length: 0 } : this.card(size, true).rows;
+        width < narrowest ? { length: 0 } : this.card(size, smallest).rows;
       return [
         length ? `Needs ${length} rows` : `Needs ${narrowest} columns`,
         "Esc quits",
       ].map((text) => paint("accent", text.slice(0, width)));
     }
-    const { rows, places } = fitting;
-    // The name of the program above it, if there is room.
-    const head = height >= rows.length + 4 ? 2 : 0;
+    const { rows, places, head } = fitting;
     const top = Math.floor((height - rows.length - head) / 2) + head;
     this.size = size;
     this.left = Math.floor((width - size) / 2);

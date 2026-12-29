@@ -114,7 +114,10 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     let accent = styled(a, ink.plain(.Accent))
     let faint = styled(a, ink.plain(.Muted))
     let headed = first && needs + 2 <= v.height().to_i64()
-    let airy = first && needs + 4 <= v.height().to_i64()
+    // Between the options, and then inside the border.
+    let gaps = q.options.len().to_i64() - 1
+    let spaced = first && needs + 2 + gaps <= v.height().to_i64()
+    let airy = first && needs + 4 + gaps <= v.height().to_i64()
     v.col(tui.Box { width: .Fill, height: .Fill, align: .Center, justify: .Center }) { mut v =>
         if headed {
             v.rich(.{ width: .Fixed(size) }) { mut v => 
@@ -138,7 +141,10 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
             if q.sure {
                 v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false, faint, tui.Color {}) } }
             } else {
-                for i in 0..q.options.len() { option(mut v, q, i, picked, true, faint, if first { accent.foreground } else { tui.Color {} }) }
+                for i in 0..q.options.len() {
+                    if spaced && i > 0 { v.text(" ") }
+                    option(mut v, q, i, picked, true, faint, if first { accent.foreground } else { tui.Color {} })
+                }
             }
         }
         v.text(if q.sure { "← → choose · Enter select · Esc cancel" } else { if first { "↑↓ choose · Enter select · Esc quit" } else { "↑↓ choose · Enter select · Esc cancel" } }, .{ dim: true })
