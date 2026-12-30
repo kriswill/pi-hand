@@ -7,6 +7,9 @@ import { review } from "./review.ts";
 import type { setupImageWindow } from "./image-window.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
+import type { Sent } from "./impact.ts";
+import { groupLines, offersGroup, plainOrder, prices } from "./group-lines.ts";
+import { lockedDetail, lockedLines } from "./locked.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -134,20 +137,25 @@ export function discovery(
       return result(hint, true);
     }
     const view = readView(ctx.sessionManager);
+    const checkpoint = reinserts(ctx.sessionManager, access);
     const advice = reviewRequest(args, access);
     if (advice) {
       const text = review(view, advice[1], {
         simple: !!access,
-        checkpoint: hasCheckpoint(ctx),
+        checkpoint,
         proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
         recall: recall?.remaining(ctx) ?? 0,
         onOverview: (hasLarge) => reviewed?.(ctx, hasLarge),
       });
       return text ? result(text) : result("Unknown or protected target", true);
     }
-    return browse(args, view, ctx.sessionManager, access);
+    return browse(args, view, ctx, checkpoint, access, sentBy(images, ctx));
   }
 }
+const sentBy = (
+  images: ReturnType<typeof setupImageWindow> | undefined,
+  ctx: ExtensionContext,
+): Sent | undefined => images && ((messages) => images.sent(messages, ctx));
 function reviewRequest(args: string, access?: Access) {
   if (args === "review older") {
     return undefined;
@@ -157,8 +165,10 @@ function reviewRequest(args: string, access?: Access) {
 function browse(
   args: string,
   view: ReturnType<typeof readView>,
-  manager: ExtensionContext["sessionManager"],
+  ctx: ExtensionContext,
+  checkpoint: boolean,
   access?: Access,
+  sent?: Sent,
 ) {
   const older = /^review older(?: ([1-9]\d{0,5}))?$/.exec(args);
   if (older) {
@@ -169,10 +179,12 @@ function browse(
     ? simpleMetadata(
         args.replace(/^review /u, "inspect "),
         view,
-        manager,
+        ctx,
+        checkpoint,
         access,
+        sent,
       )
-    : metadata(args, view, manager);
+    : metadata(args, view, ctx.sessionManager, checkpoint);
 }
 function validate(
   pi: ExtensionAPI,
@@ -204,9 +216,12 @@ function validate(
 function simpleMetadata(
   args: string,
   view: ReturnType<typeof readView>,
-  manager: ExtensionContext["sessionManager"],
+  ctx: ExtensionContext,
+  checkpoint: boolean,
   access: Access,
+  sent?: Sent,
 ) {
+  const manager = ctx.sessionManager;
   if (/^evidence(?: |$)/u.test(args)) {
     const text = replayFor(manager)?.evidence(args, manager.getBranch());
     return text ? result(text) : result("No archive page. Run pictx.", true);
@@ -219,29 +234,59 @@ function simpleMetadata(
       `${rows.length} eligible earlier Bash pairs · ${edits} edited. Run pictx to browse.`,
     );
   }
-  const selection = query(args || "list oldest", entries);
+  const selection =
+    !args && offersGroup(access)
+      ? plainOrder(view)
+      : query(args || "list oldest", entries);
   if (selection) {
     if (selection.page > Math.max(1, Math.ceil(selection.entries.length / 6))) {
       return result("No such page. Run pictx.", true);
     }
-    return result(page(view, selection, manager, access));
+    const text = page(view, selection, manager, access);
+    const extra = args
+      ? []
+      : [
+          ...groupLines(
+            view,
+            access,
+            checkpoint,
+            (freed) => prices(ctx.model, manager, freed),
+            sent,
+          ),
+          ...lockedLines(view, access.edit),
+        ];
+    return result([text, ...extra].join("\n"));
   }
-  const match = /^(inspect|impact) ([\w-]{1,64})$/u.exec(args);
-  if (!match) {
+  return target(args, view, manager, checkpoint, access);
+}
+function target(
+  args: string,
+  view: ReturnType<typeof readView>,
+  manager: ExtensionContext["sessionManager"],
+  checkpoint: boolean,
+  access: Access,
+) {
+  const [, action, id = ""] =
+    /^(inspect|impact) ([\w-]{1,64})$/u.exec(args) ?? [];
+  if (!action) {
     return result("Run pictx for eligible evidence and controls.", true);
   }
-  const pair = rows.find((row) => row.id === match[2]);
-  if (!pair) {
-    return result("Unknown or protected target. Run pictx.", true);
+  const pair = evidence(view).find((row) => row.id === id);
+  if (pair && action === "impact") {
+    return metadata(args, view, manager, checkpoint);
   }
-  return match[1] === "inspect"
-    ? result(detail(view, pair, access, manager))
-    : metadata(args, view, manager);
+  const text = pair
+    ? detail(view, pair, access, manager)
+    : action === "inspect" && lockedDetail(view, id);
+  return text
+    ? result(text)
+    : result("Unknown or protected target. Run pictx.", true);
 }
 function metadata(
   args: string,
   view: ReturnType<typeof readView>,
   manager: ExtensionContext["sessionManager"],
+  checkpoint: boolean,
 ) {
   const archive = replayFor(manager)?.evidence(args, manager.getBranch());
   if (archive !== undefined) {
@@ -250,7 +295,7 @@ function metadata(
   const entries = [...view.pairs.values()].reverse();
   if (args === "status" || args === "verify") {
     return result(
-      `${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful standalone Bash pairs. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`,
+      `${args}: ${entries.length} eligible Bash pairs, ${view.active.size} edited pairs; metadata only. Earlier completed turns, successful Bash, one call per reply; text or reasoning beside it stays. find: descriptions only. impact ID: token estimates. review [ID]: decision support.`,
     );
   }
   const describe = (p: (typeof entries)[number]) =>
@@ -271,13 +316,7 @@ function metadata(
     if (!pair) {
       return result("Unknown or protected target", true);
     }
-    return result(
-      impact(
-        view,
-        pair,
-        manager.getBranch().some((e) => e.type === "compaction"),
-      ),
-    );
+    return result(impact(view, pair, checkpoint));
   }
   const inspect = /^inspect ([\w-]{1,64})$/.exec(args);
   if (inspect) {
@@ -319,6 +358,15 @@ function previewResult(
   const text = preview(ctx);
   return text ? result(text) : unavailable();
 }
-function hasCheckpoint(ctx: ExtensionContext) {
-  return ctx.sessionManager.getBranch().some((e) => e.type === "compaction");
+// After a compaction the --hand-pictx guard and a registered working checkpoint
+// can put user messages back that the rows do not have. The default profile has
+// no such step: there Pi sends its summary, the kept part and what followed.
+function reinserts(
+  manager: ExtensionContext["sessionManager"],
+  access: Access | undefined,
+) {
+  return (
+    (!access || !!replayFor(manager)?.carriedUsers) &&
+    manager.getBranch().some((e) => e.type === "compaction")
+  );
 }

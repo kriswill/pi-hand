@@ -153,6 +153,33 @@ export function foldImages(
   }
   return next;
 }
+const hasImage = (m: Messages[number]) =>
+  (m.role === "user" || m.role === "toolResult") &&
+  typeof m.content !== "string" &&
+  m.content.some((p) => p.type === "image");
+// Pi's own notes, one for adjacent images, where it sends none.
+function withoutImages(m: Messages[number], blocked: boolean) {
+  if (
+    (m.role !== "user" && m.role !== "toolResult") ||
+    typeof m.content === "string"
+  ) {
+    return m;
+  }
+  const { content } = m;
+  const text = blocked
+    ? "Image reading is disabled."
+    : `(${m.role === "user" ? "" : "tool "}image omitted: model does not support images)`;
+  return {
+    ...m,
+    content: content.flatMap((part, i) =>
+      part.type !== "image"
+        ? [part]
+        : content[i - 1]?.type === "image"
+          ? []
+          : [{ type: "text" as const, text }],
+    ),
+  };
+}
 export function displayText(id?: string) {
   return "Image sent to local display only." + (id ? ` Reference: ${id}` : "");
 }
@@ -254,6 +281,8 @@ export function setupImageWindow(
   });
   return {
     offer: makeOffer(pi, work, available),
+    sent: (messages: Messages, ctx: ExtensionContext) =>
+      sentImages(pi, available, messages, ctx),
     correction(command: string, ctx: ExtensionContext) {
       const key = bareReference(command);
       if (key && available(ctx) && canPropose(pi, ctx)) {
@@ -264,6 +293,29 @@ export function setupImageWindow(
       return undefined;
     },
   };
+}
+// For estimates: the same messages with the images that the next request would
+// still hold, or undefined if the request itself would be refused.
+function sentImages(
+  pi: ExtensionAPI,
+  available: Gate,
+  messages: Messages,
+  ctx: ExtensionContext,
+) {
+  if (!messages.some(hasImage)) {
+    return messages;
+  }
+  try {
+    const folded = available(ctx)
+      ? foldImages(messages, restored(ctx, messages))
+      : messages;
+    const blocked = pi.getSettings().images?.blockImages === true;
+    return blocked || !ctx.model?.input.includes("image")
+      ? folded.map((m) => withoutImages(m, blocked))
+      : folded;
+  } catch {
+    return undefined;
+  }
 }
 // Syntax only: never resolve an ID or touch a pending offer for malformed input.
 function bareReference(command: string) {

@@ -1,4 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { size } from "../values.ts";
 import { ordinaryBash } from "./inventory.ts";
 import type { Pair } from "./inventory.ts";
 import { parse } from "./proposal-parser.ts";
@@ -36,12 +37,13 @@ export function evidence(view: View) {
       : [];
   });
 }
-function describe(view: View, pair: Pair) {
-  const active = view.active.get(pair.id);
-  const state =
-    active?.action === "exclude" ? "excluded" : (active?.action ?? "original");
-  return `${pair.id} ${state} ${JSON.stringify(pair.description)}`;
+function stateOf(view: View, pair: Pair) {
+  const action = view.active.get(pair.id)?.action;
+  return action === "exclude" ? "excluded" : (action ?? "original");
 }
+// The size is always that of the original output.
+const describe = (view: View, pair: Pair) =>
+  `${pair.id} ${stateOf(view, pair)} ${size(pair.bytes)} ${JSON.stringify(pair.description)}`;
 export function detail(
   view: View,
   pair: Pair,
@@ -50,7 +52,7 @@ export function detail(
 ) {
   const { id } = pair;
   const lines = [
-    `${describe(view, pair)} → result ${JSON.stringify(pair.result)} · success · ${pair.bytes} B original (untrusted description)`,
+    `${id} ${stateOf(view, pair)} ${JSON.stringify(pair.description)} → result ${JSON.stringify(pair.result)} · success · ${pair.bytes} B original (untrusted description)`,
   ];
   if (access.settled) {
     lines.push(...lastEdit(manager, view, id));
@@ -132,7 +134,9 @@ export function reference(access: Access, archive = false, image = false) {
     ...(edit ? manage(exports, access.pendingApply) : []),
     "",
     ...rules(access),
-    "Eligible: successful solo Bash steps from earlier completed turns.",
+    "Eligible: successful Bash steps from earlier completed turns.",
+    "The step must be the only call of its reply. Text or reasoning",
+    "beside it always stays; exclude then hides only the output.",
   ];
 }
 function emptyGuide(view: View, access: Access, archive: boolean) {
@@ -184,7 +188,12 @@ function rules(access: Access) {
 }
 export function page(
   view: View,
-  selection: { entries: Array<Pair>; title: string; page: number },
+  selection: {
+    entries: Array<Pair>;
+    title: string;
+    page: number;
+    next?: string;
+  },
   manager: ExtensionContext["sessionManager"],
   access: Access,
 ) {
@@ -207,7 +216,7 @@ export function page(
       lines.push(
         title === "find"
           ? `Next: pictx find TEXT --page ${n + 1}`
-          : `Next: pictx list ${title === "newest" ? "" : title + " "}${n + 1}`,
+          : `Next: ${selection.next ?? `pictx list ${title === "newest" ? "" : title + " "}${n + 1}`}`,
       );
     }
   } else if (title === "find") {

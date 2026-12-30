@@ -1,6 +1,7 @@
 import { splitReceipt } from "../intent.ts";
 import type { Block } from "./inspector.ts";
 import { isRecord } from "../values.ts";
+import { besideCall, onlyCall } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
 import type { readView } from "./projection.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
@@ -55,15 +56,18 @@ export function pairSource(view: View, pair: Pair) {
   ) {
     return;
   }
-  const part = call.content[0];
-  if (
-    part?.type !== "toolCall" ||
-    typeof part.arguments?.command !== "string"
-  ) {
-    return;
-  }
-  return draftSource(part.arguments.command, result);
+  const command: unknown = onlyCall(call)?.arguments?.command;
+  return typeof command === "string" ? draftSource(command, result) : undefined;
 }
+// What a reply says beside its command, for display. Empty for a command alone.
+export const replyText = ({ message }: Row) =>
+  localText(
+    besideCall(message)
+      .map((part) =>
+        part.type === "text" ? part.text : "[Protected reasoning]",
+      )
+      .join("\n"),
+  );
 export function draftSource(command: string, result: Row) {
   const text = rowText(result);
   const details =

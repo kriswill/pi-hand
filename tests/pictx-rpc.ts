@@ -1,3 +1,4 @@
+import { png } from "./context-rpc.ts";
 import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 import { response, reviewPrefix } from "../src/context/batch.ts";
@@ -23,6 +24,7 @@ type Options = {
   approve?: boolean;
   grant?: { id: string; revoke?: boolean };
   description?: string;
+  image?: boolean;
 };
 function openTurn({ stock, cwd, env, path, flags }: Options) {
   const events: Array<Event> = [];
@@ -158,6 +160,35 @@ async function observe(
     }
   }
 }
+// Pi's own compaction, with the summary of the loopback provider.
+export async function compactTurn(options: Omit<Options, "message">) {
+  const { events, rpc } = openTurn({ ...options, message: "" });
+  fixture.sequence = undefined;
+  fixture.bashCall = undefined;
+  const running = rpc.run();
+  try {
+    const id = rpc.send({ type: "compact" });
+    const deadline = Date.now() + 8000;
+    for (;;) {
+      assert.ok(Date.now() < deadline, "RPC timeout");
+      const e = events.shift();
+      if (!e) {
+        await Bun.sleep(10);
+        continue;
+      }
+      validate(e);
+      if (e.type === "extension_ui_request") {
+        saysNoneWaits(e, rpc);
+      }
+      if (e.type === "response" && e.id === id) {
+        return;
+      }
+    }
+  } finally {
+    rpc.close();
+    await running;
+  }
+}
 export async function rpcTurn(options: Options) {
   const { message, grant, command } = options;
   const turn = openTurn(options);
@@ -172,7 +203,13 @@ export async function rpcTurn(options: Options) {
   try {
     const start = requests.length;
     const steps = configureTurn(options, start);
-    rpc.send({ type: "prompt", message });
+    const picture = {
+      type: "image",
+      mimeType: "image/png",
+      data: png,
+    } as const;
+    const images = options.image ? [picture] : undefined;
+    rpc.send({ type: "prompt", message, images });
     const report = await observe(turn, options, start, release);
     const calls = turnRequests(start, message, command ? steps + 1 : 1);
     return {

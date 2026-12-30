@@ -1,0 +1,241 @@
+[
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "FIRST"
+      },
+      {
+        "type": "text",
+        "text": "[Image omitted by user]"
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "brief",
+        "name": "bash",
+        "input": {
+          "command": "echo brief",
+          "description": "Run brief"
+        }
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "brief",
+        "content": "[Model summary of Bash output] FACT",
+        "is_error": false
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "manual",
+        "name": "bash",
+        "input": {
+          "command": "echo manual",
+          "description": "Run manual"
+        }
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "manual",
+        "content": "[Manual summary of Bash output] BY_HAND",
+        "is_error": false
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "back",
+        "name": "bash",
+        "input": {
+          "command": "echo back",
+          "description": "Run back"
+        }
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "back",
+        "content": "back_RAW",
+        "is_error": false
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "tool_use",
+        "id": "t2",
+        "name": "bash",
+        "input": {
+          "command": "echo t2",
+          "description": "Run t2"
+        }
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "t2",
+        "content": "[Model summary of Bash output] TIDY_FACT",
+        "is_error": false
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "thinking",
+        "thinking": "WHY",
+        "signature": "U0lHTkVE"
+      },
+      {
+        "type": "text",
+        "text": "Let me look."
+      },
+      {
+        "type": "tool_use",
+        "id": "mixed",
+        "name": "bash",
+        "input": {
+          "command": "echo mixed",
+          "description": "Run mixed"
+        }
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "mixed",
+        "content": "mixed_RAW",
+        "is_error": false
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Then this."
+      },
+      {
+        "type": "tool_use",
+        "id": "prose",
+        "name": "bash",
+        "input": {
+          "command": "echo prose",
+          "description": "Run prose"
+        }
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "prose",
+        "content": "prose_RAW",
+        "is_error": false
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "DONE"
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": "SECOND"
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "Tidy up."
+      },
+      {
+        "type": "tool_use",
+        "id": "ask",
+        "name": "bash",
+        "input": {
+          "command": "pictx summarize saved-3 FACT",
+          "description": "Run ask"
+        }
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "tool_result",
+        "tool_use_id": "ask",
+        "content": "Applied at this step: summary (1 Bash pair, confirmed). History preserved. Later changes do not show here.",
+        "is_error": false
+      }
+    ]
+  },
+  {
+    "role": "assistant",
+    "content": [
+      {
+        "type": "text",
+        "text": "OK"
+      }
+    ]
+  },
+  {
+    "role": "user",
+    "content": [
+      {
+        "type": "text",
+        "text": "NEXT",
+        "cache_control": {
+          "type": "ephemeral"
+        }
+      }
+    ]
+  }
+]

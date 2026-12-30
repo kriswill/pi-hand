@@ -70,7 +70,10 @@ function baseFilter(entry: Entry, filter: number) {
   }
 }
 export function original(e: Entry) {
-  return e.command ? `Command\n${e.command}\n\nOutput\n${e.body}` : e.body;
+  const reply = e.reply ? `Reply\n${e.reply}\n\n` : "";
+  return e.command
+    ? `${reply}Command\n${e.command}\n\nOutput\n${e.body}`
+    : e.body;
 }
 // A note can accompany visible blocks. Use only the supplied entry total,
 // never a reconstruction from the blocks or from the protected placeholder.
@@ -108,14 +111,7 @@ export function working(e: Entry) {
   }
   return e.tokens;
 }
-export function size(bytes: number) {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  return bytes < 1_048_576
-    ? `${(bytes / 1024).toFixed(1)} KiB`
-    : `${(bytes / 1_048_576).toFixed(1)} MiB`;
-}
+
 // A Unicode lowercase mapping can expand a code point (İ → i + dot).
 // Keep the pre-folded list index fast; only remap offsets for preview hits.
 export function previewHit(text: string, query: string) {

@@ -138,7 +138,7 @@ function look(
 }
 const heading = "pictx · Context Management\n";
 const ending =
-  "Eligible: successful solo Bash steps from earlier completed turns.\nNo eligible results yet. Return after a later user turn.";
+  "Eligible: successful Bash steps from earlier completed turns.\nThe step must be the only call of its reply. Text or reasoning\nbeside it always stays; exclude then hides only the output.\nNo eligible results yet. Return after a later user turn.";
 test("the empty reference lists only commands this session accepts", () => {
   const read = ["review", "inspect ID"];
   const single = ["summarize ID TEXT", "exclude ID", "restore ID"];
@@ -193,9 +193,14 @@ test("archive and image rows appear only when there is something to open", () =>
 test("the stated eligibility matches the inventory, and a listed page stays short", () => {
   const reasoning = { type: "thinking" as const, thinking: "Synthetic" };
   const mixed = { ...assistant, content: [reasoning, call] };
+  expect(look([user, mixed, result, stop, user], { edit: true })).toContain(
+    "pictx inspect id-1 · state and actions",
+  );
   const failed = { ...result, isError: true };
+  const several = { ...assistant, content: [call, { ...call, id: "two" }] };
   for (const turn of [
-    [mixed, result],
+    [several, result, { ...result, toolCallId: "two" }],
+    [mixed, failed],
     [assistant, failed],
   ]) {
     expect(look([user, ...turn, stop, user], { edit: true })).toStartWith(

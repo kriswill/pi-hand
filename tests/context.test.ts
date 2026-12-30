@@ -22,18 +22,12 @@ import {
   pair,
   state,
 } from "./context-fixture.ts";
-test("protect recent, incomplete, mixed, failed, multi-call and ambiguous exchanges", () => {
+test("protect recent, incomplete, failed, multi-call and ambiguous exchanges", () => {
   const cases = [
     [user, assistant, result, stop],
     [user, assistant, result, user],
     [user, assistant, stop, user],
-    [
-      user,
-      { ...assistant, content: [call, ...stop.content] },
-      result,
-      stop,
-      user,
-    ],
+    [user, { ...assistant, content: [call, ...stop.content] }, result, stop],
     [user, { ...assistant, content: [call, call] }, result, result, stop, user],
     [user, assistant, { ...result, isError: true }, stop, user],
     [user, assistant, { ...result, toolCallId: "other" }, stop, user],

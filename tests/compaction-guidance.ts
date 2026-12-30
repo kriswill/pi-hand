@@ -43,7 +43,10 @@ const env = {
   PI_OFFLINE: "1",
 };
 const rule = "Only Pi, on its own, or the person";
-const duty = "managing your working context is your job";
+const duty = "Managing your working context, not compaction, is your job";
+// Pi's own interface makes no group, so its model gets the sentence of 0.6.4.
+const single = "During the work, managing your working context is your job";
+const duties = (text: string) => [count(text, single), count(text, duty)];
 const added =
   /Only Pi, on its own|\/compact|your job|Status notes|LARGE:|REVIEW:|HIGH:/u;
 const notes = /\nStatus notes from pi-hand[^\n]*/u;
@@ -260,7 +263,9 @@ async function kinds() {
     const text = prompt(on);
     assert.equal(count(text, rule), 1, name);
     assert.equal(text.includes("/compact"), command, name);
-    assert.equal(text.includes(duty), edit, name);
+    const groups = name.startsWith("client");
+    assert.deepEqual(duties(text), [+(edit && !groups), +(edit && groups)]);
+    assert.equal(/one group|break-even/.test(text), edit && groups, name);
     assert.equal(/LARGE|REVIEW|HIGH|pressure pending/.test(text), edit, name);
     assert.match(line(on), /until compact/, name);
     for (const choice of [[], refused]) {
@@ -273,6 +278,20 @@ async function kinds() {
   console.log(
     `Compaction guidance: ${uses.length} kinds of use, telemetry on and off`,
   );
+}
+// One saved session, used by turns in Pi's own interface and in the client.
+const native = () => interactive("moved", extension);
+const client = () => own("moved", []);
+async function moved() {
+  for (const [start, expected] of [
+    [native, [1, 0]],
+    [client, [0, 1]],
+    [native, [1, 0]],
+    [client, [0, 1]],
+  ] as const) {
+    assert.deepEqual(duties(prompt(await start())), expected);
+  }
+  console.log("Compaction guidance: a moved session has one duty, its own");
 }
 // By default each request begins with exactly the messages of the one before,
 // also in a reopened session and past the levels that a signal would report.
@@ -438,6 +457,7 @@ try {
   await unchangedHistory();
   await switched();
   await kinds();
+  await moved();
   await toggled();
   await introductions();
   await optOuts();

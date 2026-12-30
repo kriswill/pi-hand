@@ -222,7 +222,6 @@ test("otherwise identical unavailable previews have byte-identical transport", (
     "multiple",
     "repeated",
     "duplicate",
-    "mixed",
     "failed",
     "helper",
     "private",
@@ -230,6 +229,7 @@ test("otherwise identical unavailable previews have byte-identical transport", (
     expect(variant(name)).toBe(baseline);
   }
   expect(variant("allowed")).not.toBe(baseline);
+  expect(variant("mixed")).toBe(variant("allowed"));
 });
 test("a second distant call with the same ID prevents both previews", () => {
   const sm = SessionManager.inMemory();

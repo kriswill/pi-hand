@@ -5,6 +5,9 @@ import { required } from "./required.ts";
 // Isolated real RPC sessions; inspect the literal payload, not just the tool callback.
 import assert from "node:assert/strict";
 import { readFile, rm } from "node:fs/promises";
+import { compacted } from "./pictx-compacted.ts";
+import { chargedEstimates } from "./pictx-charged.ts";
+import { mixedApprovals } from "./pictx-mixed.ts";
 import { rpcTurn } from "./pictx-rpc.ts";
 import { fixture, requests, server } from "./fixture.ts";
 
@@ -24,6 +27,7 @@ const repeated = (path: string, command: string) =>
   });
 try {
   const { open, fork, id } = await import("./pictx-discovery.ts");
+  await mixedApprovals(open, fork(), id);
   const writes = [...flags, "--hand-proposals"];
   // Same description and tiny output, before and after the user-turn boundary.
   const lifecycle = fork();
@@ -393,6 +397,8 @@ try {
     ...original.slice(idx + 1),
   ]);
 
+  await compacted(fork());
+  await chargedEstimates(open, fork(), fork());
   console.log(
     `Delegated exclusion removed ${bytes(original) - bytes(projected)} serialized bytes; provider rejection and undo passed`,
   );

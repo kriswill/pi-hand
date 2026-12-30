@@ -25,7 +25,7 @@ const help = [
   "Change future requests",
   "s   Ask the model for a draft",
   "e   Write or edit a summary",
-  "d   Omit command and output",
+  "d   Omit command and output. A reply that also has text or reasoning stays, with its command; only the output goes.",
   "r   Restore original content",
   "u   Undo the last edit, or redo it after an undo",
   "Only eligible older Bash results and user images can change. Private !! commands stay local.",

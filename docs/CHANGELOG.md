@@ -1,5 +1,11 @@
 # pi-hand changelog
 
+## Unreleased
+
+- An older Bash result can now be summarized or omitted also when its reply has text or reasoning beside the command. That reply stays exactly as it is; an omission then replaces only the output with a short note. Before you go back to 0.6.4 or earlier, restore, undo or [reset](M3.md) such edits: while one is active, the older version applies no edits on that branch.
+- `pictx` alone now shows the model the size of each listed result, and which large results it cannot edit and why.
+- The model now learns when an edit pays: `pictx` alone lists the largest unedited results first and estimates what omitting the large ones together would free and send again, and after how many more requests that breaks even at the current model's prices in Pi. Where a group can be made, the default instructions ask for that one group, when the work ahead is long enough, instead of single edits; elsewhere they stay as in 0.6.4. `pictx tidy` also accepts a single result. If 0.6.4 opens such a session, the edit still applies, but its receipt reads "Proposal queued".
+
 ## 0.6.4
 
 - Fixed: after a context edit that the model asked for, only one request said whether it was applied, and later ones said “queued” again. Now the model’s normal requests all keep the same text, “Applied at this step” or “Not applied”, also after an undo, a resume or a fork. `--hand-pictx` is unchanged. [#86](https://github.com/kriswill/pi-hand/pull/86)
