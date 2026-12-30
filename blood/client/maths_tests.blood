@@ -321,3 +321,55 @@ test "the popup follows its button when the reply is finished" {
     let _ = update(mut a, .CopyUnit { unit: now.0, source: now.1 })
     assert !a.menu.active()
 }
+
+fn unknown(mut a: App, said: str) { let _ = on_event(mut a, .Unknown(std.bytes.Span { off: 0, len: said.len().to_u32() }), std.bytes.of_str(said)) }
+
+fn ghostty(name: str) -> str { if name == "TERM_PROGRAM" { "ghostty" } else { "" } }
+
+test "where a console may drop pictures, formulas are text until the terminal answers" {
+    assert must_ask({ name => ghostty(name) }, true) && !must_ask({ name => ghostty(name) }, false) && !must_ask({ _ => "" }, true)
+    assert !must_ask({ name => if name == "PI_IMAGE_PROTOCOL" { "kitty" } else { "" } }, true)
+    let a = drawing()?
+    a.canvas.kitty = false
+    a.maths = false
+    a.wants_maths = true
+    a.pictures_answer = .Wanted
+    say(mut a, "assistant", "$$$$\\frac{a}{b}$$$$")?
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    let (seen, drawn) = shown_at(mut a, 60, 40)
+    assert seen.contains("─") && !seen.contains("copy ⧉") && drawn == 0
+    let old = Drawn { key: 7, room: room(a), columns: 1, rows: 1, w: 1, h: 1, png: "", cells: [(1, 2)] }
+    let _ = update(mut a, .Drawn { picture: old.clone() })
+    // Nobody has been asked yet, so this is no answer.
+    unknown(mut a, "\x1b_Gi=7351;OK\x1b\\")
+    assert ask_pictures(mut a) && !ask_pictures(mut a) && std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=q,i=7351")
+    a.for_terminal.clear()
+    for other in ["\x1b_Gi=7351;ENOTSUP:no\x1b\\", "\x1b_Gi=8;OK\x1b\\", "\x1b_Gi=7351;O", ""] { unknown(mut a, other) }
+    assert !a.canvas.kitty && !a.maths && a.pictures.len() == 1
+    // The old console itself, and what is no such answer.
+    for other in ["\x1b[?61;6;7;21;22;23;24;28;32;42c", "\x1b[?61c", "\x1b[?62;22c\x1b[?61;6c", "\x1b[?997;1n", "\x1b[?c", "62;22c"] { assert !heard_pictures(mut a, std.bytes.of_str(other)) }
+    assert !a.canvas.kitty
+    // herdr while nobody looks, WezTerm, and with a key behind it.
+    for other in ["\x1b[?62;22c", "\x1b[?65;4;6;18;22c", "\x1b[?61;6c\x1b[?62cx"] { assert is_terminal(other) }
+    unknown(mut a, "\x1b_Gi=7351;OK\x1b\\")
+    assert a.canvas.kitty && a.pictures.is_empty()
+    // One that was still being made for before comes too late.
+    let _ = update(mut a, .Drawn { picture: old })
+    let (seen, drawn) = shown_at(mut a, 60, 40)
+    assert seen.contains("copy ⧉") && drawn == 1 && seen.contains("Loading picture") && a.editor.is_empty()
+    place_pictures(mut a)
+    assert a.sent.len() == 1
+}
+
+test "a terminal that only says who it is gets pictures" {
+    let a = drawing()?
+    a.canvas.kitty = false
+    a.maths = false
+    a.wants_maths = true
+    a.pictures_answer = .Wanted
+    assert ask_pictures(mut a)
+    let _ = on_event(mut a, .DeviceAttrs, std.bytes.of_str("\x1b[?61;6;7c"))
+    assert !a.canvas.kitty
+    let _ = on_event(mut a, .DeviceAttrs, std.bytes.of_str("\x1b[?62;22c"))
+    assert a.canvas.kitty && a.maths
+}

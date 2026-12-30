@@ -22,6 +22,59 @@ pub fn takes_kitty(get: str -> str) -> bool {
     false
 }
 
+/// On Windows a console stands between a program and its terminal. An old one drops pictures
+/// without a word, and the name of the terminal does not say which one it is. But an old one
+/// also answers who it is, where a new one has the terminal answer. Until it is known, a
+/// formula is text and a picture half blocks.
+pub fn must_ask(get: str -> str, windows: bool) -> bool { windows && takes_kitty(get) && get("PI_IMAGE_PROTOCOL").lower() != "kitty" }
+
+const QUESTION: u32 = 7_351
+
+/// Asks once, after the first frame: only then do answers arrive as events. Whether it takes
+/// pictures, and who it is: herdr leaves the first without an answer while nobody looks.
+fn ask_pictures(mut a: App) -> bool {
+    if a.pictures_answer != .Wanted { return false }
+    a.pictures_answer = .Asked
+    command(mut a.for_terminal, "a=q,i=$QUESTION,s=1,v=1,f=24", "AAAA")
+    a.for_terminal.push_str("\x1b[c")
+    true
+}
+
+/// Whether this was an answer by which pictures arrive.
+fn heard_pictures(mut a: App, said: [u8]) -> bool {
+    if a.pictures_answer != .Asked { return false }
+    let yes = match terminal.parse_kitty_apc_reply(said) {
+        .Some(r) => r.image_id == QUESTION && r.status == .Ok
+        .None => is_terminal(std.text.from_utf8_lossy(said))
+    }
+    if !yes { return false }
+    a.pictures_answer = .None
+    a.canvas.kitty = true
+    a.maths = a.wants_maths
+    // All were made for a terminal without.
+    a.pictures.clear()
+    a.drawing.clear()
+    a.maths_left = 0
+    a.pictures_at += 1
+    a.chat.changed = 0
+    true
+}
+
+/// `CSI ? 62 ; 22 c`, the last one in there, is a terminal that has said who it is. An old
+/// console says 61, which no terminal does that takes these pictures.
+fn is_terminal(said: str) -> bool {
+    let all = said.split("\x1b[?").map { x => x.clone() }
+    let i = all.len()
+    while i > 1 {
+        i -= 1
+        let end: u64 = 0
+        while end < all[i].len() && (all[i].byte(end) == ';' || (all[i].byte(end) >= '0' && all[i].byte(end) <= '9')) { end += 1 }
+        if end == 0 || end >= all[i].len() || all[i].byte(end) != 'c' { continue }
+        return all[i][..end] != "61" && !all[i].starts_with("61;")
+    }
+    false
+}
+
 /// Whether the terminal opens links in text. Where it might not, they are printed.
 /// `forwards`: tmux says that the terminal around it does. The rules of Pi.
 priv fn takes_links(get: str -> str, windows: bool, forwards: bool) -> bool {

@@ -73,7 +73,8 @@ const work = mkdtempSync(join(tmpdir(), "hand-blootty-"));
 try {
   const reply = join(work, "reply.md");
   const formula = String.raw`\frac{a}{b}`;
-  writeFileSync(reply, `A formula:\n\n$$${formula}$$\n\nThe end\n`);
+  const source = `A formula:\n\n$$${formula}$$\n\nThe end\n`;
+  writeFileSync(reply, source);
   const { ask, must, end } = terminal(blootty);
   await must({
     do: "start",
@@ -91,7 +92,9 @@ try {
   await must({ do: "wait", text: "Explain ü你" });
   await must({ do: "keys", keys: ["Enter"] });
   await must({ do: "wait", text: "Worked for" });
-  await must({ do: "wait", text: "copy ⧉" });
+  // So the client leaves formulas as text there.
+  const button = windows ? "md ⧉" : "copy ⧉";
+  await must({ do: "wait", text: button });
   const shown = lines(await must({ do: "rest" }));
   const { pictures } = await must({ do: "pictures" });
   assert.ok(Array.isArray(pictures) && pictures.length === (windows ? 0 : 1));
@@ -114,16 +117,26 @@ try {
       file.readUInt32BE(20),
     ]);
   }
-  const row = shown.findIndex((line) => line.includes("copy ⧉"));
-  const col = (shown[row] ?? "").indexOf("copy ⧉");
+  const row = shown.findIndex((line) => line.includes(button));
+  const col = (shown[row] ?? "").indexOf(button);
   await must({ do: "mouse", col, row });
-  await must({ do: "wait", text: "Copy formula as" });
-  const menu = lines(await must({ do: "rest" }));
-  const source = menu.findIndex((line) => line.includes("the source"));
-  await must({ do: "mouse", col: 6, row: source });
-  await must({ do: "wait", text: "Sent LaTeX" });
+  if (windows) {
+    assert.ok(shown.some((line) => /^ (?:│|├─) +a$/u.test(line)));
+  } else {
+    await must({ do: "wait", text: "Copy formula as" });
+    const menu = lines(await must({ do: "rest" }));
+    const first = menu.findIndex((line) => line.includes("the source"));
+    await must({ do: "mouse", col: 6, row: first });
+  }
+  await must({ do: "wait", text: windows ? "Sent markdown" : "Sent LaTeX" });
   assert.deepEqual(await must({ do: "copied" }), {
-    copied: [{ to: "clipboard", type: "text/plain", text: formula }],
+    copied: [
+      {
+        to: "clipboard",
+        type: "text/plain",
+        text: windows ? source : formula,
+      },
+    ],
     bells: 0,
   });
   await must({ do: "resize", cols: 50, rows: 16 });

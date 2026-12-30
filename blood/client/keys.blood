@@ -180,6 +180,9 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         if cols > 0 && rows > 0 && width >= cols && height >= rows { a.canvas = Canvas { cell_w: (width / cols).to_u64(), cell_h: (height / rows).to_u64(), ..a.canvas } }
         return .Redraw
     }
+    if ev is .Unknown(span) { return if heard_pictures(mut a, rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) { .Redraw } else { .None } }
+    // This one does not say where in the input it was.
+    if ev is .DeviceAttrs { return if heard_pictures(mut a, rx) { .Redraw } else { .None } }
     if ev is .Background { light, rgb } {
         grounded(mut a, light, rgb)
         return .Redraw

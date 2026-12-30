@@ -64,3 +64,4 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 - A list or table that follows a quote, list or table without a blank line can land inside or outside the wrong one.
 - A wide character such as `你` in a text field that is one column wide ends the client: `wordWrapLine` in its editor calls itself without end.
 - A formula with U+F0000, a number and U+F0001 in it ends the client: `renderLayout` takes them for its own marks, and the formula then contains itself.
+- On Windows a picture can be an empty space, by reading: `detectCapabilities` goes by the name of the terminal, but the console of Windows 11 (10.0.26100) drops Kitty graphics on the way there. The native client asks first: see `must_ask` in `blood/client/kitty.blood`.

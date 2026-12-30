@@ -94,6 +94,7 @@ fn after_resize(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, 
 }
 
 fn after_frame(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, std.sys.Stdio, std.os.Libc } {
+    if ask_pictures(mut a) { alarm.store(std.sys.Clock.now(), .Release) }
     if a.resized { return after_resize(mut a, alarm) }
     // The frame itself is written after this.
     if a.places_late() {
@@ -135,11 +136,15 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let config = tui.RunConfig { title: "pi-hand" }
     let caps = terminal.caps_from_env()
     app.mux = caps.mux
-    app.canvas = canvas(Canvas { kitty: takes_kitty({ name => std.sys.Env.var(name) ?? "" }), coarse: is_coarse({ name => std.sys.Env.var(name) ?? "" }), ..Canvas.usual() })
+    let kitty = takes_kitty({ name => std.sys.Env.var(name) ?? "" })
+    let unsure = must_ask({ name => std.sys.Env.var(name) ?? "" }, std.os.windows())
+    app.pictures_answer = if unsure { .Wanted } else { .None }
+    app.canvas = canvas(Canvas { kitty: kitty && !unsure, coarse: is_coarse({ name => std.sys.Env.var(name) ?? "" }), ..Canvas.usual() })
     let tmux = (std.sys.Env.var("TMUX") ?? "") != "" || (std.sys.Env.var("TERM") ?? "").starts_with("tmux")
     app.clicks = takes_links({ name => std.sys.Env.var(name) ?? "" }, std.os.windows(), tmux && tmux_forwards(site))
     // Blood must agree: it leaves them out where it knows of none, and then nobody sees where one leads.
-    app.maths = app.canvas.kitty && !app.mono && (std.sys.Env.var("PI_HAND_MATHS") ?? "") != "text"
+    app.wants_maths = !app.mono && (std.sys.Env.var("PI_HAND_MATHS") ?? "") != "text"
+    app.maths = app.canvas.kitty && app.wants_maths
     app.copies_pictures = !site.remote && !std.os.windows()
     caps.force_hyperlink = .Some(app.clicks)
     caps.osc8 = app.clicks
@@ -148,7 +153,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, caps, config)
     rt.set_theme(own_colors(app.ground_light, caps.color))
     // A terminal that scrolls rows itself would take the pictures on them along.
-    if app.canvas.kitty { rt.enc.hard_scroll = false }
+    if kitty { rt.enc.hard_scroll = false }
     let wake = terminal.WakeChannel.open()
     defer terminal.WakeChannel.close(move wake)
     let waker = wake.waker()
