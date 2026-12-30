@@ -1,0 +1,59 @@
+// What the client module has to know before it starts, as `Config` in
+// blood/wasm/client/exports.blood reads it.
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const week = 604_800_000;
+const ahead = (at: number) => -new Date(at).getTimezoneOffset();
+/** How far the clock is ahead of UTC, and since when, for the last five years. */
+export function zones(now = Date.now()) {
+  const from = now - 262 * week;
+  const all = [{ from, ahead: ahead(from) }];
+  for (let at = from; at < now + week; at += week) {
+    if (ahead(at + week) !== ahead(at)) {
+      all.push(change(at, at + week));
+    }
+  }
+  return all;
+}
+/** When between two times the clock was changed, to the minute. */
+function change(before: number, after: number) {
+  const next = ahead(after);
+  while (after - before > 60_000) {
+    const middle = Math.floor((before + after) / 2);
+    if (ahead(middle) === next) {
+      after = middle;
+    } else {
+      before = middle;
+    }
+  }
+  return { from: after, ahead: next };
+}
+function small(file: string) {
+  try {
+    return statSync(file).size > 8192 ? "" : readFileSync(file, "utf8");
+  } catch {
+    return "";
+  }
+}
+export function start(args: Array<string>, agent: string) {
+  const { env } = process;
+  return JSON.stringify({
+    cwd: process.cwd(),
+    home: homedir(),
+    windows: process.platform === "win32",
+    args,
+    settings: env.PI_HAND_SETTINGS ?? "",
+    extension: env.PI_HAND_EXTENSION ?? "",
+    expected: "",
+    signed_in: null,
+    zones: zones(),
+    theme: small(join(agent, "pi-hand-theme.json")),
+    model: small(join(agent, "pi-hand-model.json")),
+    ask: env.PI_HAND_ASK_TRUST ?? "",
+    remote: env.SSH_CONNECTION !== undefined || env.SSH_TTY !== undefined,
+    forwards: false,
+    env: Object.entries(env).map(([name, value = ""]) => ({ name, value })),
+  });
+}

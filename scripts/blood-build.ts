@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -80,45 +81,58 @@ function terminal(out: string) {
     blood(verb, { BLOOD_CC: compiler }, cwd);
   }
 }
+/** The client as modules for dev/wasm-client.ts: one for each thread. A trial. */
+function modules(folder: string) {
+  mkdirSync(folder);
+  wasm("wasm_client.client_open", join(folder, "client.wasm"));
+  wasm("wasm_pictures.pictures_draw", join(folder, "pictures.wasm"));
+}
+async function suite(
+  test: string,
+  client: string,
+  env: Record<string, string>,
+) {
+  const run = Bun.spawn(
+    [process.execPath, "--no-env-file", join(root, `tests/${test}.ts`), client],
+    {
+      cwd: root,
+      env: { ...process.env, ...env },
+      stdout: "inherit",
+      stderr: "inherit",
+    },
+  );
+  if (await run.exited) {
+    throw Error(`${test} failed with ${client}`);
+  }
+}
 // The native client is not shipped yet. Hold it to the TypeScript client's rules.
 async function native() {
   const work = mkdtempSync(join(tmpdir(), "hand-native-"));
   try {
     const client = join(work, "client");
-    blood(["build", "client.main", "-o", client]);
+    blood(["build", "native.main", "-o", client]);
     // Read each screen with both emulators, since Windows has only this one.
     const screen = join(work, "screen.wasm");
     wasm("screen.screen_text", screen);
     const blootty = join(work, "blootty");
     terminal(blootty);
-    // They share nothing but the two programs.
-    await Promise.all(
-      ["pi-frames", "native-lists", "native-queue", "native-studio"]
+    const env = { SCREEN_WASM: screen, BLOOTTY: blootty };
+    const folder = join(work, "wasm");
+    modules(folder);
+    // They share nothing but the programs.
+    await Promise.all([
+      ...[`wasm:${folder}`, `wasm-node:${folder}`].flatMap((x) => [
+        suite("native-client", x, env),
+        suite("native-compact", x, env),
+      ]),
+      ...["pi-frames", "native-lists", "native-queue", "native-studio"]
         .concat("native-client", "native-failures", "native-sessions")
         .concat("native-launch", "native-reading", "native-reload")
         .concat("native-inputs", "native-compact", "native-context")
         .concat("native-edits", "native-checkpoint", "native-latex")
         .concat("native-formulas", "native-blootty")
-        .map(async (test) => {
-          const run = Bun.spawn(
-            [
-              process.execPath,
-              "--no-env-file",
-              join(root, `tests/${test}.ts`),
-              client,
-            ],
-            {
-              cwd: root,
-              env: { ...process.env, SCREEN_WASM: screen, BLOOTTY: blootty },
-              stdout: "inherit",
-              stderr: "inherit",
-            },
-          );
-          if (await run.exited) {
-            throw Error(`${test} failed`);
-          }
-        }),
-    );
+        .map((test) => suite(test, client, env)),
+    ]);
   } finally {
     rmSync(work, { recursive: true });
   }

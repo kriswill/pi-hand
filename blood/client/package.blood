@@ -1,8 +1,8 @@
-/// The native terminal client. The only package that touches the host.
+/// The terminal client, and what it needs from the system as a program: see blood/native. The
+/// modules in blood/wasm use the rest of it.
 Package {
     name: "client"
     version: "0.1.0"
-    entry: "client.main"
     caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     ffi: Ffi {}
     deps: [

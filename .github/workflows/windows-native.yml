@@ -39,6 +39,8 @@ on:
       - tests/native-samples.ts
       - tests/native-status.ts
       - dev/native.ts
+      - dev/wasm-*.ts
+      - tests/client-program.ts
       - dev/native-providers.ts
       - src/config/**
       - tui/filter.ts
@@ -127,7 +129,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          blood build client.main -o "$env:RUNNER_TEMP\pi-hand-native.exe"
+          blood build native.main -o "$env:RUNNER_TEMP\pi-hand-native.exe"
           Get-Item "$env:RUNNER_TEMP\pi-hand-native.exe" | Select-Object Length
       - name: Build the tests' screen reader
         run: |
@@ -212,6 +214,24 @@ jobs:
       - name: Edit the context and look at its history on real Pi
         if: ${{ !cancelled() }}
         run: bun tests/native-context.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      # A trial: the same client inside Bun and Node, instead of a program for each platform.
+      - name: Build the client as WebAssembly
+        if: ${{ !cancelled() }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:BLOOD_WASM_LD = Join-Path (Split-Path (Get-Command clang).Source) 'wasm-ld.exe'
+          $out = Join-Path $env:RUNNER_TEMP 'wasm'
+          New-Item -ItemType Directory $out | Out-Null
+          $build = '--release', '--opt', 'z', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o'
+          blood build wasm_client.client_open @build "$out\client.wasm"
+          blood build wasm_pictures.pictures_draw @build "$out\pictures.wasm"
+      - name: Hold a conversation in Bun
+        if: ${{ !cancelled() }}
+        run: bun tests/native-client.ts "wasm:$env:RUNNER_TEMP\wasm"
+      - name: Hold a conversation in Node
+        if: ${{ !cancelled() }}
+        run: bun tests/native-client.ts "wasm-node:$env:RUNNER_TEMP\wasm"
       - name: Drive the client in blootty
         if: ${{ !cancelled() }}
         run: bun tests/native-blootty.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

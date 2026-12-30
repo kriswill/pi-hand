@@ -1,0 +1,88 @@
+/// What a launcher sees of the client: bytes in, messages out.
+namespace wasm_client
+
+fn config(ask: str) -> Config {
+    Config {
+        cwd: "/project", home: "/home", windows: false, args: ["--model", "m"], settings: "", extension: "/ext.ts", expected: "", signed_in: .None, zones: [], theme: "", model: "", ask: ask.clone(), remote: true, forwards: false,
+        env: [Setting { name: "TERM", value: "xterm-256color" }, Setting { name: "COLORTERM", value: "truecolor" }],
+    }
+}
+
+fn opened() -> Face fails { launch.Refused } {
+    let f = open(config(""), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    f
+}
+
+/// Takes what waits, and answers the bodies of one kind.
+fn taken(mut f: Face, what: Said) -> str {
+    let all = std.mem.replace(mut f.out, std.bytes.Bytes.new())
+    let bytes = all.view_of()
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = at + 5 + std.bytes.load_u32_le(bytes, at + 1).to_u64()
+        if bytes[at] == tag(what) { out.push_bytes(bytes[at + 5..end]) }
+        at = end
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+test "it starts with Pi's options, and draws once it knows the size" {
+    let f = opened()?
+    let screen = f.out.clone()
+    assert taken(mut f, .Start).contains("\"--mode\",\"rpc\",\"-e\",\"/ext.ts\"")
+    f.out = screen
+    let shown = taken(mut f, .Screen)
+    assert shown.contains("Starting Pi…") || f.rt.capture_text().contains("Starting Pi…")
+    // Node and Bun would also go to the first column.
+    assert !shown.contains("\n")
+}
+
+test "keys reach the prompt, and Ctrl+C in an empty one says goodbye" {
+    let f = opened()?
+    step(mut f, 1_100_000_000, KEYS, b"hi \xc3\xbc")
+    assert f.rt.capture_text().contains("hi ü")
+    step(mut f, 1_200_000_000, KEYS, b"\x03")
+    assert !f.over
+    let _ = taken(mut f, .Screen)
+    step(mut f, 1_300_000_000, KEYS, b"\x03")
+    assert f.over && taken(mut f, .Leaving).contains("\"why\":\"quit\"")
+    // Nothing after that brings it back.
+    step(mut f, 1_400_000_000, KEYS, b"x")
+    assert taken(mut f, .Screen).is_empty()
+}
+
+test "records of Pi can come in pieces, and a damaged one ends Pi" {
+    let f = opened()?
+    let _ = taken(mut f, .Fault)
+    step(mut f, 2_000_000_000, OUTPUT, b"{\"type\":\"agent_")
+    step(mut f, 2_000_000_001, OUTPUT, b"start\"}\n")
+    assert taken(mut f, .Fault).is_empty()
+    step(mut f, 2_000_000_002, OUTPUT, b"{broken\n")
+    assert taken(mut f, .Fault) == "Pi sent a malformed record"
+    step(mut f, 2_000_000_003, ENDED, b"it exited")
+    assert f.rt.capture_text().contains("Pi stopped: it exited")
+}
+
+test "another viewer's size changes nothing" {
+    let f = opened()?
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[48;24;140;528;1400t")
+    assert f.rt.cols == 80 && f.rt.rows == 24
+}
+
+test "a frame counts as written after every call" {
+    let f = opened()?
+    f.app.unwritten = true
+    step(mut f, 2_000_000_000, TICK, [])
+    assert !f.app.unwritten
+}
+
+test "a question about trust comes before Pi" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    let _ = taken(mut f, .Screen)
+    step(mut f, 3_000_000_000, KEYS, b"2")
+    step(mut f, 3_100_000_000, KEYS, b"\r")
+    assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
+}

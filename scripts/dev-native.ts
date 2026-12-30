@@ -32,7 +32,7 @@ function compiler() {
 }
 /** Answers why the client or the extension does not build, or nothing. */
 async function build(blood: Array<string>, out: string) {
-  const native = Bun.spawn([...blood, "build", "client.main", "-o", out], {
+  const native = Bun.spawn([...blood, "build", "native.main", "-o", out], {
     cwd: root,
     stdin: "ignore",
     stdout: "pipe",

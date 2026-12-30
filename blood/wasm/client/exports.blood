@@ -1,0 +1,96 @@
+/// The calls of the launcher. Between them a client lives in a box behind its number.
+namespace wasm_client
+
+/// The launcher's environment, not this module's: WebAssembly has none.
+layer Told(vars: Vec<Setting>): std.sys.Env {
+    fn var(name: str) -> Option<str> { match vars.find({ v => v.name == name }) { .Some(v) => .Some(v.value.clone()), .None => .None } }
+    fn var_bytes(name: str) -> Option<std.bytes.Bytes> { .None }
+    fn vars_bytes() -> Vec<std.sys.EnvEntryBytes> { [] }
+    fn arg(i: u64) -> Option<str> { .None }
+    fn arg_bytes(i: u64) -> Option<std.bytes.Bytes> { .None }
+    fn hostname() -> str fails { std.sys.IoError } { "" }
+}
+
+@derive(std.Json)
+struct Setting { name: str, value: str }
+
+/// From then on, the clock is so many minutes ahead of UTC.
+@derive(std.Json)
+struct Zone { from: i64, ahead: i64 }
+
+/// How the launcher starts a client.
+@derive(std.Json)
+struct Config {
+    cwd: str,
+    home: str,
+    windows: bool,
+    /// Pi's options from the command line, and the settings files for our extension.
+    args: Vec<str>,
+    settings: str,
+    extension: str,
+    expected: str,
+    signed_in: Option<bool>,
+    zones: Vec<Zone>,
+    /// The files of /theme and /model, as they are.
+    theme: str,
+    model: str,
+    ask: str,
+    remote: bool,
+    forwards: bool,
+    env: Vec<Setting>,
+}
+
+fn open(c: Config, now: u64) -> Face fails { launch.Refused } {
+    let l = launch.parse(c.args)?
+    let config = tui.RunConfig { title: "pi-hand" }
+    provide { Told(c.env) } {
+        let app = client.begin(client.Start {
+            cwd: c.cwd.clone(), home: c.home.clone(), windows: c.windows, expected: c.expected.clone(), signed_in: c.signed_in, zones: c.zones.map({ z => (z.from, z.ahead) }),
+            look: theme.read(c.theme), model: client.model_in(c.model), ask: c.ask.clone(), now,
+        }, l)
+        let rt = client.screen_for(mut app, config, c.windows, c.remote, c.forwards, now)
+        app.now = now
+        app.chat.start()
+        let f = Face { app: move app, rt: move rt, lines: pi.Lines.new(), out: std.bytes.Bytes.new(), asked: std.Map.new(), next: 0, cols: 0, rows: 0, wake: 0, over: false }
+        let own = l.args.clone()
+        if !c.settings.is_empty() {
+            own.push("--hand-settings")
+            own.push(c.settings.clone())
+        }
+        say_text(mut f, .Start, std.json.encode<Vec<str>>(client.pi_args(c.extension, own, l.telemetry ?? false)))
+        settle(mut f)
+        f
+    }
+}
+
+/// Answers the client's number, or 0 if the launcher's JSON is not what it should be.
+@export("client_open")
+pub fn client_open(now: u64, config: [u8]) -> u64 {
+    let .Ok(c) = try std.json.decode_bytes<Config>(config) else { return 0 }
+    let .Ok(f) = try open(c, now) else { return 0 }
+    std.hot.box_new<Face>(move f)
+}
+
+/// Something has happened. Answers how many bytes wait in `client_take`.
+@export("client_send")
+pub fn client_send(id: u64, now: u64, kind: u32, bytes: [u8]) -> u32 {
+    std.hot.with_box_mut<Face, u32>(id) { mut f =>
+        step(mut f, now, kind, bytes)
+        f.out.len().to_u32()
+    }
+}
+
+/// Takes what waits, and answers when to call again even if nothing happens, or 0.
+@export("client_take")
+pub fn client_take(id: u64, mut output: [u8]) -> u64 {
+    std.hot.with_box_mut<Face, u64>(id) { mut f =>
+        if f.out.len() <= output.len() {
+            for i in 0..f.out.len() { output[i] = f.out.view_of()[i] }
+            f.out.clear()
+        }
+        due(f)
+    }
+}
+
+@export("client_close")
+pub fn client_close(id: u64) { std.hot.box_drop<Face>(id) }

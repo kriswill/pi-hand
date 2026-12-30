@@ -1,0 +1,12 @@
+/// One picture or formula, made ready for the terminal.
+namespace wasm_pictures
+
+/// Takes what the client module asked for, and answers what it wants to hear. If the answer
+/// is longer than `output`, it is not written: ask again with that much room.
+@export("pictures_draw")
+pub fn pictures_draw(input: [u8], mut output: [u8]) -> u32 {
+    let drawn = client.drawn_for(std.text.from_utf8_lossy(input))
+    let bytes = std.bytes.of_str(drawn)
+    if bytes.len() <= output.len() { for i in 0..bytes.len() { output[i] = bytes[i] } }
+    bytes.len().to_u32()
+}

@@ -1,0 +1,9 @@
+/// Pictures and formulas as WebAssembly. They take long, so the launcher in wasm/ runs this
+/// module on a thread of its own.
+Package {
+    name: "wasm_pictures"
+    version: "0.1.0"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    ffi: Ffi { symbols: ["pictures_draw"] }
+    deps: [Dep { name: "client", caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio], allow_ffi: true }]
+}

@@ -176,8 +176,8 @@ try {
   // A client that dies at once gives way to the one before.
   edit(
     "blood/client/main.blood",
-    "        let args = std.os.args()\n",
-    '        let args = std.os.args()\n        if std.sys.Env.var("PI_HAND_DEV").is_some() { std.sys.Process.exit(9) }\n',
+    "    let args = std.os.args()\n",
+    '    let args = std.os.args()\n        if std.sys.Env.var("PI_HAND_DEV").is_some() { std.sys.Process.exit(9) }\n',
   );
   await waitFor("The new build ended with code 9", false, 40_000);
   await waitFor("? for shortcuts");

@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
+import { program } from "./client-program.ts";
 import { required } from "./required.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 
@@ -32,7 +33,7 @@ const env = {
   PI_HAND_EXTENSION: join(import.meta.dir, "../src/standalone.ts"),
 };
 const command = [
-  client,
+  ...program(client),
   "--provider",
   "localtest",
   "--model",

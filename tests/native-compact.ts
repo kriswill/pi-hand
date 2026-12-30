@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 import type { NativeTerminal } from "./native-terminal.ts";
+import { program } from "./client-program.ts";
 import { required } from "./required.ts";
 
 const [client] = process.argv.slice(2);
@@ -47,7 +48,7 @@ async function during(
 ) {
   reset();
   const terminal = await nativeTerminal(
-    [client ?? "", "--no-mcp", "--no-extensions"].concat(
+    [...program(client ?? ""), "--no-mcp", "--no-extensions"].concat(
       ["--provider", "localtest", "--model", "fixture"],
       ["--session", join(home, file)],
     ),

@@ -3,7 +3,7 @@
 namespace client
 
 /// What the terminal can show, and how large its cells are in pixels.
-@derive(std.Eq, Copy)
+@derive(std.Eq, std.Json, Copy)
 pub struct Canvas {
     pub kitty: bool,
     /// WezTerm: it scales a picture only to whole cells both ways.
@@ -36,7 +36,7 @@ pub struct Drawn {
 }
 
 /// What a picture has to fit into.
-@derive(std.Eq, Copy)
+@derive(std.Eq, std.Json, Copy)
 pub struct Room { pub width: u64, pub rows: u64, pub canvas: Canvas }
 
 /// Which side makes a picture smaller, if one does.
