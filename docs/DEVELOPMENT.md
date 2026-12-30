@@ -174,6 +174,16 @@ bun start --native
 
 It builds the client, and replaces it when you save a change to `blood/`, `src/`, `dev/` or `scripts/`, usually within two seconds. The next client opens the same session with the prompt you were typing. It waits for a run, a question, an open list, a held draft and a pause in typing. If a build fails, you see why and the running client stays. If a new client ends at once, the one before comes back. `/reload` builds and restarts by hand, and the model can ask for it with `pi-hand:reload`; a handoff after a reload is not supported yet. It needs the Blood compiler, from the devenv shell, direnv or an installed `devenv`, and does not work on Windows yet.
 
+To see how any terminal program looks, without a window, take a photo of it:
+
+```sh
+bun run photo top.png --size 90x20 --sleep 1500 -- top
+bun run photo reply.png --wait "? for shortcuts" --keys 'explain\r' --wait "Worked for" --sleep 500 -- \
+  bun dev/native-demo.ts /tmp/pi-hand-native reply.md
+```
+
+Ghostty’s own library, from the `libghostty-vt` package, keeps the screen, answers the program’s questions about the terminal and places Kitty graphics. A browser based on Chromium then draws it without a window, with colours and fonts: the one in `CHROME_PATH`, or Helium, or `chromium`. It is not Ghostty’s own font renderer, so letters differ slightly from its window. Steps run in order: `--wait` waits up to 15 seconds for a text, `--keys` types, with escapes as in JSON, and `--sleep` waits. The program is stopped after the photo. It runs with your environment and permissions, so use synthetic data. `dev/native-demo.ts` runs a built native client with an offline model that answers the text of a file, with its own empty settings.
+
 To use it in another folder, build it and start it there:
 
 ```sh

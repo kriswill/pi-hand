@@ -49,6 +49,7 @@
     "blood:build": "bun --no-env-file scripts/blood-build.ts",
     "blood:check": "bun --no-env-file scripts/blood-build.ts --check",
     "typecheck": "bun check --no-script",
+    "photo": "bun dev/photo.ts",
     "lint": "bun scripts/lint.ts",
     "hooks": "bun --no-env-file scripts/pre-commit.ts --install",
     "lint:prune": "bun scripts/lint.ts --prune",
