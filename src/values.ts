@@ -38,3 +38,11 @@ export function present<T>(value: T | null | undefined): T {
   }
   return value;
 }
+export function size(bytes: number) {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  return bytes < 1_048_576
+    ? `${(bytes / 1024).toFixed(1)} KiB`
+    : `${(bytes / 1_048_576).toFixed(1)} MiB`;
+}

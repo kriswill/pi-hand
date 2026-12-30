@@ -3,6 +3,7 @@
 ## Unreleased
 
 - An older Bash result can now be summarized or omitted also when its reply has text or reasoning beside the command. That reply stays exactly as it is; an omission then replaces only the output with a short note. Before you go back to 0.6.4 or earlier, [reset such edits](M3.md).
+- `pictx` alone now shows the model the size of each listed result, and which large results it cannot edit and why.
 
 ## 0.6.4
 

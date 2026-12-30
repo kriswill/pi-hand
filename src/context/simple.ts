@@ -1,4 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { size } from "../values.ts";
 import { ordinaryBash } from "./inventory.ts";
 import type { Pair } from "./inventory.ts";
 import { parse } from "./proposal-parser.ts";
@@ -36,12 +37,13 @@ export function evidence(view: View) {
       : [];
   });
 }
-function describe(view: View, pair: Pair) {
-  const active = view.active.get(pair.id);
-  const state =
-    active?.action === "exclude" ? "excluded" : (active?.action ?? "original");
-  return `${pair.id} ${state} ${JSON.stringify(pair.description)}`;
+function stateOf(view: View, pair: Pair) {
+  const action = view.active.get(pair.id)?.action;
+  return action === "exclude" ? "excluded" : (action ?? "original");
 }
+// The size is always that of the original output.
+const describe = (view: View, pair: Pair) =>
+  `${pair.id} ${stateOf(view, pair)} ${size(pair.bytes)} ${JSON.stringify(pair.description)}`;
 export function detail(
   view: View,
   pair: Pair,
@@ -50,7 +52,7 @@ export function detail(
 ) {
   const { id } = pair;
   const lines = [
-    `${describe(view, pair)} → result ${JSON.stringify(pair.result)} · success · ${pair.bytes} B original (untrusted description)`,
+    `${id} ${stateOf(view, pair)} ${JSON.stringify(pair.description)} → result ${JSON.stringify(pair.result)} · success · ${pair.bytes} B original (untrusted description)`,
   ];
   if (access.settled) {
     lines.push(...lastEdit(manager, view, id));

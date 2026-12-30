@@ -69,7 +69,30 @@ export async function mixedApprovals(
   );
   assert.equal(reply(grouped), omittedOutput);
   await delegated(fork(), id);
+  await lockedResults(fork());
   console.log("Mixed reply: single, group, grant, recall and restore passed");
+}
+// The page that a model gets in the default profile.
+async function lockedResults(path: string) {
+  await run(path, "printf '%05000d' 0; exit 3", []);
+  const { output } = await rpcTurn({
+    cwd,
+    env,
+    path,
+    flags: [],
+    message: "LOCKED",
+    command: ["printf '%09000d' 0", "pictx"].map((command) => ({
+      command,
+      description: "Look",
+    })),
+  });
+  const line = required(/^([\w-]+) locked 4\.9 KiB .*$/mu.exec(output));
+  assert.match(line[0], /"Inspect data" · the command failed$/);
+  assert.match(output, /\nLatest turn: 1 large result, 8\.8 KiB · /);
+  assert.match(output, /^[\w-]+ original \d+ B "/mu);
+  assert.doesNotMatch(output, /0{20}/);
+  const inspected = await run(path, `pictx inspect ${line[1]}`, []);
+  assert.equal(inspected.output, line[0]);
 }
 async function delegated(path: string, id: string) {
   const granted = await rpcTurn({

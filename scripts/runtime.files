@@ -54,6 +54,7 @@ src/context/impact.ts
 src/context/inspect-results.ts
 src/context/inspector.ts
 src/context/inventory.ts
+src/context/locked.ts
 src/context/monitor.ts
 src/context/older.ts
 src/context/outcomes.ts

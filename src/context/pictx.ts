@@ -7,6 +7,7 @@ import { review } from "./review.ts";
 import type { setupImageWindow } from "./image-window.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
+import { lockedDetail, lockedLines } from "./locked.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -224,19 +225,32 @@ function simpleMetadata(
     if (selection.page > Math.max(1, Math.ceil(selection.entries.length / 6))) {
       return result("No such page. Run pictx.", true);
     }
-    return result(page(view, selection, manager, access));
+    const text = page(view, selection, manager, access);
+    return result([text, ...(args ? [] : lockedLines(view))].join("\n"));
   }
-  const match = /^(inspect|impact) ([\w-]{1,64})$/u.exec(args);
-  if (!match) {
+  return target(args, view, manager, access);
+}
+function target(
+  args: string,
+  view: ReturnType<typeof readView>,
+  manager: ExtensionContext["sessionManager"],
+  access: Access,
+) {
+  const [, action, id = ""] =
+    /^(inspect|impact) ([\w-]{1,64})$/u.exec(args) ?? [];
+  if (!action) {
     return result("Run pictx for eligible evidence and controls.", true);
   }
-  const pair = rows.find((row) => row.id === match[2]);
-  if (!pair) {
-    return result("Unknown or protected target. Run pictx.", true);
+  const pair = evidence(view).find((row) => row.id === id);
+  if (pair && action === "impact") {
+    return metadata(args, view, manager);
   }
-  return match[1] === "inspect"
-    ? result(detail(view, pair, access, manager))
-    : metadata(args, view, manager);
+  const text = pair
+    ? detail(view, pair, access, manager)
+    : action === "inspect" && lockedDetail(view, id);
+  return text
+    ? result(text)
+    : result("Unknown or protected target. Run pictx.", true);
 }
 function metadata(
   args: string,

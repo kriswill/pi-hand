@@ -8,7 +8,8 @@ import { paint } from "./view-style.ts";
 import { hiveRows } from "./hive-view.ts";
 import type { CellHit, InspectorHit as Target } from "./hive-view.ts";
 
-import { size, working } from "./inspector-model.ts";
+import { size } from "../src/values.ts";
+import { working } from "./inspector-model.ts";
 import type { InspectorModel } from "./inspector-model.ts";
 import {
   actor,
