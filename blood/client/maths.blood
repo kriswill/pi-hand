@@ -1,0 +1,162 @@
+/// Formulas that stand by themselves, as pictures between the rows of a reply. They are text
+/// until they have been drawn, and stay so where they cannot be.
+namespace client
+
+/// One in a unit: its first row, and its column on the screen, from 0.
+/// `picture` is in `a.pictures` as long as the units are not laid out again, `shown` its key.
+struct Maths { key: u64, same: u64, tex: str, room: Room, row: u64, column: u64, picture: Option<u64>, shown: u64 }
+
+/// The colour of the text around it.
+fn maths_ink(a: App) -> str { a.palette.color(.Text).hex() }
+
+/// Where a row links to a formula: its column, and what it says.
+fn maths_in(row: ink.Styled) -> Option<(u64, str)> {
+    let found: Option<(u64, str)> = .None
+    let at: u64 = 0
+    row.links { s, _, url =>
+        if found.is_none() && url.starts_with("\u{1}") { found = .Some((at, url.clone())) }
+        at += label.width(s)
+    }
+    found
+}
+
+/// The rows as they are now: with room for each picture that is there.
+fn with_maths(mut a: App, given: reading.Sheet) -> (reading.Sheet, Vec<Maths>) {
+    let out = given.clone()
+    out.rows.clear()
+    let found: Vec<Maths> = []
+    let shade = maths_ink(a)
+    let i: u64 = 0
+    // Where each row has gone, for the buttons.
+    let moved: Vec<u64> = []
+    while i < given.rows.len() {
+        let first = maths_in(given.rows[i])
+        let .Some(f) = first else {
+            moved.push(out.rows.len())
+            out.rows.push(given.rows[i].clone())
+            i += 1
+            continue
+        }
+        let end = i
+        while end < given.rows.len() && !(maths_in(given.rows[end]) is .Some(m) && m.1 == reading.FORMULA_END) { end += 1 }
+        for _ in i..std.num.min(end + 1, given.rows.len()) { moved.push(out.rows.len()) }
+        let tex = f.1[std.num.min(reading.FORMULA.len(), f.1.len())..].clone()
+        let room = Room { width: std.num.max(less(a.width.to_u64(), f.0 + 1), 1), rows: 512, canvas: a.canvas }
+        // The same formula can stand in a list and outside, with less room in one.
+        let same = chat.key_of("$shade ${room.canvas.cell_w} ${room.canvas.cell_h} $tex") ^ 0x3333_3333_3333_3333
+        let key = chat.key_of("$same ${room.width}")
+        let exact = a.pictures.find_index { p => p.key == key }
+        // While the window changes, the one before stays if it fits.
+        let ready = if exact.is_some() { exact } else { a.pictures.find_index { p => p.same == same && p.rows > 0 && p.columns <= room.width } }
+        if exact.is_none() && !a.drawing.contains((key, room)) { a.maths_wait = true }
+        let shows = ready is .Some(p) && a.pictures[p].rows > 0
+        // A wide one leaves no room beside it for its buttons. They go above.
+        let above: u64 = if shows && ready is .Some(p) && f.0 + a.pictures[p].columns + BUTTONS > a.width.to_u64() { 1 } else { 0 }
+        let at = out.rows.len()
+        let row = at + above
+        if shows && ready is .Some(p) && end < given.rows.len() {
+            if above > 0 { out.rows.push(given.rows[end].slice(0, byte_at(given.rows[end].text(), f.0))) }
+            for n in 0..a.pictures[p].rows {
+                let beside = if n == 0 { given.rows[i].clone() } else { given.rows[end].clone() }
+                out.rows.push(beside.slice(0, byte_at(beside.text(), f.0)))
+            }
+        } else {
+            for n in i..end { out.rows.push(given.rows[n].clone()) }
+        }
+        out.sources.push(reading.Source { kind: .Latex, value: tex.clone(), row: at })
+        if shows { for kind in if a.copies_pictures { [reading.Kind.Svg, reading.Kind.Png].to_vec() } else { [reading.Kind.Svg].to_vec() } { out.sources.push(reading.Source { kind, value: tex.clone(), row: at }) } }
+        found.push(Maths { key, same, tex, room, row, column: f.0, picture: if shows { ready } else { .None }, shown: if ready is .Some(p) { a.pictures[p].key } else { key } })
+        i = end + 1
+    }
+    for n in 0..given.sources.len() { if given.sources[n].row < moved.len() { out.sources[n].row = moved[given.sources[n].row] } }
+    (out, found)
+}
+
+/// The columns of `latex ⧉ svg ⧉ png ⧉`, and of `md ⧉` that can stand there too.
+const BUTTONS: u64 = 26
+
+fn want_maths(mut a: App, m: Maths) {
+    let key = m.key
+    // The key says for which room, so there is no older one.
+    a.drawing.push((key, m.room))
+    a.maths_left += 1
+    let shade = maths_ink(a)
+    a.asks.push(.DrawMaths { key, same: m.same, tex: m.tex.clone(), ink: shade, room: m.room })
+}
+
+/// Several come soon after each other, and each would lay the whole conversation out again.
+const TOGETHER: u64 = 200_000_000
+
+/// Whether this one has to wait for others. The last never does.
+fn waits_for_more(mut a: App) -> bool {
+    a.maths_left = less(a.maths_left, 1)
+    a.maths_new += 1
+    // In a very long reply that takes longer than the time between them. Then only as often
+    // as their number doubles.
+    if a.maths_left > 0 && (a.now < a.maths_at + TOGETHER || a.maths_new < a.pictures.len() / 2) { return true }
+    a.maths_at = a.now
+    a.maths_new = 0
+    false
+}
+
+/// Its letters against the height of a row: a little larger than the text around it, because
+/// the small ones in it are much smaller.
+const LETTERS: f64 = 0.92
+
+/// Smaller than this against the others, it is no longer easy to read.
+const SMALLEST: f64 = 0.6
+
+fn draw_maths(key: u64, same: u64, tex: str, shade: str, room: Room) -> Drawn {
+    let nothing = Drawn { key, same, room, columns: 0, rows: 0, w: 0, h: 0, png: "", cells: [] }
+    // Not every terminal says how large its cells are. The picture fills them in any case, so
+    // draw it for a sharp screen then.
+    let usual = Canvas.usual()
+    let fine: u64 = if room.canvas.cell_w == usual.cell_w && room.canvas.cell_h == usual.cell_h { 2 } else { 1 }
+    let (cw, ch) = (room.canvas.cell_w * fine, room.canvas.cell_h * fine)
+    let size = ch.to_f64() * LETTERS
+    let .Some(first) = mathfont.typeset(tex, size.to_f32(), shade) else { return nothing }
+    let most = room.width * cw
+    let f = first
+    if f.width > most {
+        let part = most.to_f64() / f.width.to_f64() * 0.99
+        if part < SMALLEST { return nothing }
+        let .Some(smaller) = mathfont.typeset(tex, (size * part).to_f32(), shade) else { return nothing }
+        f = smaller
+    }
+    let columns = std.num.min((f.width + cw - 1) / cw, room.width)
+    let rows = (f.height + ch - 1) / ch
+    let whole = f.within(columns * cw, rows * ch)
+    let .Some(file) = mathfont.png(whole, false) else { return nothing }
+    Drawn { key, same, room, columns, rows, w: whole.width, h: whole.height, png: std.enc.base64_str(file, .Standard), cells: [], exact: true }
+}
+
+/// For other programs: an SVG in the colour of the text there, or a large PNG in black on white.
+/// Also answers the text of an SVG, for the clipboard of the terminal.
+fn copy_maths(site: Site, tex: str, png: bool) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    let .Some(f) = mathfont.typeset(tex, if png { 72.0 } else { 24.0 }, if png { "#000000" } else { "currentColor" }) else { return (false, "") }
+    if !png { return (copy_text(site, f.svg), f.svg.clone()) }
+    (match mathfont.png(f, true) { .Some(file) => copy_picture(site, file), .None => false }, "")
+}
+
+/// A picture of the history, in any format that it came in.
+fn copy_image(site: Site, data: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let .Ok(file) = try std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Strict) else { return false }
+    if is_png(file) { return copy_picture(site, file) }
+    let .Ok(whole) = try image.decode(file, caps()) else { return false }
+    match try image.png_encode(whole) { .Ok(png) => copy_picture(site, png), .Err(_) => false }
+}
+
+/// Puts a PNG on the clipboard of this computer.
+fn copy_picture(site: Site, file: [u8]) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if site.remote || std.os.windows() || !is_png(file) { return false }
+    if runs("/usr/bin/osascript") {
+        let script = std.bytes.of_str("set the clipboard to «data PNGf${std.enc.hex_str(file)}»\n")
+        return send_to(site.env, "/usr/bin/osascript", ["-"], script)
+    }
+    let ways: Vec<(str, Vec<str>)> = [("wl-copy", ["--type", "image/png"]), ("xclip", ["-selection", "clipboard", "-t", "image/png", "-i"])]
+    for (name, args) in ways {
+        if !site.clipboards.any({ c => c.0 == name }) { continue }
+        if find_program(site.cwd, site.path, name) is .Some(program) && send_to(site.env, program, args, file) { return true }
+    }
+    false
+}

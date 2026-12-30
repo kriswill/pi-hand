@@ -95,19 +95,19 @@ fn put(mut out: std.bytes.Bytes, id: u32, p: Drawn, s: Spot) {
     let by = limit(p.w, p.h, p.room)
     let coarse = p.room.canvas.coarse
     // The pixels of the file that a row covers.
-    let per = match by {
+    let per = if p.exact { p.h.to_f64() / p.rows.to_f64() } else { match by {
         .None => p.room.canvas.cell_h.to_f64()
         .Width if !coarse => p.room.canvas.cell_h.to_f64() * p.w.to_f64() / (p.columns * p.room.canvas.cell_w).to_f64()
         _ => p.h.to_f64() / p.rows.to_f64()
-    }
+    } }
     let y = std.num.min((s.skip.to_f64() * per + 0.5).floor().to_u64(), p.h - 1)
     let to = if s.skip + s.rows >= p.rows { p.h } else { std.num.clamp(((s.skip + s.rows).to_f64() * per + 0.5).floor().to_u64(), y + 1, p.h) }
-    let size = match by {
+    let size = if p.exact { ",c=${p.columns},r=${s.rows}" } else { match by {
         .None => ""
         _ if coarse => ",c=${p.columns},r=${s.rows}"
         .Width => ",c=${p.columns}"
         .Height => ",r=${s.rows}"
-    }
+    } }
     out.push_str("\x1b[${s.line};${s.column}H")
     command(mut out, "a=p,q=2,i=$id,p=1,C=1,x=0,y=$y,w=${p.w},h=${to - y}$size", "")
 }
@@ -130,6 +130,14 @@ fn spots(a: App) -> Vec<(u64, Spot)> {
     if (a.chat.asked.is_some() && !beside_chat(a)) || lingers(a) { return out }
     let shown = a.list.visible_range(a.rows, 0)
     for i in shown.first..shown.end {
+        for n in 0..a.units[i].maths.len() {
+            let m = a.units[i].maths[n].clone()
+            let .Some(p) = m.picture else { continue }
+            let top = a.list.top(i) + m.row.to_i64() - shown.offset_y
+            let from = std.num.max(top, 0)
+            let to = std.num.min(top + a.pictures[p].rows.to_i64(), a.rows)
+            if to > from { out.push((i + (n + 1) * IN_UNIT, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64(), column: m.column + 1 })) }
+        }
         let .Some(p) = a.units[i].picture else { continue }
         // The first row of the unit is the rail.
         let top = a.list.top(i) + 1 - shown.offset_y
@@ -150,7 +158,10 @@ const ABOVE: u64 = 0xffff_ffff
 /// And the one in Context Studio.
 const IN_STUDIO: u64 = 0xffff_fffe
 
-fn picture_of(a: App, unit: u64) -> Option<u64> { if unit == ABOVE { thumb(a) } else if unit == IN_STUDIO { studio_picture(a) } else { a.units[unit].picture } }
+/// A formula of a unit: its number, from 1, times this.
+const IN_UNIT: u64 = 0x1_0000_0000
+
+fn picture_of(a: App, unit: u64) -> Option<u64> { if unit >= IN_UNIT { a.units[unit % IN_UNIT].maths[unit / IN_UNIT - 1].picture } else if unit == ABOVE { thumb(a) } else if unit == IN_STUDIO { studio_picture(a) } else { a.units[unit].picture } }
 
 /// Terminals drop what they have too much of, and do not say so. Frees the oldest that are
 /// not on screen instead, before another comes. They are sent again when they come back.
@@ -168,6 +179,10 @@ fn make_room(mut out: std.bytes.Bytes, mut kept: Vec<Sent>, coming: u64) {
     }
     kept = move left
 }
+
+/// While a reply comes with pictures, each word would have it laid out before the frame that
+/// shows several. They are placed with that frame then.
+pub fn App.places_late(a: App) -> bool { !a.chat.partial.is_empty() && !a.pictures.is_empty() }
 
 /// Tells the terminal what changed since the last frame. The host calls it right before
 /// the next one is drawn.

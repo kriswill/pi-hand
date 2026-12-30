@@ -1,0 +1,183 @@
+namespace client
+
+/// A terminal that takes pictures, and says how large its cells are.
+fn drawing() -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.canvas = Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() }
+    a.maths = true
+    a.copies_pictures = true
+    a
+}
+
+/// What the helper does with all that was asked for, and how many formulas that were.
+fn draw_wanted(mut a: App) -> u64 {
+    let n: u64 = 0
+    for ask in std.mem.take(mut a.asks) {
+        if ask is .DrawMaths { key, same, tex, ink, room } {
+            n += 1
+            let _ = update(mut a, .Drawn { picture: draw_maths(key, same, tex, ink, room) })
+        }
+    }
+    n
+}
+
+/// Until nothing is left to draw. More than a few rounds would never end.
+fn shown_at(mut a: App, w: u16, h: u16) -> (str, u64) {
+    let n: u64 = 0
+    for _ in 0..5 {
+        let _ = seen_at(mut a, w, h)
+        want_pictures(mut a)
+        let more = draw_wanted(mut a)
+        n += more
+        if more == 0 { return (seen_at(mut a, w, h), n) }
+    }
+    assert false
+    ("", n)
+}
+
+/// Every picture is on the screen over rows that are empty there.
+fn over_nothing(a: App, seen: str) -> bool {
+    let rows = seen.lines().map { l => l.clone() }
+    for s in a.sent {
+        let .Some(at) = s.at else { continue }
+        let .Some(p) = a.pictures.find({ p => p.key == s.key }) else { return false }
+        for n in 0..at.rows {
+            let row = rows[at.line - 1 + n]
+            let from = byte_at(row, at.column - 1)
+            let end = byte_at(row, at.column - 1 + p.columns)
+            if !label.is_blank(row[from..end]) { return false }
+        }
+    }
+    true
+}
+
+test "a formula by itself is text until its picture is there" {
+    let a = drawing()?
+    say(mut a, "assistant", "before\n\n$$$$\\frac{a}{b}$$$$\n\nafter")?
+    assert seen_at(mut a, 60, 20).contains("─")
+    let (seen, drawn) = shown_at(mut a, 60, 20)
+    assert drawn == 1 && !a.units.any({ u => u.sheet.rows.any { r => r.text().trim_end().ends_with("─") && !r.text().contains("├") } }) && seen.contains("latex ⧉") && seen.contains("svg ⧉") && seen.contains("png ⧉") && seen.contains("after")
+    place_pictures(mut a)
+    assert a.sent.len() == 1 && a.sent[0].at.is_some() && over_nothing(a, seen)
+    a.copies_pictures = false
+    a.chat.changed = 0
+    assert !seen_at(mut a, 60, 20).contains("png ⧉")
+}
+
+test "the same formula with less room in a list is drawn once for each" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$x^2$$$$\n\n- one\n\n  $$$$x^2$$$$\n\n> $$$$x^2$$$$\n\n$$$$x^2$$$$")?
+    let (seen, drawn) = shown_at(mut a, 60, 40)
+    assert drawn == 2
+    for _ in 0..3 { place_pictures(mut a) }
+    assert a.sent.len() == 4 && a.sent.all({ s => s.at.is_some() }) && over_nothing(a, seen)
+    want_pictures(mut a)
+    assert a.asks.is_empty()
+}
+
+test "a formula stays while the window changes, and is drawn smaller where it has to be" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$a+b+c+d+e+f+g+h+i+j+k$$$$\n\nafter")?
+    let (seen, _) = shown_at(mut a, 80, 20)
+    place_pictures(mut a)
+    assert over_nothing(a, seen)
+    let wide = a.pictures[0].columns
+    // Not a moment as text.
+    let _ = seen_at(mut a, 70, 20)
+    assert a.units.any { u => u.maths.any { m => m.picture.is_some() } }
+    want_pictures(mut a)
+    assert a.pictures.len() == 1
+    let less_room = (wide * 4 / 5 + 5).to_u16()
+    let (seen, _) = shown_at(mut a, less_room, 20)
+    a.for_terminal.clear()
+    place_pictures(mut a)
+    assert a.pictures.len() == 1 && a.pictures[0].columns < wide && a.sent.len() == 1 && over_nothing(a, seen)
+    // It is another file, so the terminal needs it.
+    assert std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=t,f=100")
+    // Too small to read: text again.
+    let (_, _) = shown_at(mut a, 20, 20)
+    place_pictures(mut a)
+    assert !a.shows_pictures()
+}
+
+test "a formula is drawn once it has been written, and stays when the reply lands" {
+    let a = drawing()?
+    let whole = "so\n\n$$$$\\frac{a}{b}$$$$\n\nand more"
+    let drawn: u64 = 0
+    for i in 0..whole.len() {
+        feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":${std.json.encode<str>(whole[i..i + 1])}}}")?
+        let (seen, n) = shown_at(mut a, 60, 20)
+        drawn += n
+        place_pictures(mut a)
+        assert over_nothing(a, seen)
+    }
+    assert drawn == 1 && a.shows_pictures()
+    say(mut a, "assistant", whole)?
+    let (seen, again) = shown_at(mut a, 60, 20)
+    a.for_terminal.clear()
+    place_pictures(mut a)
+    assert again == 0 && a.shows_pictures() && over_nothing(a, seen) && !std.text.from_utf8_lossy(a.for_terminal.view_of()).contains("a=t")
+}
+
+test "a formula follows the colours of the theme" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 60, 20)
+    a.look.mode = .Light
+    a.recolor()
+    let (_, drawn) = shown_at(mut a, 60, 20)
+    assert drawn == 1 && a.pictures.len() == 1
+    a.recolor()
+    assert shown_at(mut a, 60, 20).1 == 0
+}
+
+test "an unfinished reply is laid out again only when something changed" {
+    let a = drawing()?
+    feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"\\n$$$$x^2$$$$\\n\\nmore\"}}")?
+    let _ = seen_at(mut a, 60, 20)
+    let at = a.pictures_at
+    assert a.live_laid is .Some(l) && l.pictures == at
+    let (seen, drawn) = shown_at(mut a, 60, 20)
+    assert drawn == 1 && a.pictures_at > at && seen.contains("svg ⧉")
+    feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\" words\"}}")?
+    assert seen_at(mut a, 60, 20).contains("more words")
+    assert !seen_at(mut a, 60, 20).contains("more words more")
+}
+
+test "formulas are cut at both ends of the history" {
+    let a = drawing()?
+    for i in 0..12u64 { say(mut a, "assistant", "reply $i\n\n$$$$\\frac{\\frac{a}{b}}{\\frac{c}{$i}}$$$$\n\n- in a list\n\n  $$$$\\sum_{i=1}^{$i} i$$$$")? }
+    let _ = shown_at(mut a, 60, 20)
+    let cut = false
+    for _ in 0..a.list.total_rows() {
+        a.list.scroll_by(-1, a.rows)
+        let seen = seen_at(mut a, 60, 20)
+        for _ in 0..4 { place_pictures(mut a) }
+        assert over_nothing(a, seen)
+        if a.sent.any({ s => s.at is .Some(at) && at.skip > 0 }) { cut = true }
+        assert a.sent.all { s => s.at is .None || (s.at is .Some(at) && at.line - 1 + at.rows <= a.rows.to_u64()) }
+    }
+    assert cut
+}
+
+test "the buttons of a formula and of a picture ask for the right thing" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    a.chat.entries.push(.Picture { data: "AAAA", key: 7 })
+    let _ = shown_at(mut a, 60, 40)
+    let _ = update(mut a, .Drawn { picture: Drawn { key: 7, room: room(a), columns: 20, rows: 10, w: 200, h: 200, png: "QUJD", cells: [] } })
+    assert seen_at(mut a, 60, 40).contains("image ⧉")
+    for unit in 0..a.units.len() {
+        for source in 0..a.units[unit].sheet.sources.len() {
+            let kind = a.units[unit].sheet.sources[source].kind
+            a.asks.clear()
+            copy_source(mut a, unit, source)
+            assert a.asks.len() == 1 && match a.asks[0] {
+                .Copy { text } => (kind == .Latex && text == "x^2") || kind == .Markdown
+                .CopyMaths { tex, png } => tex == "x^2" && (kind == if png { .Png } else { .Svg })
+                .CopyImage { data } => kind == .Image && data == "AAAA"
+                _ => false
+            }
+        }
+    }
+}

@@ -4,7 +4,7 @@ namespace reading
 
 /// What the text around a block looks like, and whether it is in a list.
 @derive(Copy)
-struct Place { quoted: bool, item: bool }
+struct Place { quoted: bool, item: bool, maths: bool }
 
 fn heading(s: ink.Style, level: u64) -> ink.Style { ink.Style { ink: if s.ink == .Text { .Heading } else { s.ink }, bold: true, underline: s.underline || level == 1, ..s } }
 
@@ -44,7 +44,12 @@ fn block(node: Node, width: u64, place: Place) -> Vec<ink.Styled> {
         .Formula { shown } => {
             // Several rows cannot wrap. Then it is as it was written.
             let fits = shown.rows is .Some(rows) && !rows.any({ l => label.width(l) > width })
-            if fits && shown.rows is .Some(rows) { rows.map { l => ink.Styled.of(l, .Text) } } else { ink.Styled.of(label.trim(shown.raw), .Text).wrap(width) }
+            let out = if fits && shown.rows is .Some(rows) { rows.map { l => ink.Styled.of(l, .Text) } } else { ink.Styled.of(label.trim(shown.raw), .Text).wrap(width) }
+            if !place.maths || shown.tex.is_empty() || shown.tex.len() > DRAWN { return out }
+            // Only the first row says all of it: a long one has many.
+            out[0] = found(out[0], "$FORMULA${shown.tex}")
+            out.push(found(ink.Styled.new(), FORMULA_END))
+            out
         }
         .Rule => [muted(std.text.repeat("─", std.num.min(width, 80)))]
         .Raw { text } => {
@@ -62,7 +67,7 @@ fn block(node: Node, width: u64, place: Place) -> Vec<ink.Styled> {
         .List { start, loose, items } => list(start, loose, items, 0, width, place)
         .Quote { kids } => {
             if width < 3 { return blocks(kids, width, place) }
-            let rows = blocks(kids, width - 2, Place { quoted: true, item: false })
+            let rows = blocks(kids, width - 2, Place { quoted: true, item: false, maths: place.maths })
             while !rows.is_empty() && rows[rows.len() - 1].is_empty() { rows.truncate(rows.len() - 1) }
             rows.map { r =>
                 let line = ink.Styled.of("│ ", .Muted)
@@ -71,6 +76,16 @@ fn block(node: Node, width: u64, place: Place) -> Vec<ink.Styled> {
             }
         }
     }
+}
+
+/// A longer formula than this never fits as a picture.
+const DRAWN: u64 = 4000
+
+/// A row that links to a formula, also an empty one.
+fn found(row: ink.Styled, url: str) -> ink.Styled {
+    let out = ink.Styled.new()
+    out.push_link(if row.is_empty() { " " } else { row.text() }, ink.plain(.Text), url)
+    out
 }
 
 fn code_rows(text: str, info: str, width: u64) -> Vec<ink.Styled> {
@@ -133,7 +148,7 @@ fn without_comments(html: str) -> str {
 
 /// A reply in parts: its text, and each code block and table by itself, so that each
 /// can be folded and copied. `whole` is what copying all of it gives, or empty.
-pub fn reply(text: str, width: u64, open: u64 -> bool, live: bool, whole: str, clicks: bool) -> Vec<Sheet> {
+pub fn reply(text: str, width: u64, open: u64 -> bool, live: bool, whole: str, clicks: bool, maths: bool) -> Vec<Sheet> {
     let clean = label.clean(text.replace("\t", "    "))
     let out: Vec<Sheet> = []
     let room = std.num.max(less(width, HANG), 1)
@@ -162,12 +177,12 @@ pub fn reply(text: str, width: u64, open: u64 -> bool, live: bool, whole: str, c
                 }
             }
             .Table { raw, .. } => {
-                rows = block(all[from].node, room, Place { quoted: false, item: false })
+                rows = block(all[from].node, room, Place { quoted: false, item: false, maths })
                 sheet.sources.push(Source { kind: .Table, value: raw.clone(), row: 0 })
             }
             _ => {
                 while to < all.len() && !(all[to].node is .Code { .. } | .Table { .. }) { to += 1 }
-                rows = blocks(all[from..to], room, Place { quoted: false, item: false })
+                rows = blocks(all[from..to], room, Place { quoted: false, item: false, maths })
             }
         }
         if out.is_empty() && !whole.is_empty() { sheet.sources.push(Source { kind: .Markdown, value: whole.clone(), row: 0 }) }
@@ -229,9 +244,10 @@ fn without_half_fence(s: str) -> str {
 
 /// All of a text at that width, without the line that belongs to a conversation.
 pub fn markdown(text: str, width: u64, clicks: bool) -> Vec<ink.Styled> {
+    let maths = false
     let clean = label.clean(text.replace("\t", "    "))
     let room = std.num.max(width, 1)
     if too_deep(clean) { return ink.Styled.of(clean, .Text).wrap(room) }
     let all = parse(clean, clicks)
-    blocks(all[..], room, Place { quoted: false, item: false })
+    blocks(all[..], room, Place { quoted: false, item: false, maths })
 }

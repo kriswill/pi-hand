@@ -91,6 +91,10 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }, true).text()]
         "checkpoint" => check_checkpoint(string(c, "root"), strings(c, "ops"))
         "formula" => [formula.render(text, yes(c, "tall")) ?? "unknown"]
+        "math" => match mathfont.typeset(text, count(c, "size").to_f32(), string(c, "color")) {
+            .Some(f) => [f.svg.clone(), "${f.width} ${f.height}", match mathfont.png(f, false) { .Some(file) => std.enc.base64_str(file, .Standard), .None => "none" }]
+            .None => ["unknown"]
+        }
         "wrap" => field.wrap(text, count(c, "width")).map { r => text[r.start..r.end].clone() }
         "edit" => check_edit(text, count(c, "width"), count(c, "millis"), string(c, "accent"), yes(c, "light"))
         "working" => ["● ${working_text(text, count(c, "seconds"), chat.Tokens { fresh: count(c, "fresh"), cached: count(c, "cached"), written: count(c, "written"), output: count(c, "output") }, count(c, "width"), yes(c, "stops"))}"]
@@ -117,7 +121,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         }
         "reply" => {
             let out: Vec<str> = []
-            for sheet in reading.reply(text, count(c, "width"), { _ => true }, false, text, yes(c, "clicks")) {
+            for sheet in reading.reply(text, count(c, "width"), { _ => true }, false, text, yes(c, "clicks"), false) {
                 for r in sheet.rows {
                     let row = ""
                     r.links { s, _, url => row.push(if url.is_empty() { s.clone() } else { "⟦$url⟧$s⟦⟧" }) }

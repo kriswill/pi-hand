@@ -1,0 +1,133 @@
+/// What the layout asks about the font. All sizes are parts of the letter size.
+namespace mathfont
+
+const FIELDS: u64 = 5
+
+@derive(Copy)
+struct Stix {}
+
+fn part(n: i32) -> f32 { n.to_f32() / SIZE }
+
+/// The glyph of a character, or 0.
+fn glyph_of(code: u32) -> u16 {
+    let low: u64 = 0
+    let high = CODES.len() / 2
+    while low < high {
+        let middle = (low + high) / 2
+        if CODES[middle * 2] < code { low = middle + 1 } else { high = middle }
+    }
+    if low < CODES.len() / 2 && CODES[low * 2] == code { CODES[low * 2 + 1].to_u16() } else { 0 }
+}
+
+/// Small Greek letters slant in a formula, as Latin ones do. math.tex slants only those.
+fn slanted(code: u32) -> u32 {
+    if code >= 0x3b1 && code <= 0x3c9 { return 0x1d6fc + code - 0x3b1 }
+    match code { 0x3f5 => 0x1d716, 0x3d1 => 0x1d717, 0x3f0 => 0x1d718, 0x3d5 => 0x1d719, 0x3f1 => 0x1d71a, 0x3d6 => 0x1d71b, _ => code }
+}
+
+fn field(glyph: u16, i: u64) -> i32 { if glyph == 0 { 0 } else { GLYPHS[(glyph.to_u64() - 1) * FIELDS + i].to_i32() } }
+
+fn advance(glyph: u16) -> f32 { part(field(glyph, 0)) }
+
+fn measured(glyph: u16) -> math.tex.GlyphMetrics {
+    // The layout puts what follows after the correction, which is as wide as the slant of an
+    // integral. Its lower limit goes where the foot ends.
+    let wide = advance(glyph) - if is_integral(glyph) { part(field(glyph, 3)) } else { 0.0 }
+    let accent = field(glyph, 4)
+    math.tex.GlyphMetrics {
+        glyph_id: glyph, advance: wide, ascent: part(field(glyph, 2)), descent: part(-field(glyph, 1)), italic_correction: part(field(glyph, 3)),
+        accent_attachment: if accent < 0 { wide / 2.0 } else { part(accent) }, has_exact_extents: true,
+    }
+}
+
+/// Also in its larger forms. Nothing else leans as far.
+fn is_integral(glyph: u16) -> bool {
+    if field(glyph, 3) < 100 { return false }
+    for code in 0x222bu32..0x2234 {
+        let own = glyph_of(code)
+        if own == 0 { continue }
+        if own == glyph { return true }
+        let .Some(at) = stretch_at(false, own) else { continue }
+        for i in 0..stretch(false, at).to_u64() { if stretch(false, at + 3 + i * 2) == glyph.to_i32() { return true } }
+    }
+    false
+}
+
+/// Where the larger forms of a glyph are.
+fn stretch_at(across: bool, glyph: u16) -> Option<u64> {
+    let n = if across { ACROSS_AT.len() } else { DOWN_AT.len() }
+    let i: u64 = 0
+    while i < n {
+        let (g, at) = if across { (ACROSS_AT[i], ACROSS_AT[i + 1]) } else { (DOWN_AT[i], DOWN_AT[i + 1]) }
+        if g == glyph.to_u32() { return .Some(at.to_u64()) }
+        i += 2
+    }
+    .None
+}
+
+fn stretch(across: bool, i: u64) -> i32 { if across { ACROSS[i] } else { DOWN[i] } }
+
+/// Two shares and two heights come first, then 51 numbers, and a share again.
+fn entry(i: u64) -> f32 { part(CONSTANTS[i + 4]) }
+
+fn is_across(axis: math.tex.MathMetrics.Axis) -> bool { match axis { .Horizontal => true, .Vertical => false } }
+
+impl math.tex.MathMetrics for Stix {
+    fn constants(m: Stix) -> math.tex.MathConstants {
+        math.tex.MathConstants {
+            script_scale: CONSTANTS[0].to_f32() / 100.0, script_script_scale: CONSTANTS[1].to_f32() / 100.0, delimited_sub_formula_min_height: part(CONSTANTS[2]), display_operator_min_height: part(CONSTANTS[3]),
+            math_leading: entry(0), axis_height: entry(1), accent_base_height: entry(2), flattened_accent_base_height: entry(3),
+            subscript_shift_down: entry(4), subscript_top_max: entry(5), subscript_baseline_drop_min: entry(6), superscript_shift_up: entry(7), superscript_shift_up_cramped: entry(8), superscript_bottom_min: entry(9), superscript_baseline_drop_max: entry(10),
+            sub_superscript_gap_min: entry(11), superscript_bottom_max_with_subscript: entry(12), space_after_script: entry(13),
+            upper_limit_gap_min: entry(14), upper_limit_baseline_rise_min: entry(15), lower_limit_gap_min: entry(16), lower_limit_baseline_drop_min: entry(17),
+            fraction_num_shift_up: entry(28), fraction_num_display_shift_up: entry(29), fraction_den_shift_down: entry(30), fraction_den_display_shift_down: entry(31), fraction_num_gap_min: entry(32), fraction_num_display_gap_min: entry(33), fraction_rule_thickness: entry(34), fraction_den_gap_min: entry(35), fraction_den_display_gap_min: entry(36),
+            overbar_vertical_gap: entry(39), overbar_rule_thickness: entry(40),
+            radical_vertical_gap: entry(45), radical_display_vertical_gap: entry(46), radical_rule_thickness: entry(47), radical_extra_ascender: entry(48), radical_kern_before_degree: entry(49), radical_kern_after_degree: entry(50), radical_degree_bottom_raise_percent: CONSTANTS[55].to_f32(),
+        }
+    }
+    fn glyph_metrics(m: Stix, codepoint: u32) -> math.tex.GlyphMetrics { measured(glyph_of(slanted(codepoint))) }
+    fn glyph_metrics_by_id(m: Stix, glyph_id: u16, fallback_cp: u32) -> math.tex.GlyphMetrics { measured(if glyph_id == 0 { glyph_of(slanted(fallback_cp)) } else { glyph_id }) }
+    fn text_metrics(m: Stix, text: str) -> math.tex.TextMetrics {
+        let width: f32 = 0.0
+        // Not all letters are as high as an É or as low as a bracket.
+        let (ascent, descent): (f32, f32) = (0.7, 0.22)
+        for c in text.chars() {
+            let glyph = glyph_of(c)
+            width += advance(glyph)
+            ascent = std.num.max(ascent, part(field(glyph, 2)))
+            descent = std.num.max(descent, part(-field(glyph, 1)))
+        }
+        math.tex.TextMetrics { width, ascent, descent }
+    }
+    fn min_connector_overlap(m: Stix) -> f32 { OVERLAP / SIZE }
+    fn variant_count(m: Stix, axis: math.tex.MathMetrics.Axis, glyph_id: u16) -> u64 {
+        match stretch_at(is_across(axis), glyph_id) { .Some(at) => stretch(is_across(axis), at).to_u64(), .None => 0 }
+    }
+    fn variant(m: Stix, axis: math.tex.MathMetrics.Axis, glyph_id: u16, index: u64) -> Option<math.tex.GlyphVariantRecord> {
+        let across = is_across(axis)
+        let at = stretch_at(across, glyph_id)?
+        if index >= stretch(across, at).to_u64() { return .None }
+        .Some(math.tex.GlyphVariantRecord { variant_glyph: stretch(across, at + 3 + index * 2).to_u16(), advance_measurement: part(stretch(across, at + 4 + index * 2)) })
+    }
+    fn assembly_info(m: Stix, axis: math.tex.MathMetrics.Axis, glyph_id: u16) -> Option<math.tex.AssemblyInfo> {
+        let across = is_across(axis)
+        let at = stretch_at(across, glyph_id)?
+        let count = stretch(across, at + 1).to_u64()
+        if count == 0 { return .None }
+        .Some(math.tex.AssemblyInfo { italic_correction: part(stretch(across, at + 2)), part_count: count })
+    }
+    fn assembly_part(m: Stix, axis: math.tex.MathMetrics.Axis, glyph_id: u16, index: u64) -> Option<math.tex.GlyphPartRecord> {
+        let across = is_across(axis)
+        let at = stretch_at(across, glyph_id)?
+        if index >= stretch(across, at + 1).to_u64() { return .None }
+        let from = at + 3 + stretch(across, at).to_u64() * 2 + index * 5
+        .Some(math.tex.GlyphPartRecord { glyph: stretch(across, from).to_u16(), start_connector_len: part(stretch(across, from + 1)), end_connector_len: part(stretch(across, from + 2)), full_advance: part(stretch(across, from + 3)), is_extender: stretch(across, from + 4) & 1 == 1 })
+    }
+}
+
+/// Its outline, or nothing for a space.
+fn path_of(glyph: u16) -> str {
+    if glyph == 0 { return "" }
+    let i = glyph.to_u64() - 1
+    PATHS[PATH_AT[i].to_u64()..PATH_AT[i + 1].to_u64()].clone()
+}

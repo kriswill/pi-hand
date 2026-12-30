@@ -9,7 +9,7 @@ test "a line of a paragraph keeps the spaces before it" {
 
 test "an odd reply is shown, whatever is in it" {
     for text in ["It uses arr[0] here.\n\n#\n\n---\n\nThe end", "See [docs]\n1. ```sh\n---\nlast", "> [!NOTE]\n#\n---\nend", "$$$$\n\\frac{\u{f0000}0\u{f0001}}{2}\n$$$$", "$$$$\n\u{0}\n$$$$", "\u{100000} $$x$$"] {
-        for width in [1u64, 7, 80] { assert !reply(text, width, { _ => true }, false, text, true).is_empty() }
+        for width in [1u64, 7, 80] { assert !reply(text, width, { _ => true }, false, text, true, true).is_empty() }
     }
 }
 

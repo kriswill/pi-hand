@@ -25,7 +25,7 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     listing.store(if a.awaiting == .Providers { 1 } else { 0 }, .Release)
     settle(mut a, sessions_at, theme_at, model_at, jobs, far)
     // While the terminal still shows this screen: the pictures belong to it.
-    if leaving { forget_pictures(mut a) } else { place_pictures(mut a) }
+    if leaving { forget_pictures(mut a) } else if !a.places_late() { place_pictures(mut a) }
     if !leaving { a.chat.sample() }
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
@@ -34,15 +34,7 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     for line in a.for_parent { std.sys.Stdio.eprintln("$MARK$line") }
     a.for_parent.clear()
     tell_terminal(mut a, leaving)
-    if !a.for_terminal.is_empty() {
-        // On the screen's thread, so it cannot land inside a frame.
-        if !write_terminal(a.for_terminal.view_of()) {
-            a.copy_ok = false
-            a.sent = []
-            a.upload = .None
-        }
-        a.for_terminal.clear()
-    }
+    write_now(mut a)
     if !a.trust.is_empty() && !a.told_trust {
         a.told_trust = true
         let _ = gate.try_send(a.trust.clone())
@@ -55,6 +47,17 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     if a.beat_at != 0 { next = std.num.min(next, a.beat_at) }
     if a.upload.is_some() || a.overwritten { next = std.num.max(a.now, 1) }
     alarm.store(if next == std.u64.MAX { 0 } else { next }, .Release)
+}
+
+/// On the screen's thread, so it cannot land inside a frame.
+fn write_now(mut a: App) needs { std.sys.Stdio, std.os.Libc } {
+    if a.for_terminal.is_empty() { return }
+    if !write_terminal(a.for_terminal.view_of()) {
+        a.copy_ok = false
+        a.sent = []
+        a.upload = .None
+    }
+    a.for_terminal.clear()
 }
 
 /// All of it, or false if the terminal has gone. Whoever started us may have left it so
@@ -90,8 +93,15 @@ fn after_resize(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, 
     alarm.store(now, .Release)
 }
 
-fn after_frame(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, std.os.Libc } {
+fn after_frame(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, std.sys.Stdio, std.os.Libc } {
     if a.resized { return after_resize(mut a, alarm) }
+    // The frame itself is written after this.
+    if a.places_late() {
+        place_pictures(mut a)
+        write_now(mut a)
+        if a.upload.is_some() { alarm.store(std.sys.Clock.now(), .Release) }
+    }
+    if a.maths_wait { alarm.store(std.sys.Clock.now(), .Release) }
     // Drawing has just said which picture the Studio shows, and where.
     if studio_photo(a) is .Some(s) && !a.drawing.contains((s.0, studio_room(a, s.1))) { alarm.store(std.sys.Clock.now(), .Release) }
     // A frame may write over them: WezTerm clears what is under text, and after a stop the
@@ -129,6 +139,8 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let tmux = (std.sys.Env.var("TMUX") ?? "") != "" || (std.sys.Env.var("TERM") ?? "").starts_with("tmux")
     app.clicks = takes_links({ name => std.sys.Env.var(name) ?? "" }, std.os.windows(), tmux && tmux_forwards(site))
     // Blood must agree: it leaves them out where it knows of none, and then nobody sees where one leads.
+    app.maths = app.canvas.kitty && !app.mono && (std.sys.Env.var("PI_HAND_MATHS") ?? "") != "text"
+    app.copies_pictures = !site.remote && !std.os.windows()
     caps.force_hyperlink = .Some(app.clicks)
     caps.osc8 = app.clicks
     // Not the same numbers as another client that shares this terminal.

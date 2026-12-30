@@ -27,7 +27,7 @@ fn wordmark(a: App, mut v: tui.View<Msg>) {
 }
 
 fn spans(a: App, mut v: tui.View<Msg>, row: ink.Styled) {
-    row.links { s, style, url => v.link_span(terminal.sanitize(s), url, styled(a, style)) }
+    row.links { s, style, url => v.link_span(terminal.sanitize(s), if url.starts_with("\u{1}") { "" } else { url }, styled(a, style)) }
 }
 
 /// One row of a unit, with its copy buttons on the right.
@@ -59,7 +59,7 @@ fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
         let buttons: Vec<u64> = []
         for i in 0..sources { if a.units[unit].sheet.sources[i].row == at { buttons.push(i) } }
         for i in buttons {
-            let name = match a.units[unit].sheet.sources[i].kind { .Markdown => "md ", .Code => "code ", .Table => "table ", _ => "" }
+            let name = match a.units[unit].sheet.sources[i].kind { .Markdown => "md ", .Code => "code ", .Table => "table ", .Latex => "latex ", .Svg => "svg ", .Png => "png ", .Image => "image ", _ => "" }
             used += name.len() + 2
             if used >= a.width.to_u64() { break }
             let mine = a.copied is .Some(c) && c.unit == unit && c.source == i

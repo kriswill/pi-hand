@@ -308,7 +308,7 @@ fn chosen(mut a: App, i: u64) {
         let name = a.menu.path(i)
         a.menu.close()
         set_prompt(mut a, "")
-        if i < all.len() { start_copy(mut a, all[i].0, all[i].1, label.words(name)[0].lower(), all[i].2) }
+        if i < all.len() { start_copy(mut a, all[i].0, all[i].1, label.words(name)[0].lower(), all[i].2.value, all[i].2.kind) }
         return
     }
     if !a.providers.is_empty() { return choose_provider(mut a, i) }

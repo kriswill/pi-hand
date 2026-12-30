@@ -10,6 +10,7 @@ pub struct Unit {
     sheet: reading.Sheet,
     /// The picture to paint over its rows.
     picture: Option<u64>,
+    maths: Vec<Maths>,
 }
 
 /// Folds that the user changed, against what holds for all.
@@ -67,15 +68,17 @@ fn beside(width: u64) -> u64 { if width >= 16 { width - 3 } else { width } }
 
 fn add(mut a: App, from: u64, to: u64, part: u64, move sheet: reading.Sheet, picture: Option<u64>) {
     let _ = a.list.push(sheet.rows.len().to_i64())
-    a.units.push(Unit { from, to, part, sheet: move sheet, picture })
+    a.units.push(Unit { from, to, part, sheet: move sheet, picture, maths: [] })
 }
 
 fn add_reply(mut a: App, from: u64, to: u64, text: str, whole: str, live: bool) {
     let width = a.width.to_u64()
     let folds = a.folds.clone()
     let part: u64 = 0
-    for sheet in reading.reply(text, width, { part => folds.open(from, part) }, live, whole, a.clicks) {
-        add(mut a, from, to, part, sheet.clone(), .None)
+    for sheet in reading.reply(text, width, { part => folds.open(from, part) }, live, whole, a.clicks, a.maths) {
+        let (own, maths): (reading.Sheet, Vec<Maths>) = if a.maths { with_maths(mut a, sheet) } else { (sheet.clone(), []) }
+        add(mut a, from, to, part, move own, .None)
+        a.units[a.units.len() - 1].maths = move maths
         part += 1
     }
 }
@@ -137,6 +140,11 @@ fn land(mut a: App) {
 /// Brings the units up to date with the conversation.
 fn lay_out(mut a: App, width: u16) {
     land(mut a)
+    // The unfinished reply is laid out for every word. Not also for all else that happens.
+    let live = Live { text: chat.key_of(a.chat.partial), at: a.chat.partial_at, folds: a.folds.clone(), pictures: a.pictures_at }
+    let same = !a.chat.partial.is_empty() && a.live_laid is .Some(was) && was == live
+    if same && width == a.width && a.chat.changed == a.chat.entries.len() && a.shown_entries == a.chat.entries.len() && a.units.any({ u => u.live() }) { return }
+    a.live_laid = if a.chat.partial.is_empty() { .None } else { .Some(move live) }
     if width != a.width { a.chat.changed = 0 }
     a.width = width
     if a.chat.entries.len() < a.shown_entries { a.folds.other = a.folds.other.filter { f => f.0 < a.chat.changed } }
@@ -175,6 +183,10 @@ fn add_live(mut a: App, at: u64) {
     let text = a.chat.partial.clone()
     add_reply(mut a, LIVE, LIVE, text, "", true)
 }
+
+/// What the unfinished reply looked like when it was laid out.
+@derive(Eq)
+struct Live { text: u64, at: u64, folds: Folds, pictures: u64 }
 
 /// The place of the unfinished reply, which is no entry yet.
 const LIVE: u64 = 4_294_967_295

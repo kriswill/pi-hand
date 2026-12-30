@@ -11,7 +11,10 @@ const FAILURE: u64 = 3_500_000_000
 fn App.recolor(mut a: App) {
     let light = match a.look.mode { .System => a.ground_light, .Light => true, .Dark => false }
     let ground: Option<theme.Rgb> = if a.look.mode == .System { a.ground } else { .None }
+    let before = maths_ink(a)
     a.palette = theme.Palette.new(light, a.look.accent, ground)
+    // They have the colour of the text around them.
+    if a.maths && maths_ink(a) != before { redo_pictures(mut a) }
 }
 
 /// The terminal has said what its background is.
@@ -85,7 +88,7 @@ fn offer_copies(mut a: App) {
         items.push(item)
     }
     // What the rows are now, so that a later change copies nothing else.
-    a.copying = all.map { x => (x.0, x.1, a.units[x.0].sheet.sources[x.1].value.clone()) }
+    a.copying = all.map { x => (x.0, x.1, a.units[x.0].sheet.sources[x.1].clone()) }
     a.menu.choose("Copy · type to filter · expand tools for more", move items)
     a.offer = .Copy
 }
@@ -93,12 +96,24 @@ fn offer_copies(mut a: App) {
 fn copy_source(mut a: App, unit: u64, source: u64) {
     if unit >= a.units.len() || source >= a.units[unit].sheet.sources.len() { return }
     let s = a.units[unit].sheet.sources[source].clone()
-    start_copy(mut a, unit, source, s.kind.name().lower(), s.value)
+    start_copy(mut a, unit, source, s.kind.name().lower(), s.value, s.kind)
 }
 
-fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str) {
+fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str, kind: reading.Kind) {
     a.copy_next = .Some(Copied { unit, source, name: name.clone() })
-    a.asks.push(.Copy { text: label.copyable(value) })
+    a.asks.push(match kind {
+        .Svg => .CopyMaths { tex: value.clone(), png: false }
+        .Png => .CopyMaths { tex: value.clone(), png: true }
+        .Image => .CopyImage { data: picture_data(a, unit, source, value) }
+        _ => .Copy { text: label.copyable(value) }
+    })
+}
+
+/// The file that a unit shows, in Base64. Nothing if it has become another one since.
+fn picture_data(a: App, unit: u64, source: u64, value: str) -> str {
+    if unit >= a.units.len() || a.units[unit].from >= a.chat.entries.len() { return "" }
+    if source >= a.units[unit].sheet.sources.len() || a.units[unit].sheet.sources[source].value != value { return "" }
+    match a.chat.entries[a.units[unit].from] { .Picture { data, .. } => data.clone(), _ => "" }
 }
 
 /// A third more in Base64, and terminals drop what is over 100,000.
@@ -113,7 +128,7 @@ fn studio_copied(mut a: App, ok: bool, text: str) {
 /// Without a clipboard here, the terminal may have one: over SSH it is on another computer.
 fn copied(mut a: App, ok: bool, text: str) {
     let c = std.mem.replace(mut a.copy_next, .None)
-    a.copy_far = !ok && text.len() <= FAR && terminal.write_clipboard_target(mut a.for_terminal, .Clipboard, std.bytes.of_str(text), a.mux)
+    a.copy_far = !ok && !text.is_empty() && text.len() <= FAR && terminal.write_clipboard_target(mut a.for_terminal, .Clipboard, std.bytes.of_str(text), a.mux)
     a.copied = move c
     a.copy_ok = ok || a.copy_far
     a.copied_until = a.now + if ok { RECEIPT } else { FAILURE }

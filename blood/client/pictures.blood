@@ -29,6 +29,10 @@ pub struct Drawn {
     png: str,
     /// Else the upper and the lower colour of each cell, row by row.
     cells: Vec<(u32, u32)>,
+    /// Made for just these cells.
+    exact: bool = false,
+    /// The same for all widths of a formula.
+    same: u64 = 0,
 }
 
 /// What a picture has to fit into.
@@ -161,10 +165,15 @@ pub const REST: u64 = 120_000_000
 pub fn want_pictures(mut a: App) {
     if a.width == 0 || a.resting_at != 0 || hidden(a) { return }
     let now = room(a)
-    let here: Vec<u64> = []
-    for e in a.chat.entries { if e is .Picture { key, .. } { here.push(key) } }
-    if thumb_key(a) is .Some(key) { here.push(key) }
-    if studio_photo(a) is .Some(s) { here.push(s.0) }
+    // There can be hundreds of formulas, and this runs after every change.
+    let here: std.Map<u64, bool> = std.Map.new()
+    for e in a.chat.entries { if e is .Picture { key, .. } { here.insert(key, true) } }
+    if thumb_key(a) is .Some(key) { here.insert(key, true) }
+    if studio_photo(a) is .Some(s) { here.insert(s.0, true) }
+    for u in a.units { for m in u.maths {
+        here.insert(m.key, true)
+        here.insert(m.shown, true)
+    } }
     // Those of a session that was left.
     if a.pictures.any({ p => !here.contains(p.key) }) || a.drawing.any({ d => !here.contains(d.0) }) {
         a.pictures = a.pictures.filter { p => here.contains(p.key) }
@@ -172,6 +181,15 @@ pub fn want_pictures(mut a: App) {
         redo_pictures(mut a)
     }
     for e in a.chat.entries { if e is .Picture { data, key, .. } { want(mut a, key, data, now) } }
+    a.maths_wait = false
+    let asked: std.Map<u64, bool> = std.Map.new()
+    for d in a.drawing { asked.insert(d.0, true) }
+    let coming: Vec<Maths> = []
+    for u in a.units { for m in u.maths { if !asked.contains(m.key) {
+        asked.insert(m.key, true)
+        coming.push(m.clone())
+    } } }
+    for m in coming { want_maths(mut a, m) }
     if thumb_key(a) is .Some(key) { want(mut a, key, a.chat.staged[a.chat.staged.len() - 1].data.clone(), thumb_room(a)) }
     if studio_photo(a) is .Some(s) { want(mut a, s.0, a.studio.model.photo(), studio_room(a, s.1)) }
 }
@@ -196,19 +214,34 @@ fn picture_unit(a: App, key: u64) -> (reading.Sheet, Option<u64>) {
     if n == 0 { return (say_instead("[Image: it cannot be shown here]"), .None) }
     let rows: Vec<ink.Styled> = []
     for r in 0..n { rows.push(ink.Styled.new()) }
-    (reading.beside(rows), .Some(i))
+    let sheet = reading.beside(rows)
+    if a.copies_pictures { sheet.sources.push(reading.Source { kind: .Image, value: "${a.pictures[i].w} × ${a.pictures[i].h} pixels", row: 0 }) }
+    (sheet, .Some(i))
 }
 
 fn drawn(mut a: App, move p: Drawn) {
+    let waits = p.same != 0 && waits_for_more(mut a)
     // The window has changed since.
-    if !a.drawing.contains((p.key, p.room)) { return }
+    if !a.drawing.contains((p.key, p.room)) {
+        if !waits { redo_pictures(mut a) }
+        return
+    }
     let key = p.key
-    a.pictures = a.pictures.filter { x => x.key != key }
+    // Units know them by their place.
+    if a.pictures.any({ x => x.key == key }) {
+        waits = false
+        a.pictures = a.pictures.filter { x => x.key != key }
+    }
     a.pictures.push(move p)
-    redo_pictures(mut a)
+    if !waits { redo_pictures(mut a) }
 }
 
 /// Their units say which of `a.pictures` they show. There are few, so start at the first.
 fn redo_pictures(mut a: App) {
+    a.pictures_at += 1
+    if a.units.find({ u => !u.maths.is_empty() && !u.live() }) is .Some(u) {
+        let from = u.from
+        redo(mut a, from)
+    }
     match a.chat.entries.find_index({ e => e is .Picture { .. } }) { .Some(i) => redo(mut a, i), .None => {} }
 }

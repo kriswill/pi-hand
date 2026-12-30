@@ -12,6 +12,7 @@ Package {
         Dep { name: "studio" }
         Dep { name: "stage" }
         Dep { name: "formula" }
+        Dep { name: "mathfont" }
         Dep { name: "field" }
         Dep { name: "checkpoint" }
         Dep { name: "label" }

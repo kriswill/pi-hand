@@ -8,8 +8,14 @@ const DISPLAY: u32 = 0x108000
 const MOST: u64 = 0x7000
 
 /// A formula by itself. None in `rows` if it cannot be shown, or is still being written.
+/// `tex` is what it says, once it is whole.
 @derive(Eq)
-struct Display { raw: str, rows: Option<Vec<str>> }
+struct Display { raw: str, rows: Option<Vec<str>>, tex: str }
+
+/// What the first row of a formula links to, so that the client finds it: this and what it
+/// says. The row after its last is none: it only shows what stands beside the others.
+pub const FORMULA: str = "\u{1}tex:"
+pub const FORMULA_END: str = "\u{1}end"
 
 fn stand_in(kind: u32, i: u64) -> str { std.text.from_scalar(kind + i.to_u32()) }
 
@@ -241,7 +247,7 @@ fn display_formula(lines: Vec<str>) -> Option<(Display, u64)> {
                 body.push(line[..end])
                 let text = label.trim(body)
                 if text.is_empty() || has_table(body) { return .None }
-                return .Some((Display { raw: "${first[..2]}$body$close", rows: match formula.render(text, true) { .Some(s) => .Some(rows_in(s)), .None => .None } }, n + 1))
+                return .Some((Display { raw: "${first[..2]}$body$close", rows: match formula.render(text, true) { .Some(s) => .Some(rows_in(s)), .None => .None }, tex: text }, n + 1))
             }
             from = end + 1
         }
@@ -252,7 +258,7 @@ fn display_formula(lines: Vec<str>) -> Option<(Display, u64)> {
     // Blank lines after it still part what follows.
     let taken = lines.len()
     while taken > 1 && label.is_blank(lines[taken - 1]) { taken -= 1 }
-    .Some((Display { raw: "${first[..2]}$body", rows: .None }, taken))
+    .Some((Display { raw: "${first[..2]}$body", rows: .None, tex: "" }, taken))
 }
 
 fn rows_in(s: str) -> Vec<str> {

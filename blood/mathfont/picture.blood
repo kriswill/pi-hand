@@ -1,0 +1,97 @@
+/// A formula as an SVG and as a PNG.
+namespace mathfont
+
+/// `size` is that of its letters, in the pixels that the others are in.
+pub struct Formula { pub svg: str, pub width: u64, pub height: u64 }
+
+fn digits(x: f32) -> str { std.text.fmt_f64_fixed(x.to_f64(), 2) }
+
+fn hex(c: math.tex.Color) -> str {
+    let out = "#"
+    let all = "0123456789abcdef"
+    for v in [c.r, c.g, c.b].to_vec() {
+        let (hi, lo) = ((v / 16).to_u64(), (v % 16).to_u64())
+        out.push(all[hi..hi + 1])
+        out.push(all[lo..lo + 1])
+    }
+    out
+}
+
+/// Around it, so that no edge is cut off.
+const EDGE: f32 = 1.0
+
+/// The layout drops a tag, and takes a formula in `\text` for letters.
+fn left_out(source: str) -> bool {
+    if source.contains("\\tag") { return true }
+    let escaped = false
+    for c in source.chars() {
+        if c == 36 && !escaped { return true }
+        escaped = c == 92 && !escaped
+    }
+    false
+}
+
+/// None if there is something in it that the layout or the font does not know. Then it is shown
+/// as text.
+pub fn typeset(source: str, size: f32, color: str) -> Option<Formula> {
+    if left_out(source) { return .None }
+    let font = Stix {}
+    let options = math.tex.LayoutOptions.display(size)
+    let box = (try math.tex.typeset_with<Stix>(source, options, font)).ok()?
+    // Slanted letters reach a little out of their box.
+    let side = std.num.max(EDGE, size * 0.05)
+    let width = box.width + side * 2.0
+    let height = box.height + box.depth + EDGE * 2.0
+    if !(box.width > 0.0) || height > 8192.0 || width > 16384.0 { return .None }
+    let base = box.height + EDGE
+    let body = ""
+    for i in 0..box.items.len() {
+        let paint = match box.item_color(i) { .Some(c) => " fill=\"${hex(c)}\"", .None => "" }
+        match box.items[i] {
+            .Glyph { x, y, size: s, codepoint, glyph_id } => {
+                let glyph = if glyph_id == 0 { glyph_of(slanted(codepoint)) } else { glyph_id }
+                if glyph == 0 { return .None }
+                letter(mut body, glyph, x + side, base - y, s, paint)
+            }
+            .Text { x, y, size: s, byte_off, byte_len } => {
+                let at = x + side
+                for c in (box.text_at(byte_off, byte_len) ?? "").chars() {
+                    let glyph = glyph_of(c)
+                    if glyph == 0 { return .None }
+                    letter(mut body, glyph, at, base - y, s, paint)
+                    at += advance(glyph) * s
+                }
+            }
+            .Rule { x, y, width: w, height: h } => body.push("<rect x=\"${digits(x + side)}\" y=\"${digits(base - y - h)}\" width=\"${digits(w)}\" height=\"${digits(h)}\"$paint/>")
+            .Line { x0, y0, x1, y1, thickness } => {
+                body.push("<line x1=\"${digits(x0 + side)}\" y1=\"${digits(base - y0)}\" x2=\"${digits(x1 + side)}\" y2=\"${digits(base - y1)}\" stroke=\"${if box.item_color(i) is .Some(c) { hex(c) } else { color }}\" stroke-width=\"${digits(thickness / 2.0)}\"/>")
+            }
+        }
+    }
+    let (w, h) = (width.ceil().to_u64(), height.ceil().to_u64())
+    .Some(Formula { svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$w\" height=\"$h\" viewBox=\"0 0 $w $h\"><g fill=\"$color\">$body</g></svg>", width: w, height: h })
+}
+
+fn letter(mut out: str, glyph: u16, x: f32, y: f32, size: f32, paint: str) {
+    let path = path_of(glyph)
+    if path.is_empty() { return }
+    let scale = std.text.fmt_f64_fixed((size / SIZE).to_f64(), 5)
+    out.push("<path transform=\"matrix($scale 0 0 -$scale ${digits(x)} ${digits(y)})\" d=\"$path\"${paint}/>")
+}
+
+/// The same in the middle of a larger picture.
+pub fn Formula.within(f: Formula, width: u64, height: u64) -> Formula {
+    let top = less(height, f.height) / 2
+    let head = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$width\" height=\"$height\" viewBox=\"0 0 $width $height\"><g transform=\"translate(0 $top)\">"
+    let from = (std.text.find(f.svg, ">") ?? 0) + 1
+    Formula { svg: "$head${f.svg[from..f.svg.len() - "</svg>".len()]}</g></svg>", width, height }
+}
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+/// The picture of an SVG that `typeset` made, on nothing, or on white to paste anywhere.
+pub fn png(f: Formula, white: bool) -> Option<Vec<u8>> {
+    let ground = if white { svg.rgba(255, 255, 255, 255) } else { svg.rgba_transparent() }
+    let .Ok(surface) = try svg.render_with_background(std.bytes.of_str(f.svg), f.width, f.height, ground) else { return .None }
+    (try image.png_encode(image.Image { w: surface.width.to_u32(), h: surface.height.to_u32(), pixels: move surface.pixels })).ok()
+}
