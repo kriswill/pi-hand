@@ -3,7 +3,12 @@
 import { expect, test } from "bun:test";
 import { breakEven, groupLines, prices } from "../src/context/group-lines.ts";
 import { discovery } from "../src/context/pictx.ts";
-import { kind, readView } from "../src/context/projection.ts";
+import {
+  decisions,
+  kind,
+  readView,
+  registerReplay,
+} from "../src/context/projection.ts";
 import {
   assistant,
   call,
@@ -202,13 +207,24 @@ test("no lines without model edits, without groups or without a large result", (
   ).toEqual([]);
   expect(lines([user])).toEqual([]);
 });
-const shower = (manager: ReturnType<typeof state>, model = {}) => {
+const shower = (
+  manager: ReturnType<typeof state>,
+  model = {},
+  carried = false,
+) => {
   const ctx = context({
     sessionManager: manager,
     isProjectTrusted: () => true,
     model,
   });
-  return async (text: string, may = access) => {
+  if (carried) {
+    registerReplay(ctx.sessionManager, {
+      decisions,
+      evidence: () => undefined,
+      carriedUsers: () => [],
+    });
+  }
+  return async (text: string, may: typeof access | null = access) => {
     const run = discovery(
       api({ getActiveTools: () => ["bash"], getSettings: () => ({}) }),
       undefined,
@@ -216,7 +232,7 @@ const shower = (manager: ReturnType<typeof state>, model = {}) => {
       undefined,
       undefined,
       undefined,
-      () => may,
+      () => may ?? undefined,
     );
     return required((await run(text, "call", ctx)).content[0]).text;
   };
@@ -304,4 +320,78 @@ test("only the plain page has the lines, between its list and the locked results
   }
   const readonly = await show("pictx", { ...access, edit: false });
   expect(readonly).not.toMatch(/Omitting the|tidy/);
+});
+
+// 100 tokens, in front of everything that is kept.
+const summary = "SUM_".repeat(100);
+const compact = (manager: ReturnType<typeof state>, firstKeptEntryId: string) =>
+  manager.append({
+    type: "compaction",
+    summary,
+    firstKeptEntryId,
+    tokensBefore: 9999,
+  });
+const say = (manager: ReturnType<typeof state>, ...messages: Messages) => {
+  for (const message of messages) {
+    manager.append({ type: "message", message });
+  }
+};
+// The first turn, id-0 to id-3, is summarized; the second, from id-4, is kept.
+const once = () => {
+  const manager = state([user, ...step("a", 3000), stop, user]);
+  say(manager, ...step("b", 1500), ...step("s", 1000), stop);
+  compact(manager, "id-4");
+  say(manager, user, ...step("c", 1024), stop);
+  return manager;
+};
+const priced = { cost: tenth };
+test("after a compaction the page counts what is really sent behind the group", async () => {
+  const manager = once();
+  say(manager, user);
+  const text = await shower(manager, priced)("pictx");
+  expect(listed(text)).toEqual(["id-5", "id-12", "id-7"]);
+  // Frees 11 + 1500 and 11 + 1024. Behind: 11 + 1000, "FINAL_MARK" 3 and
+  // "USER_MARK" 3, twice. Neither the summary nor the first turn counts.
+  // 9 × 1023 / 2546 = 3.6.
+  expect(text).toContain(
+    `${effect("2 unedited results", 2546, 1023, "4 more requests")}\n${command("id-5", "id-12")}`,
+  );
+  // Before: the summary 100 and "USER_MARK" 3. After: the other two results
+  // with 1011 and 1035, and 3 four times.
+  expect(await shower(manager)("pictx impact id-5")).toContain(
+    "before ~103, pair ~1511, after ~2058.",
+  );
+});
+const thrice = () => {
+  const manager = once();
+  // The third keeps from the same turn, so the second lies inside its range.
+  compact(manager, "id-11");
+  say(manager, user, ...step("f", 800, true), ...step("d", 1200), stop);
+  compact(manager, "id-11");
+  say(manager, user);
+  return manager;
+};
+test("after three compactions only the last summary and its kept part count", async () => {
+  const manager = thrice();
+  const text = await shower(manager, priced)("pictx");
+  expect(listed(text)).toEqual(["id-19", "id-12"]);
+  // Frees 11 + 1200 and 11 + 1024. Behind id-12: 11 + 800, and 3 four times.
+  // 9 × 823 / 2246 = 3.3.
+  expect(text).toContain(
+    `${effect("2 unedited results", 2246, 823, "4 more requests")}\n${command("id-19", "id-12")}`,
+  );
+});
+test("where user messages can be put back after a compaction, positions stay unknown", async () => {
+  const unknown = /before \?, pair ~1035, after \?\./;
+  const guarded = shower(thrice(), priced, true);
+  expect(await guarded("pictx")).toContain(
+    effect("2 unedited results", 2246, "?"),
+  );
+  expect(await guarded("pictx impact id-12")).toMatch(unknown);
+  // --hand-pictx has no page, only the estimate for one ID.
+  const explicit = shower(thrice(), priced);
+  expect(await explicit("pictx impact id-12", null)).toMatch(unknown);
+  // Without a compaction nothing is missing that could be put back.
+  const whole = shower(edited(), priced, true);
+  expect(await whole("pictx")).toContain("breaks even after ~1 more request,");
 });

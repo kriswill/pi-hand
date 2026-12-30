@@ -158,6 +158,35 @@ async function observe(
     }
   }
 }
+// Pi's own compaction, with the summary of the loopback provider.
+export async function compactTurn(options: Omit<Options, "message">) {
+  const { events, rpc } = openTurn({ ...options, message: "" });
+  fixture.sequence = undefined;
+  fixture.bashCall = undefined;
+  const running = rpc.run();
+  try {
+    const id = rpc.send({ type: "compact" });
+    const deadline = Date.now() + 8000;
+    for (;;) {
+      assert.ok(Date.now() < deadline, "RPC timeout");
+      const e = events.shift();
+      if (!e) {
+        await Bun.sleep(10);
+        continue;
+      }
+      validate(e);
+      if (e.type === "extension_ui_request") {
+        saysNoneWaits(e, rpc);
+      }
+      if (e.type === "response" && e.id === id) {
+        return;
+      }
+    }
+  } finally {
+    rpc.close();
+    await running;
+  }
+}
 export async function rpcTurn(options: Options) {
   const { message, grant, command } = options;
   const turn = openTurn(options);

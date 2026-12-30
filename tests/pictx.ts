@@ -5,6 +5,7 @@ import { required } from "./required.ts";
 // Isolated real RPC sessions; inspect the literal payload, not just the tool callback.
 import assert from "node:assert/strict";
 import { readFile, rm } from "node:fs/promises";
+import { compacted } from "./pictx-compacted.ts";
 import { mixedApprovals } from "./pictx-mixed.ts";
 import { rpcTurn } from "./pictx-rpc.ts";
 import { fixture, requests, server } from "./fixture.ts";
@@ -395,6 +396,7 @@ try {
     ...original.slice(idx + 1),
   ]);
 
+  await compacted(fork());
   console.log(
     `Delegated exclusion removed ${bytes(original) - bytes(projected)} serialized bytes; provider rejection and undo passed`,
   );

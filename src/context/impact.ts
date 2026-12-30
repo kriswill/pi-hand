@@ -67,7 +67,7 @@ export function measures(
       after.push(row.message);
     }
   }
-  // Protected user messages can be reinserted later by the rollover hook.
+  // Here checkpoint means that user messages can be put back after a compaction.
   const prefix = checkpoint ? "?" : estimate(before);
   const suffix = checkpoint ? "?" : estimate(after);
   return {

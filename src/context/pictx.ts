@@ -136,18 +136,19 @@ export function discovery(
       return result(hint, true);
     }
     const view = readView(ctx.sessionManager);
+    const checkpoint = reinserts(ctx.sessionManager, access);
     const advice = reviewRequest(args, access);
     if (advice) {
       const text = review(view, advice[1], {
         simple: !!access,
-        checkpoint: hasCheckpoint(ctx.sessionManager),
+        checkpoint,
         proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
         recall: recall?.remaining(ctx) ?? 0,
         onOverview: (hasLarge) => reviewed?.(ctx, hasLarge),
       });
       return text ? result(text) : result("Unknown or protected target", true);
     }
-    return browse(args, view, ctx, access);
+    return browse(args, view, ctx, checkpoint, access);
   }
 }
 function reviewRequest(args: string, access?: Access) {
@@ -160,6 +161,7 @@ function browse(
   args: string,
   view: ReturnType<typeof readView>,
   ctx: ExtensionContext,
+  checkpoint: boolean,
   access?: Access,
 ) {
   const older = /^review older(?: ([1-9]\d{0,5}))?$/.exec(args);
@@ -168,8 +170,14 @@ function browse(
     return text ? result(text) : result("No such older page", true);
   }
   return access
-    ? simpleMetadata(args.replace(/^review /u, "inspect "), view, ctx, access)
-    : metadata(args, view, ctx.sessionManager);
+    ? simpleMetadata(
+        args.replace(/^review /u, "inspect "),
+        view,
+        ctx,
+        checkpoint,
+        access,
+      )
+    : metadata(args, view, ctx.sessionManager, checkpoint);
 }
 function validate(
   pi: ExtensionAPI,
@@ -202,6 +210,7 @@ function simpleMetadata(
   args: string,
   view: ReturnType<typeof readView>,
   ctx: ExtensionContext,
+  checkpoint: boolean,
   access: Access,
 ) {
   const manager = ctx.sessionManager;
@@ -229,22 +238,18 @@ function simpleMetadata(
     const extra = args
       ? []
       : [
-          ...groupLines(
-            view,
-            access,
-            hasCheckpoint(manager),
-            prices(ctx.model),
-          ),
+          ...groupLines(view, access, checkpoint, prices(ctx.model)),
           ...lockedLines(view),
         ];
     return result([text, ...extra].join("\n"));
   }
-  return target(args, view, manager, access);
+  return target(args, view, manager, checkpoint, access);
 }
 function target(
   args: string,
   view: ReturnType<typeof readView>,
   manager: ExtensionContext["sessionManager"],
+  checkpoint: boolean,
   access: Access,
 ) {
   const [, action, id = ""] =
@@ -254,7 +259,7 @@ function target(
   }
   const pair = evidence(view).find((row) => row.id === id);
   if (pair && action === "impact") {
-    return metadata(args, view, manager);
+    return metadata(args, view, manager, checkpoint);
   }
   const text = pair
     ? detail(view, pair, access, manager)
@@ -267,6 +272,7 @@ function metadata(
   args: string,
   view: ReturnType<typeof readView>,
   manager: ExtensionContext["sessionManager"],
+  checkpoint: boolean,
 ) {
   const archive = replayFor(manager)?.evidence(args, manager.getBranch());
   if (archive !== undefined) {
@@ -296,7 +302,7 @@ function metadata(
     if (!pair) {
       return result("Unknown or protected target", true);
     }
-    return result(impact(view, pair, hasCheckpoint(manager)));
+    return result(impact(view, pair, checkpoint));
   }
   const inspect = /^inspect ([\w-]{1,64})$/.exec(args);
   if (inspect) {
@@ -338,6 +344,15 @@ function previewResult(
   const text = preview(ctx);
   return text ? result(text) : unavailable();
 }
-function hasCheckpoint(manager: ExtensionContext["sessionManager"]) {
-  return manager.getBranch().some((e) => e.type === "compaction");
+// After a compaction the --hand-pictx guard and a registered working checkpoint
+// can put user messages back that the rows do not have. The default profile has
+// no such step: there Pi sends its summary, the kept part and what followed.
+function reinserts(
+  manager: ExtensionContext["sessionManager"],
+  access: Access | undefined,
+) {
+  return (
+    (!access || !!replayFor(manager)?.carriedUsers) &&
+    manager.getBranch().some((e) => e.type === "compaction")
+  );
 }
