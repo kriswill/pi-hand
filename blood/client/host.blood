@@ -366,8 +366,8 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, loading: std.sync.Atomic<u6
             .Copy { text } => .Copied { ok: copy_text(site, text), text: text.clone() }
             .Load { id, path, said, look, owner } => .Loaded { id, look, owner: owner.clone(), found: match try named_picture(site, path, said, { => jobs.is_closed() || loading.load(.Acquire) != id }) { .Ok(p) => .Ok(p), .Err(e) => .Err(e.why) } }
             .DrawMaths { key, same, tex, ink, room } => .Drawn { picture: draw_maths(key, same, tex, ink, room) }
-            .CopyMaths { tex, png } => {
-                let (ok, text) = copy_maths(site, tex, png)
+            .CopyMaths { tex, form } => {
+                let (ok, text) = copy_maths(site, tex, form)
                 .Copied { ok, text }
             }
             .CopyImage { data } => .Copied { ok: copy_image(site, data), text: "" }

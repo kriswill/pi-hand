@@ -84,7 +84,7 @@ fn offer_copies(mut a: App) {
         let s = a.units[all[i].0].sheet.sources[all[i].1].clone()
         let start = label.cut(label.one_line(s.value), 180)
         let item = menu.Item.new("${s.kind.name()} ${i + 1}", start)
-        item.aliases = start.lower()
+        item.aliases = if s.kind == .Formula { "latex svg png ${start.lower()}" } else { start.lower() }
         items.push(item)
     }
     // What the rows are now, so that a later change copies nothing else.
@@ -99,11 +99,66 @@ fn copy_source(mut a: App, unit: u64, source: u64) {
     start_copy(mut a, unit, source, s.kind.name().lower(), s.value, s.kind)
 }
 
+/// Whether a popup would be seen, and gets the keys.
+fn can_pop_up(a: App) -> bool { a.chat.asked.is_none() && a.trusting.is_empty() && !a.waiting.open && !a.waiting.adrift && a.offered.is_none() && a.loading == 0 && !a.menu.choosing() }
+
+fn holds_formula(s: reading.Source, tex: str) -> bool { (s.kind == .Formula || s.kind == .Latex) && s.value == tex }
+
+/// The button that the popup is for. A reply that has just been finished has others before it.
+fn formula_at(a: App) -> Option<(u64, u64)> {
+    let (unit, source, tex) = a.formula.clone()?
+    if unit < a.units.len() && source < a.units[unit].sheet.sources.len() && holds_formula(a.units[unit].sheet.sources[source], tex) { return .Some((unit, source)) }
+    let i = a.units.len()
+    while i > 0 {
+        i -= 1
+        if a.units[i].sheet.sources.find_index({ s => holds_formula(s, tex) }) is .Some(s) { return .Some((i, s)) }
+    }
+    .None
+}
+
+/// Before every frame: what is not on the screen must not take the next key.
+fn close_unseen(mut a: App, width: u16, height: u16) {
+    if a.menu.mode != .Popup { return }
+    let seen = can_pop_up(a) && formula_at(a).is_some() && a.menu.rows(width.to_u64(), menu_room(a, height)).any { r => r.selected }
+    if !seen { leave_list(mut a) }
+}
+
+/// What a formula can be copied as. Again on the same button closes it.
+fn offer_formula(mut a: App, unit: u64, source: u64, tex: str) {
+    let same = a.menu.mode == .Popup && formula_at(a) == .Some((unit, source))
+    if same { return leave_list(mut a) }
+    if !can_pop_up(a) { return start_copy(mut a, unit, source, "LaTeX", tex, .Latex) }
+    let items = [menu.Item.new("LaTeX", "the source"), menu.Item.new("SVG", "in the color of the text")].to_vec()
+    if a.copies_pictures {
+        items.push(menu.Item.new("PNG light", "black on white"))
+        items.push(menu.Item.new("PNG dark", "white on dark gray"))
+    }
+    leave_list(mut a)
+    a.finder.closed = true
+    a.shows_keys = false
+    a.menu.pop_up("Copy formula as", move items)
+    a.formula = .Some((unit, source, tex.clone()))
+    close_unseen(mut a, a.width, a.height)
+    // A window this small has no room for it.
+    if a.menu.mode != .Popup { start_copy(mut a, unit, source, "LaTeX", tex, .Latex) }
+}
+
+fn copy_formula(mut a: App, i: u64) {
+    let name = a.menu.path(i)
+    let at = formula_at(a)
+    let found = std.mem.replace(mut a.formula, .None)
+    leave_list(mut a)
+    let .Some(f) = found else { return }
+    if at is .Some(now) { f = (now.0, now.1, f.2.clone()) }
+    if i == 0 { return start_copy(mut a, f.0, f.1, name, f.2, .Latex) }
+    a.copy_next = .Some(Copied { unit: f.0, source: f.1, name })
+    a.asks.push(.CopyMaths { tex: f.2.clone(), form: if i == 1 { .Svg } else if i == 2 { .Light } else { .Dark } })
+}
+
 fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str, kind: reading.Kind) {
+    if kind == .Formula { return offer_formula(mut a, unit, source, value) }
     a.copy_next = .Some(Copied { unit, source, name: name.clone() })
     a.asks.push(match kind {
-        .Svg => .CopyMaths { tex: value.clone(), png: false }
-        .Png => .CopyMaths { tex: value.clone(), png: true }
         .Image => .CopyImage { data: picture_data(a, unit, source, value) }
         _ => .Copy { text: label.copyable(value) }
     })

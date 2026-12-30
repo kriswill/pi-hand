@@ -79,19 +79,23 @@ fn letter(mut out: str, glyph: u16, x: f32, y: f32, size: f32, paint: str) {
     out.push("<path transform=\"matrix($scale 0 0 -$scale ${digits(x)} ${digits(y)})\" d=\"$path\"${paint}/>")
 }
 
-/// The same in the middle of a larger picture.
-pub fn Formula.within(f: Formula, width: u64, height: u64) -> Formula {
-    let top = less(height, f.height) / 2
-    let head = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$width\" height=\"$height\" viewBox=\"0 0 $width $height\"><g transform=\"translate(0 $top)\">"
+/// The same in a larger picture: at its left, halfway down.
+pub fn Formula.within(f: Formula, width: u64, height: u64) -> Formula { moved(f, width, height, 0, less(height, f.height) / 2) }
+
+/// The same with room on every side.
+pub fn Formula.framed(f: Formula, margin: u64) -> Formula { moved(f, f.width + margin * 2, f.height + margin * 2, margin, margin) }
+
+fn moved(f: Formula, width: u64, height: u64, left: u64, top: u64) -> Formula {
+    let head = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"$width\" height=\"$height\" viewBox=\"0 0 $width $height\"><g transform=\"translate($left $top)\">"
     let from = (std.text.find(f.svg, ">") ?? 0) + 1
     Formula { svg: "$head${f.svg[from..f.svg.len() - "</svg>".len()]}</g></svg>", width, height }
 }
 
 fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
 
-/// The picture of an SVG that `typeset` made, on nothing, or on white to paste anywhere.
-pub fn png(f: Formula, white: bool) -> Option<Vec<u8>> {
-    let ground = if white { svg.rgba(255, 255, 255, 255) } else { svg.rgba_transparent() }
+/// The picture of an SVG that `typeset` made, on nothing, or on a colour.
+pub fn png(f: Formula, on: Option<(u8, u8, u8)>) -> Option<Vec<u8>> {
+    let ground = match on { .Some(c) => svg.rgba(c.0, c.1, c.2, 255), .None => svg.rgba_transparent() }
     let .Ok(surface) = try svg.render_with_background(std.bytes.of_str(f.svg), f.width, f.height, ground) else { return .None }
     (try image.png_encode(image.Image { w: surface.width.to_u32(), h: surface.height.to_u32(), pixels: move surface.pixels })).ok()
 }

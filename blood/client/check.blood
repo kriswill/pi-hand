@@ -92,7 +92,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         "checkpoint" => check_checkpoint(string(c, "root"), strings(c, "ops"))
         "formula" => [formula.render(text, yes(c, "tall")) ?? "unknown"]
         "math" => match mathfont.typeset(text, count(c, "size").to_f32(), string(c, "color")) {
-            .Some(f) => [f.svg.clone(), "${f.width} ${f.height}", match mathfont.png(f, false) { .Some(file) => std.enc.base64_str(file, .Standard), .None => "none" }]
+            .Some(f) => [f.svg.clone(), "${f.width} ${f.height}", match mathfont.png(f, .None) { .Some(file) => std.enc.base64_str(file, .Standard), .None => "none" }]
             .None => ["unknown"]
         }
         "wrap" => field.wrap(text, count(c, "width")).map { r => text[r.start..r.end].clone() }

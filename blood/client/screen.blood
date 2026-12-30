@@ -59,7 +59,7 @@ fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
         let buttons: Vec<u64> = []
         for i in 0..sources { if a.units[unit].sheet.sources[i].row == at { buttons.push(i) } }
         for i in buttons {
-            let name = match a.units[unit].sheet.sources[i].kind { .Markdown => "md ", .Code => "code ", .Table => "table ", .Latex => "latex ", .Svg => "svg ", .Png => "png ", .Image => "image ", _ => "" }
+            let name = match a.units[unit].sheet.sources[i].kind { .Markdown => "md ", .Code => "code ", .Table => "table ", .Latex => "latex ", .Formula => "copy ", .Image => "image ", _ => "" }
             used += name.len() + 2
             if used >= a.width.to_u64() { break }
             let mine = a.copied is .Some(c) && c.unit == unit && c.source == i
@@ -158,6 +158,7 @@ fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
 fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
 
 fn draw_all(mut a: App, mut v: tui.View<Msg>) {
+    close_unseen(mut a, v.width(), v.height())
     if in_studio(a) || lingers(a) { return draw_studio(mut a, mut v) }
     if a.chat.asked is .Some(q) && q.kind == .Drafting { return draw_drafting(a, mut v) }
     if a.chat.asked.clone() is .Some(q) && q.kind != .Model { return draw_question(mut a, mut v, q) }
@@ -210,8 +211,9 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
                 v.text_untrusted(r.bright, .{ bold: r.selected })
                 if r.swatch is .Some(hex) && !a.mono { v.text("■■ ", .{ foreground: ui.tokens.PackedColor.hex(hex) }) }
                 v.text_untrusted(r.faint, .{ dim: !r.selected, bold: r.selected })
-                if r.item is .Some(item) { v.on_click(.Picked { item }) }
             }
+            // For the whole row. Inside, it would only be for the text drawn last.
+            if r.item is .Some(item) { v.on_click(.Picked { item }) }
         }
         draw_status(a, mut v)
         draw_newer(a, mut v)

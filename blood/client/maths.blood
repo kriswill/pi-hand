@@ -63,8 +63,7 @@ fn with_maths(mut a: App, given: reading.Sheet) -> (reading.Sheet, Vec<Maths>) {
         } else {
             for n in i..end { out.rows.push(given.rows[n].clone()) }
         }
-        out.sources.push(reading.Source { kind: .Latex, value: tex.clone(), row: at })
-        if shows { for kind in if a.copies_pictures { [reading.Kind.Svg, reading.Kind.Png].to_vec() } else { [reading.Kind.Svg].to_vec() } { out.sources.push(reading.Source { kind, value: tex.clone(), row: at }) } }
+        out.sources.push(reading.Source { kind: if shows { .Formula } else { .Latex }, value: tex.clone(), row: at })
         found.push(Maths { key, same, tex, room, row, column: f.0, picture: if shows { ready } else { .None }, shown: if ready is .Some(p) { a.pictures[p].key } else { key } })
         i = end + 1
     }
@@ -72,8 +71,8 @@ fn with_maths(mut a: App, given: reading.Sheet) -> (reading.Sheet, Vec<Maths>) {
     (out, found)
 }
 
-/// The columns of `latex ⧉ svg ⧉ png ⧉`, and of `md ⧉` that can stand there too.
-const BUTTONS: u64 = 26
+/// The columns of `copy ⧉`, and of `md ⧉` that can stand there too.
+const BUTTONS: u64 = 13
 
 fn want_maths(mut a: App, m: Maths) {
     let key = m.key
@@ -126,16 +125,26 @@ fn draw_maths(key: u64, same: u64, tex: str, shade: str, room: Room) -> Drawn {
     let columns = std.num.min((f.width + cw - 1) / cw, room.width)
     let rows = (f.height + ch - 1) / ch
     let whole = f.within(columns * cw, rows * ch)
-    let .Some(file) = mathfont.png(whole, false) else { return nothing }
+    let .Some(file) = mathfont.png(whole, .None) else { return nothing }
     Drawn { key, same, room, columns, rows, w: whole.width, h: whole.height, png: std.enc.base64_str(file, .Standard), cells: [], exact: true }
 }
 
-/// For other programs: an SVG in the colour of the text there, or a large PNG in black on white.
+/// Room around a formula that has a ground of its own, against the size of its letters 72.
+const MARGIN: u64 = 32
+
+/// A large picture on a ground of its own, to paste anywhere.
+fn maths_file(tex: str, dark: bool) -> Option<Vec<u8>> {
+    let f = mathfont.typeset(tex, 72.0, if dark { "#f2f2f2" } else { "#000000" })?
+    mathfont.png(f.framed(MARGIN), .Some(if dark { (30, 30, 30) } else { (255, 255, 255) }))
+}
+
 /// Also answers the text of an SVG, for the clipboard of the terminal.
-fn copy_maths(site: Site, tex: str, png: bool) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
-    let .Some(f) = mathfont.typeset(tex, if png { 72.0 } else { 24.0 }, if png { "#000000" } else { "currentColor" }) else { return (false, "") }
-    if !png { return (copy_text(site, f.svg), f.svg.clone()) }
-    (match mathfont.png(f, true) { .Some(file) => copy_picture(site, file), .None => false }, "")
+fn copy_maths(site: Site, tex: str, form: Form) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+    if form == .Svg {
+        let .Some(f) = mathfont.typeset(tex, 24.0, "currentColor") else { return (false, "") }
+        return (copy_text(site, f.svg), f.svg.clone())
+    }
+    (match maths_file(tex, form == .Dark) { .Some(file) => copy_picture(site, file), .None => false }, "")
 }
 
 /// A picture of the history, in any format that it came in.

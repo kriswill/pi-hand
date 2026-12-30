@@ -5,12 +5,12 @@ test "a formula becomes a picture of its size and in its colour" {
     assert f.svg.starts_with("<svg") && f.svg.contains("#cccccc") && f.svg.contains("<rect") && f.height > 40
     let .Some(large) = typeset("\\frac{a}{b}", 80.0, "#cccccc") else { assert false; return }
     assert large.height > f.height && large.width > f.width
-    let .Some(file) = png(f, false) else { assert false; return }
+    let .Some(file) = png(f, .None) else { assert false; return }
     let shown = image.decode(file, image.Caps { max_pixels: 1_000_000, max_chunks: 100 })?
     assert shown.w.to_u64() == f.width && shown.h.to_u64() == f.height && shown.pixels[3] == 0
-    assert png(f, true) is .Some(white) && image.decode(white, image.Caps { max_pixels: 1_000_000, max_chunks: 100 })?.pixels[3] == 255
+    assert png(f, .Some((255, 255, 255))) is .Some(white) && image.decode(white, image.Caps { max_pixels: 1_000_000, max_chunks: 100 })?.pixels[3] == 255
     let whole = f.within(200, 300)
-    assert whole.width == 200 && whole.height == 300 && png(whole, false).is_some()
+    assert whole.width == 200 && whole.height == 300 && png(whole, .None).is_some()
 }
 
 test "what the font or the layout does not know stays text" {

@@ -56,12 +56,12 @@ test "a formula by itself is text until its picture is there" {
     say(mut a, "assistant", "before\n\n$$$$\\frac{a}{b}$$$$\n\nafter")?
     assert seen_at(mut a, 60, 20).contains("─")
     let (seen, drawn) = shown_at(mut a, 60, 20)
-    assert drawn == 1 && !a.units.any({ u => u.sheet.rows.any { r => r.text().trim_end().ends_with("─") && !r.text().contains("├") } }) && seen.contains("latex ⧉") && seen.contains("svg ⧉") && seen.contains("png ⧉") && seen.contains("after")
+    assert drawn == 1 && !a.units.any({ u => u.sheet.rows.any { r => r.text().trim_end().ends_with("─") && !r.text().contains("├") } }) && seen.contains("copy ⧉") && !seen.contains("latex ⧉") && seen.contains("after")
     place_pictures(mut a)
     assert a.sent.len() == 1 && a.sent[0].at.is_some() && over_nothing(a, seen)
     a.copies_pictures = false
     a.chat.changed = 0
-    assert !seen_at(mut a, 60, 20).contains("png ⧉")
+    assert seen_at(mut a, 60, 20).contains("copy ⧉")
 }
 
 test "the same formula with less room in a list is drawn once for each" {
@@ -138,7 +138,7 @@ test "an unfinished reply is laid out again only when something changed" {
     let at = a.pictures_at
     assert a.live_laid is .Some(l) && l.pictures == at
     let (seen, drawn) = shown_at(mut a, 60, 20)
-    assert drawn == 1 && a.pictures_at > at && seen.contains("svg ⧉")
+    assert drawn == 1 && a.pictures_at > at && seen.contains("copy ⧉")
     feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\" words\"}}")?
     assert seen_at(mut a, 60, 20).contains("more words")
     assert !seen_at(mut a, 60, 20).contains("more words more")
@@ -172,12 +172,152 @@ test "the buttons of a formula and of a picture ask for the right thing" {
             let kind = a.units[unit].sheet.sources[source].kind
             a.asks.clear()
             copy_source(mut a, unit, source)
+            if kind == .Formula {
+                assert a.asks.is_empty() && a.menu.mode == .Popup
+                continue
+            }
             assert a.asks.len() == 1 && match a.asks[0] {
-                .Copy { text } => (kind == .Latex && text == "x^2") || kind == .Markdown
-                .CopyMaths { tex, png } => tex == "x^2" && (kind == if png { .Png } else { .Svg })
+                .Copy { .. } => kind == .Markdown
                 .CopyImage { data } => kind == .Image && data == "AAAA"
                 _ => false
             }
         }
     }
+}
+
+/// The unit and the source of the only formula.
+fn formula_button(a: App) -> (u64, u64) {
+    for u in 0..a.units.len() { if a.units[u].sheet.sources.find_index({ s => s.kind == .Formula }) is .Some(s) { return (u, s) } }
+    assert false
+    (0, 0)
+}
+
+test "the popup of a formula leaves the draft alone" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 60, 40)
+    type_all(mut a, "half a thought")
+    let (unit, source) = formula_button(a)
+    let _ = update(mut a, .CopyUnit { unit, source })
+    let seen = seen_at(mut a, 60, 40)
+    assert seen.contains("Copy formula as") && seen.contains("❯ LaTeX") && seen.contains("PNG dark") && seen.contains("half a thought")
+    // The arrows and Enter are for it.
+    let _ = tap(mut a, terminal.KEY_UP)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { tex, form: .Dark } && tex == "x^2"
+    let _ = update(mut a, .Copied { ok: true, text: "" })
+    assert seen_at(mut a, 60, 40).contains("✓ Copied PNG dark") && !a.menu.active() && a.editor.text() == "half a thought"
+    a.asks.clear()
+    // Escape, Ctrl+C, typing and the same button close it.
+    let _ = update(mut a, .CopyUnit { unit, source })
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    assert !a.menu.active() && a.formula.is_none() && a.editor.text() == "half a thought"
+    let _ = update(mut a, .CopyUnit { unit, source })
+    let _ = on_event(mut a, .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, [])
+    assert !a.menu.active() && a.editor.text() == "half a thought"
+    let _ = update(mut a, .CopyUnit { unit, source })
+    type_all(mut a, "s")
+    assert !a.menu.active() && a.editor.text() == "half a thoughts"
+    let _ = update(mut a, .CopyUnit { unit, source })
+    let _ = update(mut a, .CopyUnit { unit, source })
+    assert !a.menu.active() && a.asks.is_empty()
+    // A click anywhere on a row takes it.
+    for column in [0u16, 4, 12, 59] {
+        let _ = update(mut a, .CopyUnit { unit, source })
+        let t = tui.TestApp.new<Msg>(60, 40)
+        t.draw { mut v => draw(mut a, mut v) }
+        let row: u16 = 0
+        while row < 39 && !t.row(row.to_u64()).contains("PNG light") { row += 1 }
+        let .Some(at) = t.click(column, row) else { assert false; return }
+        let _ = update(mut a, t.rt.view.msgs[at.to_u64()].clone())
+        assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: .Light, .. }
+        a.asks.clear()
+    }
+    for (item, form) in [(1u64, Form.Svg), (2, .Light), (3, .Dark)].to_vec() {
+        let _ = update(mut a, .CopyUnit { unit, source })
+        let _ = update(mut a, .Picked { item })
+        assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: f, .. } && f == form
+        a.asks.clear()
+    }
+}
+
+test "a formula is copied from /copy, over SSH and during a question" {
+    let a = drawing()?
+    a.copies_pictures = false
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 60, 40)
+    run(mut a, "/copy")
+    type_all(mut a, "svg")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.menu.mode == .Popup && a.editor.is_empty() && !seen_at(mut a, 60, 40).contains("PNG")
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { text } && text == "x^2"
+    a.asks.clear()
+    // Nobody would see the popup now.
+    confirm(mut a, "Sure?", 60_000)?
+    let (unit, source) = formula_button(a)
+    let _ = update(mut a, .CopyUnit { unit, source })
+    assert !a.menu.active() && a.asks.len() == 1 && a.asks[0] is .Copy { text } && text == "x^2"
+}
+
+test "a copied picture of a formula has a ground and a margin" {
+    for dark in [false, true] {
+        let .Some(file) = maths_file("\\frac{a}{b}", dark) else { assert false; return }
+        let whole = image.decode(file, caps())?
+        let ground: u8 = if dark { 30 } else { 255 }
+        let inked = false
+        for y in 0..whole.h.to_u64() {
+            for x in 0..whole.w.to_u64() {
+                let at = (y * whole.w.to_u64() + x) * 4
+                assert whole.pixels[at + 3] == 255
+                if whole.pixels[at] == ground { continue }
+                inked = true
+                assert x >= MARGIN && y >= MARGIN && x < whole.w.to_u64() - MARGIN && y < whole.h.to_u64() - MARGIN
+            }
+        }
+        assert inked
+    }
+}
+
+test "the popup closes when it would not be seen" {
+    for what in 0..3u64 {
+        let a = drawing()?
+        say(mut a, "assistant", "$$$$x^2$$$$")?
+        let _ = shown_at(mut a, 60, 40)
+        let (unit, source) = formula_button(a)
+        let _ = update(mut a, .CopyUnit { unit, source })
+        let _ = seen_at(mut a, 60, 40)
+        assert a.menu.mode == .Popup
+        if what == 0 { confirm(mut a, "Sure?", 60_000)? }
+        if what == 1 { a.chat.entries.clear(); a.chat.changed = 0; let _ = seen_at(mut a, 60, 40) }
+        let _ = seen_at(mut a, 60, if what == 2 { 8 } else { 40 })
+        assert !a.menu.active() && a.formula.is_none()
+        if what != 2 { continue }
+        // Too small to open it, too.
+        a.asks.clear()
+        let _ = update(mut a, .CopyUnit { unit, source })
+        assert !a.menu.active() && a.asks.len() == 1 && a.asks[0] is .Copy { .. }
+    }
+}
+
+test "the popup follows its button when the reply is finished" {
+    let a = drawing()?
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    feed(mut a, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")?
+    feed(mut a, "{\"type\":\"message_update\",\"usage\":{},\"assistantMessageEvent\":{\"type\":\"text_delta\",\"delta\":\"$$$$x^2$$$$\\n\\nmore\"}}")?
+    let _ = shown_at(mut a, 60, 40)
+    let before = formula_button(a)
+    let _ = update(mut a, .CopyUnit { unit: before.0, source: before.1 })
+    feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"$$$$x^2$$$$\\n\\nmore\"}],\"stopReason\":\"stop\"}}")?
+    let _ = shown_at(mut a, 60, 40)
+    let now = formula_button(a)
+    assert now != before && a.menu.mode == .Popup
+    let _ = tap(mut a, terminal.KEY_DOWN)
+    let _ = on_event(mut a, .Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_REPEAT }, [])
+    assert a.menu.mode == .Popup
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.copy_next is .Some(c) && (c.unit, c.source) == now
+    let _ = update(mut a, .CopyUnit { unit: now.0, source: now.1 })
+    let _ = update(mut a, .CopyUnit { unit: now.0, source: now.1 })
+    assert !a.menu.active()
 }

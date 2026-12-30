@@ -19,6 +19,7 @@ fn reading(f: Finder) -> bool { f.loading || (!f.dir.is_empty() && f.folder.is_n
 /// While a list is on its way, Enter must not send what it would complete, nor take a
 /// row of the earlier list.
 fn holds(mut a: App, key: menu.Key) -> bool {
+    if a.menu.mode == .Popup { return false }
     if key == .Escape { a.finder.closed = true }
     if a.menu.choosing() || a.finder.closed || a.finder.id.is_none() || !reading(a.finder) { return false }
     if key != .Enter && key != .Tab { return false }

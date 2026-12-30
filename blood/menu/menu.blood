@@ -24,6 +24,8 @@ pub enum Mode {
     Choice,
     /// The same with sessions.
     Sessions,
+    /// A few things to do with what was clicked. The prompt stays as it is.
+    Popup,
 }
 
 pub struct Menu {
@@ -128,6 +130,15 @@ pub fn Menu.choose(mut m: Menu, title: str, move items: Vec<Item>) {
     m.change("")
 }
 
+/// Typing goes on in the prompt and closes it.
+pub fn Menu.pop_up(mut m: Menu, title: str, move items: Vec<Item>) {
+    m.close()
+    m.mode = .Popup
+    m.title = title.clone()
+    for i in 0..items.len() { m.shown.push(i) }
+    m.items = move items
+}
+
 /// Starts at the one used last that is not open now.
 pub fn Menu.browse(mut m: Menu, title: str, move all: Vec<sessions.Saved>) {
     m.close()
@@ -185,7 +196,7 @@ pub fn Menu.press(mut m: Menu, key: Key, text: str) -> Answer {
     if n == 0 { return .Done }
     let i = m.shown[m.index]
     match m.mode {
-        .Files => .Took(i)
+        .Files | .Popup => .Took(i)
         .Choice => if key == .Tab { .Text(m.items[i].name.clone()) } else { .Took(i) }
         .Sessions => if key == .Tab { .Text(m.sessions[i].search()) } else { .Took(i) }
         _ => {
@@ -208,7 +219,8 @@ pub fn Menu.rows(m: Menu, width: u64, height: u64) -> Vec<Row> {
     if m.mode == .Closed { return [] }
     let limit = std.num.max(less(height, 7), 1)
     let out: Vec<Row> = []
-    if m.choosing() { out.push(Row { bright: " ${m.title}", faint: "", selected: false, item: .None }) }
+    let titled = m.choosing() || m.mode == .Popup
+    if titled { out.push(Row { bright: " ${m.title}", faint: "", selected: false, item: .None }) }
     let detail: Vec<str> = if m.mode == .Sessions && m.index < m.shown.len() { sessions.detail(m.sessions[m.shown[m.index]], less(width, 1)) } else { [] }
     let count = std.num.clamp(less(limit, out.len() + 1 + detail.len()), 1, 8)
     let first = std.num.min(less(m.index, count / 2), less(m.shown.len(), count))
@@ -249,7 +261,7 @@ pub fn Menu.rows(m: Menu, width: u64, height: u64) -> Vec<Row> {
         out.push(note(if none { " Esc to cancel" } else { " No matches · Esc to cancel" }))
     } else if m.shown.len() > count {
         out.push(note("   ${m.index + 1} of ${m.shown.len()} · ↑↓ for more"))
-    } else if m.choosing() {
+    } else if titled {
         out.push(note(" ↑↓ move · enter ${if m.start.is_some() { "open" } else { "select" }} · esc cancel"))
     }
     out.truncate(limit)

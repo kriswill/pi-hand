@@ -2,10 +2,10 @@ namespace reading
 
 /// What a copy button puts on the clipboard.
 @derive(Copy, Eq)
-pub enum Kind { Markdown, Code, Table, Command, Output, Image, Latex, Svg, Png }
+pub enum Kind { Markdown, Code, Table, Command, Output, Image, Latex, Formula }
 
 pub fn Kind.name(k: Kind) -> str {
-    match k { .Markdown => "Markdown", .Code => "Code", .Table => "Table", .Command => "Command", .Output => "Output", .Image => "Image", .Latex => "LaTeX", .Svg => "SVG", .Png => "PNG" }
+    match k { .Markdown => "Markdown", .Code => "Code", .Table => "Table", .Command => "Command", .Output => "Output", .Image => "Image", .Latex => "LaTeX", .Formula => "Formula" }
 }
 
 @derive(Eq)

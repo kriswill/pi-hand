@@ -81,14 +81,18 @@ try {
   await must({ do: "wait", text: "Explain ü你" });
   await must({ do: "keys", keys: ["Enter"] });
   await must({ do: "wait", text: "Worked for" });
-  await must({ do: "wait", text: "svg ⧉" });
+  await must({ do: "wait", text: "copy ⧉" });
   const shown = lines(await must({ do: "rest" }));
   const { pictures } = await must({ do: "pictures" });
   assert.ok(Array.isArray(pictures) && pictures.length === 1);
-  const row = shown.findIndex((line) => line.includes("latex ⧉"));
-  const col = (shown[row] ?? "").indexOf("latex ⧉");
+  const row = shown.findIndex((line) => line.includes("copy ⧉"));
+  const col = (shown[row] ?? "").indexOf("copy ⧉");
   await must({ do: "mouse", col, row });
-  await must({ do: "wait", text: "Sent latex" });
+  await must({ do: "wait", text: "Copy formula as" });
+  const menu = lines(await must({ do: "rest" }));
+  const source = menu.findIndex((line) => line.includes("the source"));
+  await must({ do: "mouse", col: 6, row: source });
+  await must({ do: "wait", text: "Sent LaTeX" });
   assert.deepEqual(await must({ do: "copied" }), {
     copied: [{ to: "clipboard", type: "text/plain", text: formula }],
     bells: 0,

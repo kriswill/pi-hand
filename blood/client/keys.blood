@@ -89,7 +89,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Counted => review(mut a, true)
         // The model's question goes out with Enter, like in today's client.
         .Answered { option } => if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
-        .Picked { item } => if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
+        .Picked { item } => if a.menu.mode == .Popup { if a.menu.has(item) { copy_formula(mut a, item) } } else if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
     }
     if !a.chat.returned.is_empty() {
         let back = std.mem.take(mut a.chat.returned)
@@ -115,6 +115,7 @@ fn leave_list(mut a: App) {
     a.providers.clear()
     a.models.clear()
     a.copying.clear()
+    a.formula = .None
     a.offer = .None
 }
 
@@ -265,6 +266,10 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     let .Key { code, mods, kind, .. } = ev else { return .None }
     if kind == terminal.KEY_RELEASE { return .None }
+    // Held, the Enter that opened it would also take its first row.
+    if a.menu.mode == .Popup && code == terminal.KEY_ENTER && kind == terminal.KEY_REPEAT { return .Redraw }
+    // Any other key is for the prompt.
+    if a.menu.mode == .Popup && !(mods == 0 && (menu_key(code).is_some() || code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN)) && !tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { leave_list(mut a) }
     if code == F7 {
         if kind == terminal.KEY_PRESS { open_studio(mut a, true) }
         return .Redraw
@@ -324,6 +329,10 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
 /// Close the list, stop the run, clear the draft, then quit. Again while stopping quits
 /// too: Pi may never answer.
 fn interrupt(mut a: App) -> tui.Action {
+    if a.menu.mode == .Popup {
+        leave_list(mut a)
+        return .Redraw
+    }
     if a.menu.active() {
         leave_list(mut a)
         a.finder.closed = true
@@ -362,7 +371,10 @@ fn press(mut a: App, code: u32) -> tui.Action {
     if holds(mut a, key) { return .Redraw }
     match a.menu.press(key, a.editor.text()) {
         .None => {}
-        .Done => return .Redraw
+        .Done => {
+            if !a.menu.active() { a.formula = .None }
+            return .Redraw
+        }
         .Dismissed => {
             leave_list(mut a)
             set_prompt(mut a, "")
@@ -378,7 +390,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
             return if enter(mut a) { .Quit } else { .Redraw }
         }
         .Took(i) => {
-            if a.menu.mode == .Files { take(mut a, i) } else { chosen(mut a, i) }
+            if a.menu.mode == .Files { take(mut a, i) } else if a.menu.mode == .Popup { copy_formula(mut a, i) } else { chosen(mut a, i) }
             return if a.leaving == .Quit { .Redraw } else { .Quit }
         }
     }
