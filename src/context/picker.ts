@@ -34,14 +34,14 @@ import {
   ordinaryBash,
 } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
-import { authorOf, projectedRows, readView } from "./projection.ts";
+import { authorOf, pairFor, projectedRows, readView } from "./projection.ts";
 import { photo, inspectorTitle } from "./inspector.ts";
 import type { Entry, Snapshot } from "./inspector.ts";
 import { present } from "../values.ts";
 type View = ReturnType<typeof readView>;
 type Selection = ImageEdit | Written;
 function permissions(view: View, pair: Pair, offer: boolean) {
-  if (view.groups.has(pair.id)) {
+  if (view.groups.has(pair.id) || !view.pairs.has(pair.id)) {
     return "r";
   }
   const action = view.active.get(pair.id)?.action;
@@ -264,7 +264,7 @@ function inventoryEntries(
   const links = resultLinks(view.rows);
   for (let i = 0; i < view.rows.length; i++) {
     const row = present(view.rows[i]);
-    const pair = view.pairs.get(row.id);
+    const pair = pairFor(view, row.id, "restore");
     const next = view.rows[i + 1];
     const cell = pair
       ? commandEntry(ctx, view, pair, row, present(next))
@@ -448,7 +448,7 @@ async function bashSelection(
   account: Account,
   kept: Kept = new Map(),
 ) {
-  const pair = present(view.pairs.get(entry.id));
+  const pair = present(pairFor(view, entry.id, "restore"));
   if (action === "d" || action === "r") {
     return `${action === "d" ? "exclude" : "restore"} ${pair.id}`;
   }

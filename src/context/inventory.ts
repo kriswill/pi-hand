@@ -81,7 +81,8 @@ export function countCalls(message: Message, counts: Map<string, number>) {
 // Short enough for one row of the inspector, behind "Protected · ".
 export const inLatest = "in the latest turn",
   changedElsewhere = "changed outside the Studio";
-const unfinished = "its turn did not finish";
+const unfinished = "its turn did not finish",
+  notUnique = "its call ID is not unique";
 // Either the pairs that can change or, for each command, the rule against it.
 function completedPairs(
   rows: Array<Row>,
@@ -89,6 +90,9 @@ function completedPairs(
   counts: Map<string, number>,
 ) {
   const pairs = new Map<string, Pair>();
+  // Only the ID of these came up again. They cannot be edited, but an edit
+  // saved before that still applies.
+  const reused = new Map<string, Pair>();
   const reasons = new Map<string, string>();
   // Only completed, superseded exchanges. Keep the entire latest user turn,
   // failures, partial turns and multi-call groups intact.
@@ -106,7 +110,7 @@ function completedPairs(
     start = i;
   }
   refuse(rows.slice(start + 1), inLatest);
-  return { pairs, reasons };
+  return { pairs, reused, reasons };
   function refuse(some: Array<Row>, reason: string) {
     for (const { id, message } of some) {
       if (message.role === "toolResult" || calls(message).length) {
@@ -126,6 +130,10 @@ function completedPairs(
         const rest = rows.slice(j + 1, i);
         const end = rest.findIndex((r) => r.message.role !== "toolResult");
         refuse([a, ...rest.slice(0, end)], pair);
+        const again = pair === notUnique && eligiblePair(a, b, edited);
+        if (again && typeof again !== "string") {
+          reused.set(a.id, again);
+        }
       }
     }
   }
@@ -134,7 +142,7 @@ function eligiblePair(
   a: Row,
   b: Row,
   edited: Set<string>,
-  counts: Map<string, number>,
+  counts?: Map<string, number>,
 ): Pair | string {
   if (!a.original || !b.original || edited.has(a.id) || edited.has(b.id)) {
     return changedElsewhere;
@@ -175,7 +183,8 @@ export function matchingCall(
   const parts = matchOrReason(m, r, counts);
   return typeof parts === "string" ? undefined : parts;
 }
-function matchOrReason(m: Message, r: Message, counts: Map<string, number>) {
+// Without counts, every rule but the one that the ID is unique.
+function matchOrReason(m: Message, r: Message, counts?: Map<string, number>) {
   if (m.role !== "assistant" || r.role !== "toolResult") {
     return "its result is missing";
   }
@@ -197,7 +206,7 @@ function matchOrReason(m: Message, r: Message, counts: Map<string, number>) {
     return "its output is not plain text";
   }
   if (!uniqueCall(call, r.toolCallId, counts)) {
-    return "its call ID is not unique";
+    return notUnique;
   }
   return protectedReceipt(r.details) || { call, output };
 }
@@ -209,9 +218,16 @@ type ToolCall = Extract<
 function uniqueCall(
   call: ToolCall | undefined,
   id: string,
-  counts: Map<string, number>,
+  counts?: Map<string, number>,
 ): call is ToolCall {
   return (
-    !!call?.id && call.name === "bash" && call.id === id && counts.get(id) === 2
+    !!call?.id &&
+    call.name === "bash" &&
+    call.id === id &&
+    (!counts || counts.get(id) === 2)
   );
 }
+export const usesCall = (m: Message, id: string) =>
+  m.role === "toolResult"
+    ? m.toolCallId === id
+    : calls(m).some((call) => call.id === id);

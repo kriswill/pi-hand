@@ -62,6 +62,7 @@ export async function reviewBatch(
   batch: Batch,
   pairs: Map<string, Pair>,
   timeout?: number,
+  final = false,
 ) {
   const members = batch.targets.map((t) => present(pairs.get(t.id)));
   const total = members.reduce((n, p) => n + p.bytes, 0);
@@ -87,7 +88,7 @@ export async function reviewBatch(
       return `${effect}${p.id} + ${p.result} (${p.bytes} B) ${JSON.stringify(p.description)}${kept}`;
     }),
     `${total} original output bytes, not net savings. History stays intact.`,
-    "One decision. /hand context undo reverses the group. Type yes to confirm.",
+    `One decision. ${final ? "This restore cannot be undone: a call ID came up again." : "/hand context undo reverses the group."} Type yes to confirm.`,
   ].join("\n");
   const challenge = reviewPrefix + randomUUID();
   return (

@@ -1,7 +1,7 @@
 // The text form of /hand context: its list, and the decision a line asks for.
 import type { Batch } from "./batch.ts";
 import type { Pair } from "./inventory.ts";
-import { validSummary } from "./projection.ts";
+import { pairFor, validSummary } from "./projection.ts";
 import type { Decision, readView } from "./projection.ts";
 import { present } from "../values.ts";
 
@@ -19,11 +19,12 @@ export function list(view: View, page: number) {
     `Working context · ${rows.length} messages · ${view.pairs.size} eligible · ${view.active.size + view.images.size} edits`,
     `Newest first · page ${page}/${pages} · system instructions protected`,
     ...rows.slice((page - 1) * size, page * size).map(({ id, message }) => {
-      const pair = view.pairs.get(id);
+      const pair = pairFor(view, id, "restore");
+      const only = view.pairs.has(id) ? "" : " · restore only";
       return (
         `${id}  ${message.role}  ` +
         (pair
-          ? `Bash pair · ${pair.bytes} bytes · ${view.active.get(id)?.action ?? "eligible"}`
+          ? `Bash pair · ${pair.bytes} bytes · ${view.active.get(id)?.action ?? "eligible"}${only}`
           : "protected")
       );
     }),
@@ -42,7 +43,7 @@ export function proposal(view: View, args: string): Decision | Batch | string {
     return help;
   }
   const [, op, target, text] = match;
-  const pair = view.pairs.get(present(target));
+  const pair = pairFor(view, present(target), op);
   if (!pair) {
     return "Protected or unknown ID. Choose an eligible Bash pair.";
   }

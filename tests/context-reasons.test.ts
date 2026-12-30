@@ -132,6 +132,15 @@ test("what can never change says so, and an image names its turn", () => {
   const { screen } = open([picture, stop], "Image");
   expect(screen()).toContain("Enlarge  Protected · in the latest turn");
 });
+test("a summary that can only be restored answers a key that does not fit", () => {
+  const { m, view } = open([user, assistant, result, ...later]);
+  Object.assign(required(m.entry), { actions: "r", summary: "Passed" });
+  for (const key of ["s", "e", "d"]) {
+    view.handleInput(key);
+    expect(m.notice).toBe("Restore only · r restores it");
+    view.render(108);
+  }
+});
 test("an entry that can change answers a key that does not fit", () => {
   const { m, view, sent } = open([user, assistant, result, ...later]);
   expect(m.entry?.reason).toBeUndefined();

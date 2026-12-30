@@ -70,6 +70,9 @@ export function refusal(e: Entry, key: string) {
   if (e.omitted) {
     return "Omitted already · r restores it";
   }
+  if (e.actions === "r") {
+    return "Restore only · r restores it";
+  }
   if (key === "r") {
     return "Nothing to restore";
   }

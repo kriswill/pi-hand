@@ -304,9 +304,12 @@ export function editDetail(
     const effect = pair.keepsReply
       ? "The reply stays, with its command. The model gets a short note instead of the output."
       : "The model gets neither the command nor its output.";
+    const final = view.reused.has(pair.id)
+      ? "\nThis restore cannot be undone: its call ID came up again."
+      : "";
     return decision.action === "exclude"
       ? `${sizes}\n${effect}\n${stays}`
-      : `${sizes}\nThe model gets the original command and output again.`;
+      : `${sizes}\nThe model gets the original command and output again.${final}`;
   }
   const text = projectedText(pairMessages(view, pair, decision), decision);
   return [
