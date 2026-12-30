@@ -40,14 +40,14 @@ export function parse(
   batches: boolean,
   automatic: boolean,
 ): Decision | Batch | undefined {
+  const ordinary = (id: string) =>
+    view.rows.some((row) => row.id === id && ordinaryBash(row.message));
   const eligible = (id: string) =>
-    view.pairs.has(id) &&
-    (!automatic ||
-      view.rows.some((row) => row.id === id && ordinaryBash(row.message)));
+    view.pairs.has(id) && (!automatic || ordinary(id));
   if (batches && command.startsWith("pictx tidy ")) {
     const items = tidyItems(command);
     return items?.length === 1
-      ? tidyOne(view, items[0], eligible)
+      ? tidyOne(view, items[0], ordinary)
       : tidy(view, items, automatic);
   }
   if (
@@ -88,7 +88,8 @@ function single(
   const [, op, id, text] = match;
   return singleFor(view, op, present(id), text, eligible);
 }
-// The checks and the record are those of pictx exclude or pictx summarize.
+// The record is that of pictx exclude or pictx summarize. What may be edited
+// is the rule of a group: ordinary Bash only, also when edits need approval.
 function tidyOne(
   view: View,
   item: unknown,

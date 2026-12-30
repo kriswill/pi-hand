@@ -1,3 +1,4 @@
+import { png } from "./context-rpc.ts";
 import { messageText } from "./fixture.ts";
 import { required } from "./required.ts";
 import { response, reviewPrefix } from "../src/context/batch.ts";
@@ -23,6 +24,7 @@ type Options = {
   approve?: boolean;
   grant?: { id: string; revoke?: boolean };
   description?: string;
+  image?: boolean;
 };
 function openTurn({ stock, cwd, env, path, flags }: Options) {
   const events: Array<Event> = [];
@@ -201,7 +203,13 @@ export async function rpcTurn(options: Options) {
   try {
     const start = requests.length;
     const steps = configureTurn(options, start);
-    rpc.send({ type: "prompt", message });
+    const picture = {
+      type: "image",
+      mimeType: "image/png",
+      data: png,
+    } as const;
+    const images = options.image ? [picture] : undefined;
+    rpc.send({ type: "prompt", message, images });
     const report = await observe(turn, options, start, release);
     const calls = turnRequests(start, message, command ? steps + 1 : 1);
     return {

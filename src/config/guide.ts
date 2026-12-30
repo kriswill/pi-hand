@@ -30,7 +30,7 @@ export function renderGuide(config: Guide, access: Access, telemetry = false) {
       : []),
     "Use only listed IDs. Parallel and protected results stay intact.",
     // Only the attached standalone client is guided, and it offers /compact.
-    compactionHint(access.edit, true),
+    compactionHint(access.edit, true, access.batches),
     // A pending signal outlives a declined edit, so explain signals either way.
     telemetry ? statusHint(true) : "",
     "Pi keeps session history. " + protections,

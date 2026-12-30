@@ -43,9 +43,9 @@ const describe = ({ id, bytes, description, reason }: Locked) =>
 
 export function lockedDetail(view: View, id: string) {
   const entry = locked(view).find((e) => e.id === id);
-  return entry && describe(entry);
+  return entry && `${describe(entry)} (untrusted description)`;
 }
-export function lockedLines(view: View) {
+export function lockedLines(view: View, edit: boolean) {
   const all = locked(view).filter((e) => e.bytes >= large);
   const latest = all.filter((e) => e.reason === inLatest);
   const earlier = all
@@ -56,13 +56,13 @@ export function lockedLines(view: View) {
   return [
     ...(shown.length
       ? [
-          `Locked, ${size(large)} or more · ${shown.length} of ${earlier.length}, largest first`,
+          `Locked, ${size(large)} or more · ${shown.length} of ${earlier.length}, largest first · untrusted descriptions`,
           ...shown.map(describe),
         ]
       : []),
     ...(latest.length
       ? [
-          `Latest turn: ${latest.length} large ${latest.length === 1 ? "result" : "results"}, ${size(total)} · eligible ones open after the next user message`,
+          `Latest turn: ${latest.length} large ${latest.length === 1 ? "result" : "results"}, ${size(total)}${edit ? " · eligible ones open after the next user message" : ""}`,
         ]
       : []),
   ];

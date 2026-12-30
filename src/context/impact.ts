@@ -16,7 +16,13 @@ import { authorOf, projectedRows } from "./projection.ts";
 import type { Decision, readView } from "./projection.ts";
 
 type Message = ContextEvent["messages"][number];
-function count(messages: Array<Message>) {
+// The same messages as the next request holds them, each in its place, or
+// undefined if that cannot be known.
+export type Sent = (messages: Array<Message>) => Array<Message> | undefined;
+function count(messages: Array<Message> | undefined) {
+  if (!messages) {
+    return undefined;
+  }
   try {
     let total = 0;
     for (const message of messages) {
@@ -86,6 +92,7 @@ export function groupEffect(
   view: ReturnType<typeof readView>,
   pairs: Array<Pair>,
   checkpoint: boolean,
+  sent: Sent = (messages) => messages,
 ) {
   const original = view.rows.map((r) => r.message);
   const active = new Map(view.active);
@@ -97,13 +104,14 @@ export function groupEffect(
     (r) => active.has(r.id) && !view.active.has(r.id),
   );
   const kept = new Set(view.rows.slice(0, at + 1).map((r) => r.id));
-  const now = count(projectedRows(view, original).map((r) => r.message));
-  const then = count(after.map((r) => r.message));
+  const now = count(sent(projectedRows(view, original).map((r) => r.message)));
+  const messages = sent(after.map((r) => r.message));
+  const then = count(messages);
   const freed =
     now === undefined || then === undefined
       ? undefined
       : Math.max(0, now - then);
-  const behind = after.filter((r) => !kept.has(r.id)).map((r) => r.message);
+  const behind = messages?.filter((_, i) => !kept.has(after[i]?.id ?? ""));
   const resent = checkpoint ? undefined : count(behind);
   return { freed, resent };
 }

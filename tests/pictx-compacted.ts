@@ -10,7 +10,7 @@ import { required } from "./required.ts";
 
 type Sent = RequestBody["messages"];
 // Pi's estimate, worked out again from what the provider received.
-function tokens(m: Sent[number]) {
+export function tokens(m: Sent[number]) {
   const text =
     typeof m.content === "string"
       ? m.content

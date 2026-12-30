@@ -131,6 +131,36 @@ test("the break-even follows the price ratio, and is never a guess", () => {
     expect(prices(model)).toBeUndefined();
   }
 });
+const wrote = (cacheWrite: number, more = {}): Messages => [
+  {
+    ...assistant,
+    usage: { ...assistant.usage, cacheWrite },
+    ...more,
+  },
+];
+test("what is sent again has the price that Pi charges this model for it", () => {
+  const model = {
+    ...tenth,
+    provider: assistant.provider,
+    id: assistant.model,
+    cost: { ...tenth, output: 9, cacheWrite: 6.25 },
+  };
+  const hour = {
+    usage: { ...assistant.usage, cacheWrite: 1000, cacheWrite1h: 1000 },
+  };
+  const price = (cost: object, ...messages: Messages) =>
+    prices({ ...model, cost }, state(messages))?.input;
+  const { cost } = model;
+  expect(price(cost)).toBe(5);
+  expect(price(cost, ...wrote(0))).toBe(5);
+  expect(price(cost, ...wrote(1000), ...wrote(0))).toBe(6.25);
+  expect(price(cost, ...wrote(1000, hour))).toBe(10);
+  // Another model's replies say nothing of this one.
+  expect(price(cost, ...wrote(1000, { model: "other" }))).toBe(5);
+  expect(price(cost, ...wrote(1000, { provider: "other" }))).toBe(5);
+  // A write without a price in Pi's table: unknown, never a guess.
+  expect(price({ ...cost, cacheWrite: 0 }, ...wrote(1000))).toBeUndefined();
+});
 test("without prices the page has both numbers, no break-even and the command", async () => {
   const text = await shower(
     state([user, ...step("a", 1024), ...step("b", 1024), stop, user]),

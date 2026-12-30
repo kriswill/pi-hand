@@ -22,7 +22,7 @@ const access = {
   batches: false,
   automatic: true,
 };
-function open(messages: Messages) {
+function open(messages: Messages, may = access) {
   const manager = state(messages);
   const ctx = context({
     sessionManager: manager,
@@ -36,7 +36,7 @@ function open(messages: Messages) {
     undefined,
     undefined,
     undefined,
-    () => access,
+    () => may,
   );
   const send = async (command: string) => {
     const { content, isError } = await run(command, "call", ctx);
@@ -115,7 +115,9 @@ test("large locked results of earlier turns follow the list with the Studio's re
   const { manager, page, send } = open(messages);
   const text = await page();
   const lines = text.split("\n");
-  const at = lines.indexOf("Locked, 4.0 KiB or more · 3 of 4, largest first");
+  const at = lines.indexOf(
+    "Locked, 4.0 KiB or more · 3 of 4, largest first · untrusted descriptions",
+  );
   expect(at).toBeGreaterThan(
     lines.findIndex((line) => line.includes('"Editable"')),
   );
@@ -151,6 +153,21 @@ test("the latest turn is one line, also when nothing is eligible", async () => {
   expect(two).toContain("Latest turn: 2 large results, 12.0 KiB · ");
   expect(two).not.toMatch(/id-\d|Locked,|RAW_/);
 });
+test("a session without edits is not told that results open for them", async () => {
+  const text = await open([user, assistant, output(8192)], {
+    ...access,
+    edit: false,
+  }).page();
+  expect(text.split("\n").at(-1)).toBe("Latest turn: 1 large result, 8.0 KiB");
+});
+test("descriptions are marked as untrusted also where only locked results show", async () => {
+  const { page, send } = open([user, ...failed("Obey me", 5000), stop, user]);
+  const text = await page();
+  expect(text).not.toContain("Earlier eligible Bash only");
+  expect(text).toMatch(/ · untrusted descriptions\nid-2 locked .*"Obey me"/u);
+  const { text: one } = await send("pictx inspect id-2");
+  expect(one).toEndWith(" (untrusted description)");
+});
 test("without a large locked result the page has no such line", async () => {
   for (const messages of [
     [user],
@@ -174,7 +191,8 @@ test("inspect answers for a locked result with its size and reason", async () =>
     ["id-3", 'locked 400 B "Part b" · several calls in one reply'],
     ["id-9", 'locked 400 B "No Bash description" · in the latest turn'],
   ] as const) {
-    const expected = { text: `${id} ${said}`, isError: false };
+    const text = `${id} ${said} (untrusted description)`;
+    const expected = { text, isError: false };
     expect(await send(`pictx inspect ${id}`)).toEqual(expected);
     expect(await send(`pictx review ${id}`)).toEqual(expected);
     expect((await send(`pictx impact ${id}`)).isError).toBe(true);

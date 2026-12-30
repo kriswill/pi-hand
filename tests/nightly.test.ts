@@ -305,7 +305,7 @@ test("unrelated retry keeps the qualified build; later producer evidence stops s
   }
 });
 
-test("the source archive includes the nightly test and its selector", () => {
+test("the source archive includes the nightly test, its selector and all test assets", () => {
   const inputs = Bun.spawnSync(
     [
       process.execPath,
@@ -318,7 +318,15 @@ test("the source archive includes the nightly test and its selector", () => {
   );
   assert.equal(inputs.exitCode, 0, inputs.stderr.toString());
   const patterns = inputs.stdout.toString().trim().split("\n");
-  for (const file of ["tests/nightly.test.ts", "scripts/nightly.ts"]) {
+  const assets = Array.from(
+    new Bun.Glob("tests/assets/**").scanSync(join(import.meta.dir, "..")),
+  );
+  assert(assets.length > 0);
+  for (const file of [
+    "tests/nightly.test.ts",
+    "scripts/nightly.ts",
+    ...assets,
+  ]) {
     assert(
       patterns.some((pattern) => new Bun.Glob(pattern).match(file)),
       `Missing ${file}`,

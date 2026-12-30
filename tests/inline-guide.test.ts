@@ -212,6 +212,10 @@ const unguided = (
   edit: boolean,
   telemetry: boolean,
   command = true,
+  groups: { review: boolean; batches: boolean } = {
+    review: true,
+    batches: true,
+  },
 ) => {
   const options: Parameters<typeof composePrompt>[0] = {
     selectedTools: ["bash"],
@@ -228,8 +232,7 @@ const unguided = (
       recall: edit,
       proactive: true,
       automatic: true,
-      review: true,
-      batches: true,
+      ...groups,
       strategy: "passive",
     }),
   });
@@ -238,7 +241,7 @@ const unguided = (
 const editable = {
   automatic: true,
   edit: true,
-  batches: false,
+  batches: true,
   attempts: 0,
   images: false,
 };
@@ -307,6 +310,35 @@ test("the default instructions say who compacts, and never to fill the context f
     expect(notes).toHaveLength(telemetry ? 1 : 0);
     expect(said).not.toMatch(notesOnly);
     expect(notesOnly.test(text)).toBe(telemetry);
+  }
+});
+test("only a session that accepts a group is told to make one; a resumed one never has both texts", async () => {
+  const single =
+    "During the work, managing your working context is your job: when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction. Only Pi, on its own, or the person";
+  const config = await parseGuide("");
+  const group = unguided(false, true, false);
+  const without = [
+    unguided(false, true, false, true, { review: false, batches: true }),
+    unguided(false, true, false, true, { review: true, batches: false }),
+  ];
+  for (const text of [
+    ...without,
+    renderGuide(config, { ...editable, batches: false }),
+  ]) {
+    expect(text.split(single)).toHaveLength(2);
+    expect(text).not.toMatch(/one group|break-even/u);
+  }
+  for (const text of [group, renderGuide(config, editable)]) {
+    expect(text).toContain("Make its one group");
+    expect(text).not.toContain("During the work");
+  }
+  const [native] = without.map(system);
+  const client = system(group);
+  for (const [before, now] of [
+    [client, required(native)],
+    [required(native), client],
+  ] as const) {
+    expect(projectGuide([before, now])).toEqual([system(protections), now]);
   }
 });
 test("every signal a session can receive is explained, and no other", async () => {

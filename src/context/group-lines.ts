@@ -1,7 +1,9 @@
 // The group of edits that the plain pictx page proposes, and its order.
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { field, size } from "../values.ts";
 import { tidyLimit } from "./batch.ts";
 import { groupEffect, tokens } from "./impact.ts";
+import type { Sent } from "./impact.ts";
 import { large } from "./locked.ts";
 import type { readView } from "./projection.ts";
 import { evidence } from "./simple.ts";
@@ -30,17 +32,42 @@ export function plainOrder(view: View) {
     next: edited.length ? "pictx list largest" : "pictx list largest 2",
   };
 }
+type Manager = Pick<ExtensionContext["sessionManager"], "getBranch">;
+// Per token: `input` is what a token costs that is sent again.
 type Cost = { input: number; cacheRead: number };
 const known = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n) && n > 0;
-// Pi's own price table for the session's model. Zero can mean unknown there.
-export function prices(model: unknown): Cost | undefined {
-  const cost = field(model, "cost");
-  const input = field(cost, "input"),
-    cacheRead = field(cost, "cacheRead");
-  return known(input) && known(cacheRead) ? { input, cacheRead } : undefined;
+// The newest reply of this model that wrote to the provider's cache, if any.
+function cacheWrites(model: unknown, manager?: Manager) {
+  return manager
+    ?.getBranch()
+    .flatMap((e) =>
+      e.type === "message" &&
+      e.message.role === "assistant" &&
+      e.message.provider === field(model, "provider") &&
+      e.message.model === field(model, "id") &&
+      e.message.usage.cacheWrite > 0
+        ? [e.message.usage]
+        : [],
+    )
+    .at(-1);
 }
-// What is sent again costs the fresh price instead of the cached one, once.
+// Pi's own price table for the session's model. Zero can mean unknown there.
+// A provider that bills cache writes bills them for what is sent again. As in
+// Pi's calculateCost, a write kept for an hour costs twice the fresh price.
+export function prices(model: unknown, manager?: Manager): Cost | undefined {
+  const cost = field(model, "cost");
+  const fresh = field(cost, "input"),
+    write = field(cost, "cacheWrite"),
+    cacheRead = field(cost, "cacheRead");
+  if (!known(fresh) || !known(cacheRead)) {
+    return undefined;
+  }
+  const usage = cacheWrites(model, manager);
+  const input = !usage ? fresh : usage.cacheWrite1h ? 2 * fresh : write;
+  return known(input) ? { input, cacheRead } : undefined;
+}
+// What is sent again costs that price instead of the cached one, once.
 // What is freed saves the cached price in every later request.
 export function breakEven(
   freed: number | undefined,
@@ -60,13 +87,14 @@ export function groupLines(
   access: Access,
   checkpoint: boolean,
   cost: Cost | undefined,
+  sent?: Sent,
 ) {
   const all = bySize(view).unedited.filter((p) => p.bytes >= large);
   if (!offersGroup(access) || !all.length) {
     return [];
   }
   const group = all.slice(0, tidyLimit);
-  const { freed, resent } = groupEffect(view, group, checkpoint);
+  const { freed, resent } = groupEffect(view, group, checkpoint, sent);
   const requests = breakEven(freed, resent, cost);
   const which =
     all.length === 1

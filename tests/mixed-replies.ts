@@ -124,7 +124,7 @@ try {
 // Written and sent by 68ca29a, before such a reply could be edited.
 async function savedEdits() {
   const assets = join(import.meta.dir, "assets");
-  const saved = await readFile(join(assets, "saved-edits.jsonl"), "utf8");
+  const saved = await readFile(join(assets, "saved-edits.txt"), "utf8");
   const path = join(home, "saved.jsonl");
   await writeFile(
     path,

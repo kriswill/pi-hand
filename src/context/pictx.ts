@@ -7,6 +7,7 @@ import { review } from "./review.ts";
 import type { setupImageWindow } from "./image-window.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
+import type { Sent } from "./impact.ts";
 import { groupLines, offersGroup, plainOrder, prices } from "./group-lines.ts";
 import { lockedDetail, lockedLines } from "./locked.ts";
 import type {
@@ -148,9 +149,13 @@ export function discovery(
       });
       return text ? result(text) : result("Unknown or protected target", true);
     }
-    return browse(args, view, ctx, checkpoint, access);
+    return browse(args, view, ctx, checkpoint, access, sentBy(images, ctx));
   }
 }
+const sentBy = (
+  images: ReturnType<typeof setupImageWindow> | undefined,
+  ctx: ExtensionContext,
+): Sent | undefined => images && ((messages) => images.sent(messages, ctx));
 function reviewRequest(args: string, access?: Access) {
   if (args === "review older") {
     return undefined;
@@ -163,6 +168,7 @@ function browse(
   ctx: ExtensionContext,
   checkpoint: boolean,
   access?: Access,
+  sent?: Sent,
 ) {
   const older = /^review older(?: ([1-9]\d{0,5}))?$/.exec(args);
   if (older) {
@@ -176,6 +182,7 @@ function browse(
         ctx,
         checkpoint,
         access,
+        sent,
       )
     : metadata(args, view, ctx.sessionManager, checkpoint);
 }
@@ -212,6 +219,7 @@ function simpleMetadata(
   ctx: ExtensionContext,
   checkpoint: boolean,
   access: Access,
+  sent?: Sent,
 ) {
   const manager = ctx.sessionManager;
   if (/^evidence(?: |$)/u.test(args)) {
@@ -238,8 +246,14 @@ function simpleMetadata(
     const extra = args
       ? []
       : [
-          ...groupLines(view, access, checkpoint, prices(ctx.model)),
-          ...lockedLines(view),
+          ...groupLines(
+            view,
+            access,
+            checkpoint,
+            prices(ctx.model, manager),
+            sent,
+          ),
+          ...lockedLines(view, access.edit),
         ];
     return result([text, ...extra].join("\n"));
   }

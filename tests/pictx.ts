@@ -6,6 +6,7 @@ import { required } from "./required.ts";
 import assert from "node:assert/strict";
 import { readFile, rm } from "node:fs/promises";
 import { compacted } from "./pictx-compacted.ts";
+import { chargedEstimates } from "./pictx-charged.ts";
 import { mixedApprovals } from "./pictx-mixed.ts";
 import { rpcTurn } from "./pictx-rpc.ts";
 import { fixture, requests, server } from "./fixture.ts";
@@ -397,6 +398,7 @@ try {
   ]);
 
   await compacted(fork());
+  await chargedEstimates(open, fork(), fork());
   console.log(
     `Delegated exclusion removed ${bytes(original) - bytes(projected)} serialized bytes; provider rejection and undo passed`,
   );
