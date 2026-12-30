@@ -27,7 +27,7 @@ fn wordmark(a: App, mut v: tui.View<Msg>) {
 }
 
 fn spans(a: App, mut v: tui.View<Msg>, row: ink.Styled) {
-    row.parts { s, style => v.span(terminal.sanitize(s), styled(a, style)) }
+    row.links { s, style, url => v.link_span(terminal.sanitize(s), url, styled(a, style)) }
 }
 
 /// One row of a unit, with its copy buttons on the right.

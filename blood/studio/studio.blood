@@ -24,6 +24,8 @@ pub struct Studio {
     dragging: bool,
     /// Minutes that the clock here is ahead of UTC.
     pub zones: Vec<(i64, i64)>,
+    /// The terminal opens links.
+    pub clicks: bool,
     pub mono: bool,
     pub effects: Vec<Effect>,
     /// The way through the history, from the moment that it was asked for.
@@ -31,7 +33,7 @@ pub struct Studio {
 }
 
 /// Nothing in it yet: see `next`.
-pub fn Studio.new() -> Studio { Studio { model: Model.new(empty(), Bookmark.new("")), kept: Bookmark.new(""), view: View.new(), shown: false, width: 0, height: 0, dragging: false, zones: [], mono: false, effects: [], trip: .None } }
+pub fn Studio.new() -> Studio { Studio { model: Model.new(empty(), Bookmark.new("")), kept: Bookmark.new(""), view: View.new(), shown: false, width: 0, height: 0, dragging: false, zones: [], clicks: false, mono: false, effects: [], trip: .None } }
 
 pub fn Studio.drags(s: Studio) -> bool { s.dragging }
 
@@ -114,6 +116,7 @@ pub fn Studio.render(mut s: Studio, width: u64, height: u64) -> Vec<ink.Styled> 
         }
         return rows
     }
+    s.view.preview.clicks = s.clicks
     let rows = s.view.render(mut s.model, width, height, s.zones, s.mono)
     s.shown = height >= 14 && rows.len() == height
     rows

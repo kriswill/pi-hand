@@ -128,7 +128,7 @@ fn without_comments(html: str) -> str {
 
 /// A reply in parts: its text, and each code block and table by itself, so that each
 /// can be folded and copied. `whole` is what copying all of it gives, or empty.
-pub fn reply(text: str, width: u64, open: u64 -> bool, live: bool, whole: str) -> Vec<Sheet> {
+pub fn reply(text: str, width: u64, open: u64 -> bool, live: bool, whole: str, clicks: bool) -> Vec<Sheet> {
     let clean = label.clean(text.replace("\t", "    "))
     let out: Vec<Sheet> = []
     let room = std.num.max(less(width, HANG), 1)
@@ -138,7 +138,7 @@ pub fn reply(text: str, width: u64, open: u64 -> bool, live: bool, whole: str) -
         if !whole.is_empty() { sheet.sources.push(Source { kind: .Markdown, value: whole.clone(), row: 0 }) }
         return [sheet]
     }
-    let all = parse(if live { without_half_fence(clean) } else { clean })
+    let all = parse(if live { without_half_fence(clean) } else { clean }, clicks)
     let from: u64 = 0
     while from < all.len() {
         let to = from + 1
@@ -223,10 +223,10 @@ fn without_half_fence(s: str) -> str {
 }
 
 /// All of a text at that width, without the line that belongs to a conversation.
-pub fn markdown(text: str, width: u64) -> Vec<ink.Styled> {
+pub fn markdown(text: str, width: u64, clicks: bool) -> Vec<ink.Styled> {
     let clean = label.clean(text.replace("\t", "    "))
     let room = std.num.max(width, 1)
     if too_deep(clean) { return ink.Styled.of(clean, .Text).wrap(room) }
-    let all = parse(clean)
+    let all = parse(clean, clicks)
     blocks(all[..], room, Place { quoted: false, item: false })
 }

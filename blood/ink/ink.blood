@@ -16,9 +16,9 @@ pub struct Style { pub ink: Ink, pub bold: bool = false, pub italic: bool = fals
 
 pub fn plain(ink: Ink) -> Style { Style { ink } }
 
-/// Up to `end`, the text looks like this.
-@derive(Copy, Eq)
-struct Run { end: u64, style: Style }
+/// Up to `end`, the text looks like this, and a click on it opens `url`.
+@derive(Eq)
+struct Run { end: u64, style: Style, url: str }
 
 @derive(Eq)
 pub struct Styled { priv s: str, priv runs: Vec<Run> }
@@ -31,24 +31,30 @@ pub fn Styled.of(s: str, ink: Ink) -> Styled {
     move out
 }
 
-pub fn Styled.push(mut t: Styled, s: str, style: Style) {
+pub fn Styled.push(mut t: Styled, s: str, style: Style) { t.push_link(s, style, "") }
+
+/// Text that the terminal opens `url` for. None if that is empty.
+pub fn Styled.push_link(mut t: Styled, s: str, style: Style, url: str) {
     if s.is_empty() { return }
     t.s.push(s)
     let n = t.runs.len()
-    if n > 0 && t.runs[n - 1].style == style { t.runs[n - 1].end = t.s.len() } else { t.runs.push(Run { end: t.s.len(), style }) }
+    if n > 0 && t.runs[n - 1].style == style && t.runs[n - 1].url == url { t.runs[n - 1].end = t.s.len() } else { t.runs.push(Run { end: t.s.len(), style, url: url.clone() }) }
 }
 
-pub fn Styled.append(mut t: Styled, other: Styled) { other.parts { s, style => t.push(s, style) } }
+pub fn Styled.append(mut t: Styled, other: Styled) { other.links { s, style, url => t.push_link(s, style, url) } }
 
 pub fn Styled.text(t: Styled) -> str { t.s.clone() }
 pub fn Styled.is_empty(t: Styled) -> bool { t.s.is_empty() }
 pub fn Styled.width(t: Styled) -> u64 { label.width(t.s) }
 
 /// Each part with its style, in order.
-pub fn Styled.parts(t: Styled, emit: (str, Style) -> ()) {
+pub fn Styled.parts(t: Styled, emit: (str, Style) -> ()) { t.links { s, style, _ => emit(s, style) } }
+
+/// The same, with what a click opens.
+pub fn Styled.links(t: Styled, emit: (str, Style, str) -> ()) {
     let from: u64 = 0
     for r in t.runs {
-        emit(t.s[from..r.end].clone(), r.style)
+        emit(t.s[from..r.end].clone(), r.style, r.url.clone())
         from = r.end
     }
 }
@@ -59,7 +65,7 @@ pub fn Styled.slice(t: Styled, from: u64, to: u64) -> Styled {
     for r in t.runs {
         let a = std.num.max(start, from)
         let b = std.num.min(r.end, to)
-        if a < b { out.push(t.s[a..b], r.style) }
+        if a < b { out.push_link(t.s[a..b], r.style, r.url) }
         start = r.end
     }
     move out
@@ -68,7 +74,7 @@ pub fn Styled.slice(t: Styled, from: u64, to: u64) -> Styled {
 /// Makes every part look like this too.
 pub fn Styled.restyle(t: Styled, change: Style -> Style) -> Styled {
     let out = Styled.new()
-    t.parts { s, style => out.push(s, change(style)) }
+    t.links { s, style, url => out.push_link(s, change(style), url) }
     move out
 }
 

@@ -74,7 +74,7 @@ fn add_reply(mut a: App, from: u64, to: u64, text: str, whole: str, live: bool) 
     let width = a.width.to_u64()
     let folds = a.folds.clone()
     let part: u64 = 0
-    for sheet in reading.reply(text, width, { part => folds.open(from, part) }, live, whole) {
+    for sheet in reading.reply(text, width, { part => folds.open(from, part) }, live, whole, a.clicks) {
         add(mut a, from, to, part, sheet.clone(), .None)
         part += 1
     }

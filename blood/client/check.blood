@@ -116,8 +116,12 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         }
         "reply" => {
             let out: Vec<str> = []
-            for sheet in reading.reply(text, count(c, "width"), { _ => true }, false, text) {
-                for r in sheet.rows { out.push(std.text.trim_end(r.text())) }
+            for sheet in reading.reply(text, count(c, "width"), { _ => true }, false, text, yes(c, "clicks")) {
+                for r in sheet.rows {
+                    let row = ""
+                    r.links { s, _, url => row.push(if url.is_empty() { s.clone() } else { "⟦$url⟧$s⟦⟧" }) }
+                    out.push(std.text.trim_end(row))
+                }
                 for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
             }
             out
@@ -158,6 +162,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         "hive" => check_hive(strings(c, "options"), strings(c, "keys"), yes(c, "light"))
         "studio" => check_studio(strings(c, "options"), strings(c, "steps"), count(c, "whole"))
         "queue" => check_queue(strings(c, "ops"))
+        "opens_links" => [if takes_links({ name => string(c, name) }, yes(c, "windows"), yes(c, "forwards")) { "yes" } else { "no" }]
         "kitty" => [if takes_kitty({ name => string(c, name) }) { "yes" } else { "no" }]
         "picture" => {
             let room = Room { width: count(c, "width"), rows: count(c, "rows"), canvas: Canvas { kitty: true, cell_w: 10, cell_h: 20, ..Canvas.usual() } }

@@ -81,3 +81,13 @@ test "the terminal hears what goes on, once for each change" {
     let all = told(a)
     assert all.contains("state=working") && all.contains("state=blocked") && all.contains("state=done") && all.ends_with("state=clear:app=pi-hand\x1b\\")
 }
+
+test "a link is opened by the terminal, or printed" {
+    for clicks in [true, false] {
+        let a = ready()?
+        a.clicks = clicks
+        say(mut a, "assistant", "see [the docs](https://example.org/d) and [a file](x.md)")?
+        let seen = seen_at(mut a, 90, 20)
+        assert seen.contains("(https://example.org/d)") == !clicks && seen.contains("a file (x.md)")
+    }
+}

@@ -20,6 +20,10 @@ const names = [
   "WARP_TERMINAL_SESSION_UUID",
   "ORCA_IMAGE_PROTOCOL",
   "PI_IMAGE_PROTOCOL",
+  "PI_HYPERLINKS",
+  "ITERM_SESSION_ID",
+  "WT_SESSION",
+  "ALACRITTY_WINDOW_ID",
 ];
 function variable(name: string) {
   switch (name) {
@@ -41,22 +45,28 @@ function variable(name: string) {
         "rex",
         "orca",
         "vscode",
+        "zed",
+        "alacritty",
+        "iTerm.app",
         "Apple_Terminal",
       ]);
+    case "PI_HYPERLINKS":
+      return pick(["0", "1", "x"]);
     case "PI_IMAGE_PROTOCOL":
       return pick(["kitty", "none", "0", "iterm2", "other"]);
     default:
       return pick(["kitty", "1"]);
   }
 }
-function detected(env: Record<string, string>) {
+function detected(env: Record<string, string>, forwards: boolean) {
   const before = new Map(names.map((name) => [name, process.env[name]]));
   for (const name of names) {
     delete process.env[name];
   }
   Object.assign(process.env, env);
   try {
-    return detectCapabilities(() => false).images === "kitty";
+    const { images, hyperlinks } = detectCapabilities(() => forwards);
+    return { kitty: images === "kitty", links: hyperlinks };
   } finally {
     for (const [name, value] of before) {
       delete process.env[name];
@@ -75,7 +85,10 @@ export function terminalCases(
         random(4) ? [] : [[name, variable(name)] as const],
       ),
     );
-    add({ ask: "kitty", ...env }, [detected(env) ? "yes" : "no"]);
+    const forwards = random(2) > 0;
+    const { kitty, links } = detected(env, forwards);
+    add({ ask: "kitty", ...env }, [kitty ? "yes" : "no"]);
+    add({ ask: "opens_links", forwards, ...env }, [links ? "yes" : "no"]);
   }
 }
 

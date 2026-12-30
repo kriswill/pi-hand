@@ -32,6 +32,7 @@ fn open_studio(mut a: App, kept: bool) {
 /// A question of the Studio has come. False if it cannot be shown.
 fn studio_asked(mut a: App, options: Vec<str>) {
     a.studio.mono = a.mono
+    a.studio.clicks = a.clicks
     a.opening = false
     a.from_studio = false
     if a.studio.next(options) { return }

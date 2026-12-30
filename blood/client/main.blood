@@ -126,6 +126,11 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let caps = terminal.caps_from_env()
     app.mux = caps.mux
     app.canvas = canvas(Canvas { kitty: takes_kitty({ name => std.sys.Env.var(name) ?? "" }), coarse: is_coarse({ name => std.sys.Env.var(name) ?? "" }), ..Canvas.usual() })
+    let tmux = (std.sys.Env.var("TMUX") ?? "") != "" || (std.sys.Env.var("TERM") ?? "").starts_with("tmux")
+    app.clicks = takes_links({ name => std.sys.Env.var(name) ?? "" }, std.os.windows(), tmux && tmux_forwards(site))
+    // Blood must agree: it leaves them out where it knows of none, and then nobody sees where one leads.
+    caps.force_hyperlink = .Some(app.clicks)
+    caps.osc8 = app.clicks
     // Not the same numbers as another client that shares this terminal.
     app.next_picture = (std.sys.Clock.now() % 0x7fff_0000).to_u32() + 0x1_0000
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, caps, config)

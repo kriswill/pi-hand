@@ -275,6 +275,17 @@ fn run_git(git: str, site: Site) -> Option<str> needs { std.sys.Process } {
     .Some(std.text.from_utf8_lossy(out.stdout))
 }
 
+/// Whether tmux passes links on to the terminal around it.
+fn tmux_forwards(site: Site) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let .Some(tmux) = find_program(site.cwd, site.path, "tmux") else { return false }
+    let command = std.sys.command(tmux)
+    command.args = ["display-message", "-p", "#{client_termfeatures}"]
+    command.timeout_ns = 250_000_000
+    command.env = .Some(site.env.clone())
+    let .Ok(out) = try std.sys.run_bytes(command, 4096) else { return false }
+    out.status is .Code(0) && !out.timed_out && std.text.from_utf8_lossy(out.stdout).split(",").any({ x => label.trim(x) == "hyperlinks" })
+}
+
 /// Without Git: breadth first, and what was found when a limit is reached.
 fn walk(cwd: str, stop: () -> bool) -> files.Listing needs { std.sys.Clock, std.sys.Fs } {
     let end = std.sys.Clock.now() + WALK_TIME

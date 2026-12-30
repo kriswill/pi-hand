@@ -70,7 +70,7 @@ fn is_rule(line: str) -> bool {
 }
 
 /// Reads the blocks of one batch into a flat list of parts.
-struct Reader { src: str, parts: Vec<Part>, cursor: u64, lists: u64 }
+struct Reader { clicks: bool, src: str, parts: Vec<Part>, cursor: u64, lists: u64 }
 
 fn Reader.leaf(mut r: Reader, move node: Node, gap: bool) { r.parts.push(.Leaf { kid: Kid { node: move node, gap } }) }
 
@@ -104,11 +104,11 @@ fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
                 let at = r.passed(b, text)
                 // A line of dashes below it is part of it.
                 if !bare(line_at(r.src, line_start(r.src, at))).starts_with("#") { r.skip_line() }
-                r.leaf(.Heading { level, text: inline_lines(mut inl, r.indented(at, lossy(text.slice(b.text)))) }, gap_above(r.src, at))
+                r.leaf(.Heading { level, text: inline_lines(mut inl, r.indented(at, lossy(text.slice(b.text))), r.clicks) }, gap_above(r.src, at))
             }
             .Para { text, .. } => {
                 let at = r.passed(b, text)
-                r.leaf(.Para { text: inline_lines(mut inl, r.indented(at, lossy(text.slice(b.text)))) }, gap_above(r.src, at))
+                r.leaf(.Para { text: inline_lines(mut inl, r.indented(at, lossy(text.slice(b.text))), r.clicks) }, gap_above(r.src, at))
             }
             .Code { info, text } => {
                 let at = line_start(r.src, r.passed(b, text))
@@ -122,7 +122,7 @@ fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
             }
             .Table { text, layout } => {
                 let at = r.passed(b, text)
-                r.leaf(table(mut inl, lossy(text.slice(b.text)), layout.end - layout.start), gap_above(r.src, at))
+                r.leaf(table(mut inl, lossy(text.slice(b.text)), layout.end - layout.start, r.clicks), gap_above(r.src, at))
             }
         }
     }
@@ -189,7 +189,7 @@ fn Reader.skip_line(mut r: Reader) {
     r.cursor = std.num.min(r.cursor + line_at(r.src, r.cursor).len() + 1, r.src.len())
 }
 
-fn table(mut inl: md.Inlines, raw: str, columns: u64) -> Node {
+fn table(mut inl: md.Inlines, raw: str, columns: u64, clicks: bool) -> Node {
     let head: Vec<ink.Styled> = []
     let body: Vec<Vec<ink.Styled>> = []
     let i: u64 = 0
@@ -200,7 +200,7 @@ fn table(mut inl: md.Inlines, raw: str, columns: u64) -> Node {
         let found: Vec<md.Span> = []
         let bytes = std.bytes.of_str(line)
         md.split_table_row(bytes, mut found)
-        for f in found { if cells.len() < columns { cells.push(cell(mut inl, f.slice(bytes))) } }
+        for f in found { if cells.len() < columns { cells.push(cell(mut inl, f.slice(bytes), clicks)) } }
         while cells.len() < columns { cells.push(ink.Styled.new()) }
         if i == 1 { head = move cells } else { body.push(move cells) }
     }
@@ -239,8 +239,8 @@ fn kids(parts: Vec<Part>, mut at: u64) -> Vec<Kid> {
     move out
 }
 
-fn parse(src: str) -> Vec<Kid> {
-    let r = Reader { src: src.clone(), parts: [], cursor: 0, lists: 0 }
+fn parse(src: str, clicks: bool) -> Vec<Kid> {
+    let r = Reader { clicks, src: src.clone(), parts: [], cursor: 0, lists: 0 }
     md.parse_events(src, .Gfm, { b, mut inl => r.batch(b, mut inl) })
     let at: u64 = 0
     kids(r.parts, mut at)

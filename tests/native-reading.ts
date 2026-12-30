@@ -24,11 +24,23 @@ if (!client) {
   throw Error("usage: native-reading.ts NATIVE_CLIENT");
 }
 initTheme("dark");
-// The native client cannot make a link clickable, so it prints where one leads.
-setCapabilities({ images: null, trueColor: true, hyperlinks: false });
+function clickable(hyperlinks: boolean) {
+  setCapabilities({ images: null, trueColor: true, hyperlinks });
+}
+clickable(false);
 type Case = { ask: JsonObject; expected: Array<string> };
 const cases: Array<Case> = [];
-const bare = (row: string) => stripTerminalSequences(row).trimEnd();
+/** With what a click opens around each link. */
+const marked = (row: string) =>
+  row
+    .replaceAll(
+      // eslint-disable-next-line no-control-regex
+      /\u001b\]8;[^;]*;([^\u0007\u001b]*)(?:\u0007|\u001b\\)/gu,
+      (_, url: string) => (url ? `⟦${url}⟧` : "⟦⟧"),
+    )
+    // Pi opens some that have no text in this row.
+    .replaceAll(/⟦[^⟧]+⟧⟦⟧/gu, "");
+const bare = (row: string) => stripTerminalSequences(marked(row)).trimEnd();
 function drawn(draw: (mark: Mark) => ReadonlyArray<string>) {
   const marks: Array<string> = [];
   const rows = draw((row, source) => {
@@ -38,11 +50,13 @@ function drawn(draw: (mark: Mark) => ReadonlyArray<string>) {
   });
   return [...rows.map(bare), ...marks];
 }
-function reply(text: string, width: number) {
+function reply(text: string, width: number, clicks = false) {
+  clickable(clicks);
   const expected = sections(text, text).flatMap(({ draw }) =>
     drawn((mark) => draw(width, true, mark)),
   );
-  cases.push({ ask: { ask: "reply", text, width }, expected });
+  clickable(false);
+  cases.push({ ask: { ask: "reply", text, width, clicks }, expected });
 }
 colorCases((ask, expected) => cases.push({ ask, expected }));
 historyCases((ask, expected) =>
@@ -60,6 +74,9 @@ for (const text of samples()) {
   // In a column of one, Pi breaks the frame around a wide character.
   for (const width of [80, 64 + random(60), text.includes("| --") ? 64 : 24]) {
     reply(text, width);
+    if (text.includes("http") || text.includes("](")) {
+      reply(text, width, true);
+    }
   }
 }
 
@@ -81,7 +98,7 @@ async function answersTo(asks: Array<JsonObject>) {
 const answers = await answersTo(cases.map(({ ask }) => ask));
 // Pi leaves an empty row before a coloured word that is too long for its row. The
 // native client does not.
-const long = /^[ │]*(?:\(?ht|\(d|su)/u;
+const long = /^[ │]*(?:⟦[^⟧]*⟧)?(?:\(?ht|\(d|su)/u;
 const closed = (rows: Array<string>) =>
   rows.filter((row, i) => /[^\s│]/u.test(row) || !long.test(rows[i + 1] ?? ""));
 const same = (got: Array<string>, expected: Array<string>) =>

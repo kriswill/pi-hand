@@ -92,9 +92,9 @@ fn output_rows(e: Entry, body: str) -> Vec<ink.Styled> {
     out
 }
 
-fn block_rows(b: Block, width: u64) -> Vec<ink.Styled> {
+fn block_rows(b: Block, width: u64, clicks: bool) -> Vec<ink.Styled> {
     if b.kind == .Note { return [ink.Styled.of(b.value, .Muted)] }
-    if b.kind == .Markdown && length(b.value) <= MARKDOWN { return reading.markdown(b.value, width) }
+    if b.kind == .Markdown && length(b.value) <= MARKDOWN { return reading.markdown(b.value, width, clicks) }
     if b.kind == .Bash { return reading.shell(b.value) }
     if b.kind == .Json { return reading.code(b.value, "json") }
     plain_rows(b.value)
@@ -102,13 +102,13 @@ fn block_rows(b: Block, width: u64) -> Vec<ink.Styled> {
 
 fn heading_row(s: str) -> ink.Styled { ink.Styled.of("── $s", .Muted) }
 
-fn formatted(e: Entry, width: u64) -> Vec<ink.Styled> {
+fn formatted(e: Entry, width: u64, clicks: bool) -> Vec<ink.Styled> {
     let out: Vec<ink.Styled> = []
     if !e.blocks.is_empty() {
         for b in e.blocks {
             if !out.is_empty() { out.push(ink.Styled.new()) }
             if !b.label.is_empty() { out.push(heading_row(b.label)) }
-            out.append_move(block_rows(b, width))
+            out.append_move(block_rows(b, width, clicks))
         }
         return out
     }
@@ -125,7 +125,7 @@ fn formatted(e: Entry, width: u64) -> Vec<ink.Styled> {
         out.append_move(output_rows(e, match e.output { .Some(n) => first_units(e.body, n), .None => e.body.clone() }))
         return out
     }
-    if (e.role == "user" || e.role == "assistant") && length(e.body) <= MARKDOWN { return reading.markdown(e.body, width) }
+    if (e.role == "user" || e.role == "assistant") && length(e.body) <= MARKDOWN { return reading.markdown(e.body, width, clicks) }
     plain_rows(e.body)
 }
 
@@ -134,7 +134,7 @@ pub fn size(bytes: u64) -> str {
     if bytes < 1_048_576 { "${std.text.fmt_f64_fixed(bytes.to_f64() / 1024.0, 1)} KiB" } else { "${std.text.fmt_f64_fixed(bytes.to_f64() / 1_048_576.0, 1)} MiB" }
 }
 
-fn entry_lines(e: Entry, width: u64, raw: bool, proposal: str) -> Vec<ink.Styled> {
+priv fn entry_lines(e: Entry, width: u64, raw: bool, proposal: str, clicks: bool) -> Vec<ink.Styled> {
     let out: Vec<ink.Styled> = []
     if !proposal.is_empty() {
         out.push(ink.Styled.of(proposal, .Text))
@@ -150,7 +150,7 @@ fn entry_lines(e: Entry, width: u64, raw: bool, proposal: str) -> Vec<ink.Styled
         out.push(ink.Styled.of("${e.outcome} · ${e.title}", .Accent))
         out.push(ink.Styled.new())
     }
-    out.append_move(if raw { plain_rows(original(e)) } else { formatted(e, width) })
+    out.append_move(if raw { plain_rows(original(e)) } else { formatted(e, width, clicks) })
     out
 }
 
@@ -199,9 +199,9 @@ fn wrap_all(source: Vec<ink.Styled>, query: str, width: u64) -> Shown {
 }
 
 /// What was laid out last, and for what.
-pub struct Preview { id: str, width: u64, raw: bool, proposal: str, search: str, fresh: bool, base: Vec<ink.Styled>, shown: Shown }
+pub struct Preview { clicks: bool, id: str, width: u64, raw: bool, proposal: str, search: str, fresh: bool, base: Vec<ink.Styled>, shown: Shown }
 
-fn Preview.new() -> Preview { Preview { id: "", width: 0, raw: false, proposal: "", search: "", fresh: false, base: [], shown: Shown { rows: [], first: -1, last: -1 } } }
+fn Preview.new() -> Preview { Preview { clicks: false, id: "", width: 0, raw: false, proposal: "", search: "", fresh: false, base: [], shown: Shown { rows: [], first: -1, last: -1 } } }
 
 /// The rows of one page, and how many there are in all.
 fn Preview.render(mut p: Preview, mut m: Model, width: u64, height: u64) -> (Vec<ink.Styled>, u64) {
@@ -209,7 +209,7 @@ fn Preview.render(mut p: Preview, mut m: Model, width: u64, height: u64) -> (Vec
     let query = if m.snapshot.proposal.is_empty() { label.trim(m.at.query) } else { "" }
     let same = p.fresh && p.id == e.id && p.width == width && p.raw == m.at.raw && p.proposal == m.snapshot.proposal
     if !same || p.search != query {
-        if !same { p.base = entry_lines(e, width, m.at.raw, m.snapshot.proposal) }
+        if !same { p.base = entry_lines(e, width, m.at.raw, m.snapshot.proposal, p.clicks) }
         p.fresh = true
         p.id = e.id.clone()
         p.width = width
@@ -217,7 +217,7 @@ fn Preview.render(mut p: Preview, mut m: Model, width: u64, height: u64) -> (Vec
         p.proposal = m.snapshot.proposal.clone()
         p.search = query.clone()
         p.shown = wrap_all(p.base, query, width)
-        if !query.is_empty() && !m.at.raw && p.shown.first < 0 { p.shown = wrap_all(entry_lines(e, width, true, ""), query, width) }
+        if !query.is_empty() && !m.at.raw && p.shown.first < 0 { p.shown = wrap_all(entry_lines(e, width, true, "", p.clicks), query, width) }
     }
     p.page(mut m, e.id, width, height)
 }

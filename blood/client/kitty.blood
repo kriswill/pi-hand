@@ -22,6 +22,25 @@ pub fn takes_kitty(get: str -> str) -> bool {
     false
 }
 
+/// Whether the terminal opens links in text. Where it might not, they are printed.
+/// `forwards`: tmux says that the terminal around it does. The rules of Pi.
+priv fn takes_links(get: str -> str, windows: bool, forwards: bool) -> bool {
+    match get("PI_HYPERLINKS") {
+        "1" => return true
+        "0" => return false
+        _ => {}
+    }
+    let program = get("TERM_PROGRAM").lower()
+    let term = get("TERM").lower()
+    if !get("TMUX").is_empty() || term.starts_with("tmux") { return forwards }
+    if term.starts_with("screen") { return false }
+    if ["herdr", "rex", "kitty", "ghostty", "wezterm", "warpterminal", "iterm.app"].to_vec().contains(program) { return true }
+    if program == "orca" && get("ORCA_IMAGE_PROTOCOL") == "kitty" { return true }
+    if term.contains("ghostty") || term.starts_with("alacritty") { return true }
+    for name in ["KITTY_WINDOW_ID", "GHOSTTY_RESOURCES_DIR", "WEZTERM_PANE", "WARP_SESSION_ID", "WARP_TERMINAL_SESSION_UUID", "ITERM_SESSION_ID", "WT_SESSION", "ALACRITTY_WINDOW_ID"] { if !get(name).is_empty() { return true } }
+    program == "alacritty" || program == "vscode" || program == "zed"
+}
+
 /// WezTerm takes them too, but in its own way: see Canvas.coarse.
 pub fn is_coarse(get: str -> str) -> bool { get("TERM_PROGRAM").lower() == "wezterm" || !get("WEZTERM_PANE").is_empty() }
 
