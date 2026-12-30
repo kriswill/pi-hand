@@ -1,5 +1,6 @@
 // Loaded only by the live dev RPC launcher, never by extension discovery or a release.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ImageContent } from "@earendil-works/pi-ai";
 import type { driver } from "../dev/driver.ts";
 import type { terminals } from "../dev/blootty.ts";
 import { resolve } from "node:path";
@@ -15,6 +16,12 @@ export default function devProfile(pi: ExtensionAPI) {
     return;
   }
   devCheckpoints(pi, root, () => installProfile(pi, root));
+}
+function result({ text, image }: { text: string; image?: ImageContent }) {
+  return {
+    content: [{ type: "text" as const, text }, ...(image ? [image] : [])],
+    details: undefined,
+  };
 }
 function installProfile(pi: ExtensionAPI, root: string) {
   if (process.platform === "win32") {
@@ -38,15 +45,10 @@ function installProfile(pi: ExtensionAPI, root: string) {
       try {
         if (name === "pi-hand:tty") {
           tty ??= (await import("../dev/blootty.ts")).terminals(root);
-          const text = await tty.run(input, signal);
-          return { content: [{ type: "text", text }], details: undefined };
+          return result(await tty.run(input, signal));
         }
         instance ??= (await import("../dev/driver.ts")).driver();
-        const { text, image } = await instance.run(input, ctx.ui, signal);
-        return {
-          content: [{ type: "text", text }, ...(image ? [image] : [])],
-          details: undefined,
-        };
+        return result(await instance.run(input, ctx.ui, signal));
       } catch (error) {
         return {
           content: [{ type: "text", text: String(error) }],

@@ -139,6 +139,12 @@ fn Session.rest(mut s: Session, quiet: u64, most: u64, stop: std.sync.Atomic<u64
     }
 }
 
+/// A program can be in the middle of a frame, but not for long.
+fn Session.finish_frame(mut s: Session, stop: std.sync.Atomic<u64>) needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let end = until(1000)
+    while s.screen.mode(2026) && s.ended.is_none() && std.sys.Clock.now() < end && !over(stop) { s.pump() }
+}
+
 /// Until it has ended by itself.
 fn Session.leave(mut s: Session, most: u64, stop: std.sync.Atomic<u64>) -> bool needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
     let end = until(most)

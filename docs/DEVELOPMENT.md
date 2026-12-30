@@ -126,8 +126,11 @@ Where `pi-hand:drive` is available, so is `pi-hand:tty`: Bash with exactly that 
 ```text
 pi-hand:tty {"do":"start","command":["python3","-q"],"cols":90,"rows":24}
 pi-hand:tty {"do":"type","text":"6*7\n"}
+pi-hand:tty {"do":"photo"}
 pi-hand:tty {"do":"keys","keys":["ctrl+d"]}
 ```
+
+`{"do":"photo"}` is only for `pi-hand:tty`: the model gets a picture of the screen, with colours, fonts and Kitty graphics, drawn by the browser that `bun run photo` uses.
 
 After `start`, input and `resize` it waits until the screen rests, for 2 seconds at most, and answers the screen. It holds one program at a time, starts it in the checkout and stops it after 10 minutes without a request, when a call is cancelled and when the session ends. It needs the devenv shell or an installed `devenv`, which build blootty the first time. Unlike the guest of `pi-hand:drive`, the program is not isolated: it has the same rights as any Bash command. Nothing it copies reaches your clipboard.
 
@@ -194,7 +197,7 @@ bun run photo reply.png --wait "? for shortcuts" --keys 'explain\r' --wait "Work
   bun dev/native-demo.ts /tmp/pi-hand-native reply.md
 ```
 
-Ghostty’s own library, from the `libghostty-vt` package, keeps the screen, answers the program’s questions about the terminal and places Kitty graphics. A browser based on Chromium then draws it without a window, with colours and fonts: the one in `CHROME_PATH`, or Helium, or `chromium`. It is not Ghostty’s own font renderer, so letters differ slightly from its window. Steps run in order: `--wait` waits up to 15 seconds for a text, `--keys` types, with escapes as in JSON, and `--sleep` waits. The program is stopped after the photo. It runs with your environment and permissions, so use synthetic data. `dev/native-demo.ts` runs a built native client with an offline model that answers the text of a file, with its own empty settings.
+[blootty](#native-client) runs the program, so this needs the devenv shell or an installed `devenv`. A browser based on Chromium then draws it without a window, with colours and fonts: the one in `CHROME_PATH`, or Helium, or `chromium`. It is not Ghostty’s own font renderer, so letters differ slightly from its window. Steps run in order: `--wait` waits up to 15 seconds for a text, `--keys` types, with escapes as in JSON, and `--sleep` waits. The program is stopped after the photo. It runs with your environment and permissions, so use synthetic data. `dev/native-demo.ts` runs a built native client with an offline model that answers the text of a file, with its own empty settings.
 
 To control a terminal program step by step, `devenv shell -- blootty` runs our own terminal without a window. It is written in Blood (`blood/blootty`), with a pty of its own and Ghostty’s library for the screen, from nixpkgs. It takes one JSON object per line and answers each with one line, either the result or `{"error":"…"}`:
 
@@ -209,6 +212,7 @@ To control a terminal program step by step, `devenv shell -- blootty` runs our o
 | `{"do":"rest","quiet":200}`, `{"do":"leave"}` | Until nothing has gone either way for so long, or until the program has ended |
 | `{"do":"screen"}` | Lines, cursor, title, size and exit code. `wait`, `rest` and `leave` answer the same |
 | `{"do":"cells"}`, `{"do":"pictures"}` | Text in runs of the same look, with colours; Kitty pictures and where Ghostty places them |
+| `{"do":"frame"}` | All that is needed to draw the screen, of one moment: its size, that of a cell in pixels, runs with the text of each cell, pictures, and their files as PNG in Base64. `dev/frame.ts` draws it |
 | `{"do":"copied"}` | What the program has copied with OSC 52 since the last time, and how often it rang. An empty text means that it emptied the clipboard. None of it reaches the clipboard of this computer |
 
 When the input ends, blootty answers what it has been asked, then stops the program. It also stops it on SIGTERM, SIGINT and SIGHUP. After a SIGKILL, or for what a program leaves behind when it has already ended, processes that ignore a hangup go on, as in any terminal. A program that does not read its input for 10 seconds makes the request fail, and never blocks the others. It runs with your environment and permissions. `blood/blootty` is not a member of the workspace, because only the devenv shell has the library: run `blood check` and `blood test` in its folder, with `BLOOD_CC="$BLOOTTY_CC"`. `bun run blood:build` does both.

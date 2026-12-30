@@ -271,3 +271,29 @@ pub fn Screen.pictures(s: Screen) -> Vec<Shown> needs { Ghostty } {
     }
     out
 }
+
+/// A picture that the program has sent, as a PNG, whatever it was sent as.
+pub fn Screen.file(s: Screen, id: u32) -> Option<Vec<u8>> needs { Ghostty } {
+    let (graphics, at, len): (u64, u64, u64) = (0, 0, 0)
+    if Ghostty.handle(s.t, 30, mut graphics) != 0 { return .None }
+    let picture = Ghostty.image(graphics, id)
+    if picture == 0 { return .None }
+    let (w, h, format): (u32, u32, u32) = (0, 0, 0)
+    if Ghostty.image_number(picture, 3, mut w) != 0 || Ghostty.image_number(picture, 4, mut h) != 0 || Ghostty.image_number(picture, 5, mut format) != 0 { return .None }
+    if Ghostty.image_data(picture, 7, mut at) != 0 || Ghostty.image_data(picture, 8, mut len) != 0 { return .None }
+    let channels: u64 = match format { 0 => 3, 1 => 4, 3 => 2, 4 => 1, _ => return .None }
+    let data = bytes_at(Text { at, len })
+    if data.is_empty() || data.len() != w.to_u64() * h.to_u64() * channels { return .None }
+    (try image.png_encode(image.Image { w, h, pixels: with_alpha(data, channels) })).ok()
+}
+
+/// Red, green, blue and alpha, from grey or without alpha.
+fn with_alpha(data: Vec<u8>, channels: u64) -> Vec<u8> {
+    if channels == 4 { return data.clone() }
+    let out: Vec<u8> = std.Vec.filled(data.len() / channels * 4, 255u8)
+    for i in 0..data.len() / channels {
+        for k in 0..3u64 { out[i * 4 + k] = data[i * channels + if channels == 3 { k } else { 0 }] }
+        if channels == 2 { out[i * 4 + 3] = data[i * 2 + 1] }
+    }
+    out
+}

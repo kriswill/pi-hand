@@ -49,20 +49,22 @@ fn start_of(c: std.json.Cursor) -> Start fails { std.json.Bad } {
 fn color(c: Option<Rgb>) -> str { match c { .Some(rgb) => "[${rgb.r},${rgb.g},${rgb.b}]", .None => "null" } }
 
 /// Cells that look the same are one run: its column, its text and what is special about it.
-fn runs(row: Vec<Cell>) -> str {
+/// `each` cell can have its own text, and then the second half of a wide character has none.
+fn runs(row: Vec<Cell>, each: bool) -> str {
     let out: Vec<str> = []
     let at: u64 = 0
     while at < row.len() {
         let text = ""
+        let texts: Vec<str> = []
         let end = at
         while end < row.len() && alike(row[at], row[end]) {
-            text.push(row[end].text)
+            if each { texts.push(quoted(row[end].text)) } else { text.push(row[end].text) }
             end += 1
         }
         let c = row[at].clone()
         let marks: Vec<str> = []
         for (on, name) in [(c.bold, "bold"), (c.italic, "italic"), (c.faint, "faint"), (c.inverse, "inverse"), (c.hidden, "hidden"), (c.strike, "strike"), (c.underline, "underline")] { if on { marks.push(quoted(name)) } }
-        out.push("{\"at\":$at,\"cells\":${end - at},\"text\":${quoted(text)},\"fg\":${color(c.fg)},\"bg\":${color(c.bg)},\"marks\":${listed(marks)}}")
+        out.push("{\"at\":$at,\"cells\":${end - at},\"text\":${if each { listed(texts) } else { quoted(text) }},\"fg\":${color(c.fg)},\"bg\":${color(c.bg)},\"marks\":${listed(marks)}}")
         at = end
     }
     listed(out)
@@ -80,6 +82,19 @@ fn Session.shown(s: Session) -> str needs { Ghostty } {
 }
 
 fn placed(p: Shown) -> str { "{\"id\":${p.id},\"col\":${p.col},\"row\":${p.row},\"cols\":${p.cols},\"rows\":${p.rows},\"width\":${p.width},\"height\":${p.height},\"source\":[${p.x},${p.y},${p.w},${p.h}],\"file\":[${p.file_w},${p.file_h}]}" }
+
+/// All that is needed to draw it, of one moment.
+fn Session.whole(s: Session) -> str needs { Ghostty } {
+    let pictures = s.screen.pictures()
+    let files: Vec<str> = []
+    let known: Vec<u32> = []
+    for p in pictures {
+        if known.contains(p.id) { continue }
+        known.push(p.id)
+        if s.screen.file(p.id) is .Some(png) { files.push("{\"id\":${p.id},\"png\":\"${std.enc.base64_str(png[..], .Standard)}\"}") }
+    }
+    "{\"cols\":${s.screen.cols},\"rows\":${s.screen.rows},\"cell\":[${s.screen.cell_w},${s.screen.cell_h}],\"cells\":${listed(s.screen.grid().map { row => runs(row, true) })},\"pictures\":${listed(pictures.map { p => placed(p) })},\"files\":${listed(files)}}"
+}
 
 const PATIENCE: u64 = 10_000
 
@@ -128,8 +143,12 @@ fn Session.answer(mut s: Session, c: std.json.Cursor, stop: std.sync.Atomic<u64>
         "rest" => if s.rest(count(c, "quiet", 200)?, most, stop) { s.shown() } else { s.not_yet("The program never comes to rest") }
         "leave" => if s.leave(most, stop) { s.shown() } else { s.not_yet("The program is still running") }
         "screen" => s.shown()
-        "cells" => "{\"rows\":${listed(s.screen.grid().map { row => runs(row) })}}"
+        "cells" => "{\"rows\":${listed(s.screen.grid().map { row => runs(row, false) })}}"
         "pictures" => "{\"pictures\":${listed(s.screen.pictures().map { p => placed(p) })}}"
+        "frame" => {
+            s.finish_frame(stop)
+            s.whole()
+        }
         // Never on the clipboard of this computer.
         "copied" => "{\"copied\":${listed(std.mem.take(mut s.copied).map { x => copy_text(x) })},\"bells\":${s.screen.bells()}}"
         "start" => refuse("A program runs already")

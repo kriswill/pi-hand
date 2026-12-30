@@ -49,3 +49,27 @@ test "a picture is where Ghostty shows it, and gone when it is deleted" {
         s.close()
     }
 }
+
+test "a picture comes back as it was sent, in each format" {
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(20, 5, 10, 20) else { assert false; return }
+        // Two pixels.
+        for (id, format, bytes, want) in [(1u32, "f=24", [1u8, 2, 3, 4, 5, 6].to_vec(), [1u8, 2, 3, 255, 4, 5, 6, 255].to_vec()), (2, "f=32", [1u8, 2, 3, 4, 5, 6, 7, 8].to_vec(), [1u8, 2, 3, 4, 5, 6, 7, 8].to_vec())].to_vec() {
+            print(s, "\u{1b}_Ga=T,$format,s=2,v=1,q=2,C=1,i=$id;${std.enc.base64_str(bytes[..], .Standard)}\u{1b}\\")
+            let .Some(file) = s.file(id) else { assert false; return }
+            let back = image.decode(file, image.Caps { max_pixels: 100, max_chunks: 100 })?
+            assert back.w == 2 && back.h == 1 && back.pixels == want
+        }
+        assert s.file(9).is_none() && with_alpha([7, 8], 2) == [7, 7, 7, 8] && with_alpha([7], 1) == [7, 7, 7, 255]
+        s.close()
+    }
+}
+
+test "each cell of a frame has its own text" {
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(5, 1, 10, 20) else { assert false; return }
+        print(s, "a你b")
+        assert runs(s.grid()[0], true).contains("[\"a\",\"你\",\"\",\"b\",\" \"]") && runs(s.grid()[0], false).contains("\"a你b \"")
+        s.close()
+    }
+}

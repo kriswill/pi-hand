@@ -5,6 +5,7 @@ import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { blootty as open, terminals } from "../dev/blootty.ts";
+import { browser, readFrame } from "../dev/frame.ts";
 import type { JsonObject } from "../src/values.ts";
 import { removeFolder } from "./native-terminal.ts";
 
@@ -33,7 +34,8 @@ function lines(screen: JsonObject) {
 /** What the model does with `pi-hand:tty` in development. */
 async function model(root: string) {
   const { run, stop } = terminals(root);
-  const ask = (request: JsonObject) => run(JSON.stringify(request));
+  const ask = async (request: JsonObject) =>
+    (await run(JSON.stringify(request))).text;
   await assert.rejects(ask({ do: "screen" }), /Start with pi-hand:tty/u);
   const script = "echo in $PWD; read word; echo got $word; exit 3";
   const start = { do: "start", command: ["sh", "-c", script], cols: 100 };
@@ -45,6 +47,12 @@ async function model(root: string) {
     /in \//u,
   );
   await assert.rejects(ask({ do: "keys", keys: ["no key"] }), /Unknown key/u);
+  if (browser()) {
+    const { text, image } = await run('{"do":"photo"}');
+    assert.equal(text, "Photo · 100×24");
+    const png = Buffer.from(image?.data ?? "", "base64");
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [2000, 960]);
+  }
   assert.match(await ask({ do: "type", text: "a word\n" }), /got a word/u);
   assert.match(await ask({ do: "leave" }), /ended: 3\]$/u);
   // Another start replaces it, and cancelling ends the program.
@@ -85,6 +93,23 @@ try {
   const shown = lines(await must({ do: "rest" }));
   const { pictures } = await must({ do: "pictures" });
   assert.ok(Array.isArray(pictures) && pictures.length === 1);
+  const frame = readFrame(await must({ do: "frame" }));
+  assert.equal(frame.cells.length, 30);
+  assert.deepEqual(
+    frame.cells.map((row) =>
+      row
+        .flatMap((run) => run.texts)
+        .join("")
+        .trimEnd(),
+    ),
+    shown,
+  );
+  const [picture] = frame.pictures;
+  const file = Buffer.from(frame.files.get(picture?.id ?? 0) ?? "", "base64");
+  assert.deepEqual(picture?.file, [
+    file.readUInt32BE(16),
+    file.readUInt32BE(20),
+  ]);
   const row = shown.findIndex((line) => line.includes("copy ⧉"));
   const col = (shown[row] ?? "").indexOf("copy ⧉");
   await must({ do: "mouse", col, row });

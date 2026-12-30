@@ -1,61 +1,57 @@
 import { expect, test } from "bun:test";
-import { deflateSync } from "node:zlib";
-import { backgrounds, pictures, pictureTerminal } from "../dev/ghostty.ts";
-import { options, page } from "../dev/photo.ts";
+import { page, readFrame } from "../dev/frame.ts";
+import { options } from "../dev/photo.ts";
 
-const cell = { width: 10, height: 20 };
-const open = () => pictureTerminal({ cols: 20, rows: 6 }, cell, () => {});
-const write = (terminal: ReturnType<typeof open>, text: string) =>
-  terminal.vtWrite(Buffer.from(text));
+const look = { fg: null, bg: null, marks: [] };
+const answer = {
+  cols: 5,
+  rows: 2,
+  cell: [10, 20],
+  cells: [
+    [
+      { ...look, at: 0, text: ["<", "你", "", " "], bg: [1, 2, 3] },
+      {
+        ...look,
+        at: 4,
+        text: ["x"],
+        fg: [9, 8, 7],
+        marks: ["inverse", "bold"],
+      },
+    ],
+    [{ ...look, at: 0, text: ["a", " ", " ", " ", " "], marks: ["hidden"] }],
+  ],
+  pictures: [
+    {
+      id: 7,
+      col: 1,
+      row: 1,
+      width: 40,
+      height: 20,
+      source: [0, 20, 40, 20],
+      file: [40, 40],
+    },
+  ],
+  files: [{ id: 7, png: "QUJD" }],
+};
 
-test("Ghostty places pictures of each format, cuts them and forgets them", () => {
-  using terminal = open();
-  const send = (id: number, format: number, channels: number) => {
-    const pixels = deflateSync(Buffer.alloc(40 * 40 * channels, 200));
-    write(
-      terminal,
-      `\u001b_Ga=t,f=${format},s=40,v=40,o=z,q=2,i=${id};${pixels.toString("base64")}\u001b\\`,
-    );
-  };
-  send(1, 24, 3);
-  send(2, 32, 4);
-  write(terminal, "\u001b[2;3H\u001b_Ga=p,q=2,i=1,p=1,C=1\u001b\\");
-  write(
-    terminal,
-    "\u001b[4;6H\u001b_Ga=p,q=2,i=2,p=1,C=1,x=0,y=20,w=40,h=20,c=4,r=1\u001b\\",
+test("a page shows cells, colours and part of a picture", () => {
+  const html = page(readFrame(answer));
+  expect(html).toContain("&lt;");
+  // The ground of four cells, also under those without text.
+  expect(html).toContain("width:40px;height:20px;background:rgb(1,2,3)");
+  // A wide character has the room of two.
+  expect(html).toMatch(/left:10px;top:0px;width:20px[^>]*>你</u);
+  expect(html).toMatch(/background:rgb\(9,8,7\)/u);
+  expect(html).toMatch(/color:rgb\(14,14,14\);font-weight:700[^>]*>x</u);
+  expect(html).not.toContain(">a<");
+  expect(html).toContain(
+    '<div style="left:10px;top:20px;width:40px;height:20px"><img style="left:0px;top:-20px;width:40px;height:40px" src="data:image/png;base64,QUJD">',
   );
-  const [first, second] = pictures(terminal).toSorted((a, b) => a.id - b.id);
-  expect(first).toMatchObject({ id: 1, column: 2, row: 1, width: 40 });
-  expect(second).toMatchObject({
-    id: 2,
-    column: 5,
-    row: 3,
-    width: 40,
-    height: 20,
-    source: { x: 0, y: 20, width: 40, height: 20 },
-  });
-  // And a PNG, which the library cannot read by itself.
-  const png = Buffer.from(first?.file.png ?? []).toString("base64");
-  write(terminal, `\u001b_Ga=T,f=100,q=2,i=3;${png}\u001b\\`);
-  expect(
-    pictures(terminal)
-      .map(({ id }) => id)
-      .toSorted((a, b) => a - b),
-  ).toEqual([1, 2, 3]);
-  expect(page(terminal).match(/<img /gu)).toHaveLength(3);
-  write(terminal, "\u001b_Ga=d,d=A,q=2\u001b\\");
-  expect(pictures(terminal)).toEqual([]);
 });
 
-test("a page shows cells without text and escapes what a program prints", () => {
-  using terminal = open();
-  write(terminal, "\u001b[48;2;1;2;3mhi\u001b[K\u001b[0m\r\n<img src=x>");
-  const [first = [], second = []] = backgrounds(terminal);
-  expect(first).toEqual(Array.from({ length: 20 }, () => [1, 2, 3]));
-  expect(second.every((color) => color === undefined)).toBe(true);
-  const html = page(terminal);
-  expect(html).not.toContain("<img");
-  expect(html).toContain("&lt;");
+test("a frame that is not whole is refused", () => {
+  expect(() => readFrame({ ...answer, cell: [10] })).toThrow("size of a cell");
+  expect(() => readFrame({ ...answer, files: [{ id: 7 }] })).toThrow("a file");
 });
 
 test("the steps of a photo keep their order", () => {
@@ -74,7 +70,11 @@ test("the steps of a photo keep their order", () => {
   ).toMatchObject({
     command: ["sh", "-c", "x -- y"],
     size: { cols: 80, rows: 24 },
-    steps: [{ wait: "$" }, { keys: "ls\r" }, { sleep: 50 }],
+    steps: [
+      { do: "wait", text: "$", timeout: 15_000 },
+      { do: "raw", text: "ls\r" },
+      50,
+    ],
   });
   for (const wrong of [
     ["shot.png"],
