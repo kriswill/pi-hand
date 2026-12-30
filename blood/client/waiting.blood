@@ -28,7 +28,7 @@ fn world(a: App) -> queue.World {
 fn refuses(a: App) -> bool { a.chat.working() && !(reachable(a) && (!a.queue.queues(world(a)) || a.queue.accepts())) }
 
 /// Escape does something else now than stop the run.
-fn holds_escape(a: App) -> bool { a.waiting.open || a.waiting.fence || a.queue.waiting(world(a)) }
+fn holds_escape(a: App) -> bool { beside_chat(a) || a.waiting.open || a.waiting.fence || a.queue.waiting(world(a)) }
 
 /// Before anything else sees the record. True if it is only between this client and its
 /// extension in Pi.

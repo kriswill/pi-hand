@@ -5,20 +5,30 @@ namespace client
 fn line_across(a: App, mut v: tui.View<Msg>, color: ink.Ink) { v.rich(.{ width: .Fill }) { mut v => v.span(std.text.repeat("─", a.width.to_u64()), styled(a, ink.plain(color))) } }
 
 /// The lines around the prompt, and the status. A small window does without the second.
-fn frame_rows(height: u16) -> u64 { if height >= 12 { 3 } else { 2 } }
+fn frame_rows(height: u16) -> u64 { if height >= 12 { 3 } else { std.num.min(less(height.to_u64(), 1), 2) } }
 
 /// The rows of the prompt with its lines, its pictures and the status.
 fn usual_rows(a: App, height: u16) -> u64 { editor_rows(a, height) + staged_rows(a) + frame_rows(height) }
 
+/// Its text has this many columns, the one for the cursor too.
+fn prompt_room(a: App, width: u16) -> u64 { std.num.max(less(width.to_u64(), if in_shell(a) { 0 } else { 2 }), 1) }
+
+fn in_shell(a: App) -> bool { !shell_prefix(a.editor.text()).is_empty() && !a.menu.choosing() }
+
+fn border_across(a: App, mut v: tui.View<Msg>, color: ink.Ink, up: bool, hidden: u64) { v.rich(.{ width: .Fill }) { mut v => v.span(field.border(up, hidden, a.width.to_u64()), styled(a, ink.plain(color))) } }
+
 fn draw_prompt(mut a: App, mut v: tui.View<Msg>, rows: u16) {
-    let shell = !shell_prefix(a.editor.text()).is_empty() && !a.menu.choosing()
-    line_across(a, mut v, if shell { .Shell } else { .Dim })
+    let shell = in_shell(a)
+    let room = prompt_room(a, a.width)
+    let wrapped = field.wrap(a.editor.text(), field_room(room))
+    let top = field.scroll(wrapped.len(), rows.to_u64(), field.row_at(wrapped, a.editor.caret()), a.prompt_top)
+    if frame_rows(a.height) > 1 { border_across(a, mut v, if shell { .Shell } else { .Dim }, true, top) }
     // The cursor stands before the hint, not on its first letter.
     let hint = if !a.chat.ready { "" } else if refuses(a) { "" } else if a.chat.running { " Write to the model; it reads this before its next step" } else if a.chat.compacting() { " Write the next prompt; it is sent after the compaction" } else if a.chat.busy() { "" } else if a.menu.choosing() { " Type to filter" } else { " Ask anything · / commands · @ files" }
     let mark = styled(a, ink.plain(.Accent))
     v.row(tui.Box { width: .Fill }) { mut v =>
         if !shell { v.rich(.{ width: .Fixed(2) }) { mut v => v.span("› ", mark) } }
-        tui.text_input(mut v, "prompt", mut a.editor, hint, .{ height: .Fixed(rows) })
+        draw_text(mut v, "prompt", a.editor, hint, room, rows.to_u64(), mut a.prompt_top)
     }
 }
 
@@ -54,7 +64,25 @@ fn footer_line(width: u64, model: str, hint: str, percent: Option<f64>, metered:
     left
 }
 
+/// The same in what is left of a row that says something else. None if there is no room.
+fn small_meter(width: u64, percent: Option<f64>) -> Option<ink.Styled> {
+    let known = percent is .Some(p) && p >= 0.0
+    let p = percent ?? 0.0
+    let level = if known { "${(p + 0.5).floor().to_u64()}%" } else { "?" }
+    let size = std.num.min(less(width, level.len() + 9), 18)
+    let out = ink.Styled.new()
+    if width >= 12 { out.push("context ", ink.plain(.Muted)) }
+    if known && width >= 12 && size >= 5 {
+        let filled = std.num.min((p * size.to_f64() / 100.0 + 0.5).floor().to_u64(), size)
+        out.push(std.text.repeat("━", filled), ink.plain(.Accent))
+        out.push("${std.text.repeat("─", size - filled)} ", ink.plain(.Dim))
+    }
+    out.push(level, ink.plain(.Muted))
+    if out.width() <= width { .Some(out) } else { .None }
+}
+
 fn draw_status(a: App, mut v: tui.View<Msg>) {
+    if frame_rows(a.height) == 0 { return }
     let room = std.num.max(less(a.width.to_u64(), 4), 1)
     let row = ink.Styled.of("  ", .Muted)
     let prefix = shell_prefix(a.editor.text())
@@ -66,6 +94,11 @@ fn draw_status(a: App, mut v: tui.View<Msg>) {
             let word = prefix.len() + (if s[prefix.len()..].starts_with(" shell") { " shell".len() } else { 0 })
             row.push(s[..word], ink.plain(.Shell))
             row.push(s[word..], ink.plain(.Muted))
+            let left = less(room + 2, row.width())
+            if left >= 4 && small_meter(left - 2, a.chat.fullness()) is .Some(m) {
+                row.push(std.text.repeat(" ", left - m.width()), ink.plain(.Muted))
+                row.append(m)
+            }
         }
         .Some(s) => row.append(ink.Styled.of(label.one_line(s), if a.chat.shell.is_some() { .Accent } else { .Muted }).shorten(room))
         .None => row.append(footer_line(room, if a.chat.ready && a.chat.no_model { "/login · Connect provider" } else { engine(a) }, if a.waiting.open || a.chat.commanding() || !a.chat.ready || refuses(a) { "" } else if a.chat.working() { "enter queues a message" } else if a.chat.busy() { "Sending… · Esc stops" } else { "? for shortcuts" }, a.chat.fullness(), a.playing.is_none()))

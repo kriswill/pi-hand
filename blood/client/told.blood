@@ -1,0 +1,22 @@
+/// What a terminal that lists programs says about this one: at work, done, or waiting for the
+/// user. Agrees with setProgramStatus in tui/client.ts.
+namespace client
+
+fn program_state(a: App) -> terminal.ProgramStatus.State {
+    if a.chat.asked.is_some() { return .Blocked }
+    if a.ended.is_some() { return .Error }
+    if a.chat.working() || a.chat.shell.is_some() { return .Working }
+    if !a.chat.ready && a.told is .None { return .Idle }
+    let last: Option<chat.Outcome> = .None
+    for e in a.chat.entries { if e is .Finished { outcome, .. } { last = .Some(outcome) } }
+    match last { .Some(.Failed) => .Error, .Some(_) => .Done, .None => .Idle }
+}
+
+/// Once for each change. The host writes it.
+pub fn tell_terminal(mut a: App, leaving: bool) {
+    if !a.tells { return }
+    let now = if leaving { terminal.ProgramStatus.State.Clear } else { program_state(a) }
+    if a.told == .Some(now) { return }
+    a.told = .Some(now)
+    let _ = terminal.write_program_status(mut a.for_terminal, terminal.ProgramStatus { state: now, app: .Some("pi-hand") })
+}

@@ -918,7 +918,7 @@ fn is_note(e: Entry) -> bool { e is .Note { .. } | .Alert { .. } | .Sheet { .. }
 fn spoken(all: Vec<Entry>) -> Vec<Entry> {
     all.filter({ e => !is_note(e) }).map { e =>
         match e {
-            .Tool { id, call } => .Tool { id: id.clone(), call: reading.Call { done: true, status: if call.failed { "" } else { call.status.clone() }, ..call.clone() } }
+            .Tool { id, call } => .Tool { id: id.clone(), call: reading.Call { done: true, interrupted: call.interrupted && !call.failed, status: if call.failed { "" } else { call.status.clone() }, ..call.clone() } }
             _ => e.clone()
         }
     }

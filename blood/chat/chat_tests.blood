@@ -221,6 +221,18 @@ test "notes stay when a session with calls is read again" {
     }
 }
 
+test "a call that was cut off is the same in the history" {
+    let c = ready()?
+    let call = "{\"role\":\"assistant\",\"stopReason\":\"aborted\",\"content\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"bash\",\"arguments\":{}}]}"
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    feed(mut c, "{\"type\":\"message_end\",\"message\":$call}")?
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    let n = c.entries.len()
+    c.start()
+    session(mut c, "s", call)?
+    assert c.entries.len() == n && c.entries.any({ e => e is .Finished { .. } })
+}
+
 test "history that comes during a run is read again after it" {
     let c = ready()?
     c.start()

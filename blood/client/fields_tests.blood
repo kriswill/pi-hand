@@ -1,0 +1,83 @@
+/// Text that is longer than the window, and what the terminal may do to it on the way. How it
+/// wraps is compared with Pi's editor in tests/native-lists.ts.
+namespace client
+
+fn paste_in(mut a: App, bytes: [u8]) { let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: bytes.len().to_u32() }), bytes) }
+
+test "a long prompt wraps, and the cursor stays in view" {
+    let a = ready()?
+    for i in 0..60u64 { keys(mut a, "word$i ") }
+    let seen = seen_at(mut a, 40, 20)
+    assert seen.contains("word59") && !seen.contains("word0 ") && seen.contains("↑") && seen.contains("more")
+    // Up and down by what is on screen.
+    let end = a.editor.caret()
+    let _ = on_event(mut a, key(terminal.KEY_UP), [])
+    assert a.editor.caret() < end && a.editor.caret() > 0
+    let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
+    assert a.editor.caret() == end
+    for _ in 0..40u64 { let _ = on_event(mut a, key(terminal.KEY_UP), []) }
+    assert seen_at(mut a, 40, 20).contains("› word0 ") && seen_at(mut a, 40, 20).contains("↓")
+}
+
+test "a long answer shows its end" {
+    let a = ready()?
+    a.width = 60
+    a.height = 24
+    asks(mut a, "select", "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Why?\\\"}\"]")?
+    let _ = seen_at(mut a, 60, 24)
+    for i in 0..20u64 { keys(mut a, "word$i ") }
+    assert seen_at(mut a, 60, 24).contains("word19")
+}
+
+test "a paste keeps its lines and its indentation" {
+    let a = ready()?
+    paste_in(mut a, b"if x:\r\tfoo()\r\n\tbar()")
+    assert a.editor.text() == "if x:\n    foo()\n    bar()"
+    let b = ready()?
+    paste_in(mut b, b"caf\xe9 x")
+    assert b.editor.text() == "caf\u{fffd} x"
+}
+
+test "a line feed is Ctrl+J, and a return is Enter" {
+    let a = ready()?
+    keys(mut a, "one")
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), b"\n")
+    assert a.editor.text() == "one\n" && a.chat.outbox.is_empty()
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), b"\r")
+    assert a.editor.is_empty() && !a.chat.outbox.is_empty()
+}
+
+test "a window can be as small as it likes" {
+    for w in 1..16u64 {
+        for h in 1..8u64 {
+            let a = running()?
+            keys(mut a, "see @")
+            let _ = seen_at(mut a, w.to_u16(), h.to_u16())
+            asks(mut a, "select", "\"title\":\"Which?\",\"options\":[\"a\",\"b\"]")?
+            let _ = seen_at(mut a, w.to_u16(), h.to_u16())
+        }
+    }
+    let a = running()?
+    keys(mut a, "draft")
+    assert seen_at(mut a, 30, 3).contains("› draft") && seen_at(mut a, 30, 1).contains("› draft")
+}
+
+fn told(a: App) -> str { std.text.from_utf8_lossy(a.for_terminal.view_of()) }
+
+test "the terminal hears what goes on, once for each change" {
+    let a = ready()?
+    a.tells = true
+    tell_terminal(mut a, false)
+    tell_terminal(mut a, false)
+    assert told(a) == "\x1b]7501;state=idle:app=pi-hand\x1b\\"
+    feed(mut a, "{\"type\":\"agent_start\"}")?
+    tell_terminal(mut a, false)
+    asks_sure(mut a)?
+    tell_terminal(mut a, false)
+    a.chat.asked = .None
+    feed(mut a, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    tell_terminal(mut a, false)
+    tell_terminal(mut a, true)
+    let all = told(a)
+    assert all.contains("state=working") && all.contains("state=blocked") && all.contains("state=done") && all.ends_with("state=clear:app=pi-hand\x1b\\")
+}

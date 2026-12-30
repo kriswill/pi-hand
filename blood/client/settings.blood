@@ -26,7 +26,11 @@ fn settings_arrived(mut a: App) {
             set_prompt(mut a, "")
             fault(mut a, "No models available. Retry /login, then /model. Check that you are using the same Pi profile.")
         } else {
-            let items = a.models.map { m => menu.Item.new("${m.provider}/${m.id}", if m.provider == a.chat.provider && m.id == a.chat.model { "current" } else { label.one_line(m.name) }) }
+            // The current one first: Enter then changes nothing.
+            let rest = a.models.filter { m => !is_current(a, m) }
+            a.models = a.models.filter { m => is_current(a, m) }
+            a.models.append_cloned(rest)
+            let items = a.models.map { m => menu.Item.new("${m.provider}/${m.id}", if is_current(a, m) { "current" } else { label.one_line(m.name) }) }
             offer_setting(mut a, .Model, if a.remembers { "Choose model · remember for future pi-hand launches" } else { "Choose model" }, items)
         }
     }
@@ -37,13 +41,17 @@ fn settings_arrived(mut a: App) {
             set_prompt(mut a, "")
             tell(mut a, "No reasoning levels available for this model.")
         } else {
-            offer_setting(mut a, .Effort, "Reasoning effort", all.map { x => menu.Item.new(x, if x == a.chat.effort { "current" } else { "" }) })
+            let sorted: Vec<str> = all.filter { x => x == a.chat.effort }
+            sorted.append_cloned(all.filter({ x => x != a.chat.effort }))
+            offer_setting(mut a, .Effort, "Reasoning effort", sorted.map { x => menu.Item.new(x, if x == a.chat.effort { "current" } else { "" }) })
         }
     }
     if std.mem.replace(mut a.chat.chosen, .None) is .Some(m) && a.remembers {
         a.asks.push(.SaveModel { text: "{\"provider\":${std.json.encode<str>(m.0)},\"id\":${std.json.encode<str>(m.1)}}\n" })
     }
 }
+
+fn is_current(a: App, m: chat.Model) -> bool { m.provider == a.chat.provider && m.id == a.chat.model }
 
 fn offer_setting(mut a: App, offer: Offer, title: str, move items: Vec<menu.Item>) {
     a.menu.choose(title, move items)

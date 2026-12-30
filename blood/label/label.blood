@@ -173,6 +173,7 @@ pub fn middle(name: str, size: u64) -> str {
 pub fn cut_path(path: str, size: u64) -> str {
     let all = width(path)
     if all <= size { return path.clone() }
+    if size == 0 { return "" }
     // A folder ends with a slash. Its name starts at the one before. Without one, only
     // the last character has to stay.
     let name = std.text.prev_grapheme(path, path.len())

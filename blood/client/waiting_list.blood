@@ -107,6 +107,7 @@ fn list_press(mut a: App, what: Press) {
                 a.waiting.hint = "Queued by an extension · move or remove only"
             } else {
                 a.waiting.field.set_text(x.text)
+                a.waiting_top = 0
                 a.waiting.editing = true
             }
         }
@@ -171,6 +172,7 @@ fn list_key(mut a: App, ev: terminal.Event) {
         return
     }
     if a.waiting.editing {
+        if step_row(mut a.waiting.field, code, mods, less(a.width.to_u64(), 1)) { return }
         let _ = a.waiting.field.handle_key(tui.KeyEvent { code, mods, kind })
         return
     }
@@ -450,14 +452,14 @@ fn compose_edit(a: App, wide: u64, _room: u64) -> Vec<Vec<Piece>> {
 }
 
 /// The rows of the text that is being edited.
-fn field_height(a: App, width: u16, height: u16) -> u64 { if a.waiting.editing && list_fits(a, width, height) { std.num.clamp(a.waiting.field.line_count(), 1, less(list_room(a, width, height), 5)) } else { 0 } }
+fn field_height(a: App, width: u16, height: u16) -> u64 { if a.waiting.editing && list_fits(a, width, height) { std.num.clamp(rows_of(a.waiting.field, less(width.to_u64(), 1)), 1, less(list_room(a, width, height), 5)) } else { 0 } }
 
 fn draw_list(mut a: App, mut v: tui.View<Msg>, rows: Vec<Vec<Piece>>, field: u64) {
     for i in 0..rows.len() {
         if i == 2 && field > 0 {
             v.row(tui.Box { width: .Fill }) { mut v =>
                 v.text(" ")
-                tui.text_input(mut v, "waiting", mut a.waiting.field, "", .{ height: .Fixed(field.to_u16()) })
+                draw_text(mut v, "waiting", a.waiting.field, "", less(a.width.to_u64(), 1), field, mut a.waiting_top)
             }
         }
         v.row_keyed("waiting:$i", tui.Box { width: .Fill }) { mut v =>

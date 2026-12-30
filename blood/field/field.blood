@@ -1,0 +1,110 @@
+/// The rows of a text field. Agrees with wordWrapLine in Pi's editor.
+namespace field
+
+/// Part of the text, without the line end.
+@derive(Copy, Eq, std.Show)
+pub struct Row { pub start: u64, pub end: u64 }
+
+/// A letter, with all that belongs to it.
+fn letter_end(s: str, at: u64, end: u64) -> u64 {
+    // Most are one byte, and nothing in ASCII joins what comes before.
+    if s.byte(at) < 128 && (at + 1 == end || s.byte(at + 1) < 128) { return at + 1 }
+    std.num.min(std.text.next_grapheme(s, at), end)
+}
+
+fn letter_width(s: str, at: u64, end: u64) -> u64 { if end == at + 1 { 1 } else { label.width(s[at..end]) } }
+
+/// Between two of these a line may break anywhere.
+fn is_cjk(s: str, at: u64) -> bool {
+    if s.byte(at) < 128 { return false }
+    let c = std.text.decode_char(s, at).c
+    label.is_ideographic(c) || (c >= 0x3040 && c < 0x3100) || (c >= 0x31f0 && c < 0x3200) || (c >= 0xac00 && c < 0xd7a4) || (c >= 0x1100 && c < 0x1200) || (c >= 0x3100 && c < 0x3130)
+}
+
+fn is_gap(s: str, at: u64) -> bool { label.is_space(std.text.decode_char(s, at).c) }
+
+fn wrap_line(s: str, from: u64, to: u64, width: u64, mut out: Vec<Row>) {
+    let start = from
+    let used: u64 = 0
+    // Where the row may end, and how much of it is before that.
+    let gap: Option<u64> = .None
+    let before: u64 = 0
+    let at = from
+    while at < to {
+        let next = letter_end(s, at, to)
+        let wide = letter_width(s, at, next)
+        if used + wide > width {
+            if gap is .Some(g) && used - before + wide <= width {
+                out.push(Row { start, end: g })
+                start = g
+                used -= before
+            } else if start < at {
+                out.push(Row { start, end: at })
+                start = at
+                used = 0
+            }
+            gap = .None
+        }
+        used += wide
+        if next < to && !is_gap(s, next) && (is_gap(s, at) || is_cjk(s, at) || is_cjk(s, next)) {
+            gap = .Some(next)
+            before = used
+        }
+        at = next
+    }
+    out.push(Row { start, end: to })
+}
+
+/// At least one row. A field needs one more column than `width` for its cursor.
+pub fn wrap(s: str, width: u64) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let from: u64 = 0
+    for i in 0..s.len() + 1 {
+        if i < s.len() && s.byte(i) != '\n' { continue }
+        wrap_line(s, from, i, std.num.max(width, 1), mut out)
+        from = i + 1
+    }
+    out
+}
+
+/// The row that the cursor is in. Where a row was cut, it is at the start of the next.
+pub fn row_at(rows: Vec<Row>, caret: u64) -> u64 {
+    let at: u64 = 0
+    for i in 0..rows.len() { if rows[i].start <= caret { at = i } }
+    at
+}
+
+/// Where the cursor goes from there, a row up or down. None at the first or last one.
+pub fn step(s: str, rows: Vec<Row>, caret: u64, up: bool) -> Option<u64> {
+    let at = row_at(rows, caret)
+    if (up && at == 0) || (!up && at + 1 >= rows.len()) { return .None }
+    let column = label.width(s[rows[at].start..caret])
+    let to = rows[if up { at - 1 } else { at + 1 }]
+    let i = to.start
+    let used: u64 = 0
+    while i < to.end {
+        let next = letter_end(s, i, to.end)
+        used += letter_width(s, i, next)
+        if used > column { break }
+        // The end of a cut row is the start of the next.
+        if next == to.end && next < s.len() && s.byte(next) != '\n' { break }
+        i = next
+    }
+    .Some(i)
+}
+
+/// The first row on screen: as before if the cursor stays in view.
+pub fn scroll(total: u64, height: u64, row: u64, top: u64) -> u64 {
+    let first = if row < top { row } else if row >= top + height { row + 1 - height } else { top }
+    std.num.min(first, if total > height { total - height } else { 0 })
+}
+
+/// A line across that says how many rows are out of sight beyond it.
+pub fn border(up: bool, hidden: u64, width: u64) -> str {
+    if hidden == 0 { return std.text.repeat("─", width) }
+    let words = " ${if up { "↑" } else { "↓" }} $hidden more "
+    let size = label.width(words)
+    if size + 2 > width { return label.shorten("───$words", width) }
+    let left = (width - size) / 2
+    "${std.text.repeat("─", left)}$words${std.text.repeat("─", width - left - size)}"
+}

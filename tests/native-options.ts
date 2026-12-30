@@ -3,6 +3,8 @@
 import { pinFlag } from "../src/config/source.ts";
 import type { JsonObject } from "../src/values.ts";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
+// Pi does not export it.
+import { wordWrapLine } from "../node_modules/@earendil-works/pi-tui/dist/components/editor.js";
 import { footerLine } from "../src/presentation.ts";
 import { activity } from "../tui/activity.ts";
 import { filter } from "../tui/filter.ts";
@@ -210,7 +212,34 @@ function footerCases(random: (n: number) => number, same: Same) {
     }
   }
 }
+/** What is being written, in rows. */
+function wrapCases(random: (n: number) => number, same: Same) {
+  const parts = [
+    ..."a be word longer-word 你好 世界。 かな 한국 ｶﾅ 😀 👩‍👩‍👧 é e\u0301 supercalifragilistic".split(
+      " ",
+    ),
+    " ",
+    " ",
+    "  ",
+    "\n",
+  ];
+  for (let i = 0; i < 4000; i++) {
+    const text = Array.from(
+      { length: random(30) },
+      () => (parts[random(parts.length)] ?? "") + (random(2) ? " " : ""),
+    ).join("");
+    // Pi never returns from a wide letter in one column.
+    const width = 2 + random(40);
+    same(
+      { ask: "wrap", text, width },
+      text
+        .split("\n")
+        .flatMap((line) => wordWrapLine(line, width).map((row) => row.text)),
+    );
+  }
+}
 export function lineCases(random: (n: number) => number, same: Same) {
+  wrapCases(random, same);
   footerCases(random, same);
   workingCases(random, same);
 }

@@ -78,7 +78,7 @@ fn studio_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
                 if !name.is_empty() { a.studio.key(name, text) }
             }
         }
-        .Paste(span) => a.studio.key("paste", std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? "")
+        .Paste(span) => a.studio.key("paste", pasted_line(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]))
         .Mouse { kind, button, col, row, mods, .. } => {
             let (x, y) = (col.to_u64(), row.to_u64())
             let shift = mods & terminal.MOD_SHIFT != 0

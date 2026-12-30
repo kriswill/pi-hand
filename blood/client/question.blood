@@ -109,12 +109,13 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     let first = !a.trusting.is_empty()
     let size = std.num.min(if first { FIRST } else { CARD }, std.num.max(v.width(), 2) - 2)
     let side: u8 = if first { 2 } else { 1 }
-    let body = (std.num.max(size, 8) - 2 - 2 * side.to_u16()).to_u64()
+    // Narrower windows say so below.
+    let body = (std.num.max(size, 16) - 2 - 2 * side.to_u16()).to_u64()
     let (title, message) = parts(q)
     // The border, two blank rows and the keys.
     let needs = 5 + height(title, body) + height(message, body)
     let typing = takes_text(q)
-    let field = field_rows(a, q, v.height())
+    let field = field_rows(a, q, body, v.height())
     if typing { needs += field.to_i64() } else if q.sure { needs += 1 } else { for o in q.options { needs += height(o, body - 5) } }
     a.readable = v.width() >= NARROWEST && needs <= v.height().to_i64()
     if !a.readable {
@@ -156,7 +157,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
             }
             v.text(" ")
             if typing {
-                draw_field(mut a, mut v, q, field)
+                draw_field(mut a, mut v, q, body, field)
             } else if q.sure {
                 v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false, faint, tui.Color {}) } }
             } else {

@@ -133,7 +133,10 @@ fn answered(mut a: App) {
         // The filter goes with its list. Left here, Enter would send it.
         let choosing = a.menu.choosing()
         if choosing { leave_list(mut a) }
+        let some = !choosing && !a.editor.is_empty() || !a.chat.staged.is_empty()
         a.chat.hold_all(owner, if choosing { "" } else { a.editor.text() }, std.mem.take(mut a.chat.staged))
+        // The history says it, but that waits for a run.
+        if some && a.chat.running { a.chat.hint = "Drafts held in memory · /recover parked" }
         a.offered = .None
         a.loading = 0
         set_prompt(mut a, "")
@@ -169,6 +172,8 @@ fn scrolled(mut a: App, ev: terminal.Event) -> bool {
 
 pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     a.beating = false
+    a.chat.now = a.now
+    if is_line_feed(ev, rx) { return on_event(mut a, .Key { code: 'j', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, []) }
     if ev is .Resize { cols, rows, width, height, .. } {
         // Some terminals say here how large they are in pixels.
         if cols > 0 && rows > 0 && width >= cols && height >= rows { a.canvas = Canvas { cell_w: (width / cols).to_u64(), cell_h: (height / rows).to_u64(), ..a.canvas } }
@@ -197,7 +202,7 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
             .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0, kind) } else { question_key(mut a, code, mods, kind) }
             .Paste(span) => {
                 if a.readable && (match a.chat.asked { .Some(q) => takes_text(q), .None => false }) {
-                    let _ = a.answer.paste(std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? "")
+                    let _ = a.answer.paste(if a.chat.asked is .Some(q) && q.kind == .Page { pasted_text(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) } else { pasted_line(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) })
                 }
                 .Redraw
             }
@@ -216,7 +221,7 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     if a.waiting.open {
         match ev {
             .Key { kind, .. } => if kind != terminal.KEY_RELEASE { list_key(mut a, ev) }
-            .Paste(span) => if a.waiting.editing { let _ = a.waiting.field.paste(std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? "") }
+            .Paste(span) => if a.waiting.editing { let _ = a.waiting.field.paste(pasted_text(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()])) }
             .Mouse { kind, button, col, row, .. } => if !list_mouse(mut a, kind, button, col.to_u64(), row.to_u64()) && !scrolled(mut a, ev) { return .None }
             _ => return .None
         }
@@ -234,7 +239,7 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         return .Redraw
     }
     if ev is .Paste(span) {
-        let pasted = std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? ""
+        let pasted = pasted_text(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()])
         a.finder.waiting = .None
         if a.windows && pasted.is_empty() {
             a.emptied_until = a.now + 500_000_000
@@ -391,6 +396,10 @@ fn press(mut a: App, code: u32) -> tui.Action {
 
 /// A key for the prompt itself.
 fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
+    if step_row(mut a.editor, code, mods, prompt_room(a, a.width)) {
+        look(mut a, false)
+        return .Redraw
+    }
     let before = a.editor.text()
     let handled = a.editor.handle_key(tui.KeyEvent { code, mods, kind })
     if a.editor.text() != before {

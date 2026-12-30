@@ -33,6 +33,7 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     if !a.trust.is_empty() && !a.told_trust && a.dev { a.for_parent.push("{\"trust\":${std.json.encode<str>(a.trust)}}") }
     for line in a.for_parent { std.sys.Stdio.eprintln("$MARK$line") }
     a.for_parent.clear()
+    tell_terminal(mut a, leaving)
     if !a.for_terminal.is_empty() {
         // On the screen's thread, so it cannot land inside a frame.
         if !write_terminal(a.for_terminal.view_of()) {
@@ -319,6 +320,8 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
         app.platform = std.sys.Env.var("PI_HAND_PLATFORM") ?? ""
         app.studio.zones = zones()
         app.workspace = l.workspace
+        // A console that knows no such commands would print them.
+        app.tells = !app.mono && (std.sys.Env.var("TERM") ?? "") != "linux" && (std.sys.Env.var("PI_PROGRAM_STATUS") ?? "") != "0"
         if (std.sys.Env.var("PI_HAND_CHECK_UPDATES") ?? "") == "1" { app.asks.push(.CheckUpdates { asked: false }) }
         app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
         app.look = read_theme(site.theme_at)
