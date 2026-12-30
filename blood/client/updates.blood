@@ -1,0 +1,28 @@
+/// `/update`, and the line about a newer release. A program of the launcher asks npm. Agrees
+/// with tui/update.ts.
+namespace client
+
+fn updates_arrived(mut a: App, asked: bool, said: Option<str>) {
+    let c = std.json.Cursor.new(label.trim(said ?? ""))
+    let target = string(c, "available")
+    a.newer = if target.len() <= 48 && !label.any(target, { x => !(x < 128 && (std.text.is_ascii_alnum(x.to_u8()) || x == '.' || x == '-')) }) { target } else { "" }
+    if !asked { return }
+    let notes = strings(c, "notes")
+    if notes.is_empty() { return fault(mut a, "Could not check for updates.") }
+    for n in notes { tell(mut a, n) }
+}
+
+fn newer_line(target: str, width: u64) -> str {
+    let full = "↑ pi-hand $target available · /update"
+    label.shorten(if width >= label.width(full) { full } else { "↑ /update $target" }, width)
+}
+
+/// Only while nothing else goes on, and if there is room.
+fn newer_rows(a: App, width: u16, height: u16) -> u64 {
+    if a.newer.is_empty() || a.chat.working() || !a.chat.ready || a.ended.is_some() || a.menu.active() || beside_chat(a) || height < 12 || width < 14 { 0 } else { 1 }
+}
+
+fn draw_newer(a: App, mut v: tui.View<Msg>) {
+    if newer_rows(a, v.width(), v.height()) == 0 { return }
+    v.rich(.{ width: .Fill }) { mut v => v.span("  ${newer_line(a.newer, less(a.width.to_u64(), 4))}", styled(a, ink.plain(.Accent))) }
+}

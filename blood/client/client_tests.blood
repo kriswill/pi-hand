@@ -244,7 +244,7 @@ test "a command that must wait stays in the prompt" {
 
 test "commands that this preview lacks are named, and never sent" {
     let a = ready()?
-    for text in ["/checkpoint", "/nonsense x", "/new now", "!", "!!  ", "!nope: x"] {
+    for text in ["/reload", "/nonsense x", "/new now", "!", "!!  ", "!nope: x"] {
         set_prompt(mut a, text)
         assert !enter(mut a) && !a.chat.hint.is_empty() && a.editor.text() == text
     }

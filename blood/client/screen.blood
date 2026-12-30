@@ -139,7 +139,7 @@ fn arrange(mut a: App, width: u16, height: u16) {
     let waits = waiting_rows(mut a, width, height)
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
-    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height) + working_rows(a, height) + edit_rows(a) + waits).to_i64(), 1)
+    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height) + working_rows(a, height) + edit_rows(a) + newer_rows(a, width, height) + waits).to_i64(), 1)
     lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
@@ -213,6 +213,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
             }
         }
         draw_status(a, mut v)
+        draw_newer(a, mut v)
     }
 }
 

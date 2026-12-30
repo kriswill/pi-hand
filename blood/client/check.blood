@@ -33,7 +33,7 @@ fn item(s: str) -> menu.Item {
     menu.Item { name: string(c, "name"), description: "", aliases: string(c, "aliases"), models: string(c, "models"), swatch: .None }
 }
 
-fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.os.Libc } {
     let text = string(c, "text")
     match string(c, "ask") {
         "find" => {
@@ -89,6 +89,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             image_links(a)
         }
         "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }, true).text()]
+        "checkpoint" => check_checkpoint(string(c, "root"), strings(c, "ops"))
         "edit" => check_edit(text, count(c, "width"), count(c, "millis"), string(c, "accent"), yes(c, "light"))
         "working" => ["● ${working_text(text, count(c, "seconds"), chat.Tokens { fresh: count(c, "fresh"), cached: count(c, "cached"), written: count(c, "written"), output: count(c, "output") }, count(c, "width"), yes(c, "stops"))}"]
         "status" => {
@@ -171,7 +172,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
     }
 }
 
-fn check_lists() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+fn check_lists() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.Malformed } {
     let site = Site.here()?
     let out = std.bytes.Bytes.new()
     for line in std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?.lines() {

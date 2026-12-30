@@ -23,8 +23,13 @@ fn local_commands() -> Vec<menu.Item> {
         menu.Item.new("status", "model, account, context and usage of this session")
         menu.Item.new("usage", "the same overview, above all what this session has used")
         menu.Item.new("skills", "list the skills that Pi has")
+        menu.Item.new("checkpoint", "remember one file: /checkpoint relative/path")
+        menu.Item.new("diff", "compare checkpoint with current file")
+        menu.Item.new("undo", "restore with the code from /diff")
+        menu.Item.new("discard", "forget in-memory checkpoint")
         menu.Item.new("theme", "light, dark or system, and the highlight color")
         menu.Item.new("copy", "copy an answer, code, a table or a command")
+        menu.Item.new("update", "check pi-hand for a newer npm release")
         menu.Item.new("help", "commands and keys")
         menu.Item.new("quit", "leave pi-hand (also /exit)")
     ]
@@ -33,7 +38,7 @@ fn local_commands() -> Vec<menu.Item> {
 /// Commands of the TypeScript client that would otherwise be reported as unknown.
 fn missing(name: str) -> bool {
     match name {
-        "checkpoint" | "diff" | "undo" | "discard" | "update" | "reload" => true
+        "reload" => true
         _ => false
     }
 }
@@ -122,7 +127,7 @@ fn enter(mut a: App) -> bool {
         if rest.is_empty() { sign_in(mut a) } else { fault(mut a, "Use /login without arguments. Never enter keys in chat.") }
         return false
     }
-    if !rest.is_empty() && name != "rename" && name != "compact" && name != "recover" && name != "theme" && name != "image" && name != "detach" && name != "preview" {
+    if !rest.is_empty() && name != "rename" && name != "checkpoint" && name != "undo" && name != "compact" && name != "recover" && name != "theme" && name != "image" && name != "detach" && name != "preview" {
         a.chat.hint = "Use /$name without arguments."
         return false
     }
@@ -157,6 +162,8 @@ fn enter(mut a: App) -> bool {
         "copy" => offer_copies(mut a)
         "status" | "usage" => a.chat.ask_overview("/$name")
         "skills" => list_skills(mut a)
+        "update" => a.asks.push(.CheckUpdates { asked: true })
+        "checkpoint" | "diff" | "undo" | "discard" => a.asks.push(.OnFile { command: name, arg: rest })
         "help" => tell(mut a, help(a))
         "new" => a.chat.fresh()
         "resume" => browse(mut a)

@@ -47,6 +47,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         }
         .Sessions { saved } => listed(mut a, saved)
         .Providers { found } => offer_providers(mut a, found)
+        .Updates { asked, said } => updates_arrived(mut a, asked, said)
         // Pi stopped waiting too.
         .Alarm => {
             let beat = a.beat_at != 0 && a.now >= a.beat_at

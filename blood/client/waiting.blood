@@ -264,6 +264,10 @@ fn can_leave(mut a: App) -> bool {
         a.chat.hint = "Before switching: send or remove the prompts that wait here."
         return false
     }
+    if keeps_file(a) {
+        a.chat.hint = "Use /discard to forget the checkpoint before switching."
+        return false
+    }
     a.chat.free(false)
 }
 

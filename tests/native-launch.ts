@@ -226,6 +226,8 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       await waitFor("TRIAL REPLY");
       assert.equal(introduction(), "Trial text.");
       await waitFor("? for shortcuts");
+      keys("/update", "Enter");
+      await waitFor("Update checks disabled.");
       await quit(terminal);
       const screen = terminal.screen().replaceAll("\n", "");
       hint = required(/--resume [0-9a-f]{8} .*$/u.exec(screen))[0];
@@ -250,7 +252,13 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       [["--model"], 1, /^Missing value for --model\n$/u],
       [["--hand-settings", "{}"], 1, /is internal/u],
       [["--approve"], 1, /^Unsupported option: --approve\n$/u],
-      [["--workspace"], 1, /not in this preview/u],
+      [
+        ["--workspace"],
+        1,
+        process.platform === "win32"
+          ? /on Windows/u
+          : /requires an interactive/u,
+      ],
       [["--resume", "0123abcd"], 1, /No matching saved session/u],
       [["--config", "none.toml"], 1, /file not found\. Nothing was started/u],
       [[], 1, /requires an interactive terminal/u],

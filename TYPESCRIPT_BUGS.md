@@ -10,6 +10,8 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 | 2 | `tui/confirmation.ts`, `handleInput` | consent: can approve an edit unread | fixed in #77 |
 | 3 | `tui/keys.ts`, `interrupt` | privacy: stays in memory only | open |
 | 4 | `src/show-image.ts`, `showImage` | the message does not say what to do | open |
+| 5 | `tui/submit.ts`, `ready` | a prompt can start with the wrong model | open, by reading |
+| 6 | `src/context/inventory.ts`, `completedPairs` | results of a turn cannot be edited | open |
 
 ## 1. A name’s last character disappears in a very narrow file list
 

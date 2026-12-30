@@ -4,7 +4,7 @@ import type { Client, Controls } from "./client.ts";
 import type { Attachments } from "./attachments.ts";
 import type { SessionSync } from "./session-sync.ts";
 import { helpPanel, resolveCommand } from "./commands.ts";
-import { updateWarnings } from "./doctor.ts";
+import { updateNotes } from "./update-notes.ts";
 
 export class Submission {
   constructor(
@@ -293,26 +293,13 @@ export class Submission {
   }
 
   private checkUpdate() {
-    const { scripted, redraw, chat, update, packaged, session } = this.client;
-    void update.refresh().then((message) => {
+    const { scripted, redraw, chat, update, session } = this.client;
+    void updateNotes(update, scripted).then((notes) => {
       if (session.closing) {
         return;
       }
-      chat.note(message);
-      const warnings = scripted ? [] : updateWarnings();
-      for (const line of warnings) {
-        chat.note(line);
-      }
-      if (update.available && packaged && warnings.length) {
-        chat.note(
-          "Quit and use the same launcher by absolute path with --update. Verify the destination before confirming.",
-        );
-      } else if (update.available) {
-        chat.note(
-          packaged
-            ? `For global npm or Bun installs, quit and run ${process.platform === "win32" ? "pi-hand.cmd" : "pi-hand"} --update. Otherwise use your original installer.`
-            : "Update using your original installer.",
-        );
+      for (const note of notes) {
+        chat.note(note);
       }
       redraw();
     });

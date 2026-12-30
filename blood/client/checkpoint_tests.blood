@@ -1,0 +1,39 @@
+/// What a checkpoint does to the rest of the client. The commands themselves are compared
+/// with the TypeScript client's in tests/native-checkpoint.ts.
+namespace client
+
+fn with_file() -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.kept = .Some(Kept { session: "s", file: "f", path: "/f", version: Version { text: "", mode: 0, key: "" }, seen: .None })
+    move a
+}
+
+test "a checkpoint keeps the session open until it is resolved" {
+    let a = with_file()?
+    for command in ["/new", "/resume", "/clone", "/fork"] {
+        run(mut a, command)
+        assert a.chat.hint.contains("/discard") && a.editor.text() == command && a.asks.is_empty()
+    }
+    run(mut a, "/login")
+    assert a.chat.hint.contains("/discard") && !a.menu.active()
+    assert reload_waits(a) == .Some("/discard of the checkpoint")
+    // It belongs to its own session only.
+    a.chat.place.id = "t"
+    assert !keeps_file(a) && can_leave(mut a)
+}
+
+fn says(mut a: App, text: str) fails { pi.FrameError } { feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"w\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:workspace\",\"statusText\":${std.json.encode<str>(text)}}")? }
+
+test "only a trusted session in the same folder may restore" {
+    let a = ready()?
+    a.workspace = true
+    says(mut a, "{\"id\":\"s\",\"cwd\":\"/work\"}")?
+    assert may_restore(a, "/work") && !may_restore(a, "/other") && !may_restore(a, "")
+    for bad in ["{\"id\":\"t\",\"cwd\":\"/work\"}", "{\"cwd\":\"/work\",\"id\":\"s\"}", "{\"id\":\"s\",\"cwd\":\"/work\",\"x\":1}", "", "bad"] {
+        says(mut a, bad)?
+        assert !may_restore(a, "/work")
+    }
+    says(mut a, "{\"id\":\"s\",\"cwd\":\"/work\"}")?
+    a.workspace = false
+    assert !may_restore(a, "/work")
+}

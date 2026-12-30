@@ -3,7 +3,13 @@
 // client-browser.ts and history-pty.ts for the TypeScript client. Run by
 // scripts/blood-build.ts.
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
@@ -28,6 +34,7 @@ const list = "Edit your context. Keep your history.";
 async function during(
   file: string,
   scene: (terminal: NativeTerminal) => Promise<void>,
+  options: Array<string> = [],
 ) {
   const terminal = await nativeTerminal(
     [client ?? "", "--no-mcp", "--provider", "localtest"].concat([
@@ -35,6 +42,7 @@ async function during(
       "fixture",
       "--session",
       file,
+      ...options,
     ]),
     cwd,
     {
@@ -183,6 +191,46 @@ const scenes: Record<string, () => Promise<void>> = {
       await looks(terminal);
       await omits(terminal);
       await summarizes(terminal);
+    });
+  },
+  /** The user goes back to an earlier version of a file. The model learns nothing. */
+  async checkpoint() {
+    if (process.platform === "win32") {
+      return;
+    }
+    const file = join(cwd, "dirty.txt");
+    writeFileSync(file, "before\n");
+    await during(
+      join(home, "checkpoint.jsonl"),
+      async (terminal) => {
+        const { keys, waitFor, screen } = terminal;
+        const before = requests.length;
+        const enter = async (text: string, answer: string | RegExp) => {
+          keys(text);
+          await waitFor(`› ${text}`);
+          keys("Enter");
+          await waitFor(answer);
+        };
+        await enter("/undo 0123456789ab", "No checkpoint. Use /checkpoint");
+        await enter("/checkpoint dirty.txt", "Checkpoint saved in memory");
+        await enter("/new", "Use /discard to forget the checkpoint before");
+        terminal.clear();
+        writeFileSync(file, "after\n");
+        await enter("/diff", /\/undo [0-9a-f]{12}/u);
+        assert.match(screen(), /- "before"\n.*\+ "after"/u);
+        const [, code = ""] = /\/undo ([0-9a-f]{12})/u.exec(screen()) ?? [];
+        await enter(`/undo ${code}`, "Displaced version:");
+        assert.equal(readFileSync(file, "utf8"), "before\n");
+        await enter("/new", "? for shortcuts");
+        assert.equal(requests.length, before);
+      },
+      ["--workspace"],
+    );
+    await during(join(home, "plain.jsonl"), async ({ keys, waitFor }) => {
+      keys("/checkpoint dirty.txt");
+      await waitFor("› /checkpoint dirty.txt");
+      keys("Enter");
+      await waitFor("Requires --workspace and trusted pi-hand Bash.");
     });
   },
   /** The bar of an edit that no page of the Studio covers. */

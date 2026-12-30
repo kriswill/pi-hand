@@ -34,6 +34,8 @@ pub struct Site {
     clipboards: Vec<(str, Vec<str>)>,
     /// The program and arguments that list the ways to sign in. Empty without a launcher.
     pub providers: Vec<str>,
+    /// The same for whether there is a newer release.
+    pub updates: Vec<str>,
 }
 
 fn clipboards() -> Vec<(str, Vec<str>)> needs { std.sys.Env } {
@@ -55,7 +57,7 @@ pub fn Site.here() -> Site needs { std.sys.Env, std.sys.FsSys } fails { std.sys.
     // A prepared repository could name a program that fetches what it lacks.
     let env: Vec<str> = ["GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=none"]
     for v in std.sys.Env.vars() { if v.0 != "GIT_NO_LAZY_FETCH" && v.0 != "GIT_ALLOW_PROTOCOL" { env.push("${v.0}=${v.1}") } }
-    Site { sessions_at: session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""), path: std.sys.Env.var("PATH") ?? "", git_env: env, env: own, providers: [],
+    Site { sessions_at: session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""), path: std.sys.Env.var("PATH") ?? "", git_env: env, env: own, providers: [], updates: [],
         model_at: join(above(above(session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""))), "pi-hand-model.json"),
         theme_at: join(above(above(session_folder(std.path.host_flavor(), cwd, home, std.sys.Env.var("PI_CODING_AGENT_DIR") ?? ""))), "pi-hand-theme.json"),
         remote: std.sys.Env.var("SSH_CONNECTION").is_some() || std.sys.Env.var("SSH_TTY").is_some(),
@@ -301,11 +303,12 @@ pub fn list_files(site: Site, stop: () -> bool) -> files.Listing needs { std.sys
     walk(cwd, stop)
 }
 
-/// Only Pi's own code knows them. It reads files and asks no server.
-fn list_providers(site: Site, stop: () -> bool) -> Option<Vec<Provider>> needs { std.sys.Clock, std.sys.Process } {
-    if site.providers.is_empty() { return .None }
-    let command = std.sys.command(site.providers[0])
-    command.args = site.providers[1..].to_vec()
+/// What a program of ours prints, if it ends well and in time.
+fn ask_helper(site: Site, program: Vec<str>, more: Vec<str>, stop: () -> bool) -> Option<str> needs { std.sys.Clock, std.sys.Process } {
+    if program.is_empty() { return .None }
+    let command = std.sys.command(program[0])
+    command.args = program[1..].to_vec()
+    command.args.append_cloned(more)
     command.cwd = site.cwd.clone()
     command.env = .Some(site.env.clone())
     let .Ok(child) = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }) else { return .None }
@@ -323,8 +326,14 @@ fn list_providers(site: Site, stop: () -> bool) -> Option<Vec<Provider>> needs {
         }
     }
     if !((try std.sys.IoChild.wait(move child)).ok() is .Some(.Code(0))) { return .None }
+    .Some(std.text.from_utf8_lossy(said.view_of()))
+}
+
+/// Only Pi's own code knows them. It reads files and asks no server.
+fn list_providers(site: Site, stop: () -> bool) -> Option<Vec<Provider>> needs { std.sys.Clock, std.sys.Process } {
+    let said = ask_helper(site, site.providers, [], stop)?
     let found: Vec<Provider> = []
-    for line in std.text.from_utf8_lossy(said.view_of()).lines() {
+    for line in said.lines() {
         let c = std.json.Cursor.new(line)
         let name = string(c, "name")
         if !name.is_empty() { found.push(Provider { name, description: string(c, "description"), aliases: string(c, "aliases"), models: string(c, "models"), args: strings(c, "args") }) }
@@ -342,6 +351,7 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, loading: std.sync.Atomic<u6
             .ListSessions { current } => .Sessions { saved: project_sessions(site, current, { => jobs.is_closed() }) }
             .Describe { session, file } => .Described { session: session.clone(), short: sessions.short(session_keys(site.sessions_at), session), origin: find_origin(site, file, { => jobs.is_closed() }) }
             .ListProviders => .Providers { found: list_providers(site, { => jobs.is_closed() || listing.load(.Acquire) == 0 }) }
+            .CheckUpdates { asked } => .Updates { asked, said: ask_helper(site, site.updates, if asked { [] } else { ["--quiet"] }, { => jobs.is_closed() }) }
             .Copy { text } => .Copied { ok: copy_text(site, text), text: text.clone() }
             .Load { id, path, said, look, owner } => .Loaded { id, look, owner: owner.clone(), found: match try named_picture(site, path, said, { => jobs.is_closed() || loading.load(.Acquire) != id }) { .Ok(p) => .Ok(p), .Err(e) => .Err(e.why) } }
             .Draw { key, data, room } => .Drawn { picture: draw_picture(key, data, room) }
@@ -352,15 +362,18 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, loading: std.sync.Atomic<u6
     }
 }
 
-/// Answers the quick questions, and hands the others to `work`.
-pub fn settle(mut a: App, sessions_at: str, theme_at: str, model_at: str, jobs: std.sync.Channel<Ask>) needs { std.sys.Fs } {
+/// Answers the quick questions, and hands the others to `work`: those that wait for a
+/// server go to `far`, so that they hold up nothing here.
+pub fn settle(mut a: App, sessions_at: str, theme_at: str, model_at: str, jobs: std.sync.Channel<Ask>, far: std.sync.Channel<Ask>) needs { std.sys.Fs, std.os.Libc } {
     for ask in std.mem.take(mut a.asks) {
         match ask {
             .Fork { file, kind } => can_fork(mut a, std.sys.Fs.exists(file) ?? false, kind)
             .Open { saved } => can_open(mut a, saved, unchanged(saved))
             .SaveTheme { text } => if (try std.sys.Fs.write_atomic(theme_at, std.bytes.of_str(text))).is_err() { fault(mut a, "Could not save theme preference.") }
             .SaveModel { text } => if text.len() > 8192 || (try std.sys.Fs.write_atomic(model_at, std.bytes.of_str(text))).is_err() { fault(mut a, "Model selected for this session only. Could not save the pi-hand preference.") }
+            .OnFile { command, arg } => on_file(mut a, command, arg)
             .Report { arrival, file } => report(mut a, arrival, session_keys(sessions_at), file.is_empty() || (std.sys.Fs.exists(file) ?? false))
+            .CheckUpdates { .. } => { let _ = far.try_send(ask.clone()) }
             _ => { let _ = jobs.try_send(ask.clone()) }
         }
     }

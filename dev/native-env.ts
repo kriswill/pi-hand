@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import type { TrustQuestion } from "../src/config/trust.ts";
 import { runtimeInfo } from "../tui/doctor.ts";
 import { bunFlags, quotePosix } from "../tui/platform.ts";
+import { packaged } from "../tui/update-notes.ts";
 
 const root = resolve(import.meta.dir, "..");
 
@@ -29,6 +30,9 @@ export function nativeEnv({ pin, ask, extension, command }: Launch) {
     PI_HAND_SETTINGS: pin ?? "",
     PI_HAND_ASK_TRUST: ask ? JSON.stringify(ask) : "",
     PI_HAND_PROVIDERS: join(root, "dev/native-providers.ts"),
+    PI_HAND_UPDATES: join(root, "dev/native-updates.ts"),
+    // Source builds check only on request.
+    PI_HAND_CHECK_UPDATES: packaged ? "1" : "",
     PI_HAND_COMMAND: command,
     PI_HAND_RUNTIME: runtimeInfo(),
     PI_HAND_PLATFORM: `${process.platform}-${process.arch}`,

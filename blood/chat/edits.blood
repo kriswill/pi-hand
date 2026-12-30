@@ -3,6 +3,14 @@
 /// tui/view.ts.
 namespace chat
 
+/// Exactly these two fields, or nothing.
+fn granted(payload: str) -> Option<(str, str)> {
+    let r = std.json.Cursor.new(payload)
+    let (id, cwd) = (text(r, "id"), text(r, "cwd"))
+    if id.is_empty() || cwd.is_empty() || payload != "{\"id\":${quoted(id)},\"cwd\":${quoted(cwd)}}" { return .None }
+    .Some((id, cwd))
+}
+
 const SAVED: str = "Model context saved: "
 
 fn context_edited(mut c: Chat, payload: str) {

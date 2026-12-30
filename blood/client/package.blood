@@ -11,6 +11,7 @@ Package {
         Dep { name: "queue" }
         Dep { name: "studio" }
         Dep { name: "stage" }
+        Dep { name: "checkpoint" }
         Dep { name: "label" }
         Dep { name: "files" }
         Dep { name: "sessions" }

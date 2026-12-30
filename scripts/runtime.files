@@ -195,6 +195,7 @@ tui/syntax.ts
 tui/theme.ts
 tui/trust-dialog.ts
 tui/trust.ts
+tui/update-notes.ts
 tui/update.ts
 tui/view-images.ts
 tui/view-reply.ts

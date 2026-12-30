@@ -20,6 +20,10 @@ fn prompts_wait(mut a: App) -> bool {
 
 fn sign_in(mut a: App) {
     if prompts_wait(mut a) { return }
+    if keeps_file(a) {
+        a.chat.hint = "Use /discard to forget the checkpoint before signing in."
+        return
+    }
     if !empty_session(a) { return not_here(mut a) }
     tell(mut a, "Choose a provider. Pi will take over the terminal for sign-in, then pi-hand will reopen. Never enter keys in chat.")
     // The filter has the keys at once, even while the list loads.

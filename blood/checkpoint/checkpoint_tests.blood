@@ -1,0 +1,23 @@
+/// Compared with the TypeScript client in tests/native-checkpoint.ts.
+namespace checkpoint
+
+test "only visible files below the project" {
+    for good in ["a", "src/a b.ts", "a-b/c.d", "_x"] { assert takes_path(good) }
+    for bad in ["", "/a", "../a", "a/../b", ".git/config", "a/", "a ", "a /b", "a//b", "a\\b", "é", "a\nb", "-a", "."] { assert !takes_path(bad) }
+}
+
+test "nothing in a line stays unseen" {
+    assert literal("a  \"b\"\\\t") == "\"a\\u0020\\u0020\\\"b\\\"\\\\\\t\""
+    assert literal("é😀") == "\"\\u00e9\\ud83d\\ude00\""
+}
+
+test "a text is plain UTF-8" {
+    assert read_text(b"a\tb\r\nc") == .Some("a\tb\r\nc")
+    assert read_text(b"a\rb").is_none() && read_text(b"\x1b[0m").is_none() && read_text([0xffu8]).is_none()
+    assert read_text(std.bytes.of_str("a\u{202e}b")).is_none()
+}
+
+test "one piece holds all changes" {
+    assert diff(("a\nb\nc\nd", 0o644), ("a\nx\nc\ny\nd", 0o755)) == "Mode 644 → 755\n@@ line 2 (escaped) @@\n- \"b\"\n- \"c\"\n+ \"x\"\n+ \"c\"\n+ \"y\""
+    assert diff(("a", 0o644), ("a\na", 0o644)) == "@@ line 2 (escaped) @@\n+ \"a\""
+}

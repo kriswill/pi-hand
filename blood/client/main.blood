@@ -19,11 +19,11 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, loading: std.sync.Atomic<u64>, listing: std.sync.Atomic<u64>, jobs: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, loading: std.sync.Atomic<u64>, listing: std.sync.Atomic<u64>, jobs: std.sync.Channel<Ask>, far: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
     if !leaving { want_pictures(mut a) }
     loading.store(a.loading, .Release)
     listing.store(if a.awaiting == .Providers { 1 } else { 0 }, .Release)
-    settle(mut a, sessions_at, theme_at, model_at, jobs)
+    settle(mut a, sessions_at, theme_at, model_at, jobs, far)
     // While the terminal still shows this screen: the pictures belong to it.
     if leaving { forget_pictures(mut a) } else { place_pictures(mut a) }
     if !leaving { a.chat.sample() }
@@ -140,6 +140,8 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     defer std.sync.Channel.release(move outbox)
     let jobs = std.sync.Channel.new<Ask>(0)
     defer std.sync.Channel.release(move jobs)
+    let far = std.sync.Channel.new<Ask>(0)
+    defer std.sync.Channel.release(move far)
     // Pi starts when the user has answered.
     let gate = std.sync.Channel.new<str>(0)
     defer std.sync.Channel.release(move gate)
@@ -158,26 +160,30 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     let env = site.env.clone()
     if !trust.is_empty() { env.push("PI_HAND_TRUST=$trust") }
     let dev = app.dev
-    flush(mut app, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, false)
+    flush(mut app, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, gate, false)
     let done = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move done)
     let idle = std.sync.WaitFlag.new()
     defer std.sync.WaitFlag.close(move idle)
+    let alone = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move alone)
     scope {
         let link = fork { run_pi(program, args, env, inbox, outbox, waker, pid, alarm, asks, gate, done) }
         let helper = fork { work(site, jobs, loading, listing, inbox, waker, idle) }
+        let scout = fork { work(site, far, loading, listing, inbox, waker, alone) }
         let ear = fork { if dev { hear_parent(inbox, waker, outbox) } }
         let status = tui.run(
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v); after_frame(mut s, alarm) },
-            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); next } },
-            { mut s, ev, rx => { if ev is .Resize { cols, rows, .. } && !believes(cols, rows) { return .Redraw }; s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); if s.unwritten { let _ = inbox.try_send(.Written) }; next } },
+            { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, gate, next is .Quit); next } },
+            { mut s, ev, rx => { if ev is .Resize { cols, rows, .. } && !believes(cols, rows) { return .Redraw }; s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, far, gate, next is .Quit); if s.unwritten { let _ = inbox.try_send(.Written) }; next } },
         )
         // Only if the terminal ended it: nobody could tell the pictures to go before.
         forget_pictures(mut app)
         if !app.for_terminal.is_empty() && !write_terminal(app.for_terminal.view_of()) { status = 1 }
         std.sync.Channel.close(outbox)
         std.sync.Channel.close(jobs)
+        std.sync.Channel.close(far)
         std.sync.Channel.close(inbox)
         if !done.wait_timeout(WATCHDOG) {
             let stuck = pid.load(.Acquire)
@@ -188,6 +194,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
         // Nothing can interrupt a read from a disk that is gone. Pi has ended by now.
         if !idle.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
         std.tasks.Task.join_ok(move helper)
+        std.tasks.Task.join_ok(move scout)
         Ended { status, trust: app.trust.clone(), leaving: app.leaving.clone(), handover: handover(app), session: to_resume(app) }
     }
 }
@@ -208,7 +215,7 @@ struct Given {
     command: str,
 }
 
-fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_ASK_TRUST", "PI_HAND_TRUST", "PI_HAND_PROVIDERS", "PI_HAND_COMMAND", "PI_HAND_RUNTIME", "PI_HAND_PLATFORM", "PI_HAND_DEV"] }
+fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_ASK_TRUST", "PI_HAND_TRUST", "PI_HAND_PROVIDERS", "PI_HAND_UPDATES", "PI_HAND_CHECK_UPDATES", "PI_HAND_COMMAND", "PI_HAND_RUNTIME", "PI_HAND_PLATFORM", "PI_HAND_DEV"] }
 
 /// The program is Bun when Pi is a script. The project's .env and bunfig.toml are not ours.
 fn through_bun(script: str) -> Vec<str> { ["--no-env-file", if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }, script.clone()] }
@@ -311,6 +318,8 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
         app.runtime = std.sys.Env.var("PI_HAND_RUNTIME") ?? ""
         app.platform = std.sys.Env.var("PI_HAND_PLATFORM") ?? ""
         app.studio.zones = zones()
+        app.workspace = l.workspace
+        if (std.sys.Env.var("PI_HAND_CHECK_UPDATES") ?? "") == "1" { app.asks.push(.CheckUpdates { asked: false }) }
         app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
         app.look = read_theme(site.theme_at)
         app.remembers = !l.args.any({ x => x == "--model" || x == "--provider" || x == "--session" || x == "--continue" || x == "--no-session" })
@@ -381,7 +390,7 @@ fn session(mut g: Given, site: Site, move l: launch.Launch, expected: str) -> u8
 /// too: Pi must open that one.
 fn options(site: Site, argv: Vec<str>) -> (launch.Launch, str) needs { std.sys.Fs } fails { launch.Refused, sessions.NoMatch } {
     let l = launch.parse(argv)?
-    if l.workspace { fail launch.Refused { why: "--workspace is not in this preview yet. Use pi-hand." } }
+    if l.workspace && std.os.windows() { fail launch.Refused { why: "--workspace is not supported on Windows." } }
     let .Some(wanted) = l.short.clone() else { return (l, "") }
     let (path, id) = resolve_session(site.sessions_at, site.cwd, wanted)?
     l.args.push("--session")
@@ -408,6 +417,10 @@ pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
         if std.sys.Env.var("PI_HAND_PROVIDERS") is .Some(script) {
             site.providers = [g.program.clone()]
             site.providers.append_cloned(through_bun(script))
+        }
+        if std.sys.Env.var("PI_HAND_UPDATES") is .Some(script) {
+            site.updates = [g.program.clone()]
+            site.updates.append_cloned(through_bun(script))
         }
         if std.sys.Env.var("PI_HAND_DEV").is_some() && (try std.sys.close_on_exec(3)).is_err() {
             std.sys.Stdio.eprintln("Start it with: bun start --native")

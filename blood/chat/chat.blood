@@ -145,6 +145,8 @@ pub struct Chat {
     pub wish: Wish,
     /// How full the context is, in percent, if Pi knows.
     pub usage: Option<f64>,
+    /// Pi trusts the project of this session: its ID and folder, as our extension says.
+    pub grant: Option<(str, str)>,
     /// The newest edit, by its number. The caller takes it.
     pub edited: Option<(u64, stage.Edit)>,
     priv edits: u64,
@@ -256,7 +258,7 @@ pub struct Command { pub name: str, pub description: str, pub source: str }
 pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", partial_at: 0, starting: false, running: false, stopping: false, ready: false, failed: false,
-        model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, edited: .None, edits: 0, freed: Freed.none(), used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
+        model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, grant: .None, edited: .None, edits: 0, freed: Freed.none(), used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, summarizing: false, compact: .None, compacted_since: 0, streaming: false, cut_short: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
@@ -1224,6 +1226,7 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
                 "pi-hand:mcp" => c.profile.mcp = said
                 _ => {}
             }
+            if key == "pi-hand:workspace" { c.grant = granted(text(r, "statusText")) }
             if key == "pi-hand:edit-v1" { context_edited(mut c, text(r, "statusText")) }
             if key == "pi-hand:show-v1" { show_picture(mut c, text(r, "statusText")) }
         }
