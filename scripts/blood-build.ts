@@ -124,6 +124,7 @@ async function native() {
       ...[`wasm:${folder}`, `wasm-node:${folder}`].flatMap((x) => [
         suite("native-client", x, env),
         suite("native-compact", x, env),
+        suite("native-failures", x, env),
       ]),
       ...["pi-frames", "native-lists", "native-queue", "native-studio"]
         .concat("native-client", "native-failures", "native-sessions")

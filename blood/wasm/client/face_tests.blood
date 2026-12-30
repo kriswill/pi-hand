@@ -61,8 +61,27 @@ test "records of Pi can come in pieces, and a damaged one ends Pi" {
     assert taken(mut f, .Fault).is_empty()
     step(mut f, 2_000_000_002, OUTPUT, b"{broken\n")
     assert taken(mut f, .Fault) == "Pi sent a malformed record"
+    // Nothing after it counts.
+    step(mut f, 2_000_000_002, OUTPUT, b"{\"type\":\"agent_settled\"}\n{broken\n")
+    assert taken(mut f, .Fault).is_empty() && f.app.chat.running
     step(mut f, 2_000_000_003, ENDED, b"it exited")
     assert f.rt.capture_text().contains("Pi stopped: it exited")
+}
+
+test "nothing follows a goodbye, whatever the terminal has just answered" {
+    let f = opened()?
+    let _ = taken(mut f, .Modes)
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[?0u\x03")
+    let all = f.out.clone()
+    assert taken(mut f, .Leaving).contains("quit")
+    f.out = all
+    assert taken(mut f, .Modes).is_empty()
+}
+
+test "a mode that the terminal takes is told apart from the screen" {
+    let f = opened()?
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[?0u")
+    assert taken(mut f, .Modes) == "\x1b[>31u\x1b[?u"
 }
 
 test "another viewer's size changes nothing" {

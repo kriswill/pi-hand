@@ -1,4 +1,5 @@
 // A scripted Pi that misbehaves as FAKE_PI says. Started by native-failures.ts.
+import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, writeSync } from "node:fs";
 import { objectJSON } from "../src/values.ts";
 import type { JsonObject } from "../src/values.ts";
@@ -90,9 +91,19 @@ if (process.argv[2] === "auth") {
   await Bun.sleep(60_000);
 }
 log(`pid ${process.pid}`);
+if (mode === "output kept") {
+  const kept = spawn("sleep", ["30"], {
+    detached: true,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  kept.unref();
+  log(`kept ${kept.pid}`);
+}
 process.on("SIGTERM", () => {
   log("SIGTERM");
-  process.exit(0);
+  if (mode !== "asked twice") {
+    process.exit(0);
+  }
 });
 for await (const line of console) {
   // Bun ends its input with an empty line.
@@ -101,7 +112,7 @@ for await (const line of console) {
   }
 }
 log("eof");
-if (mode === "stubborn") {
+if (mode === "stubborn" || mode === "asked twice") {
   await Bun.sleep(60_000);
 }
 // Its signal handler would keep it alive.

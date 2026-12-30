@@ -21,8 +21,9 @@ export const said = {
   trust: 6,
   fault: 7,
   leaving: 8,
+  modes: 9,
 };
-export type Message = { kind: number; body: Uint8Array };
+type Message = { kind: number; body: Uint8Array };
 
 function split(all: Uint8Array) {
   const view = new DataView(all.buffer, all.byteOffset, all.byteLength);
@@ -47,7 +48,15 @@ export function face(file: string, config: string) {
     blood.long("client_open", now(), at, given.length),
   );
   if (!id) {
-    throw Error("The client refused its options.");
+    const why = blood.lend(given, (at) =>
+      blood.room(1024, (to) =>
+        blood.copy(
+          to,
+          blood.number("client_refusal", at, given.length, to, 1024),
+        ),
+      ),
+    );
+    throw Error(new TextDecoder().decode(why));
   }
   /** `wait`: call again after so many milliseconds, if nothing happens before. */
   return function tell(kind: number, input: Uint8Array = none) {

@@ -239,7 +239,7 @@ A trial: the same client inside the Bun or Node that Pi needs anyway, so that np
 
 Only what works without detours goes into a module. Anything that needs the system is a request, which `dev/wasm-asks.ts` answers in TypeScript, where Pi’s own code can often do it. `blood/client/seam.blood` lists the requests and their answers. `blood/client` holds what both forms share, and `blood/native` only the native program’s `main`. A module must not reach for a file or a thread: it would not link.
 
-`bun run blood:build` builds the modules and plays `tests/native-client.ts` and `tests/native-compact.ts` with them in Bun and Node; the other terminal tests take `wasm:FOLDER` or `wasm-node:FOLDER` once they use `tests/client-program.ts`. Still missing: `@` files, `/resume` and `--resume`, `/login`, `/image`, copying pictures, `/checkpoint`, `/update`, live reload, the question about a second copy of pi-hand, the command that resumes a session, links inside tmux, and Ctrl+Z.
+`bun run blood:build` builds the modules and plays `tests/native-client.ts`, `tests/native-compact.ts` and `tests/native-failures.ts` with them in Bun and Node; the other terminal tests take `wasm:FOLDER` or `wasm-node:FOLDER` once they use `tests/client-program.ts`. Still missing: `@` files, `/resume` and `--resume`, `/login`, `/image`, copying pictures, `/checkpoint`, `/update`, live reload, the question about a second copy of pi-hand, the command that resumes a session, links inside tmux, and Ctrl+Z.
 
 The `Windows native client` workflow builds and tests the client on Windows for pull requests that touch it. It is not part of release qualification.
 

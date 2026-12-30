@@ -16,13 +16,15 @@ pub struct Face {
     rows: u16,
     wake: u64,
     over: bool,
+    /// Pi has said what cannot be read. Nothing after that counts.
+    broken: bool,
 }
 
 /// What a launcher gets. SCREEN and PI are bytes as they are, the others JSON.
 @derive(Copy)
-enum Said { Screen, Pi, Ask, Draw, Start, Trust, Fault, Leaving }
+enum Said { Screen, Pi, Ask, Draw, Start, Trust, Fault, Leaving, Modes }
 
-fn tag(s: Said) -> u8 { match s { .Screen => 1, .Pi => 2, .Ask => 3, .Draw => 4, .Start => 5, .Trust => 6, .Fault => 7, .Leaving => 8 } }
+fn tag(s: Said) -> u8 { match s { .Screen => 1, .Pi => 2, .Ask => 3, .Draw => 4, .Start => 5, .Trust => 6, .Fault => 7, .Leaving => 8, .Modes => 9 } }
 
 fn say(mut f: Face, what: Said, bytes: [u8]) {
     if bytes.is_empty() { return }
@@ -96,8 +98,10 @@ fn tell(mut f: Face, move msg: client.Msg) {
 
 /// Draws what has changed.
 fn paint(mut f: Face) {
+    // The terminal belongs to the shell again.
+    if f.over { return }
     modes(mut f)
-    if f.over || !f.rt.is_dirty() { return }
+    if !f.rt.is_dirty() { return }
     let _ = f.rt.render(f.app.now) { mut v => client.draw(mut f.app, mut v) }
     let wakes = client.frame_drawn(mut f.app)
     if f.app.places_late() { write_now(mut f) }
@@ -119,7 +123,7 @@ fn modes(mut f: Face) {
     if want & 16 != 0 { on.push_str("\x1b[?2027h") }
     f.rt.modes.on |= want & 23
     f.rt.modes.tried |= want & 23
-    say(mut f, .Screen, on.view_of())
+    say(mut f, .Modes, on.view_of())
 }
 
 fn typed(mut f: Face, bytes: [u8]) {
@@ -144,14 +148,20 @@ fn typed(mut f: Face, bytes: [u8]) {
     }
 }
 
+fn fault(mut f: Face, why: str) {
+    f.broken = true
+    say_text(mut f, .Fault, why)
+}
+
 /// Bytes of Pi's output.
 fn heard(mut f: Face, bytes: [u8]) {
-    let .Ok(records) = try f.lines.feed(bytes) else { return say_text(mut f, .Fault, "Pi sent text that is not UTF-8") }
+    if f.broken { return }
+    let .Ok(records) = try f.lines.feed(bytes) else { return fault(mut f, "Pi sent text that is not UTF-8") }
     for line in records {
         match try pi.parse(line) {
             .Ok(.Some(r)) => tell(mut f, .Record { kind: r.kind.clone(), line: r.line.clone() })
             .Ok(.None) => {}
-            .Err(_) => return say_text(mut f, .Fault, "Pi sent a malformed record")
+            .Err(_) => return fault(mut f, "Pi sent a malformed record")
         }
     }
 }

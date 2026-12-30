@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PhotonImage } from "@silvia-odwyer/photon-node";
 import { isolatedEnv } from "../tui/platform.ts";
+import { program } from "./client-program.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 import type { NativeTerminal } from "./native-terminal.ts";
 
@@ -110,6 +111,39 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     if (process.platform !== "win32") {
       assert.match(log(), /eof\nSIGTERM/);
     }
+  },
+  /** The second Ctrl+C is a signal: the terminal is the shell's again. */
+  async "asked twice"({ leave, quit }) {
+    leave();
+    await Bun.sleep(700);
+    await quit(9000);
+  },
+  /** Pi starts after the answer, and still hears what was said before. */
+  async trust({ screen, quit }) {
+    assert.match(screen(), /READY/u);
+    await quit(4000);
+  },
+  /** Something that Pi has started holds its output open. */
+  async "output kept"({ quit, log }) {
+    try {
+      await quit(2500);
+    } finally {
+      process.kill(Number(/^kept (\d+)$/m.exec(log())?.[1]));
+    }
+  },
+  async signals({ keys, waitFor, pid, exit, raw, log }) {
+    process.kill(pid, "SIGINT");
+    keys("still here");
+    await waitFor("still here");
+    process.kill(pid, "SIGTERM");
+    assert.notEqual(await exit(4000), undefined);
+    assert.ok(
+      raw().includes("\u001b[?1049l"),
+      "the terminal is not given back",
+    );
+    await Bun.sleep(300);
+    const pi = Number(/^pid (\d+)$/m.exec(log())?.[1]);
+    assert.throws(() => process.kill(pi, 0), "Pi still runs");
   },
   async picture({ keys, waitFor, resize, quit }) {
     keys("look", "Enter");
@@ -255,6 +289,13 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     await quit(9000);
   },
 };
+const question = (folder: string) =>
+  JSON.stringify({
+    folder,
+    title: "Trust it?",
+    text: "This folder",
+    options: ["Yes", "Once", "No"],
+  });
 async function run(client: string, mode: string) {
   const home = await mkdtemp(join(tmpdir(), "hand-failure-"));
   const file = join(home, "log");
@@ -269,7 +310,7 @@ async function run(client: string, mode: string) {
   if (made) {
     writeFileSync(shownFile, made);
   }
-  const terminal = await nativeTerminal([client], home, {
+  const terminal = await nativeTerminal(program(client), home, {
     ...isolatedEnv(home, home),
     LANG: "C.UTF-8",
     PI_HAND_PI: process.execPath,
@@ -280,6 +321,7 @@ async function run(client: string, mode: string) {
     FAKE_PICTURE: shownFile,
     TERM_PROGRAM: kitty ? "ghostty" : "",
     FAKE_LOG: file,
+    PI_HAND_ASK_TRUST: mode === "trust" ? question(home) : "",
   });
   const log = () => readFileSync(file, "utf8");
   async function quit(limit: number) {
@@ -294,6 +336,12 @@ async function run(client: string, mode: string) {
     }
   }
   try {
+    if (mode === "trust") {
+      await terminal.waitFor("Trust it?");
+      // Keys that come at once were typed for something else.
+      await Bun.sleep(600);
+      terminal.keys("2", "Enter");
+    }
     if (mode !== "login") {
       await terminal.waitFor("READY");
     }
@@ -310,12 +358,20 @@ const [client] = process.argv.slice(2);
 if (!client) {
   throw Error("usage: native-failures.ts NATIVE_CLIENT");
 }
-// Only the emulator in SCREEN_WASM knows pictures.
+const windows = process.platform === "win32";
+// Windows has no such signals.
+const posix = new Set(["asked twice", "output kept", "signals"]);
+// Signing in and Ctrl+Z are not in the trial with WebAssembly yet.
+const missing = new Set(
+  client.startsWith("wasm") ? ["login", "kitty stopped"] : [],
+);
 const names = Object.keys(modes).filter(
   (mode) =>
-    !mode.startsWith("kitty") ||
-    // The Windows console keeps these commands from the terminal.
-    (process.env.SCREEN_WASM && process.platform !== "win32"),
+    !missing.has(mode) &&
+    !(windows && posix.has(mode)) &&
+    // Only the emulator in SCREEN_WASM knows pictures. The Windows console keeps these
+    // commands from the terminal.
+    (!mode.startsWith("kitty") || (process.env.SCREEN_WASM && !windows)),
 );
 const results = await Promise.allSettled(
   names.map((mode) => run(client, mode)),

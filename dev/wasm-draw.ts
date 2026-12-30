@@ -3,6 +3,8 @@ import { parentPort, workerData } from "node:worker_threads";
 import { load } from "./wasm-module.ts";
 import type { Blood } from "./wasm-module.ts";
 
+// Most answers fit. One that does not is made twice.
+const usual = 4_194_304;
 let blood: Blood | undefined;
 function draw(request: Uint8Array) {
   const module = (blood ??= load(String(workerData)));
@@ -18,8 +20,8 @@ function draw(request: Uint8Array) {
         );
         return { length, bytes: module.copy(to, Math.min(length, room)) };
       });
-    const first = ask(262_144);
-    return first.length <= 262_144 ? first.bytes : ask(first.length).bytes;
+    const first = ask(usual);
+    return first.length <= usual ? first.bytes : ask(first.length).bytes;
   });
 }
 parentPort?.on("message", (request: Uint8Array) => {

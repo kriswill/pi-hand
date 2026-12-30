@@ -37,6 +37,10 @@ function small(file: string) {
     return "";
   }
 }
+/** The terminal is on another computer, which has the clipboard. */
+export const remote = ({ env } = process) =>
+  env.SSH_CONNECTION !== undefined || env.SSH_TTY !== undefined;
+
 export function start(args: Array<string>, agent: string) {
   const { env } = process;
   return JSON.stringify({
@@ -52,7 +56,7 @@ export function start(args: Array<string>, agent: string) {
     theme: small(join(agent, "pi-hand-theme.json")),
     model: small(join(agent, "pi-hand-model.json")),
     ask: env.PI_HAND_ASK_TRUST ?? "",
-    remote: env.SSH_CONNECTION !== undefined || env.SSH_TTY !== undefined,
+    remote: remote(),
     forwards: false,
     env: Object.entries(env).map(([name, value = ""]) => ({ name, value })),
   });

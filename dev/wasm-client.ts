@@ -7,9 +7,9 @@ import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { field, objectJSON } from "../src/values.ts";
 import { bunFlags } from "../tui/platform.ts";
+import { alarm } from "./wasm-alarm.ts";
 import { agentFolder, answer } from "./wasm-asks.ts";
 import { face, heard, said } from "./wasm-face.ts";
-import type { Message } from "./wasm-face.ts";
 import { startPi } from "./wasm-pi.ts";
 import type { Pi } from "./wasm-pi.ts";
 import { start } from "./wasm-start.ts";
@@ -26,12 +26,12 @@ const launcher = new Set(
     .split(" ")
     .map((name) => `PI_HAND_${name}`),
 );
-function openPi(args: Array<string>, trust: string, tell: Tell) {
+function openPi(open: Open, args: Array<string>, trust: string, tell: Tell) {
   const { PI_HAND_PI: program = "pi", PI_HAND_PI_ENTRY: entry } = process.env;
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !launcher.has(name)),
   );
-  return startPi(
+  open.pi = startPi(
     entry ? [program, ...bunFlags, entry, ...args] : [program, ...args],
     trust ? { ...env, PI_HAND_TRUST: trust } : env,
     {
@@ -39,6 +39,7 @@ function openPi(args: Array<string>, trust: string, tell: Tell) {
       ended: (why) => tell(heard.ended, encoder.encode(why)),
     },
   );
+  open.early.splice(0).map(open.pi.write);
 }
 /** Starts its thread with the first picture. */
 function gallery(file: string, tell: Tell) {
@@ -50,6 +51,8 @@ function gallery(file: string, tell: Tell) {
           workerData: file,
         });
         artist.on("message", (done: Uint8Array) => tell(heard.drawn, done));
+        // Its pictures stay away then. The next one gets another thread.
+        artist.on("error", () => (artist = undefined));
       }
       artist.postMessage(request);
     },
@@ -63,71 +66,109 @@ function listed(body: Uint8Array) {
   return Array.isArray(list) ? list.map(String) : [];
 }
 
-/** Runs one client until the user quits, and answers why it ended. */
+// Pi waits for the answer then.
+const asksTrust = Boolean(process.env.PI_HAND_ASK_TRUST);
+
+type Act = (body: Uint8Array) => void;
+/** `early` is what the client has to say to a Pi that has not started. */
+type Open = { terminal?: Terminal; pi?: Pi; early: Array<Uint8Array> };
+/** What goes to the terminal or to Pi as it is. */
+const passing = (open: Open): Array<[number, Act]> => [
+  [said.screen, (body) => open.terminal?.write(body)],
+  [said.modes, (body) => open.terminal?.modes(body)],
+  [said.pi, (body) => (open.pi ? open.pi.write(body) : open.early.push(body))],
+  [said.fault, (body) => void open.pi?.stop(decoder.decode(body))],
+];
+
+/** Runs one client until the user quits. Fails if it ends in any other way. */
 function run(folder: string, argv: Array<string>) {
-  const { promise, resolve } = Promise.withResolvers<string>();
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
   const client = face(join(folder, "client.wasm"), start(argv, agentFolder()));
   const pictures = gallery(join(folder, "pictures.wasm"), tell);
-  const open: { terminal?: Terminal; pi?: Pi; timer?: NodeJS.Timeout } = {};
+  const bell = alarm(() => tell(heard.tick));
+  const open: Open = { early: [] };
   let args: Array<string> = [];
   let over = false;
 
-  const begin = (trust: string) => (open.pi = openPi(args, trust, tell));
-  async function end(why: string) {
-    over = true;
-    clearTimeout(open.timer);
-    open.terminal?.close();
-    await Promise.all([open.pi?.stop(), pictures.close()]);
-    resolve(String(field(objectJSON(why), "why") ?? "the terminal has gone"));
+  /** The only way out. The terminal comes first, and Pi never stays behind. */
+  function end(why?: string) {
+    if (!over) {
+      over = true;
+      bell.off();
+      open.terminal?.close();
+      void Promise.allSettled([open.pi?.stop(), pictures.close()]).then(() =>
+        why === undefined ? resolve() : reject(Error(why)),
+      );
+    }
   }
-  const acts = new Map<number, (body: Uint8Array) => void>([
-    [said.screen, (body) => open.terminal?.write(body)],
-    [said.pi, (body) => open.pi?.write(body)],
-    [
-      said.ask,
-      (body) =>
-        void answer(decoder.decode(body)).then((done) =>
-          tell(heard.done, encoder.encode(done)),
-        ),
-    ],
+  const begin = (trust: string) => openPi(open, args, trust, tell);
+  const acts = new Map<number, Act>([
+    ...passing(open),
+    [said.start, (body) => (args = listed(body))],
+    [said.ask, (body) => void reply(body, tell)],
     [said.draw, (body) => pictures.draw(body)],
     [said.trust, (body) => begin(decoder.decode(body))],
-    [said.fault, (body) => void open.pi?.stop(decoder.decode(body))],
-    [said.leaving, (body) => void end(decoder.decode(body))],
+    [said.leaving, (body) => end(unfinished(body))],
   ]);
-  function act({ kind, body }: Message) {
-    if (kind !== said.start) {
-      return acts.get(kind)?.(body);
-    }
-    args = listed(body);
-    // With a question about trust, Pi waits for its answer.
-    if (!process.env.PI_HAND_ASK_TRUST) {
-      begin(process.env.PI_HAND_TRUST ?? "");
-    }
-  }
-  /** Tells the client what happened, and does what follows from it. */
-  function tell(kind: number, input?: Uint8Array) {
+  function step(kind: number, input?: Uint8Array) {
     if (over) {
       return;
     }
     const { wait, messages } = client(kind, input);
-    clearTimeout(open.timer);
-    if (wait !== undefined) {
-      open.timer = setTimeout(() => tell(heard.tick), wait);
-    }
-    for (const message of messages) {
-      act(message);
+    bell.set(wait);
+    for (const { kind: what, body } of messages) {
+      acts.get(what)?.(body);
     }
   }
-  open.terminal = openTerminal({
-    tell,
-    gone: () => void end("{}"),
-  });
-  open.terminal.measure();
+  /** Tells the client what happened, and does what follows from it. */
+  function tell(kind: number, input?: Uint8Array) {
+    try {
+      const late = bell.late();
+      step(kind, input);
+      if (late) {
+        step(heard.tick);
+      }
+    } catch (error) {
+      // The module must not be called again, and nobody else would end this.
+      end(message(error));
+    }
+  }
+  const gone = () => end("The terminal has gone.");
+  try {
+    open.terminal = openTerminal({ tell, gone });
+    open.terminal.measure();
+    if (!over && !asksTrust) {
+      begin(process.env.PI_HAND_TRUST ?? "");
+    }
+  } catch (error) {
+    end(message(error));
+  }
   return promise;
 }
+async function reply(body: Uint8Array, tell: Tell) {
+  tell(heard.done, encoder.encode(await answer(decoder.decode(body))));
+}
+/** What the trial cannot do yet, or nothing if the user has quit. */
+function unfinished(body: Uint8Array) {
+  const why = field(objectJSON(decoder.decode(body)), "why");
+  return why === "quit" ? undefined : `Not in this trial yet: ${String(why)}`;
+}
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
-async function main() {
+/** Exiting gives the terminal back. Being killed by a signal would not. */
+function heedSignals() {
+  // It reaches us once the terminal is the shell's again, and Pi still has to end.
+  process.on("SIGINT", () => {});
+  for (const [name, code] of [
+    ["SIGHUP", 129],
+    ["SIGQUIT", 131],
+    ["SIGTERM", 143],
+  ] as const) {
+    process.on(name, () => process.exit(code));
+  }
+}
+function main() {
   const [folder, ...argv] = process.argv.slice(2);
   if (!folder || !process.env.PI_HAND_EXTENSION) {
     throw Error("usage: dev/wasm-client.ts FOLDER [pi-hand options]");
@@ -135,16 +176,15 @@ async function main() {
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     throw Error("pi-hand requires an interactive terminal.");
   }
-  const why = await run(folder, argv);
-  if (why !== "quit") {
-    throw Error(`Not in this trial yet: ${why}`);
-  }
+  heedSignals();
+  return run(folder, argv);
 }
+// Node opens it on first use, and on a terminal that has gone that never returns.
+process.stderr.on("error", () => {});
 try {
   await main();
 } catch (error) {
-  process.stderr.write(
-    `${error instanceof Error ? error.message : String(error)}\n`,
-  );
-  process.exitCode = 1;
+  // Something could still hold us here, and it may be that nobody can read this.
+  setTimeout(() => process.exit(1), 500);
+  process.stderr.write(`${message(error)}\n`, () => process.exit(1));
 }

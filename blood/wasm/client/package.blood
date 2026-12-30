@@ -6,11 +6,12 @@ Package {
     name: "wasm_client"
     version: "0.1.0"
     caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
-    ffi: Ffi { symbols: ["client_open", "client_send", "client_take", "client_close"] }
+    ffi: Ffi { symbols: ["client_open", "client_refusal", "client_send", "client_take", "client_close"] }
     deps: [
         Dep { name: "client", caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio], allow_ffi: true }
         Dep { name: "pi" }
         Dep { name: "launch" }
+        Dep { name: "label" }
         Dep { name: "theme" }
         Dep { name: "sessions" }
         Dep { name: "files" }

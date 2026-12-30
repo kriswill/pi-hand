@@ -51,7 +51,7 @@ fn open(c: Config, now: u64) -> Face fails { launch.Refused } {
         let rt = client.screen_for(mut app, config, c.windows, c.remote, c.forwards, now)
         app.now = now
         app.chat.start()
-        let f = Face { app: move app, rt: move rt, lines: pi.Lines.new(), out: std.bytes.Bytes.new(), asked: std.Map.new(), next: 0, cols: 0, rows: 0, wake: 0, over: false }
+        let f = Face { app: move app, rt: move rt, lines: pi.Lines.new(), out: std.bytes.Bytes.new(), asked: std.Map.new(), next: 0, cols: 0, rows: 0, wake: 0, over: false, broken: false }
         let own = l.args.clone()
         if !c.settings.is_empty() {
             own.push("--hand-settings")
@@ -69,6 +69,19 @@ pub fn client_open(now: u64, config: [u8]) -> u64 {
     let .Ok(c) = try std.json.decode_bytes<Config>(config) else { return 0 }
     let .Ok(f) = try open(c, now) else { return 0 }
     std.hot.box_new<Face>(move f)
+}
+
+/// Why there is none, for the user. Not more than fits.
+@export("client_refusal")
+pub fn client_refusal(config: [u8], mut output: [u8]) -> u32 {
+    let why = match try std.json.decode_bytes<Config>(config) {
+        .Ok(c) => match try launch.parse(c.args) { .Ok(_) => "The client did not start.", .Err(e) => label.one_line(e.why) }
+        .Err(_) => "The launcher and the client do not belong together."
+    }
+    let bytes = std.bytes.of_str(why)
+    let n = std.num.min(bytes.len(), output.len())
+    for i in 0..n { output[i] = bytes[i] }
+    n.to_u32()
 }
 
 /// Something has happened. Answers how many bytes wait in `client_take`.

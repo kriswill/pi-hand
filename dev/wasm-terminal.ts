@@ -13,12 +13,7 @@ const enter = [
 // What it can do. The answers arrive as input, and the client reads them.
 const probe =
   "\u001bP+q524742\u001b\\\u001b[>q\u001b]11;?\u001b\\\u001b[?2031$p\u001b[?2027$p\u001b[?1016$p\u001b[?2026$p\u001b[?u\u001b[c";
-// Backwards, with those that the client switches on once the terminal has answered.
 const leave = [
-  "\u001b[?2027l",
-  "\u001b[?2031l",
-  "\u001b[?1016l",
-  "\u001b[<u",
   "\u001b[?2048l",
   "\u001b[?1006l",
   "\u001b[?1003l",
@@ -27,9 +22,12 @@ const leave = [
   "\u001b[?2026l\u001b]8;;\u001b\\\u001b[0m\u001b[?25h",
   "\u001b[r\u001b[?1049l",
 ].join("");
-
-// Exiting gives the terminal back. Being killed would not.
-const killed = () => process.exit(143);
+/** What takes back the modes in a text. Those of others stay as they are. */
+export function undone(modes: string) {
+  const kitty = modes.includes("\u001b[>") ? "\u001b[<u" : "";
+  const set = modes.split("\u001b[?").flatMap((x) => /^\d+h/u.exec(x) ?? []);
+  return `${set.map((x) => `\u001b[?${x.slice(0, -1)}l`).join("")}${kitty}`;
+}
 
 export type Terminal = ReturnType<typeof openTerminal>;
 export function openTerminal(hear: {
@@ -37,6 +35,7 @@ export function openTerminal(hear: {
   gone: () => void;
 }) {
   const { stdin, stdout } = process;
+  let undo = "";
   const keys = (bytes: Uint8Array) => hear.tell(heard.keys, bytes);
   function measure() {
     const size = Buffer.alloc(4);
@@ -45,37 +44,44 @@ export function openTerminal(hear: {
     hear.tell(heard.size, size);
   }
   function open() {
+    // After a stop the shell may have changed it, and only a change is passed on.
+    stdin.setRawMode(false);
     stdin.setRawMode(true);
     stdout.write(enter + probe);
   }
-  function close() {
-    stdin.off("data", keys);
-    stdin.off("end", hear.gone);
-    stdout.off("resize", measure);
-    process.off("SIGCONT", resumed);
-    process.off("SIGTERM", killed);
-    process.off("SIGHUP", killed);
-    process.off("exit", restore);
-    restore();
-    stdin.pause();
-  }
   function restore() {
-    stdout.write(leave);
+    stdout.write(undo + leave);
     stdin.setRawMode(false);
   }
   function resumed() {
+    undo = "";
     open();
     hear.tell(heard.resumed);
     measure();
   }
-  open();
-  stdin.on("data", keys);
-  stdin.on("end", hear.gone);
+  function close() {
+    stdin.off("data", keys).off("end", hear.gone);
+    stdout.off("resize", measure);
+    process.off("SIGCONT", resumed).off("exit", restore);
+    restore();
+    stdin.pause();
+  }
+  stdin.on("data", keys).on("end", hear.gone);
   stdout.on("resize", measure);
-  process.on("SIGCONT", resumed);
-  process.on("SIGTERM", killed);
-  process.on("SIGHUP", killed);
   // Whatever ends us, the user gets their terminal back.
-  process.on("exit", restore);
-  return { write: (bytes: Uint8Array) => stdout.write(bytes), measure, close };
+  process.on("SIGCONT", resumed).on("exit", restore);
+  // They can stay: a terminal that has gone may say so more than once.
+  stdin.on("error", hear.gone);
+  stdout.on("error", hear.gone);
+  open();
+  return {
+    write: (bytes: Uint8Array) => stdout.write(bytes),
+    /** Switches modes on, until the terminal is given back. */
+    modes(bytes: Uint8Array) {
+      undo = undone(new TextDecoder().decode(bytes)) + undo;
+      stdout.write(bytes);
+    },
+    measure,
+    close,
+  };
 }
