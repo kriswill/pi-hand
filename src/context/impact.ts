@@ -80,6 +80,36 @@ export function measures(
   };
 }
 
+// The same estimate for omitting several unedited pairs in one edit: what each
+// later request saves, and what stands behind the first change afterwards.
+export function groupEffect(
+  view: ReturnType<typeof readView>,
+  pairs: Array<Pair>,
+  checkpoint: boolean,
+) {
+  const original = view.rows.map((r) => r.message);
+  const active = new Map(view.active);
+  for (const { id, digest } of pairs) {
+    active.set(id, { v: 1, id, digest, action: "exclude" });
+  }
+  const after = projectedRows({ ...view, active }, original);
+  const at = view.rows.findIndex(
+    (r) => active.has(r.id) && !view.active.has(r.id),
+  );
+  const kept = new Set(view.rows.slice(0, at + 1).map((r) => r.id));
+  const now = count(projectedRows(view, original).map((r) => r.message));
+  const then = count(after.map((r) => r.message));
+  const behind = after.filter((r) => !kept.has(r.id)).map((r) => r.message);
+  return {
+    freed: tokens(
+      now === undefined || then === undefined
+        ? undefined
+        : Math.max(0, now - then),
+    ),
+    resent: checkpoint ? "?" : estimate(behind),
+  };
+}
+
 export function impact(
   view: ReturnType<typeof readView>,
   pair: Pair,

@@ -93,6 +93,17 @@ async function lockedResults(path: string) {
   assert.doesNotMatch(output, /0{20}/);
   const inspected = await run(path, `pictx inspect ${line[1]}`, []);
   assert.equal(inspected.output, line[0]);
+  // The page's own command for a group is one that this session accepts.
+  assert.match(
+    output,
+    /^One group that omits .*: ~\d+ tokens fewer in every later request, ~\d+ sent again once$/mu,
+  );
+  const [, tidy] =
+    /^Run alone: (pictx tidy \S+ .*\]\]) · /mu.exec(output) ?? [];
+  const edited = await run(path, required(tidy), []);
+  assert.match(edited.output, /Applied at this step: tidy .*2 Bash pairs/);
+  const readonly = await run(path, "pictx", ["--hand-read-only"]);
+  assert.doesNotMatch(readonly.output, /One group|pictx tidy/);
 }
 async function delegated(path: string, id: string) {
   const granted = await rpcTurn({

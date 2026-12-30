@@ -47,6 +47,7 @@ src/context/commands.ts
 src/context/edit-display.ts
 src/context/excerpt.ts
 src/context/grant.ts
+src/context/group-lines.ts
 src/context/history.ts
 src/context/image-edit.ts
 src/context/image-window.ts

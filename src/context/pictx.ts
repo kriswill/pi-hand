@@ -7,6 +7,7 @@ import { review } from "./review.ts";
 import type { setupImageWindow } from "./image-window.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
+import { groupLines } from "./group-lines.ts";
 import { lockedDetail, lockedLines } from "./locked.ts";
 import type {
   ExtensionAPI,
@@ -139,7 +140,7 @@ export function discovery(
     if (advice) {
       const text = review(view, advice[1], {
         simple: !!access,
-        checkpoint: hasCheckpoint(ctx),
+        checkpoint: hasCheckpoint(ctx.sessionManager),
         proposals: !!offer && !blocked?.(ctx) && canPropose(pi, ctx),
         recall: recall?.remaining(ctx) ?? 0,
         onOverview: (hasLarge) => reviewed?.(ctx, hasLarge),
@@ -226,7 +227,13 @@ function simpleMetadata(
       return result("No such page. Run pictx.", true);
     }
     const text = page(view, selection, manager, access);
-    return result([text, ...(args ? [] : lockedLines(view))].join("\n"));
+    const extra = args
+      ? []
+      : [
+          ...groupLines(view, access, hasCheckpoint(manager)),
+          ...lockedLines(view),
+        ];
+    return result([text, ...extra].join("\n"));
   }
   return target(args, view, manager, access);
 }
@@ -285,13 +292,7 @@ function metadata(
     if (!pair) {
       return result("Unknown or protected target", true);
     }
-    return result(
-      impact(
-        view,
-        pair,
-        manager.getBranch().some((e) => e.type === "compaction"),
-      ),
-    );
+    return result(impact(view, pair, hasCheckpoint(manager)));
   }
   const inspect = /^inspect ([\w-]{1,64})$/.exec(args);
   if (inspect) {
@@ -333,6 +334,6 @@ function previewResult(
   const text = preview(ctx);
   return text ? result(text) : unavailable();
 }
-function hasCheckpoint(ctx: ExtensionContext) {
-  return ctx.sessionManager.getBranch().some((e) => e.type === "compaction");
+function hasCheckpoint(manager: ExtensionContext["sessionManager"]) {
+  return manager.getBranch().some((e) => e.type === "compaction");
 }
