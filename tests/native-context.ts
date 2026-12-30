@@ -138,6 +138,11 @@ async function omits(terminal: NativeTerminal) {
   await waitFor("Working: Omitted");
   await close(terminal);
   await waitFor("a draft");
+  // What the edits did stays in the conversation.
+  assert.match(
+    terminal.screen(),
+    /◆ You edited the context · ~\d+ → ~\d+ message tokens/u,
+  );
   assert.equal(requests.length, before);
   terminal.clear();
   await say(terminal, "third");
@@ -178,6 +183,43 @@ const scenes: Record<string, () => Promise<void>> = {
       await looks(terminal);
       await omits(terminal);
       await summarizes(terminal);
+    });
+  },
+  /** The bar of an edit that no page of the Studio covers. */
+  async moving() {
+    await during(join(home, "moving.jsonl"), async (terminal) => {
+      const { keys, waitFor, screen } = terminal;
+      fixture.bashCall = {
+        description: "Print a lot",
+        command: "seq 1 1500 | tr '\\n' ' '",
+      };
+      await say(terminal, "first");
+      fixture.bashCall = undefined;
+      await say(terminal, "second");
+      await open(terminal);
+      for (let i = 0; i < 3; i++) {
+        keys("j");
+        await Bun.sleep(80);
+      }
+      keys("d");
+      await yes(terminal, "Omit ‹");
+      await waitFor("Working: Omitted");
+      await close(terminal);
+      keys("/hand context undo");
+      await waitFor("› /hand context undo");
+      keys("Enter");
+      await yes(terminal, "Undo: Restore ‹");
+      await waitFor("Loading your edited context");
+      await waitFor(/context [━─]+ \d+%/u);
+      if (process.env.VERBOSE) {
+        console.log(screen());
+      }
+      assert.equal(screen().match(/You edited the context/gu)?.length, 1);
+      // It ends by itself, and both edits are in the conversation.
+      await waitFor(/(You edited the context[^]*){2}/u);
+      await waitFor("Loading your edited context", true);
+      await waitFor(/\? for shortcuts +context/u);
+      assert.equal(screen().match(/You edited the context/gu)?.length, 2);
     });
   },
   async history() {

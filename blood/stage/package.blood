@@ -1,0 +1,7 @@
+/// What an edit of the context looks like: a line about it, and the moving bar. No host.
+Package {
+    name: "stage"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "ink" }]
+}

@@ -79,6 +79,7 @@ async function native() {
         .concat("native-client", "native-failures", "native-sessions")
         .concat("native-launch", "native-reading", "native-reload")
         .concat("native-inputs", "native-compact", "native-context")
+        .concat("native-edits")
         .map(async (test) => {
           const run = Bun.spawn(
             [

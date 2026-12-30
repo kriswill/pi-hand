@@ -40,8 +40,10 @@ fn meter(width: u64, percent: Option<f64>) -> ink.Styled {
     out
 }
 
-/// The model, what a key does now, and the context, over the whole width.
-fn footer_line(width: u64, model: str, hint: str, percent: Option<f64>) -> ink.Styled {
+/// The model, what a key does now, and the context, over the whole width. While an edit
+/// plays, the context is in its bar.
+fn footer_line(width: u64, model: str, hint: str, percent: Option<f64>, metered: bool) -> ink.Styled {
+    if !metered { return ink.Styled.of("$model   $hint", .Muted).shorten(width) }
     let usage = meter(width, percent)
     let room = less(width, usage.width())
     if room < 3 { return usage.shorten(width) }
@@ -66,7 +68,7 @@ fn draw_status(a: App, mut v: tui.View<Msg>) {
             row.push(s[word..], ink.plain(.Muted))
         }
         .Some(s) => row.append(ink.Styled.of(label.one_line(s), if a.chat.shell.is_some() { .Accent } else { .Muted }).shorten(room))
-        .None => row.append(footer_line(room, if a.chat.ready && a.chat.no_model { "/login · Connect provider" } else { engine(a) }, if a.waiting.open || a.chat.commanding() || !a.chat.ready || refuses(a) { "" } else if a.chat.working() { "enter queues a message" } else if a.chat.busy() { "Sending… · Esc stops" } else { "? for shortcuts" }, a.chat.usage))
+        .None => row.append(footer_line(room, if a.chat.ready && a.chat.no_model { "/login · Connect provider" } else { engine(a) }, if a.waiting.open || a.chat.commanding() || !a.chat.ready || refuses(a) { "" } else if a.chat.working() { "enter queues a message" } else if a.chat.busy() { "Sending… · Esc stops" } else { "? for shortcuts" }, a.chat.fullness(), a.playing.is_none()))
     }
     v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, row) }
 }

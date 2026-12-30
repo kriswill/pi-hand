@@ -3,5 +3,5 @@ Package {
     name: "chat"
     version: "0.1.0"
     caps: []
-    deps: [Dep { name: "pi" }, Dep { name: "label" }, Dep { name: "reading" }]
+    deps: [Dep { name: "pi" }, Dep { name: "label" }, Dep { name: "reading" }, Dep { name: "stage" }]
 }

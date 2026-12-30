@@ -206,6 +206,21 @@ test "what is on screen stays when the same session is read again" {
     assert c.entries.len() == 1 && c.entries[0] == .You { text: "edited" }
 }
 
+test "notes stay when a session with calls is read again" {
+    for failed in [false, true] {
+        let c = ready()?
+        let call = "{\"role\":\"assistant\",\"stopReason\":\"toolUse\",\"content\":[{\"type\":\"toolCall\",\"id\":\"1\",\"name\":\"bash\",\"arguments\":{\"command\":\"ls\"}}]}"
+        let out = "{\"role\":\"toolResult\",\"toolCallId\":\"1\",\"toolName\":\"bash\",\"isError\":$failed,\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}"
+        feed(mut c, "{\"type\":\"message_end\",\"message\":$call}")?
+        feed(mut c, "{\"type\":\"tool_execution_end\",\"toolCallId\":\"1\",\"toolName\":\"bash\",\"isError\":$failed}")?
+        feed(mut c, "{\"type\":\"message_end\",\"message\":$out}")?
+        feed(mut c, "{\"type\":\"extension_error\",\"event\":\"e\",\"error\":\"kept\"}")?
+        c.start()
+        session(mut c, "s", "$call,$out")?
+        assert c.entries.len() == 2
+    }
+}
+
 test "history that comes during a run is read again after it" {
     let c = ready()?
     c.start()

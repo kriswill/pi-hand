@@ -136,6 +136,13 @@ try {
 
   terminal.resize(50, 20);
   await terminal.waitFor("Interrupted");
+  if (process.platform !== "win32") {
+    // Another viewer of this terminal says how large its own window is.
+    terminal.keys("\u001b[48;24;140;528;1400t");
+    await Bun.sleep(300);
+    assert.equal(terminal.screen().match(/^›/gmu)?.length, 1);
+    assert.match(terminal.screen().split("\n").at(-2) ?? "", /^─{50}$/u);
+  }
   if (process.platform === "win32") {
     // It only copies there.
     terminal.keys("C-c", "!");

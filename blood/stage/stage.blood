@@ -1,0 +1,153 @@
+/// An edit of the context, as our extension reports it. Agrees with tui/edit-stage.ts and
+/// decodeEdit in src/client-channel.ts.
+namespace stage
+
+/// Pi's estimate of the messages, before and after, and what the model can take.
+@derive(Copy, Eq)
+pub struct Edit { pub model: bool, pub before: u64, pub after: u64, pub window: u64 }
+
+/// JavaScript has no larger whole numbers.
+const MOST: u64 = 9_007_199_254_740_991
+
+/// A malformed report says nothing.
+pub fn decode(payload: str) -> Option<Edit> {
+    if payload.is_empty() || payload.len() > 256 { return .None }
+    let c = std.json.Cursor.new(payload)
+    let actor = (try std.json.Cursor.str_or(c, "actor", "")).ok()?
+    if actor != "model" && actor != "operator" { return .None }
+    let before = ((try std.json.Cursor.opt_u64(c, "before")).ok()?)?
+    let after = ((try std.json.Cursor.opt_u64(c, "after")).ok()?)?
+    let window = ((try std.json.Cursor.opt_u64(c, "window")).ok()?)?
+    if before > MOST || after > MOST || window == 0 || window > MOST { return .None }
+    .Some(Edit { model: actor == "model", before, after, window })
+}
+
+/// A colour with a meaning, or the accent: itself at 0, and nearly white, or black on a light ground, at 1.
+@derive(Copy)
+pub enum Paint { Usual(ink.Ink), Light(f64) }
+
+/// Parts of a row and how each is painted.
+pub struct Row { pub parts: Vec<(str, Paint)> }
+
+fn Row.new() -> Row { Row { parts: [] } }
+fn Row.add(mut r: Row, s: str, paint: Paint) { if !s.is_empty() { r.parts.push((s.clone(), paint)) } }
+
+pub fn Row.text(r: Row) -> str {
+    let out = ""
+    for p in r.parts { out.push(p.0) }
+    out
+}
+
+/// In nanoseconds and in seconds.
+pub const DURATION: u64 = 7_166_666_667
+const LENGTH: f64 = 215.0 / 30.0
+const HIT: f64 = 3.8
+pub const NARROW: u64 = 26
+pub const SHORT: u64 = 14
+
+fn unit(n: f64) -> f64 { std.f64.clamp(n, 0.0, 1.0) }
+fn round(n: f64) -> f64 { (n + 0.5).floor() }
+
+fn size(n: u64) -> str { if n >= 10_000 { "${std.text.fmt_f64_fixed(n.to_f64() / 1000.0, 1)}K" } else { "$n" } }
+
+/// What stays of an edit.
+pub fn line(e: Edit, width: u64, lead: str) -> ink.Styled {
+    let label = if e.model { "The model edited its own context" } else { "You edited the context" }
+    let title = if width >= label.len() + 6 { label } else { "Context edited" }
+    let sizes = "~${size(e.before)} → ~${size(e.after)}"
+    let note = " · $sizes message tokens"
+    let out = ink.Styled.of("$lead◆ $title", .Text)
+    // The dot and the arrow are one column each.
+    if out.width() + ink.Styled.of(note, .Muted).width() <= width { out.push(note, ink.plain(.Muted)) }
+    out.shorten(width)
+}
+
+/// Worth the moving bar. A smaller edit gets only its line.
+pub fn is_large(e: Edit) -> bool { (e.before.to_f64() - e.after.to_f64()).abs() / e.window.to_f64() > 0.005 }
+
+/// Where the bar is at a moment, and how full.
+struct Moment { width: u64, bar: u64, left: i64, edge: u64, level: f64, since: f64, snap: f64, flash: f64, delta: f64 }
+
+fn moment(e: Edit, time: f64, width: u64) -> Moment {
+    let start = unit(e.before.to_f64() / e.window.to_f64())
+    let end = unit(e.after.to_f64() / e.window.to_f64())
+    let since = time - HIT
+    let travel = unit(std.f64.min(time, LENGTH - time) * 3.0)
+    let slide = travel * travel * (3.0 - 2.0 * travel)
+    let bar = std.num.min(width - 17, std.num.min(40, std.num.max(12, (width - 4) / 4)))
+    let home = (width - bar - 16).to_f64()
+    let recoil = std.f64.sin(24.0 * since) * std.f64.exp(-6.0 * std.f64.max(0.0, since))
+    let left = std.f64.max(0.0, round(home * (1.0 - slide) + 2.0 * slide + (if since >= 0.0 { recoil * 1.7 } else { 0.0 })))
+    let pull = std.f64.min(0.025, (1.0 - start) / 2.0) * unit((time - 2.87) / 0.46)
+    let rush = unit((time - 10.0 / 3.0) / (HIT - 10.0 / 3.0))
+    let snap = rush * rush * rush * rush
+    let level = unit(if since < 0.0 { (start + pull) * (1.0 - snap) + end * snap } else { end + 0.026 * recoil })
+    let least = if level > 0.005 { 1.0 } else { 0.0 }
+    let flash = if since < 0.0 { snap } else { std.f64.exp(-since * 6.0) }
+    Moment { width, bar, left: left.to_i64(), edge: std.f64.max(least, round(level * bar.to_f64())).to_u64(), level, since, snap, flash, delta: end - start }
+}
+
+fn Moment.bar_row(m: Moment) -> Row {
+    let out = Row.new()
+    out.add("${std.text.repeat(" ", m.left.to_u64())}context ", .Usual(.Muted))
+    let n = m.bar.to_f64()
+    for i in 0..m.bar {
+        let from_edge = i.to_f64() - m.edge.to_f64()
+        let distance = (from_edge + 0.5).abs()
+        let trail = m.since < 0.0 && m.snap > 0.0 && from_edge * m.delta <= 0.0 && distance < n * m.snap * 0.55
+        if i < m.edge || trail || m.flash > distance * 0.28 { out.add("━", .Light(m.flash * (1.0 - distance / n))) } else { out.add("─", .Usual(.Dim)) }
+    }
+    out.add(" ${round(m.level * 100.0).to_u64()}%", .Light(m.flash))
+    out
+}
+
+/// What flies off the end of the bar when it stops, above it or below.
+fn Moment.sparks(m: Moment, side: f64) -> Row {
+    let out = Row.new()
+    if m.since < 0.0 || m.since > 0.95 { return out }
+    let dots: Vec<Option<(str, f64)>> = []
+    for _ in 0..m.width { dots.push(.None) }
+    let last: u64 = 0
+    for i in 0..12u64 {
+        let t = m.since - (i % 4).to_f64() * 0.022
+        let x = round((m.left + 8 + m.edge.to_i64()).to_f64() + std.f64.cos(i.to_f64() * 2.4 + side) * (1.0 + 32.0 * t)).to_i64()
+        if t >= 0.0 && t < 0.4 + (i % 5).to_f64() * 0.11 && x >= 0 && x < m.width.to_i64() {
+            dots[x.to_u64()] = .Some((if t > 0.55 { "." } else if i % 2 == 1 { "·" } else { "˙" }, 1.0 - t))
+            last = std.num.max(last, x.to_u64() + 1)
+        }
+    }
+    for i in 0..last {
+        match dots[i] {
+            .Some(d) => out.add(d.0, .Light(d.1))
+            .None => out.add(" ", .Usual(.Text))
+        }
+    }
+    out
+}
+
+/// What it says: that an edit is under way, and then what it did.
+fn caption(e: Edit, width: u64, time: f64) -> Row {
+    let out = Row.new()
+    if time >= HIT {
+        line(e, width, " ").parts { s, style => out.add(s, .Usual(style.ink)) }
+        return out
+    }
+    let label = if e.model { "The model is editing its own context" } else { "Loading your edited context" }
+    let title = if label.len() + 3 <= width { label } else { "Editing context" }
+    let pulse = 0.5 - 0.5 * std.f64.cos(time * std.f64.PI * 2.0 / 1.2)
+    out.add(" ", .Usual(.Text))
+    out.add(if pulse > 0.66 { "◆ " } else if pulse > 0.33 { "◈ " } else { "◇ " }, .Light(pulse))
+    let center = time % 3.0 / 3.0 * (title.len() + 10).to_f64() - 5.0
+    for i in 0..title.len() {
+        let d = center - i.to_f64()
+        out.add(title[i..i + 1].clone(), .Light(std.f64.exp(-(d * d) / 16.0)))
+    }
+    out
+}
+
+/// The bar comes in from the right, falls to its new length, and goes back. `time` is in
+/// seconds. The window has to be NARROW columns wide at least.
+pub fn frame(e: Edit, time: f64, width: u64) -> Vec<Row> {
+    let m = moment(e, std.f64.clamp(time, 0.0, LENGTH), std.num.max(width, NARROW))
+    [m.sparks(1.0), caption(e, m.width, std.f64.max(time, 0.0)), m.bar_row(), m.sparks(-1.0)]
+}

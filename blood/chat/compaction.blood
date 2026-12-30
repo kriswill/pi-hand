@@ -81,6 +81,7 @@ fn compaction_ends(mut c: Chat, r: std.json.Cursor) {
     } else {
         // What was full may have room again.
         c.warned = false
+        c.freed = Freed.none()
         note(mut c, match field(r, "result") { .Some(x) => summary(x), .None => "Compaction ended" }, false)
     }
     if text(r, "reason") == "manual" && std.mem.replace(mut c.compact, .None) is .Some(x) { c.compact = .Some(Compacting { reported: true, ..x }) }

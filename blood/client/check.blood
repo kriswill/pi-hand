@@ -88,7 +88,8 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             a.chat.entries.push(.Reply { text, whole: "" })
             image_links(a)
         }
-        "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }).text()]
+        "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }, true).text()]
+        "edit" => check_edit(text, count(c, "width"), count(c, "millis"), string(c, "accent"), yes(c, "light"))
         "working" => ["● ${working_text(text, count(c, "seconds"), chat.Tokens { fresh: count(c, "fresh"), cached: count(c, "cached"), written: count(c, "written"), output: count(c, "output") }, count(c, "width"), yes(c, "stops"))}"]
         "status" => {
             let o = chat.Overview.of(text, std.json.Cursor.new(string(c, "state")))

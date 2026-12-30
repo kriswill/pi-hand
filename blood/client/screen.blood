@@ -132,20 +132,21 @@ fn arrange(mut a: App, width: u16, height: u16) {
     let last = a.width
     a.width = width
     let editor = editor_rows(a, height)
+    if width.to_u64() < stage.NARROW || height.to_u64() < stage.SHORT { end_playing(mut a) }
     a.width = last
     let following = a.list.is_following_tail() || a.width == 0
     let listed = if beside_chat(a) { [] } else { a.menu.rows(width.to_u64(), menu_room(a, height)) }
     let waits = waiting_rows(mut a, width, height)
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
-    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height) + working_rows(a, height) + waits).to_i64(), 1)
+    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height) + working_rows(a, height) + edit_rows(a) + waits).to_i64(), 1)
     lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
 }
 
 /// Where a list of the menu, its place and the status have to fit.
-fn menu_room(a: App, height: u16) -> u64 { less(height.to_u64(), editor_rows(a, height) + staged_rows(a) + working_rows(a, height) + badge_rows(a)) }
+fn menu_room(a: App, height: u16) -> u64 { less(height.to_u64(), editor_rows(a, height) + staged_rows(a) + working_rows(a, height) + edit_rows(a) + badge_rows(a)) }
 
 /// What the waiting prompts take above the prompt.
 fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
@@ -178,9 +179,10 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
         }
         draw_working(a, mut v, working)
         if content < a.rows { v.col(tui.Box { width: .Fill, height: .Fixed((a.rows - content).to_u16()) }) { _ => } }
+        draw_edit(a, mut v)
         if !beside_chat(a) {
             if a.waiting.open {
-                a.waiting.at = a.rows.to_u64() + working + 1
+                a.waiting.at = a.rows.to_u64() + working + edit_rows(a) + 1
                 let rows = compose_list(mut a, v.width(), v.height())
                 let field = field_height(a, v.width(), v.height())
                 draw_list(mut a, mut v, rows, field)

@@ -22,6 +22,8 @@ pub enum Entry {
     Sheet { command: str, rows: Vec<(str, str)> },
     /// The user ran it, with `!`.
     Ran { ran: reading.Ran },
+    /// The context was edited. `said` is how to undo it. Without `edit` nobody measured it.
+    Edited { number: u64, edit: Option<stage.Edit>, said: str },
 }
 
 /// Where a session is, for what the screen says about it.
@@ -143,6 +145,10 @@ pub struct Chat {
     pub wish: Wish,
     /// How full the context is, in percent, if Pi knows.
     pub usage: Option<f64>,
+    /// The newest edit, by its number. The caller takes it.
+    pub edited: Option<(u64, stage.Edit)>,
+    priv edits: u64,
+    priv freed: Freed,
     /// It may have changed since Pi was asked.
     priv used: bool,
     priv ask_stats: str,
@@ -250,7 +256,7 @@ pub struct Command { pub name: str, pub description: str, pub source: str }
 pub fn Chat.new(expected: str) -> Chat {
     Chat {
         entries: [], changed: 0, partial: "", partial_at: 0, starting: false, running: false, stopping: false, ready: false, failed: false,
-        model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
+        model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, edited: .None, edits: 0, freed: Freed.none(), used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, summarizing: false, compact: .None, compacted_since: 0, streaming: false, cut_short: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
         ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
@@ -408,6 +414,7 @@ pub fn Chat.sample(mut c: Chat) {
 fn stats(mut c: Chat, data: std.json.Cursor) {
     if text(data, "sessionId") != c.place.id { return }
     c.usage = .None
+    c.freed.settle()
     if field(data, "contextUsage") is .Some(u) && field(u, "percent") is .Some(p) { c.usage = (try std.json.Cursor.as_f64(p)).ok() }
 }
 
@@ -839,6 +846,8 @@ fn message(mut c: Chat, m: std.json.Cursor) {
 /// Another session is on screen now, or will be once its history has loaded.
 fn enter(mut c: Chat, place: Place) {
     c.usage = .None
+    c.freed = Freed.none()
+    c.edited = .None
     c.weigh = false
     c.ask_weight = ""
     c.warned = false
@@ -900,7 +909,18 @@ fn state(mut c: Chat, data: std.json.Cursor) {
 }
 
 /// What Pi does not have in its history.
-fn is_note(e: Entry) -> bool { e is .Note { .. } | .Alert { .. } | .Sheet { .. } | .Finished { .. } | .Picture { local: true, .. } }
+fn is_note(e: Entry) -> bool { e is .Note { .. } | .Alert { .. } | .Sheet { .. } | .Finished { .. } | .Edited { .. } | .Picture { local: true, .. } }
+
+/// What Pi's history says too. How a call ended comes only while it runs, and that must not
+/// make the two different: all notes would go.
+fn spoken(all: Vec<Entry>) -> Vec<Entry> {
+    all.filter({ e => !is_note(e) }).map { e =>
+        match e {
+            .Tool { id, call } => .Tool { id: id.clone(), call: reading.Call { done: true, status: if call.failed { "" } else { call.status.clone() }, ..call.clone() } }
+            _ => e.clone()
+        }
+    }
+}
 
 /// Pi keeps the script that ran. Where the screen has what the user typed, it stays.
 fn typed(mut c: Chat, old: Vec<Entry>) {
@@ -938,8 +958,7 @@ fn history(mut c: Chat, data: std.json.Cursor) {
     close_calls(mut c, "")
     if !c.simple { unfinished(mut c) }
     typed(mut c, old)
-    let spoken = c.entries.filter { e => !is_note(e) }
-    if !c.moved && old.filter({ e => !is_note(e) }) == spoken {
+    if !c.moved && spoken(old) == spoken(c.entries) {
         c.entries = move old
         return
     }
@@ -1085,7 +1104,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
             stats(mut c, data)
             if !c.ask_weight.is_empty() && text(r, "id") == c.ask_weight {
                 c.ask_weight = ""
-                if c.usage is .Some(p) && text(data, "sessionId") == c.place.id { warn(mut c, p) }
+                if c.fullness() is .Some(p) && text(data, "sessionId") == c.place.id { warn(mut c, p) }
             }
         }
         "get_available_models" => models(mut c, data)
@@ -1185,7 +1204,11 @@ fn can_ask(r: std.json.Cursor) -> bool {
 /// request would leave the extension waiting.
 fn dialog(mut c: Chat, r: std.json.Cursor) {
     match text(r, "method") {
-        "notify" => note(mut c, text(r, "message"), text(r, "notifyType") == "error")
+        "notify" => {
+            let said = text(r, "message")
+            let kind = text(r, "notifyType")
+            if kind == "info" && said.starts_with(SAVED) { context_saved(mut c, said) } else { note(mut c, said, kind == "error") }
+        }
         "setStatus" => {
             let key = text(r, "statusKey")
             if key == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
@@ -1201,6 +1224,7 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
                 "pi-hand:mcp" => c.profile.mcp = said
                 _ => {}
             }
+            if key == "pi-hand:edit-v1" { context_edited(mut c, text(r, "statusText")) }
             if key == "pi-hand:show-v1" { show_picture(mut c, text(r, "statusText")) }
         }
         "select" if text(r, "title") == ASKED => model_asks(mut c, r)
@@ -1259,6 +1283,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
             c.stop = ""
         }
         "message_start" => {
+            if field(r, "message") is .Some(m) && text(m, "role") == "assistant" { c.freed.sent = c.freed.now }
             c.spending = Tokens.none()
             c.phase = "Thinking"
         }
@@ -1279,6 +1304,8 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
             if text(m, "role") == "assistant" {
                 c.spending = Tokens.none()
                 c.spent = c.spent.plus(usage(m))
+                // Pi counts from this reply on, unless it failed.
+                if usage(m) != Tokens.none() && text(m, "stopReason") != "aborted" && text(m, "stopReason") != "error" { c.freed.counted = c.freed.sent }
             }
             message(mut c, m)
         }

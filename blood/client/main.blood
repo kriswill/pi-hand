@@ -100,6 +100,16 @@ fn after_frame(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, s
     }
 }
 
+/// Whoever shows this terminal can say in its input how large it is. Several can at once,
+/// each with a size of its own, as when herdr is open on two computers. Only the system
+/// knows the real one. The runtime has already believed the report, so this has it look.
+fn believes(cols: u32, rows: u32) -> bool needs { std.sys.Process, std.os.Libc } {
+    if std.os.windows() { return true }
+    let .Ok(w) = try std.os.term_winsize(1) else { return true }
+    if w.cols == 0 || w.rows == 0 || (w.cols.to_u32() == cols && w.rows.to_u32() == rows) { return true }
+    (try std.sys.Process.kill(std.sys.Process.pid().to_u64(), std.os.SIGWINCH)).is_err()
+}
+
 /// Many terminals say how large their window is in pixels, and so how large a cell is.
 fn canvas(usual: Canvas) -> Canvas needs { std.os.Libc } {
     let .Ok(w) = try std.os.term_winsize(1) else { return usual }
@@ -159,7 +169,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v); after_frame(mut s, alarm) },
             { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); next } },
-            { mut s, ev, rx => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); next } },
+            { mut s, ev, rx => { if ev is .Resize { cols, rows, .. } && !believes(cols, rows) { return .Redraw }; s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); next } },
         )
         // Only if the terminal ended it: nobody could tell the pictures to go before.
         forget_pictures(mut app)

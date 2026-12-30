@@ -148,6 +148,9 @@ jobs:
       - name: Compare Context Studio with the TypeScript client
         if: ${{ !cancelled() }}
         run: bun tests/native-studio.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Compare how an edit of the context moves
+        if: ${{ !cancelled() }}
+        run: bun tests/native-edits.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
       - name: Compare what replies and tools look like
         if: ${{ !cancelled() }}
         run: bun tests/native-reading.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

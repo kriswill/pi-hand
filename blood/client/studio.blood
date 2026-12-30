@@ -206,8 +206,8 @@ fn draw_drafting(a: App, mut v: tui.View<Msg>) {
 
 /// A click on how full the context is opens it.
 fn on_meter(a: App, col: u64, row: u64) -> bool {
-    if row + 1 != a.height.to_u64() || status(a).is_some() || a.menu.active() || a.waiting.open { return false }
+    if row + 1 != a.height.to_u64() || status(a).is_some() || a.menu.active() || a.waiting.open || a.playing.is_some() { return false }
     let room = std.num.max(less(a.width.to_u64(), 4), 1)
-    let size = meter(room, a.chat.usage).width()
+    let size = meter(room, a.chat.fullness()).width()
     col >= 2 + less(room, size) && col < 2 + room
 }

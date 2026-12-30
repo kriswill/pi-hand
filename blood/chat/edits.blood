@@ -1,0 +1,52 @@
+/// Edits of the context: what the conversation says about each, and how much they free
+/// before the next reply tells. Agrees with displayEdit in tui/events.ts and modelSaved in
+/// tui/view.ts.
+namespace chat
+
+const SAVED: str = "Model context saved: "
+
+fn context_edited(mut c: Chat, payload: str) {
+    let .Some(e) = stage.decode(payload) else { return }
+    c.edits += 1
+    c.entries.push(.Edited { number: c.edits, edit: .Some(e), said: "" })
+    c.edited = .Some((c.edits, e))
+    c.freed.now = std.num.clamp(c.freed.now + e.before.to_i64() - e.after.to_i64(), -MOST_FREED, MOST_FREED)
+    c.freed.window = e.window
+}
+
+const MOST_FREED: i64 = 9_007_199_254_740_991
+
+/// How to undo it comes on its own. It belongs to the edit just before it.
+fn context_saved(mut c: Chat, s: str) {
+    let n = c.entries.len()
+    if n > 0 && c.entries[n - 1].clone() is .Edited { number, edit: .Some(e), said } && e.model && said.is_empty() {
+        c.entries[n - 1] = .Edited { number, edit: .Some(e), said: s.clone() }
+        c.changed = std.num.min(c.changed, n - 1)
+        return
+    }
+    // Pi could not measure it, or it freed nothing.
+    c.edits += 1
+    c.entries.push(.Edited { number: c.edits, edit: .None, said: s.clone() })
+}
+
+/// Tokens that edits have freed and Pi's count does not know yet: it starts from what the
+/// last reply reported. `sent` were known when the reply being written was asked for, and
+/// `counted` when the last whole one was.
+@derive(Copy, Eq)
+struct Freed { now: i64, sent: i64, counted: i64, window: u64 }
+
+fn Freed.none() -> Freed { Freed { now: 0, sent: 0, counted: 0, window: 1 } }
+
+/// Pi has counted again.
+fn Freed.settle(mut f: Freed) {
+    f.now -= f.counted
+    f.sent -= f.counted
+    f.counted = 0
+}
+
+/// How full the context is for the next request, in percent, if Pi knows.
+pub fn Chat.fullness(c: Chat) -> Option<f64> {
+    let p = c.usage?
+    if c.freed.now == 0 { return .Some(p) }
+    .Some(std.f64.max(p - c.freed.now.to_f64() * 100.0 / c.freed.window.to_f64(), 0.0))
+}

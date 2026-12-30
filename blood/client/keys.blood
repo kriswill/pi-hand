@@ -6,6 +6,7 @@ pub fn update(mut a: App, move msg: Msg) -> tui.Action {
     let before = (a.chat.ready, a.chat.busy(), a.chat.shell.is_some(), a.loading, a.chat.pending())
     let next = receive(mut a, msg)
     watch_question(mut a)
+    watch_edits(mut a)
     // What the hint waited for has come.
     if before.0 != a.chat.ready || before.1 != a.chat.busy() || (before.2 && a.chat.shell.is_none()) || (before.3 != 0 && a.loading == 0) || (before.4 && !a.chat.pending()) { a.chat.hint = "" }
     next
@@ -22,6 +23,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
                 a.chat.apply(pi.Frame { kind, line })
                 if reply { answered(mut a) }
             }
+            if aborted == .Some(true) { end_playing(mut a) }
             observe(mut a, aborted)
         }
         .Ended { reason } => {

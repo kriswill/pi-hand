@@ -9,6 +9,7 @@ fn elapsed(a: App) -> f64 { less(a.now, a.chat.since()).to_f64() / SECOND.to_f64
 
 /// When the line looks different by itself. 0 while nothing works.
 pub fn next_beat(a: App) -> u64 {
+    if a.playing.is_some() { return a.now + FRAME }
     if !a.chat.working() || a.ended.is_some() || (a.chat.asked.is_some() && !beside_chat(a)) { return 0 }
     if a.motion { return a.now + TENTH }
     a.now + SECOND - less(a.now, a.chat.since()) % SECOND
