@@ -46,6 +46,13 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 - **Cause:** `ready` in `tui/submit.ts` does not look at `session.setting`.
 - **In Blood:** the prompt waits until Pi has answered.
 
+## 6. A `!` command after a reply locks that turn’s results
+
+- **Shows:** run any command with `!` right after a reply. From then on nothing from that turn can be omitted or summarized: `pictx` and Context Studio say “its turn did not finish”. In one session that was 353 KiB.
+- **To see it:** append a finished turn, a `bashExecution` message and the next prompt to a session, and call `readView`. `pairs` is empty. Without the `bashExecution` it has the command.
+- **Cause:** `completedPairs` in `src/context/inventory.ts` looks only at the message just before the next prompt, and expects the model’s reply there.
+- **In Blood:** the same, since the rule is in the extension in `src/`, which stays TypeScript.
+
 ## In Pi, not here
 
 `tests/native-reading.ts` compares replies in both clients. These differences come from Markdown in `@earendil-works/pi-tui`, which today’s client uses. The native client does not have them.
