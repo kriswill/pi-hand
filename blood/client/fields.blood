@@ -25,8 +25,8 @@ fn draw_text(mut v: tui.View<Msg>, key: str, s: tui.TextInputState, hint: str, w
             after.push(line[cut..])
         }
     }
-    shown.set_text(after.replace("\t", " "))
-    let _ = shown.replace_range(0, 0, before.replace("\t", " "))
+    shown.set_text(as_planned(after.replace("\t", " "), v.width_method))
+    let _ = shown.replace_range(0, 0, as_planned(before.replace("\t", " "), v.width_method))
     tui.text_input(mut v, key, mut shown, hint, .{ width: .Fill, height: .Fixed(height.to_u16()) })
 }
 

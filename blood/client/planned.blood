@@ -1,0 +1,55 @@
+/// Terminals do not agree on how wide some characters are: a sign with U+FE0F, a skin tone,
+/// several emoji joined to one, half-width kana with a voiced mark. Blood knows by which rule
+/// this one goes. The layout has one rule for all, `label.width`, and this makes them agree.
+namespace client
+
+/// Every character as wide as the layout has planned: with a space after one that is
+/// narrower here, and without what would make another wider.
+fn as_planned(s: str, method: ui.tokens.WidthMethod) -> str {
+    if !label.any(s, { c => c > 126 }) { return s.clone() }
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let next = std.text.next_grapheme(s, at)
+        let room = label.width(s[at..next])
+        let end = next
+        while ui.tokens.cluster_width_with(s, at, end, method) > room {
+            let before = std.text.char_start_before(s, end)
+            if before <= at { break }
+            end = before
+        }
+        let wide = ui.tokens.cluster_width_with(s, at, end, method)
+        // Some give the mark a column all the same, where a space would then replace it.
+        if wide < room && full_kana(s[at..next]) is .Some(c) {
+            if std.text.Char.check(c) is .Some(ok) { out.push_char(ok) }
+            at = next
+            continue
+        }
+        out.push(s[at..end])
+        if wide < room { out.push(std.text.repeat(" ", room - wide)) }
+        at = next
+    }
+    out
+}
+
+/// From U+FF66 to U+FF9D.
+const FULL: str = "ヲァィゥェォャュョッーアイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワン"
+
+/// バ for ﾊﾞ: as wide, and the same in every terminal.
+fn full_kana(s: str) -> Option<u32> {
+    let first = std.text.decode_char(s, 0)
+    if first.c < 0xff66 || first.c > 0xff9d || first.len >= s.len() { return .None }
+    let mark = std.text.decode_char(s, first.len)
+    if first.len + mark.len != s.len() { return .None }
+    let c = std.text.decode_char(FULL, (first.c - 0xff66).to_u64() * 3).c
+    // The voiced one follows the plain one, and after ハ to ホ comes one more.
+    let has_h = c >= 0x30cf && c <= 0x30db
+    if mark.c == 0xff9f { return if has_h { .Some(c + 2) } else { .None } }
+    if mark.c != 0xff9e { return .None }
+    match c {
+        0x30a6 => .Some(0x30f4)
+        0x30ef => .Some(0x30f7)
+        0x30f2 => .Some(0x30fa)
+        _ => if has_h || (c >= 0x30ab && c <= 0x30c8 && c != 0x30c3) { .Some(c + 1) } else { .None }
+    }
+}

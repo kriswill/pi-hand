@@ -129,7 +129,28 @@ pub fn one_line(s: str) -> str {
     out
 }
 
-pub fn width(s: str) -> u64 { std.text.str_width(s) }
+/// Columns that it takes. A half-width voiced mark, as in ﾊﾞ and ﾊﾟ, joins what is before it but
+/// has a column of its own in Ghostty, and in Pi.
+pub fn width(s: str) -> u64 {
+    if !any(s, is_voiced) { return std.text.str_width(s) }
+    let out: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let end = std.text.next_grapheme(s, at)
+        out += letter(s[at..end])
+        at = end
+    }
+    out
+}
+
+fn is_voiced(c: u32) -> bool { c == 0xff9e || c == 0xff9f }
+
+/// The same for one character with all that belongs to it.
+pub fn letter(g: str) -> u64 {
+    let wide = std.text.grapheme_width(g)
+    let first = if g.is_empty() { 0 } else { std.text.decode_char(g, 0).len }
+    if wide == 1 && any(g[first..], is_voiced) { 2 } else { wide }
+}
 
 /// The characters that lie completely in `size` columns from column `from`.
 fn columns(s: str, from: u64, size: u64) -> str {
@@ -138,7 +159,7 @@ fn columns(s: str, from: u64, size: u64) -> str {
     let col: u64 = 0
     while at < s.len() && col < from + size {
         let end = std.text.next_grapheme(s, at)
-        let wide = std.text.grapheme_width(s[at..end])
+        let wide = letter(s[at..end])
         if col >= from && col + wide <= from + size { out.push(s[at..end]) }
         col += wide
         at = end

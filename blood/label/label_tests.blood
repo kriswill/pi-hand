@@ -34,3 +34,8 @@ test "text full of beginnings of sequences is read in one go" {
     assert words(std.text.repeat("a ", 300_000)).len() == 300_000
     assert words("  a\n b\t") == ["a", "b"] && words("").is_empty()
 }
+
+test "a half-width voiced mark has a column of its own" {
+    assert width("ﾊﾞﾅﾅ") == 4 && width("ﾊﾟ") == 2 && width("ﾞ") == 1 && width("バ") == 2 && width("a⚠️") == 3
+    assert cut("ﾊﾞﾅﾅ", 3) == "ﾊﾞ…" && cut("ﾊﾞﾅﾅ", 2) == "…"
+}

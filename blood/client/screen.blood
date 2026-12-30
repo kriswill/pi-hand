@@ -27,7 +27,8 @@ fn wordmark(a: App, mut v: tui.View<Msg>) {
 }
 
 fn spans(a: App, mut v: tui.View<Msg>, row: ink.Styled) {
-    row.links { s, style, url => v.link_span(terminal.sanitize(s), if url.starts_with("\u{1}") { "" } else { url }, styled(a, style)) }
+    let method = v.width_method
+    row.links { s, style, url => v.link_span(as_planned(terminal.sanitize(s), method), if url.starts_with("\u{1}") { "" } else { url }, styled(a, style)) }
 }
 
 /// One row of a unit, with its copy buttons on the right.
@@ -208,9 +209,9 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
         if keys > 0 { draw_keys(a, mut v, keys) }
         for r in listed {
             v.row(tui.Box { width: .Fill }) { mut v =>
-                v.text_untrusted(r.bright, .{ bold: r.selected })
+                v.text_untrusted(as_planned(r.bright, v.width_method), .{ bold: r.selected })
                 if r.swatch is .Some(hex) && !a.mono { v.text("■■ ", .{ foreground: ui.tokens.PackedColor.hex(hex) }) }
-                v.text_untrusted(r.faint, .{ dim: !r.selected, bold: r.selected })
+                v.text_untrusted(as_planned(r.faint, v.width_method), .{ dim: !r.selected, bold: r.selected })
             }
             // For the whole row. Inside, it would only be for the text drawn last.
             if r.item is .Some(item) { v.on_click(.Picked { item }) }

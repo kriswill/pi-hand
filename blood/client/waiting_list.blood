@@ -467,7 +467,7 @@ fn draw_list(mut a: App, mut v: tui.View<Msg>, rows: Vec<Vec<Piece>>, field: u64
             for p in rows[i] {
                 if p.text.is_empty() { continue }
                 v.row(tui.Box {}) { mut v =>
-                    v.rich(.{}) { mut v => v.span(terminal.sanitize(p.text), styled(a, p.style)) }
+                    v.rich(.{}) { mut v => v.span(as_planned(terminal.sanitize(p.text), v.width_method), styled(a, p.style)) }
                     if p.press is .Some(what) { v.on_click(.Waiting { what }) }
                 }
             }

@@ -69,6 +69,42 @@ async function model(root: string) {
   await stop();
 }
 
+const demo = (reply: string) => [
+  process.execPath,
+  join(import.meta.dir, "../dev/native-demo.ts"),
+  resolve(client),
+  reply,
+];
+/** Terminals disagree about the width of these. The frame around them stays straight. */
+async function wide(program: string, work: string) {
+  const words = [
+    "ﾊﾞﾅﾅ ｶﾞｷﾞ ﾊﾟﾝ",
+    "バナナ",
+    "⚠️ ❤️ ✔️",
+    "☝🏽 ✌🏽 👍🏽",
+    "⌚︎ ☎︎",
+  ].concat(["👨‍👩‍👧‍👦 👩‍💻 🏳️‍🌈", "🇯🇵 1️⃣", "plain"]);
+  const reply = join(work, "wide.md");
+  const rows = words.map((word, i) => `| row${i} | ${word} | end |`);
+  writeFileSync(reply, ["| a | b | c |", "|---|---|---|", ...rows].join("\n"));
+  const { must, end } = terminal(program);
+  await must({ do: "start", command: demo(reply), cols: 60, rows: 40 });
+  await must({ do: "wait", text: "? for shortcuts" });
+  await must({ do: "type", text: "ﾊﾞ ☝🏽 go" });
+  await must({ do: "wait", text: "☝🏽" });
+  await must({ do: "keys", keys: ["Enter"] });
+  await must({ do: "wait", text: "Worked for" });
+  await must({ do: "rest" });
+  const { cells } = readFrame(await must({ do: "frame" }));
+  const edges = cells
+    .map((row) => row.flatMap((run) => run.texts))
+    .filter((row) => row.join("").includes(" row"))
+    .map((row) => row.flatMap((text, i) => (text === "│" ? [i] : [])).join());
+  assert.equal(edges.length, words.length);
+  assert.deepEqual([...new Set(edges)], edges.slice(0, 1));
+  await end();
+}
+
 const work = mkdtempSync(join(tmpdir(), "hand-blootty-"));
 try {
   const reply = join(work, "reply.md");
@@ -78,12 +114,7 @@ try {
   const { ask, must, end } = terminal(blootty);
   await must({
     do: "start",
-    command: [
-      process.execPath,
-      join(import.meta.dir, "../dev/native-demo.ts"),
-      resolve(client),
-      reply,
-    ],
+    command: demo(reply),
     cols: 80,
     rows: 30,
   });
@@ -159,7 +190,9 @@ try {
   assert.equal((await must({ do: "leave" })).ended, 0);
   assert.equal(await end(), 0);
   // `pi-hand:tty` is not there on Windows, nor is sh.
+  // The old console there has widths of its own.
   if (!windows) {
+    await wide(blootty, work);
     await model(work);
   }
   console.log("Blootty: keys, mouse, pictures, copying and sizes passed.");

@@ -109,7 +109,7 @@ fn tokens(s: str, from: u64, to: u64) -> Vec<Token> {
         let next = std.num.min(std.text.next_grapheme(s, at), to)
         let part = s[at..next]
         let kind: Kind = if part == " " { .Space } else if part.len() > 1 && label.any(part, { c => label.is_ideographic(c) }) { .Single } else { .Word }
-        let wide = std.text.grapheme_width(part)
+        let wide = label.letter(part)
         let n = out.len()
         if n > 0 && kind != .Single && out[n - 1].kind == kind {
             out[n - 1].to = next
@@ -137,7 +137,7 @@ fn rows(s: str, from: u64, to: u64, size: u64, mut out: Vec<(u64, u64)>) {
             let at = t.from
             while at < t.to {
                 let next = std.num.min(std.text.next_grapheme(s, at), t.to)
-                let wide = std.text.grapheme_width(s[at..next])
+                let wide = label.letter(s[at..next])
                 if used + wide > size && at > start {
                     out.push((start, trimmed(s, start, at)))
                     start = at
