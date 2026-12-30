@@ -1,0 +1,273 @@
+/// A screen as Ghostty has it. It answers what a program asks its terminal, and remembers
+/// what the program copied instead of touching a clipboard.
+namespace blootty
+
+/// What came back from the last bytes. It lives in a box that the callbacks find.
+struct Heard { answers: std.bytes.Bytes, copied: Vec<Copy>, bells: u64, size: SizeReport }
+
+@derive(std.Eq)
+pub struct Copy { place: str, mime: str, data: Vec<u8> }
+
+@derive(Copy)
+pub struct Screen { priv t: u64, priv heard: u64, cols: u16, rows: u16, cell_w: u16, cell_h: u16 }
+
+@derive(std.Eq)
+pub struct Cell { text: str, wide: bool, fg: Option<Rgb>, bg: Option<Rgb>, bold: bool, italic: bool, faint: bool, inverse: bool, hidden: bool, strike: bool, underline: bool }
+
+/// Where a picture is, from column and row 0, and which part of it, in pixels.
+@derive(std.Eq, Copy)
+pub struct Shown { id: u32, col: i32, row: i32, cols: u32, rows: u32, width: u32, height: u32, x: u32, y: u32, w: u32, h: u32, file_w: u32, file_h: u32 }
+
+const USERDATA: i32 = 0
+const WRITE_PTY: i32 = 1
+const BELL: i32 = 2
+const SIZE: i32 = 6
+const SCHEME: i32 = 7
+const DEVICE: i32 = 8
+const FOREGROUND: i32 = 11
+const BACKGROUND: i32 = 12
+const IMAGES: i32 = 15
+const ESCAPES: i32 = 19
+const ESCAPES_KITTY: i32 = 20
+const COPIED: i32 = 26
+/// For pictures, and for one escape sequence.
+const MOST: u64 = 268_435_456
+
+fn hear(at: u64, work: (mut Heard) -> ()) {
+    let .Some(h) = std.hot.try_box_take<Heard>(at) else { return }
+    work(mut h)
+    let _ = std.hot.try_box_put(at, move h)
+}
+
+@c_fn("blootty_answer")
+fn answered(t: u64, at: u64, data: [u8]) { hear(at) { mut h => h.answers.push_bytes(data) } }
+
+@c_fn("blootty_bell")
+fn rang(t: u64, at: u64) { hear(at) { mut h => h.bells += 1 } }
+
+@c_fn("blootty_size")
+fn sized(t: u64, at: u64, mut out: SizeReport) -> bool {
+    let size = SizeReport {}
+    hear(at) { mut h => size = h.size }
+    out = size
+    true
+}
+
+/// Dark, like the colours below.
+@c_fn("blootty_scheme")
+fn schemed(t: u64, at: u64, mut out: i32) -> bool {
+    out = 1
+    true
+}
+
+/// The same answer as Ghostty: a VT220 with colours.
+@c_fn("blootty_device")
+fn described(t: u64, at: u64, mut out: Device) -> bool {
+    let features: [u16; 64] = [0u16; 64]
+    features[0] = 22
+    out = Device { level: 62, features, count: 1, kind: 1, firmware: 10 }
+    true
+}
+
+fn bytes_at(t: Text) -> Vec<u8> needs { Ghostty } {
+    if t.at == 0 || t.len == 0 || t.len > MOST { return [] }
+    let out: Vec<u8> = std.Vec.filled(t.len, 0u8)
+    let _ = Ghostty.copy_out(mut out[..], t.at, t.len)
+    out
+}
+
+/// An address and a length, one after the other.
+fn text_in(raw: [u8], at: u64) -> Text { Text { at: std.bytes.load_u64_le(raw, at), len: std.bytes.load_u64_le(raw, at + 8) } }
+
+@c_fn("blootty_copied")
+fn copied(t: u64, at: u64, write: ClipboardWrite) -> i32 {
+    let place = match write.location { 1 => "selection", 2 => "primary", _ => "clipboard" }
+    // Nothing at all empties it.
+    if write.count == 0 { hear(at) { mut h => h.copied.push(Copy { place: place.clone(), mime: "", data: [] }) } }
+    provide { Ghostty } {
+        for i in 0..write.count {
+            let raw = bytes_at(Text { at: write.contents + i * 32, len: 32 })
+            if raw.len() < 32 { continue }
+            let mime = std.text.from_utf8_lossy(bytes_at(text_in(raw[..], 0))[..])
+            let data = bytes_at(text_in(raw[..], 16))
+            hear(at) { mut h => h.copied.push(Copy { place: place.clone(), mime: mime.clone(), data: data.clone() }) }
+        }
+    }
+    0
+}
+
+@c_fn("blootty_png")
+fn decoded(at: u64, allocator: u64, file: [u8], mut out: Decoded) -> bool {
+    let .Ok(picture) = try image.decode(file, image.Caps { max_pixels: 50_000_000, max_chunks: 1_000_000 }) else { return false }
+    let n = picture.pixels.len()
+    provide { Ghostty } {
+        let memory = Ghostty.alloc(allocator, n)
+        if memory == 0 { return false }
+        let _ = Ghostty.copy_in(memory, picture.pixels[..], n)
+        out = Decoded { width: picture.w, height: picture.h, data: memory, len: n }
+    }
+    true
+}
+
+/// None if the library has no memory.
+pub fn Screen.open(cols: u16, rows: u16, cell_w: u16, cell_h: u16) -> Option<Screen> needs { Ghostty } {
+    let t: u64 = 0
+    if Ghostty.terminal(0, mut t, TerminalOptions { cols, rows, max_scrollback: 0 }) != 0 || t == 0 { return .None }
+    let heard = std.hot.box_new(Heard { answers: std.bytes.Bytes.new(), copied: [], bells: 0, size: SizeReport {} })
+    let s = Screen { t, heard, cols, rows, cell_w, cell_h }
+    let _ = Ghostty.sys(1, Ghostty.on_png().raw())
+    let _ = Ghostty.set(t, USERDATA, heard)
+    let _ = Ghostty.set(t, WRITE_PTY, Ghostty.on_answer().raw())
+    let _ = Ghostty.set(t, BELL, Ghostty.on_bell().raw())
+    let _ = Ghostty.set(t, SIZE, Ghostty.on_size().raw())
+    let _ = Ghostty.set(t, SCHEME, Ghostty.on_scheme().raw())
+    let _ = Ghostty.set(t, DEVICE, Ghostty.on_device().raw())
+    let _ = Ghostty.set(t, COPIED, Ghostty.on_copied().raw())
+    for option in [IMAGES, ESCAPES, ESCAPES_KITTY] {
+        let most = MOST
+        let _ = Ghostty.set_number(t, option, mut most)
+    }
+    let _ = Ghostty.set_color(t, FOREGROUND, Rgb { r: 218, g: 218, b: 218 })
+    let _ = Ghostty.set_color(t, BACKGROUND, Rgb { r: 14, g: 14, b: 14 })
+    s.resize(cols, rows)
+    .Some(s)
+}
+
+pub fn Screen.close(s: Screen) needs { Ghostty } {
+    Ghostty.free(s.t)
+    let _ = std.hot.try_box_take<Heard>(s.heard)
+}
+
+pub fn Screen.resize(mut s: Screen, cols: u16, rows: u16) needs { Ghostty } {
+    s.cols = cols
+    s.rows = rows
+    let size = SizeReport { rows, cols, cell_w: s.cell_w.to_u32(), cell_h: s.cell_h.to_u32() }
+    hear(s.heard) { mut h => h.size = size }
+    let _ = Ghostty.resize(s.t, cols, rows, size.cell_w, size.cell_h)
+}
+
+/// What the program wrote.
+pub fn Screen.feed(s: Screen, bytes: [u8]) needs { Ghostty } { Ghostty.write(s.t, bytes) }
+
+/// What the terminal has to say to the program since the last time.
+pub fn Screen.answers(s: Screen) -> Vec<u8> {
+    let out: Vec<u8> = []
+    hear(s.heard) { mut h =>
+        out = h.answers.view_of().to_vec()
+        h.answers.clear()
+    }
+    out
+}
+
+/// What the program copied since the last time, and how often it rang.
+pub fn Screen.copied(s: Screen) -> Vec<Copy> {
+    let out: Vec<Copy> = []
+    hear(s.heard) { mut h => out = std.mem.take(mut h.copied) }
+    out
+}
+
+pub fn Screen.bells(s: Screen) -> u64 {
+    let out: u64 = 0
+    hear(s.heard) { mut h => out = std.mem.replace(mut h.bells, 0) }
+    out
+}
+
+/// A private mode, as in `CSI ? 2026 h`.
+pub fn Screen.mode(s: Screen, mode: u16) -> bool needs { Ghostty } {
+    let on = false
+    Ghostty.mode(s.t, mode, mut on) == 0 && on
+}
+
+fn Screen.number(s: Screen, what: i32) -> u16 needs { Ghostty } {
+    let n: u16 = 0
+    let _ = Ghostty.number(s.t, what, mut n)
+    n
+}
+
+/// From 0. None while it is hidden.
+pub fn Screen.cursor(s: Screen) -> Option<(u16, u16)> needs { Ghostty } {
+    let on = false
+    if Ghostty.flag(s.t, 7, mut on) != 0 || !on { return .None }
+    .Some((s.number(3), s.number(4)))
+}
+
+pub fn Screen.title(s: Screen) -> str needs { Ghostty } {
+    let at = Text {}
+    if Ghostty.text(s.t, 12, mut at) != 0 { return "" }
+    std.text.from_utf8_lossy(bytes_at(at)[..])
+}
+
+pub fn Screen.grid(s: Screen) -> Vec<Vec<Cell>> needs { Ghostty } {
+    let out: Vec<Vec<Cell>> = []
+    let (state, rows, cells): (u64, u64, u64) = (0, 0, 0)
+    if Ghostty.state(0, mut state) != 0 { return out }
+    defer Ghostty.state_free(state)
+    if Ghostty.rows(0, mut rows) != 0 { return out }
+    defer Ghostty.rows_free(rows)
+    if Ghostty.cells(0, mut cells) != 0 { return out }
+    defer Ghostty.cells_free(cells)
+    if Ghostty.state_update(state, s.t) != 0 || Ghostty.state_rows(state, 4, mut rows) != 0 { return out }
+    while Ghostty.rows_next(rows) {
+        if Ghostty.row_cells(rows, 3, mut cells) != 0 { break }
+        let row: Vec<Cell> = []
+        while Ghostty.cells_next(cells) { row.push(cell(cells)) }
+        out.push(move row)
+    }
+    out
+}
+
+/// The second half of a wide character has no text, and is not a space.
+fn cell(c: u64) -> Cell needs { Ghostty } {
+    let style = CellStyle {}
+    let _ = Ghostty.cell_style(c, 2, mut style)
+    let (raw, kind): (u64, i32) = (0, 0)
+    if Ghostty.cell_raw(c, 1, mut raw) == 0 { let _ = Ghostty.cell_kind(raw, 3, mut kind) }
+    let text = cell_text(c)
+    Cell { text: if text.is_empty() && kind != 2 { " " } else { text }, wide: kind == 1, fg: cell_color(c, 6), bg: cell_color(c, 5), bold: style.bold, italic: style.italic, faint: style.faint, inverse: style.inverse, hidden: style.invisible, strike: style.strike, underline: style.underline != 0 }
+}
+
+fn cell_color(c: u64, what: i32) -> Option<Rgb> needs { Ghostty } {
+    let rgb = Rgb {}
+    if Ghostty.cell_color(c, what, mut rgb) == 0 { .Some(rgb) } else { .None }
+}
+
+fn cell_text(c: u64) -> str needs { Ghostty } {
+    // First only how long it is.
+    let room = Room { at: 0, cap: 0 }
+    let _ = Ghostty.cell_text(c, 9, mut room)
+    if room.len == 0 || room.len > 4096 { return "" }
+    let memory = Ghostty.alloc(0, room.len)
+    if memory == 0 { return "" }
+    let n = room.len
+    room = Room { at: memory, cap: n }
+    let text = if Ghostty.cell_text(c, 9, mut room) == 0 { std.text.from_utf8_lossy(bytes_at(Text { at: memory, len: room.len })[..]) } else { "" }
+    Ghostty.give_back(0, memory, n)
+    text
+}
+
+pub fn Screen.lines(s: Screen) -> Vec<str> needs { Ghostty } {
+    s.grid().map { row =>
+        let line = ""
+        for c in row { line.push(c.text) }
+        line.trim_end()
+    }
+}
+
+pub fn Screen.pictures(s: Screen) -> Vec<Shown> needs { Ghostty } {
+    let out: Vec<Shown> = []
+    let (graphics, p): (u64, u64) = (0, 0)
+    if Ghostty.handle(s.t, 30, mut graphics) != 0 || Ghostty.placements(0, mut p) != 0 { return out }
+    defer Ghostty.placements_free(p)
+    if Ghostty.placements_of(graphics, 1, mut p) != 0 { return out }
+    while Ghostty.placements_next(p) {
+        let (id, file_w, file_h): (u32, u32, u32) = (0, 0, 0)
+        let _ = Ghostty.placement_number(p, 1, mut id)
+        let picture = Ghostty.image(graphics, id)
+        let at = Placement {}
+        if picture == 0 || Ghostty.placement(p, picture, s.t, mut at) != 0 || !at.visible { continue }
+        let _ = Ghostty.image_number(picture, 3, mut file_w)
+        let _ = Ghostty.image_number(picture, 4, mut file_h)
+        out.push(Shown { id, col: at.col, row: at.row, cols: at.cols, rows: at.rows, width: at.width, height: at.height, x: at.x, y: at.y, w: at.w, h: at.h, file_w, file_h })
+    }
+    out
+}

@@ -1,0 +1,32 @@
+namespace blootty
+
+fn bytes(b: Option<Vec<u8>>) -> str { match b { .Some(v) => std.text.from_utf8_lossy(v[..]), .None => "none" } }
+
+test "keys are what Ghostty sends, also in the modes of a program" {
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(20, 5, 10, 20) else { assert false; return }
+        let plain: Vec<(str, str)> = [("Enter", "\r"), ("escape", "\u{1b}"), ("Tab", "\t"), ("shift+Tab", "\u{1b}[Z"), ("Up", "\u{1b}[A"), ("ctrl+c", "\u{3}"), ("ctrl+o", "\u{f}"), ("a", "a"), ("A", "A"), ("é", "é"), ("/", "/"), ("?", "?"), ("+", "+"), ("F1", "\u{1b}OP"), ("F7", "\u{1b}[18~"), ("PageUp", "\u{1b}[5~"), ("alt+Enter", "\u{1b}\r"), ("space", " "), ("alt+b", "\u{1b}b"), ("alt+B", "\u{1b}B"), ("alt+1", "\u{1b}1"), ("alt+.", "\u{1b}."), ("ctrl+_", "\u{1f}"), ("ctrl+^", "\u{1e}"), ("ctrl+@", "\u{0}"), ("shift+a", "A"), ("backspace", "\u{7f}"), ("delete", "\u{1b}[3~"), ("shift+Up", "\u{1b}[1;2A"), ("hyper+x", "none"), ("nothing", "none")]
+        for (name, want) in plain { assert "$name ${bytes(s.key(name))}" == "$name $want" }
+        assert std.text.from_utf8_lossy(s.text("Hi 你\n")[..]) == "Hi 你\r"
+        print(s, "\u{1b}[?1h")
+        assert bytes(s.key("Up")) == "\u{1b}OA"
+        // The keyboard protocol of Kitty.
+        print(s, "\u{1b}[>1u")
+        assert bytes(s.key("escape")) == "\u{1b}[27u" && bytes(s.key("ctrl+c")) == "\u{1b}[99;5u" && bytes(s.key("a")) == "a"
+        s.close()
+    }
+}
+
+test "the mouse and pasted text only as the program takes them" {
+    provide { Ghostty } {
+        let .Some(s) = Screen.open(20, 5, 10, 20) else { assert false; return }
+        assert bytes(s.mouse(.Press, "left", 3, 1)) == ""
+        print(s, "\u{1b}[?1002h\u{1b}[?1006h")
+        assert bytes(s.mouse(.Press, "left", 3, 1)) == "\u{1b}[<0;4;2M" && bytes(s.mouse(.Release, "left", 3, 1)) == "\u{1b}[<0;4;2m"
+        assert bytes(s.mouse(.Press, "up", 0, 0)) == "\u{1b}[<64;1;1M" && bytes(s.mouse(.Press, "side", 0, 0)) == "none"
+        assert std.text.from_utf8_lossy(s.pasted("a\nb")[..]) == "a\rb"
+        print(s, "\u{1b}[?2004h")
+        assert std.text.from_utf8_lossy(s.pasted("a\u{1b}b")[..]) == "\u{1b}[200~a b\u{1b}[201~"
+        s.close()
+    }
+}

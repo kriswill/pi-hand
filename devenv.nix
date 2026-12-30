@@ -66,6 +66,28 @@ let
     exec ${blood}/libexec/blood/blood "$@"
   '';
 
+  # For blood/blootty alone, which links Ghostty's library and Blood's own pty. Blood takes the C
+  # code of a package only if the headers of the compiler and the C library are in the same
+  # folder as the compiler, and nixpkgs has them elsewhere. Apple's SDK it takes as it is.
+  bloottyCompiler =
+    let
+      clang = if pkgs.stdenv.hostPlatform.isDarwin then pkgs.stdenv.cc else pkgs.llvmPackages.clang;
+    in
+    pkgs.runCommand "blootty-cc" { } ''
+      mkdir -p $out/bin $out/lib/clang
+      cp -RL ${clang}/resource-root $out/lib/clang/resources
+      chmod u+w $out/lib/clang/resources
+      ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux "cp -RL ${lib.getDev pkgs.stdenv.cc.libc}/include $out/lib/clang/resources/libc"}
+      cat > $out/bin/clang <<EOF
+      #!${pkgs.runtimeShell}
+      case " \$* " in *" -print-resource-dir "*) echo $out/lib/clang/resources; exit ;; esac
+      export NIX_CFLAGS_COMPILE="\$NIX_CFLAGS_COMPILE -resource-dir=$out/lib/clang/resources${lib.optionalString pkgs.stdenv.hostPlatform.isLinux " -isystem $out/lib/clang/resources/libc"}"
+      export NIX_LDFLAGS="\$NIX_LDFLAGS -L${lib.getDev pkgs.libghostty-vt}/lib"
+      exec ${clang}/bin/clang "\$@"
+      EOF
+      chmod +x $out/bin/clang
+    '';
+
   # Zed builds its Blood extension with Rust. Nothing else here needs it.
   overlay = builtins.fetchTarball {
     url = "https://codeload.github.com/oxalica/rust-overlay/tar.gz/59def1d7dacad833286281f8bfa4c8da6a549088";
@@ -119,7 +141,10 @@ in
     blood
     pkgs.nixd
     rust
-  ] ++ lib.optional (analyzerArchives ? ${system}) analyzer;
+  ]
+  ++ lib.optional (analyzerArchives ? ${system}) analyzer
+  # Blood links with it. On a Mac it is the shell's own compiler already.
+  ++ lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.llvmPackages.clang;
 
   env = {
     # Never switch to, or download, a compiler other than this one.
@@ -131,9 +156,17 @@ in
     # WebAssembly, but native Blood builds need the wrapper's SDK paths.
     BLOOD_WASM_CC = "${pkgs.llvmPackages.clang-unwrapped}/bin/clang";
     BLOOD_WASM_LD = "${pkgs.llvmPackages.lld}/bin/wasm-ld";
+    BLOOTTY_CC = "${bloottyCompiler}/bin/clang";
   };
 
   scripts = {
+    # A terminal without a window, for tests: see docs/DEVELOPMENT.md.
+    blootty.exec = ''
+      set -eu
+      mkdir -p "$DEVENV_STATE/blootty"
+      (cd "$DEVENV_ROOT/blood/blootty" && BLOOD_CC="$BLOOTTY_CC" blood build blootty.main -o "$DEVENV_STATE/blootty/blootty") >&2
+      exec "$DEVENV_STATE/blootty/blootty"
+    '';
     # What .zed/settings.json starts. Upstream has no analyzer for ARM Linux yet.
     blood-lsp.exec = if analyzerArchives ? ${system} then ''
       exec ${analyzer}/bin/blood-analyzer

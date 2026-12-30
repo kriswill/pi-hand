@@ -1,0 +1,240 @@
+/// `blootty`: one JSON object per line on standard input, and one per line back. The first
+/// starts a program: `{"do":"start","command":["top"],"cols":90,"rows":20}`. See
+/// docs/DEVELOPMENT.md for the others.
+namespace blootty
+
+/// A value of another kind than it has to be is refused, not guessed.
+fn string(c: std.json.Cursor, key: str) -> str fails { std.json.Bad } { std.json.Cursor.str_or(c, key, "")? }
+fn count(c: std.json.Cursor, key: str, usual: u64) -> u64 fails { std.json.Bad } { std.json.Cursor.u64_or(c, key, usual)? }
+fn yes(c: std.json.Cursor, key: str) -> bool fails { std.json.Bad } { std.json.Cursor.bool_or(c, key, false)? }
+
+fn strings(c: std.json.Cursor, key: str) -> Vec<str> fails { std.json.Bad } {
+    let out: Vec<str> = []
+    let .Some(all) = std.json.Cursor.opt_field(c, key)? else { return out }
+    let rest = all
+    while std.json.Cursor.next_elem(mut rest)? is .Some(x) { out.push(std.json.Cursor.as_str(x)?) }
+    out
+}
+
+fn pairs(c: std.json.Cursor, key: str) -> Vec<(str, str)> fails { std.json.Bad } {
+    let out: Vec<(str, str)> = []
+    let .Some(all) = std.json.Cursor.opt_field(c, key)? else { return out }
+    let rest = all
+    while std.json.Cursor.next_field(mut rest)? is .Some(f) { out.push((std.text.from_utf8_lossy(f.key_raw), std.json.Cursor.as_str(f.value)?)) }
+    out
+}
+
+/// The whole line, and nothing after it.
+fn request(line: str) -> std.json.Cursor fails { std.json.Bad } {
+    let c = std.json.Cursor.new(line)
+    let rest = std.json.Cursor.new(line)
+    std.json.Cursor.skip_value(mut rest)?
+    if !std.json.Cursor.at_end(rest) { let _ = std.json.Cursor.as_null(rest)? }
+    c
+}
+
+fn quoted(s: str) -> str { std.json.encode<str>(s) }
+fn listed(all: Vec<str>) -> str { "[${std.text.join(all, ",")}]" }
+fn refuse(why: str) -> str { "{\"error\":${quoted(why)}}" }
+
+const DONE: str = "{\"ok\":true}"
+
+/// A size that a terminal can have.
+fn side(c: std.json.Cursor, key: str, usual: u64) -> u16 fails { std.json.Bad } { std.num.clamp(count(c, key, usual)?, 1, 1000).to_u16() }
+
+fn start_of(c: std.json.Cursor) -> Start fails { std.json.Bad } {
+    Start { command: strings(c, "command")?, cwd: string(c, "cwd")?, env: pairs(c, "env")?, cols: side(c, "cols", 80)?, rows: side(c, "rows", 24)?, cell_w: side(c, "cell_width", 10)?, cell_h: side(c, "cell_height", 20)? }
+}
+
+fn color(c: Option<Rgb>) -> str { match c { .Some(rgb) => "[${rgb.r},${rgb.g},${rgb.b}]", .None => "null" } }
+
+/// Cells that look the same are one run: its column, its text and what is special about it.
+fn runs(row: Vec<Cell>) -> str {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < row.len() {
+        let text = ""
+        let end = at
+        while end < row.len() && alike(row[at], row[end]) {
+            text.push(row[end].text)
+            end += 1
+        }
+        let c = row[at].clone()
+        let marks: Vec<str> = []
+        for (on, name) in [(c.bold, "bold"), (c.italic, "italic"), (c.faint, "faint"), (c.inverse, "inverse"), (c.hidden, "hidden"), (c.strike, "strike"), (c.underline, "underline")] { if on { marks.push(quoted(name)) } }
+        out.push("{\"at\":$at,\"cells\":${end - at},\"text\":${quoted(text)},\"fg\":${color(c.fg)},\"bg\":${color(c.bg)},\"marks\":${listed(marks)}}")
+        at = end
+    }
+    listed(out)
+}
+
+/// The second half of a wide character looks like the first.
+fn alike(a: Cell, b: Cell) -> bool {
+    a.fg == b.fg && a.bg == b.bg && a.bold == b.bold && a.italic == b.italic && a.faint == b.faint && a.inverse == b.inverse && a.hidden == b.hidden && a.strike == b.strike && a.underline == b.underline
+}
+
+fn Session.shown(s: Session) -> str needs { Ghostty } {
+    let cursor = match s.screen.cursor() { .Some((x, y)) => "[$x,$y]", .None => "null" }
+    let ended = match s.ended { .Some(e) => match e.code() { .Some(n) => "$n", .None => "\"stopped\"" }, .None => "null" }
+    "{\"cols\":${s.screen.cols},\"rows\":${s.screen.rows},\"title\":${quoted(s.screen.title())},\"cursor\":$cursor,\"ended\":$ended,\"lines\":${listed(s.screen.lines().map { l => quoted(l) })}}"
+}
+
+fn placed(p: Shown) -> str { "{\"id\":${p.id},\"col\":${p.col},\"row\":${p.row},\"cols\":${p.cols},\"rows\":${p.rows},\"width\":${p.width},\"height\":${p.height},\"source\":[${p.x},${p.y},${p.w},${p.h}],\"file\":[${p.file_w},${p.file_h}]}" }
+
+const PATIENCE: u64 = 10_000
+
+/// The screen, and why it is not what was asked for.
+fn Session.not_yet(s: Session, why: str) -> str needs { Ghostty } { "{\"error\":${quoted(why)},\"screen\":${s.shown()}}" }
+
+fn Session.sent(mut s: Session, bytes: Vec<u8>, stop: std.sync.Atomic<u64>) -> str needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    match s.send(bytes, PATIENCE, stop) { .None => DONE, .Some(why) => refuse(why) }
+}
+
+fn Session.clicked(mut s: Session, c: std.json.Cursor, stop: std.sync.Atomic<u64>) -> str needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } fails { std.json.Bad } {
+    let action = std.json.Cursor.str_or(c, "action", "click")?
+    let what: Mouse = match action { "release" => .Release, "move" => .Move, "press" | "click" => .Press, _ => return refuse("Mouse actions are click, press, release and move") }
+    let (col, row) = (std.num.min(count(c, "col", 0)?, 9999).to_u16(), std.num.min(count(c, "row", 0)?, 9999).to_u16())
+    if col >= s.screen.cols || row >= s.screen.rows { return refuse("The screen has ${s.screen.cols} columns and ${s.screen.rows} rows, from 0") }
+    // With a button it is a drag.
+    let button = std.json.Cursor.str_or(c, "button", if what == .Move { "" } else { "left" })?
+    let .Some(out) = s.screen.mouse(what, button, col, row) else { return refuse("Unknown button: $button") }
+    if action == "click" && button != "up" && button != "down" { out.append_cloned(s.screen.mouse(.Release, button, col, row) ?? []) }
+    if out.is_empty() { refuse("The program does not listen to that") } else { s.sent(out, stop) }
+}
+
+fn copy_text(x: Copy) -> str { "{\"to\":${quoted(x.place)},\"type\":${quoted(x.mime)},\"text\":${quoted(std.text.from_utf8_lossy(x.data[..]))}}" }
+
+fn Session.answer(mut s: Session, c: std.json.Cursor, stop: std.sync.Atomic<u64>) -> str needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } fails { std.json.Bad } {
+    let most = count(c, "timeout", PATIENCE)?
+    match string(c, "do")? {
+        "type" => s.sent(s.screen.text(string(c, "text")?), stop)
+        "paste" => s.sent(s.screen.pasted(string(c, "text")?), stop)
+        "raw" => s.sent(std.bytes.of_str(string(c, "text")?), stop)
+        "keys" => {
+            let out: Vec<u8> = []
+            for name in strings(c, "keys")? { match s.screen.key(name) { .Some(b) => out.append_cloned(b), .None => return refuse("Unknown key: $name") } }
+            s.sent(out, stop)
+        }
+        "mouse" => s.clicked(c, stop)?
+        "resize" => {
+            s.resize(side(c, "cols", s.screen.cols.to_u64())?, side(c, "rows", s.screen.rows.to_u64())?)
+            DONE
+        }
+        "wait" => {
+            let (text, absent) = (string(c, "text")?, yes(c, "absent")?)
+            if text.is_empty() { return refuse("Say which text to wait for") }
+            if s.wait(text, absent, most, stop) { s.shown() } else { s.not_yet("Waited for ${if absent { "no " } else { "" }}$text") }
+        }
+        "rest" => if s.rest(count(c, "quiet", 200)?, most, stop) { s.shown() } else { s.not_yet("The program never comes to rest") }
+        "leave" => if s.leave(most, stop) { s.shown() } else { s.not_yet("The program is still running") }
+        "screen" => s.shown()
+        "cells" => "{\"rows\":${listed(s.screen.grid().map { row => runs(row) })}}"
+        "pictures" => "{\"pictures\":${listed(s.screen.pictures().map { p => placed(p) })}}"
+        // Never on the clipboard of this computer.
+        "copied" => "{\"copied\":${listed(std.mem.take(mut s.copied).map { x => copy_text(x) })},\"bells\":${s.screen.bells()}}"
+        "start" => refuse("A program runs already")
+        x => refuse("Unknown request: $x")
+    }
+}
+
+fn Session.reply(mut s: Session, line: str, stop: std.sync.Atomic<u64>) -> str needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let done: Result<str, std.json.Bad> = try { s.answer(request(line)?, stop)? }
+    match done { .Ok(said) => said, .Err(bad) => refuse(std.json.Bad.format(bad)) }
+}
+
+fn say(line: str) -> bool needs { std.sys.Stdio } { (try std.sys.Stdio.write_out("$line\n")).is_ok() }
+
+/// Lines of standard input, until it ends.
+fn read_requests(requests: std.sync.Channel<str>) needs { std.sys.Stdio } {
+    // A character can come in two parts.
+    let line: Vec<u8> = []
+    let into = std.bytes.Bytes.new()
+    loop {
+        into.clear()
+        let n = try std.sys.Stdio.read_in(mut into)
+        if n is .Err(_) || into.is_empty() { break }
+        let all = into.view_of()
+        for i in 0..all.len() {
+            if all[i] != '\n' {
+                line.push(all[i])
+                continue
+            }
+            if requests.send(std.text.from_utf8_lossy(line[..])).is_err() { return }
+            line.clear()
+        }
+    }
+    // The last one may come without a new line.
+    if !line.is_empty() { let _ = requests.send(std.text.from_utf8_lossy(line[..])) }
+    std.sync.Channel.close(requests)
+}
+
+/// Whoever ends blootty also ends the program, even one that does not mind a hangup.
+fn hear_signals(stop: std.sync.Atomic<u64>) needs { std.sys.Signals } {
+    let .Ok(watcher) = try std.sys.Signals.open([.Term, .Int, .Hup]) else { return }
+    let _ = try std.sys.Signals.wait(watcher, .None)
+    stop.store(1, .Release)
+    let _ = try std.sys.Signals.close(move watcher)
+}
+
+/// The program goes on while nobody asks anything.
+fn serve(requests: std.sync.Channel<str>, stop: std.sync.Atomic<u64>) -> u8 needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock, std.sys.Stdio } {
+    let first = try std.sync.Channel.recv(requests)
+    let .Ok(line) = first else { return 0 }
+    let asked: Result<Start, std.json.Bad> = try {
+        let c = request(line)?
+        if string(c, "do")? != "start" {
+            let _ = say(refuse("The first request is start"))
+            return 2
+        }
+        start_of(c)?
+    }
+    let how: Start = match asked {
+        .Ok(how) => how
+        .Err(bad) => {
+            let _ = say(refuse(std.json.Bad.format(bad)))
+            return 2
+        }
+    }
+    match begin(how) {
+        .Err(why) => {
+            let _ = say(refuse(why))
+            1
+        }
+        .Ok(s) => {
+            let open = say(DONE)
+            while open && !over(stop) {
+                // Before the last of them is taken.
+                let last = std.sync.Channel.is_closed(requests)
+                // After its end there is nothing to do but wait for the next request.
+                let next: Option<str> = if s.ended.is_some() { std.sync.Channel.recv_timeout(requests, 50 * MILLI).ok() } else { std.sync.Channel.try_recv(requests).ok() }
+                if next is .Some(line) {
+                    open = say(s.reply(line, stop))
+                } else {
+                    if last { break }
+                    s.pump()
+                }
+            }
+            finish(move s)
+            0
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } { provide { std.tasks.PoolTasks, std.os.Libc, Ghostty, pty.PtySys } { run() } }
+
+fn run() -> u8 needs { std.sys.Host, std.tasks.Tasks, std.os.Libc, Ghostty, pty.PtySys } {
+    let requests = std.sync.Channel.new<str>(0)
+    let stop = std.sync.Atomic.new(0u64)
+    let code: u8 = 0
+    scope {
+        let reader = fork { read_requests(requests) }
+        let ear = fork { hear_signals(stop) }
+        code = serve(requests, stop)
+        // It may still wait for a line.
+        std.sys.Process.exit(code)
+        std.tasks.Task.join_ok(move reader)
+        std.tasks.Task.join_ok(move ear)
+    }
+    std.sync.Channel.release(move requests)
+    code
+}

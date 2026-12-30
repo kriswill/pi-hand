@@ -1,0 +1,165 @@
+/// The part of ghostty/vt.h that we call. A handle is a u64, and so is a pointer that only
+/// Ghostty reads.
+namespace blootty
+
+@repr(C) @derive(Copy)
+struct TerminalOptions { cols: u16, rows: u16, max_scrollback: u64 }
+
+@repr(C) @derive(Copy)
+struct Text { at: u64 = 0, len: u64 = 0 }
+
+@repr(C) @derive(Copy)
+struct Room { at: u64, cap: u64, len: u64 = 0 }
+
+@repr(C) @derive(Copy)
+struct SizeReport { rows: u16 = 0, cols: u16 = 0, cell_w: u32 = 0, cell_h: u32 = 0 }
+
+@repr(C)
+struct Device { level: u16, features: [u16; 64], count: u64, kind: u16 = 0, firmware: u16 = 0, rom: u16 = 0, unit: u32 = 0 }
+
+@repr(C) @derive(Copy)
+struct ClipboardWrite { size: u64 = 0, location: i32 = 0, contents: u64 = 0, count: u64 = 0 }
+
+@repr(C) @derive(Copy)
+struct Content { mime: Text, data: Text }
+
+@repr(C) @derive(Copy)
+struct Decoded { width: u32 = 0, height: u32 = 0, data: u64 = 0, len: u64 = 0 }
+
+@repr(C) @derive(Copy)
+struct StyleColor { tag: i32 = 0, value: u64 = 0 }
+
+@repr(C)
+struct CellStyle {
+    size: u64 = 72
+    fg: StyleColor = StyleColor {}
+    bg: StyleColor = StyleColor {}
+    line: StyleColor = StyleColor {}
+    bold: bool = false
+    italic: bool = false
+    faint: bool = false
+    blink: bool = false
+    inverse: bool = false
+    invisible: bool = false
+    strike: bool = false
+    over: bool = false
+    underline: i32 = 0
+}
+
+@repr(C) @derive(Copy, std.Eq)
+struct Rgb { r: u8 = 0, g: u8 = 0, b: u8 = 0 }
+
+@repr(C) @derive(Copy)
+struct Placement {
+    size: u64 = 56
+    width: u32 = 0
+    height: u32 = 0
+    cols: u32 = 0
+    rows: u32 = 0
+    col: i32 = 0
+    row: i32 = 0
+    visible: bool = false
+    x: u32 = 0
+    y: u32 = 0
+    w: u32 = 0
+    h: u32 = 0
+}
+
+@repr(C) @derive(Copy)
+struct MouseSize { size: u64 = 40, screen_w: u32, screen_h: u32, cell_w: u32, cell_h: u32, top: u32 = 0, bottom: u32 = 0, right: u32 = 0, left: u32 = 0 }
+
+@repr(C) @derive(Copy)
+struct Point { x: f32, y: f32 }
+
+extern service Ghostty {
+    fn terminal(allocator: u64, mut out: u64, move options: TerminalOptions) -> i32 = "ghostty_terminal_new"
+    fn free(t: u64) = "ghostty_terminal_free"
+    fn resize(t: u64, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -> i32 = "ghostty_terminal_resize"
+    fn write(t: u64, bytes: [u8]) = "ghostty_terminal_vt_write"
+    fn mode(t: u64, mode: u16, mut out: bool) -> i32 = "ghostty_terminal_mode_get"
+    /// The value is a function, or our own number for `userdata`.
+    fn set(t: u64, option: i32, value: u64) -> i32 = "ghostty_terminal_set"
+    fn set_number(t: u64, option: i32, mut value: u64) -> i32 = "ghostty_terminal_set"
+    fn set_color(t: u64, option: i32, value: Rgb) -> i32 = "ghostty_terminal_set"
+    fn number(t: u64, what: i32, mut out: u16) -> i32 = "ghostty_terminal_get"
+    fn flag(t: u64, what: i32, mut out: bool) -> i32 = "ghostty_terminal_get"
+    fn text(t: u64, what: i32, mut out: Text) -> i32 = "ghostty_terminal_get"
+    fn handle(t: u64, what: i32, mut out: u64) -> i32 = "ghostty_terminal_get"
+    fn sys(option: i32, value: u64) -> i32 = "ghostty_sys_set"
+    fn alloc(allocator: u64, len: u64) -> u64 = "ghostty_alloc"
+    fn give_back(allocator: u64, at: u64, len: u64) = "ghostty_free"
+
+    fn state(allocator: u64, mut out: u64) -> i32 = "ghostty_render_state_new"
+    fn state_free(s: u64) = "ghostty_render_state_free"
+    fn state_update(s: u64, t: u64) -> i32 = "ghostty_render_state_update"
+    fn state_rows(s: u64, what: i32, mut rows: u64) -> i32 = "ghostty_render_state_get"
+    fn rows(allocator: u64, mut out: u64) -> i32 = "ghostty_render_state_row_iterator_new"
+    fn rows_free(r: u64) = "ghostty_render_state_row_iterator_free"
+    fn rows_next(r: u64) -> bool = "ghostty_render_state_row_iterator_next"
+    fn row_cells(r: u64, what: i32, mut cells: u64) -> i32 = "ghostty_render_state_row_get"
+    fn cells(allocator: u64, mut out: u64) -> i32 = "ghostty_render_state_row_cells_new"
+    fn cells_free(c: u64) = "ghostty_render_state_row_cells_free"
+    fn cells_next(c: u64) -> bool = "ghostty_render_state_row_cells_next"
+    fn cell_style(c: u64, what: i32, mut out: CellStyle) -> i32 = "ghostty_render_state_row_cells_get"
+    fn cell_color(c: u64, what: i32, mut out: Rgb) -> i32 = "ghostty_render_state_row_cells_get"
+    fn cell_raw(c: u64, what: i32, mut out: u64) -> i32 = "ghostty_render_state_row_cells_get"
+    fn cell_kind(raw: u64, what: i32, mut out: i32) -> i32 = "ghostty_cell_get"
+    fn cell_text(c: u64, what: i32, mut out: Room) -> i32 = "ghostty_render_state_row_cells_get"
+
+    fn placements(allocator: u64, mut out: u64) -> i32 = "ghostty_kitty_graphics_placement_iterator_new"
+    fn placements_free(p: u64) = "ghostty_kitty_graphics_placement_iterator_free"
+    fn placements_of(graphics: u64, what: i32, mut p: u64) -> i32 = "ghostty_kitty_graphics_get"
+    fn placements_next(p: u64) -> bool = "ghostty_kitty_graphics_placement_next"
+    fn placement_number(p: u64, what: i32, mut out: u32) -> i32 = "ghostty_kitty_graphics_placement_get"
+    fn placement(p: u64, image: u64, t: u64, mut out: Placement) -> i32 = "ghostty_kitty_graphics_placement_render_info"
+    fn image(graphics: u64, id: u32) -> u64 = "ghostty_kitty_graphics_image"
+    fn image_number(image: u64, what: i32, mut out: u32) -> i32 = "ghostty_kitty_graphics_image_get"
+    fn image_data(image: u64, what: i32, mut out: u64) -> i32 = "ghostty_kitty_graphics_image_get"
+
+    fn key_encoder(allocator: u64, mut out: u64) -> i32 = "ghostty_key_encoder_new"
+    fn key_encoder_free(e: u64) = "ghostty_key_encoder_free"
+    fn key_encoder_follow(e: u64, t: u64) = "ghostty_key_encoder_setopt_from_terminal"
+    fn key_encoder_option(e: u64, option: i32, mut value: i32) = "ghostty_key_encoder_setopt"
+    fn key_encode(e: u64, event: u64, mut out: [u8], mut n: u64) -> i32 = "ghostty_key_encoder_encode"
+    fn key(allocator: u64, mut out: u64) -> i32 = "ghostty_key_event_new"
+    fn key_free(k: u64) = "ghostty_key_event_free"
+    fn key_action(k: u64, action: i32) = "ghostty_key_event_set_action"
+    fn key_code(k: u64, code: i32) = "ghostty_key_event_set_key"
+    fn key_mods(k: u64, mods: u16) = "ghostty_key_event_set_mods"
+    fn key_consumed(k: u64, mods: u16) = "ghostty_key_event_set_consumed_mods"
+    fn key_text(k: u64, text: [u8]) = "ghostty_key_event_set_utf8"
+    fn key_plain(k: u64, codepoint: u32) = "ghostty_key_event_set_unshifted_codepoint"
+
+    fn mouse_encoder(allocator: u64, mut out: u64) -> i32 = "ghostty_mouse_encoder_new"
+    fn mouse_encoder_free(e: u64) = "ghostty_mouse_encoder_free"
+    fn mouse_encoder_follow(e: u64, t: u64) = "ghostty_mouse_encoder_setopt_from_terminal"
+    fn mouse_encoder_size(e: u64, option: i32, size: MouseSize) = "ghostty_mouse_encoder_setopt"
+    fn mouse_encoder_held(e: u64, option: i32, mut held: bool) = "ghostty_mouse_encoder_setopt"
+    fn mouse_encode(e: u64, event: u64, mut out: [u8], mut n: u64) -> i32 = "ghostty_mouse_encoder_encode"
+    fn mouse(allocator: u64, mut out: u64) -> i32 = "ghostty_mouse_event_new"
+    fn mouse_free(m: u64) = "ghostty_mouse_event_free"
+    fn mouse_action(m: u64, action: i32) = "ghostty_mouse_event_set_action"
+    fn mouse_button(m: u64, button: i32) = "ghostty_mouse_event_set_button"
+    fn mouse_mods(m: u64, mods: u16) = "ghostty_mouse_event_set_mods"
+    fn mouse_at(m: u64, move at: Point) = "ghostty_mouse_event_set_position"
+    fn paste(mut text: [u8], bracketed: bool, mut out: [u8], mut n: u64) -> i32 = "ghostty_paste_encode"
+
+    /// Memory of Ghostty, from and to ours.
+    fn copy_in(to: u64, @ptr from: [u8], n: u64) -> u64 = "memcpy"
+    fn copy_out(@ptr mut to: [u8], from: u64, n: u64) -> u64 = "memcpy"
+
+    @c_symbol("blootty_answer")
+    fn on_answer() -> std.ffi.CFn<fn(u64, u64, [u8])>
+    @c_symbol("blootty_bell")
+    fn on_bell() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("blootty_size")
+    fn on_size() -> std.ffi.CFn<fn(u64, u64, mut SizeReport) -> bool>
+    @c_symbol("blootty_device")
+    fn on_device() -> std.ffi.CFn<fn(u64, u64, mut Device) -> bool>
+    @c_symbol("blootty_scheme")
+    fn on_scheme() -> std.ffi.CFn<fn(u64, u64, mut i32) -> bool>
+    @c_symbol("blootty_copied")
+    fn on_copied() -> std.ffi.CFn<fn(u64, u64, ClipboardWrite) -> i32>
+    @c_symbol("blootty_png")
+    fn on_png() -> std.ffi.CFn<fn(u64, u64, [u8], mut Decoded) -> bool>
+}

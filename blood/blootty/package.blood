@@ -1,0 +1,18 @@
+/// A terminal without a window, to test programs in: its own pty, and Ghostty's library
+/// for the screen. Not a member of the workspace, because only the devenv shell has that
+/// library. Never shipped. See docs/DEVELOPMENT.md.
+Package {
+    name: "blootty"
+    version: "0.1.0"
+    entry: "blootty.main"
+    deps: [
+        Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "pty", source: .Blood, allow_ffi: true }
+    ]
+    ffi: Ffi {
+        symbols: ["ghostty_*", "blootty_*", "memcpy"]
+        common: Link { libs: ["ghostty-vt"] }
+        macos: Link { libs: ["c++"] }
+        linux: Link { libs: ["stdc++"] }
+    }
+}

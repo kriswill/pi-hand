@@ -1,0 +1,111 @@
+// blootty, our own terminal, drives the native client on real Pi. Run by
+// scripts/blood-build.ts, which builds both.
+import assert from "node:assert/strict";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { objectJSON } from "../src/values.ts";
+import type { JsonObject } from "../src/values.ts";
+import { removeFolder } from "./native-terminal.ts";
+
+const [client] = process.argv.slice(2);
+const blootty = process.env.BLOOTTY;
+if (!client || !blootty) {
+  throw Error("usage: BLOOTTY=blootty native-blootty.ts CLIENT");
+}
+/** Asks one thing after the other. */
+function terminal(program: string) {
+  const child = Bun.spawn([program], {
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  const reader = child.stdout.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  async function answer() {
+    while (!rest.includes("\n")) {
+      const { value, done } = await reader.read();
+      assert.ok(!done, "The terminal has ended");
+      rest += decoder.decode(value, { stream: true });
+    }
+    const end = rest.indexOf("\n");
+    const line = rest.slice(0, end);
+    rest = rest.slice(end + 1);
+    return objectJSON(line);
+  }
+  async function ask(request: JsonObject) {
+    void child.stdin.write(`${JSON.stringify(request)}\n`);
+    await child.stdin.flush();
+    return answer();
+  }
+  return {
+    ask,
+    must: async (request: JsonObject) => {
+      const got = await ask(request);
+      assert.equal(got.error, undefined, JSON.stringify(got));
+      return got;
+    },
+    end: async () => {
+      await child.stdin.end();
+      return child.exited;
+    },
+  };
+}
+function lines(screen: JsonObject) {
+  assert.ok(Array.isArray(screen.lines));
+  return screen.lines.map(String);
+}
+
+const work = mkdtempSync(join(tmpdir(), "hand-blootty-"));
+try {
+  const reply = join(work, "reply.md");
+  const formula = String.raw`\frac{a}{b}`;
+  writeFileSync(reply, `A formula:\n\n$$${formula}$$\n\nThe end\n`);
+  const { ask, must, end } = terminal(blootty);
+  await must({
+    do: "start",
+    command: [
+      process.execPath,
+      join(import.meta.dir, "../dev/native-demo.ts"),
+      resolve(client),
+      reply,
+    ],
+    cols: 80,
+    rows: 30,
+  });
+  await must({ do: "wait", text: "? for shortcuts" });
+  await must({ do: "type", text: "Explain ü你" });
+  await must({ do: "wait", text: "Explain ü你" });
+  await must({ do: "keys", keys: ["Enter"] });
+  await must({ do: "wait", text: "Worked for" });
+  await must({ do: "wait", text: "svg ⧉" });
+  const shown = lines(await must({ do: "rest" }));
+  const { pictures } = await must({ do: "pictures" });
+  assert.ok(Array.isArray(pictures) && pictures.length === 1);
+  const row = shown.findIndex((line) => line.includes("latex ⧉"));
+  const col = (shown[row] ?? "").indexOf("latex ⧉");
+  await must({ do: "mouse", col, row });
+  await must({ do: "wait", text: "Sent latex" });
+  assert.deepEqual(await must({ do: "copied" }), {
+    copied: [{ to: "clipboard", type: "text/plain", text: formula }],
+    bells: 0,
+  });
+  await must({ do: "resize", cols: 50, rows: 16 });
+  const small = await must({ do: "rest" });
+  assert.equal(lines(small).length, 16);
+  assert.equal(
+    (await ask({ do: "keys", keys: ["no key"] })).error,
+    "Unknown key: no key",
+  );
+  assert.match(
+    String((await ask({ do: "wait", text: "never", timeout: 50 })).error),
+    /never/u,
+  );
+  await must({ do: "keys", keys: ["ctrl+c"] });
+  assert.equal((await must({ do: "leave" })).ended, 0);
+  assert.equal(await end(), 0);
+  console.log("Blootty: keys, mouse, pictures, copying and sizes passed.");
+} finally {
+  await removeFolder(work);
+}

@@ -1,0 +1,162 @@
+/// A program in its own pty, with a Screen for its terminal.
+namespace blootty
+
+linear struct Session {
+    p: pty.Pty,
+    screen: Screen,
+    ended: Option<pty.ExitStatus>,
+    /// What the program has not taken yet.
+    outgoing: Vec<u8>,
+    /// When something last went either way, and how much the program has written.
+    busy_at: u64,
+    wrote: u64,
+    copied: Vec<Copy>,
+}
+
+struct Start { command: Vec<str>, cwd: str, env: Vec<(str, str)>, cols: u16, rows: u16, cell_w: u16, cell_h: u16 }
+
+/// Set when blootty itself has to end.
+fn over(stop: std.sync.Atomic<u64>) -> bool { stop.load(.Acquire) != 0 }
+
+/// What a terminal that takes pictures sets. A multiplexer around us is not around it.
+fn terminal_env(more: Vec<(str, str)>) -> pty.EnvPolicy {
+    let set: Vec<(str, str)> = [("TERM", "xterm-256color"), ("TERM_PROGRAM", "ghostty"), ("COLORTERM", "truecolor")]
+    set.append_cloned(more)
+    .Overlay { set, unset: ["TMUX", "STY", "NO_COLOR", "KITTY_WINDOW_ID", "WEZTERM_PANE", "HC_TERMINAL_ID"] }
+}
+
+/// The system takes no more pixels than that.
+fn pixels(cells: u16, each: u16) -> u16 { std.num.min(cells.to_u32() * each.to_u32(), 65535).to_u16() }
+
+fn window(cols: u16, rows: u16, cell_w: u16, cell_h: u16) -> pty.WinSize { pty.WinSize { rows, cols, xpixel: pixels(cols, cell_w), ypixel: pixels(rows, cell_h) } }
+
+fn begin(s: Start) -> Result<Session, str> needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    if s.command.is_empty() { return .Err("A command is missing") }
+    let args = s.command[1..].to_vec()
+    let .Some(screen) = Screen.open(s.cols, s.rows, s.cell_w, s.cell_h) else { return .Err("Ghostty has no memory") }
+    let .Ok(p) = try pty.Pty.spawn(s.command[0], args[..], pty.SpawnOptions { cwd: s.cwd.clone(), env: terminal_env(s.env), size: window(s.cols, s.rows, s.cell_w, s.cell_h) }) else {
+        screen.close()
+        return .Err("Could not start ${s.command[0]}")
+    }
+    // A program that does not read must not stop us from reading what it writes.
+    if pty.Pty.wait_handle(p).as_raw_fd() is .Some(fd) { let _ = try std.os.fcntl_nonblocking(fd, true) }
+    .Ok(Session { p: move p, screen, ended: .None, outgoing: [], busy_at: std.sys.Clock.now(), wrote: 0, copied: [] })
+}
+
+const LOOK: i64 = 5
+
+/// Gives the program what it takes now, takes what it writes, for a few milliseconds at
+/// most, and answers its questions.
+fn Session.pump(mut s: Session) needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    if s.ended.is_some() { return }
+    s.give()
+    let read = s.take(if s.outgoing.is_empty() { LOOK } else { 1 })
+    if read is .Some(n) && n > 0 { return }
+    s.ended = pty.Pty.try_wait(mut s.p)
+    if s.ended.is_some() {
+        // Its last words may have come since.
+        while s.take(0) is .Some(n) && n > 0 {}
+    } else if read.is_none() {
+        // It has closed its terminal, and goes on.
+        std.time.sleep(std.time.millis(LOOK))
+    }
+}
+
+/// How much it wrote. None if nothing can come any more.
+fn Session.take(mut s: Session, millis: i64) -> Option<u64> needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let into = std.bytes.Bytes.new()
+    let read = try pty.Pty.read_within(mut s.p, mut into, std.time.millis(millis))
+    if into.is_empty() { return if read.is_err() || pty.Pty.is_eof(s.p) { .None } else { .Some(0) } }
+    s.screen.feed(into.view_of())
+    s.busy_at = std.sys.Clock.now()
+    s.wrote += into.len()
+    s.copied.append_cloned(s.screen.copied())
+    s.outgoing.append_cloned(s.screen.answers())
+    .Some(into.len())
+}
+
+fn Session.give(mut s: Session) needs { pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let at: u64 = 0
+    while at < s.outgoing.len() {
+        let n = (try pty.Pty.write_some(mut s.p, s.outgoing[at..std.num.min(at + 4096, s.outgoing.len())])).ok() ?? 0
+        if n == 0 { break }
+        at += n
+        s.busy_at = std.sys.Clock.now()
+    }
+    if at > 0 { s.outgoing = s.outgoing[at..].to_vec() }
+}
+
+const MILLI: u64 = 1_000_000
+/// Longer than anybody waits.
+const HOUR: u64 = 3_600_000
+
+fn until(millis: u64) -> u64 needs { std.sys.Clock } { std.sys.Clock.now() + std.num.min(millis, HOUR) * MILLI }
+
+/// Until the program has taken it all. What it does not take in time is dropped.
+fn Session.send(mut s: Session, bytes: Vec<u8>, most: u64, stop: std.sync.Atomic<u64>) -> Option<str> needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    if s.ended.is_some() { return .Some("The program has ended") }
+    s.outgoing.append_cloned(bytes)
+    s.busy_at = std.sys.Clock.now()
+    let end = until(most)
+    s.give()
+    while !s.outgoing.is_empty() {
+        if s.ended.is_some() { return .Some("The program has ended") }
+        if std.sys.Clock.now() >= end || over(stop) {
+            s.outgoing.clear()
+            return .Some("The program does not read its input")
+        }
+        s.pump()
+    }
+    .None
+}
+
+/// Until the screen shows the text, or no longer does. A frame that is still being written
+/// does not count, unless nobody is left to finish it.
+fn Session.wait(mut s: Session, text: str, absent: bool, most: u64, stop: std.sync.Atomic<u64>) -> bool needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let end = until(most)
+    let seen = std.u64.MAX
+    loop {
+        if s.wrote != seen && (s.ended.is_some() || !s.screen.mode(2026)) {
+            seen = s.wrote
+            if std.text.join(s.screen.lines(), "\n").contains(text) != absent { return true }
+        }
+        if std.sys.Clock.now() >= end || s.ended.is_some() || over(stop) { return false }
+        s.pump()
+        // Its last words count.
+        if s.ended.is_some() { seen = std.u64.MAX }
+    }
+}
+
+/// Until nothing has gone either way for so long.
+fn Session.rest(mut s: Session, quiet: u64, most: u64, stop: std.sync.Atomic<u64>) -> bool needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let end = until(most)
+    let still = std.num.min(quiet, HOUR) * MILLI
+    loop {
+        s.pump()
+        let now = std.sys.Clock.now()
+        if s.ended.is_some() || (now >= s.busy_at + still && !s.screen.mode(2026)) { return true }
+        if now >= end || over(stop) { return false }
+    }
+}
+
+/// Until it has ended by itself.
+fn Session.leave(mut s: Session, most: u64, stop: std.sync.Atomic<u64>) -> bool needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    let end = until(most)
+    while s.ended.is_none() && std.sys.Clock.now() < end && !over(stop) { s.pump() }
+    s.ended.is_some()
+}
+
+fn Session.resize(mut s: Session, cols: u16, rows: u16) needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.Clock } {
+    s.screen.resize(cols, rows)
+    let _ = (try pty.Pty.resize(s.p, window(cols, rows, s.screen.cell_w, s.screen.cell_h))).is_ok()
+    s.busy_at = std.sys.Clock.now()
+    // Some programs want to hear of it in their input.
+    s.outgoing.append_cloned(s.screen.answers())
+    s.give()
+}
+
+fn finish(move s: Session) needs { Ghostty, pty.PtySys, std.os.Libc } {
+    let Session { p, screen, .. } = move s
+    screen.close()
+    let _ = pty.Pty.kill_and_close(move p)
+}

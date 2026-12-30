@@ -34,9 +34,13 @@ export function fingerprint() {
   return `${hash.update(readFileSync(target)).digest("hex")}\n`;
 }
 
-function blood(args: Array<string>, env: NodeJS.ProcessEnv = {}) {
+function blood(
+  args: Array<string>,
+  env: NodeJS.ProcessEnv = {},
+  cwd: string = root,
+) {
   execFileSync("blood", args, {
-    cwd: root,
+    cwd,
     env: { ...process.env, ...env },
     stdio: "inherit",
   });
@@ -64,6 +68,18 @@ function build() {
     rmSync(work, { recursive: true });
   }
 }
+// The terminal for tests has a compiler and a package of its own.
+function terminal(out: string) {
+  const compiler = process.env.BLOOTTY_CC;
+  if (!compiler) {
+    throw Error("Run this inside `devenv shell`");
+  }
+  const cwd = join(root, "blood/blootty");
+  const verbs = [["pkg", "fetch"], ["check"], ["lint"], ["test"]];
+  for (const verb of [...verbs, ["build", "blootty.main", "-o", out]]) {
+    blood(verb, { BLOOD_CC: compiler }, cwd);
+  }
+}
 // The native client is not shipped yet. Hold it to the TypeScript client's rules.
 async function native() {
   const work = mkdtempSync(join(tmpdir(), "hand-native-"));
@@ -73,6 +89,8 @@ async function native() {
     // Read each screen with both emulators, since Windows has only this one.
     const screen = join(work, "screen.wasm");
     wasm("screen.screen_text", screen);
+    const blootty = join(work, "blootty");
+    terminal(blootty);
     // They share nothing but the two programs.
     await Promise.all(
       ["pi-frames", "native-lists", "native-queue", "native-studio"]
@@ -80,7 +98,7 @@ async function native() {
         .concat("native-launch", "native-reading", "native-reload")
         .concat("native-inputs", "native-compact", "native-context")
         .concat("native-edits", "native-checkpoint", "native-latex")
-        .concat("native-formulas")
+        .concat("native-formulas", "native-blootty")
         .map(async (test) => {
           const run = Bun.spawn(
             [
@@ -91,7 +109,7 @@ async function native() {
             ],
             {
               cwd: root,
-              env: { ...process.env, SCREEN_WASM: screen },
+              env: { ...process.env, SCREEN_WASM: screen, BLOOTTY: blootty },
               stdout: "inherit",
               stderr: "inherit",
             },
