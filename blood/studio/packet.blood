@@ -1,0 +1,163 @@
+/// What our extension sends when the Studio opens. Agrees with src/context/inspector.ts.
+namespace studio
+
+@derive(Eq, Copy)
+pub enum BlockKind { Markdown, Bash, Json, Note, Argument }
+
+@derive(Eq)
+pub struct Block { pub kind: BlockKind, pub label: str, pub value: str }
+
+@derive(Eq)
+pub struct Entry {
+    pub id: str,
+    pub role: str,
+    pub title: str,
+    pub command: str,
+    /// What the reply says beside its command. An omission keeps it.
+    pub reply: str,
+    pub body: str,
+    pub summary: str,
+    /// The keys that can change it: s, e, d and r.
+    pub actions: str,
+    /// The rule that keeps it as it is, if nothing can be done with it.
+    pub reason: str,
+    pub outcome: str,
+    /// In UTF-16 units, as JavaScript counts.
+    pub output: Option<u64>,
+    pub latest: bool,
+    pub tokens: Option<u64>,
+    pub original: Option<u64>,
+    /// "manual" or "model".
+    pub origin: str,
+    pub locked: bool,
+    pub grouped: u64,
+    /// A picture in Base64.
+    pub picture: str,
+    pub blocks: Vec<Block>,
+    pub bytes: u64,
+    /// Milliseconds since 1970, or 0.
+    pub time: i64,
+    pub omitted: bool,
+}
+
+@derive(Eq)
+pub struct Snapshot {
+    /// Pi can show how the input grew.
+    pub history: bool,
+    pub token: str,
+    pub usage: str,
+    /// Estimated tokens that edits took from or added to that usage since.
+    pub uncounted: i64,
+    pub percent: Option<f64>,
+    pub undo: bool,
+    /// The undo on offer does the last edit again.
+    pub redo: bool,
+    pub proposal: str,
+    pub entries: Vec<Entry>,
+}
+
+/// Text from a session, safe to show. Lines stay.
+pub fn local(s: str) -> str {
+    let out = ""
+    for c in label.clean(s).chars() { if label.is_format(c) || c == 0x2028 || c == 0x2029 { out.push(" ") } else { out.push_char(c) } }
+    out
+}
+
+fn field(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> { (try std.json.Cursor.opt_field(c, key)).ok() ?? .None }
+
+fn string(c: std.json.Cursor, key: str) -> Option<str> {
+    match field(c, key) {
+        .Some(v) => (try std.json.Cursor.as_str(v)).ok()
+        .None => .None
+    }
+}
+
+fn text(c: std.json.Cursor, key: str) -> Option<str> { .Some(local(string(c, key)?)) }
+
+fn flag(c: std.json.Cursor, key: str) -> bool {
+    match field(c, key) { .Some(v) => std.json.Cursor.as_bool(v) ?? false, .None => false }
+}
+
+fn number(c: std.json.Cursor, key: str) -> Option<f64> {
+    match field(c, key) {
+        .Some(v) => (try std.json.Cursor.as_f64(v)).ok()
+        .None => .None
+    }
+}
+
+const SAFE: f64 = 9007199254740991.0
+
+fn estimate(c: std.json.Cursor, key: str) -> Option<u64> {
+    let n = number(c, key)?
+    if n >= 0.0 && n <= SAFE && n.floor() == n { .Some(n.to_u64()) } else { .None }
+}
+
+fn photo(c: std.json.Cursor) -> str {
+    let .Some(p) = field(c, "picture") else { return "" }
+    let known = match string(p, "mimeType") ?? "" { "image/png" | "image/jpeg" | "image/webp" | "image/gif" => true, _ => false }
+    let data = string(p, "data") ?? ""
+    if !known { return "" }
+    for i in 0..data.len() {
+        let b = data.byte(i)
+        if !(std.text.is_ascii_alnum(b) || b == '+' || b == '/' || b == '=') { return "" }
+    }
+    data
+}
+
+fn block(c: std.json.Cursor) -> Option<Block> {
+    let kind: BlockKind = match string(c, "kind")? {
+        "markdown" => .Markdown
+        "bash" => .Bash
+        "json" => .Json
+        "note" => .Note
+        "argument" => .Argument
+        _ => return .None
+    }
+    .Some(Block { kind, label: text(c, "label")?.replace("\n", " "), value: text(c, "value")? })
+}
+
+fn entry(line: str) -> Option<Entry> {
+    let c = std.json.Cursor.new(line)
+    let bytes = number(c, "bytes")?
+    let time = number(c, "time")?
+    let omitted = (try std.json.Cursor.as_bool(field(c, "omitted")?)).ok()?
+    let blocks: Vec<Block> = []
+    if field(c, "blocks") is .Some(all) && (try std.json.Cursor.kind(all)).ok() is .Some(.Array) {
+        let rest = all
+        while ((try std.json.Cursor.next_elem(mut rest)).ok() ?? .None) is .Some(x) { blocks.push(block(x)?) }
+    }
+    let origin = string(c, "origin") ?? ""
+    let lock = string(c, "lock") ?? ""
+    .Some(Entry {
+        id: text(c, "id")?, role: text(c, "role")?.replace("\n", " "), title: collapsed(text(c, "title")?), command: text(c, "command")?,
+        reply: text(c, "reply") ?? "", body: text(c, "body")?, summary: text(c, "summary")?, actions: text(c, "actions")?,
+        reason: collapsed(text(c, "reason") ?? ""), outcome: collapsed(text(c, "outcome") ?? ""), output: estimate(c, "outputLength"), latest: flag(c, "latest"),
+        tokens: estimate(c, "tokens"), original: estimate(c, "originalTokens"), origin: if origin == "model" || origin == "manual" { origin } else { "" },
+        locked: lock == "manual" || lock == "batch", grouped: estimate(c, "grouped") ?? 0, picture: photo(c), blocks,
+        bytes: std.f64.clamp(bytes, 0.0, SAFE).to_u64(), time: std.f64.clamp(time, 0.0, SAFE).to_i64(), omitted,
+    })
+}
+
+/// Every run of white space as one space.
+fn collapsed(s: str) -> str { label.spaced(s) }
+
+/// None if it is not what the Studio understands.
+pub fn read(options: Vec<str>) -> Option<Snapshot> {
+    if options.is_empty() { return .None }
+    let c = std.json.Cursor.new(options[0])
+    let entries: Vec<Entry> = []
+    let percent = number(c, "percent")
+    let token = text(c, "token")?
+    let usage = text(c, "usage")?.replace("\n", " ")
+    let proposal = text(c, "proposal")?
+    for line in options[1..] { entries.push(entry(line)?) }
+    let n = number(c, "uncounted") ?? 0.0
+    .Some(Snapshot {
+        history: flag(c, "history"), token, usage, uncounted: if std.f64.is_finite(n) && n.floor() == n && n.abs() <= SAFE { n.to_i64() } else { 0 },
+        percent: match percent { .Some(p) => if std.f64.is_finite(p) { .Some(std.f64.clamp(p, 0.0, 100.0)) } else { .None }, .None => .None },
+        undo: flag(c, "undo"), redo: flag(c, "redo"), proposal, entries,
+    })
+}
+
+/// Nothing to look at.
+pub fn empty() -> Snapshot { Snapshot { history: false, token: "", usage: "", uncounted: 0, percent: .None, undo: false, redo: false, proposal: "", entries: [] } }

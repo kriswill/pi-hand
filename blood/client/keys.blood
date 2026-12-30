@@ -48,7 +48,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         // Pi stopped waiting too.
         .Alarm => {
             let beat = a.beat_at != 0 && a.now >= a.beat_at
-            let due = (a.deadline != 0 && a.now >= a.deadline) || (a.resting_at != 0 && a.now >= a.resting_at) || (a.copied_until != 0 && a.now >= a.copied_until)
+            let due = (a.deadline != 0 && a.now >= a.deadline) || (a.resting_at != 0 && a.now >= a.resting_at) || (a.copied_until != 0 && a.now >= a.copied_until) || (a.studio_until != 0 && a.now >= a.studio_until)
             if std.mem.replace(mut a.overwritten, false) { a.placed_again = true }
             // Only pictures wait for it. Another frame would write over them again.
             if !due && !a.resized {
@@ -63,6 +63,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
                 a.resting_at = 0
                 a.placed_again = true
             }
+            if a.studio_until != 0 && a.now >= a.studio_until { a.studio_until = 0 }
             if a.copied_until != 0 && a.now >= a.copied_until {
                 a.copied = .None
                 a.copied_until = 0
@@ -72,7 +73,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Parent { line } => heed(mut a, line)
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
-        .Copied { ok, text } => copied(mut a, ok, text)
+        .Copied { ok, text } => if in_studio(a) && a.copy_next.is_none() { studio_copied(mut a, ok, text) } else { copied(mut a, ok, text) }
         .Loaded { id, look, owner, found } => loaded(mut a, id, look, owner, move found)
         .Drawn { picture } => drawn(mut a, picture)
         .Described { session, short, origin } => described(mut a, session, short, origin)
@@ -113,6 +114,11 @@ fn leave_list(mut a: App) {
 fn answered(mut a: App) {
     catalog(mut a)
     if a.chat.ready && !a.greeted { greet(mut a) }
+    if a.chat.ready && !a.say_later.is_empty() { tell(mut a, std.mem.take(mut a.say_later)) }
+    if !a.chat.commanding() {
+        a.opening = false
+        a.from_studio = false
+    }
     if !a.chat.left.is_empty() {
         let owner = std.mem.take(mut a.chat.left)
         // The filter goes with its list. Left here, Enter would send it.
@@ -163,6 +169,8 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         grounded(mut a, light, rgb)
         return .Redraw
     }
+    // The next page of the Studio is on its way.
+    if lingers(a) && (ev is .Key { .. } | .Paste(_) | .Mouse { .. }) { return .Redraw }
     if beside_chat(a) && scrolled(mut a, ev) { return .Redraw }
     let held = a.waiting.escape_down
     if ev is .Key { code, kind, .. } { heed_held(mut a, code, kind) }
@@ -172,6 +180,7 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
             if kind == terminal.KEY_REPEAT || held { return .Redraw }
             if kind == terminal.KEY_PRESS && (a.waiting.open || a.queue.total() > 0) { a.waiting.used_escape() }
         }
+        if in_studio(a) { return studio_event(mut a, ev, rx) }
         return match ev {
             // Ctrl+C is no answer either. The runtime would quit on None.
             .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0, kind) } else { question_key(mut a, code, mods, kind) }
@@ -230,12 +239,20 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         return .Redraw
     }
     if ev is .Mouse { kind, .. } {
+        if ev is .Mouse { button: 0, col, row, .. } && kind == terminal.MOUSE_PRESS && on_meter(a, col.to_u64(), row.to_u64()) {
+            open_studio(mut a, true)
+            return .Redraw
+        }
         if kind == terminal.MOUSE_SCROLL_UP { a.list.scroll_by(-3, a.rows) }
         if kind == terminal.MOUSE_SCROLL_DOWN { a.list.scroll_by(3, a.rows) }
         return if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { .Redraw } else { .None }
     }
     let .Key { code, mods, kind, .. } = ev else { return .None }
     if kind == terminal.KEY_RELEASE { return .None }
+    if code == F7 {
+        if kind == terminal.KEY_PRESS { open_studio(mut a, true) }
+        return .Redraw
+    }
     // Held down, it has done its work.
     if code == terminal.KEY_ESCAPE && kind == terminal.KEY_REPEAT { return .Redraw }
     if code == terminal.KEY_ESCAPE && mods == 0 && !a.menu.active() && queue_escape(mut a) { return .Redraw }

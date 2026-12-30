@@ -1,0 +1,71 @@
+/// What a place in the footer shows and what a click on it does, decided together. Agrees
+/// with tui/inspector-controls.ts.
+namespace studio
+
+/// Hits run from left to right. One without a width covers the rest. A control without any
+/// is only text.
+@derive(Eq)
+struct Control { key: str, label: str, muted: bool, hits: Vec<(str, u64)> }
+
+const REST: u64 = 0
+const GAP: str = "  "
+
+fn press(key: str, action: str, label: str) -> Control { Control { key: key.clone(), label: label.clone(), muted: false, hits: [(action.clone(), REST)] } }
+fn Control.named(c: Control, label: str) -> Control { Control { label: label.clone(), ..c.clone() } }
+/// Stands out by its first word, as a key does, but is none.
+fn remark(text: str) -> Control {
+    let end = std.text.find(text, " ") ?? text.len()
+    Control { key: text[..end].clone(), label: if end < text.len() { text[end + 1..].clone() } else { "" }, muted: false, hits: [] }
+}
+
+fn select_keys() -> Control { Control { key: "↑↓", label: "Select", muted: false, hits: [("up", 1), ("down", REST)] } }
+fn scroll_keys() -> Control { select_keys().named("Scroll") }
+fn preview_keys() -> Control { Control { key: "^N/^P", label: "Scroll", muted: false, hits: [("ctrl+n", 3), ("ctrl+p", REST)] } }
+fn page_keys() -> Control { Control { key: "PgUp/PgDn", label: "Page", muted: false, hits: [("pageUp", 5), ("pageDown", REST)] } }
+fn adjacent() -> Control { Control { key: "[", label: "] Previous / next", muted: false, hits: [("[", 2), ("]", REST)] } }
+fn cell_keys() -> Control { Control { key: "hjkl", label: "Move", muted: false, hits: [("left", 1), ("down", 1), ("up", 1), ("right", 1)] } }
+fn filter_key() -> Control { press("Tab", "tab", "Filter") }
+fn search_key() -> Control { press("/", "/", "Search") }
+fn sort_key() -> Control { press("z", "z", "Sort") }
+fn expand_key() -> Control { press("Enter", "enter", "Expand") }
+fn guide() -> Control { press("?", "?", "Help") }
+fn back_key() -> Control { press("Backspace", "backspace", "Back") }
+fn undo(again: bool) -> Control { press("u", "u", if again { "Redo" } else { "Undo last edit" }) }
+fn leave(label: str) -> Control { press("Esc", "escape", label) }
+
+fn Control.plain(c: Control) -> str { if c.label.is_empty() { c.key.clone() } else { "${c.key} ${c.label}" } }
+fn row_width(row: Vec<Control>) -> u64 { label.width(std.text.join(row.map({ c => c.plain() }), GAP)) }
+
+/// The first that fits.
+fn fit_row(room: u64, all: Vec<Vec<Control>>) -> Vec<Control> {
+    for row in all { if row_width(row) <= room { return row.clone() } }
+    []
+}
+
+fn draw_controls(row: Vec<Control>) -> ink.Styled {
+    let out = ink.Styled.new()
+    for i in 0..row.len() {
+        if i > 0 { out.push(GAP, ink.plain(.Text)) }
+        out.push(row[i].key, ink.plain(if row[i].muted { .Muted } else { .Accent }))
+        if !row[i].label.is_empty() { out.push(" ${row[i].label}", ink.plain(.Text)) }
+    }
+    out
+}
+
+/// Something on the screen that takes a click.
+@derive(Eq)
+struct Target { x: u64, end: u64, y: u64, action: str }
+
+fn control_hits(row: Vec<Control>, left: u64, y: u64, mut out: Vec<Target>) {
+    let start = left
+    for c in row {
+        let right = start + label.width(c.plain())
+        let x = start
+        start = right + GAP.len()
+        for (action, width) in c.hits {
+            let end = if width == REST { right } else { x + width }
+            out.push(Target { x, end, y, action: action.clone() })
+            x = end
+        }
+    }
+}

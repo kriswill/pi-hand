@@ -17,7 +17,7 @@ fn Inline.style(x: Inline, color: ink.Ink) -> ink.Style {
 }
 
 fn Inline.text(mut x: Inline, s: str) {
-    let t = s.clone()
+    let t = s.replace(KEPT, " ")
     if x.comment {
         // A comment leaves no gap where it was.
         x.comment = false
@@ -68,6 +68,9 @@ fn Inline.add(mut x: Inline, i: md.Inline) {
         .Break { .. } => x.text("\n")
     }
 }
+
+/// Stands for a space at the start of a line, which the parser would drop. Pi shows it.
+const KEPT: str = "\u{205f}"
 
 fn inline(mut inl: md.Inlines, text: [u8]) -> ink.Styled {
     let x = Inline.new()

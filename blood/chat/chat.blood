@@ -80,7 +80,11 @@ pub struct Wire {
 /// What a question takes: yes or no, one of a list, a line, or a longer text. The last is
 /// the model's own, through our extension: one of a list, or a line without one.
 @derive(Eq, Copy)
-pub enum Kind { Sure, List, Line, Page, Model }
+pub enum Kind {
+    Sure, List, Line, Page, Model,
+    /// A page of Context Studio, and a summary that the model writes for it.
+    Studio, Drafting,
+}
 
 /// A question that an extension waits on. Nothing in it is ours.
 @derive(Eq)
@@ -470,8 +474,10 @@ fn rested(mut c: Chat) {
 
 /// The prompt did not run: back to the editor, or to the session it was for.
 fn give_back(mut c: Chat) {
-    if !c.starting || c.sent.is_empty() { return }
+    if !c.starting { return }
     c.starting = false
+    // The prompt was never emptied for it.
+    if c.sent.is_empty() { return }
     let text = std.mem.take(mut c.sent)
     let pictures = std.mem.take(mut c.sent_pictures)
     if c.sent_in == c.place.id {
@@ -1135,6 +1141,8 @@ pub fn Chat.answer_text(mut c: Chat, said: str) {
 }
 
 const ASKED: str = "pi-hand:question-v1"
+const INSPECTOR: str = "pi-hand:inspector-v1"
+const DRAFTING: str = "pi-hand:drafting-v1"
 
 /// The model asks. Our extension has checked what it asks.
 fn model_asks(mut c: Chat, r: std.json.Cursor) {
@@ -1183,6 +1191,7 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
             if key == "pi-hand:unsent" && !text(r, "statusText").is_empty() { give_back(mut c) }
             // The model has changed the client or its extension, and asks for a restart.
             if key == "pi-hand:dev-reload" && c.running && text(r, "statusText") == c.place.id { c.wants_reload = true }
+            if key == DRAFTING && c.asked is .Some(q) && q.kind == .Drafting && q.token == text(r, "statusText") { c.asked = .None }
             // Its question is over: answered, or its time is up.
             if key == ASKED && c.asked is .Some(q) && q.kind == .Model && q.token == text(r, "statusText") { c.asked = .None }
             let said: Option<str> = if field(r, "statusText").is_some() { .Some(text(r, "statusText")) } else { .None }
@@ -1195,6 +1204,13 @@ fn dialog(mut c: Chat, r: std.json.Cursor) {
             if key == "pi-hand:show-v1" { show_picture(mut c, text(r, "statusText")) }
         }
         "select" if text(r, "title") == ASKED => model_asks(mut c, r)
+        "select" if text(r, "title") == INSPECTOR || text(r, "title") == DRAFTING => {
+            if c.asked.is_some() { return cancel(mut c, text(r, "id")) }
+            let options = choices(r)
+            let token = if options.is_empty() { "" } else { options[0].clone() }
+            let studio = text(r, "title") == INSPECTOR
+            c.asked = .Some(Question { id: text(r, "id"), title: "", message: "", options: if studio { options } else { [] }, sure: false, limit: number(r, "timeout"), kind: if studio { .Studio } else { .Drafting }, token: if studio { "" } else { token } })
+        }
         "input" | "editor" if !text(r, "title").starts_with("pi-hand:") => {
             if c.asked.is_some() { return cancel(mut c, text(r, "id")) }
             c.asked = .Some(Question { id: text(r, "id"), title: text(r, "title"), message: "", options: [], sure: false, limit: number(r, "timeout"), kind: if text(r, "method") == "input" { .Line } else { .Page }, prefill: text(r, "prefill"), hint: text(r, "placeholder") })

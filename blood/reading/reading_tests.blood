@@ -1,0 +1,8 @@
+namespace reading
+
+test "a line of a paragraph keeps the spaces before it" {
+    for (text, shown) in [("a\n 12 pass\n    x", ["a", " 12 pass", "    x"]), ("- a\n   b\n c", ["- a", "   b", "   c"]), ("> a\n>   b\n> c", ["│ a", "│   b", "│ c"])] {
+        let rows = markdown(text, 40).map { r => r.text() }
+        assert rows == shown.to_vec()
+    }
+}

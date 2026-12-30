@@ -30,7 +30,7 @@ struct Sent { key: u64, room: Room, bytes: u64, id: u32, at: Option<Spot> }
 
 /// Which rows of a picture are where on the screen, from 1.
 @derive(std.Eq, Copy)
-struct Spot { line: u64, skip: u64, rows: u64 }
+struct Spot { line: u64, skip: u64, rows: u64, column: u64 = HANGING }
 
 const CHUNK: u64 = 4096
 /// Decoded, together. Kitty keeps 320 MB.
@@ -89,7 +89,7 @@ fn put(mut out: std.bytes.Bytes, id: u32, p: Drawn, s: Spot) {
         .Width => ",c=${p.columns}"
         .Height => ",r=${s.rows}"
     }
-    out.push_str("\x1b[${s.line};${HANGING}H")
+    out.push_str("\x1b[${s.line};${s.column}H")
     command(mut out, "a=p,q=2,i=$id,p=1,C=1,x=0,y=$y,w=${p.w},h=${to - y}$size", "")
 }
 
@@ -103,7 +103,12 @@ pub fn App.shows_pictures(a: App) -> bool { a.sent.any { s => s.at.is_some() } }
 /// Where each picture is on the screen now.
 fn spots(a: App) -> Vec<(u64, Spot)> {
     let out: Vec<(u64, Spot)> = []
-    if a.chat.asked.is_some() && !beside_chat(a) { return out }
+    if studio_photo(a) is .Some(s) && studio_picture(a) is .Some(i) {
+        let corner = studio_corner(a, i, s.1)
+        out.push((IN_STUDIO, Spot { line: corner.1 + 1, skip: 0, rows: a.pictures[i].rows, column: corner.0 + 1 }))
+        return out
+    }
+    if (a.chat.asked.is_some() && !beside_chat(a)) || lingers(a) { return out }
     let shown = a.list.visible_range(a.rows, 0)
     for i in shown.first..shown.end {
         let .Some(p) = a.units[i].picture else { continue }
@@ -123,8 +128,10 @@ fn spots(a: App) -> Vec<(u64, Spot)> {
 
 /// Instead of a unit: the small picture above the prompt.
 const ABOVE: u64 = 0xffff_ffff
+/// And the one in Context Studio.
+const IN_STUDIO: u64 = 0xffff_fffe
 
-fn picture_of(a: App, unit: u64) -> Option<u64> { if unit == ABOVE { thumb(a) } else { a.units[unit].picture } }
+fn picture_of(a: App, unit: u64) -> Option<u64> { if unit == ABOVE { thumb(a) } else if unit == IN_STUDIO { studio_picture(a) } else { a.units[unit].picture } }
 
 /// Terminals drop what they have too much of, and do not say so. Frees the oldest that are
 /// not on screen instead, before another comes. They are sent again when they come back.

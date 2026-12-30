@@ -4,6 +4,10 @@ namespace client
 fn painted(c: theme.Rgb) -> tui.Color { tui.Color.rgb(c.r, c.g, c.b) }
 
 fn styled(a: App, s: ink.Style) -> tui.Style {
+    if s.tile > 0 && !a.mono {
+        let (front, ground) = a.palette.tile(s.tile)
+        return tui.Style { foreground: painted(front), background: match ground { .Some(c) => painted(c), .None => tui.Color {} } }
+    }
     // Without colours, what stands back is dim.
     let dim = a.mono && (s.ink == .Dim || s.ink == .Muted)
     let bold = s.bold || (a.mono && (s.ink == .Error || s.ink == .Heading))
@@ -73,16 +77,20 @@ fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
 fn picture_row(a: App, mut v: tui.View<Msg>, picture: u64, line: u64, alone: bool) {
     v.rich(.{ width: .Fill }) { mut v =>
         v.span(if alone { "    " } else if line == 0 { " ├─ " } else { " │  " }, styled(a, ink.plain(.Dim)))
-        // The terminal draws over blank cells.
-        if a.pictures[picture].cells.is_empty() { return }
-        let at: u64 = line * a.pictures[picture].columns
-        let end = at + a.pictures[picture].columns
-        while at < end {
-            let n: u64 = 1
-            while at + n < end && a.pictures[picture].cells[at + n] == a.pictures[picture].cells[at] { n += 1 }
-            v.span(std.text.repeat("▀", n), tui.Style { foreground: tui.Color.hex(a.pictures[picture].cells[at].0), background: tui.Color.hex(a.pictures[picture].cells[at].1) })
-            at += n
-        }
+        picture_cells(a, mut v, picture, line)
+    }
+}
+
+/// Two pixels to a cell. A terminal that takes pictures draws over blank cells.
+fn picture_cells(a: App, mut v: tui.View<Msg>, picture: u64, line: u64) {
+    if a.pictures[picture].cells.is_empty() { return }
+    let at: u64 = line * a.pictures[picture].columns
+    let end = at + a.pictures[picture].columns
+    while at < end {
+        let n: u64 = 1
+        while at + n < end && a.pictures[picture].cells[at + n] == a.pictures[picture].cells[at] { n += 1 }
+        v.span(std.text.repeat("▀", n), tui.Style { foreground: tui.Color.hex(a.pictures[picture].cells[at].0), background: tui.Color.hex(a.pictures[picture].cells[at].1) })
+        at += n
     }
 }
 
@@ -149,6 +157,8 @@ fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
 fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
 
 fn draw_all(mut a: App, mut v: tui.View<Msg>) {
+    if in_studio(a) || lingers(a) { return draw_studio(mut a, mut v) }
+    if a.chat.asked is .Some(q) && q.kind == .Drafting { return draw_drafting(a, mut v) }
     if a.chat.asked.clone() is .Some(q) && q.kind != .Model { return draw_question(mut a, mut v, q) }
     arrange(mut a, v.width(), v.height())
     let editor = editor_rows(a, v.height())
@@ -223,6 +233,7 @@ fn unusual(a: App) -> str {
     if beside_chat(a) && a.waiting.escape_down { return HELD_ESCAPE }
     if beside_chat(a) { return "The model waits for your answer · ${engine(a)}" }
     if a.offered.is_some() { return "Nothing is opened until you say so" }
+    if a.chat.commanding() && a.opening { return "Opening Context Studio…" }
     if a.loading > 0 { return "Reading image… · Esc to cancel" }
     let prefix = shell_prefix(a.editor.text())
     if !prefix.is_empty() && !a.menu.choosing() { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }

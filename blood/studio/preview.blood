@@ -1,0 +1,271 @@
+/// The text of the selected entry. Agrees with tui/inspector-preview.ts.
+namespace studio
+
+const MARKDOWN: u64 = 32_768
+const JSON: u64 = 16_384
+
+fn plain_rows(s: str) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    for line in s.split("\n") { out.push(ink.Styled.of(line, .Text)) }
+    out
+}
+
+fn word_byte(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+
+/// `git diff` or `git show`, and nothing longer.
+fn shows_diff(command: str) -> bool {
+    for start in ["git diff", "git show"] { if command.starts_with(start) && (command.len() == start.len() || !word_byte(command.byte(start.len()))) { return true } }
+    false
+}
+
+/// The language of the one file that `cat` prints.
+fn printed_language(command: str) -> str {
+    if !command.starts_with("cat") { return "" }
+    let rest = label.trim_start(command[3..])
+    if rest.len() == command.len() - 3 { return "" }
+    if rest.starts_with("--") {
+        let after = label.trim_start(rest[2..])
+        if after.len() < rest.len() - 2 { rest = after.clone() }
+    }
+    for i in 0..rest.len() { if !(word_byte(rest.byte(i)) || rest.byte(i) == '.' || rest.byte(i) == '/' || rest.byte(i) == '-') { return "" } }
+    let dot = std.text.rfind(rest, ".") ?? 0
+    if dot == 0 { return "" }
+    match rest[dot + 1..] {
+        "ts" | "tsx" => "typescript"
+        "js" | "mjs" => "javascript"
+        "py" => "python"
+        "sh" => "bash"
+        "rs" => "rust"
+        "go" => "go"
+        "json" => "json"
+        "css" => "css"
+        "yml" | "yaml" => "yaml"
+        "html" => "html"
+        _ => ""
+    }
+}
+
+fn is_json(s: str) -> bool {
+    let start = label.trim_start(s)
+    if !(start.starts_with("{") || start.starts_with("[")) || length(s) > JSON { return false }
+    let rest = std.json.Cursor.new(s)
+    (try std.json.Cursor.skip_value(mut rest)).is_ok() && rest.at_end()
+}
+
+/// How a test or compiler line looks: failed, passed, or neither.
+fn verdict(line: str) -> ink.Ink {
+    let s = label.trim_start(line)
+    if length(line) > 2048 { return .Text }
+    if s.starts_with("(fail)") || s.starts_with("error:") || (s.starts_with("FAIL") && (s.len() == 4 || !word_byte(s.byte(4)))) { return .Error }
+    if s.starts_with("(pass)") || (s.starts_with("PASS") && (s.len() == 4 || !word_byte(s.byte(4)))) { return .Success }
+    if placed_error(s) { return .Error }
+    if s.ends_with(" pass") && s.len() > 5 && !label.any(s[..s.len() - 5], { c => c < '0' || c > '9' }) { return .Success }
+    .Text
+}
+
+/// `file:12:3: error`.
+fn placed_error(s: str) -> bool {
+    let from: u64 = 0
+    while (try std.text.find_from(s, ": error", from)).ok() is .Some(at) {
+        let i = at
+        let numbers: u64 = 0
+        while numbers < 2 {
+            let end = i
+            while i > 0 && std.text.is_ascii_digit(s.byte(i - 1)) { i -= 1 }
+            if i == end || i == 0 || s.byte(i - 1) != ':' { break }
+            i -= 1
+            numbers += 1
+        }
+        if numbers == 2 && i > 0 { return true }
+        from = at + 1
+    }
+    false
+}
+
+fn output_rows(e: Entry, body: str) -> Vec<ink.Styled> {
+    if shows_diff(e.command) || body.starts_with("diff --git ") { return reading.code(body, "diff") }
+    let language = printed_language(e.command)
+    if !language.is_empty() { return reading.code(body, language) }
+    if is_json(body) { return reading.code(body, "json") }
+    let out: Vec<ink.Styled> = []
+    for line in body.split("\n") { out.push(ink.Styled.of(line, verdict(line))) }
+    out
+}
+
+fn block_rows(b: Block, width: u64) -> Vec<ink.Styled> {
+    if b.kind == .Note { return [ink.Styled.of(b.value, .Muted)] }
+    if b.kind == .Markdown && length(b.value) <= MARKDOWN { return reading.markdown(b.value, width) }
+    if b.kind == .Bash { return reading.shell(b.value) }
+    if b.kind == .Json { return reading.code(b.value, "json") }
+    plain_rows(b.value)
+}
+
+fn heading_row(s: str) -> ink.Styled { ink.Styled.of("── $s", .Muted) }
+
+fn formatted(e: Entry, width: u64) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    if !e.blocks.is_empty() {
+        for b in e.blocks {
+            if !out.is_empty() { out.push(ink.Styled.new()) }
+            if !b.label.is_empty() { out.push(heading_row(b.label)) }
+            out.append_move(block_rows(b, width))
+        }
+        return out
+    }
+    if !e.command.is_empty() {
+        if !e.reply.is_empty() {
+            out.push(heading_row("Reply"))
+            out.append_move(plain_rows(e.reply))
+            out.push(ink.Styled.new())
+        }
+        out.push(heading_row("Command"))
+        out.append_move(reading.shell(e.command))
+        out.push(ink.Styled.new())
+        out.push(heading_row(if !e.summary.is_empty() || e.omitted { "Original output" } else { "Output" }))
+        out.append_move(output_rows(e, match e.output { .Some(n) => first_units(e.body, n), .None => e.body.clone() }))
+        return out
+    }
+    if (e.role == "user" || e.role == "assistant") && length(e.body) <= MARKDOWN { return reading.markdown(e.body, width) }
+    plain_rows(e.body)
+}
+
+pub fn size(bytes: u64) -> str {
+    if bytes < 1024 { return "$bytes B" }
+    if bytes < 1_048_576 { "${std.text.fmt_f64_fixed(bytes.to_f64() / 1024.0, 1)} KiB" } else { "${std.text.fmt_f64_fixed(bytes.to_f64() / 1_048_576.0, 1)} MiB" }
+}
+
+fn entry_lines(e: Entry, width: u64, raw: bool, proposal: str) -> Vec<ink.Styled> {
+    let out: Vec<ink.Styled> = []
+    if !proposal.is_empty() {
+        out.push(ink.Styled.of(proposal, .Text))
+        out.push(ink.Styled.new())
+        out.push(heading_row("Original"))
+    }
+    if !e.summary.is_empty() {
+        out.push(ink.Styled.of(e.summary, .Text))
+        out.push(ink.Styled.new())
+        out.push(heading_row("Original · ${size(e.bytes)} → ${size(e.summary.len())} summary"))
+    }
+    if !e.outcome.is_empty() {
+        out.push(ink.Styled.of("${e.outcome} · ${e.title}", .Accent))
+        out.push(ink.Styled.new())
+    }
+    out.append_move(if raw { plain_rows(original(e)) } else { formatted(e, width) })
+    out
+}
+
+struct Shown { rows: Vec<ink.Styled>, first: i64, last: i64 }
+
+/// The rows of a line with its match, and which of them have it. The line is searched whole,
+/// so a soft break splits no words.
+fn matched(text: str, start: u64, end: u64, width: u64) -> Shown {
+    let line = ink.Styled.of(text[..start], .Text)
+    line.push(text[start..end], ink.plain(.Accent))
+    line.push(text[end..], ink.plain(.Text))
+    let rows = line.wrap(width)
+    let first: i64 = -1
+    let last: i64 = 0
+    let cursor: u64 = 0
+    for i in 0..rows.len() {
+        let found = (try std.text.find_from(text, rows[i].text(), cursor)).ok()
+        if found is .Some(at) { cursor = at + rows[i].text().len() }
+        if cursor > start && first < 0 { first = i.to_i64() }
+        // One that is not found stands before the end, as -1 does.
+        if (found ?? 0) < end { last = i.to_i64() }
+        if cursor >= end { break }
+    }
+    Shown { rows, first: std.num.max(first, 0), last }
+}
+
+fn wrap_all(source: Vec<ink.Styled>, query: str, width: u64) -> Shown {
+    let out = Shown { rows: [], first: -1, last: -1 }
+    let best: u64 = 2
+    let needle = Needle.of(query)
+    for line in source {
+        let hit: Option<(u64, u64, u64)> = if query.is_empty() { .None } else { hit_in(line.text(), needle) }
+        let .Some((start, end, rank)) = hit else {
+            out.rows.append_move(line.wrap(width))
+            continue
+        }
+        let m = matched(line.text(), start, end, width)
+        if rank < best {
+            out.first = out.rows.len().to_i64() + m.first
+            out.last = out.rows.len().to_i64() + m.last
+            best = rank
+        }
+        out.rows.append_move(m.rows.clone())
+    }
+    out
+}
+
+/// What was laid out last, and for what.
+pub struct Preview { id: str, width: u64, raw: bool, proposal: str, search: str, fresh: bool, base: Vec<ink.Styled>, shown: Shown }
+
+fn Preview.new() -> Preview { Preview { id: "", width: 0, raw: false, proposal: "", search: "", fresh: false, base: [], shown: Shown { rows: [], first: -1, last: -1 } } }
+
+/// The rows of one page, and how many there are in all.
+fn Preview.render(mut p: Preview, mut m: Model, width: u64, height: u64) -> (Vec<ink.Styled>, u64) {
+    let .Some(e) = m.entry() else { return ([], 0) }
+    let query = if m.snapshot.proposal.is_empty() { label.trim(m.at.query) } else { "" }
+    let same = p.fresh && p.id == e.id && p.width == width && p.raw == m.at.raw && p.proposal == m.snapshot.proposal
+    if !same || p.search != query {
+        if !same { p.base = entry_lines(e, width, m.at.raw, m.snapshot.proposal) }
+        p.fresh = true
+        p.id = e.id.clone()
+        p.width = width
+        p.raw = m.at.raw
+        p.proposal = m.snapshot.proposal.clone()
+        p.search = query.clone()
+        p.shown = wrap_all(p.base, query, width)
+        if !query.is_empty() && !m.at.raw && p.shown.first < 0 { p.shown = wrap_all(entry_lines(e, width, true, ""), query, width) }
+    }
+    p.page(mut m, e.id, width, height)
+}
+
+fn Preview.page(p: Preview, mut m: Model, id: str, width: u64, height: u64) -> (Vec<ink.Styled>, u64) {
+    let high = height.to_i64()
+    let old = std.mem.replace(mut m.reading, .None)
+    let keep = match old { .Some(r) => r.id == id && r.offset == m.at.offset && r.query == p.search && r.raw == m.at.raw && !m.seek, .None => false }
+    if m.seek {
+        let before = std.num.min(2, std.num.max(high - (p.shown.last - p.shown.first + 1), 0))
+        m.at.offset = std.num.max(p.shown.first - before, 0)
+        m.seek = false
+    }
+    let total = p.shown.rows.len().to_i64()
+    // Only another size moves the text. The row from before is kept for the way back, also
+    // when a taller window has no use for it.
+    if keep && old is .Some(r) && (r.last_width != width || r.last_height != height) {
+        m.at.offset = if r.width == width { r.top } else { locate(p.shown.rows, distance(r.rows, r.top)) }
+    }
+    m.at.offset = std.num.max(std.num.min(m.at.offset, total - high), 0)
+    m.reading = if keep && old is .Some(r) {
+        .Some(Reading { offset: m.at.offset, last_width: width, last_height: height, ..r.clone() })
+    } else {
+        .Some(Reading { id: id.clone(), offset: m.at.offset, rows: p.shown.rows.clone(), top: m.at.offset, width, last_width: width, last_height: height, raw: m.at.raw, query: p.search.clone() })
+    }
+    let from = m.at.offset.to_u64()
+    (p.shown.rows[from..std.num.min(from + height, p.shown.rows.len())].to_vec(), p.shown.rows.len())
+}
+
+/// Without white space, which wrapping moves.
+fn letters(row: ink.Styled) -> i64 {
+    let n: i64 = 0
+    for c in row.text().chars() { if !label.is_space(c) { n += if c > 0xffff { 2 } else { 1 } } }
+    n
+}
+
+fn distance(rows: Vec<ink.Styled>, offset: i64) -> i64 {
+    let n: i64 = 0
+    for i in 0..std.num.min(offset.to_u64(), rows.len()) { n += letters(rows[i]) }
+    n
+}
+
+fn locate(rows: Vec<ink.Styled>, letters_before: i64) -> i64 {
+    if letters_before == 0 { return 0 }
+    let left = letters_before
+    for i in 0..rows.len() {
+        left -= letters(rows[i])
+        if left < 0 { return i.to_i64() }
+    }
+    rows.len().to_i64()
+}

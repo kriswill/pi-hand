@@ -1,0 +1,18 @@
+namespace studio
+
+const LIST: str = "{\"token\":\"t\",\"usage\":\"\",\"proposal\":\"\",\"history\":true}"
+
+test "a step of the history that belongs to the way taken is shown" {
+    let c = std.json.Cursor.new("{\"input\":5,\"change\":null,\"link\":1}")
+    assert maybe_whole(c, "input") == .Some(.Some(5))
+    assert maybe_whole(c, "change") == .Some(.None)
+    assert series(std.json.Cursor.new("{\"samples\":[{\"input\":5,\"change\":null,\"link\":1,\"checkpoint\":false,\"edit\":true}],\"pending\":{\"checkpoint\":false,\"edit\":false}}")).is_some()
+    let s = Studio.new()
+    assert s.next([LIST])
+    let _ = s.render(100, 40)
+    s.key("H", "H")
+    let page = "{\"page\":\"history\",\"token\":\"h\",\"parent\":\"t\",\"series\":{\"samples\":[],\"pending\":{\"checkpoint\":false,\"edit\":false}}}"
+    assert is_page([page.clone()])
+    assert s.trip.is_some()
+    assert s.next([page]) && s.paged()
+}

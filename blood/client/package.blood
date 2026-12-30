@@ -9,6 +9,7 @@ Package {
         Dep { name: "pi" }
         Dep { name: "chat" }
         Dep { name: "queue" }
+        Dep { name: "studio" }
         Dep { name: "label" }
         Dep { name: "files" }
         Dep { name: "sessions" }

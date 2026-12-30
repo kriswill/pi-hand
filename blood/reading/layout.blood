@@ -221,3 +221,12 @@ fn without_half_fence(s: str) -> str {
     let last = s[start..].clone()
     if start > 0 && (last == "`" || last == "``" || last == "~" || last == "~~") { s[..start - 1].clone() } else { s.clone() }
 }
+
+/// All of a text at that width, without the line that belongs to a conversation.
+pub fn markdown(text: str, width: u64) -> Vec<ink.Styled> {
+    let clean = label.clean(text.replace("\t", "    "))
+    let room = std.num.max(width, 1)
+    if too_deep(clean) { return ink.Styled.of(clean, .Text).wrap(room) }
+    let all = parse(clean)
+    blocks(all[..], room, Place { quoted: false, item: false })
+}

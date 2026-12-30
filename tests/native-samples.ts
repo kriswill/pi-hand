@@ -70,6 +70,10 @@ const blocks: Array<() => string> = [
   sentence,
   sentence,
   () => `${sentence()}\n${sentence()}`,
+  // Pi keeps the spaces before the second line.
+  () => `${sentence()}\n${" ".repeat(random(4))}${sentence()}`,
+  () => `- ${sentence()}\n${" ".repeat(2 + random(3))}${sentence()}`,
+  () => `> ${sentence()}\n> ${" ".repeat(random(3))}${sentence()}`,
   () => `${"#".repeat(1 + random(5))} ${sentence(5)}`,
   () => list(),
   () => list(),
@@ -81,6 +85,9 @@ const blocks: Array<() => string> = [
   () => `> ${sentence()}\n>\n> - ${sentence(4)}\n> - ${sentence(4)}\n`,
 ];
 const fixed = [
+  "a\n 12 pass\n    x  \nb",
+  "- a\n   b\n     c",
+  "> a\n>   b",
   "Plain.",
   "- a\n-\n- c\n\nend",
   "# Title\n\nText\n\n## Next\ntext right below",

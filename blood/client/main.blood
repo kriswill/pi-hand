@@ -49,6 +49,7 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     let next = if a.deadline == 0 { std.u64.MAX } else { a.deadline }
     if a.copied_until != 0 { next = std.num.min(next, a.copied_until) }
     if a.resting_at != 0 { next = std.num.min(next, a.resting_at) }
+    if a.studio_until != 0 { next = std.num.min(next, a.studio_until) }
     a.beat_at = next_beat(a)
     if a.beat_at != 0 { next = std.num.min(next, a.beat_at) }
     if a.upload.is_some() || a.overwritten { next = std.num.max(a.now, 1) }
@@ -297,6 +298,7 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
         app.chat.simple = !l.args.contains("--hand-pictx")
         app.runtime = std.sys.Env.var("PI_HAND_RUNTIME") ?? ""
         app.platform = std.sys.Env.var("PI_HAND_PLATFORM") ?? ""
+        app.zone = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0) / 60
         app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
         app.look = read_theme(site.theme_at)
         app.remembers = !l.args.any({ x => x == "--model" || x == "--provider" || x == "--session" || x == "--continue" || x == "--no-session" })

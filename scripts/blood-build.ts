@@ -75,10 +75,10 @@ async function native() {
     wasm("screen.screen_text", screen);
     // They share nothing but the two programs.
     await Promise.all(
-      ["pi-frames", "native-lists", "native-queue"]
+      ["pi-frames", "native-lists", "native-queue", "native-studio"]
         .concat("native-client", "native-failures", "native-sessions")
         .concat("native-launch", "native-reading", "native-reload")
-        .concat("native-inputs", "native-compact")
+        .concat("native-inputs", "native-compact", "native-context")
         .map(async (test) => {
           const run = Bun.spawn(
             [

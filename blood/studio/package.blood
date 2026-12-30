@@ -1,0 +1,8 @@
+/// Context Studio: what the model's context holds, as a list or a hive, and what can be
+/// done with each entry. No host: keys and clicks go in, rows and answers come out.
+Package {
+    name: "studio"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "ink" }, Dep { name: "label" }, Dep { name: "reading" }]
+}

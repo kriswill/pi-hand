@@ -175,5 +175,5 @@ fn warn(mut c: Chat, percent: f64) {
     if percent < EASED { c.warned = false }
     if percent < FULL || c.warned { return }
     c.warned = true
-    c.entries.push(.Alert { text: "The context is ${(percent + 0.5).floor().to_u64()}% full. Use /status to check usage." })
+    c.entries.push(.Alert { text: "The context is ${(percent + 0.5).floor().to_u64()}% full. ${if c.commands.any({ x => x.name == "hand" }) { "Open /context and press z to sort by size." } else { "Use /status to check usage." }}" })
 }

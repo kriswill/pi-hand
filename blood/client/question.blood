@@ -35,6 +35,10 @@ fn watch_question(mut a: App) {
     if q.sure { a.picked = .Some(0) }
     if !a.trusting.is_empty() { a.picked = .Some(DECLINE) }
     if takes_text(q) || q.kind == .Model { begin_answer(mut a, q) }
+    if q.kind == .Studio {
+        studio_asked(mut a, q.options)
+        if a.chat.asked.is_none() { return }
+    }
     a.deadline = if q.limit == 0 { std.u64.MAX } else { a.now + std.num.min(q.limit, 86_400_000) * 1_000_000 }
 }
 

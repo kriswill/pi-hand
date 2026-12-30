@@ -1,0 +1,213 @@
+/// Context Studio in the terminal: what opens it, its keys and clicks, and its picture. The
+/// screen itself is the studio package. Agrees with tui/dialog.ts and tui/inspector.ts.
+namespace client
+
+const F7: u32 = terminal.KEY_F1 + 6
+
+/// Said once the next session is on screen: the old one's is cleared.
+const STUDIO_LEFT: str = "Context closed: its session was left. Enter /context to look again."
+const HISTORY_LEFT: str = "History closed: the session or its settings changed. Enter /context to look again."
+const HISTORY_FAILED: str = "History could not load. Enter /context to try again."
+
+fn in_studio(a: App) -> bool { match a.chat.asked { .Some(q) => q.kind == .Studio, .None => false } }
+
+/// The Studio has just answered, and our extension opens the next page in a moment. The
+/// conversation would only flash up in between.
+fn lingers(a: App) -> bool { a.studio_until > a.now && a.chat.asked.is_none() && a.chat.commanding() }
+const LINGER: u64 = 400_000_000
+
+/// `kept`: from a key or a click, so the draft stays where it is.
+fn open_studio(mut a: App, kept: bool) {
+    if a.menu.choosing() || a.chat.asked.is_some() || a.ended.is_some() { return }
+    a.menu.close()
+    let .Some(w) = a.chat.wire("/hand context review") else {
+        if a.chat.hint.starts_with("Unsupported") { a.chat.hint = "Context Studio needs pi-hand’s extension, and Pi has not loaded it." }
+        return
+    }
+    let _ = a.chat.send(if kept { "" } else { "/context" }, w, "steer")
+    a.opening = true
+    if !kept { set_prompt(mut a, "") }
+}
+
+/// A question of the Studio has come. False if it cannot be shown.
+fn studio_asked(mut a: App, options: Vec<str>) {
+    a.studio.zone = a.zone
+    a.studio.mono = a.mono
+    a.opening = false
+    a.from_studio = false
+    if a.studio.next(options) { return }
+    if studio.is_page(options) { tell(mut a, HISTORY_FAILED) }
+    a.chat.answer(.None)
+    close_question(mut a)
+}
+
+fn key_name(code: u32, mods: u8) -> (str, str) {
+    let ctrl = mods & terminal.MOD_CTRL != 0
+    let shift = mods & terminal.MOD_SHIFT != 0
+    let name = if code == terminal.KEY_UP { "up" } else if code == terminal.KEY_DOWN { "down" } else if code == terminal.KEY_LEFT { "left" } else if code == terminal.KEY_RIGHT { "right" } else if code == terminal.KEY_ENTER { "enter" } else if code == terminal.KEY_TAB { if shift { "shift+tab" } else { "tab" } } else if code == terminal.KEY_BACKSPACE { "backspace" } else if code == terminal.KEY_PAGE_UP { "pageUp" } else if code == terminal.KEY_PAGE_DOWN { "pageDown" } else if code == terminal.KEY_HOME { "home" } else if code == terminal.KEY_END { "end" } else { "" }
+    if !name.is_empty() { return (name, "") }
+    if code < 32 || code >= 57344 && code < 63744 || code > 0x10ffff { return ("", "") }
+    let text = ""
+    if std.text.Char.check(code) is .Some(c) { text.push_char(c) }
+    if shift && text.is_ascii() { text = text.upper() }
+    if ctrl { return ("ctrl+${text.lower()}", "") }
+    if mods & terminal.MOD_ALT != 0 { return ("alt+$text", "") }
+    (if text == " " { "space" } else { text.clone() }, text)
+}
+
+/// Everything goes to the Studio while it is open.
+fn studio_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    match ev {
+        .Key { code, mods, kind, .. } => {
+            if kind == terminal.KEY_RELEASE { return .Redraw }
+            let stops = tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows
+            if stops || code == terminal.KEY_ESCAPE {
+                if stops || !a.studio.escape() { leave_studio(mut a) }
+            } else {
+                let (name, text) = key_name(code, mods)
+                if !name.is_empty() { a.studio.key(name, text) }
+            }
+        }
+        .Paste(span) => a.studio.key("paste", std.text.from_utf8_slice(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) ?? "")
+        .Mouse { kind, button, col, row, mods, .. } => {
+            let (x, y) = (col.to_u64(), row.to_u64())
+            let shift = mods & terminal.MOD_SHIFT != 0
+            let stays = if kind == terminal.MOUSE_SCROLL_UP { a.studio.mouse(.Wheel(-3), x, y, shift) } else if kind == terminal.MOUSE_SCROLL_DOWN { a.studio.mouse(.Wheel(3), x, y, shift) } else if kind == terminal.MOUSE_PRESS && button == 0 { a.studio.mouse(.Press, x, y, shift) && (a.studio.drags() || a.studio.mouse(.Click, x, y, shift)) } else if kind == terminal.MOUSE_DRAG { a.studio.mouse(.Drag, x, y, shift) } else if kind == terminal.MOUSE_RELEASE { a.studio.mouse(.Release, x, y, shift) } else { return .None }
+            if !stays { leave_studio(mut a) }
+        }
+        _ => return .None
+    }
+    studio_effects(mut a)
+    .Redraw
+}
+
+fn studio_effects(mut a: App) {
+    for e in std.mem.take(mut a.studio.effects) {
+        match e {
+            .Copy(text) => a.asks.push(.Copy { text: text.clone() })
+            .Answer(said) => {
+                // A question that follows an edit comes from this list.
+                a.from_studio = !said.starts_with("back:") && !said.starts_with("preview:")
+                a.chat.answer_text(said)
+                close_question(mut a)
+                a.studio_until = a.now + LINGER
+            }
+        }
+    }
+}
+
+/// The user is done with it.
+fn leave_studio(mut a: App) {
+    a.from_studio = false
+    a.studio_until = 0
+    a.chat.answer(.None)
+    close_question(mut a)
+}
+
+/// Its session has been left. What it shows is of no use any more, and takes no answer.
+fn drop_studio(mut a: App) {
+    let ours = match a.chat.asked { .Some(q) => q.kind == .Studio || q.kind == .Drafting || a.from_studio, .None => false }
+    let history = a.studio.trip.is_some()
+    if ours { leave_studio(mut a) } else if !history { return }
+    a.studio.trip = .None
+    a.say_later = if history { HISTORY_LEFT } else { STUDIO_LEFT }
+}
+
+/// The picture of the entry on screen: its key, and where it goes in cells.
+fn studio_photo(a: App) -> Option<(u64, (u64, u64, u64, u64))> {
+    if !(in_studio(a) || lingers(a)) || a.studio.paged() || hidden(a) { return .None }
+    let area = a.studio.view.picture?
+    if a.photo.0.is_empty() || a.photo.0 != a.studio.model.photo_id() { return .None }
+    .Some((a.photo.1, area))
+}
+
+/// Hashing a large picture takes a while, so only when another entry is chosen.
+fn note_photo(mut a: App) {
+    if !in_studio(a) { return }
+    let id = a.studio.model.photo_id()
+    if id.is_empty() || a.photo.0 == id { return }
+    // Not the same as in the conversation: it has another size there.
+    a.photo = (id, chat.key_of(a.studio.model.photo()) ^ 0x5555_5555_5555_5555)
+}
+
+fn studio_room(a: App, area: (u64, u64, u64, u64)) -> Room { Room { width: std.num.max(area.2, 1), rows: std.num.max(area.3, 1), canvas: a.canvas } }
+
+/// Which prepared picture that is.
+fn studio_picture(a: App) -> Option<u64> {
+    let (key, area) = studio_photo(a)?
+    a.pictures.find_index { p => p.key == key && p.rows > 0 && p.rows <= area.3 && p.columns <= area.2 }
+}
+
+/// Its first cell, from 0.
+fn studio_corner(a: App, i: u64, area: (u64, u64, u64, u64)) -> (u64, u64) { (area.0 + (area.2 - a.pictures[i].columns) / 2, area.1 + (area.3 - a.pictures[i].rows) / 2) }
+
+/// Where the column starts in the text of a row.
+fn byte_at(s: str, column: u64) -> u64 {
+    let used: u64 = 0
+    let at: u64 = 0
+    while at < s.len() && used < column {
+        let next = std.text.decode_char(s, at)
+        used += label.width(s[at..at + next.len])
+        at += next.len
+    }
+    at
+}
+
+fn draw_studio(mut a: App, mut v: tui.View<Msg>) {
+    let (width, height) = (v.width().to_u64(), v.height().to_u64())
+    if a.width != 0 && (v.width() != a.width || v.height() != a.height) { a.resized = true }
+    a.width = v.width()
+    a.height = v.height()
+    let rows = a.studio.render(width, height)
+    note_photo(mut a)
+    let ready = studio_picture(a)
+    let shown = studio_photo(a)
+    v.col(tui.Box { width: .Fill, height: .Fill, clip: true }) { mut v =>
+        for y in 0..rows.len() {
+            let row = rows[y].clone()
+            let line: Option<u64> = if shown is .Some(s) && ready is .Some(i) {
+                let corner = studio_corner(a, i, s.1)
+                if y >= corner.1 && y < corner.1 + a.pictures[i].rows { .Some(y - corner.1) } else { .None }
+            } else { .None }
+            v.rich(.{ width: .Fill }) { mut v =>
+                if line is .Some(n) && ready is .Some(i) && shown is .Some(s) {
+                    let corner = studio_corner(a, i, s.1)
+                    let text = row.text()
+                    spans(a, mut v, row.slice(0, byte_at(text, corner.0)))
+                    picture_cells(a, mut v, i, n)
+                    if a.pictures[i].cells.is_empty() { v.span(std.text.repeat(" ", a.pictures[i].columns), tui.Style {}) }
+                    spans(a, mut v, row.slice(byte_at(text, corner.0 + a.pictures[i].columns), text.len()))
+                } else if a.studio.view.picture is .Some(area) && ready.is_none() && y == area.1 + area.3 / 2 {
+                    let failed = shown is .Some(s) && a.pictures.any({ p => p.key == s.0 && p.rows == 0 })
+                    let words = label.shorten(if hidden(a) { "[Image]" } else if failed { "[Image: it cannot be shown here]" } else { "Loading picture…" }, area.2)
+                    let text = row.text()
+                    let x = area.0 + (area.2 - label.width(words)) / 2
+                    spans(a, mut v, row.slice(0, byte_at(text, x)))
+                    v.span(words, styled(a, ink.plain(.Muted)))
+                    spans(a, mut v, row.slice(byte_at(text, x + label.width(words)), text.len()))
+                } else {
+                    spans(a, mut v, row)
+                }
+            }
+        }
+    }
+}
+
+/// The model writes a summary. Nothing else can be done meanwhile but to cancel it.
+fn draw_drafting(a: App, mut v: tui.View<Msg>) {
+    v.col(tui.Box { width: .Fill, height: .Fill, align: .Center, justify: .Center }) { mut v =>
+        v.rich(.{}) { mut v =>
+            v.span("Drafting summary… ", styled(a, ink.plain(.Text)))
+            v.span("Esc", styled(a, ink.plain(.Accent)))
+            v.span(" cancels", styled(a, ink.plain(.Muted)))
+        }
+    }
+}
+
+/// A click on how full the context is opens it.
+fn on_meter(a: App, col: u64, row: u64) -> bool {
+    if row + 1 != a.height.to_u64() || status(a).is_some() || a.menu.active() || a.waiting.open { return false }
+    let room = std.num.max(less(a.width.to_u64(), 4), 1)
+    let size = meter(room, a.chat.usage).width()
+    col >= 2 + less(room, size) && col < 2 + room
+}

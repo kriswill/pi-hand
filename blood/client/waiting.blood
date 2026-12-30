@@ -38,7 +38,10 @@ fn overheard(mut a: App, kind: str, line: str) -> bool {
     act_on(mut a)
     // An extension can open another session at any time, and Pi does not say so. Nothing may
     // go there before the client has left the old one.
-    if ours && a.queue.hold.session is .Some(there) && !a.chat.place.id.is_empty() && there != a.chat.place.id { a.chat.start() }
+    if ours && a.queue.hold.session is .Some(there) && !a.chat.place.id.is_empty() && there != a.chat.place.id {
+        drop_studio(mut a)
+        a.chat.start()
+    }
     ours
 }
 

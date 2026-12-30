@@ -9,6 +9,7 @@ fn local_commands() -> Vec<menu.Item> {
         menu.Item.new("fork", "copy this conversation, whole or up to a prompt, into a new session")
         menu.Item.new("clone", "copy the whole conversation into a new session")
         menu.Item.new("recover", "recover a draft · parked imports from another session")
+        menu.Item.new("context", "see, search and edit what the model gets (F7)")
         menu.Item.new("compact", "have the model summarize earlier messages: /compact [GUIDANCE]")
         menu.Item.new("new", "start a new session in this directory")
         menu.Item.new("resume", "browse saved sessions and forks for this project")
@@ -32,7 +33,7 @@ fn local_commands() -> Vec<menu.Item> {
 /// Commands of the TypeScript client that would otherwise be reported as unknown.
 fn missing(name: str) -> bool {
     match name {
-        "context" | "checkpoint" | "diff" | "undo" | "discard" | "update" | "reload" => true
+        "checkpoint" | "diff" | "undo" | "discard" | "update" | "reload" => true
         _ => false
     }
 }
@@ -64,6 +65,7 @@ fn help(a: App) -> str {
         ("↑ ↓", "waiting prompts, history or select")
         ("Tab", "complete")
         ("Esc", "dismiss or stop")
+        ("F7", "context, also a click on its meter; the draft stays")
         ("PgUp PgDn", "scroll")
         ("Ctrl+O", "show or fold all details")
         if a.windows { ("/quit", "exit (or /exit)") } else { ("Ctrl+C", "stop, clear, then quit") }
@@ -141,6 +143,10 @@ fn enter(mut a: App) -> bool {
     }
     // Keep the command until the session can be left.
     if (name == "new" || name == "resume" || name == "fork" || name == "clone") && !can_leave(mut a) { return false }
+    if name == "context" {
+        open_studio(mut a, false)
+        return false
+    }
     if name == "compact" {
         compact(mut a, rest, text)
         return false

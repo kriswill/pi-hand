@@ -1,0 +1,125 @@
+/// Context Studio in the client. Its screen is compared with the TypeScript client's in
+/// tests/native-studio.ts, and played on real Pi in tests/native-context.ts.
+namespace client
+
+fn studio_page(mut a: App, id: str, options: Vec<str>) fails { pi.FrameError } { feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"$id\",\"method\":\"select\",\"title\":\"pi-hand:inspector-v1\",\"options\":${std.json.encode<Vec<str>>(options)}}")? }
+
+const HEAD: str = "{\"token\":\"t\",\"usage\":\"~5 / 9 tokens\",\"proposal\":\"\",\"history\":true}"
+const PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+fn entry_line(id: str, more: str) -> str { "{\"id\":\"$id\",\"role\":\"Bash\",\"title\":\"Entry $id\",\"command\":\"ls\",\"body\":\"out\",\"summary\":\"\",\"actions\":\"sed\",\"bytes\":3,\"time\":0,\"omitted\":false$more}" }
+
+/// The Studio is open, from F7.
+fn with_studio() -> App fails { pi.FrameError } {
+    let a = ready()?
+    a.width = 100
+    a.height = 40
+    a.chat.commands.push(chat.Command { name: "hand", description: "", source: "extension" })
+    keys(mut a, "draft")
+    let _ = on_event(mut a, key(F7), [])
+    assert sends(a, "\"message\":\"/standalone-hand context review\"") && a.editor.text() == "draft" && status(a) == .Some("Opening Context Studio…")
+    a.chat.outbox.clear()
+    studio_page(mut a, "p1", [HEAD, entry_line("a", ""), entry_line("b", "")])?
+    move a
+}
+
+test "F7 opens the Studio over the draft, and Escape closes it" {
+    let a = with_studio()?
+    let t = tui.TestApp.new<Msg>(100, 40)
+    assert frame(mut a, mut t).contains("Edit your context. Keep your history.") && !t.contains("draft")
+    // What is typed there is no prompt.
+    keys(mut a, "/xx")
+    assert frame(mut a, mut t).contains("/ xx") && a.editor.text() == "draft"
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert in_studio(a)
+    let _ = on_event(mut a, .Key { code: terminal.KEY_ESCAPE, mods: 0, kind: terminal.KEY_RELEASE }, [])
+    let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
+    assert !in_studio(a) && sends(a, "\"id\":\"p1\",\"cancelled\":true") && frame(mut a, mut t).contains("draft")
+}
+
+test "an edit goes to our extension, and the list comes back where it was" {
+    let a = with_studio()?
+    let t = tui.TestApp.new<Msg>(100, 40)
+    let _ = frame(mut a, mut t)
+    keys(mut a, "j")
+    let _ = frame(mut a, mut t)
+    keys(mut a, "d")
+    assert sends(a, "\"id\":\"p1\",\"value\":\"d:1\"")
+    // Until the next page comes the last one stays, and takes no key.
+    assert lingers(a) && frame(mut a, mut t).contains("Keep your history")
+    keys(mut a, "zz")
+    assert a.editor.text() == "draft"
+    asks_sure(mut a)?
+    assert frame(mut a, mut t).contains("Sure?") && !in_studio(a)
+    let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
+    studio_page(mut a, "p2", [HEAD, entry_line("a", ""), entry_line("b", "")])?
+    assert frame(mut a, mut t).contains("2/2")
+}
+
+test "after a while without a next page the conversation comes back" {
+    let a = with_studio()?
+    let t = tui.TestApp.new<Msg>(100, 40)
+    let _ = frame(mut a, mut t)
+    keys(mut a, "d")
+    a.now += LINGER + 1
+    assert update(mut a, .Alarm) is .Redraw && frame(mut a, mut t).contains("draft")
+}
+
+test "a session that is left takes its Studio along" {
+    let a = with_studio()?
+    asks_about(mut a, "n1", "new", "other")?
+    assert !in_studio(a) && sends(a, "\"id\":\"p1\",\"cancelled\":true")
+    let id = ""
+    for l in a.chat.outbox { if l.contains("get_state") { id = string(std.json.Cursor.new(l), "id") } }
+    a.chat.outbox.clear()
+    reply(mut a, id, "get_state", "{\"sessionId\":\"other\",\"sessionFile\":\"/o.jsonl\"}")?
+    for l in a.chat.outbox.clone() {
+        let (kind, of) = (string(std.json.Cursor.new(l), "type"), string(std.json.Cursor.new(l), "id"))
+        if kind == "get_messages" { reply(mut a, of, kind, "{\"messages\":[]}")? }
+        if kind == "get_commands" { reply(mut a, of, kind, "{\"commands\":[]}")? }
+    }
+    assert a.chat.entries.any({ e => e == .Note { text: STUDIO_LEFT, error: false } })
+}
+
+test "a page that is not understood is given back" {
+    let a = with_studio()?
+    leave_studio(mut a)
+    a.chat.outbox.clear()
+    studio_page(mut a, "p2", ["{\"page\":\"history\",\"token\":\"h\"}"])?
+    assert !in_studio(a) && sends(a, "\"id\":\"p2\",\"cancelled\":true") && a.chat.entries.any({ e => e == .Note { text: HISTORY_FAILED, error: false } })
+}
+
+test "a draft of the model is waited for, until it is there or cancelled" {
+    let a = with_studio()?
+    let t = tui.TestApp.new<Msg>(100, 40)
+    leave_studio(mut a)
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"w\",\"method\":\"select\",\"title\":\"pi-hand:drafting-v1\",\"options\":[\"tok\"]}")?
+    assert frame(mut a, mut t).contains("Drafting summary…")
+    feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"s\",\"method\":\"setStatus\",\"statusKey\":\"pi-hand:drafting-v1\",\"statusText\":\"tok\"}")?
+    assert a.chat.asked.is_none()
+}
+
+test "a picture is shown in its place, in cells or by the terminal" {
+    for kitty in [false, true] {
+        let a = with_studio()?
+        let t = tui.TestApp.new<Msg>(100, 40)
+        leave_studio(mut a)
+        a.canvas.kitty = kitty
+        studio_page(mut a, "p2", [HEAD.replace("\"t\"", "\"other\""), entry_line("m:image:0", ",\"picture\":{\"data\":\"$PNG\",\"mimeType\":\"image/png\"}")])?
+        assert frame(mut a, mut t).contains("Loading picture…")
+        a.asks.clear()
+        want_pictures(mut a)
+        let done = false
+        for ask in a.asks.clone() {
+            if ask is .Draw { key, data, room } {
+                let _ = update(mut a, .Drawn { picture: draw_picture(key, data, room) })
+                done = true
+            }
+        }
+        assert done && !frame(mut a, mut t).contains("Loading picture…")
+        assert t.contains("▀") == !kitty
+        a.for_terminal.clear()
+        place_pictures(mut a)
+        assert !a.for_terminal.is_empty() == kitty
+    }
+}

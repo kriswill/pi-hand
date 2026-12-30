@@ -16,6 +16,7 @@ import { checkFile, files, terminalCases } from "./native-pictures.ts";
 import { random } from "./native-random.ts";
 import { ranCases, shellCases } from "./native-ran.ts";
 import { samples } from "./native-samples.ts";
+import { hiveCases } from "./native-studio-colors.ts";
 import { statusCases } from "./native-status.ts";
 
 const [client] = process.argv.slice(2);
@@ -47,6 +48,7 @@ colorCases((ask, expected) => cases.push({ ask, expected }));
 historyCases((ask, expected) =>
   cases.push({ ask, expected: expected.map(bare) }),
 );
+hiveCases((ask, expected) => cases.push({ ask, expected }));
 statusCases((ask, expected) =>
   cases.push({ ask, expected: expected.map(bare) }),
 );

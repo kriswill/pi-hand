@@ -104,6 +104,12 @@ fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str) {
 /// A third more in Base64, and terminals drop what is over 100,000.
 const FAR: u64 = 75_000
 
+/// The original text of an entry in Context Studio.
+fn studio_copied(mut a: App, ok: bool, text: str) {
+    let far = !ok && text.len() <= FAR && terminal.write_clipboard_target(mut a.for_terminal, .Clipboard, std.bytes.of_str(text), a.mux)
+    a.studio.copied(ok || far)
+}
+
 /// Without a clipboard here, the terminal may have one: over SSH it is on another computer.
 fn copied(mut a: App, ok: bool, text: str) {
     let c = std.mem.replace(mut a.copy_next, .None)

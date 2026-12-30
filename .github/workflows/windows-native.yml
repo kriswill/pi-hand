@@ -10,6 +10,10 @@ on:
       - package.lock
       - blood-toolchain.json
       - tests/native-client.ts
+      - tests/native-context.ts
+      - tests/native-studio.ts
+      - tests/native-studio-colors.ts
+      - tests/native-studio-data.ts
       - tests/native-failures.ts
       - tests/native-launch.ts
       - tests/native-attach.ts
@@ -44,6 +48,10 @@ on:
       - tui/paste.ts
       - tui/activity.ts
       - tui/compaction.ts
+      - tui/hive*.ts
+      - tui/history*.ts
+      - tui/inspector*.ts
+      - src/context/inspector.ts
       - tui/status.ts
       - tui/pi-queue.ts
       - tui/queue-handoff.ts
@@ -137,6 +145,9 @@ jobs:
       - name: Compare the waiting prompts with the TypeScript client
         if: ${{ !cancelled() }}
         run: bun tests/native-queue.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Compare Context Studio with the TypeScript client
+        if: ${{ !cancelled() }}
+        run: bun tests/native-studio.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
       - name: Compare what replies and tools look like
         if: ${{ !cancelled() }}
         run: bun tests/native-reading.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
@@ -152,3 +163,6 @@ jobs:
       - name: Compact a conversation on real Pi
         if: ${{ !cancelled() }}
         run: bun tests/native-compact.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Edit the context and look at its history on real Pi
+        if: ${{ !cancelled() }}
+        run: bun tests/native-context.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

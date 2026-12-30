@@ -10,8 +10,9 @@ pub enum Ink {
     Executable, Subcommand, Shell,
 }
 
+/// `tile` is a cell or a word of the hive, which has colours of its own. 0 is none.
 @derive(Copy, Eq, std.Show)
-pub struct Style { pub ink: Ink, pub bold: bool = false, pub italic: bool = false, pub underline: bool = false, pub strike: bool = false }
+pub struct Style { pub ink: Ink, pub bold: bool = false, pub italic: bool = false, pub underline: bool = false, pub strike: bool = false, pub tile: u16 = 0 }
 
 pub fn plain(ink: Ink) -> Style { Style { ink } }
 

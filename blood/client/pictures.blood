@@ -164,6 +164,7 @@ pub fn want_pictures(mut a: App) {
     let here: Vec<u64> = []
     for e in a.chat.entries { if e is .Picture { key, .. } { here.push(key) } }
     if thumb_key(a) is .Some(key) { here.push(key) }
+    if studio_photo(a) is .Some(s) { here.push(s.0) }
     // Those of a session that was left.
     if a.pictures.any({ p => !here.contains(p.key) }) || a.drawing.any({ d => !here.contains(d.0) }) {
         a.pictures = a.pictures.filter { p => here.contains(p.key) }
@@ -172,6 +173,7 @@ pub fn want_pictures(mut a: App) {
     }
     for e in a.chat.entries { if e is .Picture { data, key, .. } { want(mut a, key, data, now) } }
     if thumb_key(a) is .Some(key) { want(mut a, key, a.chat.staged[a.chat.staged.len() - 1].data.clone(), thumb_room(a)) }
+    if studio_photo(a) is .Some(s) { want(mut a, s.0, a.studio.model.photo(), studio_room(a, s.1)) }
 }
 
 fn want(mut a: App, key: u64, data: str, now: Room) {
