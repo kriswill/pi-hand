@@ -37,35 +37,60 @@ type Manager = Pick<ExtensionContext["sessionManager"], "getBranch">;
 type Cost = { input: number; cacheRead: number };
 const known = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n) && n > 0;
-// The newest reply of this model that wrote to the provider's cache, if any.
-function cacheWrites(model: unknown, manager?: Manager) {
-  return manager
-    ?.getBranch()
-    .flatMap((e) =>
-      e.type === "message" &&
-      e.message.role === "assistant" &&
-      e.message.provider === field(model, "provider") &&
-      e.message.model === field(model, "id") &&
-      e.message.usage.cacheWrite > 0
-        ? [e.message.usage]
-        : [],
-    )
-    .at(-1);
+// What Pi saved with the replies of this model on the branch. A reply that
+// failed before the provider counted anything says nothing.
+function usages(model: unknown, manager?: Manager) {
+  return (manager?.getBranch() ?? []).flatMap((e) =>
+    e.type === "message" &&
+    e.message.role === "assistant" &&
+    e.message.provider === field(model, "provider") &&
+    e.message.model === field(model, "id") &&
+    inputSize(e.message.usage) > 0
+      ? [e.message.usage]
+      : [],
+  );
 }
-// Pi's own price table for the session's model. Zero can mean unknown there.
-// A provider that bills cache writes bills them for what is sent again. As in
-// Pi's calculateCost, a write kept for an hour costs twice the fresh price.
+const inputSize = (u: {
+  input: number;
+  cacheRead: number;
+  cacheWrite: number;
+}) => u.input + u.cacheRead + u.cacheWrite;
+// The highest tier that a request of this size reaches, or the base prices.
+function ratesFor(cost: unknown, tokens: number) {
+  const tiers = field(cost, "tiers");
+  let rates = cost,
+    reached = -1;
+  for (const tier of Array.isArray(tiers) ? tiers : []) {
+    const above = field(tier, "inputTokensAbove");
+    if (typeof above === "number" && tokens > above && above > reached) {
+      rates = tier;
+      reached = above;
+    }
+  }
+  return rates;
+}
+// The prices of Pi's own table for the session's model, chosen and weighted as
+// in Pi's calculateCost. Zero can mean unknown there. A provider that bills
+// cache writes bills them for what is sent again.
 export function prices(model: unknown, manager?: Manager): Cost | undefined {
-  const cost = field(model, "cost");
-  const fresh = field(cost, "input"),
-    write = field(cost, "cacheWrite"),
-    cacheRead = field(cost, "cacheRead");
+  const used = usages(model, manager);
+  const last = used.at(-1);
+  const rates = ratesFor(field(model, "cost"), last ? inputSize(last) : 0);
+  const fresh = field(rates, "input"),
+    write = field(rates, "cacheWrite"),
+    cacheRead = field(rates, "cacheRead");
   if (!known(fresh) || !known(cacheRead)) {
     return undefined;
   }
-  const usage = cacheWrites(model, manager);
-  const input = !usage ? fresh : usage.cacheWrite1h ? 2 * fresh : write;
-  return known(input) ? { input, cacheRead } : undefined;
+  const wrote = used.findLast((u) => u.cacheWrite > 0);
+  if (!wrote) {
+    return { input: fresh, cacheRead };
+  }
+  // A write kept for an hour costs twice the fresh price.
+  const long = (wrote.cacheWrite1h ?? 0) / wrote.cacheWrite;
+  return known(write)
+    ? { input: (1 - long) * write + long * 2 * fresh, cacheRead }
+    : undefined;
 }
 // What is sent again costs that price instead of the cached one, once.
 // What is freed saves the cached price in every later request.

@@ -1,5 +1,8 @@
 // What the plain pictx page says of one group of edits. Pi counts a token per
 // four characters of a message, rounded up; the sizes below are chosen for it.
+import { calculateCost } from "@earendil-works/pi-ai";
+import type { Api, Model, Usage } from "@earendil-works/pi-ai";
+import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { expect, test } from "bun:test";
 import { breakEven, groupLines, prices } from "../src/context/group-lines.ts";
 import { discovery } from "../src/context/pictx.ts";
@@ -160,6 +163,61 @@ test("what is sent again has the price that Pi charges this model for it", () =>
   expect(price(cost, ...wrote(1000, { provider: "other" }))).toBe(5);
   // A write without a price in Pi's table: unknown, never a guess.
   expect(price({ ...cost, cacheWrite: 0 }, ...wrote(1000))).toBeUndefined();
+});
+// Pi's own calculation per token, for a reply with this usage.
+function charged(cost: Model<Api>["cost"], usage: Partial<Usage>) {
+  const u = { ...structuredClone(assistant.usage), ...usage };
+  const model = required(catalog[0]);
+  const paid = calculateCost({ ...model, cost }, u);
+  return {
+    again: (1e6 * paid.cacheWrite) / u.cacheWrite,
+    cached: (1e6 * paid.cacheRead) / u.cacheRead,
+  };
+}
+const catalog = getBuiltinModels("anthropic");
+const paid = (cost: Model<Api>["cost"], ...usage: Array<Partial<Usage>>) =>
+  required(
+    prices(
+      { provider: assistant.provider, id: assistant.model, cost },
+      state(
+        usage.map((u) => ({
+          ...assistant,
+          usage: { ...assistant.usage, ...u },
+        })),
+      ),
+    ),
+  );
+const table = { input: 5, output: 9, cacheRead: 0.5, cacheWrite: 6.25 };
+test("the prices are those of the tier that Pi charges for the newest reply", () => {
+  const cost = {
+    ...table,
+    // Not in order: Pi takes the highest one that the reply is above.
+    tiers: [
+      { ...table, inputTokensAbove: 400, input: 20, cacheRead: 3 },
+      { ...table, inputTokensAbove: 200, cacheRead: 2, cacheWrite: 7 },
+    ],
+  };
+  const sizes = [200, 201, 400, 401].map((size) => ({
+    input: 10,
+    cacheRead: size - 110,
+    cacheWrite: 100,
+  }));
+  for (const usage of sizes) {
+    const { again, cached } = charged(cost, usage);
+    const failed = { input: 0 };
+    const found = paid(cost, required(sizes[3]), usage, failed);
+    expect(found.input).toBeCloseTo(again, 9);
+    expect(found.cacheRead).toBeCloseTo(cached, 9);
+  }
+  // No reply yet: the base prices.
+  expect(paid(cost)).toEqual({ input: 5, cacheRead: 0.5 });
+});
+test("short and long cache writes are weighted as Pi charges them", () => {
+  for (const cacheWrite1h of [0, 1, 250, 1000]) {
+    const usage = { cacheRead: 50, cacheWrite: 1000, cacheWrite1h };
+    const { again } = charged(table, usage);
+    expect(paid(table, usage).input).toBeCloseTo(again, 9);
+  }
 });
 test("without prices the page has both numbers, no break-even and the command", async () => {
   const text = await shower(
