@@ -100,7 +100,7 @@ async function lockedResults(path: string) {
   // The page's own command for a group is one that this session accepts.
   assert.match(
     output,
-    /^Omitting the 2 unedited results of 4\.0 KiB or more frees ~\d+ tokens · ~\d+ are sent again once · breaks even after ~\d+ more requests?, before summaries$/mu,
+    /^Omitting the 2 unedited results of 4\.0 KiB or more frees ~\d+ tokens · ~\d+ are sent again once · breaks even after ~\d+ more requests? for omission only; summaries and another selection change it$/mu,
   );
   const [, tidy] = /^Run alone: (pictx tidy \[\S+\]) · /mu.exec(output) ?? [];
   const edited = await run(path, required(tidy), []);

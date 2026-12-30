@@ -77,7 +77,7 @@ export function groupLines(
   const even =
     requests === undefined
       ? "break-even unknown"
-      : `breaks even after ~${requests} more ${requests === 1 ? "request" : "requests"}, before summaries`;
+      : `breaks even after ~${requests} more ${requests === 1 ? "request" : "requests"} for omission only; summaries and another selection change it`;
   const ids = JSON.stringify(group.map((p) => p.id));
   const keep =
     all.length === 1

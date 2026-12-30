@@ -93,7 +93,7 @@ export const protections =
 // Who manages the context and who compacts. Fixed text for the cached prompt,
 // with or without telemetry: it must not mention status notes.
 const currentDuty =
-  "Managing your working context, not compaction, is your job. When a new task follows large results, run pictx first. Make its one group if more requests than its break-even are likely or context is nearly full, not before a short last question. No repeated single edits: each resends everything after it. Summaries keep rules, holds, open decisions, limits, names and numbers possibly needed; leave still-valid instructions unedited. Otherwise edit nothing. ";
+  "Managing your working context, not compaction, is your job. At task boundaries after large results, run pictx. Make its one group if you expect comfortably more model calls reusing this context than its break-even, later tasks included; if unsure, wait, unless space is tight. Not before short last questions. No repeated single edits: each resends everything after. Summaries keep rules, holds, open decisions, limits, names, numbers possibly needed; leave still-valid instructions unedited. Otherwise edit nothing. ";
 // The text of 0.6.3 and 0.6.4, only to recognize it in resumed sessions.
 const formerDuty =
   "During the work, managing your working context is your job: when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction. ";

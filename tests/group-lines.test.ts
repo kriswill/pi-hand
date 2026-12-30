@@ -54,7 +54,7 @@ const effect = (
   resent: number | "?",
   even?: string,
 ) =>
-  `Omitting the ${which} of 4.0 KiB or more frees ~${freed} tokens · ${resent === "?" ? "?" : `~${resent}`} are sent again once · ${even ? `breaks even after ~${even}, before summaries` : "break-even unknown"}`;
+  `Omitting the ${which} of 4.0 KiB or more frees ~${freed} tokens · ${resent === "?" ? "?" : `~${resent}`} are sent again once · ${even ? `breaks even after ~${even} for omission only; summaries and another selection change it` : "break-even unknown"}`;
 const keeps = '["ID","what still matters"] in place of "ID" keeps facts';
 const command = (...ids: Array<string>) =>
   `Run alone: pictx tidy ${JSON.stringify(ids)} · leave out results still needed · ${keeps}`;
@@ -393,5 +393,7 @@ test("where user messages can be put back after a compaction, positions stay unk
   expect(await explicit("pictx impact id-12", null)).toMatch(unknown);
   // Without a compaction nothing is missing that could be put back.
   const whole = shower(edited(), priced, true);
-  expect(await whole("pictx")).toContain("breaks even after ~1 more request,");
+  expect(await whole("pictx")).toContain(
+    "breaks even after ~1 more request for omission only;",
+  );
 });
