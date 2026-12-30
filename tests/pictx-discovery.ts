@@ -21,7 +21,7 @@ import {
 } from "./pictx-workspace.ts";
 await mkdir(agent);
 await mkdir(cwd);
-await configure(agent);
+await configure(agent, true);
 await writeFile(join(cwd, "AGENTS.md"), "PROJECT_MARK");
 const open = (path = session) => SessionManager.open(path, home, cwd);
 await run(session, `printf '%s%s' PRIVATE _RESULT`, [], "FIRST");

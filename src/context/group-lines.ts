@@ -1,7 +1,7 @@
 // The group of edits that the plain pictx page proposes, and its order.
-import { size } from "../values.ts";
+import { field, size } from "../values.ts";
 import { tidyLimit } from "./batch.ts";
-import { groupEffect } from "./impact.ts";
+import { groupEffect, tokens } from "./impact.ts";
 import { large } from "./locked.ts";
 import type { readView } from "./projection.ts";
 import { evidence } from "./simple.ts";
@@ -30,26 +30,61 @@ export function plainOrder(view: View) {
     next: edited.length ? "pictx list largest" : "pictx list largest 2",
   };
 }
-export function groupLines(view: View, access: Access, checkpoint: boolean) {
+type Cost = { input: number; cacheRead: number };
+const known = (n: unknown): n is number =>
+  typeof n === "number" && Number.isFinite(n) && n > 0;
+// Pi's own price table for the session's model. Zero can mean unknown there.
+export function prices(model: unknown): Cost | undefined {
+  const cost = field(model, "cost");
+  const input = field(cost, "input"),
+    cacheRead = field(cost, "cacheRead");
+  return known(input) && known(cacheRead) ? { input, cacheRead } : undefined;
+}
+// What is sent again costs the fresh price instead of the cached one, once.
+// What is freed saves the cached price in every later request.
+export function breakEven(
+  freed: number | undefined,
+  resent: number | undefined,
+  cost: Cost | undefined,
+) {
+  if (!freed || resent === undefined || !cost) {
+    return undefined;
+  }
+  const extra = (cost.input - cost.cacheRead) * resent;
+  const requests = extra / (cost.cacheRead * freed);
+  // Without the rounding noise of decimal prices, which could add a request.
+  return Math.max(0, Math.ceil(Number(requests.toPrecision(12))));
+}
+export function groupLines(
+  view: View,
+  access: Access,
+  checkpoint: boolean,
+  cost: Cost | undefined,
+) {
   const all = bySize(view).unedited.filter((p) => p.bytes >= large);
-  if (!offersGroup(access) || all.length < 2) {
+  if (!offersGroup(access) || !all.length) {
     return [];
   }
   const group = all.slice(0, tidyLimit);
-  const { freed, resent, pays } = groupEffect(view, group, checkpoint);
+  const { freed, resent } = groupEffect(view, group, checkpoint);
+  const requests = breakEven(freed, resent, cost);
   const which =
-    group.length < all.length
-      ? `${group.length} largest of ${all.length}`
-      : `${group.length}`;
-  const verdict =
-    pays === undefined ? "" : pays ? " pays" : " does not pay yet";
-  const effect = `This group${verdict}: omitting the ${which} unedited results of ${size(large)} or more · ${freed} tokens fewer in every later request, ${resent} sent again once`;
-  if (pays === false) {
-    return [effect];
-  }
+    all.length === 1
+      ? "only unedited result"
+      : group.length < all.length
+        ? `${group.length} largest of ${all.length} unedited results`
+        : `${group.length} unedited results`;
+  const even =
+    requests === undefined
+      ? "break-even unknown"
+      : `breaks even after ~${requests} more ${requests === 1 ? "request" : "requests"}, before summaries`;
   const ids = JSON.stringify(group.map((p) => p.id));
+  const keep =
+    all.length === 1
+      ? "only if it is no longer needed"
+      : "leave out results still needed";
   return [
-    effect,
-    `Run alone: pictx tidy ${ids} · leave out results still needed · ["ID","what still matters"] in place of "ID" keeps facts`,
+    `Omitting the ${which} of ${size(large)} or more frees ${tokens(freed)} tokens · ${tokens(resent)} are sent again once · ${even}`,
+    `Run alone: pictx tidy ${ids} · ${keep} · ["ID","what still matters"] in place of "ID" keeps facts`,
   ];
 }

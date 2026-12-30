@@ -2,6 +2,7 @@ import type {
   ExtensionAPI,
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
+import { isDeepStrictEqual } from "node:util";
 import type { DevCommand } from "../bash.ts";
 import { purpose } from "../intent.ts";
 import { field } from "../values.ts";
@@ -10,6 +11,7 @@ import type { contextCapabilities } from "./capabilities.ts";
 import { besideCall, countCalls, matchingCall } from "./inventory.ts";
 import { activeDecisions } from "./projection.ts";
 import type { ContextMessages, readView } from "./projection.ts";
+import { named } from "./proposal-parser.ts";
 import { pendingResult } from "./proposals.ts";
 import { evidence } from "./simple.ts";
 
@@ -117,7 +119,11 @@ function requested(command: unknown, targets: Array<Target>) {
     command === "pictx apply" ||
     (!!first &&
       !rest.length &&
-      command === `pictx summarize ${first.id} ${first.text}`)
+      typeof command === "string" &&
+      isDeepStrictEqual(named(command), {
+        action: "summary",
+        targets: [{ id: first.id, text: first.text }],
+      }))
   );
 }
 function stateOf(view: View, id: string, current: boolean) {

@@ -282,7 +282,12 @@ test("a single edit counts only for its own ID and text", async () => {
     ],
     ["pictx summarize id-3 see id-1", text(pendingResult)],
     ["pictx summarize id-1 see id-3", text(pendingResult)],
-    ['pictx tidy [["id-1","see id-1"]]', text(pendingResult)],
+    [
+      'pictx tidy [["id-1","see id-1"]]',
+      applied("summary (1 Bash pair, confirmed)"),
+    ],
+    ['pictx tidy [["id-1","see id-3"]]', text(pendingResult)],
+    ['pictx tidy ["id-1"]', text(pendingResult)],
     ["pictx apply", applied("summary (1 Bash pair, confirmed)")],
   ] as const) {
     const manager = saved({ command });

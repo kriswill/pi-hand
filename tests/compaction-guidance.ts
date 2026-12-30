@@ -43,7 +43,7 @@ const env = {
   PI_OFFLINE: "1",
 };
 const rule = "Only Pi, on its own, or the person";
-const duty = "managing your working context is your job";
+const duty = "Managing your working context, not compaction, is your job";
 const added =
   /Only Pi, on its own|\/compact|your job|Status notes|LARGE:|REVIEW:|HIGH:/u;
 const notes = /\nStatus notes from pi-hand[^\n]*/u;

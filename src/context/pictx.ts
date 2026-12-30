@@ -7,7 +7,7 @@ import { review } from "./review.ts";
 import type { setupImageWindow } from "./image-window.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
-import { groupLines, offersGroup, plainOrder } from "./group-lines.ts";
+import { groupLines, offersGroup, plainOrder, prices } from "./group-lines.ts";
 import { lockedDetail, lockedLines } from "./locked.ts";
 import type {
   ExtensionAPI,
@@ -147,7 +147,7 @@ export function discovery(
       });
       return text ? result(text) : result("Unknown or protected target", true);
     }
-    return browse(args, view, ctx.sessionManager, access);
+    return browse(args, view, ctx, access);
   }
 }
 function reviewRequest(args: string, access?: Access) {
@@ -159,7 +159,7 @@ function reviewRequest(args: string, access?: Access) {
 function browse(
   args: string,
   view: ReturnType<typeof readView>,
-  manager: ExtensionContext["sessionManager"],
+  ctx: ExtensionContext,
   access?: Access,
 ) {
   const older = /^review older(?: ([1-9]\d{0,5}))?$/.exec(args);
@@ -168,13 +168,8 @@ function browse(
     return text ? result(text) : result("No such older page", true);
   }
   return access
-    ? simpleMetadata(
-        args.replace(/^review /u, "inspect "),
-        view,
-        manager,
-        access,
-      )
-    : metadata(args, view, manager);
+    ? simpleMetadata(args.replace(/^review /u, "inspect "), view, ctx, access)
+    : metadata(args, view, ctx.sessionManager);
 }
 function validate(
   pi: ExtensionAPI,
@@ -206,9 +201,10 @@ function validate(
 function simpleMetadata(
   args: string,
   view: ReturnType<typeof readView>,
-  manager: ExtensionContext["sessionManager"],
+  ctx: ExtensionContext,
   access: Access,
 ) {
+  const manager = ctx.sessionManager;
   if (/^evidence(?: |$)/u.test(args)) {
     const text = replayFor(manager)?.evidence(args, manager.getBranch());
     return text ? result(text) : result("No archive page. Run pictx.", true);
@@ -233,7 +229,12 @@ function simpleMetadata(
     const extra = args
       ? []
       : [
-          ...groupLines(view, access, hasCheckpoint(manager)),
+          ...groupLines(
+            view,
+            access,
+            hasCheckpoint(manager),
+            prices(ctx.model),
+          ),
           ...lockedLines(view),
         ];
     return result([text, ...extra].join("\n"));

@@ -28,7 +28,7 @@ export function unlocked(
 ) {
   return ids.every((id) => !active.has(id) && !manual.has(id));
 }
-export const tidyHint = ` For 2-${limits[3]} edits use one atomic pictx tidy ["ID",["ID2","fact"]] (string excludes, pair summarizes; distinct IDs; operator undo only).`;
+export const tidyHint = ` For 1-${limits[3]} edits use one atomic pictx tidy ["ID",["ID2","fact"]] (string excludes, pair summarizes; distinct IDs; from 2 on, operator undo only).`;
 export type Target = Pick<Pair, "id" | "digest"> & { text?: string };
 export type Batch = (
   { v: 2; action: "exclude" | "restore" } | { v: 3; action: "tidy" | "restore" }

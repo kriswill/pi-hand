@@ -105,6 +105,15 @@ test("one confirmed, directly linked summary changes only its own result text", 
   expect(withReceipts(manager, readView(manager), next)).toEqual(next);
 });
 
+test("a summary asked for as a group of one has the receipt of the single edit", () => {
+  const command = `pictx tidy ${JSON.stringify([["id-1", summary]])}`;
+  const one = shown(linked({ command })),
+    single = shown(linked());
+  expect(one.text).toContain("[Model edit, confirmed] id-1 summarized.");
+  expect(one.next.at(-1)).toEqual(required(single.next.at(-1)));
+  expect(one.inspect).toEqual(single.inspect);
+});
+
 test("missing or invisible descriptions are not turned into a reason", () => {
   for (const description of [undefined, "", " \u200b\n"]) {
     expect(shown(linked({ description })).text).not.toContain("Purpose");
@@ -116,6 +125,9 @@ test("unproven, unapproved and unusual records keep their saved wording", () => 
     { command: "pictx summarize id-1 Something else" },
     { command: `echo pictx summarize id-1 ${summary}` },
     { command: `pictx summarize id-1 ${summary}; true` },
+    { command: 'pictx tidy ["id-1"]' },
+    { command: 'pictx tidy [["id-1","Something else"]]' },
+    { command: `pictx tidy ${JSON.stringify([["id-1", summary], "id-1"])}` },
     { command: "pictx apply extra" },
     { text: `${pendingResult} ` },
     { text: "Not approved. No change." },

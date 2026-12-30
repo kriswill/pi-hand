@@ -18,7 +18,11 @@ export function named(command: string) {
       const [id, text] = pair;
       return { id: pair.length === 2 ? id : undefined, text };
     });
-    return { action: "tidy", targets };
+    // One item is saved as the single edit that it stands for.
+    const [only, ...more] = targets ?? [];
+    return only && !more.length
+      ? { action: only.text === undefined ? "exclude" : "summary", targets }
+      : { action: "tidy", targets };
   }
   const [, op, ...ids] = command.split(" ");
   if (op === "exclude") {
@@ -41,7 +45,10 @@ export function parse(
     (!automatic ||
       view.rows.some((row) => row.id === id && ordinaryBash(row.message)));
   if (batches && command.startsWith("pictx tidy ")) {
-    return tidy(view, command, automatic);
+    const items = tidyItems(command);
+    return items?.length === 1
+      ? tidyOne(view, items[0], eligible)
+      : tidy(view, items, automatic);
   }
   if (
     batches &&
@@ -79,7 +86,31 @@ function single(
     return;
   }
   const [, op, id, text] = match;
-  const pair = view.pairs.get(present(id));
+  return singleFor(view, op, present(id), text, eligible);
+}
+// The checks and the record are those of pictx exclude or pictx summarize.
+function tidyOne(
+  view: View,
+  item: unknown,
+  eligible: (id: string) => boolean,
+): Decision | undefined {
+  if (typeof item === "string") {
+    return singleFor(view, "exclude", item, undefined, eligible);
+  }
+  const pair: Array<unknown> = Array.isArray(item) ? item : [];
+  const [id, text] = pair;
+  return pair.length === 2 && typeof id === "string" && typeof text === "string"
+    ? singleFor(view, "summarize", id, text, eligible)
+    : undefined;
+}
+function singleFor(
+  view: View,
+  op: string | undefined,
+  id: string,
+  text: string | undefined,
+  eligible: (id: string) => boolean,
+): Decision | undefined {
+  const pair = view.pairs.get(id);
   if (
     !pair ||
     !eligible(pair.id) ||
@@ -122,10 +153,9 @@ function tidyItems(command: string): Array<unknown> | undefined {
 }
 function tidy(
   view: View,
-  command: string,
+  input: Array<unknown> | undefined,
   automatic: boolean,
 ): Batch | undefined {
-  const input = tidyItems(command);
   if (!input) {
     return;
   }

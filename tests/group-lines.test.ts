@@ -1,7 +1,7 @@
 // What the plain pictx page says of one group of edits. Pi counts a token per
 // four characters of a message, rounded up; the sizes below are chosen for it.
 import { expect, test } from "bun:test";
-import { groupLines } from "../src/context/group-lines.ts";
+import { breakEven, groupLines, prices } from "../src/context/group-lines.ts";
 import { discovery } from "../src/context/pictx.ts";
 import { kind, readView } from "../src/context/projection.ts";
 import {
@@ -38,44 +38,101 @@ const step = (id: string, tokens: number, isError = false): Messages => [
     content: [{ type: "text", text: "RAW_".repeat(tokens) }],
   },
 ];
-const lines = (messages: Messages, may = access) =>
-  groupLines(readView(state(messages)), may, false);
-const effect = (which: string, freed: number, resent: number | "?") =>
-  `: omitting the ${which} unedited results of 4.0 KiB or more · ~${freed} tokens fewer in every later request, ${resent === "?" ? "?" : `~${resent}`} sent again once`;
+// Cached input costs a tenth of fresh input: sending again counts nine times.
+const tenth = { input: 5, cacheRead: 0.5 };
+const half = { input: 2, cacheRead: 1 };
+const lines = (messages: Messages, may = access, cost = tenth) =>
+  groupLines(readView(state(messages)), may, false, cost);
+const effect = (
+  which: string,
+  freed: number,
+  resent: number | "?",
+  even?: string,
+) =>
+  `Omitting the ${which} of 4.0 KiB or more frees ~${freed} tokens · ${resent === "?" ? "?" : `~${resent}`} are sent again once · ${even ? `breaks even after ~${even}, before summaries` : "break-even unknown"}`;
+const keeps = '["ID","what still matters"] in place of "ID" keeps facts';
 const command = (...ids: Array<string>) =>
-  `Run alone: pictx tidy ${JSON.stringify(ids)} · leave out results still needed · ["ID","what still matters"] in place of "ID" keeps facts`;
+  `Run alone: pictx tidy ${JSON.stringify(ids)} · leave out results still needed · ${keeps}`;
 // 1024 tokens of output are 4 KiB, the smallest result that counts.
 const twoThen = (...rest: Messages) =>
   lines([user, ...step("a", 1024), ...step("b", 1024), ...rest, stop, user]);
 
-test("a group that pays says so, with its numbers and all its IDs", () => {
+test("the page says what the group frees, what is sent again and when that breaks even", () => {
   // Frees 11 + 1500 and 11 + 2000. Behind: failed 11 + 20, "FINAL_MARK" 3,
   // "USER_MARK" 3. What stands before the group is not sent again, and the
   // small result behind it, 11 + 1023, is.
-  expect(
-    lines([
-      user,
-      ...step("a", 1500),
-      ...step("f", 20, true),
-      ...step("s", 1023),
-      ...step("b", 2000),
-      stop,
-      user,
-    ]),
-  ).toEqual([
-    "This group pays" + effect("2", 3522, 1071),
+  const session = [
+    user,
+    ...step("a", 1500),
+    ...step("f", 20, true),
+    ...step("s", 1023),
+    ...step("b", 2000),
+    stop,
+    user,
+  ];
+  // 9 × 1071 / 3522 = 2.7, and with cached input at half the price 0.3.
+  expect(lines(session)).toEqual([
+    effect("2 unedited results", 3522, 1071, "3 more requests"),
     command("id-7", "id-1"),
   ]);
+  expect(lines(session, access, half)[0]).toBe(
+    effect("2 unedited results", 3522, 1071, "1 more request"),
+  );
 });
-test("exactly equal pays; one token more to send again does not, and gives no command", () => {
-  // Frees 2 × (11 + 1024). Behind: failed 11 + its output, 3 and 3.
-  expect(twoThen(...step("f", 2053, true))).toEqual([
-    "This group pays" + effect("2", 2070, 2070),
+test("a group that sends more again than it frees still has its command", () => {
+  // Frees 2 × (11 + 1024). Behind: failed 11 + 9000, 3 and 3.
+  // 9 × 9017 / 2070 = 39.2.
+  expect(twoThen(...step("f", 9000, true))).toEqual([
+    effect("2 unedited results", 2070, 9017, "40 more requests"),
     command("id-3", "id-1"),
   ]);
-  expect(twoThen(...step("f", 2054, true))).toEqual([
-    "This group does not pay yet" + effect("2", 2070, 2071),
+});
+test("one large result is proposed in words of its own", () => {
+  // Frees 11 + 1024. Behind: 11 + 1023, 3 and 3. 9 × 1040 / 1035 = 9.04.
+  expect(
+    lines([user, ...step("a", 1024), ...step("s", 1023), stop, user]),
+  ).toEqual([
+    effect("only unedited result", 1035, 1040, "10 more requests"),
+    `Run alone: pictx tidy ["id-1"] · only if it is no longer needed · ${keeps}`,
   ]);
+});
+test("the break-even follows the price ratio, and is never a guess", () => {
+  // (1 - r) × 4930 / (r × 13057): 7.2 with r = 0.05, 3.4 with r = 0.1.
+  expect(breakEven(13_057, 4930, { input: 5, cacheRead: 0.25 })).toBe(8);
+  expect(breakEven(13_057, 4930, tenth)).toBe(4);
+  // Exact results stay exact with decimal prices.
+  for (const input of [0.7, 1.1, 2.3, 3, 5.7]) {
+    expect(breakEven(1000, 1000, { input, cacheRead: input / 10 })).toBe(9);
+  }
+  // Nothing to send again, or no cheaper cache: it costs nothing extra.
+  expect(breakEven(1000, 0, tenth)).toBe(0);
+  expect(breakEven(1000, 500, { input: 2, cacheRead: 2 })).toBe(0);
+  expect(breakEven(0, 500, tenth)).toBeUndefined();
+  expect(breakEven(undefined, 500, tenth)).toBeUndefined();
+  expect(breakEven(1000, undefined, tenth)).toBeUndefined();
+  expect(breakEven(1000, 500, undefined)).toBeUndefined();
+  expect(prices({ cost: { ...tenth, output: 9 } })).toEqual(tenth);
+  for (const model of [
+    undefined,
+    {},
+    { cost: {} },
+    { cost: { input: 5 } },
+    { cost: { cacheRead: 1 } },
+    { cost: { input: 0, cacheRead: 1 } },
+    { cost: { input: 5, cacheRead: 0 } },
+    { cost: { input: -1, cacheRead: 1 } },
+    { cost: { input: Number.NaN, cacheRead: 1 } },
+  ]) {
+    expect(prices(model)).toBeUndefined();
+  }
+});
+test("without prices the page has both numbers, no break-even and the command", async () => {
+  const text = await shower(
+    state([user, ...step("a", 1024), ...step("b", 1024), stop, user]),
+  )("pictx");
+  expect(text).toContain(
+    `${effect("2 unedited results", 2070, 6)}\n${command("id-3", "id-1")}`,
+  );
 });
 test("a reply that stays counts, with the note in place of its output", () => {
   const beside = {
@@ -88,7 +145,7 @@ test("a reply that stays counts, with the note in place of its output", () => {
   const output = required(step("a", 1500)[1]);
   // Frees 1500 - 6 and 11 + 1024. Behind the reply: the note 6, 3 and 3.
   expect(lines([user, beside, output, ...step("b", 1024), stop, user])[0]).toBe(
-    "This group pays" + effect("2", 2529, 12),
+    effect("2 unedited results", 2529, 12, "1 more request"),
   );
 });
 const edited = () => {
@@ -112,14 +169,14 @@ const edited = () => {
   manager.append({ type: "custom", customType: kind, data });
   return manager;
 };
-test("an edited result is neither counted nor offered; after a compaction there is no verdict", () => {
+test("an edited result is neither counted nor offered; after a compaction the break-even is unknown", () => {
   const view = readView(edited());
-  expect(groupLines(view, access, false)).toEqual([
-    "This group pays" + effect("2", 2522, 6),
+  expect(groupLines(view, access, false, tenth)).toEqual([
+    effect("2 unedited results", 2522, 6, "1 more request"),
     command("id-5", "id-3"),
   ]);
-  expect(groupLines(view, access, true)).toEqual([
-    "This group" + effect("2", 2522, "?"),
+  expect(groupLines(view, access, true, tenth)).toEqual([
+    effect("2 unedited results", 2522, "?"),
     command("id-5", "id-3"),
   ]);
 });
@@ -131,25 +188,25 @@ test("with more large results than tidy accepts, the largest twelve are the grou
   const ids = Array.from({ length: 12 }, (_, i) => `id-${25 - 2 * i}`);
   // Frees 12 × (11 + 1024) + 78.
   expect(lines([user, ...steps, stop, user])).toEqual([
-    "This group pays" + effect("12 largest of 13", 12_498, 6),
+    effect("12 largest of 13 unedited results", 12_498, 6, "1 more request"),
     command(...ids),
   ]);
 });
-test("no lines without model edits, without groups or with fewer than two large results", () => {
+test("no lines without model edits, without groups or without a large result", () => {
   const two = [user, ...step("a", 1024), ...step("b", 1024), stop, user];
   expect(lines(two)).toHaveLength(2);
   expect(lines(two, { ...access, edit: false })).toEqual([]);
   expect(lines(two, { ...access, batches: false })).toEqual([]);
   expect(
-    lines([user, ...step("a", 9000), ...step("b", 1023), stop, user]),
+    lines([user, ...step("a", 1023), ...step("b", 1023), stop, user]),
   ).toEqual([]);
   expect(lines([user])).toEqual([]);
 });
-const shower = (manager: ReturnType<typeof state>) => {
+const shower = (manager: ReturnType<typeof state>, model = {}) => {
   const ctx = context({
     sessionManager: manager,
     isProjectTrusted: () => true,
-    model: {},
+    model,
   });
   return async (text: string, may = access) => {
     const run = discovery(
@@ -230,16 +287,21 @@ test("only the plain page has the lines, between its list and the locked results
       stop,
       user,
     ]),
+    { cost: { ...half, output: 77, cacheWrite: 88 }, name: "SECRET_MODEL" },
   );
   const text = await show("pictx");
-  const marks = ["id-1 original", "This group pays", "Run alone:", "Locked,"];
+  const marks = ["id-1 original", "Omitting the", "Run alone:", "Locked,"];
   const places = marks.map((mark) => text.indexOf(mark));
   expect(places).not.toContain(-1);
   expect(places).toEqual(places.toSorted((a, b) => a - b));
-  expect(text).not.toMatch(/RAW_|PRIVATE/);
+  // Frees 2070; behind stand 11 + 1500, 3 and 3.
+  expect(text).toContain(
+    effect("2 unedited results", 2070, 1517, "1 more request"),
+  );
+  expect(text).not.toMatch(/RAW_|PRIVATE|SECRET|fixture|77|88/);
   for (const other of ["pictx list", "pictx list largest", "pictx find a"]) {
-    expect(await show(other)).not.toContain("This group");
+    expect(await show(other)).not.toContain("Omitting the");
   }
   const readonly = await show("pictx", { ...access, edit: false });
-  expect(readonly).not.toMatch(/This group|tidy/);
+  expect(readonly).not.toMatch(/Omitting the|tidy/);
 });

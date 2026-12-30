@@ -32,7 +32,7 @@ function count(messages: Array<Message>) {
   }
 }
 
-function tokens(total: number | undefined) {
+export function tokens(total: number | undefined) {
   return total === undefined ? "?" : `~${total}`;
 }
 function estimate(messages: Array<Message>) {
@@ -105,12 +105,7 @@ export function groupEffect(
       : Math.max(0, now - then);
   const behind = after.filter((r) => !kept.has(r.id)).map((r) => r.message);
   const resent = checkpoint ? undefined : count(behind);
-  return {
-    freed: tokens(freed),
-    resent: tokens(resent),
-    pays:
-      freed === undefined || resent === undefined ? undefined : freed >= resent,
-  };
+  return { freed, resent };
 }
 
 export function impact(

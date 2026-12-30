@@ -282,15 +282,14 @@ test("the default instructions say who compacts, and never to fill the context f
       "Never read, print or repeat anything only to use up context",
     );
     expect(text.includes("/compact")).toBe(command);
-    expect(said.includes("managing your working context is your job")).toBe(
-      edit,
-    );
     // When an edit pays, what to keep, and that none is required: said once.
     for (const part of [
-      "When a new task starts after large results, run pictx first. If it says a group pays, make that one group.",
-      "No single edits, unless the context is getting full: each resends everything after it.",
-      "In summaries keep rules, decisions, names and numbers that may still be needed; leave still-valid instructions unedited.",
-      "Otherwise edit nothing. That is not compaction.",
+      "Managing your working context, not compaction, is your job.",
+      "When a new task follows large results, run pictx first.",
+      "Make its one group if more requests than its break-even are likely or context is nearly full, not before a short last question.",
+      "No repeated single edits: each resends everything after it.",
+      "Summaries keep rules, holds, open decisions, limits, names and numbers possibly needed; leave still-valid instructions unedited.",
+      "Otherwise edit nothing.",
     ]) {
       expect(text.split(part)).toHaveLength(edit ? 2 : 1);
     }
@@ -359,7 +358,7 @@ test("a resumed 0.6.4 preamble is still recognized, but never written", () => {
       for (const command of [true, false]) {
         const now = unguided(standalone, true, telemetry, command);
         const old = now.replace(
-          /During the work,.*?Only Pi, on its own,/u,
+          /Managing your working context,.*?Only Pi, on its own,/u,
           () => former,
         );
         expect(old).not.toBe(now);

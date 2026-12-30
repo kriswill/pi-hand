@@ -75,6 +75,8 @@ export async function mixedApprovals(
 // The page that a model gets in the default profile.
 async function lockedResults(path: string) {
   await run(path, "printf '%05000d' 0; exit 3", []);
+  await run(path, "printf '%07000d' 0", []);
+  await oneResult(path);
   await run(path, "printf '%06000d' 0", []);
   await run(path, "printf '%09000d' 0", []);
   const { output } = await rpcTurn({
@@ -98,13 +100,37 @@ async function lockedResults(path: string) {
   // The page's own command for a group is one that this session accepts.
   assert.match(
     output,
-    /^This group pays: omitting the 2 unedited .* · ~\d+ tokens fewer in every later request, ~\d+ sent again once$/mu,
+    /^Omitting the 2 unedited results of 4\.0 KiB or more frees ~\d+ tokens · ~\d+ are sent again once · breaks even after ~\d+ more requests?, before summaries$/mu,
   );
   const [, tidy] = /^Run alone: (pictx tidy \[\S+\]) · /mu.exec(output) ?? [];
   const edited = await run(path, required(tidy), []);
   assert.match(edited.output, /Applied at this step: tidy .*2 Bash pairs/);
   const readonly = await run(path, "pictx", ["--hand-read-only"]);
-  assert.doesNotMatch(readonly.output, /This group|pictx tidy/);
+  assert.doesNotMatch(readonly.output, /Omitting the|pictx tidy/);
+}
+// One large result: the page says so, and its command is a single edit.
+async function oneResult(path: string) {
+  const { output } = await run(path, "pictx", []);
+  assert.match(output, /^Omitting the only unedited result of /mu);
+  const [, tidy, id] =
+    /^Run alone: (pictx tidy \["([\w-]+)"\]) · /mu.exec(output) ?? [];
+  const edited = await run(path, required(tidy), []);
+  assert.match(
+    edited.output,
+    /Applied at this step: exclude \(1 Bash pair, automatic\)/,
+  );
+  const restored = await run(path, `pictx restore ${id}`, []);
+  assert.match(restored.output, /Applied at this step: restore \(1 Bash pair/);
+  const summary = `pictx tidy ${JSON.stringify([[id, "Only zeros"]])}`;
+  const kept = await run(path, summary, []);
+  assert.match(kept.output, /Applied at this step: summary \(1 Bash pair/);
+  const summarized = "[Model summary of Bash output] Only zeros";
+  const has = (r: typeof kept) =>
+    r.last.messages.some((m) => m.content === summarized);
+  assert.ok(has(kept));
+  const readOnly = ["--hand-read-only"];
+  await run(path, undefined, readOnly, "/hand context undo", true);
+  assert.ok(!has(await run(path, undefined, readOnly)));
 }
 async function delegated(path: string, id: string) {
   const granted = await rpcTurn({
