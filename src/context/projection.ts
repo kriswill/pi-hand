@@ -296,6 +296,8 @@ export function project(
   return { messages: projectedRows(view, messages).map((r) => r.message) };
 }
 
+// Stands for the output if the reply stays for its text or reasoning.
+export const omittedOutput = "[Bash output omitted]";
 // Keep source IDs available for read-only estimates. On the request path always
 // use Pi's request copy, not references to the durable session projection.
 export function projectedRows(
@@ -306,7 +308,9 @@ export function projectedRows(
   const replace = new Map<string, string>();
   for (const d of view.active.values()) {
     const pair = present(view.pairs.get(d.id));
-    if (d.action === "exclude") {
+    if (d.action === "exclude" && pair.keepsReply) {
+      replace.set(pair.result, omittedOutput);
+    } else if (d.action === "exclude") {
       skip.add(pair.id);
       skip.add(pair.result);
     }

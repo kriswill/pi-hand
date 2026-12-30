@@ -1,7 +1,15 @@
 import { hooks } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
 import { imageTarget } from "../src/context/image-edit.ts";
-import { kind, project, readView } from "../src/context/projection.ts";
+import { groupEffect } from "../src/context/impact.ts";
+import {
+  decisions,
+  kind,
+  project,
+  projectedRows,
+  readView,
+  registerReplay,
+} from "../src/context/projection.ts";
 import { expect, test } from "bun:test";
 import {
   activeDisplay,
@@ -9,7 +17,7 @@ import {
   foldImages,
   setupImageWindow,
 } from "../src/context/image-window.ts";
-import { result, stop, user, state } from "./context-fixture.ts";
+import { pair, result, stop, user, state } from "./context-fixture.ts";
 import { required } from "./required.ts";
 const pixel = {
   type: "image" as const,
@@ -94,6 +102,95 @@ test("manual restore survives a sibling omission in the final request", () => {
       { type: "text", text: "[Image omitted by user]" },
     ],
   });
+});
+
+// An estimate has to start from the images that the request would hold.
+function estimated(
+  manager: ReturnType<typeof state>,
+  input: Array<"text" | "image">,
+  { blockImages = false, carried = false } = {},
+) {
+  const listeners = hooks();
+  const window = setupImageWindow(
+    api({
+      on: listeners.on,
+      getActiveTools: () => ["bash"],
+      getSettings: () => ({ images: { blockImages } }),
+    }),
+    () => true,
+  );
+  const ctx = context({
+    sessionManager: manager,
+    isProjectTrusted: () => true,
+    model: { input },
+    abort() {},
+    ui: { notify() {} },
+  });
+  if (carried) {
+    registerReplay(ctx.sessionManager, {
+      decisions,
+      evidence: () => undefined,
+      carriedUsers: () => [user],
+    });
+  }
+  const view = readView(manager);
+  const messages = projectedRows(
+    view,
+    view.rows.map((r) => r.message),
+  ).map((r) => r.message);
+  const { freed, resent } = groupEffect(
+    view,
+    [...view.pairs.values()],
+    false,
+    (m) => window.sent(m, ctx),
+  );
+  return {
+    sent: window.sent(messages, ctx),
+    wire: listeners.system(messages, ctx)?.messages,
+    freed,
+    resent,
+  };
+}
+test("an estimate counts evicted images as notes, and a restored one in full", () => {
+  const manager = state([user, ...pair("a", "Look"), withImage, stop, user]);
+  const plain = estimated(manager, ["image", "text"]);
+  expect(plain.sent).toEqual(required(plain.wire));
+  expect(JSON.stringify(plain.sent)).not.toContain("_PIXELS");
+  // Pi counts 1200 tokens for an image.
+  expect(plain.resent).toBeLessThan(100);
+  const row = required(readView(manager).rows[3]);
+  for (const omit of [true, false]) {
+    const data = required(imageTarget(row, 1, omit));
+    manager.append({ type: "custom", customType: kind, data });
+  }
+  const restored = estimated(manager, ["image", "text"]);
+  expect(restored.sent).toEqual(required(restored.wire));
+  expect(JSON.stringify(restored.sent)).toContain("OLD_PIXELS");
+  expect(restored.resent).toBeGreaterThan(1200);
+  expect(restored.resent).toBeLessThan(1300);
+  expect(restored.freed).toBe(plain.freed);
+});
+test("an estimate counts Pi's note where Pi sends no image, and is unknown if it cannot be verified", () => {
+  const manager = state([user, ...pair("a", "Look"), user, withImage]);
+  const all = estimated(manager, ["image", "text"]);
+  expect(all.resent).toBeGreaterThan(2400);
+  const note = "(image omitted: model does not support images)";
+  for (const [{ sent, resent }, text] of [
+    [estimated(manager, ["text"]), note],
+    [
+      estimated(manager, ["image", "text"], { blockImages: true }),
+      "Image reading is disabled.",
+    ],
+  ] as const) {
+    expect(required(sent?.at(-1))).toMatchObject({
+      content: [withImage.content[0], { type: "text", text }],
+    });
+    expect(resent).toBeLessThan(100);
+  }
+  const unknown = { sent: undefined, freed: undefined, resent: undefined };
+  expect(
+    estimated(manager, ["image", "text"], { carried: true }),
+  ).toMatchObject(unknown);
 });
 
 test("replaced display content cannot authorize cached pixels via retained details", () => {

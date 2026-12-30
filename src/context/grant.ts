@@ -50,7 +50,7 @@ export function exclusionGrant() {
     const prompt =
       `Delegate ONE exclusion of ${id} + ${pair.result} (${pair.bytes} bytes)?\n` +
       `Untrusted description: ${JSON.stringify(pair.description)}\n` +
-      "Only the next assistant step in this run may omit this pair without another prompt. Type yes to grant.";
+      `Only the next assistant step in this run may omit ${pair.keepsReply ? "this output (its reply stays)" : "this pair"} without another prompt. Type yes to grant.`;
     if (
       (await ctx.ui.input(prompt, "yes", { signal })) !== "yes" ||
       target()?.digest !== pair.digest

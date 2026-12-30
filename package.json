@@ -1,6 +1,6 @@
 {
   "name": "@kriswill/pi-hand",
-  "version": "0.6.4",
+  "version": "0.6.5",
   "private": true,
   "description": "FreeHand-inspired Pi extension and standalone coding terminal with reversible context edits, image previews and live usage meters.",
   "license": "MIT",
@@ -37,7 +37,7 @@
     "README.md"
   ],
   "pi": {
-    "image": "https://raw.githubusercontent.com/kriswill/pi-hand/v0.6.4/media/demo.gif",
+    "image": "https://raw.githubusercontent.com/kriswill/pi-hand/v0.6.5/media/demo.gif",
     "changelogPath": "./docs/CHANGELOG.md",
     "extensions": [
       "./src/index.ts"
@@ -58,7 +58,7 @@
     "tui": "bun run tests/tui.ts",
     "client": "bun run tests/client.ts && bun run tests/shell.ts",
     "preview": "bun run tests/rpc-preview.ts",
-    "context": "bun run tests/context.ts",
+    "context": "bun run tests/context.ts && bun run tests/mixed-replies.ts",
     "pictx": "bun run tests/pictx.ts",
     "eval:efficiency": "bun run tests/efficiency.ts",
     "eval:recall": "bun run tests/recall-eval.ts",

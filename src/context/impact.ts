@@ -10,12 +10,19 @@ import { localText } from "./browser.ts";
 import { imageKey, imageTitle, projectImages } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
 import { photo } from "./inspector.ts";
+import { onlyCall } from "./inventory.ts";
 import type { Pair } from "./inventory.ts";
 import { authorOf, projectedRows } from "./projection.ts";
 import type { Decision, readView } from "./projection.ts";
 
 type Message = ContextEvent["messages"][number];
-function count(messages: Array<Message>) {
+// The same messages as the next request holds them, each in its place, or
+// undefined if that cannot be known.
+export type Sent = (messages: Array<Message>) => Array<Message> | undefined;
+function count(messages: Array<Message> | undefined) {
+  if (!messages) {
+    return undefined;
+  }
   try {
     let total = 0;
     for (const message of messages) {
@@ -31,7 +38,7 @@ function count(messages: Array<Message>) {
   }
 }
 
-function tokens(total: number | undefined) {
+export function tokens(total: number | undefined) {
   return total === undefined ? "?" : `~${total}`;
 }
 function estimate(messages: Array<Message>) {
@@ -66,7 +73,7 @@ export function measures(
       after.push(row.message);
     }
   }
-  // Protected user messages can be reinserted later by the rollover hook.
+  // Here checkpoint means that user messages can be put back after a compaction.
   const prefix = checkpoint ? "?" : estimate(before);
   const suffix = checkpoint ? "?" : estimate(after);
   return {
@@ -77,6 +84,36 @@ export function measures(
     gross: estimate(original.slice(at, at + 2)),
     visible: estimate(visible),
   };
+}
+
+// The same estimate for omitting several unedited pairs in one edit: what each
+// later request saves, and what stands behind the first change afterwards.
+export function groupEffect(
+  view: ReturnType<typeof readView>,
+  pairs: Array<Pair>,
+  checkpoint: boolean,
+  sent: Sent = (messages) => messages,
+) {
+  const original = view.rows.map((r) => r.message);
+  const active = new Map(view.active);
+  for (const { id, digest } of pairs) {
+    active.set(id, { v: 1, id, digest, action: "exclude" });
+  }
+  const after = projectedRows({ ...view, active }, original);
+  const at = view.rows.findIndex(
+    (r) => active.has(r.id) && !view.active.has(r.id),
+  );
+  const kept = new Set(view.rows.slice(0, at + 1).map((r) => r.id));
+  const now = count(sent(projectedRows(view, original).map((r) => r.message)));
+  const messages = sent(after.map((r) => r.message));
+  const then = count(messages);
+  const freed =
+    now === undefined || then === undefined
+      ? undefined
+      : Math.max(0, now - then);
+  const behind = messages?.filter((_, i) => !kept.has(after[i]?.id ?? ""));
+  const resent = checkpoint ? undefined : count(behind);
+  return { freed, resent };
 }
 
 export function impact(
@@ -161,8 +198,8 @@ function displayResult(text: string) {
   return `Save for future requests:${legend}\n${result}`;
 }
 
-// Limit both projections to the verified pair. In particular, an omitted
-// pair currently contributes neither a call nor a result.
+// Limit both projections to the verified pair. An omitted pair contributes
+// nothing, or the whole reply and a note if the reply stays.
 function pairMessages(view: View, pair: Pair, decision?: Decision) {
   const at = view.rows.findIndex((r) => r.id === pair.id);
   if (at < 0 || view.rows[at + 1]?.id !== pair.result) {
@@ -214,7 +251,8 @@ function comparison(view: View, pair: Pair, decision: Decision) {
     decision.action === "summary" && (after ?? 0) > (before ?? Infinity)
       ? " (larger)"
       : "";
-  return `Now: ${currentForm(previous)}. Call + result: ${change(before, after)}${larger}`;
+  const counted = pair.keepsReply ? "Reply + result" : "Call + result";
+  return `Now: ${currentForm(previous)}. ${counted}: ${change(before, after)}${larger}`;
 }
 const size = (n?: number) =>
   n === undefined ? "?" : `~${n.toLocaleString("en-US")}`;
@@ -228,10 +266,7 @@ export function nameOf(view: View, pair: Pair) {
     return pair.description;
   }
   const row = view.rows.find((r) => r.id === pair.id);
-  const call =
-    row?.message.role === "assistant" ? row.message.content[0] : undefined;
-  const command =
-    call?.type === "toolCall" ? call.arguments?.command : undefined;
+  const command: unknown = row && onlyCall(row.message)?.arguments?.command;
   return typeof command === "string"
     ? localText(command).slice(0, 160).replaceAll(/\s+/g, " ").trim()
     : pair.description;
@@ -266,8 +301,11 @@ export function editDetail(
   }
   const sizes = comparison(view, pair, decision);
   if (decision.action !== "summary") {
+    const effect = pair.keepsReply
+      ? "The reply stays, with its command. The model gets a short note instead of the output."
+      : "The model gets neither the command nor its output.";
     return decision.action === "exclude"
-      ? `${sizes}\nThe model gets neither the command nor its output.\n${stays}`
+      ? `${sizes}\n${effect}\n${stays}`
       : `${sizes}\nThe model gets the original command and output again.`;
   }
   const text = projectedText(pairMessages(view, pair, decision), decision);

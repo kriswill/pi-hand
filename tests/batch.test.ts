@@ -2,78 +2,15 @@ import { required } from "./required.ts";
 import { objectJSON } from "../src/values.ts";
 import { hooks as listeners } from "./pi-hooks.ts";
 import { api, context } from "./pi-fixture.ts";
-import { appender, conversation } from "./session-entry.ts";
 
 import { discovery } from "../src/context/pictx.ts";
 import { impact } from "../src/context/impact.ts";
 import { expect, test } from "bun:test";
-import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
 import { response } from "../src/context/batch.ts";
-import type { Batch } from "../src/context/batch.ts";
 import { setupContext } from "../src/context/commands.ts";
-import { kind, readView, resetDecision } from "../src/context/projection.ts";
+import { resetDecision } from "../src/context/projection.ts";
 import { askWaiting } from "../src/hold.ts";
-import { setupProposals } from "../src/context/proposals.ts";
-
-function history(count = 5) {
-  const entries: Array<SessionEntry> = [];
-  const append = appender(entries, "s");
-  const message = conversation(append);
-  const user = { role: "user", content: "keep" } as const;
-  const tool = (id: string, command: string) =>
-    message({
-      role: "assistant",
-      stopReason: "toolUse",
-      content: [
-        {
-          type: "toolCall",
-          name: "bash",
-          id,
-          arguments: { command, description: `Description ${id}` },
-        },
-      ],
-    });
-  const result = (toolCallId: string, text: string) =>
-    message({
-      role: "toolResult",
-      toolName: "bash",
-      toolCallId,
-      content: [{ type: "text", text }],
-      isError: false,
-    });
-  message(user);
-  for (let i = 0; i < count; i++) {
-    const id = String.fromCharCode(97 + i);
-    tool(id, "printf sample");
-    result(id, "output");
-  }
-  message({ role: "assistant", stopReason: "stop", content: [] });
-  message(user);
-  const manager = {
-    getSessionId: () => "session",
-    getLeafId: () => required(entries.at(-1)).id,
-    getBranch: () => entries,
-    getEntry: (id: string) => entries.find((e) => e.id === id),
-    buildSessionProjection: () => buildSessionProjection(entries),
-  };
-  const { pairs } = readView(manager);
-  const target = (id: string) => ({
-    id,
-    digest: required(pairs.get(id)).digest,
-  });
-  const group = (...ids: Array<string>): Batch => ({
-    v: 2,
-    action: "exclude",
-    origin: "model",
-    authorization: "confirmed",
-    targets: ids.map(target),
-  });
-  const record = (data: unknown) =>
-    append({ type: "custom", customType: kind, data });
-  const view = () => readView(manager);
-  return { manager, append, tool, result, record, group, view, target };
-}
+import { batchFixture, history } from "./batch-fixture.ts";
 
 test("two groups, unrelated manual edits and whole-unit inverses survive replay; restored members stay protected", async () => {
   const h = history();
@@ -185,64 +122,6 @@ test("invalid, overlapping, split or stale active groups fail closed; retired me
   expect(h.view().active.size).toBe(0);
 });
 
-function batchFixture(mode: string, count: number) {
-  const h = history(count);
-  const handlers = listeners();
-  const controller = new AbortController();
-  const notices: Array<string> = [];
-  const events: Array<string> = [];
-  let queued = false,
-    trust = true,
-    writes = 0,
-    asked = 0;
-  const pi = api({
-    on: handlers.on,
-    getFlag: (name: string) => mode !== name,
-    getActiveTools: () => ["bash"],
-    appendEntry: (_: string, d: unknown) => {
-      writes++;
-      h.record(d);
-    },
-  });
-  const p = setupProposals(pi, () => true);
-  async function interrupt() {
-    if (mode === "queue") {
-      queued = true;
-    }
-    if (mode === "trust") {
-      trust = false;
-    }
-    if (mode === "revoke") {
-      await p.permission("revoke", ctx);
-      expect(notices.at(-1)).toContain("pending proposal revoked");
-    }
-    if (mode === "abort") {
-      controller.abort();
-    }
-    if (mode === "branch") {
-      h.manager.getSessionId = () => "other";
-    }
-    if (mode === "arrival") {
-      h.append({ type: "custom", customType: "extra" });
-    }
-    handlers.maybe(mode, ctx);
-  }
-  const ctx = createContext();
-  function createContext() {
-    return batchContext(
-      mode,
-      h,
-      controller,
-      events,
-      notices,
-      () => trust,
-      () => queued,
-      () => asked++,
-      interrupt,
-    );
-  }
-  return { h, p, ctx, notices, events, stats: () => ({ asked, writes }) };
-}
 async function trial(mode: string, ids = "s1 s3 s5", count = 5) {
   const { h, p, ctx, notices, events, stats } = batchFixture(mode, count);
   if (mode === "grant") {
@@ -377,7 +256,12 @@ test("tidy rejects the whole set on invalid input, stale receipt or denial", asy
     expect((await trial(mode, good)).writes).toBe(0);
   }
   for (const text of [
-    '["s1"]',
+    "[]",
+    '[["s1"]]',
+    '[["s1"," "]]',
+    '[["s1","one","two"]]',
+    '["unknown"]',
+    '["s2"]',
     '["s1",["s1","dup"]]',
     '["s1",["s3"," "]]',
     String.raw`["s1",["s3","a\nb"]]`,
@@ -432,10 +316,8 @@ for (const version of [2, 3] as const) {
         version === 2 ? ids.join(" ") : JSON.stringify(ids),
         count,
       );
-      // One exclusion is a valid individual decision, never a group.
-      expect(admitted.active).toBe(
-        valid || (version === 2 && count === 1) ? count : 0,
-      );
+      // One item is a valid individual decision, never a group.
+      expect(admitted.active).toBe(valid || count === 1 ? count : 0);
       const h = history(count);
       h.record({
         ...h.group(...ids),
@@ -448,57 +330,5 @@ for (const version of [2, 3] as const) {
         expect(h.view).toThrow();
       }
     }
-  });
-}
-
-function batchContext(
-  mode: string,
-  h: ReturnType<typeof history>,
-  controller: AbortController,
-  events: Array<string>,
-  notices: Array<string>,
-  trusted: () => boolean,
-  pending: () => boolean,
-  asked: () => void,
-  interrupt: () => Promise<void>,
-) {
-  return context({
-    mode: mode === "native" ? "tui" : "rpc",
-    model: { contextWindow: 100_000 },
-    hasUI: mode !== "headless",
-    isProjectTrusted: trusted,
-    signal: controller.signal,
-    hasPendingMessages: pending,
-    isIdle: () => false,
-    sessionManager: h.manager,
-    ui: {
-      setStatus: (key: string, data: string) => {
-        if (key === "pi-hand:edit-v1") {
-          events.push(data);
-        }
-      },
-      notify: (note: string) => notices.push(note),
-      input: async (title: string, c: string) => {
-        if (title.startsWith("Delegate ONE")) {
-          return "yes";
-        }
-        asked();
-        if (mode === "grant") {
-          expect(title).toContain("Omit ALL 3");
-          return "";
-        }
-        if (mode === "cancel") {
-          return "yes";
-        }
-        if (mode === "wrong") {
-          return response(c, title + "wrong");
-        }
-        if (mode === "stale") {
-          return response("old", title);
-        }
-        await interrupt();
-        return c === "yes" ? "yes" : response(c, title);
-      },
-    },
   });
 }

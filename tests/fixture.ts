@@ -154,6 +154,7 @@ export const fixture: {
   intro?: string;
   demo?: (body: RequestBody) => Response | Promise<Response>;
   usage?: boolean;
+  cacheWrites?: number;
 } = {};
 const serve =
   typeof Bun === "undefined"
@@ -265,7 +266,12 @@ function stream(chunks: Array<string>) {
           prompt_tokens: input,
           completion_tokens: 12,
           total_tokens: input + 12,
-          prompt_tokens_details: { cached_tokens: 70 },
+          prompt_tokens_details: {
+            cached_tokens: 70,
+            ...(fixture.cacheWrites
+              ? { cache_write_tokens: fixture.cacheWrites }
+              : null),
+          },
           completion_tokens_details: { reasoning_tokens: 4 },
         },
       }),

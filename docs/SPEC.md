@@ -1,6 +1,6 @@
 # pi-hand specification
 
-Early-adopter release: 0.6.4. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.12.0. This is an independent extension, not a source port or a promise of parity.
+Early-adopter release: 0.6.5. The standalone terminal remains experimental. Reference points: FreeHand 0.1.5 and Pi 1.12.0. This is an independent extension, not a source port or a promise of parity.
 
 ## Product boundaries
 
@@ -122,7 +122,7 @@ Use **FreeHand** as a behavioral reference on comparable work, not as another pi
 
 **Guidance is not permission.** The active profile determines edit authority, not prompt text or a pressure signal. Automatic edits do not authorize selective recall, manual overrides, raw history access or broader targets. The one-pair grant still requires explicit confirmation.
 
-**Grouped proposals (default standalone or explicit experiment).** The trusted standalone client offers grouped exclusions by default with the standard prompt unless `--hand-read-only` is set. In the explicit `--hand-pictx` experiment, grouping requires both `--hand-proposals` and `--hand-batch`. The legacy `pictx exclude` group accepts 2–3 distinct untouched pairs. [Atomic housekeeping](M3.md#atomic-housekeeping-standalone-client) accepts 2–12 exclusions or summaries in one v3 decision. Bind the action, order, fingerprints and exact summaries on replay and reversal. Require the standalone review-v1 capability and all single-edit revalidation rules. In confirmation mode and for operator reversals, display every target and effect and require fresh challenge-bound typed confirmation. No grant authorizes a group. Persist one versioned record or none. Reject overlaps. Restore by any active member or undo as one unit; bind the inverse to the exact prior record and ordered members, and preserve manual ownership. Permit operator recovery without enabling new proposals. See [controls](M3.md#grouped-exclusions-standalone-client).
+**Grouped proposals (default standalone or explicit experiment).** The trusted standalone client offers grouped exclusions by default with the standard prompt unless `--hand-read-only` is set. In the explicit `--hand-pictx` experiment, grouping requires both `--hand-proposals` and `--hand-batch`. The legacy `pictx exclude` group accepts 2–3 distinct untouched pairs. [Atomic housekeeping](M3.md#atomic-housekeeping-standalone-client) accepts 2–12 exclusions or summaries in one v3 decision; one item is saved as the matching single edit. Bind the action, order, fingerprints and exact summaries on replay and reversal. Require the standalone review-v1 capability and all single-edit revalidation rules. In confirmation mode and for operator reversals, display every target and effect and require fresh challenge-bound typed confirmation. No grant authorizes a group. Persist one versioned record or none. Reject overlaps. Restore by any active member or undo as one unit; bind the inverse to the exact prior record and ordered members, and preserve manual ownership. Permit operator recovery without enabling new proposals. See [controls](M3.md#grouped-exclusions-standalone-client).
 
 ### 3f. Context decision support
 

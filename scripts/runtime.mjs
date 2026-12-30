@@ -196,6 +196,9 @@ export const archiveExtras = [
   "scripts/lint.ts",
   "scripts/pre-commit.ts",
   "tests/*.ts",
+  // A saved session. The archive refuses the name *.jsonl.
+  "tests/assets/saved-edits.txt",
+  "tests/assets/saved-edits.json",
   "tests/release-ci.sh",
   "tests/lint.sh",
   "tests/installed-update.sh",

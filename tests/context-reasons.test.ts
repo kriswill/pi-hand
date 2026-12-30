@@ -48,18 +48,19 @@ const cases: Array<[string, Messages]> = [
   ["in the latest turn", [user, assistant, result, stop]],
   ["its turn did not finish", [user, assistant, result, user, stop]],
   [
-    "text beside the command",
-    [user, { ...assistant, content: [text, call] }, result, ...later],
-  ],
-  [
-    "reasoning beside the command",
-    [user, { ...assistant, content: [thinking, call] }, result, ...later],
+    "the command failed",
+    [
+      user,
+      { ...assistant, content: [thinking, text, call] },
+      { ...result, isError: true },
+      ...later,
+    ],
   ],
   [
     "several calls in one reply",
     [
       user,
-      { ...assistant, content: [call, { ...call, id: "two" }] },
+      { ...assistant, content: [text, call, { ...call, id: "two" }] },
       result,
       { ...result, toolCallId: "two" },
       ...later,
@@ -101,13 +102,27 @@ describe("a command that cannot change says why", () => {
     });
   }
   test("every result of a reply with several calls has the reason", () => {
-    const { m } = open(required(cases[4])[1]);
+    const { m } = open(required(cases[3])[1]);
     const said = m.snapshot.entries.filter((e) => e.role === "Bash");
     expect(said.map((e) => e.reason)).toEqual([
       "several calls in one reply",
       "several calls in one reply",
     ]);
   });
+});
+test("a command beside text and reasoning can change, and its preview keeps the reply", () => {
+  const reply = { ...assistant, content: [thinking, text, call] };
+  const { m, screen, view } = open([user, reply, result, ...later]);
+  expect(m.entry?.actions).toBe("ed");
+  expect(m.entry?.reason).toBeUndefined();
+  expect(m.entry?.reply).toBe("[Protected reasoning]\nLet me look.");
+  view.handleInput("\r");
+  expect(screen()).toContain("── Reply");
+  expect(screen()).toContain("Let me look.");
+  expect(screen()).not.toContain(thinking.thinking);
+  // In the latest turn it stays protected, with the reply as its own entry.
+  const latest = open([user, reply, result, stop], "assistant");
+  expect(latest.m.snapshot.entries.every((e) => !e.actions)).toBe(true);
 });
 test("what can never change says so, and an image names its turn", () => {
   expect(open([user, stop, user, stop], "user").screen()).toContain(

@@ -212,6 +212,10 @@ const unguided = (
   edit: boolean,
   telemetry: boolean,
   command = true,
+  groups: { review: boolean; batches: boolean } = {
+    review: true,
+    batches: true,
+  },
 ) => {
   const options: Parameters<typeof composePrompt>[0] = {
     selectedTools: ["bash"],
@@ -228,8 +232,7 @@ const unguided = (
       recall: edit,
       proactive: true,
       automatic: true,
-      review: true,
-      batches: true,
+      ...groups,
       strategy: "passive",
     }),
   });
@@ -238,7 +241,7 @@ const unguided = (
 const editable = {
   automatic: true,
   edit: true,
-  batches: false,
+  batches: true,
   attempts: 0,
   images: false,
 };
@@ -275,22 +278,26 @@ test("the default instructions say who compacts, and never to fill the context f
   }
   for (const [text, edit, command, telemetry] of cases) {
     const said = rule(text);
-    expect(said.split(/\s+/u).length).toBeLessThanOrEqual(80);
+    expect(said.split(/\s+/u).length).toBeLessThanOrEqual(edit ? 120 : 80);
     expect(said).toContain("Only Pi, on its own, or the person");
     expect(said).toContain("If asked to compact this session, say so");
     expect(said).toContain(
       "Never read, print or repeat anything only to use up context",
     );
     expect(text.includes("/compact")).toBe(command);
-    expect(said.includes("managing your working context is your job")).toBe(
-      edit,
-    );
-    // Neither a duty after each task nor a rule about other texts.
-    expect(
-      said.includes(
-        "when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction.",
-      ),
-    ).toBe(edit);
+    // When an edit pays, what to keep, and that none is required: said once.
+    for (const part of [
+      "Managing your working context, not compaction, is your job.",
+      "At task boundaries after large results, run pictx.",
+      "Make its one group if you expect comfortably more model calls reusing this context than its break-even, later tasks included; if unsure, wait, unless space is tight.",
+      "Not before short last questions.",
+      "No repeated single edits: each resends everything after.",
+      "Summaries keep rules, holds, open decisions, limits, names, numbers possibly needed; leave still-valid instructions unedited.",
+      "Otherwise edit nothing.",
+    ]) {
+      expect(text.split(part)).toHaveLength(edit ? 2 : 1);
+    }
+    expect(text).not.toContain("when useful");
     expect(said).not.toMatch(/asked to compact(?! this session)/u);
     // True with a line on every call, with rare notices and with none.
     expect(text).not.toMatch(/per-call|every call|each call|will warn/iu);
@@ -303,6 +310,35 @@ test("the default instructions say who compacts, and never to fill the context f
     expect(notes).toHaveLength(telemetry ? 1 : 0);
     expect(said).not.toMatch(notesOnly);
     expect(notesOnly.test(text)).toBe(telemetry);
+  }
+});
+test("only a session that accepts a group is told to make one; a resumed one never has both texts", async () => {
+  const single =
+    "During the work, managing your working context is your job: when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction. Only Pi, on its own, or the person";
+  const config = await parseGuide("");
+  const group = unguided(false, true, false);
+  const without = [
+    unguided(false, true, false, true, { review: false, batches: true }),
+    unguided(false, true, false, true, { review: true, batches: false }),
+  ];
+  for (const text of [
+    ...without,
+    renderGuide(config, { ...editable, batches: false }),
+  ]) {
+    expect(text.split(single)).toHaveLength(2);
+    expect(text).not.toMatch(/one group|break-even/u);
+  }
+  for (const text of [group, renderGuide(config, editable)]) {
+    expect(text).toContain("Make its one group");
+    expect(text).not.toContain("During the work");
+  }
+  const [native] = without.map(system);
+  const client = system(group);
+  for (const [before, now] of [
+    [client, required(native)],
+    [required(native), client],
+  ] as const) {
+    expect(projectGuide([before, now])).toEqual([system(protections), now]);
   }
 });
 test("every signal a session can receive is explained, and no other", async () => {
@@ -342,6 +378,27 @@ test("an opt-out receives no compaction or signal instructions", async () => {
       for (const telemetry of [true, false]) {
         const text = renderGuide(config, { ...editable, edit }, telemetry);
         expect(text.replace(opening, "")).not.toMatch(fresh);
+      }
+    }
+  }
+});
+test("a resumed 0.6.4 preamble is still recognized, but never written", () => {
+  const former =
+    "During the work, managing your working context is your job: when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction. Only Pi, on its own,";
+  const active = system("ACTIVE");
+  for (const standalone of [true, false]) {
+    for (const telemetry of [true, false]) {
+      for (const command of [true, false]) {
+        const now = unguided(standalone, true, telemetry, command);
+        const old = now.replace(
+          /Managing your working context,.*?Only Pi, on its own,/u,
+          () => former,
+        );
+        expect(old).not.toBe(now);
+        expect(projectGuide([system(old), active])).toEqual([
+          system(protections),
+          active,
+        ]);
       }
     }
   }

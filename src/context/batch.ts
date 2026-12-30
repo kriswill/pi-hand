@@ -8,6 +8,7 @@ import type {
 import type { Pair } from "./inventory.ts";
 
 const limits = { 2: 3, 3: 12 } as const;
+export const tidyLimit = limits[3];
 export function validGroup(
   version: 2 | 3,
   ids: Array<unknown>,
@@ -27,7 +28,7 @@ export function unlocked(
 ) {
   return ids.every((id) => !active.has(id) && !manual.has(id));
 }
-export const tidyHint = ` For 2-${limits[3]} edits use one atomic pictx tidy ["ID",["ID2","fact"]] (string excludes, pair summarizes; distinct IDs; operator undo only).`;
+export const tidyHint = ` For 1-${limits[3]} edits use one atomic pictx tidy ["ID",["ID2","fact"]] (string excludes, pair summarizes; distinct IDs; from 2 on, operator undo only).`;
 export type Target = Pick<Pair, "id" | "digest"> & { text?: string };
 export type Batch = (
   { v: 2; action: "exclude" | "restore" } | { v: 3; action: "tidy" | "restore" }
@@ -81,7 +82,9 @@ export async function reviewBatch(
           : text === undefined
             ? "Omit: "
             : `Summarize as ${JSON.stringify(text)}: `;
-      return `${effect}${p.id} + ${p.result} (${p.bytes} B) ${JSON.stringify(p.description)}`;
+      const omits = batch.action !== "restore" && text === undefined;
+      const kept = omits && p.keepsReply ? " · reply stays, output goes" : "";
+      return `${effect}${p.id} + ${p.result} (${p.bytes} B) ${JSON.stringify(p.description)}${kept}`;
     }),
     `${total} original output bytes, not net savings. History stays intact.`,
     "One decision. /hand context undo reverses the group. Type yes to confirm.",

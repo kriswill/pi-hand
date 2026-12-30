@@ -111,6 +111,9 @@ let
   };
 in
 {
+  # Commits only through this shell.
+  imports = [ ./scripts/devenv-guard.nix ];
+
   packages = [
     wrapper
     blood

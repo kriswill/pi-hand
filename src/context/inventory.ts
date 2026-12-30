@@ -10,15 +10,14 @@ import type {
 
 export const reserved = (command: string) =>
   /^pictx(?![\w-])/.test(command.trimStart());
+// The one call of a reply. Text or reasoning may stand beside it, no other call.
+export function onlyCall(message: Row["message"]) {
+  const [call, ...more] = calls(message);
+  return more.length ? undefined : call;
+}
 export function ordinaryBash(message: Row["message"]) {
-  if (message.role !== "assistant" || message.content.length !== 1) {
-    return false;
-  }
-  const call = message.content[0];
-  const cmd =
-    call?.type === "toolCall" &&
-    call.name === "bash" &&
-    call.arguments?.command;
+  const call = onlyCall(message);
+  const cmd = call?.name === "bash" && call.arguments?.command;
   return typeof cmd === "string" && !!cmd.trim() && !reserved(cmd);
 }
 
@@ -30,6 +29,9 @@ export type Pair = {
   digest: string;
   bytes: number;
   description: string;
+  // The reply also has text or reasoning. It is never changed, so an omission
+  // replaces its output instead of removing both messages.
+  keepsReply: boolean;
 };
 
 // Preserve provenance before comparing Pi's non-system request copy. Offsets are
@@ -89,7 +91,7 @@ function completedPairs(
   const pairs = new Map<string, Pair>();
   const reasons = new Map<string, string>();
   // Only completed, superseded exchanges. Keep the entire latest user turn,
-  // failures, partial turns, reasoning, mixed prose and multi-call groups intact.
+  // failures, partial turns and multi-call groups intact.
   let start = -1;
   for (const [i, row] of rows.entries()) {
     if (row.message.role !== "user") {
@@ -152,6 +154,7 @@ function eligiblePair(
     digest,
     description,
     bytes: Buffer.byteLength(output.text),
+    keepsReply: besideCall(a.message).length > 0,
   };
 }
 function protectedReceipt(details: unknown) {
@@ -162,14 +165,8 @@ function protectedReceipt(details: unknown) {
 }
 const calls = (m: Message) =>
   m.role === "assistant" ? m.content.filter((p) => p.type === "toolCall") : [];
-function mixed(m: AssistantMessage) {
-  if (calls(m).length > 1) {
-    return "several calls in one reply";
-  }
-  return m.content.some((part) => part.type === "text")
-    ? "text beside the command"
-    : "reasoning beside the command";
-}
+export const besideCall = (m: Message) =>
+  m.role === "assistant" ? m.content.filter((p) => p.type !== "toolCall") : [];
 export function matchingCall(
   m: Message,
   r: Message,
@@ -182,8 +179,8 @@ function matchOrReason(m: Message, r: Message, counts: Map<string, number>) {
   if (m.role !== "assistant" || r.role !== "toolResult") {
     return "its result is missing";
   }
-  if (m.content.length !== 1) {
-    return mixed(m);
+  if (calls(m).length > 1) {
+    return "several calls in one reply";
   }
   if (r.toolName !== "bash") {
     return "not a Bash command";
@@ -194,7 +191,7 @@ function matchOrReason(m: Message, r: Message, counts: Map<string, number>) {
   if (r.isError !== false) {
     return "the command failed";
   }
-  const call = m.content[0],
+  const call = onlyCall(m),
     output = r.content[0];
   if (r.content.length !== 1 || output?.type !== "text") {
     return "its output is not plain text";
@@ -210,15 +207,11 @@ type ToolCall = Extract<
   { type: "toolCall" }
 >;
 function uniqueCall(
-  call: AssistantMessage["content"][number] | undefined,
+  call: ToolCall | undefined,
   id: string,
   counts: Map<string, number>,
 ): call is ToolCall {
   return (
-    call?.type === "toolCall" &&
-    !!call.id &&
-    call.name === "bash" &&
-    call.id === id &&
-    counts.get(id) === 2
+    !!call?.id && call.name === "bash" && call.id === id && counts.get(id) === 2
   );
 }
