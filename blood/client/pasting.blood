@@ -3,16 +3,20 @@
 /// prompt, and a line with `!` would run.
 namespace client
 
-/// What has come so far, and when the last piece did.
-struct Pasting { text: std.bytes.Bytes, at: u64 }
+/// What has come so far, when the last of it did, and what it is for.
+struct Pasting { text: std.bytes.Bytes, at: u64, goal: str }
 
-/// Silence after which the user is told, and Escape ends it.
+/// Silence after which the user is told, and can end it.
 const STALLED: u64 = 1_000_000_000
 
 /// More than that would only make the prompt slow.
-const LARGEST: u64 = 8_388_608
+const LARGEST: u64 = 1_048_576
 
 const PASTE_ENDS: str = "\x1b[201~"
+
+/// Escape does too, but where it is one byte Blood keeps the first, since the end of the paste
+/// starts so.
+const PASTING: str = "Pasting… · Ctrl+C ends it"
 
 fn stalled(a: App) -> bool { a.pasting is .Some(p) && a.now >= p.at + STALLED }
 
@@ -24,23 +28,51 @@ fn is_whole(ev: terminal.Event, rx: [u8]) -> bool {
     std.bytes.starts_with(rx[span.off.to_u64() + span.len.to_u64()..], std.bytes.of_str(PASTE_ENDS))
 }
 
-/// Escape or Ctrl+C by itself. Where Escape is one byte, Blood keeps it, since the end of the
-/// paste starts so too. The next one brings it.
-fn is_way_out(piece: [u8]) -> bool {
-    if piece.is_empty() || (piece[0] != 27 && piece[0] != 3) { return false }
+/// Where a paste goes. Something else can open before it ends.
+fn goal(a: App) -> str {
+    if lingers(a) || a.waiting.adrift { return "nothing" }
+    if a.chat.asked is .Some(q) { return "question ${q.id}" }
+    if a.waiting.open { return if a.waiting.editing { "waiting prompt" } else { "list" } }
+    if a.offered.is_some() { "picture" } else { "prompt" }
+}
+
+/// While a paste is open, what the terminal says about keys and the mouse comes as pieces of
+/// it. `plain` is a piece without that.
+struct Sifted { plain: std.bytes.Bytes, leaves: bool }
+
+fn sift(piece: [u8]) -> Sifted {
+    let s = Sifted { plain: std.bytes.Bytes.new(), leaves: false }
     let keys = terminal.input_stream()
-    let .Key { code, mods, kind, .. } = terminal.next_event(piece, mut keys.cursor, true) else { return false }
-    kind == terminal.KEY_PRESS && ((code == terminal.KEY_ESCAPE && mods == 0) || (code == 'c' && mods == terminal.MOD_CTRL))
+    loop {
+        let from = keys.cursor.at
+        let ev = terminal.next_event(piece, mut keys.cursor, true)
+        let to = std.num.min(keys.cursor.at, piece.len())
+        if ev is .None {
+            s.plain.push_bytes(piece[std.num.min(from, piece.len())..])
+            return s
+        }
+        if to <= from { continue }
+        let said = piece[from] == 27 || piece[from] == 3
+        if !said || !(ev is .Key { .. } | .Mouse { .. } | .Focus(_)) { s.plain.push_bytes(piece[from..to]) }
+        if said && ev is .Key { code, mods, kind, .. } && kind == terminal.KEY_PRESS && ((code == terminal.KEY_ESCAPE && mods == 0) || (code == 'c' && mods == terminal.MOD_CTRL)) { s.leaves = true }
+    }
 }
 
 /// All of it at once, as if it had come so.
 fn finish_paste(mut a: App) -> tui.Action {
     let .Some(p) = std.mem.replace(mut a.pasting, .None) else { return .None }
     if p.text.len() > LARGEST {
-        a.chat.hint = "Not pasted: ${p.text.len() / 1_048_576} MB is too much. Save it to a file and name that."
+        a.chat.hint = "Not pasted: more than 1 MB is too much. Save it to a file and name that."
         return .Redraw
     }
-    heard(mut a, .Paste(std.bytes.Span { off: 0, len: p.text.len().to_u32() }), p.text.view_of())
+    if p.goal == goal(a) { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: p.text.len().to_u32() }), p.text.view_of()) }
+    if p.goal != "prompt" {
+        a.chat.hint = "Not pasted: what it was for has closed."
+        return .Redraw
+    }
+    // The prompt is still there, under what has opened.
+    if a.editor.paste(pasted_text(p.text.view_of())) { edited(mut a, false) }
+    .Redraw
 }
 
 /// One piece. The end of the paste can be missing for good: then the user has ended it, and
@@ -51,25 +83,42 @@ fn take_piece(mut a: App, piece: [u8], whole: bool) -> tui.Action {
         a.paste_left = !whole
         return typed_anyway(mut a, piece)
     }
-    if stalled(a) && is_way_out(piece) {
+    let told = stalled(a)
+    let starts = !piece.is_empty() && (piece[0] == 27 || piece[0] == 3)
+    // Before the silence it is most likely text, and there can be much of it.
+    let sifted: Option<Sifted> = if a.pasting.is_some() && (told || (starts && piece.len() < 256)) { .Some(sift(piece)) } else { .None }
+    if told && sifted is .Some(s) && s.leaves && s.plain.is_empty() {
         a.paste_left = !whole
+        // Blood only lets go of an Escape because of the next one, which it then keeps.
+        a.escape_kept = piece[piece.len() - 1] == 27
         return finish_paste(mut a)
     }
-    let told = stalled(a)
-    let p = std.mem.replace(mut a.pasting, .None) ?? Pasting { text: std.bytes.Bytes.new(), at: 0 }
+    let p = std.mem.replace(mut a.pasting, .None) ?? Pasting { text: std.bytes.Bytes.new(), at: a.now, goal: goal(a) }
+    let before = p.text.len()
     // It is refused then, but its end still has to be found.
-    if p.text.len() <= LARGEST { p.text.push_bytes(piece) }
-    p.at = a.now
+    if before <= LARGEST {
+        match sifted {
+            .Some(s) if told || s.plain.is_empty() => p.text.push_bytes(s.plain.view_of())
+            _ => p.text.push_bytes(piece)
+        }
+    }
+    // Moving the mouse is not a sign that the rest is coming.
+    if p.text.len() > before || before > LARGEST { p.at = a.now }
     a.pasting = .Some(move p)
     // There can be thousands, and the screen shows none of them yet.
     if whole { finish_paste(mut a) } else if told { .Redraw } else { .None }
 }
 
 /// Keys, or the rest of the paste after all. That is text, whatever is in it.
-fn typed_anyway(mut a: App, piece: [u8]) -> tui.Action {
+fn typed_anyway(mut a: App, raw: [u8]) -> tui.Action {
+    let kept = a.escape_kept && !raw.is_empty() && raw[0] == 27
+    // By itself it is the user's next one, which has taken the place of the one before.
+    let piece = if kept && raw.len() > 1 { raw[1..] } else { raw }
+    a.escape_kept = kept && raw.len() == 1
     if piece.is_empty() { return .Redraw }
-    let one = std.text.from_utf8_lossy(piece)
-    if piece[0] != 27 && std.text.next_grapheme(one, 0) < one.len() { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: piece.len().to_u32() }), piece) }
+    let plain = sift(piece).plain
+    let one = std.text.from_utf8_lossy(plain.view_of())
+    if !one.is_empty() && std.text.next_grapheme(one, 0) < one.len() { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: plain.len().to_u32() }), plain.view_of()) }
     let keys = terminal.input_stream()
     let done: tui.Action = .Redraw
     loop {

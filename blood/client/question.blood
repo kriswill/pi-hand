@@ -124,7 +124,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
         v.col(tui.Box { width: .Fill }) { mut v =>
             let leave = if first { "Esc quits" } else { "Esc cancels" }
             v.text(if v.width() < NARROWEST { "$leave · Needs $NARROWEST columns" } else { "$leave · Needs $needs rows" }, .{ bold: true, wrap: true, width: .Fill })
-            v.text("Input blocked. Resize to review.", .{ wrap: true, width: .Fill })
+            v.text(if stalled(a) { PASTING } else { "Input blocked. Resize to review." }, .{ wrap: true, width: .Fill })
         }
         return
     }
@@ -175,7 +175,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
                 }
             }
         } else {
-            v.text(if a.waiting.escape_down { HELD_ESCAPE } else if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
+            v.text(if stalled(a) { PASTING } else if a.waiting.escape_down { HELD_ESCAPE } else if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }, .{ dim: true })
         }
     }
 }

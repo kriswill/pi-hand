@@ -176,7 +176,7 @@ fn draw_studio(mut a: App, mut v: tui.View<Msg>) {
     let shown = studio_photo(a)
     v.col(tui.Box { width: .Fill, height: .Fill, clip: true }) { mut v =>
         for y in 0..rows.len() {
-            let row = rows[y].clone()
+            let row = if y + 1 == rows.len() && stalled(a) { ink.Styled.of("  $PASTING", .Accent).shorten(width) } else { rows[y].clone() }
             let line: Option<u64> = if shown is .Some(s) && ready is .Some(i) {
                 let corner = studio_corner(a, i, s.1)
                 if y >= corner.1 && y < corner.1 + a.pictures[i].rows { .Some(y - corner.1) } else { .None }
@@ -208,6 +208,7 @@ fn draw_studio(mut a: App, mut v: tui.View<Msg>) {
 /// The model writes a summary. Nothing else can be done meanwhile but to cancel it.
 fn draw_drafting(a: App, mut v: tui.View<Msg>) {
     v.col(tui.Box { width: .Fill, height: .Fill, align: .Center, justify: .Center }) { mut v =>
+        if stalled(a) { return v.text(PASTING) }
         v.rich(.{}) { mut v =>
             v.span("Drafting summary… ", styled(a, ink.plain(.Text)))
             v.span("Esc", styled(a, ink.plain(.Accent)))

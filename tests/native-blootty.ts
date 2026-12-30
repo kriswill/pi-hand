@@ -126,6 +126,18 @@ async function pasting(program: string, work: string) {
   await must({ do: "keys", keys: ["Escape"] });
   await must({ do: "type", text: " more" });
   await must({ do: "wait", text: "half more" });
+  // Its end after all.
+  await must({ do: "raw", text: "\u001b[201~" });
+  // Where Escape is one byte, the second one brings the first. The mouse keeps nothing open.
+  await must({ do: "raw", text: "\u001b[200~lost" });
+  await must({ do: "wait", text: "Pasting…" });
+  await must({ do: "raw", text: "\u001b[<35;10;5M" });
+  await must({ do: "raw", text: "\u001b" });
+  await must({ do: "raw", text: "\u001b" });
+  await must({ do: "wait", text: "lost" });
+  await must({ do: "raw", text: "h" });
+  await must({ do: "raw", text: "i" });
+  await must({ do: "wait", text: "losthi" });
   await must({ do: "keys", keys: ["Enter"] });
   await must({ do: "wait", text: "Worked for" });
   await end();

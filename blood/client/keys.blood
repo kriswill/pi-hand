@@ -176,6 +176,7 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     // A key cannot come before the end of a paste.
     if ev is .Key { .. } | .Mouse { .. } {
         a.paste_left = false
+        a.escape_kept = false
         if a.pasting.is_some() { let _ = finish_paste(mut a) }
     }
     heard(mut a, ev, rx)
