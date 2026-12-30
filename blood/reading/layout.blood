@@ -41,6 +41,11 @@ fn block(node: Node, width: u64, place: Place) -> Vec<ink.Styled> {
             line.restyle({ s => heading(s, level) }).wrap(width)
         }
         .Para { text } => text.wrap(width)
+        .Formula { shown } => {
+            // Several rows cannot wrap. Then it is as it was written.
+            let fits = shown.rows is .Some(rows) && !rows.any({ l => label.width(l) > width })
+            if fits && shown.rows is .Some(rows) { rows.map { l => ink.Styled.of(l, .Text) } } else { ink.Styled.of(label.trim(shown.raw), .Text).wrap(width) }
+        }
         .Rule => [muted(std.text.repeat("─", std.num.min(width, 80)))]
         .Raw { text } => {
             let shown = without_comments(text)

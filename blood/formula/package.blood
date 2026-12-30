@@ -1,0 +1,7 @@
+/// LaTeX formulas as text for a terminal. No host.
+Package {
+    name: "formula"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "label" }]
+}

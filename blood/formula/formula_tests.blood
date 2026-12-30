@@ -1,0 +1,15 @@
+/// Compared with Pi's renderer in tests/native-latex.ts. These say what it is for.
+namespace formula
+
+test "a formula is text on one line, or several rows by itself" {
+    assert render("E = mc^2", false) == .Some("E = mc²") && render("\\frac{a}{b+1}", false) == .Some("a/(b+1)")
+    assert render("\\frac{a}{b}", true) == .Some("a\n─\nb")
+    assert render("\\unknown{x}", false).is_none() && render("{a", false).is_none()
+}
+
+test "groups in each other end somewhere" {
+    let deep = "${std.text.repeat("{", 100_000)}x${std.text.repeat("}", 100_000)}"
+    assert render(deep, true).is_none()
+    assert render(std.text.repeat("\\sqrt", 100_000), true).is_none()
+    let _ = render(std.text.repeat("^", 20_000), false)
+}

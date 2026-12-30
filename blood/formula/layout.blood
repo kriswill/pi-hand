@@ -1,0 +1,166 @@
+/// Fractions, limits and matrices take several rows. Agrees with renderLayout in Pi's latex.js.
+namespace formula
+
+/// What stands for a node in a row of text, around its number, and a space that is kept.
+const OPEN: str = "\u{f0000}"
+const SHUT: str = "\u{f0001}"
+const KEPT: str = "\u{f0002}"
+
+enum Tall {
+    Fraction { over: str, under: str },
+    Operator { name: str, lower: Option<str>, upper: Option<str> },
+    Script { lower: Option<str>, upper: Option<str> },
+    Matrix { lines: Vec<str>, baseline: u64 },
+}
+
+/// Rows of the same width. `baseline` is the one that stands in the line.
+struct Box { lines: Vec<str>, width: u64, baseline: u64 }
+
+fn less(a: u64, b: u64) -> u64 { if a > b { a - b } else { 0 } }
+
+fn trim_end(s: str) -> str {
+    let at = s.len()
+    while at > 0 {
+        let start = std.text.char_start_before(s, at)
+        if !label.is_space(std.text.decode_char(s, start).c) { break }
+        at = start
+    }
+    s[..at].clone()
+}
+
+fn starts_blank(s: str) -> bool { !s.is_empty() && label.is_space(std.text.decode_char(s, 0).c) }
+fn ends_blank(s: str) -> bool { trim_end(s).len() < s.len() }
+
+fn padded(line: str, width: u64, centered: bool) -> str {
+    let more = less(width, label.width(line))
+    let left = if centered { more / 2 } else { 0 }
+    "${std.text.repeat(" ", left)}$line${std.text.repeat(" ", more - left)}"
+}
+
+fn widest(lines: Vec<str>) -> u64 {
+    let out: u64 = 0
+    for l in lines { out = std.num.max(out, label.width(l)) }
+    out
+}
+
+fn lines_of(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in s.split("\n") { out.push(l.clone()) }
+    out
+}
+
+fn beside(all: Vec<Box>) -> Box {
+    if all.is_empty() { return Box { lines: [""], width: 0, baseline: 0 } }
+    let baseline: u64 = 0
+    let below: u64 = 0
+    let width: u64 = 0
+    for b in all {
+        baseline = std.num.max(baseline, b.baseline)
+        below = std.num.max(below, less(b.lines.len(), b.baseline + 1))
+        width += b.width
+    }
+    let lines: Vec<str> = []
+    for row in 0..baseline + below + 1 {
+        let line = ""
+        for b in all {
+            let at = row + b.baseline
+            line.push(if at >= baseline && at - baseline < b.lines.len() { padded(b.lines[at - baseline], b.width, false) } else { std.text.repeat(" ", b.width) })
+        }
+        lines.push(trim_end(line))
+    }
+    Box { lines, width, baseline }
+}
+
+fn text_box(text: str) -> Box { Box { lines: [text.clone()], width: label.width(text), baseline: 0 } }
+
+fn node_box(t: Tall, nodes: Vec<Tall>) -> Box {
+    match t {
+        .Fraction { over, under } => {
+            let (a, b) = (laid_out(over, nodes), laid_out(under, nodes))
+            let inner = std.num.max(std.num.max(a.width, b.width), 1)
+            let lines = a.lines.map { l => padded(l, inner + 2, true) }
+            let baseline = lines.len()
+            lines.push(" ${std.text.repeat("─", inner)} ")
+            for l in b.lines { lines.push(padded(l, inner + 2, true)) }
+            Box { lines, width: inner + 2, baseline }
+        }
+        .Operator { name, lower, upper } => {
+            let inner = std.num.max(label.width(name), std.num.max(label.width(lower ?? ""), label.width(upper ?? "")))
+            let lines: Vec<str> = []
+            if upper is .Some(u) { lines.push("${padded(u, inner, true)} ") }
+            lines.push("${padded(name, inner, true)} ")
+            if lower is .Some(l) { lines.push("${padded(l, inner, true)} ") }
+            Box { lines, width: inner + 1, baseline: if upper.is_none() { 0 } else { 1 } }
+        }
+        .Script { lower, upper } => {
+            let nothing = Box { lines: [], width: 0, baseline: 0 }
+            let a = match upper { .Some(u) => laid_out(u, nodes), .None => Box { lines: [], width: 0, baseline: 0 } }
+            let b = match lower { .Some(l) => laid_out(l, nodes), .None => move nothing }
+            let width = std.num.max(a.width, b.width)
+            let lines = a.lines.map { l => padded(l, width, false) }
+            let baseline = lines.len()
+            lines.push(std.text.repeat(" ", width))
+            for l in b.lines { lines.push(padded(l, width, false)) }
+            Box { lines, width, baseline }
+        }
+        .Matrix { lines, baseline } => {
+            let width = widest(lines)
+            Box { lines: lines.map({ l => padded(l, width, false) }), width, baseline }
+        }
+    }
+}
+
+fn is_matrix(nodes: Vec<Tall>, i: u64) -> bool { i < nodes.len() && nodes[i] is .Matrix { .. } }
+
+/// The next node in a row: where its mark starts and ends, and its number.
+fn next_mark(s: str, from: u64) -> Option<(u64, u64, u64)> {
+    let at = from
+    while at < s.len() {
+        let open = (try std.text.find(s[at..], OPEN)).ok()? + at
+        let digits = open + OPEN.len()
+        let end = digits
+        while end < s.len() && std.text.is_ascii_digit(s.byte(end)) { end += 1 }
+        if end > digits && s[end..].starts_with(SHUT) { return .Some((open, end + SHUT.len(), std.text.parse_u64(s[digits..end]) ?? std.u64.MAX)) }
+        at = digits
+    }
+    .None
+}
+
+fn row_box(line: str, nodes: Vec<Tall>) -> Box {
+    let all: Vec<Box> = []
+    let at: u64 = 0
+    let search: u64 = 0
+    let last: Option<u64> = .None
+    while next_mark(line, search) is .Some(m) {
+        search = m.1
+        if m.2 >= nodes.len() { continue }
+        if m.0 > at {
+            let part = line[at..m.0].clone()
+            let text = trim_end(if last.is_some() { label.trim_start(part) } else { part })
+            let before = last is .Some(l) && is_matrix(nodes, l) && starts_blank(part)
+            let after = is_matrix(nodes, m.2) && ends_blank(part)
+            all.push(text_box(if text.is_empty() { if before || after { " " } else { "" } } else { "${if before { " " } else { "" }}$text${if after { " " } else { "" }}" }))
+        }
+        all.push(node_box(nodes[m.2], nodes))
+        at = m.1
+        last = .Some(m.2)
+    }
+    if at < line.len() {
+        let part = line[at..].clone()
+        let text = if last.is_some() { label.trim_start(part) } else { part }
+        all.push(text_box(if last is .Some(l) && is_matrix(nodes, l) && starts_blank(part) { " $text" } else { text }))
+    }
+    beside(all)
+}
+
+fn laid_out(source: str, nodes: Vec<Tall>) -> Box {
+    let lines: Vec<str> = []
+    let baseline: u64 = 0
+    for line in source.split("\n") {
+        let b = row_box(line, nodes)
+        if lines.is_empty() { baseline = b.baseline }
+        lines.append_cloned(b.lines)
+    }
+    let width = widest(lines)
+    Box { lines, width, baseline }
+}

@@ -10,6 +10,7 @@ enum Node {
     Code { info: str, text: str },
     Raw { text: str },
     Table { raw: str, head: Vec<ink.Styled>, body: Vec<Vec<ink.Styled>> },
+    Formula { shown: Display },
     Quote { kids: Vec<Kid> },
     List { start: Option<u64>, loose: bool, items: Vec<Entry> },
 }
@@ -70,7 +71,7 @@ fn is_rule(line: str) -> bool {
 }
 
 /// Reads the blocks of one batch into a flat list of parts.
-struct Reader { clicks: bool, src: str, parts: Vec<Part>, cursor: u64, lists: u64 }
+struct Reader { displays: Vec<Display>, clicks: bool, src: str, parts: Vec<Part>, cursor: u64, lists: u64 }
 
 fn Reader.leaf(mut r: Reader, move node: Node, gap: bool) { r.parts.push(.Leaf { kid: Kid { node: move node, gap } }) }
 
@@ -108,7 +109,7 @@ fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
             }
             .Para { text, .. } => {
                 let at = r.passed(b, text)
-                r.leaf(.Para { text: inline_lines(mut inl, r.indented(at, lossy(text.slice(b.text))), r.clicks) }, gap_above(r.src, at))
+                r.paragraph(mut inl, r.indented(at, lossy(text.slice(b.text))), gap_above(r.src, at))
             }
             .Code { info, text } => {
                 let at = line_start(r.src, r.passed(b, text))
@@ -124,6 +125,30 @@ fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
                 let at = r.passed(b, text)
                 r.leaf(table(mut inl, lossy(text.slice(b.text)), layout.end - layout.start, r.clicks), gap_above(r.src, at))
             }
+        }
+    }
+}
+
+/// The parser takes a formula that stands by itself for a line of the paragraph around it.
+fn Reader.paragraph(mut r: Reader, mut inl: md.Inlines, lines: Vec<(str, str)>, gap: bool) {
+    let words: Vec<(str, str)> = []
+    let above = gap
+    for i in 0..lines.len() + 1 {
+        let at: Option<u64> = if i < lines.len() { display_at(lines[i].1) } else { .None }
+        if i < lines.len() && !(at is .Some(n) && n < r.displays.len()) {
+            words.push(lines[i].clone())
+            continue
+        }
+        if !words.is_empty() {
+            let text = inline_lines(mut inl, words, r.clicks)
+            r.leaf(.Para { text }, above)
+            above = false
+            words.clear()
+        }
+        if at is .Some(n) && n < r.displays.len() {
+            let shown = r.displays[n].clone()
+            r.leaf(.Formula { shown }, above)
+            above = false
         }
     }
 }
@@ -239,8 +264,9 @@ fn kids(parts: Vec<Part>, mut at: u64) -> Vec<Kid> {
     move out
 }
 
-fn parse(src: str, clicks: bool) -> Vec<Kid> {
-    let r = Reader { clicks, src: src.clone(), parts: [], cursor: 0, lists: 0 }
+fn parse(source: str, clicks: bool) -> Vec<Kid> {
+    let (src, displays) = without_displays(source)
+    let r = Reader { displays: move displays, clicks, src: src.clone(), parts: [], cursor: 0, lists: 0 }
     md.parse_events(src, .Gfm, { b, mut inl => r.batch(b, mut inl) })
     let at: u64 = 0
     kids(r.parts, mut at)

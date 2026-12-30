@@ -2,10 +2,10 @@
 namespace reading
 
 /// How deep the text is in each kind of emphasis, and the link it is in.
-struct Inline { out: ink.Styled, strong: u64, em: u64, del: u64, link: Option<str>, from: u64, image: bool, comment: bool, clicks: bool }
+struct Inline { out: ink.Styled, strong: u64, em: u64, del: u64, link: Option<str>, from: u64, image: bool, comment: bool, clicks: bool, formulas: Vec<str> }
 
 /// `clicks`: the terminal opens links.
-fn Inline.new(clicks: bool) -> Inline { Inline { clicks,  out: ink.Styled.new(), strong: 0, em: 0, del: 0, link: .None, from: 0, image: false, comment: false } }
+fn Inline.new(clicks: bool, formulas: Vec<str>) -> Inline { Inline { formulas: formulas.clone(), clicks,  out: ink.Styled.new(), strong: 0, em: 0, del: 0, link: .None, from: 0, image: false, comment: false } }
 
 fn can_open(dest: str) -> bool {
     let d = dest.lower()
@@ -23,7 +23,7 @@ fn Inline.url(x: Inline) -> str {
 }
 
 fn Inline.text(mut x: Inline, s: str) {
-    let t = s.replace(KEPT, " ")
+    let t = with_formulas(s.replace(KEPT, " "), x.formulas)
     if x.comment {
         // A comment leaves no gap where it was.
         x.comment = false
@@ -116,15 +116,23 @@ fn joined(mut inl: md.Inlines, lines: Vec<(str, str)>) -> str {
 }
 
 /// The text of lines, each after what stood before it.
-fn inline_lines(mut inl: md.Inlines, lines: Vec<(str, str)>, clicks: bool) -> ink.Styled {
-    let own = std.text.join(lines.map({ l => l.1.clone() }), "\n")
-    let out = inline(mut inl, std.bytes.of_str(own), clicks)
+fn inline_lines(mut inl: md.Inlines, given: Vec<(str, str)>, clicks: bool) -> ink.Styled {
+    let (own, formulas) = without_formulas(std.text.join(given.map({ l => l.1.clone() }), "\n"))
+    let lines = given.clone()
+    // One that is not finished takes the lines after it along.
+    let kept: u64 = 0
+    for l in own.split("\n") {
+        lines[kept] = (given[kept].0.clone(), l.clone())
+        kept += 1
+    }
+    lines.truncate(kept)
+    let out = inline(mut inl, std.bytes.of_str(own), clicks, formulas)
     if lines.all({ l => l.0.is_empty() }) { return out }
     let s = out.text()
     // A line that ends inside a link or code is no line of its own any more.
     let found: u64 = 0
     for _ in s.split("\n") { found += 1 }
-    if found != lines.len() { return inline(mut inl, std.bytes.of_str(joined(mut inl, lines)), clicks) }
+    if found != lines.len() { return inline(mut inl, std.bytes.of_str(joined(mut inl, lines)), clicks, formulas) }
     let all = ink.Styled.new()
     let from: u64 = 0
     let n: u64 = 0
@@ -139,14 +147,15 @@ fn inline_lines(mut inl: md.Inlines, lines: Vec<(str, str)>, clicks: bool) -> in
     all
 }
 
-fn inline(mut inl: md.Inlines, text: [u8], clicks: bool) -> ink.Styled {
-    let x = Inline.new(clicks)
+fn inline(mut inl: md.Inlines, text: [u8], clicks: bool, formulas: Vec<str>) -> ink.Styled {
+    let x = Inline.new(clicks, formulas)
     inl.parse(text, { i => x.add(i) })
     x.out.clone()
 }
 
 fn cell(mut inl: md.Inlines, text: [u8], clicks: bool) -> ink.Styled {
-    let x = Inline.new(clicks)
-    inl.parse_cell(text, { i => x.add(i) })
+    let (own, formulas) = without_formulas(lossy(text))
+    let x = Inline.new(clicks, formulas)
+    inl.parse_cell(std.bytes.of_str(own), { i => x.add(i) })
     x.out.clone()
 }

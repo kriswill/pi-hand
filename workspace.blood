@@ -5,6 +5,6 @@
 Workspace {
     members: [
         "blood/hand", "blood/pi", "blood/label", "blood/files", "blood/sessions",
-        "blood/ink", "blood/theme", "blood/reading", "blood/menu", "blood/launch", "blood/chat", "blood/queue", "blood/studio", "blood/stage", "blood/field", "blood/checkpoint", "blood/client", "blood/screen"
+        "blood/ink", "blood/theme", "blood/reading", "blood/menu", "blood/launch", "blood/chat", "blood/queue", "blood/studio", "blood/stage", "blood/field", "blood/formula", "blood/checkpoint", "blood/client", "blood/screen"
     ]
 }

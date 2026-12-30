@@ -1,0 +1,459 @@
+/// Written by scripts/blood-latex.ts from the tables of Pi's LaTeX renderer.
+namespace formula
+
+fn symbols(name: str) -> Option<str> {
+    match name {
+        "alpha" => .Some("\u{3b1}")
+        "beta" => .Some("\u{3b2}")
+        "gamma" => .Some("\u{3b3}")
+        "delta" => .Some("\u{3b4}")
+        "epsilon" => .Some("\u{3f5}")
+        "varepsilon" => .Some("\u{3b5}")
+        "zeta" => .Some("\u{3b6}")
+        "eta" => .Some("\u{3b7}")
+        "theta" => .Some("\u{3b8}")
+        "vartheta" => .Some("\u{3d1}")
+        "iota" => .Some("\u{3b9}")
+        "kappa" => .Some("\u{3ba}")
+        "varkappa" => .Some("\u{3f0}")
+        "lambda" => .Some("\u{3bb}")
+        "mu" => .Some("\u{3bc}")
+        "nu" => .Some("\u{3bd}")
+        "xi" => .Some("\u{3be}")
+        "pi" => .Some("\u{3c0}")
+        "varpi" => .Some("\u{3d6}")
+        "rho" => .Some("\u{3c1}")
+        "varrho" => .Some("\u{3f1}")
+        "sigma" => .Some("\u{3c3}")
+        "varsigma" => .Some("\u{3c2}")
+        "tau" => .Some("\u{3c4}")
+        "upsilon" => .Some("\u{3c5}")
+        "phi" => .Some("\u{3d5}")
+        "varphi" => .Some("\u{3c6}")
+        "chi" => .Some("\u{3c7}")
+        "psi" => .Some("\u{3c8}")
+        "omega" => .Some("\u{3c9}")
+        "Gamma" => .Some("\u{393}")
+        "Delta" => .Some("\u{394}")
+        "Theta" => .Some("\u{398}")
+        "Lambda" => .Some("\u{39b}")
+        "Xi" => .Some("\u{39e}")
+        "Pi" => .Some("\u{3a0}")
+        "Sigma" => .Some("\u{3a3}")
+        "Upsilon" => .Some("\u{3a5}")
+        "Phi" => .Some("\u{3a6}")
+        "Psi" => .Some("\u{3a8}")
+        "Omega" => .Some("\u{3a9}")
+        "pm" => .Some("\u{b1}")
+        "mp" => .Some("\u{2213}")
+        "times" => .Some("\u{d7}")
+        "div" => .Some("\u{f7}")
+        "cdot" => .Some("\u{b7}")
+        "ast" => .Some("\u{2217}")
+        "star" => .Some("\u{22c6}")
+        "circ" => .Some("\u{2218}")
+        "bullet" => .Some("\u{2022}")
+        "oplus" => .Some("\u{2295}")
+        "ominus" => .Some("\u{2296}")
+        "otimes" => .Some("\u{2297}")
+        "oslash" => .Some("\u{2298}")
+        "odot" => .Some("\u{2299}")
+        "bigcirc" => .Some("\u{25cb}")
+        "dagger" => .Some("\u{2020}")
+        "ddagger" => .Some("\u{2021}")
+        "amalg" => .Some("\u{2a3f}")
+        "uplus" => .Some("\u{228e}")
+        "sqcap" => .Some("\u{2293}")
+        "sqcup" => .Some("\u{2294}")
+        "bowtie" => .Some("\u{22c8}")
+        "Join" => .Some("\u{22c8}")
+        "ltimes" => .Some("\u{22c9}")
+        "rtimes" => .Some("\u{22ca}")
+        "leftouterjoin" => .Some("\u{27d5}")
+        "rightouterjoin" => .Some("\u{27d6}")
+        "fullouterjoin" => .Some("\u{27d7}")
+        "triangleleft" => .Some("\u{25c1}")
+        "triangleright" => .Some("\u{25b7}")
+        "wr" => .Some("\u{2240}")
+        "cap" => .Some("\u{2229}")
+        "cup" => .Some("\u{222a}")
+        "bigcap" => .Some("\u{22c2}")
+        "bigcup" => .Some("\u{22c3}")
+        "bigwedge" => .Some("\u{22c0}")
+        "bigvee" => .Some("\u{22c1}")
+        "bigsqcup" => .Some("\u{2a06}")
+        "biguplus" => .Some("\u{2a04}")
+        "bigoplus" => .Some("\u{2a01}")
+        "bigotimes" => .Some("\u{2a02}")
+        "bigodot" => .Some("\u{2a00}")
+        "setminus" => .Some("\u{2216}")
+        "in" => .Some("\u{2208}")
+        "notin" => .Some("\u{2209}")
+        "ni" => .Some("\u{220b}")
+        "subset" => .Some("\u{2282}")
+        "supset" => .Some("\u{2283}")
+        "subseteq" => .Some("\u{2286}")
+        "supseteq" => .Some("\u{2287}")
+        "sqsubset" => .Some("\u{228f}")
+        "sqsupset" => .Some("\u{2290}")
+        "sqsubseteq" => .Some("\u{2291}")
+        "sqsupseteq" => .Some("\u{2292}")
+        "prec" => .Some("\u{227a}")
+        "preceq" => .Some("\u{227c}")
+        "succ" => .Some("\u{227b}")
+        "succeq" => .Some("\u{227d}")
+        "ll" => .Some("\u{226a}")
+        "gg" => .Some("\u{226b}")
+        "le" => .Some("\u{2264}")
+        "leq" => .Some("\u{2264}")
+        "leqslant" => .Some("\u{2264}")
+        "ge" => .Some("\u{2265}")
+        "geq" => .Some("\u{2265}")
+        "geqslant" => .Some("\u{2265}")
+        "ne" => .Some("\u{2260}")
+        "neq" => .Some("\u{2260}")
+        "equiv" => .Some("\u{2261}")
+        "approx" => .Some("\u{2248}")
+        "sim" => .Some("\u{223c}")
+        "simeq" => .Some("\u{2243}")
+        "cong" => .Some("\u{2245}")
+        "asymp" => .Some("\u{224d}")
+        "doteq" => .Some("\u{2250}")
+        "propto" => .Some("\u{221d}")
+        "parallel" => .Some("\u{2225}")
+        "perp" => .Some("\u{22a5}")
+        "mid" => .Some("\u{2223}")
+        "vdash" => .Some("\u{22a2}")
+        "dashv" => .Some("\u{22a3}")
+        "models" => .Some("\u{22a8}")
+        "Vdash" => .Some("\u{22a9}")
+        "Vvdash" => .Some("\u{22aa}")
+        "nvdash" => .Some("\u{22ac}")
+        "nvDash" => .Some("\u{22ad}")
+        "forall" => .Some("\u{2200}")
+        "exists" => .Some("\u{2203}")
+        "nexists" => .Some("\u{2204}")
+        "neg" => .Some("\u{ac}")
+        "land" => .Some("\u{2227}")
+        "wedge" => .Some("\u{2227}")
+        "lor" => .Some("\u{2228}")
+        "vee" => .Some("\u{2228}")
+        "to" => .Some("\u{2192}")
+        "rightarrow" => .Some("\u{2192}")
+        "longrightarrow" => .Some("\u{2192}")
+        "leftarrow" => .Some("\u{2190}")
+        "longleftarrow" => .Some("\u{2190}")
+        "gets" => .Some("\u{2190}")
+        "leftrightarrow" => .Some("\u{2194}")
+        "longleftrightarrow" => .Some("\u{2194}")
+        "hookleftarrow" => .Some("\u{21a9}")
+        "hookrightarrow" => .Some("\u{21aa}")
+        "twoheadleftarrow" => .Some("\u{219e}")
+        "twoheadrightarrow" => .Some("\u{21a0}")
+        "leftharpoonup" => .Some("\u{21bc}")
+        "leftharpoondown" => .Some("\u{21bd}")
+        "rightharpoonup" => .Some("\u{21c0}")
+        "rightharpoondown" => .Some("\u{21c1}")
+        "rightleftharpoons" => .Some("\u{21cc}")
+        "leftrightharpoons" => .Some("\u{21cb}")
+        "nearrow" => .Some("\u{2197}")
+        "searrow" => .Some("\u{2198}")
+        "swarrow" => .Some("\u{2199}")
+        "nwarrow" => .Some("\u{2196}")
+        "rightsquigarrow" => .Some("\u{21dd}")
+        "leadsto" => .Some("\u{21dd}")
+        "Rightarrow" => .Some("\u{21d2}")
+        "Longrightarrow" => .Some("\u{21d2}")
+        "Leftarrow" => .Some("\u{21d0}")
+        "Longleftarrow" => .Some("\u{21d0}")
+        "Leftrightarrow" => .Some("\u{21d4}")
+        "Longleftrightarrow" => .Some("\u{21d4}")
+        "implies" => .Some("\u{21d2}")
+        "iff" => .Some("\u{21d4}")
+        "mapsto" => .Some("\u{21a6}")
+        "longmapsto" => .Some("\u{21a6}")
+        "uparrow" => .Some("\u{2191}")
+        "downarrow" => .Some("\u{2193}")
+        "partial" => .Some("\u{2202}")
+        "nabla" => .Some("\u{2207}")
+        "int" => .Some("\u{222b}")
+        "iint" => .Some("\u{222c}")
+        "iiint" => .Some("\u{222d}")
+        "oint" => .Some("\u{222e}")
+        "sum" => .Some("\u{2211}")
+        "prod" => .Some("\u{220f}")
+        "coprod" => .Some("\u{2210}")
+        "infty" => .Some("\u{221e}")
+        "emptyset" => .Some("\u{2205}")
+        "varnothing" => .Some("\u{2205}")
+        "angle" => .Some("\u{2220}")
+        "therefore" => .Some("\u{2234}")
+        "because" => .Some("\u{2235}")
+        "aleph" => .Some("\u{2135}")
+        "beth" => .Some("\u{2136}")
+        "gimel" => .Some("\u{2137}")
+        "daleth" => .Some("\u{2138}")
+        "top" => .Some("\u{22a4}")
+        "bot" => .Some("\u{22a5}")
+        "triangle" => .Some("\u{25b3}")
+        "square" => .Some("\u{25a1}")
+        "lozenge" => .Some("\u{25ca}")
+        "checkmark" => .Some("\u{2713}")
+        "complement" => .Some("\u{2201}")
+        "wp" => .Some("\u{2118}")
+        "prime" => .Some("\u{2032}")
+        "ldots" => .Some("\u{2026}")
+        "dots" => .Some("\u{2026}")
+        "cdots" => .Some("\u{22ef}")
+        "vdots" => .Some("\u{22ee}")
+        "ddots" => .Some("\u{22f1}")
+        "ell" => .Some("\u{2113}")
+        "hbar" => .Some("\u{210f}")
+        "Im" => .Some("\u{2111}")
+        "Re" => .Some("\u{211c}")
+        "langle" => .Some("\u{27e8}")
+        "rangle" => .Some("\u{27e9}")
+        "vert" => .Some("|")
+        "lvert" => .Some("|")
+        "rvert" => .Some("|")
+        "Vert" => .Some("\u{2016}")
+        "lVert" => .Some("\u{2016}")
+        "rVert" => .Some("\u{2016}")
+        "lbrace" => .Some("{")
+        "rbrace" => .Some("}")
+        "backslash" => .Some("\\")
+        "lfloor" => .Some("\u{230a}")
+        "rfloor" => .Some("\u{230b}")
+        "lceil" => .Some("\u{2308}")
+        "rceil" => .Some("\u{2309}")
+        "colon" => .Some(":")
+        _ => .None
+    }
+}
+
+fn negated_symbols(name: str) -> Option<str> {
+    match name {
+        "<" => .Some("\u{226e}")
+        ">" => .Some("\u{226f}")
+        "=" => .Some("\u{2260}")
+        "\u{2208}" => .Some("\u{2209}")
+        "\u{220b}" => .Some("\u{220c}")
+        "\u{2223}" => .Some("\u{2224}")
+        "\u{2225}" => .Some("\u{2226}")
+        "\u{223c}" => .Some("\u{2241}")
+        "\u{2243}" => .Some("\u{2244}")
+        "\u{2245}" => .Some("\u{2247}")
+        "\u{2248}" => .Some("\u{2249}")
+        "\u{2261}" => .Some("\u{2262}")
+        "\u{2264}" => .Some("\u{2270}")
+        "\u{2265}" => .Some("\u{2271}")
+        "\u{227a}" => .Some("\u{2280}")
+        "\u{227b}" => .Some("\u{2281}")
+        "\u{2282}" => .Some("\u{2284}")
+        "\u{2283}" => .Some("\u{2285}")
+        "\u{2286}" => .Some("\u{2288}")
+        "\u{2287}" => .Some("\u{2289}")
+        "\u{22a2}" => .Some("\u{22ac}")
+        "\u{22a8}" => .Some("\u{22ad}")
+        "\u{2194}" => .Some("\u{21ae}")
+        "\u{2190}" => .Some("\u{219a}")
+        "\u{2192}" => .Some("\u{219b}")
+        "\u{21d2}" => .Some("\u{21cf}")
+        "\u{21d0}" => .Some("\u{21cd}")
+        "\u{21d4}" => .Some("\u{21ce}")
+        "\u{227c}" => .Some("\u{22e0}")
+        "\u{227d}" => .Some("\u{22e1}")
+        _ => .None
+    }
+}
+
+fn blackboard(name: str) -> Option<str> {
+    match name {
+        "C" => .Some("\u{2102}")
+        "H" => .Some("\u{210d}")
+        "N" => .Some("\u{2115}")
+        "P" => .Some("\u{2119}")
+        "Q" => .Some("\u{211a}")
+        "R" => .Some("\u{211d}")
+        "Z" => .Some("\u{2124}")
+        _ => .None
+    }
+}
+
+fn superscripts(name: str) -> Option<str> {
+    match name {
+        "0" => .Some("\u{2070}")
+        "1" => .Some("\u{b9}")
+        "2" => .Some("\u{b2}")
+        "3" => .Some("\u{b3}")
+        "4" => .Some("\u{2074}")
+        "5" => .Some("\u{2075}")
+        "6" => .Some("\u{2076}")
+        "7" => .Some("\u{2077}")
+        "8" => .Some("\u{2078}")
+        "9" => .Some("\u{2079}")
+        "+" => .Some("\u{207a}")
+        "-" => .Some("\u{207b}")
+        "=" => .Some("\u{207c}")
+        "(" => .Some("\u{207d}")
+        ")" => .Some("\u{207e}")
+        "a" => .Some("\u{1d43}")
+        "b" => .Some("\u{1d47}")
+        "c" => .Some("\u{1d9c}")
+        "d" => .Some("\u{1d48}")
+        "e" => .Some("\u{1d49}")
+        "f" => .Some("\u{1da0}")
+        "g" => .Some("\u{1d4d}")
+        "h" => .Some("\u{2b0}")
+        "i" => .Some("\u{2071}")
+        "j" => .Some("\u{2b2}")
+        "k" => .Some("\u{1d4f}")
+        "l" => .Some("\u{2e1}")
+        "m" => .Some("\u{1d50}")
+        "n" => .Some("\u{207f}")
+        "o" => .Some("\u{1d52}")
+        "p" => .Some("\u{1d56}")
+        "r" => .Some("\u{2b3}")
+        "s" => .Some("\u{2e2}")
+        "t" => .Some("\u{1d57}")
+        "u" => .Some("\u{1d58}")
+        "v" => .Some("\u{1d5b}")
+        "w" => .Some("\u{2b7}")
+        "x" => .Some("\u{2e3}")
+        "y" => .Some("\u{2b8}")
+        "z" => .Some("\u{1dbb}")
+        _ => .None
+    }
+}
+
+fn subscripts(name: str) -> Option<str> {
+    match name {
+        "0" => .Some("\u{2080}")
+        "1" => .Some("\u{2081}")
+        "2" => .Some("\u{2082}")
+        "3" => .Some("\u{2083}")
+        "4" => .Some("\u{2084}")
+        "5" => .Some("\u{2085}")
+        "6" => .Some("\u{2086}")
+        "7" => .Some("\u{2087}")
+        "8" => .Some("\u{2088}")
+        "9" => .Some("\u{2089}")
+        "+" => .Some("\u{208a}")
+        "-" => .Some("\u{208b}")
+        "=" => .Some("\u{208c}")
+        "(" => .Some("\u{208d}")
+        ")" => .Some("\u{208e}")
+        "a" => .Some("\u{2090}")
+        "e" => .Some("\u{2091}")
+        "h" => .Some("\u{2095}")
+        "i" => .Some("\u{1d62}")
+        "j" => .Some("\u{2c7c}")
+        "k" => .Some("\u{2096}")
+        "l" => .Some("\u{2097}")
+        "m" => .Some("\u{2098}")
+        "n" => .Some("\u{2099}")
+        "o" => .Some("\u{2092}")
+        "p" => .Some("\u{209a}")
+        "r" => .Some("\u{1d63}")
+        "s" => .Some("\u{209b}")
+        "t" => .Some("\u{209c}")
+        "u" => .Some("\u{1d64}")
+        "v" => .Some("\u{1d65}")
+        "x" => .Some("\u{2093}")
+        _ => .None
+    }
+}
+
+fn accents(name: str) -> Option<str> {
+    match name {
+        "acute" => .Some("\u{301}")
+        "bar" => .Some("\u{305}")
+        "breve" => .Some("\u{306}")
+        "check" => .Some("\u{30c}")
+        "ddot" => .Some("\u{308}")
+        "dot" => .Some("\u{307}")
+        "grave" => .Some("\u{300}")
+        "hat" => .Some("\u{302}")
+        "mathring" => .Some("\u{30a}")
+        "overleftarrow" => .Some("\u{20d6}")
+        "overleftrightarrow" => .Some("\u{20e1}")
+        "overline" => .Some("\u{305}")
+        "overrightarrow" => .Some("\u{20d7}")
+        "tilde" => .Some("\u{303}")
+        "underline" => .Some("\u{332}")
+        "vec" => .Some("\u{20d7}")
+        "widehat" => .Some("\u{302}")
+        "widetilde" => .Some("\u{303}")
+        _ => .None
+    }
+}
+
+fn is_named_operator(name: str) -> bool {
+    match name {
+        "arccos" | "arcsin" | "arctan" | "arg" | "cos" | "cosh" | "cot" | "coth" | "csc" | "deg" | "det" | "dim" | "exp" | "gcd" | "hom" | "inf" | "ker" | "lg" | "lim" | "liminf" | "limsup" | "ln" | "log" | "max" | "min" | "Pr" | "sec" | "sin" | "sinh" | "sup" | "tan" | "tanh" => true
+        _ => false
+    }
+}
+
+fn is_limit_operator(name: str) -> bool {
+    match name {
+        "argmax" | "argmin" | "inf" | "injlim" | "lim" | "liminf" | "limsup" | "max" | "min" | "projlim" | "sup" => true
+        _ => false
+    }
+}
+
+fn is_display_limit_symbol(name: str) -> bool {
+    match name {
+        "bigcap" | "bigcup" | "bigodot" | "bigoplus" | "bigotimes" | "bigsqcup" | "biguplus" | "bigvee" | "bigwedge" | "coprod" | "int" | "iint" | "iiint" | "oint" | "prod" | "sum" => true
+        _ => false
+    }
+}
+
+fn is_relation_command(name: str) -> bool {
+    match name {
+        "Leftarrow" | "Leftrightarrow" | "Longleftarrow" | "Longleftrightarrow" | "Longrightarrow" | "Rightarrow" | "Join" | "Vdash" | "Vvdash" | "approx" | "asymp" | "bowtie" | "cong" | "dashv" | "fullouterjoin" | "doteq" | "downarrow" | "equiv" | "ge" | "geq" | "geqslant" | "gets" | "gg" | "hookleftarrow" | "hookrightarrow" | "iff" | "implies" | "in" | "leadsto" | "le" | "leftarrow" | "leftharpoondown" | "leftharpoonup" | "leftrightarrow" | "leftrightharpoons" | "leftouterjoin" | "leq" | "leqslant" | "ll" | "longleftarrow" | "longleftrightarrow" | "longmapsto" | "longrightarrow" | "ltimes" | "mapsto" | "mid" | "models" | "ne" | "nearrow" | "neq" | "ni" | "notin" | "nvdash" | "nvDash" | "nwarrow" | "parallel" | "perp" | "prec" | "preceq" | "propto" | "rightharpoondown" | "rightharpoonup" | "rightleftharpoons" | "rightouterjoin" | "rightarrow" | "rightsquigarrow" | "rtimes" | "searrow" | "sim" | "simeq" | "sqsubset" | "sqsubseteq" | "sqsupset" | "sqsupseteq" | "subset" | "subseteq" | "succ" | "succeq" | "supset" | "supseteq" | "swarrow" | "to" | "triangleleft" | "triangleright" | "twoheadleftarrow" | "twoheadrightarrow" | "uparrow" | "vdash" => true
+        _ => false
+    }
+}
+
+fn is_spacing_command(name: str) -> bool {
+    match name {
+        "," | ":" | ";" | " " | ">" | "enspace" | "enskip" | "medspace" | "quad" | "qquad" | "thickspace" | "thinspace" => true
+        _ => false
+    }
+}
+
+fn is_negative_spacing_command(name: str) -> bool {
+    match name {
+        "!" | "negmedspace" | "negthickspace" | "negthinspace" => true
+        _ => false
+    }
+}
+
+fn is_font_switch_command(name: str) -> bool {
+    match name {
+        "bf" | "cal" | "it" | "rm" | "sf" | "sl" | "tt" => true
+        _ => false
+    }
+}
+
+fn is_ignored_command(name: str) -> bool {
+    match name {
+        "displaystyle" | "limits" | "nolimits" | "scriptstyle" | "scriptscriptstyle" | "textstyle" => true
+        _ => false
+    }
+}
+
+fn is_size_command(name: str) -> bool {
+    match name {
+        "big" | "Big" | "bigg" | "Bigg" | "bigl" | "Bigl" | "biggl" | "Biggl" | "bigr" | "Bigr" | "biggr" | "Biggr" => true
+        _ => false
+    }
+}
+
+fn is_plain_wrapper(name: str) -> bool {
+    match name {
+        "emph" | "mathcal" | "mathbf" | "mathfrak" | "mathit" | "mathrm" | "mathnormal" | "mathscr" | "mathsf" | "mathtt" | "mathup" | "mbox" | "overbrace" | "pmb" | "smash" | "substack" | "text" | "textbf" | "textit" | "textmd" | "textnormal" | "textrm" | "textsc" | "textsf" | "textsl" | "texttt" | "textup" | "underbrace" | "bm" | "boldsymbol" => true
+        _ => false
+    }
+}
