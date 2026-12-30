@@ -179,7 +179,9 @@ async function summarizes(terminal: NativeTerminal) {
   await waitFor("Enter reviews");
   await Bun.sleep(500);
   keys(" edited", "Enter");
-  await yes(terminal, "A short draft edited");
+  // The field has the same words, so wait for the question itself.
+  await waitFor("Shorten ‹");
+  await yes(terminal, "[Model summary of Bash output] A short draft edited");
   await waitFor("Command + summary");
   await close(terminal);
   await say(terminal, "fourth");
