@@ -50,7 +50,7 @@ const step = (id: string, tokens: number, isError = false): Messages => [
 const tenth = { input: 5, cacheRead: 0.5 };
 const half = { input: 2, cacheRead: 1 };
 const lines = (messages: Messages, may = access, cost = tenth) =>
-  groupLines(readView(state(messages)), may, false, cost);
+  groupLines(readView(state(messages)), may, false, () => cost);
 const effect = (
   which: string,
   freed: number,
@@ -264,11 +264,11 @@ const edited = () => {
 };
 test("an edited result is neither counted nor offered; after a compaction the break-even is unknown", () => {
   const view = readView(edited());
-  expect(groupLines(view, access, false, tenth)).toEqual([
+  expect(groupLines(view, access, false, () => tenth)).toEqual([
     effect("2 unedited results", 2522, 6, "1 more request"),
     command("id-5", "id-3"),
   ]);
-  expect(groupLines(view, access, true, tenth)).toEqual([
+  expect(groupLines(view, access, true, () => tenth)).toEqual([
     effect("2 unedited results", 2522, "?"),
     command("id-5", "id-3"),
   ]);

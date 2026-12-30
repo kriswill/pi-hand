@@ -250,7 +250,7 @@ function simpleMetadata(
             view,
             access,
             checkpoint,
-            prices(ctx.model, manager),
+            (freed) => prices(ctx.model, manager, freed),
             sent,
           ),
           ...lockedLines(view, access.edit),

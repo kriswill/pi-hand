@@ -33,8 +33,9 @@ export function plainOrder(view: View) {
   };
 }
 type Manager = Pick<ExtensionContext["sessionManager"], "getBranch">;
-// Per token: `input` is what a token costs that is sent again.
-type Cost = { input: number; cacheRead: number };
+// Per token: `input` is what a token costs that is sent again. `saved` is what
+// each later request saves in all, by default the freed tokens.
+type Cost = { input: number; cacheRead: number; saved?: number };
 const known = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n) && n > 0;
 // What Pi saved with the replies of this model on the branch. A reply that
@@ -71,25 +72,38 @@ function ratesFor(cost: unknown, tokens: number) {
 }
 // The prices of Pi's own table for the session's model, chosen and weighted as
 // in Pi's calculateCost. Zero can mean unknown there. A provider that bills
-// cache writes bills them for what is sent again.
-export function prices(model: unknown, manager?: Manager): Cost | undefined {
+// cache writes bills them for what is sent again. After an edit that frees
+// tokens the request may be below a tier: then all that is kept is cheaper too.
+export function prices(
+  model: unknown,
+  manager?: Manager,
+  freed = 0,
+): Cost | undefined {
   const used = usages(model, manager);
   const last = used.at(-1);
-  const rates = ratesFor(field(model, "cost"), last ? inputSize(last) : 0);
+  const size = last ? inputSize(last) : 0,
+    rest = size - freed;
+  const cost = field(model, "cost");
+  const before = field(ratesFor(cost, size), "cacheRead");
+  const rates = ratesFor(cost, rest);
   const fresh = field(rates, "input"),
     write = field(rates, "cacheWrite"),
     cacheRead = field(rates, "cacheRead");
-  if (!known(fresh) || !known(cacheRead)) {
+  if (!known(fresh) || !known(cacheRead) || !known(before)) {
     return undefined;
   }
   const wrote = used.findLast((u) => u.cacheWrite > 0);
+  const saved = freed ? size * before - rest * cacheRead : undefined;
   if (!wrote) {
-    return { input: fresh, cacheRead };
+    return { input: fresh, cacheRead, saved };
   }
   // A write kept for an hour costs twice the fresh price.
   const long = (wrote.cacheWrite1h ?? 0) / wrote.cacheWrite;
+  if (long === 1) {
+    return { input: 2 * fresh, cacheRead, saved };
+  }
   return known(write)
-    ? { input: (1 - long) * write + long * 2 * fresh, cacheRead }
+    ? { input: (1 - long) * write + long * 2 * fresh, cacheRead, saved }
     : undefined;
 }
 // What is sent again costs that price instead of the cached one, once.
@@ -103,15 +117,17 @@ export function breakEven(
     return undefined;
   }
   const extra = (cost.input - cost.cacheRead) * resent;
-  const requests = extra / (cost.cacheRead * freed);
+  const saved = cost.saved ?? cost.cacheRead * freed;
+  const requests = extra / saved;
   // Without the rounding noise of decimal prices, which could add a request.
-  return Math.max(0, Math.ceil(Number(requests.toPrecision(12))));
+  const rounded = Math.max(0, Math.ceil(Number(requests.toPrecision(12))));
+  return saved > 0 ? rounded : undefined;
 }
 export function groupLines(
   view: View,
   access: Access,
   checkpoint: boolean,
-  cost: Cost | undefined,
+  cost: (freed?: number) => Cost | undefined,
   sent?: Sent,
 ) {
   const all = bySize(view).unedited.filter((p) => p.bytes >= large);
@@ -120,7 +136,7 @@ export function groupLines(
   }
   const group = all.slice(0, tidyLimit);
   const { freed, resent } = groupEffect(view, group, checkpoint, sent);
-  const requests = breakEven(freed, resent, cost);
+  const requests = breakEven(freed, resent, cost(freed));
   const which =
     all.length === 1
       ? "only unedited result"
