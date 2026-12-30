@@ -225,10 +225,12 @@ test "without colours a picture is named, not drawn" {
 
 test "a clipboard program may leave a process behind that holds the text" {
     if std.os.windows() { return }
-    provide { std.sys.SystemProcess, std.sys.SystemFs, std.sys.Clock.Live } {
+    provide { std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // NixOS has nothing in /usr/bin.
+        let path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
         let file = "/tmp/pi-hand-test-${std.sys.Clock.now()}"
         let script = "cat > $file; (sleep 0.3; echo held >> $file) >/dev/null 2>&1 & exit 0"
-        assert send_to(["PATH=/usr/bin:/bin"], "/bin/sh", ["-c", script], std.bytes.of_str("text "))
+        assert send_to(["PATH=$path"], "/bin/sh", ["-c", script], std.bytes.of_str("text "))
         let got = ""
         let end = std.sys.Clock.now() + 5_000_000_000
         while !got.contains("held") && std.sys.Clock.now() < end { got = std.sys.Fs.read_text(file) ?? "" }

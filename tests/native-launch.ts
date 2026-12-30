@@ -217,7 +217,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
     });
     // Approved once. A named file needs no approval, and resuming names it again.
     const named = [...model, "--hand-confirm-edits", "--config", "trial.toml"];
-    let hint = "";
+    let session = "";
     await during(await box.start(named), async (terminal) => {
       const { keys, waitFor } = terminal;
       await waitFor("? for shortcuts");
@@ -229,15 +229,16 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       keys("/update", "Enter");
       await waitFor("Update checks disabled.");
       await quit(terminal);
-      const screen = terminal.screen().replaceAll("\n", "");
-      hint = required(/--resume [0-9a-f]{8} .*$/u.exec(screen))[0];
-      const file = join(box.cwd, "trial.toml");
-      assert.equal(
-        hint.slice(18),
-        `--config '${file}' --no-mcp --hand-confirm-edits`,
+      // The window can wrap it anywhere, also at a space.
+      const screen = terminal.screen().replaceAll(/\s/gu, "");
+      const [, id = "", rest] = required(
+        /--resume([0-9a-f]{8})(.*)$/u.exec(screen),
       );
+      session = id;
+      const file = join(box.cwd, "trial.toml");
+      assert.equal(rest, `--config'${file}'--no-mcp--hand-confirm-edits`);
     });
-    const resumed = [...model, "--resume", hint.slice(9, 17)];
+    const resumed = [...model, "--resume", session];
     await during(await box.start(resumed), async (terminal) => {
       await terminal.waitFor("TRIAL REPLY");
       await terminal.waitFor("? for shortcuts");
