@@ -23,7 +23,7 @@ pub struct Studio {
     height: u64,
     dragging: bool,
     /// Minutes that the clock here is ahead of UTC.
-    pub zone: i64,
+    pub zones: Vec<(i64, i64)>,
     pub mono: bool,
     pub effects: Vec<Effect>,
     /// The way through the history, from the moment that it was asked for.
@@ -31,7 +31,7 @@ pub struct Studio {
 }
 
 /// Nothing in it yet: see `next`.
-pub fn Studio.new() -> Studio { Studio { model: Model.new(empty(), Bookmark.new("")), kept: Bookmark.new(""), view: View.new(), shown: false, width: 0, height: 0, dragging: false, zone: 0, mono: false, effects: [], trip: .None } }
+pub fn Studio.new() -> Studio { Studio { model: Model.new(empty(), Bookmark.new("")), kept: Bookmark.new(""), view: View.new(), shown: false, width: 0, height: 0, dragging: false, zones: [], mono: false, effects: [], trip: .None } }
 
 pub fn Studio.drags(s: Studio) -> bool { s.dragging }
 
@@ -64,7 +64,7 @@ pub fn Studio.next(mut s: Studio, options: Vec<str>) -> bool {
     if is_page(options) { return false }
     let .Some(snapshot) = read(options) else { return false }
     let old = std.mem.replace(mut s.model, Model.new(empty(), Bookmark.new("")))
-    let at = if old.snapshot.proposal.is_empty() { old.at.clone() } else { s.kept.clone() }
+    let at = if old.snapshot.proposal.is_empty() && !old.snapshot.token.is_empty() { old.at.clone() } else { s.kept.clone() }
     if at.token != snapshot.token { at = Bookmark.new(snapshot.token) }
     s.kept = at.clone()
     if !snapshot.proposal.is_empty() { at.offset = 0 }
@@ -73,6 +73,19 @@ pub fn Studio.next(mut s: Studio, options: Vec<str>) -> bool {
     s.shown = false
     s.dragging = false
     true
+}
+
+/// How many entries it holds.
+pub fn Studio.loaded(s: Studio) -> u64 { s.model.snapshot.entries.len() }
+
+/// It has closed. A long session takes much memory, so only the place in it stays.
+pub fn Studio.rest(mut s: Studio) {
+    s.trip = .None
+    s.shown = false
+    if s.model.snapshot.token.is_empty() { return }
+    if s.model.snapshot.proposal.is_empty() { s.kept = s.model.at.clone() }
+    s.model = Model.new(empty(), Bookmark.new(""))
+    s.view = View.new()
 }
 
 /// Lets the page on screen have it, and passes on what it wants of our extension.
@@ -101,12 +114,12 @@ pub fn Studio.render(mut s: Studio, width: u64, height: u64) -> Vec<ink.Styled> 
         }
         return rows
     }
-    let rows = s.view.render(mut s.model, width, height, s.zone, s.mono)
+    let rows = s.view.render(mut s.model, width, height, s.zones, s.mono)
     s.shown = height >= 14 && rows.len() == height
     rows
 }
 
-/// Another size is on its way: nothing that was drawn counts any more.
+/// What was drawn last has not reached the terminal, so nobody has read it.
 pub fn Studio.stale(mut s: Studio) { s.shown = false }
 
 fn Studio.grid(s: Studio) -> Layout { layout_of(s.width, s.height, s.model.full(), s.model.mapping()) }

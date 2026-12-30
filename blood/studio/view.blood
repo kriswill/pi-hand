@@ -199,15 +199,18 @@ fn missing_detail(m: Model, width: u64) -> Vec<ink.Styled> {
     [fitted(text_of(a), width), fitted(text_of(b), width)]
 }
 
-fn clock(ms: i64, zone: i64) -> str {
+/// `zones` says how many minutes the clock is ahead of UTC, and from when on.
+fn clock(ms: i64, zones: Vec<(i64, i64)>) -> str {
     if ms == 0 { return "" }
-    let minutes = (ms / 60_000 + zone) % 1440
+    let zone = if zones.is_empty() { 0 } else { zones[0].1 }
+    for z in zones { if z.0 <= ms { zone = z.1 } }
+    let minutes = ((ms / 60_000 + zone) % 1440 + 1440) % 1440
     let h = minutes / 60
     let min = minutes % 60
     "${if h < 10 { "0" } else { "" }}$h:${if min < 10 { "0" } else { "" }}$min"
 }
 
-fn detail_rows(m: Model, width: u64, total: u64, height: u64, zone: i64) -> Vec<ink.Styled> {
+fn detail_rows(m: Model, width: u64, total: u64, height: u64, zones: Vec<(i64, i64)>) -> Vec<ink.Styled> {
     let .Some(e) = m.entry() else { return missing_detail(m, width) }
     let hive = m.mapping()
     let role = role_name(e.role)
@@ -215,7 +218,7 @@ fn detail_rows(m: Model, width: u64, total: u64, height: u64, zone: i64) -> Vec<
     let progress = if total > height { "${m.at.offset + 1}–${m.at.offset + height.to_i64()}/$total" } else { "" }
     let source = "${if !e.summary.is_empty() || e.omitted { "Source " } else { "" }}${size(e.bytes)}"
     let meta: Vec<str> = []
-    for s in [if e.command.is_empty() { "" } else { role.clone() }, source.clone(), clock(e.time, zone), if m.at.raw { "Plain" } else { "" }] { if !s.is_empty() { meta.push(s.clone()) } }
+    for s in [if e.command.is_empty() { "" } else { role.clone() }, source.clone(), clock(e.time, zones), if m.at.raw { "Plain" } else { "" }] { if !s.is_empty() { meta.push(s.clone()) } }
     let facts = std.text.join(meta, " · ")
     let first = row_of([text_of(" "), icon(e), text_of(" "), ink.Styled.of(title, .Accent)])
     let room = width.to_i64() - 2 - first.width().to_i64()
@@ -265,7 +268,7 @@ fn View.new() -> View { View { preview: Preview.new(), targets: [], cells: [], s
 
 fn View.hit(v: View, x: u64, y: u64) -> Option<str> { match v.targets.find({ t => t.y == y && x >= t.x && x < t.end }) { .Some(t) => .Some(t.action.clone()), .None => .None } }
 
-fn View.render(mut v: View, mut m: Model, width: u64, height: u64, zone: i64, mono: bool) -> Vec<ink.Styled> {
+fn View.render(mut v: View, mut m: Model, width: u64, height: u64, zones: Vec<(i64, i64)>, mono: bool) -> Vec<ink.Styled> {
     v.targets.clear()
     v.cells.clear()
     v.picture = .None
@@ -279,7 +282,7 @@ fn View.render(mut v: View, mut m: Model, width: u64, height: u64, zone: i64, mo
     } else if m.rows.is_empty() && !m.mapping() {
         out.append_move(empty_rows(m, width, height - 8))
     } else {
-        out.append_move(v.panes(mut m, width, g, zone, mono))
+        out.append_move(v.panes(mut m, width, g, zones, mono))
     }
     while out.len() < height - 4 { out.push(framed(ink.Styled.new(), width)) }
     let (first, second) = footer(m, width - 4)
@@ -304,7 +307,7 @@ fn rule_row(from: str, between: str, to: str, g: Layout, sides: bool) -> ink.Sty
     dim_text("$from${if sides { "${std.text.repeat("─", g.list)}$between${std.text.repeat("─", g.detail)}" } else { std.text.repeat("─", g.inner) }}$to")
 }
 
-fn View.panes(mut v: View, mut m: Model, width: u64, g: Layout, zone: i64, mono: bool) -> Vec<ink.Styled> {
+fn View.panes(mut v: View, mut m: Model, width: u64, g: Layout, zones: Vec<(i64, i64)>, mono: bool) -> Vec<ink.Styled> {
     let start = std.num.min(m.position - (g.count / 2).to_i64(), m.rows.len().to_i64() - g.count.to_i64())
     v.start = std.num.max(start, 0).to_u64()
     let list: Vec<ink.Styled> = []
@@ -313,7 +316,7 @@ fn View.panes(mut v: View, mut m: Model, width: u64, g: Layout, zone: i64, mono:
     let (rows, total): (Vec<ink.Styled>, u64) = if shows { ([], 0) } else { v.preview.render(mut m, g.detail - 3, g.body) }
     v.total = total
     if shows { v.picture = .Some((if g.stacked || g.list == 0 { 2 } else { g.list + 3 }, g.top + 1, g.detail - 3, g.body)) }
-    let content = detail_rows(m, g.detail, total, g.body, zone)
+    let content = detail_rows(m, g.detail, total, g.body, zones)
     if g.gap > 0 { content.push(text_of(std.text.repeat(" ", g.detail))) }
     for i in 0..g.body {
         content.push(row_of([text_of(" "), fitted(if i < rows.len() { rows[i].clone() } else { ink.Styled.new() }, g.detail - 3), text_of(" "), scroll_bar(i, m.at.offset, total, g.body)]))

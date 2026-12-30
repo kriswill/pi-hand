@@ -108,6 +108,12 @@ const fixed = [
   "a\tb",
   "[same](https://a.b) and <https://c.d> and mail@example.com",
   "![picture](x.png) after",
+  // The spaces before a line must not break what goes on there.
+  'see [a](http://x.org\n   "title") end',
+  "see [a](\n   http://x.org) end",
+  "foo\n   www.example.org bar",
+  "see\n   https://x.org/p end\n  and\n   *more*",
+  "a `code\n   more` b",
   "",
 ];
 // Pi pulls a table that follows a list or quote at once into it, and a list after a

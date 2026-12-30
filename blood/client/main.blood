@@ -91,6 +91,8 @@ fn after_resize(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, 
 
 fn after_frame(mut a: App, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, std.os.Libc } {
     if a.resized { return after_resize(mut a, alarm) }
+    // Drawing has just said which picture the Studio shows, and where.
+    if studio_photo(a) is .Some(s) && !a.drawing.contains((s.0, studio_room(a, s.1))) { alarm.store(std.sys.Clock.now(), .Release) }
     // A frame may write over them: WezTerm clears what is under text, and after a stop the
     // runtime starts with an empty screen. Placing them again costs little.
     // The working line is not above one, and moves ten times a second.
@@ -169,7 +171,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
             mut rt, mut app, config, wake, inbox,
             { mut s, mut v => draw(mut s, mut v); after_frame(mut s, alarm) },
             { mut s, move m => { s.now = std.sys.Clock.now(); let next = reload_now(mut s, update(mut s, move m)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); next } },
-            { mut s, ev, rx => { if ev is .Resize { cols, rows, .. } && !believes(cols, rows) { return .Redraw }; s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); next } },
+            { mut s, ev, rx => { if ev is .Resize { cols, rows, .. } && !believes(cols, rows) { return .Redraw }; s.now = std.sys.Clock.now(); let next = reload_now(mut s, on_event(mut s, ev, rx)); flush(mut s, alarm, outbox, at, theme_at, model_at, loading, listing, jobs, gate, next is .Quit); if s.unwritten { let _ = inbox.try_send(.Written) }; next } },
         )
         // Only if the terminal ended it: nobody could tell the pictures to go before.
         forget_pictures(mut app)
@@ -308,7 +310,7 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
         app.chat.simple = !l.args.contains("--hand-pictx")
         app.runtime = std.sys.Env.var("PI_HAND_RUNTIME") ?? ""
         app.platform = std.sys.Env.var("PI_HAND_PLATFORM") ?? ""
-        app.zone = (std.sys.Clock.zone_offset(std.sys.Clock.wall()) ?? 0) / 60
+        app.studio.zones = zones()
         app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
         app.look = read_theme(site.theme_at)
         app.remembers = !l.args.any({ x => x == "--model" || x == "--provider" || x == "--session" || x == "--continue" || x == "--no-session" })

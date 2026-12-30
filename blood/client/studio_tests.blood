@@ -43,6 +43,7 @@ test "an edit goes to our extension, and the list comes back where it was" {
     let _ = frame(mut a, mut t)
     keys(mut a, "j")
     let _ = frame(mut a, mut t)
+    let _ = update(mut a, .Written)
     keys(mut a, "d")
     assert sends(a, "\"id\":\"p1\",\"value\":\"d:1\"")
     // Until the next page comes the last one stays, and takes no key.
@@ -122,4 +123,75 @@ test "a picture is shown in its place, in cells or by the terminal" {
         place_pictures(mut a)
         assert !a.for_terminal.is_empty() == kitty
     }
+}
+
+test "drawing a picture's entry asks for the picture, without another key" {
+    let a = with_studio()?
+    leave_studio(mut a)
+    studio_page(mut a, "p2", [HEAD.replace("\"t\"", "\"other\""), entry_line("m:image:0", ",\"picture\":{\"data\":\"$PNG\",\"mimeType\":\"image/png\"}")])?
+    let _ = seen_at(mut a, 100, 40)
+    // This is what wakes the host after the frame.
+    assert studio_photo(a) is .Some(s) && !a.drawing.contains((s.0, studio_room(a, s.1)))
+    want_pictures(mut a)
+    assert studio_photo(a) is .Some(s) && a.drawing.contains((s.0, studio_room(a, s.1)))
+}
+
+test "keys that come at once change nothing that nobody has seen" {
+    let a = with_studio()?
+    let t = tui.TestApp.new<Msg>(100, 40)
+    let _ = frame(mut a, mut t)
+    keys(mut a, "j")
+    let _ = frame(mut a, mut t)
+    keys(mut a, "d")
+    let _ = frame(mut a, mut t)
+    assert in_studio(a) && !sends(a, "\"value\"")
+    let _ = update(mut a, .Written)
+    keys(mut a, "d")
+    assert sends(a, "\"value\":\"d:1\"")
+}
+
+test "a letter with Super, Hyper or Meta is no command" {
+    for mods in [0x08u8, 0x10, 0x20].to_vec() {
+        let a = with_studio()?
+        let t = tui.TestApp.new<Msg>(100, 40)
+        let _ = frame(mut a, mut t)
+        let _ = on_event(mut a, .Key { code: 'd', mods, kind: terminal.KEY_PRESS }, [])
+        assert in_studio(a) && !sends(a, "\"value\"")
+    }
+    // Num Lock is on.
+    assert key_name('d', 0x80) == ("d", "d")
+}
+
+test "a closed Studio keeps the place and nothing else" {
+    let a = with_studio()?
+    let t = tui.TestApp.new<Msg>(100, 40)
+    let _ = frame(mut a, mut t)
+    keys(mut a, "j")
+    assert a.studio.model.photo_id().is_empty()
+    a.studio.trip = .Some(studio.Trip.new())
+    leave_studio(mut a)
+    assert a.studio.trip.is_none() && a.studio.loaded() == 0
+    studio_page(mut a, "p2", [HEAD, entry_line("a", ""), entry_line("b", "")])?
+    assert a.studio.loaded() == 2 && frame(mut a, mut t).contains("2/2")
+}
+
+test "holding Ctrl+C closes one thing, and keeps the draft" {
+    let a = with_studio()?
+    let c: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    let more: terminal.Event = .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_REPEAT }
+    let _ = on_event(mut a, c, [])
+    assert !in_studio(a)
+    for _ in 0..5u64 { assert on_event(mut a, more, []) is .Redraw }
+    assert a.editor.text() == "draft"
+}
+
+test "an Escape let go while the next page is on its way is heard" {
+    let a = with_studio()?
+    let t = tui.TestApp.new<Msg>(100, 40)
+    let _ = frame(mut a, mut t)
+    keys(mut a, "d")
+    a.waiting.used_escape()
+    assert lingers(a) && a.waiting.escape_down
+    let _ = on_event(mut a, .Key { code: terminal.KEY_ESCAPE, mods: 0, kind: terminal.KEY_RELEASE }, [])
+    assert !a.waiting.escape_down
 }

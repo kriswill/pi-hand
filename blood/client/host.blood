@@ -165,6 +165,31 @@ fn find_origin(site: Site, file: str, stop: () -> bool) -> Option<sessions.Origi
     .Some(sessions.Origin { id: if id.is_empty() { "" } else { sessions.short(session_keys(site.sessions_at), id) }, name: match read { .Some(x) => x.name.clone(), .None => "" }, copied: s.copied })
 }
 
+const WEEK: i64 = 604_800_000
+
+fn minutes_ahead(ms: i64) -> i64 needs { std.sys.Clock } { (std.sys.Clock.zone_offset(std.time.Timestamp { ns: ms * 1_000_000 }) ?? 0) / 60 }
+
+/// How far the clock here is ahead of UTC, in minutes, and since when: it changes twice a
+/// year. For five years, which no session is likely to exceed.
+fn zones() -> Vec<(i64, i64)> needs { std.sys.Clock } {
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    let at = now - 262 * WEEK
+    let out: Vec<(i64, i64)> = [(at, minutes_ahead(at))]
+    while at < now + WEEK {
+        let next = minutes_ahead(at + WEEK)
+        if next != minutes_ahead(at) {
+            let (before, after) = (at, at + WEEK)
+            while after - before > 60_000 {
+                let middle = before + (after - before) / 2
+                if minutes_ahead(middle) == next { after = middle } else { before = middle }
+            }
+            out.push((after, next))
+        }
+        at += WEEK
+    }
+    out
+}
+
 /// Milliseconds, moved from UTC to the local clock.
 fn local(ms: i64) -> i64 needs { std.sys.Clock } {
     let ns = std.num.clamp(ms, -9_000_000_000_000, 9_000_000_000_000) * 1_000_000

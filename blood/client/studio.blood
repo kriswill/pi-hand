@@ -31,7 +31,6 @@ fn open_studio(mut a: App, kept: bool) {
 
 /// A question of the Studio has come. False if it cannot be shown.
 fn studio_asked(mut a: App, options: Vec<str>) {
-    a.studio.zone = a.zone
     a.studio.mono = a.mono
     a.opening = false
     a.from_studio = false
@@ -41,7 +40,11 @@ fn studio_asked(mut a: App, options: Vec<str>) {
     close_question(mut a)
 }
 
+/// Super, Hyper and Meta. Caps Lock and Num Lock come with the letters themselves.
+const FAR_KEYS: u8 = 0x38
+
 fn key_name(code: u32, mods: u8) -> (str, str) {
+    if mods & FAR_KEYS != 0 { return ("", "") }
     let ctrl = mods & terminal.MOD_CTRL != 0
     let shift = mods & terminal.MOD_SHIFT != 0
     let name = if code == terminal.KEY_UP { "up" } else if code == terminal.KEY_DOWN { "down" } else if code == terminal.KEY_LEFT { "left" } else if code == terminal.KEY_RIGHT { "right" } else if code == terminal.KEY_ENTER { "enter" } else if code == terminal.KEY_TAB { if shift { "shift+tab" } else { "tab" } } else if code == terminal.KEY_BACKSPACE { "backspace" } else if code == terminal.KEY_PAGE_UP { "pageUp" } else if code == terminal.KEY_PAGE_DOWN { "pageDown" } else if code == terminal.KEY_HOME { "home" } else if code == terminal.KEY_END { "end" } else { "" }
@@ -57,6 +60,13 @@ fn key_name(code: u32, mods: u8) -> (str, str) {
 
 /// Everything goes to the Studio while it is open.
 fn studio_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    let acts = match ev { .Key { kind, .. } => kind != terminal.KEY_RELEASE, .Paste(_) => true, .Mouse { kind, .. } => kind == terminal.MOUSE_PRESS, _ => false }
+    // Keys that come at once are handled one after another, each with a frame of its own, but
+    // only the last frame is written. The runtime takes the message `Written` just before.
+    if acts {
+        if a.unwritten { a.studio.stale() }
+        a.unwritten = true
+    }
     match ev {
         .Key { code, mods, kind, .. } => {
             if kind == terminal.KEY_RELEASE { return .Redraw }
@@ -100,6 +110,7 @@ fn studio_effects(mut a: App) {
 fn leave_studio(mut a: App) {
     a.from_studio = false
     a.studio_until = 0
+    a.studio.rest()
     a.chat.answer(.None)
     close_question(mut a)
 }

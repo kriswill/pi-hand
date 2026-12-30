@@ -38,7 +38,7 @@ fn Inline.add(mut x: Inline, i: md.Inline) {
         .Text { text } => x.text(lossy(text))
         .Code { text } => {
             let style = x.style(.Code)
-            x.out.push(lossy(text), style)
+            x.out.push(lossy(text).replace(KEPT, " "), style)
         }
         .Html { text } => {
             let s = lossy(text)
@@ -71,6 +71,65 @@ fn Inline.add(mut x: Inline, i: md.Inline) {
 
 /// Stands for a space at the start of a line, which the parser would drop. Pi shows it.
 const KEPT: str = "\u{205f}"
+
+/// What the parser makes of a text besides words, without its white space.
+fn bones(mut inl: md.Inlines, source: str) -> Vec<str> {
+    let out: Vec<str> = []
+    inl.parse(std.bytes.of_str(source), { i =>
+        match i {
+            .Code { text } => out.push("code ${solid(text)}")
+            .Html { text } => out.push("html ${solid(text)}")
+            .Autolink { text, .. } => out.push("auto ${lossy(text)}")
+            .Link { dest, title, .. } => out.push("link ${lossy(dest)} ${match title { .Some(t) => solid(t), .None => "" }}")
+            .Image { dest, .. } => out.push("image ${lossy(dest)}")
+            .Open { .. } => out.push("open")
+            .Close { .. } => out.push("close")
+            _ => {}
+        }
+    })
+    out
+}
+fn solid(text: [u8]) -> str { lossy(text).replace(KEPT, "").replace(" ", "").replace("\n", "") }
+
+/// Joins lines, each after what stands before it, unless that breaks a link in two. The
+/// parser takes KEPT for a letter there.
+fn joined(mut inl: md.Inlines, lines: Vec<(str, str)>) -> str {
+    let with = std.text.join(lines.map({ l => "${l.0}${l.1}" }), "\n")
+    if !with.contains(KEPT) { return with }
+    let own = bones(mut inl, std.text.join(lines.map({ l => l.1.clone() }), "\n"))
+    if bones(mut inl, with) == own { return with }
+    let kept = lines.map { l => ("", l.1.clone()) }
+    for i in 0..lines.len() {
+        if lines[i].0.is_empty() { continue }
+        kept[i] = lines[i].clone()
+        if bones(mut inl, std.text.join(kept.map({ l => "${l.0}${l.1}" }), "\n")) != own { kept[i] = ("", lines[i].1.clone()) }
+    }
+    std.text.join(kept.map({ l => "${l.0}${l.1}" }), "\n")
+}
+
+/// The text of lines, each after what stood before it.
+fn inline_lines(mut inl: md.Inlines, lines: Vec<(str, str)>) -> ink.Styled {
+    let own = std.text.join(lines.map({ l => l.1.clone() }), "\n")
+    let out = inline(mut inl, std.bytes.of_str(own))
+    if lines.all({ l => l.0.is_empty() }) { return out }
+    let s = out.text()
+    // A line that ends inside a link or code is no line of its own any more.
+    let found: u64 = 0
+    for _ in s.split("\n") { found += 1 }
+    if found != lines.len() { return inline(mut inl, std.bytes.of_str(joined(mut inl, lines))) }
+    let all = ink.Styled.new()
+    let from: u64 = 0
+    let n: u64 = 0
+    for line in s.split("\n") {
+        // With the line end before it, in the style that both have.
+        let start = if n > 0 { from - 1 } else { from }
+        if n > 0 { out.slice(start, from).parts { end, style => all.push("$end${lines[n].0.replace(KEPT, " ")}", style) } }
+        all.append(out.slice(from, from + line.len()))
+        from += line.len() + 1
+        n += 1
+    }
+    all
+}
 
 fn inline(mut inl: md.Inlines, text: [u8]) -> ink.Styled {
     let x = Inline.new()

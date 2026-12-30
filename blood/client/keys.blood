@@ -58,6 +58,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
                 return if beat { .Redraw } else { .None }
             }
             if a.deadline != 0 && a.now >= a.deadline {
+                if in_studio(a) { a.studio.rest() }
                 a.chat.asked = .None
                 close_question(mut a)
             }
@@ -72,6 +73,10 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
             }
         }
         .Resumed => resumed(mut a)
+        .Written => {
+            a.unwritten = false
+            return .None
+        }
         .Parent { line } => heed(mut a, line)
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
@@ -120,6 +125,7 @@ fn answered(mut a: App) {
     if !a.chat.commanding() {
         a.opening = false
         a.from_studio = false
+        if !in_studio(a) { a.studio.rest() }
     }
     if !a.chat.left.is_empty() {
         let owner = std.mem.take(mut a.chat.left)
@@ -171,11 +177,13 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         grounded(mut a, light, rgb)
         return .Redraw
     }
-    // The next page of the Studio is on its way.
-    if lingers(a) && (ev is .Key { .. } | .Paste(_) | .Mouse { .. }) { return .Redraw }
+    // Held, it would close one thing after another, and then the client.
+    if ev is .Key { kind, .. } && kind == terminal.KEY_REPEAT && tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return .Redraw }
     if beside_chat(a) && scrolled(mut a, ev) { return .Redraw }
     let held = a.waiting.escape_down
     if ev is .Key { code, kind, .. } { heed_held(mut a, code, kind) }
+    // The next page of the Studio is on its way.
+    if lingers(a) && (ev is .Key { .. } | .Paste(_) | .Mouse { .. }) { return .Redraw }
     if a.chat.asked.is_some() {
         if ev is .Key { code, kind, .. } && code == terminal.KEY_ESCAPE && a.trusting.is_empty() {
             // One press acts on one surface.

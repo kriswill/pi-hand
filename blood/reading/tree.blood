@@ -104,11 +104,11 @@ fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
                 let at = r.passed(b, text)
                 // A line of dashes below it is part of it.
                 if !bare(line_at(r.src, line_start(r.src, at))).starts_with("#") { r.skip_line() }
-                r.leaf(.Heading { level, text: inline(mut inl, std.bytes.of_str(r.indented(at, lossy(text.slice(b.text))))) }, gap_above(r.src, at))
+                r.leaf(.Heading { level, text: inline_lines(mut inl, r.indented(at, lossy(text.slice(b.text)))) }, gap_above(r.src, at))
             }
             .Para { text, .. } => {
                 let at = r.passed(b, text)
-                r.leaf(.Para { text: inline(mut inl, std.bytes.of_str(r.indented(at, lossy(text.slice(b.text))))) }, gap_above(r.src, at))
+                r.leaf(.Para { text: inline_lines(mut inl, r.indented(at, lossy(text.slice(b.text)))) }, gap_above(r.src, at))
             }
             .Code { info, text } => {
                 let at = line_start(r.src, r.passed(b, text))
@@ -130,25 +130,25 @@ fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
 
 /// The lines of a paragraph as Pi shows them: with the spaces that stand before each in the
 /// reply. The parser drops those. What a list or quote around it takes is not theirs.
-fn Reader.indented(r: Reader, at: u64, text: str) -> str {
-    if !text.contains("\n") { return text.clone() }
+fn Reader.indented(r: Reader, at: u64, text: str) -> Vec<(str, str)> {
+    if !text.contains("\n") { return [("", text.clone())] }
     let start = line_start(r.src, at)
     let first = after_quotes(r.src[start..at])
     let base = if label.is_blank(first) && r.lists == 0 { 0 } else { first.len() }
-    let out = ""
+    let out: Vec<(str, str)> = []
     let from = start
     let n: u64 = 0
     for line in text.split("\n") {
         let source = after_quotes(line_at(r.src, std.num.min(from, r.src.len())))
         from += line_at(r.src, std.num.min(from, r.src.len())).len() + 1
+        let before = ""
         if n > 0 {
             let spaces: u64 = 0
             while spaces < source.len() && source.byte(spaces) == ' ' { spaces += 1 }
-            out.push("\n")
             // Pi takes the indentation of an item from a line only if all of it is there.
-            out.push(std.text.repeat(KEPT, if spaces >= base { spaces - base } else { spaces }))
+            before = std.text.repeat(KEPT, if spaces >= base { spaces - base } else { spaces })
         }
-        out.push(line)
+        out.push((before, line.clone()))
         n += 1
     }
     out

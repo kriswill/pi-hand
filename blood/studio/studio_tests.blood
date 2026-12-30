@@ -16,3 +16,12 @@ test "a step of the history that belongs to the way taken is shown" {
     assert s.trip.is_some()
     assert s.next([page]) && s.paged()
 }
+
+test "a time is the one that the clock showed then" {
+    // An hour ahead from the second minute of the third hour on.
+    let zones: Vec<(i64, i64)> = [(0, -480), (7_260_000, -420)]
+    assert clock(0, zones) == "" && clock(60_000, []) == "00:01"
+    assert clock(60_000, zones) == "16:01"
+    assert clock(7_200_000, zones) == "18:00" && clock(7_260_000, zones) == "19:01"
+    assert clock(-60_000, zones) == "15:59"
+}
