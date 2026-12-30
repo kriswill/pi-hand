@@ -9,6 +9,8 @@ import { browser, readFrame } from "../dev/frame.ts";
 import type { JsonObject } from "../src/values.ts";
 import { removeFolder } from "./native-terminal.ts";
 
+// Its console, between a program and its terminal, drops pictures.
+const windows = process.platform === "win32";
 const [client] = process.argv.slice(2);
 const blootty = process.env.BLOOTTY;
 if (!client || !blootty) {
@@ -92,7 +94,7 @@ try {
   await must({ do: "wait", text: "copy ⧉" });
   const shown = lines(await must({ do: "rest" }));
   const { pictures } = await must({ do: "pictures" });
-  assert.ok(Array.isArray(pictures) && pictures.length === 1);
+  assert.ok(Array.isArray(pictures) && pictures.length === (windows ? 0 : 1));
   const frame = readFrame(await must({ do: "frame" }));
   assert.equal(frame.cells.length, 30);
   assert.deepEqual(
@@ -104,12 +106,14 @@ try {
     ),
     shown,
   );
-  const [picture] = frame.pictures;
-  const file = Buffer.from(frame.files.get(picture?.id ?? 0) ?? "", "base64");
-  assert.deepEqual(picture?.file, [
-    file.readUInt32BE(16),
-    file.readUInt32BE(20),
-  ]);
+  if (!windows) {
+    const [picture] = frame.pictures;
+    const file = Buffer.from(frame.files.get(picture?.id ?? 0) ?? "", "base64");
+    assert.deepEqual(picture?.file, [
+      file.readUInt32BE(16),
+      file.readUInt32BE(20),
+    ]);
+  }
   const row = shown.findIndex((line) => line.includes("copy ⧉"));
   const col = (shown[row] ?? "").indexOf("copy ⧉");
   await must({ do: "mouse", col, row });
@@ -133,10 +137,18 @@ try {
     String((await ask({ do: "wait", text: "never", timeout: 50 })).error),
     /never/u,
   );
-  await must({ do: "keys", keys: ["ctrl+c"] });
+  // Ctrl+C only copies on Windows.
+  await must(
+    windows
+      ? { do: "type", text: "/quit\r" }
+      : { do: "keys", keys: ["ctrl+c"] },
+  );
   assert.equal((await must({ do: "leave" })).ended, 0);
   assert.equal(await end(), 0);
-  await model(work);
+  // `pi-hand:tty` is not there on Windows, nor is sh.
+  if (!windows) {
+    await model(work);
+  }
   console.log("Blootty: keys, mouse, pictures, copying and sizes passed.");
 } finally {
   await removeFolder(work);
