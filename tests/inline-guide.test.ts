@@ -5,6 +5,7 @@ import { opening, renderGuide } from "../src/config/guide.ts";
 import {
   composePrompt,
   driverHint,
+  formulaHint,
   projectGuide,
   protections,
   simpleHint,
@@ -381,6 +382,15 @@ test("an opt-out receives no compaction or signal instructions", async () => {
       }
     }
   }
+});
+test("the model learns that formulas are shown, and sessions without that are recognized", () => {
+  const now = plain(true, ["bash"]);
+  const text = required(now.sections.preamble);
+  expect(text).toContain(String.raw`$$\int_{-\infty}^{\infty}`);
+  expect(text).toContain("$a + b = c$");
+  const old = system(text.replace(`\n${formulaHint}`, () => ""));
+  expect(old).not.toEqual(now);
+  expect(projectGuide([old, now])).toEqual([system(protections), now]);
 });
 test("a resumed 0.6.4 preamble is still recognized, but never written", () => {
   const former =

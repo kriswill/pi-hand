@@ -1,10 +1,10 @@
 // blootty, our own terminal, drives the native client on real Pi. Run by
 // scripts/blood-build.ts, which builds both.
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { objectJSON } from "../src/values.ts";
+import { blootty as open, terminals } from "../dev/blootty.ts";
 import type { JsonObject } from "../src/values.ts";
 import { removeFolder } from "./native-terminal.ts";
 
@@ -13,48 +13,50 @@ const blootty = process.env.BLOOTTY;
 if (!client || !blootty) {
   throw Error("usage: BLOOTTY=blootty native-blootty.ts CLIENT");
 }
-/** Asks one thing after the other. */
 function terminal(program: string) {
-  const child = Bun.spawn([program], {
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-  });
-  const reader = child.stdout.getReader();
-  const decoder = new TextDecoder();
-  let rest = "";
-  async function answer() {
-    while (!rest.includes("\n")) {
-      const { value, done } = await reader.read();
-      assert.ok(!done, "The terminal has ended");
-      rest += decoder.decode(value, { stream: true });
-    }
-    const end = rest.indexOf("\n");
-    const line = rest.slice(0, end);
-    rest = rest.slice(end + 1);
-    return objectJSON(line);
-  }
-  async function ask(request: JsonObject) {
-    void child.stdin.write(`${JSON.stringify(request)}\n`);
-    await child.stdin.flush();
-    return answer();
-  }
+  const { ask, end } = open([program]);
   return {
     ask,
+    end,
     must: async (request: JsonObject) => {
       const got = await ask(request);
       assert.equal(got.error, undefined, JSON.stringify(got));
       return got;
-    },
-    end: async () => {
-      await child.stdin.end();
-      return child.exited;
     },
   };
 }
 function lines(screen: JsonObject) {
   assert.ok(Array.isArray(screen.lines));
   return screen.lines.map(String);
+}
+
+/** What the model does with `pi-hand:tty` in development. */
+async function model(root: string) {
+  const { run, stop } = terminals(root);
+  const ask = (request: JsonObject) => run(JSON.stringify(request));
+  await assert.rejects(ask({ do: "screen" }), /Start with pi-hand:tty/u);
+  const script = "echo in $PWD; read word; echo got $word; exit 3";
+  const start = { do: "start", command: ["sh", "-c", script], cols: 100 };
+  const first = await ask(start);
+  assert.ok(first.includes(`in ${realpathSync(root)}`), first);
+  assert.match(first, /\[100×24 · cursor \[0,1\] · running\]$/u);
+  await assert.rejects(
+    ask({ do: "wait", text: "never", timeout: 50 }),
+    /in \//u,
+  );
+  await assert.rejects(ask({ do: "keys", keys: ["no key"] }), /Unknown key/u);
+  assert.match(await ask({ do: "type", text: "a word\n" }), /got a word/u);
+  assert.match(await ask({ do: "leave" }), /ended: 3\]$/u);
+  // Another start replaces it, and cancelling ends the program.
+  const controller = new AbortController();
+  await ask({ do: "start", command: ["sh", "-c", "echo ready; sleep 60"] });
+  setTimeout(() => {
+    controller.abort();
+  }, 200);
+  const waits = JSON.stringify({ do: "wait", text: "never" });
+  await assert.rejects(run(waits, controller.signal), /abort/iu);
+  await assert.rejects(ask({ do: "screen" }), /Start with pi-hand:tty/u);
+  await stop();
 }
 
 const work = mkdtempSync(join(tmpdir(), "hand-blootty-"));
@@ -105,6 +107,7 @@ try {
   await must({ do: "keys", keys: ["ctrl+c"] });
   assert.equal((await must({ do: "leave" })).ended, 0);
   assert.equal(await end(), 0);
+  await model(work);
   console.log("Blootty: keys, mouse, pictures, copying and sizes passed.");
 } finally {
   await removeFolder(work);

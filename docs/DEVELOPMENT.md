@@ -119,6 +119,18 @@ For visual review, `{"screenshot":true}` captures only the guest. During `presen
 
 Only use synthetic data: observations and screenshots are tool results in the parent conversation. The guest runs the checkout's UI with a temporary project, profile and session, a fixed loopback reply, no tools, no MCP and no automatic extension discovery. It accepts prompts and local commands such as `/`, `/context`, `/theme`, `/help`, `/status`, `/usage`, `/hand` and `/new`. Filesystem completion is disabled. Shell submissions, login, updates and external attachments are blocked. This is test isolation, not an OS sandbox. Run `bun tests/dev-drive.ts` for the loopback wire check. Use `/reload` for changes under `scripts/`; restart manually for changes to the launcher itself.
 
+### Run any terminal program
+
+Where `pi-hand:drive` is available, so is `pi-hand:tty`: Bash with exactly that and one JSON request runs any program in blootty, our own terminal without a window. The requests are those of [blootty](#native-client), and `{"do":"stop"}` ends the program:
+
+```text
+pi-hand:tty {"do":"start","command":["python3","-q"],"cols":90,"rows":24}
+pi-hand:tty {"do":"type","text":"6*7\n"}
+pi-hand:tty {"do":"keys","keys":["ctrl+d"]}
+```
+
+After `start`, input and `resize` it waits until the screen rests, for 2 seconds at most, and answers the screen. It holds one program at a time, starts it in the checkout and stops it after 10 minutes without a request, when a call is cancelled and when the session ends. It needs the devenv shell or an installed `devenv`, which build blootty the first time. Unlike the guest of `pi-hand:drive`, the program is not isolated: it has the same rights as any Bash command. Nothing it copies reaches your clipboard.
+
 ### One-shot dev handoff
 
 Reload normally stops at the restored prompt. In a trusted saved dev session with pi-hand Bash, the assistant can explicitly request one more turn when a source or model reload is pending. Its final reply must start with `Handoff after reload:` followed by the objective, completed work, constraints and outstanding tasks with observable acceptance criteria. Separate prior verification from checks needed after restart. The continuation asks the assistant to verify the restart first, address each task and report direct observations, verification gaps and blockers. Only the marker and nonempty note are checked by the client; a restart does not prove task completion. The note stays an assistant message. On successful restore the client submits a **new, visible, fixed continuation prompt** to the same model. The terminal shows this prompt in cyan with a `↻ [Self-prompt]` label, which also works without color. This uses provider tokens and can run tools under the session’s existing permissions. It never resends the original task, attachments or tool calls.
