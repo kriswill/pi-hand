@@ -6,3 +6,15 @@ test "a line of a paragraph keeps the spaces before it" {
         assert rows == shown.to_vec()
     }
 }
+
+test "an odd reply is shown, whatever is in it" {
+    for text in ["It uses arr[0] here.\n\n#\n\n---\n\nThe end", "See [docs]\n1. ```sh\n---\nlast", "> [!NOTE]\n#\n---\nend", "$$$$\n\\frac{\u{f0000}0\u{f0001}}{2}\n$$$$", "$$$$\n\u{0}\n$$$$", "\u{100000} $$x$$"] {
+        for width in [1u64, 7, 80] { assert !reply(text, width, { _ => true }, false, text, true).is_empty() }
+    }
+}
+
+test "a formula does not make the rest of a long reply slow" {
+    let long = "\\[ x \\]\n\n${std.text.repeat("Some words here.\n\n", 20_000)}"
+    assert without_displays(long).1.len() == 1
+    assert without_displays(std.text.repeat("$$$$ a\n\n", 20_000)).1.is_empty()
+}

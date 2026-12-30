@@ -93,6 +93,8 @@ fn solid_end(s: str, at: u64) -> u64 {
     if c == '<' && at + 1 < s.len() && (std.text.is_ascii_alpha(s.byte(at + 1)) || s.byte(at + 1) == '/' || s.byte(at + 1) == '!') {
         return match try std.text.find(rest, ">") { .Ok(n) => at + n + 1, .Err(_) => at + 1 }
     }
+    // An address in brackets can have spaces.
+    if rest.starts_with("](<") { return match try std.text.find(rest, ">") { .Ok(n) => at + n + 1, .Err(_) => at + 1 } }
     let address = c == 'h' && (rest.starts_with("http://") || rest.starts_with("https://")) || c == 'w' && rest.starts_with("www.")
     if (address && (at == 0 || !std.text.is_ascii_alnum(s.byte(at - 1)))) || rest.starts_with("](") {
         let end = at
@@ -102,9 +104,10 @@ fn solid_end(s: str, at: u64) -> u64 {
     at + 1
 }
 
-/// A paragraph with a letter for each formula, and what each letter stands for.
-fn without_formulas(s: str) -> (str, Vec<str>) {
-    let found: Vec<str> = []
+/// A paragraph with a letter for each formula, and for each letter what was written and what
+/// is shown.
+fn without_formulas(s: str) -> (str, Vec<(str, str)>) {
+    let found: Vec<(str, str)> = []
     if !(s.contains("$$") || s.contains("\\(") || s.contains("\\[")) || has_stand_in(s) { return (s.clone(), found) }
     let out = ""
     let at: u64 = 0
@@ -113,7 +116,7 @@ fn without_formulas(s: str) -> (str, Vec<str>) {
         if (c == 36 || c == '\\') && found.len() < MOST {
             if inline_formula(s, at) is .Some(f) {
                 out.push(stand_in(INLINE, found.len()))
-                found.push(f.1)
+                found.push((s[at..f.0].clone(), f.1))
                 at = f.0
                 continue
             }
@@ -125,11 +128,14 @@ fn without_formulas(s: str) -> (str, Vec<str>) {
     (out, found)
 }
 
-/// Puts them back.
-fn with_formulas(s: str, found: Vec<str>) -> str {
+/// Puts them back, `shown` as formulas, or else as they were written.
+fn with_formulas(s: str, found: Vec<(str, str)>, shown: bool) -> str {
     if found.is_empty() || !has_stand_in(s) { return s.clone() }
     let out = ""
-    for c in s.chars() { if c >= INLINE && (c - INLINE).to_u64() < found.len() { out.push(found[(c - INLINE).to_u64()]) } else { out.push_char(c) } }
+    for c in s.chars() { if c >= INLINE && (c - INLINE).to_u64() < found.len() {
+        let f = found[(c - INLINE).to_u64()].clone()
+        out.push(if shown { f.1 } else { f.0 })
+    } else { out.push_char(c) } }
     out
 }
 
@@ -265,20 +271,25 @@ fn without_displays(src: str) -> (str, Vec<Display>) {
     let fence = ""
     let listed = false
     let column: u64 = 2
+    let hopeless = false
+    let last_end: u64 = 0
+    for n in 0..lines.len() { if label.trim(lines[n]).ends_with("$$$$") { last_end = n } }
     let i: u64 = 0
     while i < lines.len() {
         let m = margin(lines[i])
         let text = lines[i][m.end..].clone()
         // A line at the edge after a blank one is out of the list.
         if fence.is_empty() && !m.item && !text.is_empty() && m.spaces == 0 && (i == 0 || label.is_blank(lines[i - 1])) { listed = false }
+        if fence.is_empty() && m.item { column = if listed { std.num.min(column, m.end) } else { m.end } }
         if !fence.is_empty() {
             if text.starts_with(fence) && label.trim(text.replace(fence[..1], "")).is_empty() { fence = "" }
-        } else if text.starts_with("```") || text.starts_with("~~~") {
+        } else if (text.starts_with("```") && !label.trim_marks(text, "`").contains("`")) || text.starts_with("~~~") {
             let n: u64 = 0
             while n < text.len() && text.byte(n) == text.byte(0) { n += 1 }
             fence = text[..n].clone()
-        } else if (m.spaces < 4 || listed) && found.len() < MOST {
-            if m.item { column = if listed { std.num.min(column, m.end) } else { m.end } }
+        } else if (m.spaces < 4 || listed) && found.len() < MOST && (text.starts_with("\\[") || (text.starts_with("$$$$") && !hopeless)) {
+            // Where no end comes any more, all that is left is one, or no line of it is.
+            if text.starts_with("$$$$") && i > last_end && !like_math(std.text.join(lines[i..].to_vec(), "\n")) { hopeless = true }
             let within = Margin { column, item: m.item || (listed && m.spaces >= std.num.min(column, if i > 0 && !label.is_blank(lines[i - 1]) { 2 } else { column })), lazy: listed && !m.item && m.spaces < 2, ..m }
             if display_formula(within_margin(lines, i, within)) is .Some(f) {
                 out.push("${lines[i][..m.end]}${stand_in(DISPLAY, found.len())}")

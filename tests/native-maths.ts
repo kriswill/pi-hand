@@ -95,6 +95,9 @@ const fixed = [
   "$$x$$ $$y$$",
   "- a\n  $$\n  x\n  $$\n  b",
   "$a\nb$",
+  "<details>\n<summary>Proof</summary>\n$$\nx^2 = y\n$$\n</details>",
+  "```js``` inline\n\nThen\n\n$$\nx^2\n$$",
+  "[a](<https://a.b/my file $x$.txt>)",
 ];
 export function maths() {
   return [

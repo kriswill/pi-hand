@@ -9,6 +9,9 @@ const BACK: str = "\u{0}"
 /// Groups in each other. Nobody writes more, and each takes from the stack.
 const DEEP: u64 = 60
 
+/// Nobody writes a longer one, and the widths of a matrix take time.
+const LONGEST: u64 = 16_384
+
 struct Parser { s: str, at: u64, tall: bool, stacks: bool, scripts: u64, depth: u64, ok: bool }
 
 fn Parser.new(s: str, tall: bool, depth: u64) -> Parser { Parser { s: s.clone(), at: 0, tall, stacks: true, scripts: 0, depth, ok: true } }
@@ -458,6 +461,8 @@ fn Parser.nested(mut p: Parser, mut nodes: Vec<Tall>, source: str, stacks: bool)
 /// What a formula says, in one or more rows. None if there is something in it that this does
 /// not know. `tall`: it stands by itself, so a fraction may take three rows.
 pub fn render(source: str, tall: bool) -> Option<str> {
+    // Letters that stand for something here would name a part of the formula, even itself.
+    if source.len() > LONGEST || label.any(source, { c => c == 0 || (c >= 0xf0000 && c <= 0xf0005) }) { return .None }
     let nodes: Vec<Tall> = []
     let p = Parser.new(source, tall, 0)
     let text = p.sequence(mut nodes, false)

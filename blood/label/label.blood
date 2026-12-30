@@ -51,6 +51,13 @@ pub fn trim(s: str) -> str {
 }
 
 /// As JavaScript's trimStart.
+/// Without the marks it starts with.
+pub fn trim_marks(s: str, mark: str) -> str {
+    let at: u64 = 0
+    while s[at..].starts_with(mark) { at += mark.len() }
+    s[at..].clone()
+}
+
 pub fn trim_start(s: str) -> str {
     let from: u64 = 0
     while from < s.len() {

@@ -62,6 +62,9 @@ const paths = [
   // Through a folder that is a link.
   "alias/deep file.ts",
   "missing",
+  // The same file on a disk that does not mind.
+  "File.txt",
+  "SUB/deep file.ts",
   "",
   "file.txt ",
   "é",

@@ -199,6 +199,7 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
         std.tasks.Task.join_ok(move ear)
         // Nothing can interrupt a read from a disk that is gone. Pi has ended by now.
         if !idle.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
+        if !alone.wait_timeout(HELPER) { std.sys.Process.exit(if status == 0 { 0 } else { 1 }) }
         std.tasks.Task.join_ok(move helper)
         std.tasks.Task.join_ok(move scout)
         Ended { status, trust: app.trust.clone(), leaving: app.leaving.clone(), handover: handover(app), session: to_resume(app) }

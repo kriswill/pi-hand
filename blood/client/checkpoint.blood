@@ -38,6 +38,18 @@ fn version_of(path: str) -> Version needs { std.sys.Fs, std.os.Libc } fails { St
     Version { text, mode: (now.mode & 0o777).to_u32(), key: "${now.dev}:${now.inode}:${now.modified.ns}:${now.mode}" }
 }
 
+/// Named as the folders have it. A disk may take other capitals for the same file, and putting
+/// it back would rename it.
+fn is_exact(root: str, file: str) -> bool needs { std.sys.Fs } {
+    let folder = root.clone()
+    for part in file.split("/") {
+        let .Ok(all) = try std.sys.Fs.list(folder) else { return false }
+        if !all.any({ e => e.name == part }) { return false }
+        folder = join(folder, part)
+    }
+    true
+}
+
 /// Twelve digits that nobody guesses.
 fn secret() -> str needs { std.sys.Fs } fails { Stopped } {
     let bytes = std.bytes.Bytes.new()
@@ -58,7 +70,9 @@ fn secret() -> str needs { std.sys.Fs } fails { Stopped } {
 fn remember_file(a: App, root: str, file: str) -> Kept needs { std.sys.Fs, std.os.Libc } fails { Stopped } {
     if !checkpoint.takes_path(file) { fail failed("Use a non-hidden project-relative file path.") }
     let path = join(root, file)
-    Kept { session: a.chat.place.id.clone(), file: file.clone(), path, version: version_of(path)?, seen: .None }
+    if (try std.sys.Fs.lstat(path)).is_ok() && !is_exact(root, file) { fail failed(NOT_PLAIN) }
+    let version = version_of(path)?
+    Kept { session: a.chat.place.id.clone(), file: file.clone(), path, version, seen: .None }
 }
 
 /// The old version goes in as a new file. The one that it replaces is moved aside, not lost.

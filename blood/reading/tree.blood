@@ -38,7 +38,9 @@ fn line_start(src: str, at: u64) -> u64 {
     i
 }
 
+/// Nothing beyond the end.
 fn line_at(src: str, start: u64) -> str {
+    if start >= src.len() { return "" }
     let end = start
     while end < src.len() && src.byte(end) != '\n' { end += 1 }
     src[start..end].clone()
@@ -105,7 +107,7 @@ fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
                 let at = r.passed(b, text)
                 // A line of dashes below it is part of it.
                 if !bare(line_at(r.src, line_start(r.src, at))).starts_with("#") { r.skip_line() }
-                r.leaf(.Heading { level, text: inline_lines(mut inl, r.indented(at, lossy(text.slice(b.text))), r.clicks) }, gap_above(r.src, at))
+                r.leaf(.Heading { level, text: inline_lines(mut inl, r.indented(at, r.written(lossy(text.slice(b.text)))), r.clicks) }, gap_above(r.src, at))
             }
             .Para { text, .. } => {
                 let at = r.passed(b, text)
@@ -114,19 +116,27 @@ fn Reader.batch(mut r: Reader, b: md.Batch, mut inl: md.Inlines) {
             .Code { info, text } => {
                 let at = line_start(r.src, r.passed(b, text))
                 if at > 0 && is_fence(line_at(r.src, line_start(r.src, at - 1))) { at -= 1 }
-                let body = lossy(text.slice(b.text))
+                let body = r.written(lossy(text.slice(b.text)))
                 r.leaf(.Code { info: lossy(info.slice(b.text)), text: if body.ends_with("\n") { body[..body.len() - 1].clone() } else { body } }, gap_above(r.src, at))
             }
             .Raw { text } => {
                 let at = r.passed(b, text)
-                r.leaf(.Raw { text: lossy(text.slice(b.text)) }, gap_above(r.src, at))
+                r.leaf(.Raw { text: r.written(lossy(text.slice(b.text))) }, gap_above(r.src, at))
             }
             .Table { text, layout } => {
                 let at = r.passed(b, text)
-                r.leaf(table(mut inl, lossy(text.slice(b.text)), layout.end - layout.start, r.clicks), gap_above(r.src, at))
+                r.leaf(table(mut inl, r.written(lossy(text.slice(b.text))), layout.end - layout.start, r.clicks), gap_above(r.src, at))
             }
         }
     }
+}
+
+/// Text that is no formula after all, as it was.
+fn Reader.written(r: Reader, s: str) -> str {
+    if r.displays.is_empty() || !has_stand_in(s) { return s.clone() }
+    let out = ""
+    for c in s.chars() { if c >= DISPLAY && (c - DISPLAY).to_u64() < r.displays.len() { out.push(r.displays[(c - DISPLAY).to_u64()].raw) } else { out.push_char(c) } }
+    out
 }
 
 /// The parser takes a formula that stands by itself for a line of the paragraph around it.
@@ -136,7 +146,7 @@ fn Reader.paragraph(mut r: Reader, mut inl: md.Inlines, lines: Vec<(str, str)>, 
     for i in 0..lines.len() + 1 {
         let at: Option<u64> = if i < lines.len() { display_at(lines[i].1) } else { .None }
         if i < lines.len() && !(at is .Some(n) && n < r.displays.len()) {
-            words.push(lines[i].clone())
+            words.push((lines[i].0.clone(), r.written(lines[i].1)))
             continue
         }
         if !words.is_empty() {

@@ -2,10 +2,10 @@
 namespace reading
 
 /// How deep the text is in each kind of emphasis, and the link it is in.
-struct Inline { out: ink.Styled, strong: u64, em: u64, del: u64, link: Option<str>, from: u64, image: bool, comment: bool, clicks: bool, formulas: Vec<str> }
+struct Inline { out: ink.Styled, strong: u64, em: u64, del: u64, link: Option<str>, from: u64, image: bool, comment: bool, clicks: bool, formulas: Vec<(str, str)> }
 
 /// `clicks`: the terminal opens links.
-fn Inline.new(clicks: bool, formulas: Vec<str>) -> Inline { Inline { formulas: formulas.clone(), clicks,  out: ink.Styled.new(), strong: 0, em: 0, del: 0, link: .None, from: 0, image: false, comment: false } }
+fn Inline.new(clicks: bool, formulas: Vec<(str, str)>) -> Inline { Inline { formulas: formulas.clone(), clicks,  out: ink.Styled.new(), strong: 0, em: 0, del: 0, link: .None, from: 0, image: false, comment: false } }
 
 fn can_open(dest: str) -> bool {
     let d = dest.lower()
@@ -17,13 +17,15 @@ fn Inline.style(x: Inline, color: ink.Ink) -> ink.Style {
     ink.Style { ink: if linked && color == .Text { .Link } else { color }, bold: x.strong > 0, italic: x.em > 0, strike: x.del > 0, underline: linked }
 }
 
+const LONGEST_URL: u64 = 8192
+
 /// What a click opens here. Pi leaves out a longer one, and what does not go to another program.
 fn Inline.url(x: Inline) -> str {
-    match x.link { .Some(d) if x.clicks && can_open(d) && d.len() <= 8192 => d.clone(), _ => "" }
+    match x.link { .Some(d) if x.clicks && can_open(d) && d.len() <= LONGEST_URL => d.clone(), _ => "" }
 }
 
 fn Inline.text(mut x: Inline, s: str) {
-    let t = with_formulas(s.replace(KEPT, " "), x.formulas)
+    let t = with_formulas(s.replace(KEPT, " "), x.formulas, true)
     if x.comment {
         // A comment leaves no gap where it was.
         x.comment = false
@@ -37,7 +39,7 @@ fn Inline.text(mut x: Inline, s: str) {
 
 /// Where nothing opens it, it is printed after the text, unless it is the text.
 fn Inline.target(mut x: Inline, shown: str, dest: str) {
-    if !(x.clicks && can_open(dest)) && shown != dest && "mailto:$shown" != dest { x.out.push(" ($dest)", ink.plain(.Muted)) }
+    if !(x.clicks && can_open(dest) && dest.len() <= LONGEST_URL) && shown != dest && "mailto:$shown" != dest { x.out.push(" ($dest)", ink.plain(.Muted)) }
 }
 
 fn Inline.add(mut x: Inline, i: md.Inline) {
@@ -46,14 +48,14 @@ fn Inline.add(mut x: Inline, i: md.Inline) {
         .Code { text } => {
             let style = x.style(.Code)
             let url = x.url()
-            x.out.push_link(lossy(text).replace(KEPT, " "), style, url)
+            x.out.push_link(with_formulas(lossy(text).replace(KEPT, " "), x.formulas, false), style, url)
         }
         .Html { text } => {
             let s = lossy(text)
             if s.starts_with("<!--") { x.comment = true } else { x.text(s) }
         }
         .Autolink { kind, text, .. } => {
-            let s = lossy(text)
+            let s = with_formulas(lossy(text), x.formulas, false)
             let dest = match kind { .Www => "http://$s", .Email => "mailto:$s", _ => s.clone() }
             x.link = .Some(dest.clone())
             x.text(s)
@@ -63,7 +65,7 @@ fn Inline.add(mut x: Inline, i: md.Inline) {
         .Open { tag } => match tag { .Strong => x.strong += 1, .Em => x.em += 1, .Del => x.del += 1 }
         .Close { tag } => match tag { .Strong => x.strong = less(x.strong, 1), .Em => x.em = less(x.em, 1), .Del => x.del = less(x.del, 1) }
         .Link { dest, .. } => {
-            x.link = .Some(lossy(dest))
+            x.link = .Some(with_formulas(lossy(dest), x.formulas, false))
             x.from = x.out.text().len()
         }
         .EndLink => if std.mem.replace(mut x.link, .None) is .Some(dest) {
@@ -147,7 +149,7 @@ fn inline_lines(mut inl: md.Inlines, given: Vec<(str, str)>, clicks: bool) -> in
     all
 }
 
-fn inline(mut inl: md.Inlines, text: [u8], clicks: bool, formulas: Vec<str>) -> ink.Styled {
+fn inline(mut inl: md.Inlines, text: [u8], clicks: bool, formulas: Vec<(str, str)>) -> ink.Styled {
     let x = Inline.new(clicks, formulas)
     inl.parse(text, { i => x.add(i) })
     x.out.clone()
