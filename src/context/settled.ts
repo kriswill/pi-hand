@@ -9,7 +9,7 @@ import { field } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import type { contextCapabilities } from "./capabilities.ts";
 import { besideCall, countCalls, matchingCall } from "./inventory.ts";
-import { activeDecisions } from "./projection.ts";
+import { activeDecisions, targetIds } from "./projection.ts";
 import type { ContextMessages, readView } from "./projection.ts";
 import { named } from "./proposal-parser.ts";
 import { pendingResult } from "./proposals.ts";
@@ -52,14 +52,6 @@ export function settledEdits(manager: Manager, view: View) {
 }
 type Settled = ReturnType<typeof settledEdits>[number];
 
-function targetIds(data: unknown) {
-  const group = field(data, "targets");
-  const members: Array<unknown> = Array.isArray(group) ? group : [data];
-  return members.flatMap((member) => {
-    const id = field(member, "id");
-    return typeof id === "string" ? [id] : [];
-  });
-}
 // Replay has already validated these records. Select only confirmed model
 // summaries; exclusions and automatic, delegated or manual edits are not ours.
 function confirmedSummaries(data: unknown): Array<Target> | undefined {

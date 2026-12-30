@@ -22,6 +22,7 @@ import type { setupProposals } from "./proposals.ts";
 import {
   activeDecisions,
   authorOf,
+  pairFor,
   recordReceipt,
   project,
   readView,
@@ -378,7 +379,9 @@ async function reverse(
   }
   state.reviewing = true;
   try {
-    if (!(await reviewBatch(ctx, decision, view.pairs))) {
+    // Only what can be reversed gets here, so also a pair with a reused ID.
+    const pairs = new Map([...view.reused, ...view.pairs]);
+    if (!(await reviewBatch(ctx, decision, pairs))) {
       return notify("Batch reversal cancelled.");
     }
     if (!valid()) {
@@ -402,7 +405,7 @@ async function edit(request: Request, view: View, wanted: Decision) {
     rest.action === "summary" && authorOf(wanted)
       ? { ...rest, author: authorOf(wanted) }
       : rest;
-  const pair = present(view.pairs.get(decision.id));
+  const pair = present(pairFor(view, decision.id, decision.action));
   const confirmed = await confirm(
     request,
     editTitle(
@@ -417,7 +420,8 @@ async function edit(request: Request, view: View, wanted: Decision) {
   if (!confirmed) {
     return;
   }
-  if (readView(manager).pairs.get(pair.id)?.digest !== pair.digest) {
+  const live = pairFor(readView(manager), pair.id, decision.action);
+  if (live?.digest !== pair.digest) {
     return notify("Session changed; preview again.");
   }
   saveEdit(pi, ctx, decision, "operator");

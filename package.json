@@ -56,7 +56,7 @@
     "tui": "bun run tests/tui.ts",
     "client": "bun run tests/client.ts && bun run tests/shell.ts",
     "preview": "bun run tests/rpc-preview.ts",
-    "context": "bun run tests/context.ts && bun run tests/mixed-replies.ts",
+    "context": "bun run tests/context.ts && bun run tests/mixed-replies.ts && bun run tests/reused-wire.ts",
     "pictx": "bun run tests/pictx.ts",
     "eval:efficiency": "bun run tests/efficiency.ts",
     "eval:recall": "bun run tests/recall-eval.ts",

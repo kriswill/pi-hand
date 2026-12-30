@@ -4,6 +4,7 @@ import { present, field, isRecord } from "../values.ts";
 import { validGroup, unlocked } from "./batch.ts";
 import type { Batch, Target } from "./batch.ts";
 import { isDeepStrictEqual } from "node:util";
+import { buildSessionProjection } from "@earendil-works/pi-coding-agent";
 import type {
   ContextEvent,
   ExtensionContext,
@@ -11,7 +12,8 @@ import type {
   CustomEntry,
   SessionProjection,
 } from "@earendil-works/pi-coding-agent";
-import { inventory } from "./inventory.ts";
+import { inventory, usesCall } from "./inventory.ts";
+import type { Pair, Row } from "./inventory.ts";
 
 function bad(): never {
   throw new Error("invalid or overlapping batch decision");
@@ -199,25 +201,82 @@ export function readView(
 ) {
   return inspectProjection(manager, manager.buildSessionProjection());
 }
+export function targetIds(data: unknown) {
+  const group = field(data, "targets");
+  const members: Array<unknown> = Array.isArray(group) ? group : [data];
+  return members.flatMap((member) => {
+    const id = field(member, "id");
+    return typeof id === "string" ? [id] : [];
+  });
+}
+// Whether only this pair used its call ID when its active edit was saved. The
+// order of the branch shows that, timestamps do not.
+function uniqueThen(
+  branch: Array<SessionEntry>,
+  saved: Array<CustomEntry>,
+  rows: Array<Row>,
+  { id, result }: Pair,
+) {
+  const last = saved.findLast((entry) => targetIds(entry.data).includes(id));
+  const at = branch.findIndex((entry) => entry.id === last?.id);
+  const message = rows.find((row) => row.id === result)?.message;
+  if (at < 0 || message?.role !== "toolResult") {
+    return false;
+  }
+  const { entries } = buildSessionProjection(branch.slice(0, at));
+  const uses = entries.flatMap(({ sourceEntry, messages }) =>
+    messages.some((m) => usesCall(m, message.toolCallId))
+      ? [sourceEntry.id]
+      : [],
+  );
+  return isDeepStrictEqual(uses, [id, result]);
+}
+// A pair whose call ID came up again is open only to take its edit back.
+export const pairFor = (
+  view: {
+    pairs: Map<string, Pair>;
+    reused: Map<string, Pair>;
+    active: Map<string, Decision>;
+  },
+  id: string,
+  action: string | undefined,
+) =>
+  view.pairs.get(id) ??
+  (action === "restore" && view.active.has(id)
+    ? view.reused.get(id)
+    : undefined);
 export function inspectProjection(
   manager: Pick<ExtensionContext["sessionManager"], "getBranch">,
   projection: SessionProjection,
 ) {
-  const { rows, pairs, reasons } = inventory(projection);
-  const state = replay(activeDecisions(manager));
+  const { rows, pairs, reused, reasons } = inventory(projection);
+  const branch = manager.getBranch();
+  const saved = decisionsIn(manager, branch);
+  const state = replay(saved);
   const { active, images } = state;
   let { undo } = state;
   // Validate record shapes during replay, but only require targets that still
   // affect the projection. A restored target may since have been edited by Pi.
   for (const d of active.values()) {
-    if (pairs.get(d.id)?.digest !== d.digest) {
+    const again = reused.get(d.id);
+    if ((again ?? pairs.get(d.id))?.digest !== d.digest) {
       throw new Error("invalid or stale context decision");
     }
+    if (again) {
+      if (!uniqueThen(branch, saved, rows, again)) {
+        throw new Error("invalid or stale context decision");
+      }
+      // It is edited, so it is not on the list of what cannot be.
+      reasons.delete(again.id);
+      reasons.delete(again.result);
+    }
   }
+  const action = undo?.action;
   if (
     undo &&
     (undo.v !== 1 ? undo.targets : [undo]).some(
-      (t) => pairs.get(t.id)?.digest !== t.digest,
+      (t) =>
+        pairFor({ pairs, reused, active }, t.id, action)?.digest !== t.digest,
     )
   ) {
     undo = undefined;
@@ -226,6 +285,7 @@ export function inspectProjection(
     ...state,
     rows,
     pairs,
+    reused,
     reasons,
     undo,
     imageUndo: checkImages(rows, images, state.imageUndo),
@@ -307,7 +367,7 @@ export function projectedRows(
   const skip = new Set<string>();
   const replace = new Map<string, string>();
   for (const d of view.active.values()) {
-    const pair = present(view.pairs.get(d.id));
+    const pair = present(view.pairs.get(d.id) ?? view.reused.get(d.id));
     if (d.action === "exclude" && pair.keepsReply) {
       replace.set(pair.result, omittedOutput);
     } else if (d.action === "exclude") {
