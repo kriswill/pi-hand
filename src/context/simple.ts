@@ -188,7 +188,12 @@ function rules(access: Access) {
 }
 export function page(
   view: View,
-  selection: { entries: Array<Pair>; title: string; page: number },
+  selection: {
+    entries: Array<Pair>;
+    title: string;
+    page: number;
+    next?: string;
+  },
   manager: ExtensionContext["sessionManager"],
   access: Access,
 ) {
@@ -211,7 +216,7 @@ export function page(
       lines.push(
         title === "find"
           ? `Next: pictx find TEXT --page ${n + 1}`
-          : `Next: pictx list ${title === "newest" ? "" : title + " "}${n + 1}`,
+          : `Next: ${selection.next ?? `pictx list ${title === "newest" ? "" : title + " "}${n + 1}`}`,
       );
     }
   } else if (title === "find") {

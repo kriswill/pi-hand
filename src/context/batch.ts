@@ -8,6 +8,7 @@ import type {
 import type { Pair } from "./inventory.ts";
 
 const limits = { 2: 3, 3: 12 } as const;
+export const tidyLimit = limits[3];
 export function validGroup(
   version: 2 | 3,
   ids: Array<unknown>,

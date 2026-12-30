@@ -99,14 +99,17 @@ export function groupEffect(
   const kept = new Set(view.rows.slice(0, at + 1).map((r) => r.id));
   const now = count(projectedRows(view, original).map((r) => r.message));
   const then = count(after.map((r) => r.message));
+  const freed =
+    now === undefined || then === undefined
+      ? undefined
+      : Math.max(0, now - then);
   const behind = after.filter((r) => !kept.has(r.id)).map((r) => r.message);
+  const resent = checkpoint ? undefined : count(behind);
   return {
-    freed: tokens(
-      now === undefined || then === undefined
-        ? undefined
-        : Math.max(0, now - then),
-    ),
-    resent: checkpoint ? "?" : estimate(behind),
+    freed: tokens(freed),
+    resent: tokens(resent),
+    pays:
+      freed === undefined || resent === undefined ? undefined : freed >= resent,
   };
 }
 

@@ -13,7 +13,7 @@ type Locked = {
   description: string;
   reason: string;
 };
-const large = 4096;
+export const large = 4096;
 
 function locked(view: View) {
   const found: Array<Locked> = [];

@@ -4,7 +4,7 @@
 
 - An older Bash result can now be summarized or omitted also when its reply has text or reasoning beside the command. That reply stays exactly as it is; an omission then replaces only the output with a short note. Before you go back to 0.6.4 or earlier, [reset such edits](M3.md).
 - `pictx` alone now shows the model the size of each listed result, and which large results it cannot edit and why.
-- The model now learns when an edit pays: `pictx` alone estimates what one group of edits would free and what would be sent again, and the default instructions ask for one group at the start of a new task instead of single edits.
+- The model now learns when an edit pays: `pictx` alone lists the largest unedited results first, estimates what omitting the large ones together would free and send again, and says whether that pays. The default instructions ask for that one group at the start of a new task instead of single edits.
 
 ## 0.6.4
 

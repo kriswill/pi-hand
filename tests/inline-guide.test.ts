@@ -275,7 +275,7 @@ test("the default instructions say who compacts, and never to fill the context f
   }
   for (const [text, edit, command, telemetry] of cases) {
     const said = rule(text);
-    expect(said.split(/\s+/u).length).toBeLessThanOrEqual(edit ? 135 : 80);
+    expect(said.split(/\s+/u).length).toBeLessThanOrEqual(edit ? 115 : 80);
     expect(said).toContain("Only Pi, on its own, or the person");
     expect(said).toContain("If asked to compact this session, say so");
     expect(said).toContain(
@@ -287,10 +287,10 @@ test("the default instructions say who compacts, and never to fill the context f
     );
     // When an edit pays, what to keep, and that none is required: said once.
     for (const part of [
-      "The good moment is the start of a new task, before other commands.",
-      "Every pictx edit makes everything after it be sent again, so make one group, not single edits, and only if it frees at least as much as it sends again, or if the context is getting full.",
-      "In summaries keep the rules, decisions, names and numbers that may still be needed; leave instructions that still apply unedited.",
-      "It is fine to edit nothing. That is not compaction.",
+      "When a new task starts after large results, run pictx first. If it says a group pays, make that one group.",
+      "No single edits, unless the context is getting full: each resends everything after it.",
+      "In summaries keep rules, decisions, names and numbers that may still be needed; leave still-valid instructions unedited.",
+      "Otherwise edit nothing. That is not compaction.",
     ]) {
       expect(text.split(part)).toHaveLength(edit ? 2 : 1);
     }

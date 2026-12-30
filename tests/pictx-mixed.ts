@@ -75,6 +75,8 @@ export async function mixedApprovals(
 // The page that a model gets in the default profile.
 async function lockedResults(path: string) {
   await run(path, "printf '%05000d' 0; exit 3", []);
+  await run(path, "printf '%06000d' 0", []);
+  await run(path, "printf '%09000d' 0", []);
   const { output } = await rpcTurn({
     cwd,
     env,
@@ -96,14 +98,13 @@ async function lockedResults(path: string) {
   // The page's own command for a group is one that this session accepts.
   assert.match(
     output,
-    /^One group that omits .*: ~\d+ tokens fewer in every later request, ~\d+ sent again once$/mu,
+    /^This group pays: omitting the 2 unedited .* · ~\d+ tokens fewer in every later request, ~\d+ sent again once$/mu,
   );
-  const [, tidy] =
-    /^Run alone: (pictx tidy \S+ .*\]\]) · /mu.exec(output) ?? [];
+  const [, tidy] = /^Run alone: (pictx tidy \[\S+\]) · /mu.exec(output) ?? [];
   const edited = await run(path, required(tidy), []);
   assert.match(edited.output, /Applied at this step: tidy .*2 Bash pairs/);
   const readonly = await run(path, "pictx", ["--hand-read-only"]);
-  assert.doesNotMatch(readonly.output, /One group|pictx tidy/);
+  assert.doesNotMatch(readonly.output, /This group|pictx tidy/);
 }
 async function delegated(path: string, id: string) {
   const granted = await rpcTurn({

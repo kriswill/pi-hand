@@ -7,7 +7,7 @@ import { review } from "./review.ts";
 import type { setupImageWindow } from "./image-window.ts";
 import type { setupRecall } from "./recall.ts";
 import { impact } from "./impact.ts";
-import { groupLines } from "./group-lines.ts";
+import { groupLines, offersGroup, plainOrder } from "./group-lines.ts";
 import { lockedDetail, lockedLines } from "./locked.ts";
 import type {
   ExtensionAPI,
@@ -221,7 +221,10 @@ function simpleMetadata(
       `${rows.length} eligible earlier Bash pairs · ${edits} edited. Run pictx to browse.`,
     );
   }
-  const selection = query(args || "list oldest", entries);
+  const selection =
+    !args && offersGroup(access)
+      ? plainOrder(view)
+      : query(args || "list oldest", entries);
   if (selection) {
     if (selection.page > Math.max(1, Math.ceil(selection.entries.length / 6))) {
       return result("No such page. Run pictx.", true);
