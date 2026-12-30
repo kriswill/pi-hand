@@ -66,6 +66,7 @@ const summary = (by: string) => text(`[${by} summary of Bash output] Passed`);
 function open(manager: Manager) {
   const handlers = hooks();
   const notes: Array<string> = [];
+  const asked: Array<string> = [];
   let writes = 0;
   const pi = api({
     on: handlers.on,
@@ -88,9 +89,14 @@ function open(manager: Manager) {
     ui: {
       notify: (note) => notes.push(note),
       setStatus() {},
-      confirm: () => Promise.resolve(true),
-      input: (title: string, challenge = "") =>
-        Promise.resolve(response(challenge, title)),
+      confirm: (title, message) => {
+        asked.push(`${title}\n${message}`);
+        return Promise.resolve(true);
+      },
+      input: (title: string, challenge = "") => {
+        asked.push(title);
+        return Promise.resolve(response(challenge, title));
+      },
     },
   });
   const command = setupContext(pi, () => true);
@@ -102,10 +108,11 @@ function open(manager: Manager) {
   };
   const run = async (args: string) => {
     notes.length = 0;
+    asked.length = 0;
     await command(args, ctx);
     return notes.join("\n");
   };
-  return { send, run, notes, writes: () => writes, ctx, pi };
+  return { send, run, notes, asked, writes: () => writes, ctx, pi };
 }
 // The next request holds all originals but those that are gone, by entry ID,
 // and one result with another text.
@@ -240,6 +247,58 @@ test("undo and restore take a whole group back, and nothing does it again", asyn
   }
 });
 
+test("only a restore that cannot be undone says so, before and after", async () => {
+  const final = "This restore cannot be undone: ";
+  for (const args of ["undo", "restore id-1"]) {
+    for (const again of [false, true]) {
+      const manager = start();
+      omit(manager);
+      if (again) {
+        reuse(manager);
+      }
+      const { run, asked } = open(manager);
+      expect(await run(args)).toBe(
+        `Context saved: restore id-1${again ? "" : " · /hand context undo"}`,
+      );
+      expect(asked).toEqual([
+        [
+          `${args === "undo" ? "Undo: " : ""}Restore ‹Build›?`,
+          "Now: Omitted. Call + result: ~0 → ~13 tokens",
+          "The model gets the original command and output again.",
+          ...(again ? [`${final}its call ID came up again.`] : []),
+        ].join("\n"),
+      ]);
+    }
+  }
+  // One reused ID is enough, whichever member the restore names.
+  for (const args of ["undo", "restore id-1", "restore id-3"]) {
+    for (const again of [false, true]) {
+      const manager = start();
+      tidy(manager);
+      if (again) {
+        reuse(manager);
+      }
+      const { run, asked } = open(manager);
+      expect(await run(args)).toBe("Context saved: batch restore (2)");
+      expect(asked).toEqual([
+        [
+          "Operator reversal: Restore ALL 2 Bash pairs in requests?",
+          "Untrusted descriptions:",
+          'id-1 + id-2 (3 B) "Build"',
+          'id-3 + id-4 (3 B) "Test"',
+          "6 original output bytes, not net savings. History stays intact.",
+          again
+            ? `One decision. ${final}a call ID came up again. Type yes to confirm.`
+            : "One decision. /hand context undo reverses the group. Type yes to confirm.",
+        ].join("\n"),
+      ]);
+      expect(await run("undo")).toBe(
+        again ? "No decision to undo" : "Context saved: batch tidy (2)",
+      );
+    }
+  }
+});
+
 test("the Studio offers only restore, and nothing afterwards", () => {
   const manager = start();
   shorten(manager, "id-1");
@@ -265,6 +324,12 @@ test("the command stays closed to new edits, discovery and recall", async () => 
   const later = `id-${manager.getBranch().length - 4}`;
   expect([...view.pairs.keys()]).toEqual(["id-3", "id-5"]);
   expect(canRecall(view, "id-1")).toBe(false);
+  // Edited, so not locked. The later command is.
+  expect(["id-1", "id-2", later].map((id) => view.reasons.get(id))).toEqual([
+    undefined,
+    undefined,
+    "its call ID is not unique",
+  ]);
   for (const id of ["id-1", later]) {
     for (const command of [
       `pictx exclude ${id}`,
@@ -333,9 +398,16 @@ test("an ID used twice before the decision was saved is still refused", async ()
   await sends(twice, both);
   save(twice, { v: 1, id: "id-1", digest, action: "summary", text: "Late" });
   await refused(twice);
+  // Nor can it name another target, to pass for that target's edit.
+  const borrowed = start();
+  omit(borrowed);
+  reuse(borrowed);
+  const targets = [target(borrowed, "id-3")];
+  save(borrowed, { v: 1, id: "id-1", digest, action: "exclude", targets });
+  await refused(borrowed);
   const group = start();
-  const targets = [target(group, "id-1"), target(group, "id-3")];
+  const members = [target(group, "id-1"), target(group, "id-3")];
   reuse(group);
-  save(group, { v: 2, action: "exclude", ...model, targets });
+  save(group, { v: 2, action: "exclude", ...model, targets: members });
   await refused(group);
 });

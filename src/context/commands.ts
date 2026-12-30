@@ -381,7 +381,8 @@ async function reverse(
   try {
     // Only what can be reversed gets here, so also a pair with a reused ID.
     const pairs = new Map([...view.reused, ...view.pairs]);
-    if (!(await reviewBatch(ctx, decision, pairs))) {
+    const final = decision.targets.some(({ id }) => view.reused.has(id));
+    if (!(await reviewBatch(ctx, decision, pairs, undefined, final))) {
       return notify("Batch reversal cancelled.");
     }
     if (!valid()) {
@@ -431,9 +432,8 @@ async function edit(request: Request, view: View, wanted: Decision) {
   state.revision++;
   state.pending = true;
   state.warning = "";
-  notify(
-    `Context saved: ${decision.action} ${decision.id} · /hand context undo`,
-  );
+  const hint = view.reused.has(pair.id) ? "" : " · /hand context undo";
+  notify(`Context saved: ${decision.action} ${decision.id}${hint}`);
   return true;
 }
 

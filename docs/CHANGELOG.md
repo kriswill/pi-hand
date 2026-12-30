@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fixed: a saved context edit now stays when the provider uses the call ID of the edited command again. Before, all edits on that branch then stopped with a warning. You can still undo or restore such an edit, but not edit that command again.
+- Fixed: a saved context edit now stays when the provider uses the call ID of the edited command again. Before, all edits on that branch then stopped with a warning. Restore always takes such an edit back, and undo does too unless the last edit replaced an earlier one; neither can be put back afterwards.
 
 ## 0.6.5
 

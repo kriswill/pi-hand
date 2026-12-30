@@ -202,7 +202,7 @@ export function readView(
   return inspectProjection(manager, manager.buildSessionProjection());
 }
 export function targetIds(data: unknown) {
-  const group = field(data, "targets");
+  const group = field(data, "v") === 1 ? undefined : field(data, "targets");
   const members: Array<unknown> = Array.isArray(group) ? group : [data];
   return members.flatMap((member) => {
     const id = field(member, "id");
