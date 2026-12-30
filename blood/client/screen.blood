@@ -229,6 +229,7 @@ fn status(a: App) -> Option<str> {
 
 fn unusual(a: App) -> str {
     let quit = if a.windows { "/quit leaves" } else { "Ctrl+C quits" }
+    if stalled(a) { return "Pasting… · Esc ends it" }
     if a.waiting.adrift { return "The session changed · Esc goes on in the prompt" }
     if a.ended.is_some() && a.queue.pending() { return "Pi stopped · /quit discard leaves and loses what waits here" }
     if a.copied is .Some(c) { return if a.copy_far { "Sent ${c.name} to the terminal’s clipboard" } else if a.copy_ok { "✓ Copied ${c.name}" } else { "Copy failed · clipboard unavailable" } }

@@ -43,6 +43,7 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     if a.copied_until != 0 { next = std.num.min(next, a.copied_until) }
     if a.resting_at != 0 { next = std.num.min(next, a.resting_at) }
     if a.studio_until != 0 { next = std.num.min(next, a.studio_until) }
+    if stalls_at(a) != 0 { next = std.num.min(next, stalls_at(a)) }
     a.beat_at = next_beat(a)
     if a.beat_at != 0 { next = std.num.min(next, a.beat_at) }
     if a.upload.is_some() || a.overwritten { next = std.num.max(a.now, 1) }
@@ -151,6 +152,8 @@ fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: A
     // Not the same numbers as another client that shares this terminal.
     app.next_picture = (std.sys.Clock.now() % 0x7fff_0000).to_u32() + 0x1_0000
     let rt = tui.Runtime.new<Msg>(80, 24, ui.tokens.Theme.Dark, caps, config)
+    // Otherwise what has come of a paste is dropped after five seconds, and the rest is typed.
+    rt.keys = terminal.InputStream.with_options(terminal.Decoder.Options { streaming_paste: true })
     rt.set_theme(own_colors(app.ground_light, caps.color))
     // A terminal that scrolls rows itself would take the pictures on them along.
     if kitty { rt.enc.hard_scroll = false }

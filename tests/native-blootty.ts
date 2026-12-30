@@ -105,6 +105,32 @@ async function wide(program: string, work: string) {
   await end();
 }
 
+/** A paste with a pause longer than Blood waits, and one whose end never comes. */
+async function pasting(program: string, work: string) {
+  const reply = join(work, "short.md");
+  writeFileSync(reply, "Sent");
+  const { must, end } = terminal(program);
+  await must({ do: "start", command: demo(reply), cols: 60, rows: 20 });
+  await must({ do: "wait", text: "? for shortcuts" });
+  await must({ do: "raw", text: "\u001b[200~first\rsec" });
+  await must({ do: "wait", text: "Pasting…" });
+  await Bun.sleep(5500);
+  await must({ do: "raw", text: "ond\r!echo no\r" });
+  await must({ do: "raw", text: "third\u001b[201~" });
+  const all = lines(await must({ do: "wait", text: "third" })).join("\n");
+  assert.match(all, /first\n +second\n +!echo no\n +third/u);
+  assert.doesNotMatch(all, /Thinking|Worked for/u);
+  await must({ do: "keys", keys: ["ctrl+c"] });
+  await must({ do: "raw", text: "\u001b[200~half" });
+  await must({ do: "wait", text: "Pasting…" });
+  await must({ do: "keys", keys: ["Escape"] });
+  await must({ do: "type", text: " more" });
+  await must({ do: "wait", text: "half more" });
+  await must({ do: "keys", keys: ["Enter"] });
+  await must({ do: "wait", text: "Worked for" });
+  await end();
+}
+
 const work = mkdtempSync(join(tmpdir(), "hand-blootty-"));
 try {
   const reply = join(work, "reply.md");
@@ -192,10 +218,12 @@ try {
   // `pi-hand:tty` is not there on Windows, nor is sh.
   // The old console there has widths of its own.
   if (!windows) {
-    await wide(blootty, work);
+    await Promise.all([wide(blootty, work), pasting(blootty, work)]);
     await model(work);
   }
-  console.log("Blootty: keys, mouse, pictures, copying and sizes passed.");
+  console.log(
+    "Blootty: keys, mouse, pictures, copying, pasting and sizes passed.",
+  );
 } finally {
   await removeFolder(work);
 }

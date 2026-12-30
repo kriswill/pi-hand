@@ -1,0 +1,80 @@
+/// A paste arrives in pieces, over a slow line with pauses between them. Nothing happens
+/// before its end is there: taken for typing, a line end in the rest of it would send half a
+/// prompt, and a line with `!` would run.
+namespace client
+
+/// What has come so far, and when the last piece did.
+struct Pasting { text: std.bytes.Bytes, at: u64 }
+
+/// Silence after which the user is told, and Escape ends it.
+const STALLED: u64 = 1_000_000_000
+
+/// More than that would only make the prompt slow.
+const LARGEST: u64 = 8_388_608
+
+const PASTE_ENDS: str = "\x1b[201~"
+
+fn stalled(a: App) -> bool { a.pasting is .Some(p) && a.now >= p.at + STALLED }
+
+/// When to tell the user, or 0.
+fn stalls_at(a: App) -> u64 { match a.pasting { .Some(p) if a.now < p.at + STALLED => p.at + STALLED, _ => 0 } }
+
+fn is_whole(ev: terminal.Event, rx: [u8]) -> bool {
+    let .Paste(span) = ev else { return false }
+    std.bytes.starts_with(rx[span.off.to_u64() + span.len.to_u64()..], std.bytes.of_str(PASTE_ENDS))
+}
+
+/// Escape or Ctrl+C by itself. Where Escape is one byte, Blood keeps it, since the end of the
+/// paste starts so too. The next one brings it.
+fn is_way_out(piece: [u8]) -> bool {
+    if piece.is_empty() || (piece[0] != 27 && piece[0] != 3) { return false }
+    let keys = terminal.input_stream()
+    let .Key { code, mods, kind, .. } = terminal.next_event(piece, mut keys.cursor, true) else { return false }
+    kind == terminal.KEY_PRESS && ((code == terminal.KEY_ESCAPE && mods == 0) || (code == 'c' && mods == terminal.MOD_CTRL))
+}
+
+/// All of it at once, as if it had come so.
+fn finish_paste(mut a: App) -> tui.Action {
+    let .Some(p) = std.mem.replace(mut a.pasting, .None) else { return .None }
+    if p.text.len() > LARGEST {
+        a.chat.hint = "Not pasted: ${p.text.len() / 1_048_576} MB is too much. Save it to a file and name that."
+        return .Redraw
+    }
+    heard(mut a, .Paste(std.bytes.Span { off: 0, len: p.text.len().to_u32() }), p.text.view_of())
+}
+
+/// One piece. The end of the paste can be missing for good: then the user has ended it, and
+/// what they type still comes as pieces of it.
+fn take_piece(mut a: App, piece: [u8], whole: bool) -> tui.Action {
+    a.touched = a.now
+    if a.paste_left {
+        a.paste_left = !whole
+        return typed_anyway(mut a, piece)
+    }
+    if stalled(a) && is_way_out(piece) {
+        a.paste_left = !whole
+        return finish_paste(mut a)
+    }
+    let told = stalled(a)
+    let p = std.mem.replace(mut a.pasting, .None) ?? Pasting { text: std.bytes.Bytes.new(), at: 0 }
+    // It is refused then, but its end still has to be found.
+    if p.text.len() <= LARGEST { p.text.push_bytes(piece) }
+    p.at = a.now
+    a.pasting = .Some(move p)
+    // There can be thousands, and the screen shows none of them yet.
+    if whole { finish_paste(mut a) } else if told { .Redraw } else { .None }
+}
+
+/// Keys, or the rest of the paste after all. That is text, whatever is in it.
+fn typed_anyway(mut a: App, piece: [u8]) -> tui.Action {
+    if piece.is_empty() { return .Redraw }
+    let one = std.text.from_utf8_lossy(piece)
+    if piece[0] != 27 && std.text.next_grapheme(one, 0) < one.len() { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: piece.len().to_u32() }), piece) }
+    let keys = terminal.input_stream()
+    let done: tui.Action = .Redraw
+    loop {
+        let ev = terminal.next_event(piece, mut keys.cursor, true)
+        if ev is .None { return done }
+        if heard(mut a, ev, piece) is .Quit { done = .Quit }
+    }
+}

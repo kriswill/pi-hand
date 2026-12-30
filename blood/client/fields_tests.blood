@@ -2,7 +2,12 @@
 /// wraps is compared with Pi's editor in tests/native-lists.ts.
 namespace client
 
-fn paste_in(mut a: App, bytes: [u8]) { let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: bytes.len().to_u32() }), bytes) }
+fn paste_in(mut a: App, bytes: [u8]) {
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(bytes)
+    all.push_str("\x1b[201~")
+    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: bytes.len().to_u32() }), all.view_of())
+}
 
 test "a long prompt wraps, and the cursor stays in view" {
     let a = ready()?

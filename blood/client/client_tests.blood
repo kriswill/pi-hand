@@ -371,7 +371,7 @@ test "a paste drops the waiting Enter, and a click waits for the list" {
     let a = ready()?
     keys(mut a, "@pu")
     let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
-    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: 1 }), b"m")
+    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: 1 }), b"m\x1b[201~")
     let _ = list_files_in(mut a, ["src/pump.ts"])
     assert a.editor.text() == "@pum"
     let _ = on_event(mut a, key(terminal.KEY_BACKSPACE), [])
