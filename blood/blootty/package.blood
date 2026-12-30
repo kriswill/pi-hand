@@ -14,7 +14,7 @@ Package {
         common: Link { libs: ["ghostty-vt"] }
         macos: Link { libs: ["c++"] }
         linux: Link { libs: ["stdc++"] }
-        // The library is a DLL there, with all that it needs.
-        windows: Link { libs: [] }
+        // A DLL with all that it needs, from scripts/ghostty-windows.ts.
+        windows: Link { libs: [], lib_dirs: ["vendor/lib"] }
     }
 }

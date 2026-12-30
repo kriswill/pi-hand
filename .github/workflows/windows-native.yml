@@ -9,6 +9,11 @@ on:
       - workspace.blood
       - package.lock
       - blood-toolchain.json
+      - scripts/ghostty-windows.ts
+      - dev/blootty.ts
+      - dev/frame.ts
+      - dev/native-demo.ts
+      - tests/native-blootty.ts
       - tests/native-client.ts
       - tests/native-context.ts
       - tests/native-studio.ts
@@ -132,6 +137,41 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP 'screen.wasm'
           blood build screen.screen_text --release --target wasm32-unknown-unknown --emit cdylib -o $out
           "SCREEN_WASM=$out" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+      # From source it takes more than a minute. The script names each version, so it is the key.
+      - name: Find Ghostty's library from an earlier run
+        id: ghostty
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ghostty
+            blood/blootty/vendor/lib
+          key: ghostty-windows-${{ hashFiles('scripts/ghostty-windows.ts') }}
+      - name: Build Ghostty's library
+        if: ${{ steps.ghostty.outputs.cache-hit != 'true' }}
+        run: bun scripts/ghostty-windows.ts "$env:RUNNER_TEMP\ghostty"
+      # Now, so that a test that fails does not lose it.
+      - name: Keep it for later runs
+        if: ${{ steps.ghostty.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ runner.temp }}/ghostty
+            blood/blootty/vendor/lib
+          key: ${{ steps.ghostty.outputs.cache-primary-key }}
+      - name: Check, lint, test and build blootty
+        working-directory: blood/blootty
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $dll = Join-Path $env:RUNNER_TEMP 'ghostty'
+          $env:PATH = "$dll;$env:PATH"
+          $dll | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          blood pkg fetch
+          blood check
+          blood lint
+          blood test
+          blood build blootty.main -o "$env:RUNNER_TEMP\blootty.exe"
+          "BLOOTTY=$env:RUNNER_TEMP\blootty.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Compare Pi's records with the TypeScript client
         run: bun tests/pi-frames.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
       - name: Hold a conversation in a Windows console
@@ -172,3 +212,6 @@ jobs:
       - name: Edit the context and look at its history on real Pi
         if: ${{ !cancelled() }}
         run: bun tests/native-context.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
+      - name: Drive the client in blootty
+        if: ${{ !cancelled() }}
+        run: bun tests/native-blootty.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

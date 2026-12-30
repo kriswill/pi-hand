@@ -13,6 +13,7 @@ fn refused(s: Start) -> bool needs { Ghostty, pty.PtySys, std.os.Libc, std.sys.C
 fn started(move command: Vec<str>) -> Start { Start { command, cwd: "/", env: [("GREETING", "hello")], cols: 40, rows: 6, cell_w: 10, cell_h: 20 } }
 
 test "a program runs in a terminal of its own" {
+    if std.os.windows() { return }
     provide { std.sys.Host, std.os.Libc, Ghostty, pty.PtySys } {
         let .Ok(s) = begin(started(["/bin/sh", "-c", "stty size; echo $$GREETING $$TERM_PROGRAM; read line; echo got $$line; exit 3"])) else { assert false; return }
         let stop = std.sync.Atomic.new(0u64)
@@ -28,6 +29,7 @@ test "a program runs in a terminal of its own" {
 }
 
 test "it answers the questions of a program" {
+    if std.os.windows() { return }
     provide { std.sys.Host, std.os.Libc, Ghostty, pty.PtySys } {
         let .Ok(s) = begin(started(["/bin/sh", "-c", "stty raw -echo; printf '\\033[6n'; dd bs=1 count=6 2>/dev/null | od -c"])) else { assert false; return }
         let stop = std.sync.Atomic.new(0u64)
@@ -38,6 +40,7 @@ test "it answers the questions of a program" {
 }
 
 test "a program that does not read, or asks a lot first, does not stop anything" {
+    if std.os.windows() { return }
     provide { std.sys.Host, std.os.Libc, Ghostty, pty.PtySys } {
         let stop = std.sync.Atomic.new(0u64)
         let much: Vec<u8> = std.Vec.filled(60_000, 'x')
@@ -55,6 +58,7 @@ test "a program that does not read, or asks a lot first, does not stop anything"
 }
 
 test "any size and any time is taken, and rest waits for an answer" {
+    if std.os.windows() { return }
     provide { std.sys.Host, std.os.Libc, Ghostty, pty.PtySys } {
         let stop = std.sync.Atomic.new(0u64)
         let .Ok(s) = begin(Start { cell_w: 1000, cell_h: 1000, ..started(["/bin/sh", "-c", "read a; sleep 0.05; echo late; read b"]) }) else { assert false; return }
@@ -65,5 +69,27 @@ test "any size and any time is taken, and rest waits for an answer" {
         stop.store(1, .Release)
         assert !s.wait("never", false, std.u64.MAX, stop) && !s.leave(std.u64.MAX, stop)
         finish(move s)
+    }
+}
+
+test "a program runs in a console of Windows" {
+    if !std.os.windows() { return }
+    provide { std.sys.Host, std.os.Libc, Ghostty, pty.PtySys } {
+        let stop = std.sync.Atomic.new(0u64)
+        let .Ok(s) = begin(started(["cmd.exe", "/d", "/q", "/k", "prompt READY$$G & echo %GREETING% %TERM_PROGRAM%"])) else { assert false; return }
+        assert s.wait("hello ghostty", false, 20_000, stop) && s.wait("READY>", false, 5000, stop)
+        assert !s.wait("never", false, 50, stop)
+        s.resize(1000, 1000)
+        s.resize(50, 10)
+        assert s.send(s.screen.text("mode con\n"), 5000, stop).is_none() && s.wait("50", false, 5000, stop)
+        assert s.send(s.screen.text("exit 3\n"), 5000, stop).is_none()
+        assert s.leave(10_000, stop) && s.ended is .Some(e) && e.code() == .Some(3)
+        assert s.send([1u8], 5000, stop).is_some()
+        finish(move s)
+        // One that does not end by itself.
+        let .Ok(s) = begin(started(["ping.exe", "-n", "100", "127.0.0.1"])) else { assert false; return }
+        assert s.wait("127.0.0.1", false, 20_000, stop)
+        finish(move s)
+        assert refused(started(["C:\\no\\such\\program.exe"])) && refused(started([]))
     }
 }

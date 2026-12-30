@@ -22,3 +22,6 @@ coverage/
 .devenv*
 .direnv/
 devenv.local.nix
+
+# What scripts/ghostty-windows.ts leaves for the linker
+blood/blootty/vendor/
