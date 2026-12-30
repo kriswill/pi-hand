@@ -125,7 +125,7 @@ Pi, TypeBox, smol-toml from npm and their transitive dependencies are installed 
 
 ## Blood
 
-`tui/hand.wasm` is compiled with [Blood](https://github.com/anomalyco/blood) 0.0.25 and contains parts of its runtime, standard library and `image` package.
+`tui/hand.wasm` is compiled with [Blood](https://github.com/anomalyco/blood) 0.0.27 and contains parts of its runtime, standard library and `image` package.
 
 ```text
 MIT License

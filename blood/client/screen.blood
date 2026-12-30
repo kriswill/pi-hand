@@ -1,19 +1,19 @@
 /// What the conversation looks like. Everything from Pi is untrusted text.
 namespace client
 
-fn painted(c: theme.Rgb) -> tui.Color { tui.Color.rgb(c.r, c.g, c.b) }
+fn painted(c: theme.Rgb) -> ui.tokens.PackedColor { ui.tokens.PackedColor.rgb(c.r, c.g, c.b) }
 
 fn styled(a: App, s: ink.Style) -> tui.Style {
     if s.tile > 0 && !a.mono {
         let (front, ground) = a.palette.tile(s.tile)
-        return tui.Style { foreground: painted(front), background: match ground { .Some(c) => painted(c), .None => tui.Color {} } }
+        return tui.Style { foreground: painted(front), background: match ground { .Some(c) => painted(c), .None => ui.tokens.PackedColor.default() } }
     }
     // Without colours, what stands back is dim.
     let dim = a.mono && (s.ink == .Dim || s.ink == .Muted)
     let bold = s.bold || (a.mono && (s.ink == .Error || s.ink == .Heading))
     // The usual text keeps the terminal's own colour unless the user chose a theme.
     let usual = a.mono || (s.ink == .Text && a.look.mode == .System)
-    tui.Style { foreground: if usual { tui.Color {} } else { painted(a.palette.color(s.ink)) }, bold, dim, italic: s.italic, underline: s.underline, strike: s.strike }
+    tui.Style { foreground: if usual { ui.tokens.PackedColor.default() } else { painted(a.palette.color(s.ink)) }, bold, dim, italic: s.italic, underline: s.underline, strike: s.strike }
 }
 
 /// The name of the program, as today's client has it.
@@ -37,7 +37,7 @@ fn draw_row(a: App, mut v: tui.View<Msg>, unit: u64, at: u64) {
     let picture = a.units[unit].picture
     let folds = a.units[unit].sheet.folds
     let sources = a.units[unit].sheet.sources.len()
-    let ground = if a.units[unit].sheet.panel && !(at == 0 && row.is_empty()) && !a.mono { painted(a.palette.panel) } else { tui.Color {} }
+    let ground = if a.units[unit].sheet.panel && !(at == 0 && row.is_empty()) && !a.mono { painted(a.palette.panel) } else { ui.tokens.PackedColor.default() }
     v.row_keyed("$unit:$at", tui.Box { width: .Fill, background: ground }) { mut v =>
         v.row(tui.Box { width: .Fill }) { mut v =>
             if picture is .Some(p) && at > 0 {
@@ -89,15 +89,15 @@ fn picture_cells(a: App, mut v: tui.View<Msg>, picture: u64, line: u64) {
     while at < end {
         let n: u64 = 1
         while at + n < end && a.pictures[picture].cells[at + n] == a.pictures[picture].cells[at] { n += 1 }
-        v.span(std.text.repeat("▀", n), tui.Style { foreground: tui.Color.hex(a.pictures[picture].cells[at].0), background: tui.Color.hex(a.pictures[picture].cells[at].1) })
+        v.span(std.text.repeat("▀", n), tui.Style { foreground: ui.tokens.PackedColor.hex(a.pictures[picture].cells[at].0), background: ui.tokens.PackedColor.hex(a.pictures[picture].cells[at].1) })
         at += n
     }
 }
 
 /// The terminal keeps its own background and text. Blood would paint both.
-pub fn own_colors(light: bool, depth: terminal.ColorDepth) -> tui.Theme {
+pub fn own_colors(light: bool, depth: std.sys.ColorDepth) -> tui.Theme {
     let t = tui.Theme.from(if light { .Light } else { .Dark }, depth)
-    t.base = tui.Color {}
+    t.base = ui.tokens.PackedColor.default()
     t.text = tui.InkPen {}
     t
 }
@@ -208,7 +208,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
         for r in listed {
             v.row(tui.Box { width: .Fill }) { mut v =>
                 v.text_untrusted(r.bright, .{ bold: r.selected })
-                if r.swatch is .Some(hex) && !a.mono { v.text("■■ ", .{ foreground: tui.Color.hex(hex) }) }
+                if r.swatch is .Some(hex) && !a.mono { v.text("■■ ", .{ foreground: ui.tokens.PackedColor.hex(hex) }) }
                 v.text_untrusted(r.faint, .{ dim: !r.selected, bold: r.selected })
                 if r.item is .Some(item) { v.on_click(.Picked { item }) }
             }

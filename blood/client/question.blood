@@ -144,8 +144,8 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
             }
             v.text(" ")
         }
-        v.col(tui.Box { width: .Fixed(size), border: .Rounded, border_color: if first { accent.foreground } else { tui.Color {} }, padding: if airy { tui.Insets.xy(side, 1) } else { tui.Insets.x(side) } }) { mut v =>
-            v.text_untrusted(title, .{ width: .Fill, wrap: true, bold: true, foreground: if first { accent.foreground } else { tui.Color {} } })
+        v.col(tui.Box { width: .Fixed(size), border: .Rounded, border_color: if first { accent.foreground } else { ui.tokens.PackedColor.default() }, padding: if airy { tui.Insets.xy(side, 1) } else { tui.Insets.x(side) } }) { mut v =>
+            v.text_untrusted(title, .{ width: .Fill, wrap: true, bold: true, foreground: if first { accent.foreground } else { ui.tokens.PackedColor.default() } })
             v.text(" ")
             if first {
                 // The folder stands out from what is said about it.
@@ -159,11 +159,11 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
             if typing {
                 draw_field(mut a, mut v, q, body, field)
             } else if q.sure {
-                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false, faint, tui.Color {}) } }
+                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false, faint, ui.tokens.PackedColor.default()) } }
             } else {
                 for i in 0..q.options.len() {
                     if spaced && i > 0 { v.text(" ") }
-                    option(mut v, q, i, picked, true, faint, if first { accent.foreground } else { tui.Color {} })
+                    option(mut v, q, i, picked, true, faint, if first { accent.foreground } else { ui.tokens.PackedColor.default() })
                 }
             }
         }
@@ -180,7 +180,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     }
 }
 
-fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, wide: bool, faint: tui.Style, chosen: tui.Color) {
+fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, wide: bool, faint: tui.Style, chosen: ui.tokens.PackedColor) {
     let on = picked == .Some(i)
     let name = q.options[i].clone()
     if !wide {
@@ -192,11 +192,11 @@ fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, w
     }
     v.row(tui.Box { width: .Fill }) { mut v =>
         let number = if i < 9 { "${i + 1}. " } else { "   " }
-        v.text(if on { "❯ $number" } else { "  $number" }, .{ bold: on, foreground: if on { chosen } else { tui.Color {} } })
+        v.text(if on { "❯ $number" } else { "  $number" }, .{ bold: on, foreground: if on { chosen } else { ui.tokens.PackedColor.default() } })
         // What it means, on a line of its own.
         let end = std.text.find(name, "\n") ?? name.len()
         v.col(tui.Box { width: .Fill }) { mut v =>
-            v.text_untrusted(name[..end], .{ width: .Fill, wrap: true, bold: on, foreground: if on { chosen } else { tui.Color {} } })
+            v.text_untrusted(name[..end], .{ width: .Fill, wrap: true, bold: on, foreground: if on { chosen } else { ui.tokens.PackedColor.default() } })
             if end < name.len() { v.text_untrusted(name[end + 1..], .{ width: .Fill, wrap: true, foreground: faint.foreground, dim: faint.dim }) }
         }
         v.on_click(.Answered { option: i })

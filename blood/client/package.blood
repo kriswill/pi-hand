@@ -22,6 +22,8 @@ Package {
         Dep { name: "theme" }
         Dep { name: "reading" }
         Dep { name: "image", source: .Blood, caps: [] }
+        Dep { name: "ui.tokens", source: .Blood, caps: [] }
+        Dep { name: "terminal", source: .Blood, caps: [.Env], allow_ffi: true }
         Dep { name: "tui", source: .Blood, caps: [.Env], allow_ffi: true }
     ]
 }
