@@ -4,6 +4,7 @@
 
 - Picture previews in the standalone terminal are faster, and the PNG copies sent to Kitty-compatible terminals are smaller. A bundled WebAssembly module draws them, along with the header and activity animation. It has no access to files, the network or the terminal.
 - Fixed: a saved context edit now stays when the provider uses the call ID of the edited command again. Before, all edits on that branch then stopped with a warning. Restore always takes such an edit back, and undo does too unless the last edit replaced an earlier one; neither can be put back afterwards.
+- Fixed: with a Bun from a Linux package in `/usr/bin`, a global Bun install of pi-hand now starts with that Bun, and `pi-hand --update` updates it. Before, it ran on Node unless you had run `--setup`, and updating ended with “Update failed” and no reason. Until you have this version, update with `bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup` from your home folder.
 
 ## 0.6.5
 

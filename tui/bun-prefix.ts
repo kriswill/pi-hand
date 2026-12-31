@@ -28,12 +28,13 @@ export function bunPrefix(entry: string) {
 }
 
 // A cache bin directory holds package launchers, not necessarily Bun itself.
-// Never search PATH or infer a trusted executable from XDG_CACHE_HOME.
-export function bunBinary(prefix: string) {
+// Never search PATH or infer a trusted executable from XDG_CACHE_HOME. Linux packages
+// put Bun in /usr/bin, which only an administrator can write to.
+export function bunBinary(prefix: string, exists = existsSync) {
   const win = process.platform === "win32";
   const home = process.env.BUN_INSTALL ? prefix : join(homedir(), ".bun");
   return [
     join(home, win ? "bin/bun.exe" : "bin/bun"),
-    ...(win ? [] : ["/run/current-system/sw/bin/bun"]),
-  ].find((path) => existsSync(path));
+    ...(win ? [] : ["/run/current-system/sw/bin/bun", "/usr/bin/bun"]),
+  ].find((path) => exists(path));
 }
