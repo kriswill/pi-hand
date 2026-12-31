@@ -1,0 +1,95 @@
+/// Colors that go with the one that the user picked. They are made in OKLCH, where equal
+/// lightness looks equal: https://bottosson.github.io/posts/oklab/
+namespace theme
+
+/// Lightness from 0 to 1, chroma from 0 to about 0.3, and the hue in degrees.
+@derive(Copy)
+struct Lch { l: f64, c: f64, h: f64 }
+
+const TURN: f64 = 360.0
+const DEGREES: f64 = 57.29577951308232
+
+fn lch(c: Rgb) -> Lch {
+    let (r, g, b) = (linear(c.r), linear(c.g), linear(c.b))
+    let x = std.f64.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
+    let y = std.f64.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)
+    let z = std.f64.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b)
+    let p = 1.9779984951 * x - 2.4285922050 * y + 0.4505937099 * z
+    let q = 0.0259040371 * x + 0.7827717662 * y - 0.8086757660 * z
+    let h = std.f64.atan2(q, p) * DEGREES
+    Lch { l: 0.2104542553 * x + 0.7936177850 * y - 0.0040720468 * z, c: std.f64.sqrt(p * p + q * q), h: if h < 0.0 { h + TURN } else { h } }
+}
+
+/// None if no screen can show it.
+fn byte_of(v: f64) -> Option<u8> {
+    if v < -0.0005 || v > 1.0005 { return .None }
+    let x = std.num.max(v, 0.0)
+    let s = if x <= 0.0031308 { x * 12.92 } else { 1.055 * std.f64.pow(x, 1.0 / 2.4) - 0.055 }
+    .Some((std.num.min(s, 1.0) * 255.0 + 0.5).floor().to_u8())
+}
+
+fn exact(c: Lch) -> Option<Rgb> {
+    let (p, q) = (c.c * std.f64.cos(c.h / DEGREES), c.c * std.f64.sin(c.h / DEGREES))
+    let x = c.l + 0.3963377774 * p + 0.2158037573 * q
+    let y = c.l - 0.1055613458 * p - 0.0638541728 * q
+    let z = c.l - 0.0894841775 * p - 1.2914855480 * q
+    let (u, v, w) = (x * x * x, y * y * y, z * z * z)
+    .Some(rgb(byte_of(4.0767416621 * u - 3.3077115913 * v + 0.2309699292 * w)?, byte_of(-1.2684380046 * u + 2.6097574011 * v - 0.3413193965 * w)?, byte_of(-0.0041960863 * u - 0.7034186147 * v + 1.7076147010 * w)?))
+}
+
+/// The nearest that a screen can show: with less chroma, but as light and of the same hue.
+fn shade(c: Lch) -> Rgb {
+    for step in 0..50u64 {
+        if exact(Lch { l: c.l, c: c.c * (1.0 - step.to_f64() / 50.0), h: c.h }) is .Some(out) { return out }
+    }
+    let gray = (c.l * 255.0).to_u8()
+    rgb(gray, gray, gray)
+}
+
+/// From one hue to another, the shorter way.
+fn turn(from: f64, to: f64) -> f64 {
+    let d = to - from
+    if d > TURN / 2.0 { d - TURN } else if d < -TURN / 2.0 { d + TURN } else { d }
+}
+
+fn within(v: f64, low: f64, high: f64) -> f64 { std.num.min(std.num.max(v, low), high) }
+
+/// Where a color by its plain name stands on the wheel.
+fn hue_of(name: str) -> Option<f64> {
+    .Some(match name {
+        "red" => 25.0
+        "orange" => 58.0
+        "yellow" => 98.0
+        "green" | "lime" => 148.0
+        "cyan" | "teal" => 205.0
+        "blue" => 260.0
+        "purple" | "violet" => 303.0
+        "pink" | "magenta" => 350.0
+        _ => return .None
+    })
+}
+
+/// So near, the user's own color is what the name means.
+const SAME: f64 = 14.0
+
+/// A color by its plain name, in harmony with the user's: a little nearer to its hue, about as
+/// strong, and all equally light, so that each can be read on this ground.
+pub fn Palette.named(p: Palette, name: str) -> Option<Rgb> {
+    let own = lch(p.accent)
+    let light = if p.light { 0.52 } else { 0.76 }
+    let out = match name {
+        "black" | "white" => return .Some(p.color(.Text))
+        "gray" | "grey" => shade(Lch { l: if p.light { 0.5 } else { 0.7 }, c: std.num.min(own.c, 0.015), h: own.h })
+        "brown" => shade(Lch { l: if p.light { 0.45 } else { 0.66 }, c: 0.08, h: 62.0 })
+        _ => {
+            let hue = hue_of(name)?
+            let way = turn(hue, own.h)
+            if own.c > 0.06 && std.num.max(way, -way) < SAME { return .Some(p.accent) }
+            let strength = 0.06 + 0.6 * within(own.c, 0.09, 0.19)
+            // Yellow is only yellow where it is light.
+            let l = if name == "yellow" && !p.light { 0.86 } else { light }
+            shade(Lch { l, c: strength, h: hue + if own.c > 0.03 { within(way * 0.25, -8.0, 8.0) } else { 0.0 } })
+        }
+    }
+    .Some(readable(out, p.background))
+}

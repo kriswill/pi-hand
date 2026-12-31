@@ -13,3 +13,11 @@ test "groups in each other end somewhere" {
     assert render(std.text.repeat("\\sqrt", 100_000), true).is_none()
     let _ = render(std.text.repeat("^", 20_000), false)
 }
+
+test "a formula in color is text without it" {
+    for (tex, says) in [("\\textcolor{red}{x} + y", "x + y"), ("\\color{blue} x^2", "x²"), ("\\color{red}{a}+b", "a+b"), ("\\textcolor[rgb]{1,0,0}{x}", "x"), ("\\colorbox{yellow}{x}", "x"), ("\\textcolor{#ff0000}{x}", "x")] {
+        assert render(tex, false) == .Some(says.clone())
+    }
+    assert render("\\textcolor{red}{\\frac{a}{b}}", true) == .Some("a\n─\nb")
+    for broken in ["\\color", "\\color{red", "\\textcolor{red}", "\\color x"] { assert render(broken, false).is_none() }
+}

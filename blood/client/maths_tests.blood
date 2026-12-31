@@ -373,3 +373,37 @@ test "a terminal that only says who it is gets pictures" {
     let _ = on_event(mut a, .DeviceAttrs, std.bytes.of_str("\x1b[?62;22c"))
     assert a.canvas.kitty && a.maths
 }
+
+test "a color by its name is a shade of the theme, and only there" {
+    let dark = theme.Palette.new(false, theme.TANGERINE, .None)
+    let .Some(shade) = dark.named("red") else { return assert false }
+    let red = shade.hex()
+    for (tex, becomes) in [("\\textcolor{red}{x}", "\\textcolor{$red}{x}"), ("{\\color { Red } x}", "{\\color{$red} x}"), ("red \\text{red}", "red \\text{red}"), ("a \\\\color{red}", "a \\\\color{red}"), ("\\textcolor{#123456}{é}", "\\textcolor{#123456}{é}"), ("\\color", "\\color"), ("\\color{red", "\\color{red"), ("\\", "\\")] {
+        assert tinted(tex, dark) == becomes
+    }
+    assert tinted("\\color{red}", dark) != tinted("\\color{red}", theme.Palette.new(true, theme.TANGERINE, .None))
+}
+
+test "a formula in color is drawn anew for another theme, and copied as it was written" {
+    let a = drawing()?
+    say(mut a, "assistant", "$$$$\\textcolor{blue}{x}^2$$$$")?
+    let (_, drawn) = shown_at(mut a, 60, 20)
+    assert drawn == 1 && a.pictures[0].rows > 0
+    let before = a.pictures[0].png.clone()
+    a.look.mode = .Light
+    a.recolor()
+    assert shown_at(mut a, 60, 20).1 == 1 && a.pictures[0].png != before
+    // Another highlight makes another blue, and leaves a plain formula as it is.
+    say(mut a, "assistant", "$$$$y$$$$")?
+    assert shown_at(mut a, 60, 30).1 == 1
+    a.look.accent = theme.Rgb { r: 55, g: 177, b: 92 }
+    a.recolor()
+    assert shown_at(mut a, 60, 30).1 == 1
+    assert a.units.any { u => u.sheet.sources.any { s => s.value == "\\textcolor{blue}{x}^2" } }
+}
+
+test "a copied formula in color can be read on its ground" {
+    let .Some(shade) = theme.Palette.new(true, theme.TANGERINE, .None).named("yellow") else { return assert false }
+    assert maths_svg("\\textcolor{yellow}{x}") is .Some(svg) && svg.contains(shade.hex()) && svg.contains("currentColor")
+    assert maths_file("\\textcolor{yellow}{x}", true).is_some() && maths_file("\\textcolor{yellow}{x}", true) != maths_file("x", true)
+}

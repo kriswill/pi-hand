@@ -26,6 +26,11 @@ export function setupStandalone(
     registerCommand: (name, options) =>
       pi.registerCommand(`standalone-${name}`, options),
   };
+  client.registerFlag("hand-color", {
+    type: "boolean",
+    default: false,
+    description: "The client shows color in formulas",
+  });
   client.registerFlag(pinFlag.slice(2), {
     type: "string",
     description: "Pinned settings files, set by the pi-hand launcher",

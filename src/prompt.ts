@@ -38,22 +38,29 @@ type ContextHints = {
 export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
   return options.forceSystemPrompt !== undefined;
 }
-// Both clients show them: the native one as pictures where the terminal can.
+// Both clients show them: the next one as pictures where the terminal can.
 export const formulaHint = String.raw`Your replies show LaTeX: $$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}$$ by itself is set as a display formula, $a + b = c$ within text. Not inside code.`;
+// Only the next client. The names are shades of its theme when it draws, so this text stays
+// the same when the theme changes.
+export const colorHint = String.raw` Display formulas also take color, as in \textcolor{red}{x}. The names red, orange, yellow, green, cyan, blue, purple, pink and gray give readable shades in harmony with the user's theme.`;
+// Older sessions have none of it.
+export type Formulas = "none" | "plain" | "color";
 const liveSource = "\nDevelopment mode: pi-hand is running live TypeScript.";
 function base(
   standalone: boolean,
   dev: boolean,
   reload: boolean,
   ask: boolean,
-  formulas = true,
+  formulas: Formulas = "plain",
 ) {
   let text = standalone ? STANDALONE_PREAMBLE : PREAMBLE;
   if (ask) {
     text += "\n" + askHint + "\n" + showHint;
-    // Older sessions do not have it.
-    if (formulas) {
+    if (formulas !== "none") {
       text += "\n" + formulaHint;
+    }
+    if (formulas === "color") {
+      text += colorHint;
     }
   }
   if (dev) {
@@ -186,6 +193,7 @@ export function composePrompt(
     canReload: () => boolean;
     extra?: string;
     questions?: boolean;
+    formulas?: Formulas;
     context: () => ContextHints | undefined;
   },
 ) {
@@ -202,6 +210,7 @@ export function composePrompt(
         profile.dev,
         reload,
         profile.questions === true && selected(),
+        profile.formulas,
       ) +
       (reload && profile.extra ? "\n" + profile.extra : "") +
       (features ? contextHints(features, profile.requestGuide === true) : "");
@@ -287,10 +296,11 @@ function generatedPreambles() {
   // Every standalone client can be guided: installed, or a checkout with or
   // without its driver. pi --hand never is, but it must recognize the others.
   const texts = [
-    { ask: true, formulas: true },
-    { ask: true, formulas: false },
-    { ask: false, formulas: false },
-  ];
+    { ask: true, formulas: "color" },
+    { ask: true, formulas: "plain" },
+    { ask: true, formulas: "none" },
+    { ask: false, formulas: "none" },
+  ] as const;
   const clients = texts.flatMap(({ ask, formulas }) => {
     const live = base(true, true, true, ask, formulas);
     return [

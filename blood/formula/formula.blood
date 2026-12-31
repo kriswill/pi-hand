@@ -1,4 +1,5 @@
-/// Reads a formula. Agrees with Pi's latex.js, so that both clients show the same.
+/// Reads a formula. Agrees with Pi's latex.js, so that both clients show the same. Only
+/// commands for color are more: Pi shows the source then, this leaves the color out.
 namespace formula
 
 /// Around the name of a function, and what takes back a space.
@@ -384,6 +385,16 @@ fn Parser.built(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> Option<str> {
             let value = normal(p.argument(mut nodes, true))
             p.operator(mut nodes, value, true, starred, true)
         }
+        "color" => {
+            p.skip_color()
+            // It holds from there on.
+            p.skip_blank()
+            ""
+        }
+        "textcolor" | "colorbox" => {
+            p.skip_color()
+            p.argument(mut nodes, true)
+        }
         "mod" | "bmod" => " mod "
         "pmod" => " (mod ${label.trim(p.argument(mut nodes, true))})"
         "pod" => " (${label.trim(p.argument(mut nodes, true))})"
@@ -393,6 +404,19 @@ fn Parser.built(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> Option<str> {
         }
         _ => return .None
     })
+}
+
+/// Over the name of a color, or a model in brackets and its numbers.
+fn Parser.skip_color(mut p: Parser) {
+    for (open, close) in [("[", "]"), ("{", "}")] {
+        p.skip_blank()
+        if p.peek() == open {
+            let .Ok(n) = try std.text.find(p.s[p.at..], close) else { break }
+            p.at += n + 1
+            if open == "{" { return }
+        }
+    }
+    p.ok = false
 }
 
 /// The root that is asked for, in brackets.

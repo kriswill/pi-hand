@@ -20,3 +20,42 @@ test "text in the accent can be read on both backgrounds" {
         }
     }
 }
+
+const NAMES: [str; 8] = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"]
+
+fn apart(a: Rgb, b: Rgb) -> f64 {
+    let (x, y) = (lch(a), lch(b))
+    let across = std.f64.cos(turn(x.h, y.h) / DEGREES) * x.c * y.c * 2.0
+    std.f64.sqrt((x.l - y.l) * (x.l - y.l) + std.num.max(x.c * x.c + y.c * y.c - across, 0.0))
+}
+
+test "colors by name go with any highlight, can be read, and stay what they are called" {
+    let picked = highlights().map { h => h.1 }
+    for c in [rgb(128, 128, 128), rgb(255, 0, 0), rgb(0, 0, 255), rgb(255, 255, 0), rgb(60, 40, 30)] { picked.push(c) }
+    for accent in picked {
+        for light in [true, false] {
+            let p = Palette.new(light, accent, .None)
+            let seen: Vec<Rgb> = []
+            for name in NAMES {
+                let .Some(c) = p.named(name) else { return assert false }
+                let (a, b) = (luminance(c) + 0.05, luminance(p.background) + 0.05)
+                assert std.num.max(a, b) >= 4.5 * std.num.min(a, b)
+                let off = turn(hue_of(name) ?? 0.0, lch(c).h)
+                assert std.num.max(off, -off) <= SAME + 1.0
+                for other in seen { assert apart(c, other) > 0.04 }
+                seen.push(c)
+            }
+            assert p.named("mauve").is_none() && p.named("black") == .Some(p.color(.Text))
+        }
+    }
+}
+
+test "the user's own color is the one of its name" {
+    let p = Palette.new(false, TANGERINE, .None)
+    assert p.named("orange") == .Some(p.accent) && p.named("red") != .Some(p.accent)
+    assert Palette.new(false, rgb(179, 139, 255), .None).named("purple") == .Some(rgb(179, 139, 255))
+}
+
+test "a color comes back from OKLCH as it was" {
+    for c in [TANGERINE, rgb(0, 0, 0), rgb(255, 255, 255), rgb(64, 147, 255), rgb(1, 2, 3)] { assert exact(lch(c)) == .Some(c) }
+}

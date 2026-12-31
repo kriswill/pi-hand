@@ -11,10 +11,10 @@ const FAILURE: u64 = 3_500_000_000
 fn App.recolor(mut a: App) {
     let light = match a.look.mode { .System => a.ground_light, .Light => true, .Dark => false }
     let ground: Option<theme.Rgb> = if a.look.mode == .System { a.ground } else { .None }
-    let before = maths_ink(a)
+    let before = a.palette
     a.palette = theme.Palette.new(light, a.look.accent, ground)
-    // They have the colour of the text around them.
-    if a.maths && maths_ink(a) != before { redo_pictures(mut a) }
+    // They have the color of the text around them, and others that go with the highlight.
+    if a.maths && a.palette != before { redo_pictures(mut a) }
 }
 
 /// The terminal has said what its background is.

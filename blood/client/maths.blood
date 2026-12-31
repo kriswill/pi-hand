@@ -6,7 +6,7 @@ namespace client
 /// `picture` is in `a.pictures` as long as the units are not laid out again, `shown` its key.
 struct Maths { key: u64, same: u64, tex: str, room: Room, row: u64, column: u64, picture: Option<u64>, shown: u64 }
 
-/// The colour of the text around it.
+/// The color of the text around it.
 fn maths_ink(a: App) -> str { a.palette.color(.Text).hex() }
 
 /// Where a row links to a formula: its column, and what it says.
@@ -40,7 +40,8 @@ fn with_maths(mut a: App, given: reading.Sheet) -> (reading.Sheet, Vec<Maths>) {
         let end = i
         while end < given.rows.len() && !(maths_in(given.rows[end]) is .Some(m) && m.1 == reading.FORMULA_END) { end += 1 }
         for _ in i..std.num.min(end + 1, given.rows.len()) { moved.push(out.rows.len()) }
-        let tex = f.1[std.num.min(reading.FORMULA.len(), f.1.len())..].clone()
+        let source = f.1[std.num.min(reading.FORMULA.len(), f.1.len())..].clone()
+        let tex = tinted(source, a.palette)
         let room = Room { width: std.num.max(less(a.width.to_u64(), f.0 + 1), 1), rows: 512, canvas: a.canvas }
         // The same formula can stand in a list and outside, with less room in one.
         let same = chat.key_of("$shade ${room.canvas.cell_w} ${room.canvas.cell_h} $tex") ^ 0x3333_3333_3333_3333
@@ -63,7 +64,7 @@ fn with_maths(mut a: App, given: reading.Sheet) -> (reading.Sheet, Vec<Maths>) {
         } else {
             for n in i..end { out.rows.push(given.rows[n].clone()) }
         }
-        out.sources.push(reading.Source { kind: if shows { .Formula } else { .Latex }, value: tex.clone(), row: at })
+        out.sources.push(reading.Source { kind: if shows { .Formula } else { .Latex }, value: source.clone(), row: at })
         found.push(Maths { key, same, tex, room, row, column: f.0, picture: if shows { ready } else { .None }, shown: if ready is .Some(p) { a.pictures[p].key } else { key } })
         i = end + 1
     }
@@ -134,11 +135,12 @@ const MARGIN: u64 = 32
 
 /// A large picture on a ground of its own, to paste anywhere.
 fn maths_file(tex: str, dark: bool) -> Option<Vec<u8>> {
-    let f = mathfont.typeset(tex, 72.0, if dark { "#f2f2f2" } else { "#000000" })?
+    let f = mathfont.typeset(tinted(tex, theme.Palette.new(!dark, theme.TANGERINE, .None)), 72.0, if dark { "#f2f2f2" } else { "#000000" })?
     mathfont.png(f.framed(MARGIN), .Some(if dark { (30, 30, 30) } else { (255, 255, 255) }))
 }
 
-fn maths_svg(tex: str) -> Option<str> { .Some(mathfont.typeset(tex, 24.0, "currentColor")?.svg.clone()) }
+/// Nobody knows on what it will stand. Most documents are light.
+fn maths_svg(tex: str) -> Option<str> { .Some(mathfont.typeset(tinted(tex, theme.Palette.new(true, theme.TANGERINE, .None)), 24.0, "currentColor")?.svg.clone()) }
 
 /// Also answers the text of an SVG, for the clipboard of the terminal.
 fn copy_maths(site: Site, tex: str, form: Form) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
