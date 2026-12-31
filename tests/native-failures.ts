@@ -291,7 +291,9 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     assert.throws(() => process.kill(list, 0), "the list still loads");
   },
   async hung({ keys, stop, paste, waitFor, quit }) {
-    paste("x".repeat(300_000));
+    // More than a pipe holds. Node on Windows reads about 12 KB of a paste in a second.
+    const slow = process.platform === "win32" && client === "wasm-node";
+    paste("x".repeat(slow ? 100_000 : 300_000));
     keys("Enter");
     await waitFor("Sending…");
     stop();
