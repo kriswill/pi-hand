@@ -342,11 +342,12 @@ pub fn work(site: Site, jobs: std.sync.Channel<Ask>, loading: std.sync.Atomic<u6
             // Text is for the launcher in tui/wasm-client.ts, which has Pi's code for it: see reads_text.
             .Paste { id, owner, .. } => .Loaded { id, look: false, owner: owner.clone(), found: match try named_picture(site, "", "clipboard", { => jobs.is_closed() || loading.load(.Acquire) != id }) { .Ok(p) => .Ok(p), .Err(e) => .Err(e.why) } }
             .DrawMaths { key, same, tex, ink, room } => .Drawn { picture: draw_maths(key, same, tex, ink, room) }
-            .CopyMaths { tex, form } => {
-                let (ok, text) = copy_maths(site, tex, form)
+            .ListMachines => .Machines { names: match output_from_herdr(site, { => jobs.is_closed() }) { .Some(s) => machine_names(s), .None => [] } }
+            .CopyMaths { tex, form, to } => {
+                let (ok, text) = copy_maths(site, tex, form, to)
                 .Copied { ok, text }
             }
-            .CopyImage { data } => .Copied { ok: copy_image(site, data), text: "" }
+            .CopyImage { data, to } => .Copied { ok: copy_image(site, data, to), text: "" }
             .Draw { key, data, room } => .Drawn { picture: draw_picture(key, data, room) }
             _ => continue
         }

@@ -228,6 +228,11 @@ pub struct Chat {
     priv ask_state: str,
     priv ask_history: str,
     priv ask_commands: str,
+    priv ask_times: str,
+    /// Where the history ended when it came. Notes follow it.
+    priv recalled: u64,
+    /// How long the record is that Pi has just sent.
+    priv received: u64,
     priv ask_prompts: str,
     priv ask_prompt: str,
     priv ask_replace: str,
@@ -260,7 +265,7 @@ pub fn Chat.new(expected: str) -> Chat {
         entries: [], changed: 0, partial: "", partial_at: 0, starting: false, running: false, stopping: false, ready: false, failed: false,
         model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, grant: .None, edited: .None, edits: 0, freed: Freed.none(), used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, summarizing: false, compact: .None, compacted_since: 0, streaming: false, cut_short: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
-        ask_state: "", ask_history: "", ask_commands: "", ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
+        ask_state: "", ask_history: "", ask_commands: "", ask_times: "", recalled: 0, received: 0, ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
     }
 }
@@ -959,6 +964,7 @@ fn history(mut c: Chat, data: std.json.Cursor) {
     }
     close_calls(mut c, "")
     if !c.simple { unfinished(mut c) }
+    c.recalled = c.entries.len()
     typed(mut c, old)
     if !c.moved && spoken(old) == spoken(c.entries) {
         c.entries = move old
@@ -1006,6 +1012,7 @@ fn wanted(mut c: Chat, command: str, id: str) -> bool {
         "get_state" => claim(mut c.ask_state, id)
         "get_messages" => claim(mut c.ask_history, id)
         "get_commands" => claim(mut c.ask_commands, id)
+        "get_entries" => claim(mut c.ask_times, id)
         "get_fork_messages" => claim(mut c.ask_prompts, id)
         "prompt" => claim(mut c.ask_prompt, id)
         "bash" => claim(mut c.ask_shell, id)
@@ -1038,8 +1045,8 @@ fn refused(mut c: Chat, command: str, error: str) {
             note(mut c, "Session refresh failed. Enter /sync to retry or /exit to quit.", true)
         }
         "get_fork_messages" => c.prompts = .Some([])
-        // The prompt works without it.
-        "get_session_stats" => {}
+        // The prompt works without them.
+        "get_session_stats" | "get_entries" => {}
         "bash" => {
             c.shell = .None
             note(mut c, error, true)
@@ -1118,7 +1125,12 @@ fn response(mut c: Chat, r: std.json.Cursor) {
             c.start()
         }
         "get_state" => state(mut c, data)
-        "get_messages" => history(mut c, data)
+        "get_messages" => {
+            let arrives = c.moved && !c.running
+            history(mut c, data)
+            if arrives && c.received <= LONG && c.entries.any({ e => e is .Reply { .. } }) { c.ask_times = ask(mut c, "get_entries", "") }
+        }
+        "get_entries" => recall(mut c, data)
         "get_commands" => commands(mut c, data)
         "get_fork_messages" => prompts(mut c, data)
         "new_session" | "clone" | "fork" | "switch_session" => replaced(mut c, command, data)
@@ -1262,6 +1274,7 @@ fn usage(r: std.json.Cursor) -> Tokens {
 }
 
 pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
+    c.received = frame.line.len()
     if frame.kind == "message_end" || frame.kind == "agent_settled" || frame.kind == "compaction_end" { c.used = true }
     let r = std.json.Cursor.new(frame.line)
     match frame.kind {

@@ -15,10 +15,10 @@ struct Offered { path: str, raw: str, look: bool }
 fn bytes_in(data: str) -> u64 { data.len() / 4 * 3 - (if data.ends_with("==") { 2 } else if data.ends_with("=") { 1 } else { 0 }) }
 
 fn stage(mut a: App, move p: chat.Staged) {
-    if a.chat.staged.len() >= 4 { return fault(mut a, "Four images maximum. Remove one with /detach N.") }
+    if a.chat.staged.len() >= 4 { return fault(mut a, "Four images maximum. /detach ${a.chat.staged[0].id} removes the first, /detach all of them.") }
     let all = bytes_in(p.data)
     for x in a.chat.staged { all += bytes_in(x.data) }
-    if all > MOST { return fault(mut a, "Attachments exceed 10 MiB total. Remove one with /detach N.") }
+    if all > MOST { return fault(mut a, "Attachments exceed 10 MiB total. ${detaching(a)}") }
     a.next_staged += 1
     p.id = a.next_staged
     a.chat.staged.push(move p)
@@ -30,14 +30,24 @@ fn unstage_last(mut a: App) {
     a.just_staged = false
 }
 
+/// What to type to remove them. The numbers go on, so the only one can be #2.
+fn detaching(a: App) -> str {
+    let all = a.chat.staged.map { x => "#${x.id}" }
+    match all.len() {
+        0 => "No image is attached."
+        1 => "/detach removes image ${all[0]}."
+        _ => "Attached: ${std.text.join(all, ", ")}. /detach ${a.chat.staged[all.len() - 1].id} removes the last, /detach all of them."
+    }
+}
+
 fn detach(mut a: App, what: str) {
-    if what.is_empty() {
+    if what.is_empty() || what == "all" {
         a.chat.staged.clear()
         return
     }
     let digits = if what.starts_with("#") { what[1..].clone() } else { what.clone() }
     let id = std.num.parse_u64(digits) ?? 0
-    if !a.chat.staged.any({ x => x.id == id }) { return fault(mut a, "Use /detach N with a staged image number or /detach for all.") }
+    if !a.chat.staged.any({ x => x.id == id }) { return fault(mut a, "There is no image ${label.one_line(what)}. ${detaching(a)}") }
     a.chat.staged = a.chat.staged.filter { x => x.id != id }
 }
 
@@ -337,6 +347,6 @@ fn draw_staged(mut a: App, mut v: tui.View<Msg>) {
     }
     let marks = std.text.join(a.chat.staged.map { x => "[Image #${x.id}]" }, " ")
     let line = ink.Styled.of(marks, .Accent)
-    line.push(" Attached: ${label.one_line(a.chat.staged[n - 1].name)} · /detach N to remove", ink.plain(.Muted))
+    line.push(" Attached: ${label.one_line(a.chat.staged[n - 1].name)} · /detach${if n > 1 { " ${a.chat.staged[n - 1].id}" } else { "" }} to remove", ink.plain(.Muted))
     v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, line.shorten(a.width.to_u64())) }
 }

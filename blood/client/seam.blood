@@ -39,7 +39,8 @@ pub fn drawn_from(answer: str) -> Option<Msg> {
 
 /// A picture or a formula as a file for other programs. The module that draws makes it.
 @derive(std.Json)
-struct Fair { kind: str, tex: str, data: str }
+/// `hold` is what keeps it on the clipboard of another computer.
+struct Fair { kind: str, tex: str, data: str, hold: str }
 
 /// The PNG, or the text of the SVG. Empty if there is none.
 pub fn file_for(request: str) -> Vec<u8> {
@@ -84,11 +85,12 @@ pub fn request(a: App, ask: Ask, sessions_at: str) -> str {
         .Copy { text } => "{\"type\":\"copy\",\"text\":${quoted(text)}}"
         .SaveTheme { text } => "{\"type\":\"save-theme\",\"text\":${quoted(text)}}"
         .SaveModel { text } => "{\"type\":\"save-model\",\"text\":${quoted(text)}}"
-        .CopyMaths { tex, form } => {
+        .ListMachines => "{\"type\":\"machines\"}"
+        .CopyMaths { tex, form, to } => {
             let kind = match form { .Svg => "svg", .Light => "light", .Dark => "dark" }
-            "{\"type\":\"copy-${if form == .Svg { "svg" } else { "picture" }}\",\"text\":${quoted(std.json.encode<Fair>(Fair { kind, tex: tex.clone(), data: "" }))}}"
+            "{\"type\":\"copy-${if form == .Svg { "svg" } else { "picture" }}\",\"path\":${quoted(to)},\"text\":${quoted(std.json.encode<Fair>(Fair { kind, tex: tex.clone(), data: "", hold: HOLD }))}}"
         }
-        .CopyImage { data } => "{\"type\":\"copy-picture\",\"text\":${quoted(std.json.encode<Fair>(Fair { kind: "image", tex: "", data: data.clone() }))}}"
+        .CopyImage { data, to } => "{\"type\":\"copy-picture\",\"path\":${quoted(to)},\"text\":${quoted(std.json.encode<Fair>(Fair { kind: "image", tex: "", data: data.clone(), hold: HOLD }))}}"
         _ => "{\"type\":\"unsupported\"}"
     }
 }
@@ -174,6 +176,7 @@ pub fn done(mut a: App, ask: Ask, d: Done) {
         .SaveTheme { .. } => if !ok { fault(mut a, "Could not save theme preference.") }
         .SaveModel { .. } => if !ok { fault(mut a, "Model selected for this session only. Could not save the pi-hand preference.") }
         .Copy { text } => { let _ = update(mut a, .Copied { ok, text: text.clone() }) }
+        .ListMachines => { let _ = update(mut a, .Machines { names: machine_names(d.text) }) }
         .CopyMaths { .. } | .CopyImage { .. } => { let _ = update(mut a, .Copied { ok, text: d.text.clone() }) }
         .Open { saved } => can_open(mut a, saved, ok)
         .ListFiles => { let _ = update(mut a, .Files { listing: files.listed(names, d.nested) }) }

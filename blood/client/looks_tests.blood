@@ -476,7 +476,7 @@ test "a prompt waits for its picture, and takes it along" {
     set_prompt(mut a, "what is it?")
     assert !enter(mut a) && a.chat.outbox.is_empty() && !a.chat.hint.is_empty()
     let _ = update(mut a, .Loaded { id: 1, look: false, owner: "s", found: .Ok(dot("x.png")) })
-    assert seen_at(mut a, 80, 20).contains("[Image #1] Attached: x.png · /detach N to remove")
+    assert seen_at(mut a, 80, 20).contains("[Image #1] Attached: x.png · /detach to remove")
     // Not one that was asked for in another session.
     a.loading = 1
     let _ = update(mut a, .Loaded { id: 1, look: false, owner: "other", found: .Ok(dot("y.png")) })
@@ -739,4 +739,32 @@ test "Ctrl+V takes what is there, and in a command only text" {
         words_loaded(mut a, 1, owner, "again")
         assert a.editor.text() == "${draft}one\ntwo"
     }
+}
+
+test "a note after a run stands by itself" {
+    let a = ready()?
+    a.chat.entries.push(.Finished { outcome: .Completed, took: 1200 })
+    tell(mut a, "Reloaded")
+    tell(mut a, "Another")
+    say(mut a, "user", "next")?
+    let rows = seen_at(mut a, 60, 24).lines().map { l => l.trim().clone() }
+    let .Some(at) = rows.find_index({ r => r.contains("Worked for 1.2s") }) else { return assert false }
+    assert rows[at + 1].is_empty() && rows[at + 2] == "Reloaded" && rows[at + 3] == "Another" && rows[at + 4].is_empty() && rows[at + 5].contains("next")
+}
+
+test "what is said about removing a picture is what to type" {
+    let a = ready()?
+    for name in ["a.png", "b.png", "c.png"] { stage(mut a, chat.Staged.new("QUJD", "image/png", name)) }
+    assert seen_at(mut a, 90, 20).contains("Attached: c.png · /detach 3 to remove")
+    detach(mut a, "3")
+    detach(mut a, "#1")
+    assert seen_at(mut a, 90, 20).contains("[Image #2] Attached: b.png · /detach to remove")
+    for wrong in ["1", "N"] {
+        detach(mut a, wrong)
+        assert a.chat.staged.len() == 1 && seen_at(mut a, 90, 20).contains("There is no image $wrong. /detach removes image #2.")
+    }
+    detach(mut a, "all")
+    assert a.chat.staged.is_empty()
+    detach(mut a, "2")
+    assert seen_at(mut a, 90, 20).contains("No image is attached.")
 }

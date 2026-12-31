@@ -155,9 +155,17 @@ const worksOf = (
     // The client can still give it to the terminal.
     return { ...nothing, ok, text };
   },
-  "copy-picture": async (_, request) => {
-    const { copyPicture } = await import("./wasm-picture.ts");
-    return done(await copyPicture(await file(pictures, request)));
+  "copy-picture": async (machine, request) => {
+    const { copyPicture, holdThere } = await import("./wasm-picture.ts");
+    const png = await file(pictures, request);
+    const hold = string(objectJSON(request).hold);
+    return done(
+      await (machine ? holdThere(machine, hold, png) : copyPicture(png)),
+    );
+  },
+  async machines(_, __, signal) {
+    const { machines } = await import("./wasm-picture.ts");
+    return { ...nothing, ok: true, text: await machines(signal) };
   },
   providers: (_, __, signal) => printed("PROVIDERS", [], signal),
   updates: (_, quiet, signal) =>

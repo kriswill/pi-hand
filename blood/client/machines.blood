@@ -1,0 +1,78 @@
+/// A picture for the clipboard of another computer. herdr takes text from a copy to whoever
+/// looks, but no picture, and does not say who looks. It can run a program on the computers
+/// that it knows, so the user says which.
+namespace client
+
+/// A picture that waits for that, and the button that it is from.
+struct Sending { copied: Copied, ask: Ask }
+
+/// Runs there, with the PNG as its input. Whoever offers something to a Linux desktop has to
+/// stay, and herdr ends all that a command has started. The service manager keeps it.
+const HOLD: str = "f=$$(mktemp \"$${XDG_RUNTIME_DIR:-/tmp}/pi-hand-XXXXXX\") && cat > \"$$f\" || exit 1\nif [ \"$$(uname)\" = Darwin ]; then\n  osascript -e \"set the clipboard to (read (POSIX file \\\"$$f\\\") as «class PNGf»)\"; s=$$?; rm -f \"$$f\"; exit $$s\nfi\nif [ -n \"$$WAYLAND_DISPLAY\" ] && c=$$(command -v wl-copy); then e=WAYLAND_DISPLAY; c=\"'$$c' --foreground --type image/png\"\nelif [ -n \"$$DISPLAY\" ] && c=$$(command -v xclip); then e=DISPLAY; c=\"'$$c' -quiet -selection clipboard -t image/png -i\"\nelse rm -f \"$$f\"; exit 3; fi\ncommand -v systemd-run > /dev/null || { rm -f \"$$f\"; exit 4; }\nexec systemd-run --user --quiet --collect -E \"$$e\" sh -c \"$$c < \\\"\\$$1\\\"; rm -f \\\"\\$$1\\\"\" sh \"$$f\""
+
+/// What runs that. The name comes from herdr, but must never be an option.
+fn hold_there(to: str) -> Vec<str> { ["exec", "-i", "--timeout", "15", "--on", to.clone(), "--", "sh", "-c", HOLD] }
+
+@derive(std.Json)
+struct Machine { name: str, state: str }
+@derive(std.Json)
+struct Machines { machines: Vec<Machine> }
+
+/// The computers in the answer of `hc machine ls` that can be reached now.
+pub fn machine_names(answer: str) -> Vec<str> {
+    let .Ok(all) = try std.json.decode<Machines>(answer) else { return [] }
+    let out: Vec<str> = []
+    for m in all.machines { if m.state == "connected" && !m.name.is_empty() && !m.name.starts_with("-") && !label.any(m.name, { c => c <= 32 || c > 126 }) { out.push(m.name.clone()) } }
+    out
+}
+
+/// Copies a picture. In herdr, first asks where to.
+fn copy_picture_out(mut a: App, c: Copied, ask: Ask) {
+    a.sending = .Some(Sending { copied: c.clone(), ask: ask.clone() })
+    if a.herdr.is_empty() { return send_picture(mut a, "") }
+    a.asks.push(.ListMachines)
+}
+
+/// `to` is empty for the computer that runs this.
+fn send_picture(mut a: App, to: str) {
+    let .Some(s) = std.mem.replace(mut a.sending, .None) else { return }
+    a.sends_to = to.clone()
+    a.copy_next = .Some(s.copied.clone())
+    a.asks.push(match s.ask {
+        .CopyMaths { tex, form, .. } => .CopyMaths { tex: tex.clone(), form, to: to.clone() }
+        .CopyImage { data, .. } => .CopyImage { data: data.clone(), to: to.clone() }
+        _ => return
+    })
+}
+
+/// The one used last comes first, so that Enter is enough. Before that it is this one: a
+/// quick Enter must not send anything to another computer.
+fn offer_machines(mut a: App, names: Vec<str>) {
+    if a.sending.is_none() { return }
+    if names.is_empty() { return send_picture(mut a, "") }
+    let all: Vec<str> = if a.copies_pictures { [""] } else { [] }
+    all.append_cloned(names)
+    if a.sent_before is .Some(last) && all.contains(last) {
+        let others = all.filter { n => n != last }
+        all = [last.clone()]
+        all.append_cloned(others)
+    }
+    if !can_pop_up(a) { return send_picture(mut a, all[0].clone()) }
+    let items = all.map { n => if n.is_empty() { menu.Item.new("this computer", "where pi-hand runs") } else { menu.Item.new(n, "") } }
+    a.menu.pop_up("Copy the picture to the clipboard of", move items)
+    a.targets = all.clone()
+    a.finder.closed = true
+    close_unseen(mut a, a.width, a.height)
+}
+
+/// A choice in one of the two popups.
+fn popped(mut a: App, i: u64) {
+    if a.sending.is_none() { return copy_formula(mut a, i) }
+    if i >= a.targets.len() { return }
+    let to = a.targets[i].clone()
+    let waits = std.mem.replace(mut a.sending, .None)
+    leave_list(mut a)
+    a.sending = waits
+    a.sent_before = .Some(to.clone())
+    send_picture(mut a, to)
+}

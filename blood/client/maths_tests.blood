@@ -178,7 +178,7 @@ test "the buttons of a formula and of a picture ask for the right thing" {
             }
             assert a.asks.len() == 1 && match a.asks[0] {
                 .Copy { .. } => kind == .Markdown
-                .CopyImage { data } => kind == .Image && data == "AAAA"
+                .CopyImage { data, to } => to.is_empty() && kind == .Image && data == "AAAA"
                 _ => false
             }
         }
@@ -204,7 +204,7 @@ test "the popup of a formula leaves the draft alone" {
     // The arrows and Enter are for it.
     let _ = tap(mut a, terminal.KEY_UP)
     let _ = tap(mut a, terminal.KEY_ENTER)
-    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { tex, form: .Dark } && tex == "x^2"
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { tex, form: .Dark, to: "" } && tex == "x^2"
     let _ = update(mut a, .Copied { ok: true, text: "" })
     assert seen_at(mut a, 60, 40).contains("✓ Copied PNG dark") && !a.menu.active() && a.editor.text() == "half a thought"
     a.asks.clear()
@@ -421,4 +421,66 @@ test "a symbol in a sentence has the color that it has in the formula" {
     assert style.foreground == painted(shade)
     a.mono = true
     assert styled(a, ink.plain(.Text).colored(0)).foreground == ui.tokens.PackedColor.default()
+}
+
+/// Picks the dark PNG of the only formula.
+fn copy_dark(mut a: App) {
+    let (unit, source) = formula_button(a)
+    a.asks.clear()
+    copy_source(mut a, unit, source)
+    popped(mut a, 3)
+}
+
+test "in herdr a picture goes to the computer that the user names, and there again" {
+    let a = drawing()?
+    a.herdr = "t1"
+    a.watched_from_afar = true
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    copy_dark(mut a)
+    assert a.asks == [.ListMachines]
+    let names = machine_names("{\"machines\":[{\"name\":\"tower\",\"state\":\"connected\",\"host\":\"m\"},{\"name\":\"laptop\",\"state\":\"connected\"},{\"name\":\"off\",\"state\":\"lost\"},{\"name\":\"-x\",\"state\":\"connected\"}]}")
+    assert names == ["tower", "laptop"]
+    let _ = update(mut a, .Machines { names: names.clone() })
+    let seen = seen_at(mut a, 80, 30)
+    assert seen.contains("❯ this computer") && seen.contains("laptop") && seen.contains("tower")
+    a.asks.clear()
+    let _ = tap(mut a, terminal.KEY_DOWN)
+    let _ = tap(mut a, terminal.KEY_DOWN)
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: .Dark, to: "laptop", .. } && a.menu.mode != .Popup
+    let _ = update(mut a, .Copied { ok: true, text: "" })
+    assert seen_at(mut a, 80, 30).contains("✓ Copied PNG dark to laptop")
+    // The next one starts there.
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: names.clone() })
+    assert a.targets == ["laptop", "", "tower"] && seen_at(mut a, 80, 30).contains("❯ laptop")
+    a.asks.clear()
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    let _ = update(mut a, .Copied { ok: false, text: "" })
+    assert seen_at(mut a, 80, 30).contains("no clipboard for pictures on laptop")
+    // Escape sends it nowhere, also if the list comes late.
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: names.clone() })
+    a.asks.clear()
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    let _ = update(mut a, .Machines { names: names.clone() })
+    assert a.asks.is_empty() && a.menu.mode != .Popup
+    // Over SSH there is no clipboard here to offer.
+    a.copies_pictures = false
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: names.clone() })
+    assert a.targets == ["laptop", "tower"]
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
+    a.copies_pictures = true
+    // With nobody to ask, or as text, it is as without herdr.
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Machines { names: [] })
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: .Dark, to: "", .. }
+    let (unit, source) = formula_button(a)
+    a.asks.clear()
+    copy_source(mut a, unit, source)
+    popped(mut a, 0)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
 }

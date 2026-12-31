@@ -1,0 +1,94 @@
+/// How long each run took, for a session that was opened again. Its history does not say so,
+/// but Pi's entries have the time when each was saved: a prompt as its run begins, and a reply
+/// as it ends.
+namespace chat
+
+/// More than that is not read twice, only for these lines.
+const LONG: u64 = 8_000_000
+
+fn figure(s: str, from: u64, to: u64) -> Option<i64> { .Some((try std.text.parse_u64(s[from..to])).ok()?.to_i64()) }
+
+/// `2026-12-30T21:05:09.123Z` in milliseconds. None if it is something else.
+fn instant(s: str) -> Option<i64> {
+    if s.len() < 20 || s.byte(10) != 'T' || s.byte(s.len() - 1) != 'Z' { return .None }
+    let (y, m, d) = (figure(s, 0, 4)?, figure(s, 5, 7)?, figure(s, 8, 10)?)
+    let (h, min, sec) = (figure(s, 11, 13)?, figure(s, 14, 16)?, figure(s, 17, 19)?)
+    let ms = if s.len() == 24 { figure(s, 20, 23)? } else { 0 }
+    if m < 1 || m > 12 { return .None }
+    // Days since 1970, with years that start in March.
+    let year = if m <= 2 { y - 1 } else { y }
+    let era = year / 400
+    let of_era = year - era * 400
+    let of_year = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1
+    let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468
+    .Some(((days * 24 + h) * 60 + min) * 60_000 + sec * 1000 + ms)
+}
+
+/// One entry of the session: a prompt, or how a reply ended.
+struct Saved { parent: str, at: i64, prompt: bool, stop: str }
+
+/// A run that has ended. `after` says how many prompts come after its last one.
+@derive(Eq)
+struct Spent { after: u64, outcome: Outcome, took: u64 }
+
+/// The runs on the branch that is open.
+fn spent(data: std.json.Cursor) -> Vec<Spent> {
+    let all: Vec<Saved> = []
+    let places: std.Map<str, u64> = std.Map.new()
+    each(data, "entries") { e =>
+        let m = field(e, "message")
+        let role = match m { .Some(x) => text(x, "role"), .None => "" }
+        let id = text(e, "id")
+        places.insert(id, all.len())
+        all.push(Saved { parent: text(e, "parentId"), at: instant(text(e, "timestamp")) ?? 0, prompt: role == "user", stop: if role == "assistant" { match m { .Some(x) => text(x, "stopReason"), .None => "" } } else { "" } })
+    }
+    let branch: Vec<u64> = []
+    let next = text(data, "leafId")
+    while branch.len() < all.len() && (try places.get(next)).ok() is .Some(i) {
+        branch.push(i)
+        next = all[i].parent.clone()
+    }
+    let out: Vec<Spent> = []
+    let prompts: u64 = 0
+    // From the last one back: the end of a run comes first, then all its prompts.
+    let end: Option<(i64, Outcome)> = .None
+    let after: u64 = 0
+    let began: i64 = 0
+    for i in branch {
+        let e = all[i].clone()
+        if !e.stop.is_empty() && e.stop != "toolUse" {
+            if end is .Some(x) && began > 0 { out.push(Spent { after, outcome: x.1, took: std.num.max(x.0 - began, 0).to_u64() }) }
+            end = .Some((e.at, match e.stop { "stop" => .Completed, "length" => .Truncated, "aborted" => .Interrupted, _ => .Failed }))
+            after = prompts
+            began = 0
+        }
+        if e.prompt {
+            // One that the user added during the run is not its start.
+            began = e.at
+            prompts += 1
+        }
+    }
+    if end is .Some(x) && began > 0 { out.push(Spent { after, outcome: x.1, took: std.num.max(x.0 - began, 0).to_u64() }) }
+    out
+}
+
+/// Puts the lines where they were. What happened since on this screen has its own.
+fn recall(mut c: Chat, data: std.json.Cursor) {
+    if c.running || c.moved { return }
+    let runs = spent(data)
+    let prompts: Vec<u64> = []
+    for i in 0..c.entries.len() { if c.entries[i] is .You { .. } { prompts.push(i) } }
+    // From the last one back, so that no place moves before it is used.
+    for r in runs {
+        if r.after >= prompts.len() { continue }
+        let n = prompts.len() - r.after
+        let to = if n < prompts.len() { prompts[n] } else { c.recalled }
+        let at = std.num.min(to, c.entries.len())
+        if at <= prompts[n - 1] || c.entries[prompts[n - 1]..at].any({ e => e is .Finished { .. } }) { continue }
+        let rest = c.entries[at..].to_vec()
+        c.entries.truncate(at)
+        c.entries.push(.Finished { outcome: r.outcome, took: r.took })
+        c.entries.append_cloned(rest)
+        c.changed = std.num.min(c.changed, at)
+    }
+}

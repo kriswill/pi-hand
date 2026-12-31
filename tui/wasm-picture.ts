@@ -96,15 +96,49 @@ export async function pasted(pictures: boolean, signal: AbortSignal) {
     throw Error(noPicture, { cause: error });
   }
 }
+/** herdr's program. What we ask is not about the terminal that this runs in. */
+const herdr = () => findProgram("hc") ?? findProgram("herdr-core");
+function herdrEnv() {
+  const { HC_TERMINAL_ID: _, ...env } = cleanEnv();
+  return env;
+}
+/** The computers that herdr knows, as it says it. */
+export async function machines(signal: AbortSignal) {
+  const program = herdr();
+  return program
+    ? (await output(program, ["machine", "ls"], signal)).toString()
+    : "";
+}
+/** Puts a PNG on the clipboard of a computer that herdr knows. `hold` runs there: see
+ * blood/client/machines.blood. */
+export async function holdThere(
+  machine: string,
+  hold: string,
+  png: Uint8Array,
+) {
+  const program = herdr();
+  if (!program || !hold || !png.length) {
+    return false;
+  }
+  const run = ["exec", "-i", "--timeout", "15", "--on", machine];
+  const args = [...run, "--", "sh", "-c", hold];
+  return fed(program, args, Buffer.from(png), herdrEnv(), 20_000);
+}
 /** Gives a program its input. Some leave a process behind that holds the clipboard, so it
  * is not ended with the client. */
-function fed(program: string, args: Array<string>, input: Buffer) {
+function fed(
+  program: string,
+  args: Array<string>,
+  input: Buffer,
+  env: NodeJS.ProcessEnv = cleanEnv(),
+  timeout = 5000,
+) {
   const { promise, resolve } = Promise.withResolvers<boolean>();
   const child = spawn(program, args, {
-    env: cleanEnv(),
+    env,
     stdio: ["pipe", "ignore", "ignore"],
     detached: true,
-    timeout: 5000,
+    timeout,
   });
   child.once("error", () => resolve(false));
   child.stdin.once("error", () => resolve(false));

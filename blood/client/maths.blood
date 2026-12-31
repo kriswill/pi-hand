@@ -143,17 +143,17 @@ fn maths_file(tex: str, dark: bool) -> Option<Vec<u8>> {
 fn maths_svg(tex: str) -> Option<str> { .Some(mathfont.typeset(tinted(tex, theme.Palette.new(true, theme.TANGERINE, .None)), 24.0, "currentColor")?.svg.clone()) }
 
 /// Also answers the text of an SVG, for the clipboard of the terminal.
-fn copy_maths(site: Site, tex: str, form: Form) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
+fn copy_maths(site: Site, tex: str, form: Form, to: str) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
     if form == .Svg {
         let .Some(svg) = maths_svg(tex) else { return (false, "") }
         return (copy_text(site, svg), svg)
     }
-    (match maths_file(tex, form == .Dark) { .Some(file) => copy_picture(site, file), .None => false }, "")
+    (match maths_file(tex, form == .Dark) { .Some(file) => copy_picture(site, file, to), .None => false }, "")
 }
 
 /// A picture of the history, in any format that it came in.
-fn copy_image(site: Site, data: str) -> bool needs { std.sys.Fs, std.sys.Process } {
-    match png_of(data) { .Some(png) => copy_picture(site, png), .None => false }
+fn copy_image(site: Site, data: str, to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    match png_of(data) { .Some(png) => copy_picture(site, png, to), .None => false }
 }
 
 fn png_of(data: str) -> Option<Vec<u8>> {
@@ -163,8 +163,23 @@ fn png_of(data: str) -> Option<Vec<u8>> {
     (try image.png_encode(whole)).ok()
 }
 
-/// Puts a PNG on the clipboard of this computer.
-fn copy_picture(site: Site, file: [u8]) -> bool needs { std.sys.Fs, std.sys.Process } {
+/// herdr's program, and what it must not think: that this is about the terminal it runs in.
+fn herdr(site: Site) -> Option<(str, Vec<str>)> needs { std.sys.Fs } {
+    let program = find_program(site.cwd, site.path, "hc") ?? find_program(site.cwd, site.path, "herdr-core")?
+    .Some((program, site.env.filter { v => !v.starts_with("HC_TERMINAL_ID=") }))
+}
+
+fn output_from_herdr(site: Site, stop: () -> bool) -> Option<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let (program, _) = herdr(site)?
+    .Some(std.text.from_utf8_lossy(output_of(site, stop, program, ["machine", "ls"])?.view_of()))
+}
+
+/// Puts a PNG on the clipboard of this computer, or of one that herdr knows.
+fn copy_picture(site: Site, file: [u8], to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if !to.is_empty() {
+        let .Some((program, env)) = herdr(site) else { return false }
+        return is_png(file) && send_to(env, program, hold_there(to), file)
+    }
     if site.remote || std.os.windows() || !is_png(file) { return false }
     if runs("/usr/bin/osascript") {
         let script = std.bytes.of_str("set the clipboard to «data PNGf${std.enc.hex_str(file)}»\n")

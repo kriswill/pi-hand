@@ -119,17 +119,17 @@ fn formula_at(a: App) -> Option<(u64, u64)> {
 /// Before every frame: what is not on the screen must not take the next key.
 fn close_unseen(mut a: App, width: u16, height: u16) {
     if a.menu.mode != .Popup { return }
-    let seen = can_pop_up(a) && formula_at(a).is_some() && a.menu.rows(width.to_u64(), menu_room(a, height)).any { r => r.selected }
+    let seen = can_pop_up(a) && (a.sending.is_some() || formula_at(a).is_some()) && a.menu.rows(width.to_u64(), menu_room(a, height)).any { r => r.selected }
     if !seen { leave_list(mut a) }
 }
 
 /// What a formula can be copied as. Again on the same button closes it.
 fn offer_formula(mut a: App, unit: u64, source: u64, tex: str) {
-    let same = a.menu.mode == .Popup && formula_at(a) == .Some((unit, source))
+    let same = a.menu.mode == .Popup && a.sending.is_none() && formula_at(a) == .Some((unit, source))
     if same { return leave_list(mut a) }
     if !can_pop_up(a) { return start_copy(mut a, unit, source, "LaTeX", tex, .Latex) }
     let items = [menu.Item.new("LaTeX", "the source"), menu.Item.new("SVG", "in the color of the text")].to_vec()
-    if a.copies_pictures {
+    if a.copies_pictures || !a.herdr.is_empty() {
         items.push(menu.Item.new("PNG light", "black on white"))
         items.push(menu.Item.new("PNG dark", "white on dark gray"))
     }
@@ -151,17 +151,25 @@ fn copy_formula(mut a: App, i: u64) {
     let .Some(f) = found else { return }
     if at is .Some(now) { f = (now.0, now.1, f.2.clone()) }
     if i == 0 { return start_copy(mut a, f.0, f.1, name, f.2, .Latex) }
-    a.copy_next = .Some(Copied { unit: f.0, source: f.1, name })
-    a.asks.push(.CopyMaths { tex: f.2.clone(), form: if i == 1 { .Svg } else if i == 2 { .Light } else { .Dark } })
+    let c = Copied { unit: f.0, source: f.1, name }
+    let ask: Ask = .CopyMaths { tex: f.2.clone(), form: if i == 1 { .Svg } else if i == 2 { .Light } else { .Dark }, to: "" }
+    // As text, it reaches whoever looks.
+    if i > 1 { return copy_picture_out(mut a, c, ask) }
+    a.sends_to = ""
+    a.copy_next = .Some(c)
+    a.asks.push(ask)
 }
 
 fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str, kind: reading.Kind) {
     if kind == .Formula { return offer_formula(mut a, unit, source, value) }
-    a.copy_next = .Some(Copied { unit, source, name: name.clone() })
-    a.asks.push(match kind {
-        .Image => .CopyImage { data: picture_data(a, unit, source, value) }
-        _ => .Copy { text: label.copyable(value) }
-    })
+    let c = Copied { unit, source, name: name.clone() }
+    if kind == .Image {
+        let data = picture_data(a, unit, source, value)
+        return copy_picture_out(mut a, c, .CopyImage { data, to: "" })
+    }
+    a.sends_to = ""
+    a.copy_next = .Some(c)
+    a.asks.push(.Copy { text: label.copyable(value) })
 }
 
 /// The file that a unit shows, in Base64. Nothing if it has become another one since.
@@ -186,7 +194,7 @@ fn copied(mut a: App, ok: bool, text: str) {
     // Also when this computer has it: the user may be at another one.
     let sent = (!ok || a.watched_from_afar) && !text.is_empty() && text.len() <= FAR && terminal.write_clipboard_target(mut a.for_terminal, .Clipboard, std.bytes.of_str(text), a.mux)
     a.copy_far = !ok && sent
-    a.copy_here = ok && !sent && a.watched_from_afar
+    a.copy_here = ok && !sent && a.watched_from_afar && a.sends_to.is_empty()
     a.copied = move c
     a.copy_ok = ok || a.copy_far
     a.copied_until = a.now + if ok { RECEIPT } else { FAILURE }

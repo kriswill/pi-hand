@@ -188,6 +188,8 @@ Check the installer, destination and exact version. Type `yes` to install or pre
 - `./pi-hand --wasm` starts a preview of the next client, which is written in Blood and runs as WebAssembly inside the same Node or Bun. Sessions, settings and sign-in are shared with today’s client, so you can go back and forth. The printed resume command keeps the option. If the preview cannot start, it says why and does not open today’s client instead.
 - `./pi-hand --wasm --demo` plays the same demo in that client. Any key stops it, and `demo` plays it again.
 - With `--wasm`, a display formula can have color: `\textcolor{red}{x}` or `\color{red} x`. Red, orange, yellow, lime, green, teal, cyan, blue, violet, purple, magenta, pink, brown and gray are shades made for your theme: readable on its background, a little closer to your highlight, and the one nearest to it is your highlight itself, unless another color would be too much like it. Other colors, such as `\textcolor{#336699}{x}`, stay as written. A copied PNG or SVG has such shades too, and copied LaTeX keeps the names. A symbol in a sentence or a table has the color of its formula. A display formula that cannot be a picture is text without color.
+- With `--wasm` in herdr, copying a picture or a formula as PNG asks for the computer whose clipboard should get it. herdr passes copied text on to whoever looks, but no pictures, and does not say who looks. The list has the computers that herdr is connected to; the one you used last comes first. pi-hand has herdr run a small script there. On Linux that needs a systemd user session and `wl-copy` or `xclip`.
+- With `--wasm`, a session that you open again shows how long each run took, unless its history is very long.
 - `./pi-hand --help` lists supported flags, including `--continue`, `--resume ID`, `--session PATH`, `--no-session`, `--provider`, `--model`, `--tools`, `--no-tools`, `--no-extensions` and `--no-mcp`. Some options affect other extensions and permissions: choose them deliberately.
 - [Atomic housekeeping](M3.md#atomic-housekeeping-standalone-client) combines up to 12 exclusions and summaries into one reversible decision.
 - Errors wrap inside the transcript rail. Consecutive identical errors share one entry with a repeat count.
@@ -376,7 +378,7 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Add PNG, JPEG, GIF or WebP images (four maximum, 10 MiB combined) | `/image PATH` (local path, including `~/`) |
 | Paste a clipboard image | Ctrl+V (Wayland PNG via `wl-paste`, otherwise Pi’s native clipboard if available) |
 | Review a pasted image path | Ctrl+A to stage, Ctrl+T for literal text, Esc to discard |
-| Discard staged images | `/detach N` removes image #N, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition ([Ctrl+Z on native Windows](WINDOWS.md#undo)) |
+| Discard staged images | `/detach 2` removes image #2, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition ([Ctrl+Z on native Windows](WINDOWS.md#undo)) |
 | Undo an edit in the prompt | Ctrl+_ or Ctrl+-; [Ctrl+Z on native Windows](WINDOWS.md#undo) |
 | Recover a draft held while you were typing | `/recover` with an empty editor and no staged image; `/recover parked` for one from another session |
 | Start another session when idle | `/new` |

@@ -1,0 +1,23 @@
+namespace chat
+
+test "a moment in Pi's words is one in milliseconds" {
+    assert instant("1970-01-01T00:00:00.000Z") == .Some(0) && instant("2026-12-31T05:58:48.623Z") == .Some(1_798_696_728_623) && instant("2024-02-29T12:00:00Z") == .Some(1_709_208_000_000)
+    for odd in ["", "2026-12-30", "2026-12-30T21:05:09.123+01:00", "2026-13-30T21:05:09.123Z", "xxxx-12-30T21:05:09.123Z"] { assert instant(odd).is_none() }
+}
+
+fn entry(id: str, parent: str, second: str, role: str, stop: str) -> str { "{\"type\":\"message\",\"id\":\"$id\",\"parentId\":\"$parent\",\"timestamp\":\"2026-12-30T21:00:${second}Z\",\"message\":{\"role\":\"$role\",\"stopReason\":\"$stop\"}}" }
+
+test "a session that is opened again says how long each run took" {
+    let c = Chat.new("")
+    c.start()
+    session(mut c, "s", "{\"role\":\"user\",\"content\":\"one\"},{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"ONE\"}]},{\"role\":\"user\",\"content\":\"two\"},{\"role\":\"user\",\"content\":\"more\"},{\"role\":\"assistant\",\"stopReason\":\"aborted\",\"content\":[{\"type\":\"text\",\"text\":\"TWO\"}]}")?
+    assert !asked(c, "get_entries").is_empty()
+    note(mut c, "Reloaded", false)
+    // Another branch has a run of its own, and a prompt can come while one goes on.
+    let all: Vec<str> = [entry("a", "", "00.000", "user", ""), entry("b", "a", "01.200", "assistant", "stop"), entry("x", "b", "05.000", "user", ""), entry("y", "x", "59.000", "assistant", "stop"), entry("c", "b", "10.000", "user", ""), entry("t", "c", "11.000", "assistant", "toolUse"), entry("d", "t", "12.000", "user", ""), entry("e", "d", "13.500", "assistant", "aborted")]
+    reply(mut c, "get_entries", "{\"leafId\":\"e\",\"entries\":[${std.text.join(all, ",")}]}")?
+    let said: Vec<str> = []
+    for e in c.entries { match e { .You { text } => said.push(text.clone()), .Finished { outcome, took } => said.push("$took ${outcome == .Completed}"), .Note { text, .. } => said.push("(${text})"), _ => said.push("-") } }
+    assert said == ["one", "-", "1200 true", "two", "more", "-", "3500 false", "(Reloaded)"]
+    assert c.changed <= 2
+}

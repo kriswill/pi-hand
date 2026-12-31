@@ -26,7 +26,9 @@ fn draw_text(mut v: tui.View<Msg>, key: str, s: tui.TextInputState, hint: str, w
         }
     }
     shown.set_text(as_planned(after.replace("\t", " "), v.width_method))
-    let _ = shown.replace_range(0, 0, as_planned(before.replace("\t", " "), v.width_method))
+    // What goes in takes the cursor along. Without anything before it, it would stay at the end.
+    let _ = shown.replace_range(0, 0, if before.is_empty() { " " } else { as_planned(before.replace("\t", " "), v.width_method) })
+    if before.is_empty() { let _ = shown.replace_range(0, 1, "") }
     tui.text_input(mut v, key, mut shown, hint, .{ width: .Fill, height: .Fixed(height.to_u16()) })
 }
 

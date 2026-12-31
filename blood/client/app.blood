@@ -31,6 +31,7 @@ pub enum Msg {
     /// A click on a copy button.
     CopyUnit { unit: u64, source: u64 },
     Copied { ok: bool, text: str },
+    Machines { names: Vec<str> },
     Drawn { picture: Drawn },
     /// Where the session of an overview comes from, and its short ID.
     Described { session: str, short: str, origin: Option<sessions.Origin> },
@@ -90,8 +91,11 @@ pub enum Ask {
     OnFile { command: str, arg: str },
     DrawMaths { key: u64, same: u64, tex: str, ink: str, room: Room },
     /// A formula as a file for the clipboard, or a picture in Base64.
-    CopyMaths { tex: str, form: Form },
-    CopyImage { data: str },
+    /// `to` is a computer that herdr knows, or empty for this one.
+    CopyMaths { tex: str, form: Form, to: str },
+    CopyImage { data: str, to: str },
+    /// The computers that herdr can reach.
+    ListMachines,
     /// Quick, like the first three.
     SaveTheme { text: str },
     SaveModel { text: str },
@@ -328,6 +332,12 @@ pub struct App {
     /// The formula that the open popup is about, and its button.
     formula: Option<(u64, u64, str)>,
     copy_next: Option<Copied>,
+    /// A picture that waits for the user to say where to, what is offered, where the last one
+    /// goes, and what the user has said before.
+    sending: Option<Sending>,
+    targets: Vec<str>,
+    sends_to: str,
+    sent_before: Option<str>,
     copied: Option<Copied>,
     copy_ok: bool,
     /// Nobody says whether that arrived.
@@ -351,7 +361,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, loads_for: "", scripted: false, reads_text: false, moving: false, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], newer: "", providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, stops: false, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, just_seen: false, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
-        offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], pasting: .None, paste_left: false, escape_kept: false, formula: .None, copy_next: .None, copied: .None, copy_ok: false, copy_far: false, copy_here: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
+        offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], pasting: .None, paste_left: false, escape_kept: false, formula: .None, copy_next: .None, sending: .None, targets: [], sends_to: "", sent_before: .None, copied: .None, copy_ok: false, copy_far: false, copy_here: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
     }
 }
 

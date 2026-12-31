@@ -18,7 +18,7 @@ fn local_commands() -> Vec<menu.Item> {
         menu.Item.new("model", "choose from available models")
         menu.Item.new("effort", "choose reasoning effort for this model")
         menu.Item.new("image", "attach an image: /image PATH")
-        menu.Item.new("detach", "remove an attached image: /detach N, or all")
+        menu.Item.new("detach", "remove the attached images, or one by its number")
         menu.Item.new("preview", "look at a local image: /preview PATH")
         menu.Item.new("status", "model, account, context and usage of this session")
         menu.Item.new("usage", "the same overview, above all what this session has used")

@@ -200,3 +200,19 @@ test "/reload asks the parent for a build" {
     step(mut f, 2_100_000_000, KEYS, b"\r")
     assert taken(mut f, .Parent) == "\x1epi-hand {\"type\":\"build\"}\n"
 }
+
+test "a key that only moves the cursor is on the screen at once, and where it is" {
+    let f = opened()?
+    step(mut f, 2_000_000_000, KEYS, b"abc def")
+    let _ = taken(mut f, .Screen)
+    let went: Vec<str> = []
+    for key in ["\x1b[D", "\x1b[1;5D", "\x01", "\x1b[C", "\x1b[H", "\x1b[D"] {
+        step(mut f, 2_100_000_000, KEYS, std.bytes.of_str(key))
+        let shown = taken(mut f, .Screen)
+        went.push("${f.app.editor.caret()}${if shown.is_empty() { "-" } else { "" }}")
+        // The row has "› " before the text.
+        assert f.rt.grid.cursor_col == 2 + f.app.editor.caret()
+    }
+    // At the start, nothing is left to do.
+    assert went == ["6", "4", "0", "1", "0", "0-"] && f.app.editor.text() == "abc def"
+}

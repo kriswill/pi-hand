@@ -110,6 +110,8 @@ async function reloaded(title: string) {
   await waitFor("Reloaded · built in");
   await waitFor("REPLY ONE");
   await waitFor(/\? for shortcuts/u);
+  // From Pi's own times: the client that saw the run has gone.
+  await waitFor(/✓ Worked for \d/u);
 }
 try {
   await waitFor("Do you trust this folder?", false, 30_000);

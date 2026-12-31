@@ -82,6 +82,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Parent { line } => heed(mut a, line)
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
+        .Machines { names } => offer_machines(mut a, names)
         .Copied { ok, text } => if in_studio(a) && a.copy_next.is_none() { studio_copied(mut a, ok, text) } else { copied(mut a, ok, text) }
         .Loaded { id, look, owner, found } => loaded(mut a, id, look, owner, move found)
         .Drawn { picture } => drawn(mut a, picture)
@@ -90,7 +91,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Counted => review(mut a, true)
         // The model's question goes out with Enter, like in today's client.
         .Answered { option } => if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
-        .Picked { item } => if a.menu.mode == .Popup { if a.menu.has(item) { copy_formula(mut a, item) } } else if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
+        .Picked { item } => if a.menu.mode == .Popup { if a.menu.has(item) { popped(mut a, item) } } else if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
     }
     if !a.chat.returned.is_empty() {
         let back = std.mem.take(mut a.chat.returned)
@@ -111,6 +112,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
 
 /// What a list still waits for is late once the list has gone.
 fn leave_list(mut a: App) {
+    if a.menu.mode == .Popup { a.sending = .None }
     a.menu.close()
     a.awaiting = .Nothing
     a.providers.clear()
@@ -398,7 +400,10 @@ fn press(mut a: App, code: u32) -> tui.Action {
     match a.menu.press(key, a.editor.text()) {
         .None => {}
         .Done => {
-            if !a.menu.active() { a.formula = .None }
+            if !a.menu.active() {
+                a.formula = .None
+                a.sending = .None
+            }
             return .Redraw
         }
         .Dismissed => {
@@ -416,7 +421,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
             return if enter(mut a) { .Quit } else { .Redraw }
         }
         .Took(i) => {
-            if a.menu.mode == .Files { take(mut a, i) } else if a.menu.mode == .Popup { copy_formula(mut a, i) } else { chosen(mut a, i) }
+            if a.menu.mode == .Files { take(mut a, i) } else if a.menu.mode == .Popup { popped(mut a, i) } else { chosen(mut a, i) }
             return if a.leaving == .Quit { .Redraw } else { .Quit }
         }
     }
@@ -439,13 +444,15 @@ fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
         return .Redraw
     }
     let before = a.editor.text()
-    let handled = a.editor.handle_key(tui.KeyEvent { code, mods, kind })
+    let _ = a.editor.handle_key(tui.KeyEvent { code, mods, kind })
     if a.editor.text() != before {
         edited(mut a, true)
         return .Redraw
     }
     look(mut a, false)
-    if handled is .None { .None } else { .Redraw }
+    // Also for a key that only moves the cursor. The answer to that is None, and a launcher of
+    // the module draws nothing then. If nothing is new, the frame is empty.
+    .Redraw
 }
 
 /// The user changed the prompt. A paste does not open the list of files.
