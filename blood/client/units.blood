@@ -26,7 +26,7 @@ fn Folds.toggle(mut f: Folds, from: u64, part: u64) {
     }
 }
 
-const TITLE: str = "native preview"
+const TITLE: str = "preview"
 const BANNER: str = "  π   pi-hand"
 
 /// Laid out like the header of today's client. draw_row paints the name.

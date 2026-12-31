@@ -40,9 +40,9 @@ on:
       - tests/native-samples.ts
       - tests/native-status.ts
       - dev/native.ts
-      - dev/wasm-*.ts
+      - tui/wasm-*.ts
       - dev/client-program.ts
-      - dev/native-providers.ts
+      - tui/native-env.ts
       - src/config/**
       - src/local-image.ts
       - src/values.ts

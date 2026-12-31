@@ -1,6 +1,6 @@
 // The file that /checkpoint keeps, by the code of today's client.
 import { realpathSync } from "node:fs";
-import { Checkpoint } from "../tui/checkpoint.ts";
+import { Checkpoint } from "./checkpoint.ts";
 import { field } from "../src/values.ts";
 import { nothing } from "./wasm-scan.ts";
 import type { Found } from "./wasm-scan.ts";

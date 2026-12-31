@@ -9,13 +9,13 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { alarm } from "../dev/wasm-alarm.ts";
-import { clipboards } from "../dev/wasm-picture.ts";
-import { gallery } from "../dev/wasm-gallery.ts";
-import { startPi } from "../dev/wasm-pi.ts";
-import { stampOf } from "../dev/wasm-scan.ts";
-import { zones } from "../dev/wasm-start.ts";
-import { undone } from "../dev/wasm-terminal.ts";
+import { alarm } from "../tui/wasm-alarm.ts";
+import { clipboards } from "../tui/wasm-picture.ts";
+import { gallery } from "../tui/wasm-gallery.ts";
+import { startPi } from "../tui/wasm-pi.ts";
+import { stampOf } from "../tui/wasm-scan.ts";
+import { zones } from "../tui/wasm-start.ts";
+import { undone } from "../tui/wasm-terminal.ts";
 
 test("a bell rings although it is set again every moment", async () => {
   let rings = 0;

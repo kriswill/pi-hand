@@ -1,6 +1,6 @@
 // The client in blood/ as WebAssembly, in Bun or Node: a trial. It takes the place of the
-// native client, with the same environment from its launcher, dev/native.ts:
-//   dev/wasm-client.ts FOLDER [pi-hand options]
+// native client, with the same environment from its launcher, tui/wasm-launch.ts or dev/native.ts:
+//   tui/wasm-client.ts FOLDER [pi-hand options]
 // FOLDER holds client.wasm, pictures.wasm and sessions.wasm. The modules decide and draw.
 // This program has the terminal, Pi, the files and the clock.
 import { spawnSync } from "node:child_process";
@@ -132,7 +132,7 @@ async function next(round: Round, bye: Goodbye): Promise<Round | undefined> {
 async function main() {
   const [folder, ...argv] = process.argv.slice(2);
   if (!folder || !given("EXTENSION")) {
-    throw Error("usage: dev/wasm-client.ts FOLDER [pi-hand options]");
+    throw Error("usage: tui/wasm-client.ts FOLDER [pi-hand options]");
   }
   const first = { argv, ask: given("ASK_TRUST"), trust: given("TRUST") };
   const { sessions, resumed } = options(folder, start(first, agentFolder()));

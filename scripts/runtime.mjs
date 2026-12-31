@@ -22,8 +22,8 @@ export function runtimeFiles(root = process.cwd()) {
     "tests/fixture.ts",
     "tests/node-loopback.ts",
   ];
-  for (const directory of ["docs", "src", "tui"]) {
-    const suffix = directory === "docs" ? ".md" : ".ts";
+  const suffixes = { docs: ".md", src: ".ts", tui: ".ts", wasm: ".wasm" };
+  for (const [directory, suffix] of Object.entries(suffixes)) {
     for (const path of readdirSync(join(root, directory), {
       recursive: true,
     })) {
@@ -53,6 +53,10 @@ export function runtimeFiles(root = process.cwd()) {
   return files;
 }
 
+// Each runs by itself: a program, or a thread of one.
+const wasmBundles = ["client", "draw", "providers", "updates", "work"].map(
+  (name) => `tui/wasm-${name}`,
+);
 const commonBundles = ["tui/main", "tests/native-rpc"];
 const licenses = ["LICENSE.md", "THIRD_PARTY_NOTICES.md"];
 // npm installs this dependency. The Windows ZIP has no installer for it and
@@ -106,7 +110,7 @@ export function layout(target, files) {
         ...licenses,
         "bin/pi-hand.mjs",
         "README.md",
-        ...files.filter((f) => f.startsWith("docs/")),
+        ...files.filter((f) => f.startsWith("docs/") || f.startsWith("wasm/")),
       ],
       aliases: [],
       bundles: [
@@ -114,6 +118,7 @@ export function layout(target, files) {
         "tui/doctor",
         "tui/bun-prefix",
         "tui/bun-launcher",
+        ...wasmBundles,
       ],
     };
   }

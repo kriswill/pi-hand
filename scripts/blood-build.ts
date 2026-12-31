@@ -98,7 +98,7 @@ function terminal(out: string) {
     blood(verb, { BLOOD_CC: compiler }, cwd);
   }
 }
-/** The client as modules for dev/wasm-client.ts, one for each thread, and today's module. */
+/** The client as modules for tui/wasm-client.ts, one for each thread, and today's module. */
 function build(folder: string) {
   mkdirSync(join(folder, "tui"), { recursive: true });
   mkdirSync(join(folder, "wasm"));

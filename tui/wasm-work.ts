@@ -2,7 +2,7 @@
 // with its answer, and what it needed goes with it.
 import { parentPort, workerData } from "node:worker_threads";
 import { field } from "../src/values.ts";
-import { listFiles } from "../tui/at-files.ts";
+import { listFiles } from "./at-files.ts";
 import { load } from "./wasm-module.ts";
 import { describe, nothing, sessions } from "./wasm-scan.ts";
 

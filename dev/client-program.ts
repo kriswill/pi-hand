@@ -13,7 +13,7 @@ export function program(client: string) {
   if (!folder) {
     return [client];
   }
-  const host = join(import.meta.dirname, "wasm-client.ts");
+  const host = join(import.meta.dirname, "../tui/wasm-client.ts");
   return client.startsWith("wasm-node")
     ? [Bun.which("node") ?? "node", host, folder]
     : [process.execPath, ...bunFlags, host, folder];

@@ -1,8 +1,8 @@
 // What the launcher has told this program, and what Pi and other programs get to see.
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { searched } from "../tui/at-files.ts";
-import { bunFlags } from "../tui/platform.ts";
+import { searched } from "./at-files.ts";
+import { bunFlags } from "./platform.ts";
 
 // For the client alone. Pi and the commands that it runs must not see them.
 const own = new Set(
@@ -15,19 +15,23 @@ export const cleanEnv = () =>
   Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !own.has(name)),
   );
-/** Pi with its own arguments. It is a script for Bun, or a program. */
+/** For a script. Node, if it is what runs this, takes no flags of Bun's. */
+const flagsFor = (program: string) =>
+  !process.versions.bun && program === process.execPath ? [] : bunFlags;
+/** Pi with its own arguments. It is a script, or a program. */
 export function piCommand(...args: Array<string>) {
   const program = given("PI") || "pi";
   const entry = given("PI_ENTRY");
-  return entry ? [program, ...bunFlags, entry, ...args] : [program, ...args];
+  return entry
+    ? [program, ...flagsFor(program), entry, ...args]
+    : [program, ...args];
 }
 /** A program of ours beside this one. */
-export const helper = (script: string, ...args: Array<string>) => [
-  given("PI"),
-  ...bunFlags,
-  script,
-  ...args,
-];
+export function helper(script: string, ...args: Array<string>) {
+  // Pi's program can run a script only if Pi is one.
+  const program = given("PI_ENTRY") ? given("PI") : process.execPath;
+  return [program, ...flagsFor(program), script, ...args];
+}
 /** The terminal is on another computer, which has the clipboard. */
 export const remote = ({ env } = process) =>
   env.SSH_CONNECTION !== undefined || env.SSH_TTY !== undefined;

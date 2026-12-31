@@ -4,7 +4,7 @@ import { watch, writeSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { nativeEnv } from "../dev/native-env.ts";
+import { nativeEnv } from "../tui/native-env.ts";
 import type { TrustQuestion } from "../src/config/trust.ts";
 import { answerName, repeatAnswer } from "../src/config/trusted.ts";
 import { field, objectJSON } from "../src/values.ts";

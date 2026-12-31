@@ -7,7 +7,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import { field, objectJSON } from "../src/values.ts";
-import { readFolder } from "../tui/at-files.ts";
+import { readFolder } from "./at-files.ts";
+import { beside } from "./platform.ts";
 import { cleanEnv, given, helper, remote } from "./wasm-env.ts";
 import { heard } from "./wasm-face.ts";
 import { keeper } from "./wasm-file.ts";
@@ -48,7 +49,7 @@ async function copy(text: string) {
   return true;
 }
 /** The names beside a file, also if it is not there itself. */
-const beside = (path: string) => readdir(dirname(path)).catch(() => []);
+const neighbours = (path: string) => readdir(dirname(path)).catch(() => []);
 const done = (ok: boolean, names: Array<string> = []): Found => ({
   ...nothing,
   ok,
@@ -117,7 +118,7 @@ async function paste(_: string, what: string, signal: AbortSignal) {
 /** On a thread of its own, which goes when nobody waits for it. */
 function long(module: string, type: string, path: string, signal: AbortSignal) {
   const { promise, resolve: found } = Promise.withResolvers<Found>();
-  const thread = new Worker(new URL("./wasm-work.ts", import.meta.url), {
+  const thread = new Worker(beside("wasm-work"), {
     workerData: { type, path, module },
   });
   signal.addEventListener("abort", () => void thread.terminate());
@@ -143,7 +144,7 @@ const worksOf = (
   sessions: (path, _, signal) => long(module, "sessions", path, signal),
   describe: (path, _, signal) => long(module, "describe", path, signal),
   folder: async (path) => done(true, await readFolder(path)),
-  exists: async (path) => done(existsSync(path), await beside(path)),
+  exists: async (path) => done(existsSync(path), await neighbours(path)),
   unchanged: (path, stamp) => done(unchanged(path, stamp)),
   "save-theme": (_, text) => done(save("pi-hand-theme.json", text)),
   "save-model": (_, text) => done(save("pi-hand-model.json", text)),

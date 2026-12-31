@@ -3,33 +3,16 @@
 // CLIENT is the program, or `wasm` for the modules in wasm/: see client-program.ts.
 // Settings, their trust and commands such as --version stay TypeScript, as in the
 // pi-hand script. Everything in the terminal is the client's.
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { prepare } from "../src/config/launch.ts";
 import { bunFlags } from "../tui/platform.ts";
 import { trustQuestion } from "../tui/trust.ts";
 import { modulesOf, program } from "./client-program.ts";
-import { nativeEnv, shellCommand } from "./native-env.ts";
+import { become, nativeEnv, shellCommand } from "../tui/native-env.ts";
 
 const root = resolve(import.meta.dir, "..");
-const windows = process.platform === "win32";
 const [given, ...argv] = process.argv.slice(2);
-
-/** Hands over the terminal. Only a Windows console keeps this process waiting. */
-async function become(command: Array<string>, env: NodeJS.ProcessEnv) {
-  const [program = "", ...args] = command;
-  if (!windows && process.execve) {
-    process.execve(program, command, env);
-  }
-  // A console interrupt reaches both processes. It is the client's to act on.
-  process.on("SIGINT", () => {});
-  const child = spawn(program, args, { stdio: "inherit", env });
-  process.exitCode = await new Promise<number>((done) => {
-    child.once("error", () => done(1));
-    child.once("exit", (code) => done(code ?? 1));
-  });
-}
 
 async function main() {
   const folder = modulesOf(given ?? "");

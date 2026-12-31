@@ -27,6 +27,7 @@
     "THIRD_PARTY_NOTICES.md",
     "src/",
     "tui/",
+    "wasm/",
     "pi-hand",
     "bun.lock",
     "tests/fixture.ts",

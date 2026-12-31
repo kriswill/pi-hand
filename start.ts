@@ -24,13 +24,13 @@ Reflect.set(globalThis, Symbol.for("pi-hand.dev.source"), import.meta.path);
 if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   await import("./tests/native-rpc.ts");
 } else {
-  const native = process.argv.indexOf("--native");
-  if (native >= 0) {
-    process.argv.splice(native, 1);
-  }
+  const native = took("--native");
+  const wasm = took("--wasm");
   const chosen = await configured();
-  if (chosen && native >= 0 && !isLocal(chosen.args)) {
-    await startNative(chosen.args, chosen.pin);
+  // The new client says that it has no demo.
+  const refused = wasm && chosen?.args.includes("--demo");
+  if (chosen && (native || wasm) && (refused || !isLocal(chosen.args))) {
+    await (native ? startNative : startWasm)(chosen.args, chosen.pin);
   } else if (chosen) {
     const { args, pin } = chosen;
     if (pin) {
@@ -42,19 +42,36 @@ if (process.argv.length === 3 && process.argv[2] === "--self-test") {
       : import("./tui/main.ts"));
   }
 }
+/** Whether this option of ours was there. Nobody after us knows it. */
+function took(flag: string) {
+  const { argv } = process;
+  const found = argv.includes(flag);
+  argv.splice(0, argv.length, ...argv.filter((arg) => arg !== flag));
+  return found;
+}
 // These answer and end, without a client.
-function isLocal([first, ...more]: Array<string>) {
+function isLocal(args: Array<string>) {
+  const [first, ...more] = args;
+  if (args.includes("--help")) {
+    return true;
+  }
   return (
     !more.length &&
-    [
-      "--version",
-      "--doctor",
-      "--setup",
-      "--update",
-      "--demo",
-      "--help",
-    ].includes(first ?? "")
+    ["--version", "--doctor", "--setup", "--update", "--demo"].includes(
+      first ?? "",
+    )
   );
+}
+async function startWasm(args: Array<string>, pin?: string) {
+  const { launchWasm } = await import("./tui/wasm-launch.ts");
+  try {
+    await launchWasm(args, pin);
+  } catch (error) {
+    process.stderr.write(
+      `${error instanceof Error ? error.message : String(error)}\n`,
+    );
+    process.exitCode = 1;
+  }
 }
 async function startNative(args: Array<string>, pin?: string) {
   const { devNative } = await import("./scripts/dev-native.ts");

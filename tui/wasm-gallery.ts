@@ -1,5 +1,6 @@
 // Pictures from pictures.wasm. Its thread starts with the first one.
 import { Worker } from "node:worker_threads";
+import { beside } from "./platform.ts";
 import type { Made, Order } from "./wasm-draw.ts";
 
 export type Gallery = ReturnType<typeof gallery>;
@@ -20,7 +21,7 @@ export function gallery(file: string) {
     }
   }
   function open() {
-    const worker = new Worker(new URL("./wasm-draw.ts", import.meta.url), {
+    const worker = new Worker(beside("wasm-draw"), {
       workerData: file,
     });
     return worker.on("message", take).on("error", gone);

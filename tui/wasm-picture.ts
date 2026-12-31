@@ -48,7 +48,7 @@ async function clipboard(signal: AbortSignal): Promise<Picture> {
   if (bytes[0] !== 0x42 || bytes[1] !== 0x4d) {
     return imageBytes(bytes);
   }
-  const { clipboardPng } = await import("../tui/bitmap.ts");
+  const { clipboardPng } = await import("./bitmap.ts");
   return imageBytes(clipboardPng(bytes, maxImageBytes));
 }
 async function native() {

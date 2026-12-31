@@ -32,6 +32,9 @@ const nativeEntry = installed ? process.env.PI_HAND_NATIVE_ENTRY : undefined;
 if (installed) {
   delete process.env.PI_HAND_NATIVE_ENTRY;
 }
+/** A file of ours beside the one that runs: installed, each is a bundle of its own. */
+export const beside = (name: string) =>
+  new URL(`./${name}${installed ? ".mjs" : ".ts"}`, import.meta.url);
 export const bunFlags = [
   "--no-env-file",
   `--config=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
@@ -128,6 +131,36 @@ export function drivePath(path: string) {
   );
 }
 
+/** What starts the pi-hand in `root`, for a shell. Its path must be safe to quote. */
+function launcherIn(
+  root: string,
+  windows: boolean,
+  npm: boolean,
+  bun: boolean,
+) {
+  const runtime = bun
+    ? `bun --no-env-file --config=${windows ? "NUL" : "/dev/null"}`
+    : "node";
+  if (windows) {
+    // PowerShell treats curly quotes as syntax too.
+    return npm
+      ? `${runtime} ${quote(win32.join(root, "bin", "pi-hand.mjs"))}`
+      : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
+  }
+  return npm
+    ? `${runtime} ${quotePosix(posix.join(root, "bin", "pi-hand.mjs"))}`
+    : quotePosix(join(root, "pi-hand"));
+}
+/** The same for the running one, or nothing if a shell could misread its path. */
+export function launcherCommand(
+  npm: boolean,
+  windows = process.platform === "win32",
+) {
+  const unsafe = windows
+    ? !drivePath(root) || /[\u2018-\u201b]/u.test(root)
+    : /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root);
+  return unsafe ? "" : launcherIn(root, windows, npm, usesBun);
+}
 export function resumeCommand(
   root: string,
   file: string,
@@ -140,27 +173,13 @@ export function resumeCommand(
   if (/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(root + file)) {
     return;
   }
-  const runtime = bun
-    ? `bun --no-env-file --config=${windows ? "NUL" : "/dev/null"}`
-    : "node";
-  const hint = (launcher: string, quotedFile: string) =>
-    `${command ?? launcher} ${key ? `--resume ${key}` : `--session ${quotedFile}`}`;
-  if (windows) {
-    // PowerShell treats curly quotes as syntax too. Skip ambiguous hints.
-    if (!safeResume(root, file)) {
-      return;
-    }
-
-    const launcher = npm
-      ? `${runtime} ${quote(win32.join(root, "bin", "pi-hand.mjs"))}`
-      : `& ${quote(win32.join(root, "pi-hand.ps1"))}`;
-    return hint(launcher, quote(file));
+  // Skip ambiguous hints.
+  if (windows && !safeResume(root, file)) {
+    return;
   }
-
-  const launcher = npm
-    ? `${runtime} ${quotePosix(posix.join(root, "bin", "pi-hand.mjs"))}`
-    : quotePosix(join(root, "pi-hand"));
-  return hint(launcher, quotePosix(file));
+  const launcher = command ?? launcherIn(root, windows, npm, bun);
+  const quoted = windows ? quote(file) : quotePosix(file);
+  return `${launcher} ${key ? `--resume ${key}` : `--session ${quoted}`}`;
 }
 
 // What a user types to open the Pi an npm install brought along, exactly as we
