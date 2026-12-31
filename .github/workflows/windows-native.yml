@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - blood/**
+      - wasm/**
       - workspace.blood
       - package.lock
       - blood-toolchain.json
@@ -233,6 +234,10 @@ jobs:
           blood build wasm_client.client_open @build "$out\client.wasm"
           blood build wasm_pictures.pictures_draw @build "$out\pictures.wasm"
           blood build wasm_sessions.scan_open @build "$out\sessions.wasm"
+          foreach ($name in 'client', 'pictures', 'sessions') {
+            $hashes = "$out\$name.wasm", "wasm\$name.wasm" | ForEach-Object { (Get-FileHash $_).Hash }
+            if ($hashes[0] -ne $hashes[1]) { throw "wasm/$name.wasm is stale, or not the same on Windows: $hashes" }
+          }
       - name: Hold a conversation in Bun and Node
         if: ${{ !cancelled() }}
         run: |

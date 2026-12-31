@@ -1,4 +1,5 @@
-// Checks blood/ and builds tui/hand.wasm. Run it inside the devenv shell.
+// Checks blood/ and builds tui/hand.wasm and wasm/. Run it inside the devenv shell. The
+// modules are the same to the byte on every system.
 // --check builds the same way but only compares the result with the checkout.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -12,27 +13,52 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
-const target = join(root, "tui/hand.wasm");
-export const stamp = join(root, "blood/hand.sha256");
+type Built = {
+  files: Array<string>;
+  stamp: string;
+  packages: () => Array<string>;
+};
+/** For today's client: only what draws in it. */
+export const drawing: Built = {
+  files: ["tui/hand.wasm"],
+  stamp: "blood/hand.sha256",
+  packages: () => ["blood/hand", "blood/theme"],
+};
+/** The new client. */
+export const modules: Built = {
+  files: ["client", "pictures", "sessions"].map((x) => `wasm/${x}.wasm`),
+  stamp: "blood/wasm.sha256",
+  packages: () =>
+    readdirSync(join(root, "blood"), { recursive: true, encoding: "utf8" })
+      .map((path) => `blood/${path.replaceAll("\\", "/")}`)
+      .filter((path) => path.endsWith("/package.blood"))
+      .map((path) => path.slice(0, path.lastIndexOf("/")))
+      // Programs of their own.
+      .filter((path) => !/^blood\/(?:blootty|native|screen)\b/u.test(path))
+      .toSorted(),
+};
+const read = (file: string) => readFileSync(join(root, file));
 
-/** Ties the committed module to its sources and compiler, for tests without Blood. */
-export function fingerprint() {
+/** Ties committed modules to their sources and compiler, for tests without Blood. */
+export function fingerprint({ files, packages }: Built) {
   const hash = createHash("sha256");
-  // Only what draws in the module: the native client's packages are not in it.
-  const sources = ["blood/hand", "blood/theme"].flatMap((folder) =>
+  const sources = packages().flatMap((folder) =>
     readdirSync(join(root, folder))
       .filter((file) => file.endsWith(".blood"))
       .toSorted()
       .map((file) => `${folder}/${file}`),
   );
   for (const file of [...sources, "package.lock", "blood-toolchain.json"]) {
-    const text = readFileSync(join(root, file), "utf8");
+    const text = read(file).toString();
     hash.update(`${file}\0${text.replaceAll("\r\n", "\n")}\0`);
   }
-  return `${hash.update(readFileSync(target)).digest("hex")}\n`;
+  for (const file of files) {
+    hash.update(read(file));
+  }
+  return `${hash.digest("hex")}\n`;
 }
 
 function blood(
@@ -59,16 +85,6 @@ function wasm(entry: string, out: string) {
     { BLOOD_CC: compiler },
   );
 }
-function build() {
-  const work = mkdtempSync(join(tmpdir(), "hand-wasm-"));
-  try {
-    const out = join(work, "hand.wasm");
-    wasm("hand.hand_wordmark", out);
-    return readFileSync(out);
-  } finally {
-    rmSync(work, { recursive: true });
-  }
-}
 // The terminal for tests has a compiler and a package of its own.
 function terminal(out: string) {
   const compiler = process.env.BLOOTTY_CC;
@@ -81,12 +97,14 @@ function terminal(out: string) {
     blood(verb, { BLOOD_CC: compiler }, cwd);
   }
 }
-/** The client as modules for dev/wasm-client.ts: one for each thread. A trial. */
-function modules(folder: string) {
-  mkdirSync(folder);
-  wasm("wasm_client.client_open", join(folder, "client.wasm"));
-  wasm("wasm_pictures.pictures_draw", join(folder, "pictures.wasm"));
-  wasm("wasm_sessions.scan_open", join(folder, "sessions.wasm"));
+/** The client as modules for dev/wasm-client.ts, one for each thread, and today's module. */
+function build(folder: string) {
+  mkdirSync(join(folder, "tui"), { recursive: true });
+  mkdirSync(join(folder, "wasm"));
+  wasm("hand.hand_wordmark", join(folder, "tui/hand.wasm"));
+  wasm("wasm_client.client_open", join(folder, "wasm/client.wasm"));
+  wasm("wasm_pictures.pictures_draw", join(folder, "wasm/pictures.wasm"));
+  wasm("wasm_sessions.scan_open", join(folder, "wasm/sessions.wasm"));
 }
 async function suite(
   test: string,
@@ -136,27 +154,46 @@ const natives = shared
   .concat("pi-frames", "native-lists", "native-queue", "native-studio")
   .concat("native-reading", "native-reload", "native-edits")
   .concat("native-checkpoint", "native-latex");
-// The native client is not shipped yet. Hold it to the TypeScript client's rules.
-async function native() {
-  const work = mkdtempSync(join(tmpdir(), "hand-native-"));
-  try {
-    const client = join(work, "client");
-    blood(["build", "native.main", "-o", client]);
-    // Read each screen with both emulators, since Windows has only this one.
-    const screen = join(work, "screen.wasm");
-    wasm("screen.screen_text", screen);
-    const blootty = join(work, "blootty");
-    terminal(blootty);
-    const env = { SCREEN_WASM: screen, BLOOTTY: blootty };
-    const folder = join(work, "wasm");
-    modules(folder);
-    // Each group shares nothing but its program. All of them at once would be so slow that
-    // Pi does not start in time.
-    await together(natives, client, env);
-    await together(shared, `wasm:${folder}`, env);
-    await together(shared, `wasm-node:${folder}`, env);
-  } finally {
-    rmSync(work, { recursive: true });
+// The new client is not shipped yet. Hold it to the TypeScript client's rules.
+async function test(work: string) {
+  const client = join(work, "client");
+  blood(["build", "native.main", "-o", client]);
+  // Read each screen with both emulators, since Windows has only this one.
+  const screen = join(work, "screen.wasm");
+  wasm("screen.screen_text", screen);
+  const blootty = join(work, "blootty");
+  terminal(blootty);
+  const env = { SCREEN_WASM: screen, BLOOTTY: blootty };
+  const folder = join(work, "wasm");
+  // Each group shares nothing but its program. All of them at once would be so slow that
+  // Pi does not start in time.
+  await together(natives, client, env);
+  await together(shared, `wasm:${folder}`, env);
+  await together(shared, `wasm-node:${folder}`, env);
+}
+/** Compares what was built with the checkout, and puts it there unless told not to. */
+function settle(
+  work: string,
+  { files, stamp, packages }: Built,
+  check: boolean,
+) {
+  for (const file of files) {
+    const built = readFileSync(join(work, file));
+    const target = join(root, file);
+    const current = existsSync(target) && built.equals(readFileSync(target));
+    if (check && !current) {
+      throw Error(`${file} is stale. Run \`bun run blood:build\`.`);
+    }
+    if (!check) {
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, built);
+    }
+    process.stdout.write(
+      `${file}: ${built.length} bytes, ${current ? "unchanged" : "updated"}\n`,
+    );
+  }
+  if (!check) {
+    writeFileSync(join(root, stamp), fingerprint({ files, stamp, packages }));
   }
 }
 async function main(args: Array<string>) {
@@ -168,19 +205,15 @@ async function main(args: Array<string>) {
   blood(["check"]);
   blood(["lint"]);
   blood(["test"]);
-  await native();
-  const built = build();
-  const current = existsSync(target) && built.equals(readFileSync(target));
-  if (args.length && !current) {
-    throw Error("tui/hand.wasm is stale. Run `bun run blood:build`.");
+  const work = mkdtempSync(join(tmpdir(), "hand-native-"));
+  try {
+    build(work);
+    await test(work);
+    settle(work, drawing, args.length > 0);
+    settle(work, modules, args.length > 0);
+  } finally {
+    rmSync(work, { recursive: true });
   }
-  if (!args.length) {
-    writeFileSync(target, built);
-    writeFileSync(stamp, fingerprint());
-  }
-  process.stdout.write(
-    `tui/hand.wasm: ${built.length} bytes, ${current ? "unchanged" : "updated"}\n`,
-  );
 }
 if (import.meta.main) {
   await main(process.argv.slice(2));

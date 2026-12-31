@@ -193,7 +193,7 @@ in
   };
 
   # The contract `devenv test` asserts: a new project checks, tests, builds and
-  # runs, and blood/ still builds the committed tui/hand.wasm.
+  # runs, and blood/ still builds the committed modules.
   enterTest = ''
     set -euo pipefail
     case "$(blood --version | head -n 1)" in

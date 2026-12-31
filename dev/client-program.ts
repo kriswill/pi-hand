@@ -1,15 +1,20 @@
-// Which client to start: a program of its own, or the modules in a folder, as
-// `wasm:FOLDER` in Bun and `wasm-node:FOLDER` in Node.
+// Which client to start: a program of its own, or the modules, as `wasm` in Bun and
+// `wasm-node` in Node. `wasm:FOLDER` takes others than the committed ones.
 import { join } from "node:path";
 import { bunFlags } from "../tui/platform.ts";
 
+/** The folder of the modules, or nothing if it is a program. */
+export function modulesOf(client: string) {
+  const [all, , folder] = /^wasm(-node)?(?::(.+))?$/u.exec(client) ?? [];
+  return all && (folder ?? join(import.meta.dirname, "../wasm"));
+}
 export function program(client: string) {
-  const [, node, folder] = /^wasm(-node)?:(.+)$/u.exec(client) ?? [];
+  const folder = modulesOf(client);
   if (!folder) {
     return [client];
   }
   const host = join(import.meta.dirname, "wasm-client.ts");
-  return node
+  return client.startsWith("wasm-node")
     ? [Bun.which("node") ?? "node", host, folder]
     : [process.execPath, ...bunFlags, host, folder];
 }

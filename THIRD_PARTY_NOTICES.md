@@ -125,7 +125,7 @@ Pi, TypeBox, smol-toml from npm and their transitive dependencies are installed 
 
 ## STIX Two Math
 
-The native client draws formulas with outlines and measurements from [STIX Two Math](https://github.com/stipub/stixfonts), converted by `scripts/blood-mathfont.ts` into `blood/mathfont`. Those two files, `metrics.blood` and `paths.blood`, stay under the SIL Open Font License.
+The native client draws formulas with outlines and measurements from [STIX Two Math](https://github.com/stipub/stixfonts), converted by `scripts/blood-mathfont.ts` into `blood/mathfont`. Those two files, `metrics.blood` and `paths.blood`, stay under the SIL Open Font License, also as part of `wasm/`.
 
 ```text
 Copyright 2001-2021 The STIX Fonts Project Authors (https://github.com/stipub/stixfonts)
@@ -224,7 +224,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 ## Blood
 
-`tui/hand.wasm` is compiled with [Blood](https://github.com/anomalyco/blood) 0.0.27 and contains parts of its runtime, standard library and `image` package.
+`tui/hand.wasm` and the modules in `wasm/` are compiled with [Blood](https://github.com/anomalyco/blood) 0.0.27 and contain parts of its runtime, standard library and packages.
 
 ```text
 MIT License

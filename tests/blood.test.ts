@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { fingerprint, stamp } from "../scripts/blood-build.ts";
+import { join, resolve } from "node:path";
+import { drawing, fingerprint, modules } from "../scripts/blood-build.ts";
 import { BloodError, bridge, loader } from "../tui/blood.ts";
 
+const root = resolve(import.meta.dir, "..");
 const wordmark = new Uint8Array(12);
 const activity = (label: string) =>
   Uint8Array.from([0, 0, 0, 0, ...new Uint8Array(8), ...Buffer.from(label)]);
@@ -60,14 +62,19 @@ test("names a missing export", () => {
     "hand.wasm has no hand_nothing",
   );
 });
-test("the module can reach nothing outside its memory", async () => {
-  const file = Bun.file(new URL("../tui/hand.wasm", import.meta.url));
-  const module = new WebAssembly.Module(await file.arrayBuffer());
-  expect(WebAssembly.Module.imports(module)).toEqual([]);
+test("the modules can reach nothing outside their memory", async () => {
+  for (const name of [...drawing.files, ...modules.files]) {
+    const file = Bun.file(join(root, name));
+    const module = new WebAssembly.Module(await file.arrayBuffer());
+    expect(WebAssembly.Module.imports(module)).toEqual([]);
+  }
 });
-test("hand.wasm was built from these sources by the pinned compiler", () => {
+test("the modules were built from these sources by the pinned compiler", () => {
   // Stale? Run `bun run blood:build` in `devenv shell`.
-  expect(fingerprint()).toBe(readFileSync(stamp, "utf8"));
+  for (const built of [drawing, modules]) {
+    const stamp = readFileSync(join(root, built.stamp), "utf8");
+    expect(fingerprint(built)).toBe(stamp);
+  }
 });
 test("a failed allocation is an error, and the next call works", () => {
   const call = bridge(loader());

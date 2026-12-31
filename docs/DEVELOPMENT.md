@@ -148,8 +148,8 @@ To change `blood/`, install [devenv](https://devenv.sh) and Bun, then:
 
 ```sh
 devenv shell            # the pinned Blood compiler and WebAssembly tools
-bun run blood:build     # check, lint, test, then write tui/hand.wasm
-bun run blood:check     # the same, but fail if tui/hand.wasm is stale
+bun run blood:build     # check, lint, test, then write tui/hand.wasm and wasm/
+bun run blood:check     # the same, but fail if one of them is stale
 blood update --check    # look for a newer Blood; without --check, pin it
 ```
 
@@ -230,7 +230,7 @@ The native client opens, resumes, forks, clones and renames sessions, takes `--r
 
 ### The client as WebAssembly
 
-A trial: the same client inside the Bun or Node that Pi needs anyway, so that npm would need no package for each platform. Build the modules as `scripts/blood-build.ts` does, then `bun dev/native.ts wasm:FOLDER` starts it in Bun and `wasm-node:FOLDER` in Node, with the options of `pi-hand`. `dev/wasm-client.ts` takes the place of the native program, with the same environment. It has the terminal, Pi, the files and the clock, and starts a new client after Pi has signed in; three modules without any import decide and draw.
+A trial: the same client inside the Bun or Node that Pi needs anyway, so that npm would need no package for each platform. The built modules are committed in `wasm/`: they are the same to the byte whichever system builds them. `bun dev/native.ts wasm` starts it in Bun and `wasm-node` in Node, with the options of `pi-hand`. `wasm:FOLDER` takes other modules. It is not in the npm package yet. `dev/wasm-client.ts` takes the place of the native program, with the same environment. It has the terminal, Pi, the files and the clock, and starts a new client after Pi has signed in; three modules without any import decide and draw.
 
 | Module | Source | Runs |
 | --- | --- | --- |
@@ -240,11 +240,11 @@ A trial: the same client inside the Bun or Node that Pi needs anyway, so that np
 
 Only what works without detours goes into a module. Anything that needs the system is a request, which `dev/wasm-asks.ts` answers in TypeScript, where today’s or Pi’s own code can often do it: `tui/at-files.ts` lists the files for `@`. `dev/wasm-scan.ts` reads the sessions for `/resume`, and `dev/wasm-picture.ts` the pictures for `/image` and the clipboard. A module takes itself to be on a POSIX system, also on Windows, so code that it shares with the native client gets the kind of path as an argument. `blood/client/seam.blood` lists the requests and their answers. `blood/client` holds what both forms share, and `blood/native` only the native program’s `main`. A module must not reach for a file or a thread: it would not link.
 
-`bun run blood:build` builds the modules and plays `tests/native-client.ts`, `tests/native-compact.ts`, `tests/native-failures.ts`, `tests/native-sessions.ts`, `tests/native-launch.ts`, `tests/native-inputs.ts`, `tests/native-formulas.ts`, `tests/native-blootty.ts`, `tests/native-stop.ts`, `tests/native-copying.ts`, `tests/native-context.ts` and `tests/native-links.ts` with them in Bun and Node; the other terminal tests take `wasm:FOLDER` or `wasm-node:FOLDER` once they use `dev/client-program.ts`. Still missing: live reload, which only development needs. `/checkpoint` and its companions run `tui/checkpoint.ts`, against which `tests/native-checkpoint.ts` holds the native client. In a Wayland session a picture is only ever copied to its clipboard, on any system, which is also how `tests/native-copying.ts` keeps off the real one.
+`bun run blood:build` builds the modules and plays `tests/native-client.ts`, `tests/native-compact.ts`, `tests/native-failures.ts`, `tests/native-sessions.ts`, `tests/native-launch.ts`, `tests/native-inputs.ts`, `tests/native-formulas.ts`, `tests/native-blootty.ts`, `tests/native-stop.ts`, `tests/native-copying.ts`, `tests/native-context.ts` and `tests/native-links.ts` with them in Bun and Node; the other terminal tests take `wasm` or `wasm-node` once they use `dev/client-program.ts`. Still missing: live reload, which only development needs. `/checkpoint` and its companions run `tui/checkpoint.ts`, against which `tests/native-checkpoint.ts` holds the native client. In a Wayland session a picture is only ever copied to its clipboard, on any system, which is also how `tests/native-copying.ts` keeps off the real one.
 
 The `Windows native client` workflow builds and tests the client on Windows for pull requests that touch it. It is not part of release qualification.
 
-Commit `tui/hand.wasm` and `blood/hand.sha256` with the source change. The unit tests compare that fingerprint, so they catch a forgotten rebuild without Blood. `devenv test` checks the toolchain and that file. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` at the repository root, move the analyzer version and hashes in `devenv.nix` to a release for the same Blood version, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
+Commit `tui/hand.wasm`, `wasm/`, `blood/hand.sha256` and `blood/wasm.sha256` with the source change. If a merge conflicts in them, build again. The unit tests compare those fingerprints, so they catch a forgotten rebuild without Blood. `devenv test` checks the toolchain and those files. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` at the repository root, move the analyzer version and hashes in `devenv.nix` to a release for the same Blood version, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
 
 ## Checks and evaluations
 

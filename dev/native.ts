@@ -1,6 +1,6 @@
 // Starts the native client in blood/ on this checkout's Pi and extension:
 //   bun --no-env-file --config=/dev/null dev/native.ts CLIENT [pi-hand options]
-// CLIENT is the program, or wasm:FOLDER with the modules for dev/wasm-client.ts.
+// CLIENT is the program, or `wasm` for the modules in wasm/: see client-program.ts.
 // Settings, their trust and commands such as --version stay TypeScript, as in the
 // pi-hand script. Everything in the terminal is the client's.
 import { spawn } from "node:child_process";
@@ -9,7 +9,7 @@ import { join, resolve } from "node:path";
 import { prepare } from "../src/config/launch.ts";
 import { bunFlags } from "../tui/platform.ts";
 import { trustQuestion } from "../tui/trust.ts";
-import { program } from "./client-program.ts";
+import { modulesOf, program } from "./client-program.ts";
 import { nativeEnv, shellCommand } from "./native-env.ts";
 
 const root = resolve(import.meta.dir, "..");
@@ -32,9 +32,9 @@ async function become(command: Array<string>, env: NodeJS.ProcessEnv) {
 }
 
 async function main() {
-  const own = given && !/^wasm(?:-node)?:/u.test(given);
-  const client = own ? resolve(given) : given;
-  if (!client || !existsSync(client.replace(/^wasm(?:-node)?:/u, ""))) {
+  const folder = modulesOf(given ?? "");
+  const client = given && !folder ? resolve(given) : given;
+  if (!client || !existsSync(folder ?? client)) {
     throw Error("usage: dev/native.ts CLIENT [pi-hand options]");
   }
   const chosen = await prepare(argv, { launch: process.cwd() });
