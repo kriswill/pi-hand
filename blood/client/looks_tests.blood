@@ -73,8 +73,8 @@ test "/copy takes the newest first, without what could act on another program" {
     assert seen_at(mut a, 60, 20).contains("Copy ·")
     type_all(mut a, "code")
     let _ = tap(mut a, terminal.KEY_ENTER)
-    assert a.asks.len() == 1 && a.asks[0] is .Copy { text } && text.contains("x") && !text.contains("\x1b")
-    let _ = update(mut a, .Copied { ok: true, text: "x" })
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { text, .. } && text.contains("x") && !text.contains("\x1b")
+    copy_answered(mut a, true, "x")
     assert seen_at(mut a, 60, 20).contains("✓ Copied code")
     a.now = a.copied_until
     let _ = update(mut a, .Alarm)
@@ -660,14 +660,12 @@ test "in herdr a copied text also goes to whoever looks, and a picture says wher
     for afar in [false, true] {
         let a = ready()?
         a.watched_from_afar = afar
-        a.copy_next = .Some(Copied { unit: 0, source: 0, name: "LaTeX" })
-        copied(mut a, true, "x^2")
+        copied(mut a, true, "x^2", Copied { unit: 0, source: 0, name: "LaTeX" })
         let sent = std.text.from_utf8_lossy(a.for_terminal.view_of())
         assert sent.contains("]52;c;eF4y") == afar
         assert notice(a) == "✓ Copied LaTeX (3 chars) to clipboard"
         a.for_terminal.clear()
-        a.copy_next = .Some(Copied { unit: 0, source: 0, name: "PNG dark" })
-        copied(mut a, true, "")
+        copied(mut a, true, "", Copied { unit: 0, source: 0, name: "PNG dark" })
         assert a.for_terminal.is_empty()
         assert notice(a) == (if afar { "✓ Copied PNG dark · only on the computer that runs pi-hand" } else { "✓ Copied PNG dark to clipboard" })
     }

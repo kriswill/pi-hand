@@ -4,7 +4,7 @@ test "a line above the prompt says how much was copied" {
     let a = with_prompt("one two 👩‍👩‍👧")?
     hit(mut a, 'a', CTRL)
     hit(mut a, 'c', CTRL)
-    copied(mut a, true, sent_copy(a))
+    copy_answered(mut a, true, sent_copy(a))
     let rows = rows_seen(mut a)
     assert rows[a.view.at - 2] == " ✓ Copied 9 chars to clipboard" && rows[a.view.at - 1].starts_with("───")
     assert !rows[29].contains("Copied")
@@ -78,4 +78,40 @@ test "the question that opens in the middle of a paste hears the terminal's answ
     let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: 0 }), std.bytes.of_str(""))
     let _ = take_piece(mut a, std.bytes.of_str("ab\x1b[?$mark;0$$yc"), true)
     assert a.gate.drawn.is_some() && a.gate.patience == SLOW && a.editor.text() == "abc"
+}
+
+fn copy_of(x: Ask) -> Option<Copied> {
+    match x {
+        .Copy { of, .. } => of.clone()
+        .CopyMaths { of, .. } | .CopyImage { of, .. } => .Some(of.clone())
+        _ => .None
+    }
+}
+
+/// The last one that was asked for.
+fn copy_on_its_way(a: App) -> Option<Copied> {
+    let out: Option<Copied> = .None
+    for x in a.asks { if copy_of(x) is .Some(c) { out = .Some(c) } }
+    out
+}
+
+fn copy_answered(mut a: App, ok: bool, text: str) {
+    let of = copy_on_its_way(a)
+    assert of.is_some()
+    let _ = update(mut a, .Copied { ok, text: text.clone(), of })
+}
+
+test "each answer is about its own copy, in whatever order they come" {
+    for (first, works) in [(0u64, true), (0, false), (1, true), (1, false)] {
+        let a = with_prompt("draft")?
+        send_picture(mut a, Sending { copied: Copied { unit: 0, source: 0, name: "PNG dark" }, ask: .CopyMaths { tex: "x", form: .Dark, to: "", of: Copied { unit: 0, source: 0, name: "PNG dark" } } }, "laptop")
+        hit(mut a, 'a', CTRL)
+        hit(mut a, 'c', CTRL)
+        assert a.asks.len() == 2
+        for i in [first, 1 - first] {
+            let of = copy_of(a.asks[i])
+            let _ = update(mut a, .Copied { ok: i == 1 || works, text: if i == 1 { "draft" } else { "" }, of })
+            assert notice(a) == (if i == 1 { "✓ Copied 5 chars to clipboard" } else if works { "✓ Copied PNG dark to laptop" } else { "Copy failed · no clipboard for pictures on laptop" })
+        }
+    }
 }

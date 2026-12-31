@@ -178,7 +178,7 @@ test "the buttons of a formula and of a picture ask for the right thing" {
             }
             assert a.asks.len() == 1 && match a.asks[0] {
                 .Copy { .. } => kind == .Markdown
-                .CopyImage { data, to } => to.is_empty() && kind == .Image && data == "AAAA"
+                .CopyImage { data, to, .. } => to.is_empty() && kind == .Image && data == "AAAA"
                 _ => false
             }
         }
@@ -204,8 +204,8 @@ test "the popup of a formula leaves the draft alone" {
     // The arrows and Enter are for it.
     let _ = tap(mut a, terminal.KEY_UP)
     let _ = tap(mut a, terminal.KEY_ENTER)
-    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { tex, form: .Dark, to: "" } && tex == "x^2"
-    let _ = update(mut a, .Copied { ok: true, text: "" })
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { tex, form: .Dark, to: "", .. } && tex == "x^2"
+    copy_answered(mut a, true, "")
     assert seen_at(mut a, 60, 40).contains("✓ Copied PNG dark") && !a.menu.active() && a.editor.text() == "half a thought"
     a.asks.clear()
     // Escape, Ctrl+C, typing and the same button close it.
@@ -251,13 +251,13 @@ test "a formula is copied from /copy, over SSH and during a question" {
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.menu.mode == .Popup && a.editor.is_empty() && !seen_at(mut a, 60, 40).contains("PNG")
     let _ = tap(mut a, terminal.KEY_ENTER)
-    assert a.asks.len() == 1 && a.asks[0] is .Copy { text } && text == "x^2"
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { text, .. } && text == "x^2"
     a.asks.clear()
     // Nobody would see the popup now.
     confirm(mut a, "Sure?", 60_000)?
     let (unit, source) = formula_button(a)
     let _ = update(mut a, .CopyUnit { unit, source })
-    assert !a.menu.active() && a.asks.len() == 1 && a.asks[0] is .Copy { text } && text == "x^2"
+    assert !a.menu.active() && a.asks.len() == 1 && a.asks[0] is .Copy { text, .. } && text == "x^2"
 }
 
 test "a copied picture of a formula has a ground and a margin" {
@@ -316,7 +316,7 @@ test "the popup follows its button when the reply is finished" {
     let _ = on_event(mut a, .Key { code: terminal.KEY_ENTER, mods: 0, kind: terminal.KEY_REPEAT }, [])
     assert a.menu.mode == .Popup
     let _ = tap(mut a, terminal.KEY_ENTER)
-    assert a.copy_next is .Some(c) && (c.unit, c.source) == now
+    assert copy_on_its_way(a) is .Some(c) && (c.unit, c.source) == now
     let _ = update(mut a, .CopyUnit { unit: now.0, source: now.1 })
     let _ = update(mut a, .CopyUnit { unit: now.0, source: now.1 })
     assert !a.menu.active()
@@ -459,7 +459,7 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     let _ = tap(mut a, terminal.KEY_DOWN)
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { form: .Dark, to: "laptop", .. } && a.menu.mode != .Popup
-    let _ = update(mut a, .Copied { ok: true, text: "" })
+    copy_answered(mut a, true, "")
     assert seen_at(mut a, 80, 30).contains("✓ Copied PNG dark to laptop")
     // The next one starts there.
     copy_dark(mut a)
@@ -467,7 +467,7 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     assert shown_targets(a) == ["laptop", "", "tower"] && seen_at(mut a, 80, 30).contains("❯ laptop")
     a.asks.clear()
     let _ = tap(mut a, terminal.KEY_ENTER)
-    let _ = update(mut a, .Copied { ok: false, text: "" })
+    copy_answered(mut a, false, "")
     assert seen_at(mut a, 80, 30).contains("no clipboard for pictures on laptop")
     // Escape sends it nowhere, also if the list comes late.
     copy_dark(mut a)
@@ -618,4 +618,77 @@ test "a choice in the menu of a formula never sends a picture that still waits" 
     assert a.machines.is_none() && a.menu.mode == .Popup
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
+}
+
+/// What only the list that has closed could mean.
+fn left_over(a: App) -> str {
+    let out = ""
+    if a.formula.is_some() { out.push(" formula") }
+    if a.machines.is_some() { out.push(" machines") }
+    if a.offer != .None { out.push(" offer") }
+    if !a.providers.is_empty() { out.push(" providers") }
+    if !a.models.is_empty() { out.push(" models") }
+    if !a.copying.is_empty() { out.push(" copying") }
+    if a.awaiting != .Nothing { out.push(" awaiting") }
+    out
+}
+
+/// A formula is there, the list is open, and the user has seen it.
+fn with_list(what: str) -> App fails { pi.FrameError } {
+    let a = drawing()?
+    a.herdr = "t1"
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    match what {
+        "theme" => run(mut a, "/theme")
+        "copy" => run(mut a, "/copy")
+        "login" => {
+            a.menu.choose("Sign in", [])
+            a.awaiting = .Providers
+            offer_providers(mut a, .Some([Provider { name: "p", description: "", aliases: "", models: "", args: [] }]))
+        }
+        "models" => run(mut a, "/model")
+        "fork" => {
+            a.menu.choose("Loading prompts…", [])
+            a.awaiting = .Prompts
+            prompts(mut a, [chat.Prompt { entry: "e", text: "one" }])
+        }
+        "formula" => {
+            let (unit, source) = formula_button(a)
+            let _ = update(mut a, .CopyUnit { unit, source })
+        }
+        _ => {
+            copy_dark(mut a)
+            machines_answer(mut a, ["laptop"], "open")
+        }
+    }
+    a.now += 5_000_000_000
+    a
+}
+
+test "a list that has closed, in whatever way, means nothing for the next" {
+    for what in ["theme", "copy", "login", "models", "fork", "formula", "computers"] {
+        for how in ["escape", "ctrl+c", "letter", "paste", "prompt returns", "enter"] {
+            let a = with_list(what)?
+            assert a.menu.active()
+            match how {
+                "escape" => { let _ = tap(mut a, terminal.KEY_ESCAPE) }
+                "ctrl+c" => { let _ = on_event(mut a, .Key { code: 'c', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, []) }
+                "letter" => { let _ = tap(mut a, 'z') }
+                "paste" => paste_in(mut a, b"zz")
+                "prompt returns" => { if !a.menu.choosing() { set_prompt(mut a, "back") } }
+                _ => { let _ = tap(mut a, terminal.KEY_ENTER) }
+            }
+            let _ = seen_at(mut a, 80, 30)
+            if a.menu.active() { continue }
+            assert "$what, $how:${left_over(a)}" == "$what, $how:"
+            // The next one copies what it says, and to nowhere else.
+            a.asks.clear()
+            let (unit, source) = formula_button(a)
+            let _ = update(mut a, .CopyUnit { unit, source })
+            if a.menu.mode != .Popup { continue }
+            let _ = tap(mut a, terminal.KEY_ENTER)
+            assert "$what, $how:${a.asks.len() == 1 && a.asks[0] is .Copy { text, .. } && text == "x^2"}" == "$what, $how:true"
+        }
+    }
 }

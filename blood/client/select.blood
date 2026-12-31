@@ -137,10 +137,9 @@ fn text_of_key(code: u32, mods: u8) -> str {
 }
 
 fn copy_marked(mut a: App, from: u64, to: u64) {
-    a.sends_to = ""
     // No button in the conversation is for this.
-    a.copy_next = .Some(Copied { unit: 0xffff_ffff_ffff_ffff, source: 0, name: "selection" })
-    a.asks.push(.Copy { text: label.copyable(a.editor.text()[from..to]) })
+    let of: Option<Copied> = .Some(Copied { unit: 0xffff_ffff_ffff_ffff, source: 0, name: "selection" })
+    a.asks.push(.Copy { text: label.copyable(a.editor.text()[from..to]), of })
 }
 
 fn is_chord(ev: terminal.Event, code: u32, mods: u8) -> bool { tui.matches_chord(tui.chord(code, mods), ev) }

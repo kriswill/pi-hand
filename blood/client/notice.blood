@@ -31,8 +31,8 @@ fn copy_words(a: App, c: Copied) -> str {
     // A picture has no letters, and a selection no name.
     let what = if a.copy_size == 0 { c.name.clone() } else if c.name == "selection" { size } else { "${c.name} ($size)" }
     if a.copy_far { return "Sent $what to the terminal’s clipboard" }
-    if a.copy_ok { return if a.copy_here { "✓ Copied $what · only on the computer that runs pi-hand" } else if a.sends_to.is_empty() { "✓ Copied $what to clipboard" } else { "✓ Copied $what to ${a.sends_to}" } }
-    if a.sends_to.is_empty() { "Copy failed · clipboard unavailable" } else { "Copy failed · no clipboard for pictures on ${a.sends_to}" }
+    if a.copy_ok { return if a.copy_here { "✓ Copied $what · only on the computer that runs pi-hand" } else if c.to.is_empty() { "✓ Copied $what to clipboard" } else { "✓ Copied $what to ${c.to}" } }
+    if c.to.is_empty() { "Copy failed · clipboard unavailable" } else { "Copy failed · no clipboard for pictures on ${c.to}" }
 }
 
 fn notice(a: App) -> str {

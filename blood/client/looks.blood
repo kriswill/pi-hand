@@ -1,9 +1,10 @@
 /// `/theme` and `/copy`. Agree with tui/theme.ts and tui/copy.ts.
 namespace client
 
-/// What was copied, for the mark on its button.
+/// What was copied, for the mark on its button, and to which computer. Goes along with the request,
+/// since several can be on their way.
 @derive(std.Eq)
-pub struct Copied { pub unit: u64, pub source: u64, pub name: str }
+pub struct Copied { pub unit: u64, pub source: u64, pub name: str, pub to: str = "" }
 
 const RECEIPT: u64 = 2_500_000_000
 const FAILURE: u64 = 3_500_000_000
@@ -118,7 +119,12 @@ fn formula_at(a: App) -> Option<(u64, u64)> {
 
 /// Before every frame: what is not on the screen must not take the next key.
 fn close_unseen(mut a: App, width: u16, height: u16) {
-    if a.menu.mode != .Popup { return }
+    if a.menu.mode != .Popup {
+        // Text can close one too. What its rows meant goes with it.
+        a.machines = .None
+        a.formula = .None
+        return
+    }
     let seen = can_pop_up(a) && (a.machines.is_some() || formula_at(a).is_some()) && a.menu.rows(width.to_u64(), menu_room(a, height)).any { r => r.selected }
     if !seen { leave_list(mut a) }
 }
@@ -154,11 +160,9 @@ fn copy_formula(mut a: App, i: u64) {
     if at is .Some(now) { f = (now.0, now.1, f.2.clone()) }
     if i == 0 { return start_copy(mut a, f.0, f.1, name, f.2, .Latex) }
     let c = Copied { unit: f.0, source: f.1, name }
-    let ask: Ask = .CopyMaths { tex: f.2.clone(), form: if i == 1 { .Svg } else if i == 2 { .Light } else { .Dark }, to: "" }
+    let ask: Ask = .CopyMaths { tex: f.2.clone(), form: if i == 1 { .Svg } else if i == 2 { .Light } else { .Dark }, to: "", of: c.clone() }
     // As text, it reaches whoever looks.
     if i > 1 { return copy_picture_out(mut a, c, ask) }
-    a.sends_to = ""
-    a.copy_next = .Some(c)
     a.asks.push(ask)
 }
 
@@ -167,11 +171,9 @@ fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str, kind: r
     let c = Copied { unit, source, name: name.clone() }
     if kind == .Image {
         let data = picture_data(a, unit, source, value)
-        return copy_picture_out(mut a, c, .CopyImage { data, to: "" })
+        return copy_picture_out(mut a, c, .CopyImage { data, to: "", of: c.clone() })
     }
-    a.sends_to = ""
-    a.copy_next = .Some(c)
-    a.asks.push(.Copy { text: label.copyable(if kind == .Markdown || kind == .Table { reading.github(value) } else { value }) })
+    a.asks.push(.Copy { text: label.copyable(if kind == .Markdown || kind == .Table { reading.github(value) } else { value }), of: .Some(c) })
 }
 
 /// The file that a unit shows, in Base64. Nothing if it has become another one since.
@@ -191,13 +193,12 @@ fn studio_copied(mut a: App, ok: bool, text: str) {
 }
 
 /// Without a clipboard here, the terminal may have one: over SSH it is on another computer.
-fn copied(mut a: App, ok: bool, text: str) {
-    let c = std.mem.replace(mut a.copy_next, .None)
+fn copied(mut a: App, ok: bool, text: str, c: Copied) {
     // Also when this computer has it: the user may be at another one.
     let sent = (!ok || a.watched_from_afar) && !text.is_empty() && text.len() <= FAR && terminal.write_clipboard_target(mut a.for_terminal, .Clipboard, std.bytes.of_str(text), a.mux)
     a.copy_far = !ok && sent
-    a.copy_here = ok && !sent && a.watched_from_afar && a.sends_to.is_empty()
-    a.copied = move c
+    a.copy_here = ok && !sent && a.watched_from_afar && c.to.is_empty()
+    a.copied = .Some(c.clone())
     a.copy_size = count_chars(text)
     a.copy_ok = ok || a.copy_far
     a.copied_until = a.now + if ok { RECEIPT } else { FAILURE }

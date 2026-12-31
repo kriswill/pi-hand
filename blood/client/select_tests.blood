@@ -15,7 +15,7 @@ fn chosen_text(a: App) -> str { match marked(a) { .Some(m) => a.editor.text()[m.
 /// What the last thing sent to the clipboard was.
 fn sent_copy(a: App) -> str {
     let out = ""
-    for x in a.asks { if x is .Copy { text } { out = text.clone() } }
+    for x in a.asks { if x is .Copy { text, .. } { out = text.clone() } }
     out
 }
 
@@ -100,7 +100,7 @@ test "Ctrl+C copies what is selected, and only then has its usual meaning again"
     assert seen.contains("ctrl+c copies")
     hit(mut a, 'c', CTRL)
     assert sent_copy(a) == "two" && a.editor.text() == "one two" && chosen_text(a) == ""
-    copied(mut a, true, "two")
+    copy_answered(mut a, true, "two")
     assert seen_at(mut a, 80, 30).contains("✓ Copied 3 chars to clipboard")
     hit(mut a, 'c', CTRL)
     assert a.editor.is_empty()

@@ -45,11 +45,10 @@ fn copy_picture_out(mut a: App, c: Copied, ask: Ask) {
 
 /// `to` is empty for the computer that runs this.
 fn send_picture(mut a: App, s: Sending, to: str) {
-    a.sends_to = to.clone()
-    a.copy_next = .Some(s.copied.clone())
+    let of = Copied { to: to.clone(), ..s.copied.clone() }
     a.asks.push(match s.ask {
-        .CopyMaths { tex, form, .. } => .CopyMaths { tex: tex.clone(), form, to: to.clone() }
-        .CopyImage { data, .. } => .CopyImage { data: data.clone(), to: to.clone() }
+        .CopyMaths { tex, form, .. } => .CopyMaths { tex: tex.clone(), form, to: to.clone(), of }
+        .CopyImage { data, .. } => .CopyImage { data: data.clone(), to: to.clone(), of }
         _ => return
     })
 }

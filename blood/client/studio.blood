@@ -95,7 +95,7 @@ fn studio_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
 fn studio_effects(mut a: App) {
     for e in std.mem.take(mut a.studio.effects) {
         match e {
-            .Copy(text) => a.asks.push(.Copy { text: text.clone() })
+            .Copy(text) => a.asks.push(.Copy { text: text.clone(), of: .None })
             .Answer(said) => {
                 // A question that follows an edit comes from this list.
                 a.from_studio = !said.starts_with("back:") && !said.starts_with("preview:")
