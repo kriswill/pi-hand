@@ -32,12 +32,20 @@ fn draw_text(mut v: tui.View<Msg>, key: str, s: tui.TextInputState, hint: str, w
     tui.text_input(mut v, key, mut shown, hint, .{ width: .Fill, height: .Fixed(height.to_u16()) })
 }
 
-/// The same without the cursor, which is out of view.
-fn draw_rows(mut v: tui.View<Msg>, text: str, rows: Vec<field.Row>, top: u64, height: u64) {
+/// The same without the cursor, which is out of view, or at the end of what is selected.
+fn draw_rows(mut v: tui.View<Msg>, text: str, rows: Vec<field.Row>, top: u64, height: u64, from: u64, to: u64, plain: tui.Style, mark: tui.Style) {
     v.col(tui.Box { width: .Fill, height: .Fixed(height.to_u16()) }) { mut v =>
         for i in top..std.num.min(top + height, rows.len()) {
-            let line = as_planned(text[rows[i].start..rows[i].end].clone().replace("\t", " "), v.width_method)
-            v.rich(.{ width: .Fill }) { mut v => v.span(terminal.sanitize(line), tui.Style {}) }
+            let r = rows[i]
+            let a = std.num.clamp(from, r.start, r.end)
+            let b = std.num.clamp(to, a, r.end)
+            // A line end is in it too, also that of an empty line.
+            let over = from <= r.end && to > r.end && text.byte(r.end) == '\n'
+            v.rich(.{ width: .Fill }) { mut v =>
+                for (piece, style) in [(text[r.start..a].clone(), plain), (text[a..b].clone(), mark), ((if over { " " } else { "" }).clone(), mark), (text[b..r.end].clone(), plain)] {
+                    if !piece.is_empty() { v.span(terminal.sanitize(as_planned(piece.replace("\t", " "), v.width_method)), style) }
+                }
+            }
         }
     }
 }

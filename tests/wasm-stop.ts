@@ -78,19 +78,23 @@ async function stopped(key: string) {
     await waitFor("SHELL>");
     keys(command, "Enter");
     await waitFor("READY");
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     await switchedOn(terminal, 0);
-    keys("a draft");
-    await waitFor("a draft");
+    // Refused, it comes back, and with nothing typed there is nothing to undo.
+    const draft = /─\s*› a draft/u;
+    keys("a draft", "Enter");
+    await waitFor(draft);
     await visit(terminal, key, () => {});
-    await waitFor("a draft");
-    keys(" and more");
-    await waitFor("a draft and more");
+    await waitFor(draft);
     // Only the shell hears of it. In the old size the prompt would be below the window.
     await visit(terminal, key, () => resize(60, 14));
-    await waitFor("a draft and more");
+    await waitFor(draft);
     keys("!");
-    await waitFor("a draft and more!");
+    await waitFor("a draft!");
+    // Now it undoes.
+    keys(key);
+    await waitFor("a draft!", true);
+    await waitFor(draft);
     keys("C-c");
     await waitFor("Ask anything");
     keys("C-c");
@@ -134,10 +138,10 @@ async function moving() {
   try {
     await waitFor("SHELL>");
     keys(command, "Enter");
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     await lateMouse(terminal, "\u001a");
     keys("fg", "Enter");
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     await lateMouse(terminal, "C-c");
     keys("echo ended $?", "Enter");
     await waitFor("ended 0");
@@ -156,7 +160,7 @@ async function killed() {
   try {
     await waitFor("SHELL>");
     keys(command, "Enter");
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     keys("\u001a");
     await waitFor("Stopped");
     const from = raw().length;
@@ -214,7 +218,7 @@ async function paused() {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-stop-")));
   const terminal = await open(program(client ?? ""), home, "refuse");
   try {
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     await switchedOn(terminal, 0);
     const from = terminal.raw().length;
     process.kill(terminal.pid, "SIGCONT");

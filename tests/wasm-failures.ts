@@ -75,7 +75,7 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
   async handled({ keys, waitFor, quit }) {
     keys("hello", "Enter");
     await waitFor("TOOK IT");
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     await waitFor("Ask anything");
     await quit(4000);
   },
@@ -273,7 +273,7 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     await waitFor("PI SIGNS IN");
     keys("C-c");
     await waitFor("Sign-in cancelled or incomplete.");
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     const pid = Number(/^auth (\d+)$/m.exec(log())?.[1]);
     assert.throws(() => process.kill(pid, 0), "sign-in still runs");
     // Now the list never comes. Quitting does not wait for it, or leave it behind.
@@ -360,7 +360,7 @@ async function run(client: string, mode: string) {
       await terminal.waitFor("READY");
     }
     // Before that, Enter keeps the prompt.
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     await modes[mode]?.({ ...terminal, quit, log });
   } finally {
     await terminal.close();

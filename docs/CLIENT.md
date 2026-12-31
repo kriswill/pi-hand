@@ -368,20 +368,24 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Queue a follow-up | Alt+Enter (terminal support varies); [Ctrl+Q on Windows and WSL](WINDOWS.md#follow-ups-and-new-lines) |
 | Review, cancel, edit or reorder waiting prompts | ↑ with an empty editor, or click the count ([details](#waiting-prompts)) |
 | Open the [Context Studio](#review-working-context) and keep the draft | F7, or click the `context` meter |
-| Copy selected text | Release the mouse after dragging. On Windows, Ctrl+C copies it again and [does nothing else](WINDOWS.md#copy-and-stop) |
+| Copy selected text | Release the mouse after dragging (not in the prompt with `--wasm`, see below). On Windows, Ctrl+C copies it again and [does nothing else](WINDOWS.md#copy-and-stop) |
 | Get back a draft cleared with Ctrl+C (not on Windows) | ↑ with an empty editor |
 | Add a line | Ctrl+J, or Shift+Enter if your terminal distinguishes it from Enter (otherwise it submits) |
 | Copy original content | Click ⧉ or type `/copy` |
 | Expand a tool group or long script | Click its row; Ctrl+O toggles all |
 | Navigate | Mouse wheel, Page Up/Down, End |
 | Look around in a long prompt (with `--wasm`) | Mouse wheel over the prompt, its scroll bar, Alt+Page Up/Down. The cursor stays, and typing goes back to it |
+| Select in the prompt (with `--wasm`) | Drag over it; double click for a word, triple click for a line; or Shift with the arrows, Home, End and Page Up/Down. Ctrl+Shift or Alt+Shift with ← → goes by words, Ctrl+Shift+Home/End to the start and the end. Ctrl+A selects everything |
+| Cut, copy and paste in the prompt (with `--wasm`) | Ctrl+X, Ctrl+C, Ctrl+V. Typing, pasting and deleting replace what is selected. Without a selection, Ctrl+C keeps its usual meaning |
+| Undo and redo in the prompt (with `--wasm`) | Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z), a word at a time. On macOS and Linux, Ctrl+Z suspends the client once nothing is left to undo |
+| Delete a word in the prompt (with `--wasm`) | Alt or Ctrl with Backspace or Delete |
 | Preview a local image without attaching it | `/preview PATH`, then Ctrl+P to open or Esc to cancel |
 | Choose a Markdown chart from a reply | `/preview`, filter and press Enter, then review the path and press Ctrl+P |
 | Add PNG, JPEG, GIF or WebP images (four maximum, 10 MiB combined) | `/image PATH` (local path, including `~/`) |
 | Paste a clipboard image | Ctrl+V (Wayland PNG via `wl-paste`, otherwise Pi’s native clipboard if available) |
 | Review a pasted image path | Ctrl+A to stage, Ctrl+T for literal text, Esc to discard |
-| Discard staged images | `/detach 2` removes image #2, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition ([Ctrl+Z on native Windows](WINDOWS.md#undo)) |
-| Undo an edit in the prompt | Ctrl+_ or Ctrl+-; [Ctrl+Z on native Windows](WINDOWS.md#undo) |
+| Discard staged images | `/detach 2` removes image #2, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition ([Ctrl+Z on native Windows](WINDOWS.md#undo) and with `--wasm`) |
+| Undo an edit in the prompt | Ctrl+_ or Ctrl+-; [Ctrl+Z on native Windows](WINDOWS.md#undo) and with `--wasm` |
 | Recover a draft held while you were typing | `/recover` with an empty editor and no staged image; `/recover parked` for one from another session |
 | Start another session when idle | `/new` |
 | Session overview, including while busy | `/status` |
@@ -390,6 +394,8 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Local help | `/help` |
 
 The standalone client distinguishes image bytes from *text* pasted by terminals such as Herdr. A bracketed paste containing one absolute path, `./` or `../` path or local `file:///` URL with a supported image suffix offers a choice. No file is opened until you select **attach** with the full path visible. The preview uses percent escapes (`%20` for a space, `%25` for `%`) so wrapping cannot hide part of a filename. Enter does not approve. Typed paths, captions containing a path and `/image` arguments keep their ordinary text behavior. If the terminal intercepts Ctrl+V or doesn't mark pastes, use `/image PATH` instead.
+
+**Some terminals keep these keys.** Windows Terminal uses Ctrl+Shift with Home, End, ↑ and ↓, and Alt+Shift with the arrows, for itself. On a Mac, Ghostty and Herdr keep ⌘C and ⌘V, so use Ctrl there too; where a terminal passes ⌘ on, ⌘C, ⌘X, ⌘Z, ⇧⌘Z and ⌘ with the arrows work as well. Home goes to the start of the line, since Ctrl+A selects everything.
 
 **Preview is local.** Markdown never opens a file automatically. `/preview` lists up to 12 distinct local Markdown image paths from the latest settled reply containing `![`. It skips code samples and network URLs and resolves relative paths from the launch directory. `/preview PATH` also works for local images not referenced in Markdown. Both require a separate Ctrl+P with the complete escaped path visible, and load at most 10 MiB. The preview is a local transcript row, not a Pi message. It doesn't attach the picture, replace your staged images or survive a transcript rebuild. Review the path before opening, including links outside your project.
 

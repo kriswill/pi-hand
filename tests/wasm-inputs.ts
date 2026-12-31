@@ -53,7 +53,7 @@ async function during(
     { cols: 110, rows: 40 },
   );
   try {
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     await scene(terminal);
     terminal.leave();
     assert.equal(await terminal.exit(8000), 0);
@@ -124,7 +124,7 @@ async function look(terminal: NativeTerminal) {
   fixture.reply = "See ![it](my%20chart.png)";
   keys("Show it", "Enter");
   await waitFor("See it");
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
   await command(terminal, "/preview");
   await waitFor("Local preview only");
   keys("Enter");
@@ -172,7 +172,7 @@ const scenes: Record<string, () => Promise<void>> = {
       await waitFor("localtest/fixture", true);
       keys("Enter");
       await waitFor("Model: localtest/thinker");
-      await waitFor("? for shortcuts");
+      await waitFor("? keys");
       await command(terminal, "/effort");
       await waitFor("Reasoning effort");
       keys("high");
@@ -183,7 +183,7 @@ const scenes: Record<string, () => Promise<void>> = {
       fixture.reply = "THOUGHT";
       keys("Hello", "Enter");
       await waitFor("THOUGHT");
-      await waitFor("? for shortcuts");
+      await waitFor("? keys");
       assert.equal(lastModel(), "thinker");
     });
     assert.ok(!existsSync(preference));
@@ -192,7 +192,7 @@ const scenes: Record<string, () => Promise<void>> = {
       await terminal.waitFor("remember for future pi-hand launches");
       terminal.keys("thinker", "Enter");
       await terminal.waitFor("Model: localtest/thinker");
-      await terminal.waitFor("? for shortcuts");
+      await terminal.waitFor("? keys");
     });
     assert.deepEqual(objectJSON(readFileSync(preference, "utf8")), {
       provider: "localtest",
@@ -212,7 +212,7 @@ const scenes: Record<string, () => Promise<void>> = {
     );
     await during([], async ({ waitFor }) => {
       await waitFor("Saved model unavailable.");
-      await waitFor(/fixture · off +\? for/u);
+      await waitFor(/fixture · off +context/u);
     });
   },
   /** The model asks for a choice and for words, and an extension for a line. */
@@ -240,7 +240,7 @@ const scenes: Record<string, () => Promise<void>> = {
       await waitFor("❯ 2. Split");
       keys("Enter");
       await waitFor("THANKS");
-      await waitFor("? for shortcuts");
+      await waitFor("? keys");
       requests.length = 0;
       fixture.bashCall = ask({ text: "What is missing?" });
       keys("Go on", "Enter");
@@ -250,7 +250,7 @@ const scenes: Record<string, () => Promise<void>> = {
       await waitFor("a footer");
       keys("Enter");
       await waitFor("You: a footer");
-      await waitFor("? for shortcuts");
+      await waitFor("? keys");
       const sent = JSON.stringify(requests.at(-1));
       assert.match(sent, /User answer: Split/u);
       assert.match(sent, /User answer: a footer/u);
@@ -285,7 +285,7 @@ const scenes: Record<string, () => Promise<void>> = {
       fixture.reply = "SEEN";
       keys("What did it say?", "Enter");
       await waitFor("SEEN");
-      await waitFor("? for shortcuts");
+      await waitFor("? keys");
       const sent = JSON.stringify(requests.at(-1));
       assert.match(sent, /SHARED/u);
       assert.doesNotMatch(sent, /PRIVATE|PRI''VATE/u);
@@ -325,7 +325,7 @@ const scenes: Record<string, () => Promise<void>> = {
       await waitFor("[3 queued] ↑ review");
       release();
       await waitFor("queued]", true);
-      await waitFor("? for shortcuts");
+      await waitFor("? keys");
       await requested("follow one");
       const half = "follow three and a half";
       const said = inOrder("Begin", "steer this", half, "follow one");
@@ -355,7 +355,7 @@ const scenes: Record<string, () => Promise<void>> = {
       await waitFor("gamma three");
       keys("Enter");
       await waitFor("queued", true);
-      await waitFor("? for shortcuts");
+      await waitFor("? keys");
       await requested("beta two");
       inOrder("gamma three", "alpha one", "beta two");
     });
@@ -400,7 +400,7 @@ const scenes: Record<string, () => Promise<void>> = {
       await waitFor("Sending…");
       keys("Escape");
       await waitFor("Sending…", true);
-      await waitFor("? for shortcuts");
+      await waitFor("? keys");
       // Long enough for one that should not have gone.
       await Bun.sleep(700);
       assert.ok(!JSON.stringify(requests).includes("follow"));
@@ -447,7 +447,7 @@ const scenes: Record<string, () => Promise<void>> = {
         keys("Enter");
         await waitFor("PICTURES SEEN");
         await waitFor("Attached:", true);
-        await waitFor("? for shortcuts");
+        await waitFor("? keys");
         assert.equal(pictures(), windows ? 2 : 3);
         await command(terminal, "/image nothing.png");
         await waitFor("Image not found: nothing.png");
@@ -460,7 +460,7 @@ const scenes: Record<string, () => Promise<void>> = {
         fixture.reply = "LAST";
         keys("Go on", "Enter");
         await waitFor("LAST");
-        await waitFor("? for shortcuts");
+        await waitFor("? keys");
       },
       more,
     );

@@ -62,7 +62,7 @@ async function during(
     { cols: 100, rows: 40 },
   );
   try {
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     await scene(terminal);
     terminal.leave();
     assert.equal(await terminal.exit(8000), 0);
@@ -91,7 +91,7 @@ async function ask({ keys, waitFor }: NativeTerminal) {
   fixture.reply = String.raw`$$\frac{a}{b}$$`;
   keys("Explain", "Enter");
   await waitFor("Worked for");
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
 }
 
 /** On this computer: PNG files. */
@@ -138,6 +138,51 @@ async function away(terminal: NativeTerminal) {
   await terminal.waitFor("Sent markdown to the terminal’s clipboard");
   const math = String.raw`\frac{a}{b}`;
   assert.equal(copied(terminal), `\`\`\`math\n${math}\n\`\`\``);
+  await edit(terminal);
+}
+
+/** Selects in the prompt, with the keys and the mouse, then cuts, copies, undoes and redoes.
+ * Only over SSH: elsewhere, text goes to the real clipboard of a Mac. */
+async function edit(terminal: NativeTerminal) {
+  const { keys, screen, waitFor } = terminal;
+  const prompt = /›.*/gu;
+  const wordBack = "\u001b[1;6D";
+  const at = (kind: string, column: number, end = "M") => {
+    const row = screen()
+      .split("\n")
+      .findLastIndex((line) => line.startsWith("› "));
+    return `\u001b[<${kind};${column + 1};${row + 1}${end}`;
+  };
+  keys("one two");
+  await waitFor("› one two");
+  keys(wordBack);
+  await waitFor("ctrl+c copies");
+  keys("\u0018");
+  await waitFor("Sent selection");
+  assert.equal(copied(terminal), "two");
+  assert.equal(screen().match(prompt)?.at(-1)?.trimEnd(), "› one");
+  keys("\u001a");
+  await waitFor("› one two");
+  keys("\u0019");
+  await waitFor("› one two", true);
+  keys("\u001a");
+  await waitFor("› one two");
+  await waitFor("Sent selection", true);
+  // From the second letter to the fifth.
+  keys(at("0", 3), at("32", 6), at("0", 6, "m"));
+  await waitFor("ctrl+c copies");
+  // Such a terminal reports the Ctrl key by itself first.
+  keys("\u001b[57442;5u\u001b[99;5u");
+  await waitFor("Sent selection");
+  assert.equal(copied(terminal), "ne t");
+  await waitFor("› one two");
+  keys("\u001b[1;2H", "2");
+  await waitFor("› 2wo");
+  // Ctrl+A selects everything.
+  keys("\u0001", "z");
+  await waitFor(/› z\s*\n/u);
+  terminal.clear();
+  await waitFor("Ask anything");
 }
 
 /** herdr knows four computers. One cannot take a picture, one never answers, and one is gone.

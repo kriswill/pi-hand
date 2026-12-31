@@ -60,7 +60,7 @@ async function session(command: Array<string>) {
   let resume = "";
   await during(start(), async (terminal) => {
     const { keys, waitFor, exit, raw } = terminal;
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     keys("a first question");
     await waitFor("a first question");
     keys("Enter");
@@ -84,14 +84,14 @@ async function session(command: Array<string>) {
   });
   await during(start("--resume", resume), async ({ waitFor, exit, leave }) => {
     await waitFor("a first question");
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     leave();
     assert.equal(await exit(8000), 0);
   });
   // Without a session, Pi's ways to sign in.
   await during(start(), async (terminal) => {
     const { waitFor, keys, exit, leave } = terminal;
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     await enter(terminal, "/login");
     await waitFor(/❯ .*[Aa]nthropic/u);
     keys("Escape");
@@ -114,7 +114,7 @@ async function demo(command: Array<string>) {
     const end = "All three layouts fit";
     await waitFor("local demo");
     await waitFor(end, false, 30_000);
-    await waitFor("? for shortcuts");
+    await waitFor("? keys");
     await enter(terminal, "demo");
     await waitFor("Attached: checks.png");
     assert.ok(!screen().includes(end), "it goes on in the same session");

@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
-import { nativeTerminal, removeFolder } from "./wasm-terminal.ts";
+import { idle, nativeTerminal, removeFolder } from "./wasm-terminal.ts";
 import { required } from "./required.ts";
 
 process.env.PI_HAND_TEST_BIN = process.execPath;
@@ -107,7 +107,7 @@ async function reloaded(title: string) {
   await waitFor(title, false, 40_000);
   await waitFor("Reloaded · built in");
   await waitFor("REPLY ONE");
-  await waitFor(/\? for shortcuts/u);
+  await waitFor(idle);
   // From Pi's own times: the client that saw the run has gone.
   await waitFor(/✓ Worked for \d[^]*╭─ ! echo SHELL/u);
 }
@@ -115,11 +115,11 @@ try {
   await waitFor("Do you trust this folder?", false, 30_000);
   await terminal.press("2", "❯ 2. ");
   await terminal.press("Enter", "Do you trust this folder?", true);
-  await waitFor("? for shortcuts", false, 30_000);
+  await waitFor("? keys", false, 30_000);
   fixture.reply = "REPLY ONE";
   keys("one", "Enter");
   await waitFor("REPLY ONE");
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
 
   // It comes after the run, also in the next client.
   keys("!echo SHELL", "Enter");
@@ -190,7 +190,7 @@ try {
   const trap = "    let none: Vec<u64> = []\n    let _ = none[3]\n";
   edit("blood/client/opening.blood", start, `${trap}${start}`);
   await waitFor("This is the one before.", false, 40_000);
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
   await waitFor("REPLY TWO");
   edit("blood/client/opening.blood", trap, "");
   await reloaded("FIFTH CLIENT");
@@ -208,7 +208,7 @@ try {
   await waitFor("Build failed.", false, 40_000);
   edit("tui/wasm-client.ts", "  oops(;\n", "");
   await waitFor("Restarted", false, 40_000);
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
   await waitFor("REPLY TWO");
 
   step("client died");

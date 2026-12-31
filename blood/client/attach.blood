@@ -256,7 +256,7 @@ fn offer_key(mut a: App, ev: terminal.Event) {
         load(mut a, o.path, false)
     } else if tui.matches_chord(tui.chord('t', terminal.MOD_CTRL), ev) {
         a.offered = .None
-        if a.editor.paste(o.raw) { edited(mut a, false) }
+        if put_paste(mut a, o.raw) { edited(mut a, false) }
     }
 }
 

@@ -76,7 +76,7 @@ fn deliver(mut a: App, wanted: str, text: [u8]) -> tui.Action {
         return .Redraw
     }
     // The prompt is still there, under what has opened.
-    if a.editor.paste(pasted_text(text)) { edited(mut a, false) }
+    if put_paste(mut a, pasted_text(text)) { edited(mut a, false) }
     .Redraw
 }
 

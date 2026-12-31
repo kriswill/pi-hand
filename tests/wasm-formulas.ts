@@ -80,7 +80,7 @@ async function during(
     { cols: 100, rows: 30 },
   );
   try {
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     await scene(terminal);
     terminal.keys("\u001b[F");
     terminal.leave();
@@ -95,7 +95,7 @@ async function during(
 async function ask(terminal: NativeTerminal) {
   terminal.keys("Explain", "Enter");
   await terminal.waitFor("Worked for");
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor("? keys");
 }
 /** Until the client has said nothing for a while. It must not go on by itself. */
 async function rest(terminal: NativeTerminal) {

@@ -32,6 +32,9 @@ pub fn Palette.new(light: bool, accent: Rgb, ground: Option<Rgb>) -> Palette {
     Palette { light, ground: ground ?? background, accent: readable(accent, ground ?? background), background, panel: if light { rgb(231, 234, 239) } else { rgb(38, 38, 38) } }
 }
 
+/// Behind selected text: enough of the accent to see it, and little enough to read on.
+pub fn Palette.selection(p: Palette) -> Rgb { rgb(mixed(p.accent.r, p.ground.r.to_f64(), 65), mixed(p.accent.g, p.ground.g.to_f64(), 65), mixed(p.accent.b, p.ground.b.to_f64(), 65)) }
+
 pub fn Palette.color(p: Palette, i: ink.Ink) -> Rgb {
     if p.light {
         return match i {

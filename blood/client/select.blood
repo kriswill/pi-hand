@@ -1,0 +1,256 @@
+/// Text that is selected in the prompt, with the keys or the mouse, and what is done with it.
+/// Blood's field knows only a cursor. The selection goes from where it was started to there.
+namespace client
+
+/// Where it was started. It ends with any change of the text.
+@derive(Copy)
+struct Anchor { at: u64, rev: u64, len: u64 }
+
+/// What the mouse has been pressed on: a letter, by the second click a word, by the third a line.
+/// With any change of the text that is over too.
+@derive(Copy)
+struct Pick { held: bool, moved: bool, col: u64, row: u64, clicks: u64, until: u64, from: u64, to: u64, rev: u64, len: u64 }
+
+fn Pick.none() -> Pick { Pick { held: false, moved: false, col: 0, row: 0, clicks: 0, until: 0, from: 0, to: 0, rev: 0, len: 0 } }
+
+/// Two clicks within this are a double click.
+const DOUBLE: u64 = 400_000_000
+
+/// All that can be held down with a key. The rest are locks.
+const HELD: u8 = 63
+
+/// Shift, Ctrl and the like by themselves, which some terminals report as keys.
+fn is_modifier(code: u32) -> bool { (code >= 57358 && code <= 57360) || (code >= 57441 && code <= 57454) }
+
+/// Whether keys and clicks are for the prompt itself.
+fn in_prompt(a: App) -> bool { a.chat.asked.is_none() && !a.waiting.open && !a.waiting.adrift && a.offered.is_none() && a.menu.mode != .Popup }
+
+fn anchored(a: App) -> Option<u64> { if a.anchor is .Some(x) && x.rev == a.editor.rev() && x.len == a.editor.text().len() { .Some(x.at) } else { .None } }
+
+/// What is selected, if that is anything.
+fn marked(a: App) -> Option<(u64, u64)> {
+    let at = anchored(a)?
+    let caret = a.editor.caret()
+    if at == caret || !in_prompt(a) { .None } else { .Some((std.num.min(at, caret), std.num.max(at, caret))) }
+}
+
+fn anchor_at(mut a: App, at: u64) { a.anchor = .Some(Anchor { at, rev: a.editor.rev(), len: a.editor.text().len() }) }
+
+/// Blood's field has no way to say where the cursor goes, only keys: first by lines, then by
+/// words, and by letters for the rest.
+fn go_to(mut s: tui.TextInputState, to: u64) {
+    for size in 0..3u64 {
+        while s.caret() != to {
+            let before = s.caret()
+            let ahead = before < to
+            let mods = if size == 1 { terminal.MOD_CTRL } else { 0 }
+            let _ = s.handle_key(tui.KeyEvent { code: if size == 0 { if ahead { terminal.KEY_DOWN } else { terminal.KEY_UP } } else if ahead { terminal.KEY_RIGHT } else { terminal.KEY_LEFT }, mods })
+            if s.caret() == before || (s.caret() < to) != ahead { break }
+        }
+    }
+}
+
+fn is_motion(code: u32) -> bool { code == terminal.KEY_LEFT || code == terminal.KEY_RIGHT || code == terminal.KEY_UP || code == terminal.KEY_DOWN || code == terminal.KEY_HOME || code == terminal.KEY_END || code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN }
+
+/// A row up or down. Beyond the first and the last there is the start and the end.
+fn go_row(mut a: App, up: bool) {
+    if !step_row(mut a.editor, if up { terminal.KEY_UP } else { terminal.KEY_DOWN }, 0, prompt_room(a, a.width)) { go_to(mut a.editor, if up { 0 } else { a.editor.text().len() }) }
+}
+
+/// Moves the cursor. `held` is without Shift. False if the key means nothing here.
+fn go(mut a: App, code: u32, held: u8) -> bool {
+    let back = code == terminal.KEY_LEFT || code == terminal.KEY_UP || code == terminal.KEY_HOME || code == terminal.KEY_PAGE_UP
+    let across = code == terminal.KEY_LEFT || code == terminal.KEY_RIGHT
+    let ends = code == terminal.KEY_HOME || code == terminal.KEY_END
+    let rows = code == terminal.KEY_UP || code == terminal.KEY_DOWN
+    // Command on a Mac: arrows to the ends of the line and of the text.
+    if held == terminal.MOD_SUPER && across || held == 0 && ends {
+        let _ = a.editor.handle_key(tui.KeyEvent { code: if back { terminal.KEY_HOME } else { terminal.KEY_END } })
+        return true
+    }
+    if held == terminal.MOD_SUPER && rows || held == terminal.MOD_CTRL && ends {
+        go_to(mut a.editor, if back { 0 } else { a.editor.text().len() })
+        return true
+    }
+    if across && (held == 0 || held == terminal.MOD_CTRL || held == terminal.MOD_ALT) {
+        let _ = a.editor.handle_key(tui.KeyEvent { code, mods: held })
+        return true
+    }
+    if held != 0 { return false }
+    let (_, seen) = prompt_size(a)
+    for i in 0..if rows { 1 } else { std.num.max(less(seen, 1), 1) } { go_row(mut a, back) }
+    true
+}
+
+/// A key that moves the cursor, where a selection is started, grows, or ends.
+fn motion_key(mut a: App, code: u32, held: u8) -> bool {
+    if held & terminal.MOD_SHIFT != 0 {
+        // Then the page keys are for the conversation.
+        if a.editor.is_empty() { return false }
+        let from = anchored(a) ?? a.editor.caret()
+        if !go(mut a, code, held & ~terminal.MOD_SHIFT) { return false }
+        anchor_at(mut a, from)
+        look(mut a, false)
+        return true
+    }
+    let had = marked(a)
+    // The page keys go through the conversation, and leave the prompt as it is.
+    if code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN { return false }
+    let far = held == terminal.MOD_SUPER || (held == terminal.MOD_CTRL && (code == terminal.KEY_HOME || code == terminal.KEY_END))
+    if had is .Some(m) && held == 0 && code != terminal.KEY_HOME && code != terminal.KEY_END {
+        let back = code == terminal.KEY_LEFT || code == terminal.KEY_UP
+        go_to(mut a.editor, if back { m.0 } else { m.1 })
+        // ← and → only end it.
+        if code == terminal.KEY_UP || code == terminal.KEY_DOWN { go_row(mut a, back) }
+    } else if !far || a.editor.is_empty() || !go(mut a, code, held) {
+        a.anchor = .None
+        return false
+    }
+    a.anchor = .None
+    look(mut a, false)
+    true
+}
+
+/// Puts text where the selection is, or the cursor. One step to undo.
+fn put_text(mut a: App, text: str) -> bool {
+    let .Some(m) = marked(a) else { return a.editor.insert(text) }
+    a.anchor = .None
+    // The same text again is no change for Blood, but the cursor goes behind it.
+    if !a.editor.replace_range(m.0, m.1, text) { go_to(mut a.editor, m.1) }
+    true
+}
+
+fn put_paste(mut a: App, text: str) -> bool {
+    if marked(a).is_none() { return a.editor.paste(text) }
+    // Blood takes out what a terminal must not get.
+    let clean = tui.TextInputState.multiline()
+    let _ = clean.paste(text)
+    // An empty paste may stand for a picture. It takes nothing away.
+    !clean.is_empty() && put_text(mut a, clean.text())
+}
+
+/// What a key writes. Nothing for one that does something else.
+fn text_of_key(code: u32, mods: u8) -> str {
+    let s = tui.TextInputState.multiline()
+    let _ = s.handle_key(tui.KeyEvent { code, mods })
+    s.text()
+}
+
+fn copy_marked(mut a: App, from: u64, to: u64) {
+    a.sends_to = ""
+    // No button in the conversation is for this.
+    a.copy_next = .Some(Copied { unit: 0xffff_ffff_ffff_ffff, source: 0, name: "selection" })
+    a.asks.push(.Copy { text: label.copyable(a.editor.text()[from..to]) })
+}
+
+fn is_chord(ev: terminal.Event, code: u32, mods: u8) -> bool { tui.matches_chord(tui.chord(code, mods), ev) }
+
+/// Those with Ctrl, those of a Mac if the terminal lets them through, and the old ones of Windows.
+fn copies_text(ev: terminal.Event) -> bool { is_chord(ev, 'c', terminal.MOD_CTRL) || is_chord(ev, 'c', terminal.MOD_CTRL | terminal.MOD_SHIFT) || is_chord(ev, 'c', terminal.MOD_SUPER) || is_chord(ev, terminal.KEY_INSERT, terminal.MOD_CTRL) }
+
+fn cuts_text(ev: terminal.Event) -> bool { is_chord(ev, 'x', terminal.MOD_CTRL) || is_chord(ev, 'x', terminal.MOD_SUPER) || is_chord(ev, terminal.KEY_DELETE, terminal.MOD_SHIFT) }
+
+/// Deletes a word, or with Command to the start of the line. False if there is none.
+fn delete_more(mut a: App, code: u32, held: u8) -> bool {
+    let before = a.editor.rev()
+    let by_word = held == terminal.MOD_CTRL || held == terminal.MOD_ALT
+    if code == terminal.KEY_BACKSPACE && (by_word || held == terminal.MOD_SUPER) {
+        let _ = a.editor.handle_key(tui.KeyEvent { code: if by_word { 'w' } else { 'u' }, mods: terminal.MOD_CTRL })
+        return a.editor.rev() != before
+    }
+    if code != terminal.KEY_DELETE || !by_word { return false }
+    let from = a.editor.caret()
+    let _ = a.editor.handle_key(tui.KeyEvent { code: terminal.KEY_RIGHT, mods: terminal.MOD_CTRL })
+    // From its end, so that undoing puts the cursor back before it.
+    a.editor.replace_range(a.editor.caret(), from, "")
+}
+
+/// What takes the place of the selection, or only takes it away.
+fn replacing_key(mut a: App, code: u32, mods: u8) -> bool {
+    let held = mods & HELD
+    let deletes = code == terminal.KEY_BACKSPACE || code == terminal.KEY_DELETE
+    if marked(a).is_none() {
+        if !deletes || held == 0 || !delete_more(mut a, code, held) { return false }
+    } else {
+        let text = if deletes { "" } else { text_of_key(code, mods) }
+        if !deletes && text.is_empty() { return false }
+        let _ = put_text(mut a, text)
+    }
+    edited(mut a, true)
+    true
+}
+
+/// A key for editing the prompt. False if it is for something else.
+fn edit_key(mut a: App, ev: terminal.Event) -> bool {
+    let .Key { code, mods, .. } = ev else { return false }
+    if !in_prompt(a) || is_later(a, ev) { return false }
+    let held = mods & HELD
+    if marked(a) is .Some(m) {
+        if code == terminal.KEY_ESCAPE && held == 0 {
+            a.anchor = .None
+            return true
+        }
+        let cuts = cuts_text(ev)
+        if cuts || copies_text(ev) {
+            copy_marked(mut a, m.0, m.1)
+            if cuts {
+                let _ = put_text(mut a, "")
+                edited(mut a, false)
+            }
+            // Then Ctrl+C has its usual meaning again.
+            a.anchor = .None
+            return true
+        }
+    }
+    // Not the start of the line, as in a shell: Home does that.
+    if is_chord(ev, 'a', terminal.MOD_CTRL) || is_chord(ev, 'a', terminal.MOD_SUPER) {
+        go_to(mut a.editor, a.editor.text().len())
+        anchor_at(mut a, 0)
+        look(mut a, false)
+        return true
+    }
+    if history_key(mut a, ev) { return true }
+    if is_motion(code) { return motion_key(mut a, code, held) }
+    replacing_key(mut a, code, mods)
+}
+
+/// The letter under the mouse. Above and below the prompt it is one of the next row.
+fn letter_under(a: App, col: u64, row: u64) -> (u64, u64) {
+    let text = a.editor.text()
+    let wrapped = field.wrap(text, field_room(prompt_room(a, a.width)))
+    let (_, rows) = prompt_size(a)
+    let top = prompt_first(a, wrapped, rows)
+    let i = if row < a.prompt_at { less(top, 1) } else { std.num.min(top + std.num.min(row - a.prompt_at, rows), less(wrapped.len(), 1)) }
+    field.letter_at(text, wrapped[i], less(col, if in_shell(a) { 0 } else { 2 }))
+}
+
+/// The mouse in the text of the prompt. False if this was for something else.
+fn pick_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
+    if kind == terminal.MOUSE_PRESS { a.pick.held = false }
+    if !in_prompt(a) || a.editor.is_empty() { return false }
+    if kind == terminal.MOUSE_PRESS && button == 0 && row >= a.prompt_at && row < a.prompt_at + editor_rows(a, a.height) {
+        let (from, to) = letter_under(a, col, row)
+        let p = a.pick
+        let clicks = if a.now < p.until && p.col == col && p.row == row { p.clicks % 3 + 1 } else { 1 }
+        let text = a.editor.text()
+        let of = if clicks == 1 { (from, to) } else if clicks == 2 { field.word_at(text, from) } else { field.line_at(text, from) }
+        a.pick = Pick { held: true, moved: false, col, row, clicks, until: a.now + DOUBLE, from: of.0, to: of.1, rev: a.editor.rev(), len: text.len() }
+        go_to(mut a.editor, if clicks == 1 { from } else { of.1 })
+        a.anchor = .None
+        if clicks > 1 { anchor_at(mut a, of.0) }
+        look(mut a, false)
+        return true
+    }
+    if kind != terminal.MOUSE_DRAG || !a.pick.held { return false }
+    let p = a.pick
+    if p.rev != a.editor.rev() || p.len != a.editor.text().len() { return false }
+    if !p.moved && p.col == col && p.row == row { return true }
+    a.pick.moved = true
+    // The letters at both ends are in it, as where a terminal selects.
+    let (from, to) = letter_under(a, col, row)
+    let ahead = from >= p.from
+    go_to(mut a.editor, if ahead { std.num.max(to, p.to) } else { from })
+    anchor_at(mut a, if ahead { p.from } else { p.to })
+    look(mut a, false)
+    true
+}

@@ -66,7 +66,7 @@ async function during(
     { cols: 110, rows: 40 },
   );
   try {
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     await scene(terminal);
     terminal.leave();
     assert.equal(await terminal.exit(8000), 0);
@@ -87,7 +87,7 @@ async function say(terminal: NativeTerminal, mark: string) {
   await terminal.waitFor(mark);
   terminal.keys("Enter");
   await terminal.waitFor(`REPLY-${next}`);
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor("? keys");
 }
 const compactions = (file: string) =>
   count(readFileSync(join(home, file), "utf8"), '"type":"compaction"');
@@ -110,7 +110,7 @@ async function succeeds(terminal: NativeTerminal) {
   release();
   await waitFor(done);
   await waitFor("REPLY-3");
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
   assert.equal(count(screen(), "Context compacted"), 1);
   assert.equal(summaries.length, 1, "one summary");
   assert.ok(required(summaries[0]).includes("KEEP_THE_VALVES"));
@@ -126,7 +126,7 @@ async function recovers(terminal: NativeTerminal) {
   model.fails = true;
   await enter(terminal, "/compact");
   await waitFor("Synthetic summary failure");
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
   assert.equal(count(screen(), "Synthetic summary failure"), 1);
   model.fails = false;
   const release = hold("summary");
@@ -142,7 +142,7 @@ async function recovers(terminal: NativeTerminal) {
   assert.equal(prompts.length, 2, "the prompt still waits");
   await enter(terminal, "NOW");
   await waitFor("REPLY-4");
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
   const last = required(prompts.at(-1)).wire;
   assert.ok(last.indexOf("NOW") < last.indexOf("LATER"));
 }
@@ -153,7 +153,7 @@ async function automatic(terminal: NativeTerminal) {
   await terminal.waitFor("BETA");
   terminal.keys("Enter");
   await terminal.waitFor(done);
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor("? keys");
   assert.equal(count(terminal.screen(), "Context compacted"), 1);
   assert.equal(compactions("automatic.jsonl"), 1);
 }

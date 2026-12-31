@@ -17,7 +17,7 @@ import { visibleWidth } from "@earendil-works/pi-tui";
 import { isolatedEnv } from "../tui/platform.ts";
 import { user } from "./context-fixture.ts";
 import { program } from "../dev/client-program.ts";
-import { nativeTerminal, removeFolder } from "./wasm-terminal.ts";
+import { idle, nativeTerminal, removeFolder } from "./wasm-terminal.ts";
 import type { NativeTerminal } from "./wasm-terminal.ts";
 import { required } from "./required.ts";
 
@@ -60,7 +60,7 @@ async function during(
     { cols: 106, rows: 46 },
   );
   try {
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     await scene(terminal);
     terminal.leave();
     assert.equal(await terminal.exit(8000), 0);
@@ -84,7 +84,7 @@ async function say({ keys, waitFor }: NativeTerminal, text: string) {
   await waitFor(text);
   keys("Enter");
   await waitFor(`END-${text}`);
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
 }
 /** A question whose first answer is No, then its Yes. */
 async function yes({ keys, waitFor }: NativeTerminal, question: string) {
@@ -97,9 +97,12 @@ async function open({ keys, waitFor }: NativeTerminal) {
   keys("\u001b[18~");
   await waitFor(list);
 }
-async function close(terminal: NativeTerminal) {
+async function close(
+  terminal: NativeTerminal,
+  mark: string | RegExp = "? keys",
+) {
   await click(terminal, "Esc Close");
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor(mark);
 }
 const sent = () => JSON.stringify(requests.at(-1)?.messages);
 
@@ -145,7 +148,7 @@ async function omits(terminal: NativeTerminal) {
   keys("d");
   await yes(terminal, "Omit ‹");
   await waitFor("Working: Omitted");
-  await close(terminal);
+  await close(terminal, idle);
   await waitFor("a draft");
   // What the edits did stays in the conversation.
   assert.match(
@@ -153,7 +156,8 @@ async function omits(terminal: NativeTerminal) {
     /◆ You edited the context · ~\d+ → ~\d+ message tokens/u,
   );
   assert.equal(requests.length, before);
-  terminal.clear();
+  // Just after the Studio, keys count for nothing yet: all of it, and away with it.
+  await terminal.press("\u0001\u007f", "? keys");
   await say(terminal, "third");
   assert.doesNotMatch(sent(), /ORIGINAL_MARK/u);
 }
@@ -224,7 +228,7 @@ const scenes: Record<string, () => Promise<void>> = {
         const [, code = ""] = /\/undo ([0-9a-f]{12})/u.exec(screen()) ?? [];
         await enter(`/undo ${code}`, "Displaced version:");
         assert.equal(readFileSync(file, "utf8"), "before\n");
-        await enter("/new", "? for shortcuts");
+        await enter("/new", "? keys");
         assert.equal(requests.length, before);
       },
       ["--workspace"],
@@ -269,7 +273,7 @@ const scenes: Record<string, () => Promise<void>> = {
       // It ends by itself, and both edits are in the conversation.
       await waitFor(/(You edited the context[^]*){2}/u);
       await waitFor("Loading your edited context", true);
-      await waitFor(/\? for shortcuts +context/u);
+      await waitFor("? keys");
       assert.equal(screen().match(/You edited the context/gu)?.length, 2);
     });
   },

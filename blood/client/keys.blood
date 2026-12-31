@@ -209,10 +209,14 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     // Held, it would close one thing after another, and then the client.
     if ev is .Key { kind, .. } && kind == terminal.KEY_REPEAT && tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return .Redraw }
-    // The list has it for undoing, and so has the prompt on Windows, where nothing stops.
-    if !a.windows && !a.waiting.open && ev is .Key { kind, .. } && tui.matches_chord(tui.chord('z', terminal.MOD_CTRL), ev) {
-        a.stops = a.stops || kind == terminal.KEY_PRESS
-        return .None
+    // The list and the prompt have it for undoing. On Windows nothing stops.
+    if !a.windows && !a.waiting.open && !can_undo(a) && ev is .Key { kind, .. } && tui.matches_chord(tui.chord('z', terminal.MOD_CTRL), ev) {
+        return stop_key(mut a, kind)
+    }
+    // Whatever is open now, the mouse holds nothing in the prompt any more.
+    if ev is .Mouse { kind, .. } && kind == terminal.MOUSE_RELEASE {
+        a.pick.held = false
+        a.prompt_held = false
     }
     if beside_chat(a) && scrolled(mut a, ev) { return .Redraw }
     let held = a.waiting.escape_down
@@ -283,7 +287,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
             a.offered = .Some(Offered { path, raw: pasted, look: false })
             return .Redraw
         }
-        if !a.editor.paste(pasted) { return .None }
+        if !put_paste(mut a, pasted) { return .None }
         edited(mut a, false)
         return .Redraw
     }
@@ -292,13 +296,15 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
             open_studio(mut a, true)
             return .Redraw
         }
-        if ev is .Mouse { button, col, row, .. } && prompt_mouse(mut a, kind, button, col.to_u64(), row.to_u64()) { return .Redraw }
+        if ev is .Mouse { button, col, row, .. } && (prompt_mouse(mut a, kind, button, col.to_u64(), row.to_u64()) || pick_mouse(mut a, kind, button, col.to_u64(), row.to_u64())) { return .Redraw }
         if kind == terminal.MOUSE_SCROLL_UP { a.list.scroll_by(-3, a.rows) }
         if kind == terminal.MOUSE_SCROLL_DOWN { a.list.scroll_by(3, a.rows) }
         return if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { .Redraw } else { .None }
     }
     let .Key { code, mods, kind, .. } = ev else { return .None }
     if kind == terminal.KEY_RELEASE { return .None }
+    // Alone it means nothing, and must not end what the next key is for.
+    if is_modifier(code) { return .Redraw }
     // Held, the Enter that opened it would also take its first row.
     if a.menu.mode == .Popup && code == terminal.KEY_ENTER && kind == terminal.KEY_REPEAT { return .Redraw }
     // Any other key is for the prompt.
@@ -309,6 +315,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     // Held down, it has done its work.
     if code == terminal.KEY_ESCAPE && kind == terminal.KEY_REPEAT { return .Redraw }
+    if edit_key(mut a, ev) { return .Redraw }
     if code == terminal.KEY_ESCAPE && mods == 0 && !a.menu.active() && queue_escape(mut a) { return .Redraw }
     if code == terminal.KEY_UP && mods == 0 && can_review(a) {
         if kind == terminal.KEY_PRESS { review(mut a, false) }
@@ -327,8 +334,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         return .Redraw
     }
     // Before the text there is the last picture.
-    let undo = tui.matches_chord(tui.chord('-', terminal.MOD_CTRL), ev) || tui.matches_chord(tui.chord('_', terminal.MOD_CTRL), ev) || (a.windows && tui.matches_chord(tui.chord('z', terminal.MOD_CTRL), ev))
-    if !a.chat.staged.is_empty() && !a.menu.choosing() && ((code == terminal.KEY_BACKSPACE && a.editor.caret() == 0) || (a.just_staged && undo)) {
+    if !a.chat.staged.is_empty() && !a.menu.choosing() && code == terminal.KEY_BACKSPACE && a.editor.caret() == 0 {
         unstage_last(mut a)
         return .Redraw
     }
@@ -446,6 +452,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
 
 /// A key for the prompt itself.
 fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
+    a.anchor = .None
     if step_row(mut a.editor, code, mods, prompt_room(a, a.width)) {
         look(mut a, false)
         return .Redraw
@@ -466,6 +473,7 @@ fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
 fn edited(mut a: App, by_key: bool) {
     a.shows_keys = false
     a.just_staged = false
+    a.undone = false
     a.chat.hint = ""
     a.waiting.note = ""
     if a.editor.is_empty() { a.waiting.recalled = .None }

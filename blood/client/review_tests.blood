@@ -146,7 +146,7 @@ test "list and thumbnail in a small window" {
         a.editor.set_text(std.text.repeat("x\n", lines - 1))
         if lines == 1 { a.editor.set_text("/")
         a.menu.change("/") } else { a.menu.choose("t", items10().map { i => menu.Item.new("i$i", "") }) }
-        if !last_row(mut a, 80, h).contains("? for shortcuts") { bad.push(" $h/$lines") }
+        if !last_row(mut a, 80, h).contains("context") { bad.push(" $h/$lines") }
         }
     }
     assert bad.is_empty()

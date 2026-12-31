@@ -53,7 +53,7 @@ async function shown(features: string, folder: string) {
     },
   );
   try {
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     fixture.reply = `See [the quay](${url}) now.`;
     terminal.keys("Where", "Enter");
     await terminal.waitFor("the quay");
@@ -62,7 +62,7 @@ async function shown(features: string, folder: string) {
       printed: terminal.screen().includes(url),
       opens: terminal.raw().includes(`;${url}\u001b\\`),
     };
-    await terminal.waitFor("? for shortcuts");
+    await terminal.waitFor("? keys");
     terminal.leave();
     assert.equal(await terminal.exit(8000), 0);
     return found;

@@ -74,6 +74,10 @@ const keyCodes = new Map([
   ["C-c", "\u0003"],
 ]);
 
+/** Nothing is going on, also with a draft in the prompt: below that, beside the model, there is
+ * no hint. Without a draft the prompt says it. The Context Studio has a line like it, but no prompt. */
+export const idle =
+  /^› (?:\S.*| .*\? keys *)\n─+\s*\n.*(?:· \w+|Connect provider) {4,}context/mu;
 // A cold Windows runner has needed more than ten seconds to start Pi.
 const patience = process.platform === "win32" ? 40_000 : 10_000;
 

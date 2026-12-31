@@ -198,7 +198,7 @@ function footerCases(random: (n: number) => number, same: Same) {
     for (const model of ["m", "gpt-6.3-astra · medium", "模型 · off"]) {
       const known = random(5) > 0;
       const tenths = random(1200);
-      const hint = random(3) ? "? for shortcuts" : "";
+      const hint = random(3) ? "? keys" : "";
       const line = footerLine(
         width,
         model,

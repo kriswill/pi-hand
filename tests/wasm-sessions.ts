@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
 import { program } from "../dev/client-program.ts";
 import { required } from "./required.ts";
-import { nativeTerminal, removeFolder } from "./wasm-terminal.ts";
+import { idle, nativeTerminal, removeFolder } from "./wasm-terminal.ts";
 
 const [client, only] = process.argv.slice(2);
 if (!client) {
@@ -94,7 +94,7 @@ async function open(args: Array<string> = [], from?: { home: string }) {
     ...terminal,
     home,
     cwd,
-    idle: () => terminal.waitFor("? for shortcuts"),
+    idle: () => terminal.waitFor(idle),
     path: (id: string) => saved(sessions, id),
     /** Each saved session, by the end of its ID. */
     files: () =>

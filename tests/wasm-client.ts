@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
 import { program } from "../dev/client-program.ts";
 import { required } from "./required.ts";
-import { nativeTerminal, removeFolder } from "./wasm-terminal.ts";
+import { idle, nativeTerminal, removeFolder } from "./wasm-terminal.ts";
 
 const [client] = process.argv.slice(2);
 if (!client) {
@@ -54,7 +54,7 @@ async function reading() {
     SSH_TTY: "/dev/pts/0",
   });
   const { keys, waitFor } = terminal;
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
   await waitFor("├─ ✓ Print a word");
   assert.ok(!terminal.screen().includes("echo PRINTED"));
   keys("\u000f");
@@ -75,7 +75,7 @@ async function reading() {
     "Look:\n\n```ts\nconst answer = 42;\n```\n\n| a | b |\n|---|---|\n| 1 | 2 |";
   keys("show code", "Enter");
   await waitFor("│ 1 │ 2 │");
-  await waitFor("? for shortcuts");
+  await waitFor("? keys");
   keys("/copy");
   await waitFor("/copy");
   keys("Enter");
@@ -94,7 +94,7 @@ async function quit() {
   assert.equal(code, 0, `Expected the client to quit:\n${terminal.screen()}`);
 }
 try {
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor("? keys");
   assert.equal(requests.length, 0);
 
   fixture.reply = "Grüße aus dem Fixture 你好";
@@ -102,7 +102,7 @@ try {
   await terminal.waitFor("Say hello");
   terminal.keys("Enter");
   await terminal.waitFor("Grüße aus dem Fixture 你好");
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor("? keys");
   assert.equal(requests.length, 1);
 
   fixture.bashCall = { command: "echo PRINTED", description: "Print a word" };
@@ -111,7 +111,7 @@ try {
   terminal.keys("run it", "Enter");
   await terminal.waitFor("├─ ✓ Print a word");
   await terminal.waitFor("Tool finished");
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor("? keys");
   assert.equal(requests.length, 3);
   fixture.bashCall = undefined;
 
@@ -131,7 +131,7 @@ try {
   await terminal.waitFor("Unsent · Enter steers");
   fixture.hold = undefined;
   required(release)();
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor(idle);
   assert.match(terminal.screen(), /later/);
   assert.equal(requests.length, 4);
 
@@ -160,7 +160,7 @@ try {
   terminal = await nativeTerminal(command, cwd, env);
   // With the time of each run, which has left the older ones no room on this screen.
   await terminal.waitFor(/const answer = 42;[^]*✓ Worked for \d/u);
-  await terminal.waitFor("? for shortcuts");
+  await terminal.waitFor("? keys");
   assert.equal(requests.length, 5);
   await quit();
   console.log(

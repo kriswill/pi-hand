@@ -158,7 +158,7 @@ try {
     cols: 80,
     rows: 30,
   });
-  await must({ do: "wait", text: "? for shortcuts" });
+  await must({ do: "wait", text: "? keys" });
   await must({ do: "type", text: "Explain ü你" });
   await must({ do: "wait", text: "Explain ü你" });
   await must({ do: "keys", keys: ["Enter"] });

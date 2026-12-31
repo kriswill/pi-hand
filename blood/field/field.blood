@@ -93,6 +93,53 @@ pub fn step(s: str, rows: Vec<Row>, caret: u64, up: bool) -> Option<u64> {
     .Some(i)
 }
 
+/// The letter at a column of a row. Beyond its end that is nothing, or its last one where the
+/// row was cut, since there the end is the start of the next.
+pub fn letter_at(s: str, row: Row, column: u64) -> (u64, u64) {
+    let at = row.start
+    let used: u64 = 0
+    while at < row.end {
+        let next = letter_end(s, at, row.end)
+        used += letter_width(s, at, next)
+        if used > column || (next == row.end && next < s.len() && s.byte(next) != '\n') { return (at, next) }
+        at = next
+    }
+    (row.end, row.end)
+}
+
+/// Space, the letters of a word, or signs.
+fn class(s: str, at: u64) -> u64 {
+    if is_gap(s, at) { return 0 }
+    let c = s.byte(at)
+    if c >= 128 || c == '_' || (c >= '0' && c <= '9') || (c | 32 >= 'a' && c | 32 <= 'z') { 1 } else { 2 }
+}
+
+/// The line, without its end.
+pub fn line_at(s: str, at: u64) -> (u64, u64) {
+    let from = at
+    while from > 0 && s.byte(from - 1) != '\n' { from -= 1 }
+    let to = at
+    while to < s.len() && s.byte(to) != '\n' { to += 1 }
+    (from, to)
+}
+
+/// The word there, or what else stands together. Behind the end of a line it is the last one.
+pub fn word_at(s: str, at: u64) -> (u64, u64) {
+    let (first, last) = line_at(s, at)
+    if first == last { return (at, at) }
+    let i = if at < last { at } else { std.text.prev_grapheme(s, last) }
+    let kind = class(s, i)
+    let from = i
+    while from > first {
+        let before = std.text.prev_grapheme(s, from)
+        if class(s, before) != kind { break }
+        from = before
+    }
+    let to = i
+    while to < last && class(s, to) == kind { to = letter_end(s, to, last) }
+    (from, to)
+}
+
 pub fn in_view(rows: Vec<Row>, caret: u64, top: u64, height: u64) -> bool {
     let at = row_at(rows, caret)
     at >= top && at < top + height
