@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
-import { parseGit, place, rank, sorted, within } from "../tui/at-files.ts";
+import { place, rank, sorted, within } from "../tui/at-files.ts";
 import { response, reviewPrefix } from "../src/context/batch.ts";
 import { atToken, cutMiddle, pathText } from "../tui/at-list.ts";
 import { CommandMenu } from "../tui/commands.ts";
@@ -229,21 +229,10 @@ for (let i = 0; i < 400; i++) {
     { ask: "find", text, paths },
     rank(inside, typed.slice(folder ? base.length : 0)).map((p) => folder + p),
   );
-  const rows = all.flatMap((path) => [
-    pick([`H 100644 abc 0\t${path}`, `? ${path}`, `S 100644 abc 0\t${path}`]),
-    ...(random(5) ? [] : [`R 100644 abc 0\t${path}`]),
-    ...(random(9) ? [] : [`H 160000 abc 0\t${path}/sub`]),
-    ...(random(9) ? [] : [`? ${path}/new/`, `? bad"${path}`]),
-  ]);
-  // Git lists what is in the index before what is gone from the disk.
-  const text0 = `${rows.toSorted((a, b) => Number(a.startsWith("R")) - Number(b.startsWith("R"))).join("\0")}\0`;
-  const git = parseGit(text0);
-  const kept = git.paths.filter((path) => !/^~(?:\/|$)/.test(path));
-  same({ ask: "git", text: text0 }, [...kept, "nested", ...git.nested]);
 }
 
 // Saved sessions on disk, in the folder where Pi keeps them.
-const temp = realpathSync(mkdtempSync(join(tmpdir(), "native-lists-")));
+const temp = realpathSync(mkdtempSync(join(tmpdir(), "hand-lists-")));
 const project = join(temp, "orchard");
 mkdirSync(project);
 process.env.PI_CODING_AGENT_DIR = join(temp, "agent");

@@ -1,4 +1,4 @@
-// The Pi process. Agrees with blood/client/link.blood.
+// The Pi process. Its arguments come from blood/client/link.blood.
 import { spawn } from "node:child_process";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 

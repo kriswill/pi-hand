@@ -348,5 +348,5 @@ if (only) {
   if (failed.some(Boolean)) {
     throw Error(failed.filter(Boolean).join("\n\n"));
   }
-  console.log(`Native Context Studio: ${names.join(", ")} passed.`);
+  console.log(`Context Studio: ${names.join(", ")} passed.`);
 }

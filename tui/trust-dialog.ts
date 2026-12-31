@@ -18,6 +18,9 @@ const widest = 68;
 const narrowest = 32;
 /** Keys that were typed before anyone could read the question do not answer it. */
 const settling = 300;
+/** So long a choice has to be on the screen before Enter can confirm it. Keys that come at
+ * once were typed for something else, however late they are. */
+const seen = 100;
 const edge = (text: string) => paint("accent", text);
 
 const hints = [
@@ -41,6 +44,8 @@ export class TrustDialog implements Component {
   /** One is always chosen. The last gives no trust. */
   private picked: number;
   private shownAt?: number | undefined;
+  /** When a key last changed what is chosen, or could have. */
+  private pickedAt = -Infinity;
   /** Where each option is on the screen, or nothing while the card does not fit. */
   private places?: Array<{ from: number; to: number }> | undefined;
   private left = 0;
@@ -64,16 +69,17 @@ export class TrustDialog implements Component {
       this.answered(undefined);
       return;
     }
-    if (
-      !this.places ||
-      performance.now() - (this.shownAt ?? Infinity) < settling
-    ) {
+    const now = performance.now();
+    if (!this.places || now - (this.shownAt ?? Infinity) < settling) {
       return;
     }
     if (key === "enter") {
-      this.answered(this.picked);
+      if (now - this.pickedAt >= seen) {
+        this.answered(this.picked);
+      }
       return;
     }
+    this.pickedAt = now;
     this.picked = this.moved(key);
     this.ui.requestRender();
   }

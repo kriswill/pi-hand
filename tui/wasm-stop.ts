@@ -21,10 +21,10 @@ export function stopper(terminal: {
     process.off("SIGTSTP", asked);
     await terminal.leave();
     leaving = false;
-    stopped = true;
     if (closed) {
       return;
     }
+    stopped = true;
     process.kill(who, "SIGTSTP");
     // By then this has been stopped, if it was to be. SIGCONT can come first.
     waits = setTimeout(goOn, 100);
@@ -50,6 +50,7 @@ export function stopper(terminal: {
     stop: () => void stop(0),
     close() {
       closed = true;
+      stopped = false;
       clearTimeout(waits);
       process.off("SIGCONT", told).off("SIGTSTP", asked);
     },

@@ -493,5 +493,5 @@ if (only) {
   if (failed.some(Boolean)) {
     throw Error(failed.filter(Boolean).join("\n\n"));
   }
-  console.log(`Native inputs: ${names.join(", ")} passed.`);
+  console.log(`Inputs: ${names.join(", ")} passed.`);
 }

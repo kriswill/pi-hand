@@ -1,5 +1,5 @@
-// The client in blood/ as WebAssembly, in Bun or Node: a trial. It takes the place of the
-// new client, with the same environment from its launcher, tui/wasm-launch.ts or dev/wasm.ts:
+// The client in blood/ as WebAssembly, in Bun or Node. tui/wasm-launch.ts or dev/wasm.ts
+// starts it, and says in the environment what it needs:
 //   tui/wasm-client.ts FOLDER [pi-hand options]
 // FOLDER holds client.wasm, pictures.wasm and sessions.wasm. The modules decide and draw.
 // This program has the terminal, Pi, the files and the clock.

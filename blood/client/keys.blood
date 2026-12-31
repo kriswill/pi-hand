@@ -75,10 +75,6 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
             }
         }
         .Resumed => resumed(mut a)
-        .Written => {
-            a.unwritten = false
-            return .None
-        }
         .Parent { line } => heed(mut a, line)
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
@@ -113,7 +109,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
 
 /// What a list still waits for is late once the list has gone.
 fn leave_list(mut a: App) {
-    if a.menu.mode == .Popup { a.sending = .None }
+    if a.menu.mode == .Popup { a.machines = .None }
     a.menu.close()
     a.awaiting = .Nothing
     a.providers.clear()
@@ -398,13 +394,13 @@ fn menu_key(code: u32) -> Option<menu.Key> {
 fn press(mut a: App, code: u32) -> tui.Action {
     let .Some(key) = menu_key(code) else { return .None }
     if holds(mut a, key) { return .Redraw }
-    if a.menu.mode == .Popup && a.sending.is_some() && a.now < a.popup_quiet && (key is .Enter | .Tab) { return .Redraw }
+    if a.menu.mode == .Popup && too_soon(a) && (key is .Enter | .Tab) { return .Redraw }
     match a.menu.press(key, a.editor.text()) {
         .None => {}
         .Done => {
             if !a.menu.active() {
                 a.formula = .None
-                a.sending = .None
+                a.machines = .None
             }
             return .Redraw
         }

@@ -229,6 +229,8 @@ pub struct Chat {
     priv ask_history: str,
     priv ask_commands: str,
     priv ask_times: str,
+    /// They came during a run. Ask again after it.
+    priv late_times: bool,
     /// Where the history ended when it came. Notes follow it.
     priv recalled: u64,
     /// How long the record is that Pi has just sent.
@@ -265,7 +267,7 @@ pub fn Chat.new(expected: str) -> Chat {
         entries: [], changed: 0, partial: "", partial_at: 0, starting: false, running: false, stopping: false, ready: false, failed: false,
         model: "", provider: "", effort: "", wish: Wish.none(), usage: .None, grant: .None, edited: .None, edits: 0, freed: Freed.none(), used: true, ask_stats: "", weigh: false, ask_weight: "", warned: false, overview: .None, overview_from: .None, overview_for: "", ask_about: "", profile: Profile.none(), models: .None, levels: .None, chosen: .None, no_model: false, asked: .None, place: Place { id: "", name: "", file: "" }, commands: [], hint: "", returned: "", returned_pictures: [], staged: [], sees: false, sent_pictures: [], left: "", arrived: .None,
         prompts: .None, held: [], sent: "", sent_in: "", sent_command: false, outbox: [], now: 0, began: 0, phase: "Thinking", tools: 0, summarizing: false, compact: .None, compacted_since: 0, streaming: false, cut_short: false, spent: Tokens.none(), spending: Tokens.none(), simple: true, wants_reload: false, open: [], stop: "", seq: 0,
-        ask_state: "", ask_history: "", ask_commands: "", ask_times: "", recalled: 0, received: 0, ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
+        ask_state: "", ask_history: "", ask_commands: "", ask_times: "", late_times: false, recalled: 0, received: 0, ask_prompts: "", ask_prompt: "", ask_replace: "", ask_shell: "", shell: .None, ask_restore: "", ask_list: "", ask_setting: "",
         expected: expected.clone(), expected_file: "", first: true, approved: false, moved: false, replay: false, arrival: .None,
     }
 }
@@ -1333,6 +1335,7 @@ pub fn Chat.apply(mut c: Chat, frame: pi.Frame) {
                 c.weigh = outcome == .Completed || outcome == .Truncated
                 c.entries.push(.Finished { outcome, took: (c.now - std.num.min(c.began, c.now)) / 1_000_000 })
             }
+            if std.mem.replace(mut c.late_times, false) && !c.replay { c.ask_times = ask(mut c, "get_entries", "") }
             if c.replay { c.start() }
         }
         "response" => response(mut c, r)

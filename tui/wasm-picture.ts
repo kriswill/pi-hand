@@ -1,5 +1,4 @@
-// Pictures for the prompt: a file, or the clipboard. Agrees with
-// blood/client/image_file.blood.
+// Pictures for the prompt, from a file or the clipboard, and pictures and text for clipboards.
 import { execFile, spawn } from "node:child_process";
 import { delimiter } from "node:path";
 import {

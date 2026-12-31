@@ -29,6 +29,15 @@ pub fn bare(s: str) -> str {
     out
 }
 
+/// The colors that hold at the end of a text, if `before` held at its start.
+fn held(before: str, s: str) -> str {
+    let out = before.clone()
+    for c in s.chars() {
+        if c == PLAIN_AGAIN { out = out[..std.text.char_start_before(out, out.len())].clone() } else if marks(c) { out.push_char(c) }
+    }
+    out
+}
+
 /// How many columns it takes.
 fn room_of(s: str) -> u64 { label.width(bare(s)) }
 

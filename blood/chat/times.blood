@@ -39,7 +39,7 @@ struct Going { began: i64, last: u64, end: Option<(i64, Outcome)>, touched: i64,
 /// before it was cut off.
 const ADDED: i64 = 1000
 /// After a reply that could be the last one there is less doubt: nobody types that fast.
-const FOLLOWS: i64 = 25
+const FOLLOWS: i64 = 250
 
 /// The runs on the branch that is open, and how many prompts it has.
 fn spent(data: std.json.Cursor) -> (Vec<Spent>, u64) {
@@ -48,7 +48,7 @@ fn spent(data: std.json.Cursor) -> (Vec<Spent>, u64) {
     each(data, "entries") { e =>
         let m = field(e, "message")
         places.insert(text(e, "id"), all.len())
-        all.push(Saved { parent: text(e, "parentId"), at: instant(text(e, "timestamp")) ?? 0, role: said_in(m, "role"), stop: said_in(m, "stopReason") })
+        all.push(Saved { parent: text(e, "parentId"), at: instant(text(e, "timestamp")) ?? 0, role: if text(e, "type") == "compaction" { "compaction" } else { said_in(m, "role") }, stop: said_in(m, "stopReason") })
     }
     let branch: Vec<u64> = []
     let next = text(data, "leafId")
@@ -90,6 +90,8 @@ fn spent(data: std.json.Cursor) -> (Vec<Spent>, u64) {
                 }
                 run = .Some(Going { end, touched: at, waits: false, ..r })
             }
+            // Pi can compact before it goes on with a prompt that waited.
+            "compaction" => if run is .Some(r) { run = .Some(Going { touched: at, ..r }) }
             "toolResult" => if run is .Some(r) { run = .Some(Going { touched: at, waits: true, ..r }) }
             _ => {}
         }
@@ -109,7 +111,11 @@ fn finish(mut out: Vec<Spent>, run: Option<Going>) {
 
 /// Puts the lines where they were. What happened since on this screen has its own.
 fn recall(mut c: Chat, data: std.json.Cursor) {
-    if c.running || c.moved { return }
+    if c.running {
+        c.late_times = true
+        return
+    }
+    if c.moved { return }
     let (runs, all) = spent(data)
     let prompts: Vec<u64> = []
     for i in 0..c.entries.len() { if c.entries[i] is .You { .. } { prompts.push(i) } }

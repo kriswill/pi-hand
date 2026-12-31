@@ -116,6 +116,7 @@ try {
   await Bun.sleep(900);
   keys("2");
   await waitFor("❯ 2. ");
+  await Bun.sleep(200);
   keys("Enter");
   await waitFor("? for shortcuts", false, 30_000);
   fixture.reply = "REPLY ONE";
@@ -187,7 +188,18 @@ try {
   await reloaded("FIFTH CLIENT");
 
   step("Pi repaired");
-  // One that dies at once can be repaired too.
+  // A build that ends at once gives way to the one before.
+  const start = "    let app = App.new(";
+  const trap = "    let none: Vec<u64> = []\n    let _ = none[3]\n";
+  edit("blood/client/opening.blood", start, `${trap}${start}`);
+  await waitFor("This is the one before.", false, 40_000);
+  await waitFor("? for shortcuts");
+  await waitFor("REPLY TWO");
+  edit("blood/client/opening.blood", trap, "");
+  await reloaded("FIFTH CLIENT");
+
+  step("build repaired");
+  // Only TypeScript was new, so there is none before. The next save starts it again.
   edit(
     "tui/wasm-client.ts",
     "try {\n  await main",

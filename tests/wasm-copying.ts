@@ -149,17 +149,22 @@ function herdr() {
       "esac",
       'while [ "$1" != -- ]; do shift; done; shift',
       `export WAYLAND_DISPLAY=x XDG_RUNTIME_DIR='${desk}' PATH='${desk}':/usr/bin:/bin`,
-      'exec "$@"',
+      // The line breaks in the middle of a picture.
+      'if [ -e "$XDG_RUNTIME_DIR/cut" ] && [ "$5" ]; then head -c 99 | "$@"; else exec "$@"; fi',
     ],
     [join(desk, "uname")]: ["echo Linux"],
     [join(desk, "ps")]: ["echo herdr-app"],
-    [join(desk, "systemctl")]: ["exit 0"],
+    [join(desk, "systemctl")]: [`kill -0 "$(cat '${desk}/unit')" 2> /dev/null`],
     [join(desk, "systemd-run")]: [
       'while [ "$1" != sh ]; do shift; done',
       '"$@" > /dev/null 2>&1 &',
+      `echo $! > '${desk}/unit'`,
     ],
     [join(desk, "wl-copy")]: [
+      `[ -e '${desk}/broken' ] && exit 1`,
       `cat > '${took}.next' && mv '${took}.next' '${took}'`,
+      // It stays as long as it offers the picture.
+      "sleep 1",
     ],
   };
   mkdirSync(desk);
@@ -186,7 +191,22 @@ async function there(terminal: NativeTerminal) {
   await waitFor("✓ Copied PNG dark to laptop");
   assert.ok((size(readFileSync(took))[1] ?? 0) > 150);
   await waitFor("✓ Copied", true);
+  // What could not be offered, or came only in part, is not said to be there.
+  for (const trouble of ["broken", "cut"]) {
+    rmSync(took, { force: true });
+    writeFileSync(join(home, "laptop", trouble), "");
+    await formula(terminal, "PNG dark");
+    await waitFor("Copy the picture to the clipboard of");
+    await Bun.sleep(600);
+    keys("Enter");
+    await waitFor("Copy failed · no clipboard for pictures on laptop");
+    assert.ok(!existsSync(took), trouble);
+    rmSync(join(home, "laptop", trouble));
+    await waitFor("Copy failed", true);
+  }
+  await Bun.sleep(1000);
   assert.deepEqual(leftThere(), []);
+  writeFileSync(took, "");
 }
 
 try {
@@ -208,7 +228,7 @@ try {
       },
       there,
     );
-    rmSync(took);
+    rmSync(took, { force: true });
   }
   if (pictures) {
     const copy = `#!/bin/sh\ncat > '${took}.next' && mv '${took}.next' '${took}'\n`;

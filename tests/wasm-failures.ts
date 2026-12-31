@@ -352,7 +352,9 @@ async function run(client: string, mode: string) {
       await terminal.waitFor("Trust it?");
       // Keys that come at once were typed for something else.
       await Bun.sleep(900);
-      terminal.keys("2", "Enter");
+      terminal.keys("2");
+      await Bun.sleep(300);
+      terminal.keys("Enter");
     }
     if (mode !== "login") {
       await terminal.waitFor("READY");

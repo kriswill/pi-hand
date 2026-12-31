@@ -6,6 +6,9 @@ namespace client
 /// A picture that waits for that, and the button that it is from.
 struct Sending { copied: Copied, ask: Ask }
 
+/// The list of computers on the screen: the picture that it is for, and what each row means.
+struct Desks { sending: Sending, targets: Vec<str> }
+
 /// Runs there, with the PNG as its input and its size as what follows. Whoever offers something to a Linux desktop has to
 /// stay, and herdr ends all that a command has started. The service manager keeps it.
 const HOLD: str = "f=$$(mktemp \"$${XDG_RUNTIME_DIR:-/tmp}/pi-hand-XXXXXX\") || exit 1\ntrap 'rm -f \"$$f\"' EXIT\ntrap 'exit 1' HUP INT TERM\ncat > \"$$f\" && [ $$(wc -c < \"$$f\") -eq \"$$1\" ] || exit 1\nif [ \"$$(uname)\" = Darwin ]; then\n  osascript -e \"set the clipboard to (read (POSIX file \\\"$$f\\\") as «class PNGf»)\"\n  exit\nfi\nif [ -n \"$$WAYLAND_DISPLAY\" ] && c=$$(command -v wl-copy); then e=WAYLAND_DISPLAY; c=\"'$$c' --foreground --type image/png\"\nelif [ -n \"$$DISPLAY\" ] && c=$$(command -v xclip); then e=DISPLAY; c=\"'$$c' -quiet -selection clipboard -t image/png -i\"\nelse exit 3; fi\ncommand -v systemd-run > /dev/null || exit 4\nu=$$(basename \"$$f\")\nsystemd-run --user --quiet --collect --unit=\"$$u\" -E \"$$e\" sh -c \"$$c < \\\"\\$$1\\\"; rm -f \\\"\\$$1\\\"\" sh \"$$f\" || exit 5\ntrap - EXIT\nsleep 0.4\nsystemctl --user is-active --quiet \"$$u\""
@@ -33,14 +36,15 @@ pub fn machine_names(answer: str) -> Vec<str> {
 
 /// Copies a picture. In herdr, first asks where to.
 fn copy_picture_out(mut a: App, c: Copied, ask: Ask) {
-    a.sending = .Some(Sending { copied: c.clone(), ask: ask.clone() })
-    if a.herdr.is_empty() { return send_picture(mut a, "") }
+    if a.menu.mode == .Popup { leave_list(mut a) }
+    let s = Sending { copied: c.clone(), ask: ask.clone() }
+    if a.herdr.is_empty() { return send_picture(mut a, s, "") }
+    a.sending = .Some(move s)
     a.asks.push(.ListMachines)
 }
 
 /// `to` is empty for the computer that runs this.
-fn send_picture(mut a: App, to: str) {
-    let .Some(s) = std.mem.replace(mut a.sending, .None) else { return }
+fn send_picture(mut a: App, s: Sending, to: str) {
     a.sends_to = to.clone()
     a.copy_next = .Some(s.copied.clone())
     a.asks.push(match s.ask {
@@ -53,7 +57,10 @@ fn send_picture(mut a: App, to: str) {
 /// The answer of `hc machine ls`. Now each is asked, and this one too if it has a clipboard.
 fn ask_machines(mut a: App, names: Vec<str>) {
     if a.sending.is_none() { return }
-    if names.is_empty() { return send_picture(mut a, "") }
+    if names.is_empty() {
+        if std.mem.replace(mut a.sending, .None) is .Some(s) { send_picture(mut a, s, "") }
+        return
+    }
     let all: Vec<str> = if a.copies_pictures { [""] } else { [] }
     all.append_cloned(names)
     a.asks.push(.AskMachines { names: all })
@@ -80,7 +87,7 @@ const UNEXPECTED: u64 = 500_000_000
 /// Leaves out what cannot take a picture. Among equals, the one used last comes first, and
 /// then this one.
 fn offer_machines(mut a: App, names: Vec<str>, said: Vec<str>) {
-    if a.sending.is_none() { return }
+    let .Some(s) = std.mem.replace(mut a.sending, .None) else { return }
     let last = a.sent_before.clone()
     let all: Vec<(str, str)> = []
     for wanted in 0..3 {
@@ -93,30 +100,32 @@ fn offer_machines(mut a: App, names: Vec<str>, said: Vec<str>) {
         }
     }
     // Then it says that there is no clipboard.
-    if all.is_empty() { return send_picture(mut a, "") }
-    if all.len() == 1 && all[0].0.is_empty() { return send_picture(mut a, "") }
+    if all.is_empty() { return send_picture(mut a, s, "") }
+    if all.len() == 1 && all[0].0.is_empty() { return send_picture(mut a, s, "") }
     // Without a choice it goes nowhere: it is the user who says whose clipboard it replaces.
     if !can_pop_up(a) {
-        a.sending = .None
         a.chat.hint = "Not copied: something else has opened. Copy it again."
         return
     }
     let items = all.map { x => menu.Item.new(if x.0.is_empty() { "this computer" } else { x.0.clone() }, about_machine(x.0, x.1)) }
     a.menu.pop_up("Copy the picture to the clipboard of", move items)
-    a.targets = all.map { x => x.0.clone() }
+    a.formula = .None
+    a.machines = .Some(Desks { sending: move s, targets: all.map { x => x.0.clone() } })
     a.popup_quiet = a.now + UNEXPECTED
     a.finder.closed = true
     close_unseen(mut a, a.width, a.height)
 }
 
+fn too_soon(a: App) -> bool { a.machines.is_some() && a.now < a.popup_quiet }
+
 /// A choice in one of the two popups.
 fn popped(mut a: App, i: u64) {
-    if a.sending.is_none() { return copy_formula(mut a, i) }
-    if i >= a.targets.len() { return }
-    let to = a.targets[i].clone()
-    let waits = std.mem.replace(mut a.sending, .None)
+    // Also a click can have been meant for what was there before.
+    if too_soon(a) { return }
+    let .Some(o) = std.mem.replace(mut a.machines, .None) else { return copy_formula(mut a, i) }
     leave_list(mut a)
-    a.sending = waits
+    if i >= o.targets.len() { return }
+    let to = o.targets[i].clone()
     a.sent_before = .Some(to.clone())
-    send_picture(mut a, to)
+    send_picture(mut a, o.sending, to)
 }

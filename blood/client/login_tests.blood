@@ -195,10 +195,12 @@ test "the question before Pi starts has an answer of its own" {
         assert a.picked == .Some(at[i])
         i += 1
     }
+    // An Enter that comes with the choice confirms nothing.
+    assert tap(mut a, terminal.KEY_ENTER) == .Redraw && a.trust.is_empty()
+    a.now += SEEN
     let _ = tap(mut a, terminal.KEY_ENTER)
     // Nothing of it goes to Pi's commands.
     assert a.trust == "{\"folder\":\"/a \\\"b\",\"trusted\":true,\"remember\":true}" && a.chat.asked.is_none() && a.chat.outbox.is_empty()
-    assert repeated_trust(a.trust).contains("\"remember\":false")
     let a = App.new("/work", "/home", false, "")
     a.ask_trust(TRUST)
     assert tap(mut a, terminal.KEY_ESCAPE) == .Quit && a.trust.is_empty()

@@ -1,7 +1,12 @@
 // Ctrl+Z in a real shell with job control, and `fg`: the shell gets its terminal back, and
 // the draft is still there afterwards. With a scripted Pi. Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { program } from "../dev/client-program.ts";
@@ -165,6 +170,43 @@ async function killed() {
     await removeFolder(home);
   }
 }
+/** The client ends while the terminal is on its way back to the shell, and another one opens
+ * in the same process, as after a conflict. That one also gives the terminal back. */
+async function replaced() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-stop-")));
+  const file = join(home, "twice.ts");
+  const from = JSON.stringify(join(import.meta.dir, "../tui/wasm-terminal.ts"));
+  writeFileSync(
+    file,
+    `import { openTerminal } from ${from};
+const hear = { tell() {}, gone() {} };
+const first = openTerminal(hear);
+first.stop();
+await first.close(false);
+await new Promise((done) => setTimeout(done, 700));
+openTerminal(hear);
+process.exit(process.stdin.isRaw ? 0 : 1);
+`,
+  );
+  const [bin = "", ...more] = program(client ?? "");
+  const flags = more.slice(
+    0,
+    more.findIndex((x) => x.endsWith(".ts")),
+  );
+  const terminal = await open([bin, ...flags, file], home, "refuse");
+  try {
+    assert.equal(await terminal.exit(8000), 0);
+    const all = terminal.raw();
+    const times = (mode: string) => all.split(`\u001b[?1049${mode}`).length - 1;
+    assert.equal(times("h"), 2);
+    assert.ok(
+      all.lastIndexOf("\u001b[?1049l") > all.lastIndexOf("\u001b[?1049h"),
+    );
+  } finally {
+    await terminal.close();
+    await removeFolder(home);
+  }
+}
 /** Stopped from outside, it still switches off all that it has switched on. */
 async function paused() {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-stop-")));
@@ -247,6 +289,7 @@ if (process.platform === "win32") {
     moving(),
     killed(),
     paused(),
+    replaced(),
   ]);
   console.log("Ctrl+Z: back to the shell and on again passed.");
 }

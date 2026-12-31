@@ -5,7 +5,7 @@ test "a moment in Pi's words is one in milliseconds" {
     for odd in ["", "202é12-30T21:05:09Z", "éé26-12-3T21:05:09Z", "2026-12-30", "2026-12-30T21:05:09.123+01:00", "2026-13-30T21:05:09.123Z", "xxxx-12-30T21:05:09.123Z"] { assert instant(odd).is_none() }
 }
 
-fn entry(id: str, parent: str, second: str, role: str, stop: str) -> str { "{\"type\":\"message\",\"id\":\"$id\",\"parentId\":\"$parent\",\"timestamp\":\"2026-12-30T21:00:${second}Z\",\"message\":{\"role\":\"$role\",\"stopReason\":\"$stop\"}}" }
+fn entry(id: str, parent: str, second: str, role: str, stop: str) -> str { "{\"type\":\"${if role == "compaction" { role } else { "message" }}\",\"id\":\"$id\",\"parentId\":\"$parent\",\"timestamp\":\"2026-12-30T21:00:${second}Z\",\"message\":{\"role\":\"$role\",\"stopReason\":\"$stop\"}}" }
 
 test "a session that is opened again says how long each run took" {
     let c = Chat.new("")
@@ -61,7 +61,8 @@ test "the time of a run goes on through what Pi tries again and what waited for 
     assert again("$PROMPTED,$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "toolUse"), ("50.000", "user", ""), ("51.000", "assistant", "stop")])? == "you you reply 1000"
     assert again("$PROMPTED,$PROMPTED,$SAID", [("00.000", "user", ""), ("50.000", "user", ""), ("51.000", "assistant", "stop")])? == "you you reply 1000"
     // A prompt that waited for the reply belongs to the run, and one typed after it does not.
-    assert again("$PROMPTED,$SAID,$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("01.003", "user", ""), ("15.000", "assistant", "stop")])? == "you reply you reply 15000"
+    assert again("$PROMPTED,$SAID,$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("01.040", "user", ""), ("15.000", "assistant", "stop")])? == "you reply you reply 15000"
+    assert again("$PROMPTED,$SAID,$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("09.000", "compaction", ""), ("09.010", "user", ""), ("15.000", "assistant", "stop")])? == "you reply you reply 15000"
     assert again("$PROMPTED,$SAID,$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("02.000", "user", ""), ("15.000", "assistant", "stop")])? == "you reply 1000 you reply 13000"
     // A run that nobody asked for here.
     assert again("$PROMPTED,$SAID,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("40.000", "assistant", "stop")])? == "you reply reply 1000"
@@ -85,4 +86,17 @@ test "the times come back when Pi has shortened the history" {
     c.start()
     session(mut c, "s", "$PROMPTED,$SAID")?
     assert asked(c, "get_entries").is_empty() && kinds(c) == "you reply 5000"
+}
+
+test "times that come during a run are asked for again after it" {
+    let c = Chat.new("")
+    c.start()
+    let rows: Vec<(str, str, str)> = [("00.000", "user", ""), ("01.000", "assistant", "stop")]
+    session(mut c, "s", "$PROMPTED,$SAID")?
+    feed(mut c, "{\"type\":\"agent_start\"}")?
+    reply(mut c, "get_entries", chained(rows))?
+    assert kinds(c) == "you reply"
+    c.outbox.clear()
+    feed(mut c, "{\"type\":\"agent_settled\",\"aborted\":true}")?
+    assert !asked(c, "get_entries").is_empty()
 }

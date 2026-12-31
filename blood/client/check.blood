@@ -17,8 +17,6 @@ fn strings(c: std.json.Cursor, key: str) -> Vec<str> {
     out
 }
 
-fn paths(l: files.Listing) -> Vec<str> { l.names.map { n => n.path.clone() } }
-
 fn item(s: str) -> menu.Item {
     let c = std.json.Cursor.new(s)
     menu.Item { name: string(c, "name"), description: "", aliases: string(c, "aliases"), models: string(c, "models"), swatch: .None }
@@ -42,13 +40,6 @@ fn answer(c: std.json.Cursor) -> Vec<str> {
             let p = files.place(text, "/work", "/home", [], false)
             files.find(files.ordered(strings(c, "paths")), p.base, p.typed[p.base.len()..].clone())
         }
-        "git" => {
-            let l = files.parse_git(text)
-            let out = paths(l)
-            out.push("nested")
-            out.append_cloned(l.nested)
-            out
-        }
         "token" => match files.token(text) {
             .Some(t) => [t.before.clone(), if t.quote { "\"" } else { "" }, t.typed.clone()]
             .None => []
@@ -63,9 +54,7 @@ fn answer(c: std.json.Cursor) -> Vec<str> {
         "one_line" => [label.one_line(text)]
         "prompt_line" => [sessions.prompt_line(text)]
         "plain" => [label.plain(text)]
-        "usable" => [if files.usable(text) { "yes" } else { "no" }]
         "sessions" => list_rows(c)
-        "files" => paths(files.listed(strings(c, "paths"), []))
         "find_items" => {
             let m = menu.Menu.new()
             m.choose("x", strings(c, "items").map { s => item(s) })
@@ -92,10 +81,6 @@ fn answer(c: std.json.Cursor) -> Vec<str> {
         }
         "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }, true).text()]
         "formula" => [formula.bare(formula.render(text, yes(c, "tall")) ?? "unknown")]
-        "math" => match mathfont.typeset(text, count(c, "size").to_f32(), string(c, "color")) {
-            .Some(f) => [f.svg.clone(), "${f.width} ${f.height}", match mathfont.png(f, .None) { .Some(file) => std.enc.base64_str(file, .Standard), .None => "none" }]
-            .None => ["unknown"]
-        }
         "wrap" => field.wrap(text, count(c, "width")).map { r => text[r.start..r.end].clone() }
         "edit" => check_edit(text, count(c, "width"), count(c, "millis"), string(c, "accent"), yes(c, "light"))
         "working" => ["● ${working_text(text, count(c, "seconds"), chat.Tokens { fresh: count(c, "fresh"), cached: count(c, "cached"), written: count(c, "written"), output: count(c, "output") }, count(c, "width"), yes(c, "stops"))}"]

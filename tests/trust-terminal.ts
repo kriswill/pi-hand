@@ -120,6 +120,8 @@ async function answer(key: "1" | "2" | "3") {
   assert.ok(!ran(), "Pi started");
   keys(key);
   await waitFor(`❯ ${key}. `);
+  // It has to be seen before it can be confirmed.
+  await Bun.sleep(200);
   keys("Enter");
   await waitFor(question, true);
   await terminal.ready();

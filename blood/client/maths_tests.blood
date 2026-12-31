@@ -464,7 +464,7 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     // The next one starts there.
     copy_dark(mut a)
     machines_answer(mut a, names, "open")
-    assert a.targets == ["laptop", "", "tower"] && seen_at(mut a, 80, 30).contains("❯ laptop")
+    assert shown_targets(a) == ["laptop", "", "tower"] && seen_at(mut a, 80, 30).contains("❯ laptop")
     a.asks.clear()
     let _ = tap(mut a, terminal.KEY_ENTER)
     let _ = update(mut a, .Copied { ok: false, text: "" })
@@ -480,7 +480,7 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     a.copies_pictures = false
     copy_dark(mut a)
     machines_answer(mut a, names, "open")
-    assert a.targets == ["laptop", "tower"]
+    assert shown_targets(a) == ["laptop", "tower"]
     let _ = tap(mut a, terminal.KEY_ESCAPE)
     a.copies_pictures = true
     // With nobody to ask, or as text, it is as without herdr.
@@ -494,6 +494,8 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     popped(mut a, 0)
     assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
 }
+
+fn shown_targets(a: App) -> Vec<str> { match a.machines { .Some(o) => o.targets.clone(), .None => [] } }
 
 /// Answers for this computer, a server, a desk, a laptop and one that is slow.
 fn some_answer(mut a: App, here: str, desk: str, laptop: str) {
@@ -512,20 +514,20 @@ test "the list of computers has those with a clipboard, and first those with her
     let _ = update(mut a, .Machines { names: ["server"] })
     assert seen_at(mut a, 80, 30).contains("Looking for clipboards…")
     some_answer(mut a, "yes", "yes", "open")
-    assert a.targets == ["laptop", "", "desk", "slow"]
+    assert shown_targets(a) == ["laptop", "", "desk", "slow"]
     let seen = seen_at(mut a, 80, 30)
     assert seen.contains("❯ laptop") && seen.contains("Herdr is open") && seen.contains("did not answer") && !seen.contains("server")
     // This one is first among equals, and also if it cannot say.
     some_answer(mut a, "open", "yes", "open")
-    assert a.targets == ["", "laptop", "desk", "slow"]
+    assert shown_targets(a) == ["", "laptop", "desk", "slow"]
     some_answer(mut a, "", "yes", "open")
-    assert a.targets == ["", "laptop", "desk", "slow"]
+    assert shown_targets(a) == ["", "laptop", "desk", "slow"]
     // The last choice is, but not before one where the app is open.
     a.sent_before = .Some("desk")
     some_answer(mut a, "yes", "yes", "open")
-    assert a.targets == ["laptop", "desk", "", "slow"]
+    assert shown_targets(a) == ["laptop", "desk", "", "slow"]
     some_answer(mut a, "open", "open", "open")
-    assert a.targets == ["desk", "", "laptop", "slow"]
+    assert shown_targets(a) == ["desk", "", "laptop", "slow"]
     // With no clipboard anywhere, the copy fails and says so.
     a.copies_pictures = false
     copy_dark(mut a)
@@ -547,7 +549,7 @@ test "a picture goes nowhere that the user has not said" {
         a.asks.clear()
         a.loading = 7
         let _ = update(mut a, .Reached { names: ["laptop"], said: ["open"] })
-        assert a.asks.is_empty() && a.sending.is_none() && a.menu.mode != .Popup && a.chat.hint.starts_with("Not copied")
+        assert a.asks.is_empty() && a.sending.is_none() && a.machines.is_none() && a.menu.mode != .Popup && a.chat.hint.starts_with("Not copied")
         a.loading = 0
         a.chat.hint = ""
     }
@@ -560,6 +562,13 @@ test "a picture goes nowhere that the user has not said" {
     a.now += UNEXPECTED
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "laptop", .. }
+    // Nor a click.
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["laptop"], said: ["open"] })
+    let _ = update(mut a, .Picked { item: 0 })
+    assert a.asks.is_empty() && a.menu.mode == .Popup
+    let _ = tap(mut a, terminal.KEY_ESCAPE)
     // Only here: nothing to ask.
     a.copies_pictures = true
     copy_dark(mut a)
@@ -576,4 +585,37 @@ test "who sees the output of a command is more important than what was copied" {
     assert unusual(a).starts_with("✓ Copied LaTeX")
     set_prompt(mut a, "!ls")
     assert unusual(a).starts_with("! shell")
+}
+
+test "a choice in the menu of a formula never sends a picture that still waits" {
+    let a = drawing()?
+    a.herdr = "t1"
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    // One has gone to the laptop before.
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: ["laptop"] })
+    let _ = update(mut a, .Reached { names: ["", "laptop"], said: ["yes", "open"] })
+    a.now += UNEXPECTED
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    // The next waits for its list, and the user copies LaTeX instead.
+    copy_dark(mut a)
+    let (unit, source) = formula_button(a)
+    copy_source(mut a, unit, source)
+    a.asks.clear()
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
+    // Its list comes late, for nothing.
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["", "laptop"], said: ["yes", "open"] })
+    assert a.asks.is_empty() && a.menu.mode != .Popup
+    // With the list open, the button of the formula takes its place.
+    copy_dark(mut a)
+    let _ = update(mut a, .Reached { names: ["", "laptop"], said: ["yes", "open"] })
+    a.now += UNEXPECTED
+    a.asks.clear()
+    copy_source(mut a, unit, source)
+    assert a.machines.is_none() && a.menu.mode == .Popup
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
 }

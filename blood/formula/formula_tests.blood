@@ -63,3 +63,14 @@ test "columns stand straight with a color in them, and a formula by itself has n
         assert bare(render(tex, false) ?? "none") == (render(plain, false) ?? "?") && render(tex, true) == render(plain, true)
     }
 }
+
+test "a color holds for every row of a matrix, and a function keeps its space" {
+    assert parts("\\sin\\textcolor{red}{x}") == "sin |[red x]"
+    for tex in ["\\color{red}\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}", "\\textcolor{red}{\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}}"] {
+        for line in (render("$tex + 1", false) ?? "none").split("\n") {
+            let plain = ""
+            colored(line, { s, color => if color.is_none() { plain.push(s) } })
+            assert !label.any(plain, { c => c >= 'a' && c <= 'd' })
+        }
+    }
+}

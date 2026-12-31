@@ -430,7 +430,7 @@ if (only) {
   if (failed.length) {
     throw Error(failed.join("\n\n"));
   }
-  console.log(`Native sessions and files: ${names.join(", ")} passed.`);
+  console.log(`Sessions and files: ${names.join(", ")} passed.`);
 }
 async function quitAnyDraft(lab: Lab) {
   await lab.idle();

@@ -26,6 +26,3 @@ fn settle_trust(mut a: App, picked: u64) {
     a.trusting = ""
     a.chat.asked = .None
 }
-
-/// For the next Pi of this run. The user may have changed what is saved since.
-fn repeated_trust(given: str) -> str { given.replace("\"remember\":true", "\"remember\":false") }

@@ -63,7 +63,7 @@ fn key_name(code: u32, mods: u8) -> (str, str) {
 fn studio_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     let acts = match ev { .Key { kind, .. } => kind != terminal.KEY_RELEASE, .Paste(_) => true, .Mouse { kind, .. } => kind == terminal.MOUSE_PRESS, _ => false }
     // Keys that come at once are handled one after another, each with a frame of its own, but
-    // only the last frame is written. The runtime takes the message `Written` just before.
+    // only the last frame is written. The module then says so in `unwritten`: see blood/wasm/client.
     if acts {
         if a.unwritten { a.studio.stale() }
         a.unwritten = true

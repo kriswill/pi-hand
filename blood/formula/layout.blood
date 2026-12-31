@@ -110,6 +110,15 @@ fn node_box(t: Tall, nodes: Vec<Tall>) -> Box {
     }
 }
 
+/// Every row has the colors of the line that it stands in, which has them itself.
+fn in_colors(move b: Box, colors: str) -> Box {
+    if colors.is_empty() { return move b }
+    let ends = ""
+    for c in colors.chars() { ends.push(plain_again()) }
+    for i in 0..b.lines.len() { if i != b.baseline { b.lines[i] = "$colors${b.lines[i]}$ends" } }
+    move b
+}
+
 fn is_matrix(nodes: Vec<Tall>, i: u64) -> bool { i < nodes.len() && nodes[i] is .Matrix { .. } }
 
 /// The next node in a row: where its mark starts and ends, and its number.
@@ -131,17 +140,19 @@ fn row_box(line: str, nodes: Vec<Tall>) -> Box {
     let at: u64 = 0
     let search: u64 = 0
     let last: Option<u64> = .None
+    let colors = ""
     while next_mark(line, search) is .Some(m) {
         search = m.1
         if m.2 >= nodes.len() { continue }
         if m.0 > at {
             let part = line[at..m.0].clone()
+            colors = held(colors, part)
             let text = trim_end(if last.is_some() { label.trim_start(part) } else { part })
             let before = last is .Some(l) && is_matrix(nodes, l) && starts_blank(part)
             let after = is_matrix(nodes, m.2) && ends_blank(part)
             all.push(text_box(if text.is_empty() { if before || after { " " } else { "" } } else { "${if before { " " } else { "" }}$text${if after { " " } else { "" }}" }))
         }
-        all.push(node_box(nodes[m.2], nodes))
+        all.push(in_colors(node_box(nodes[m.2], nodes), colors))
         at = m.1
         last = .Some(m.2)
     }

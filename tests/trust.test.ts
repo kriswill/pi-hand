@@ -172,12 +172,16 @@ test("only a chosen answer counts, and not one typed before it was shown", async
   expect(after("k")).toBe("3");
   view.handleInput("2");
   expect(seen().join("\n")).toContain("❯ 2. Yes, for this session");
-  view.handleInput("\u001b[B");
-  view.handleInput("\r");
-  view.handleInput("\u001b[B");
-  view.handleInput("\r");
-  view.handleInput("\u001b[A");
-  view.handleInput("\r");
+  for (const key of ["\u001b[B", "\u001b[B", "\u001b[A"]) {
+    const before = picked.length;
+    view.handleInput(key);
+    // With its choice, an Enter was typed for something else, however late both come.
+    view.handleInput("\r");
+    expect(picked).toHaveLength(before);
+    await Bun.sleep(120);
+    view.handleInput("\r");
+    expect(picked).toHaveLength(before + 1);
+  }
   view.handleInput("\u001b");
   expect(picked).toEqual([2, 0, 2, undefined]);
 });

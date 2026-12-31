@@ -43,7 +43,7 @@ test "an edit goes to our extension, and the list comes back where it was" {
     let _ = frame(mut a, mut t)
     keys(mut a, "j")
     let _ = frame(mut a, mut t)
-    let _ = update(mut a, .Written)
+    a.unwritten = false
     keys(mut a, "d")
     assert sends(a, "\"id\":\"p1\",\"value\":\"d:1\"")
     // Until the next page comes the last one stays, and takes no key.
@@ -145,7 +145,7 @@ test "keys that come at once change nothing that nobody has seen" {
     keys(mut a, "d")
     let _ = frame(mut a, mut t)
     assert in_studio(a) && !sends(a, "\"value\"")
-    let _ = update(mut a, .Written)
+    a.unwritten = false
     keys(mut a, "d")
     assert sends(a, "\"value\":\"d:1\"")
 }

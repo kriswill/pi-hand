@@ -1,5 +1,4 @@
-// Saved sessions: this reads the files, and sessions.wasm says what is in them. Agrees with
-// blood/client/host.blood.
+// Saved sessions: this reads the files, and sessions.wasm says what is in them.
 import {
   closeSync,
   constants,

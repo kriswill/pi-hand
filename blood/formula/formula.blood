@@ -118,6 +118,17 @@ fn letter_before(s: str, end: u64) -> str {
     ""
 }
 
+/// The letter that starts there, or nothing.
+fn letter_after(s: str, from: u64) -> str {
+    let at = from
+    while at < s.len() {
+        let c = std.text.decode_char(s, at)
+        if !marks(c.c) { return s[at..at + c.len].clone() }
+        at += c.len
+    }
+    ""
+}
+
 /// A space between a function and what stands beside it.
 fn named(s: str) -> str {
     let mid = ""
@@ -134,7 +145,7 @@ fn named(s: str) -> str {
     while (try std.text.find(mid[at..], NAMED)).ok() is .Some(n) {
         out.push(mid[at..at + n])
         at += n + NAMED.len()
-        let c = if at < mid.len() { mid[at..at + std.text.decode_char(mid, at).len].clone() } else { "" }
+        let c = letter_after(mid, at)
         if !c.is_empty() && (c == "√" || c == OPEN || is_word(c)) { out.push(" ") }
     }
     out.push(mid[at..])

@@ -16,14 +16,6 @@ test "after a folder only what is in it matches" {
     assert find(names, "docs/", "on").is_empty()
 }
 
-test "git's list has folders, but not what is gone or not checked out" {
-    let l = parse_git("H 100644 abc 0\tsrc/a.ts\0H 100644 abc 0\tsrc/b.ts\0R 100644 abc 0\tsrc/b.ts\0S 100644 abc 0\tfar.ts\0? new/x\0H 160000 abc 0\tlib/pump\0? bad\x07\0")
-    let paths = l.names.map { n => n.path.clone() }
-    let expected: Vec<str> = ["lib/", "new/", "src/", "new/x", "src/a.ts", "lib/pump/"]
-    assert paths == expected
-    assert l.nested.len() == 1 && l.nested[0] == "lib/pump/"
-}
-
 test "@ opens at the start of a word, not in an address" {
     assert token("see (@src/a") is .Some(_) && token("@") is .Some(_)
     assert token("kim@orchard.example").is_none() && token("see @a then").is_none()

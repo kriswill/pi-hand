@@ -168,7 +168,7 @@ try {
   settings(true);
   await during("automatic.jsonl", automatic);
   console.log(
-    "Native compaction: guidance, held prompts, failure, cancelling and Pi's own passed.",
+    "Compaction: guidance, held prompts, failure, cancelling and Pi's own passed.",
   );
 } finally {
   await server.stop(true);

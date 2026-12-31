@@ -89,6 +89,15 @@ async function tooEarly({ keys, waitFor }: Running) {
   if (!early) {
     keys("1", "Enter");
   }
+  await Bun.sleep(900);
+}
+/** A choice and its Enter that come at once were typed for something else, also if the console
+ * has held them back until now. Windows did that once. */
+async function together({ keys, screen, waitFor }: Running) {
+  keys("1\r");
+  await waitFor("❯ 1. ");
+  await Bun.sleep(300);
+  assert.match(screen(), /Do you trust this folder\?/u);
 }
 /** Runs `scene` in a client that is gone afterwards. */
 async function during(
@@ -340,7 +349,8 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
         await during(await begin(), async (terminal) => {
           const { keys, waitFor } = terminal;
           await tooEarly(terminal);
-          await Bun.sleep(900);
+          await together(terminal);
+          keys("3");
           await waitFor("❯ 3. ");
           assert.ok(!ran(), "Pi started");
           for (const [press, at] of ["11", "22", "x2", "j3", "j1", "k3"]) {
@@ -349,6 +359,8 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
           }
           keys(key);
           await waitFor(`❯ ${key}. `);
+          // It has to be seen before it can be confirmed.
+          await Bun.sleep(200);
           keys("Enter");
           await waitFor("Do you trust this folder?", true);
           await waitFor(/\? for shortcuts/u);
@@ -423,5 +435,5 @@ if (only) {
   if (failed.length) {
     throw Error(failed.join("\n\n"));
   }
-  console.log(`Native launch: ${names.join(", ")} passed.`);
+  console.log(`Launch: ${names.join(", ")} passed.`);
 }

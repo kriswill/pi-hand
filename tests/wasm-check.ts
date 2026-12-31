@@ -7,7 +7,7 @@ import { bridge, loader } from "../tui/blood.ts";
 const file = process.env.CHECK_WASM;
 if (!file) {
   throw Error(
-    "CHECK_WASM has to name check.wasm. Run by scripts/blood-build.ts.",
+    "CHECK_WASM has to name check.wasm. docs/DEVELOPMENT.md says how to build it.",
   );
 }
 const call = bridge(loader(file));
