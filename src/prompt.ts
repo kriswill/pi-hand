@@ -40,9 +40,10 @@ export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
 }
 // Both clients show them: the next one as pictures where the terminal can.
 export const formulaHint = String.raw`Your replies show LaTeX: $$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}$$ by itself is set as a display formula, $a + b = c$ within text. Not inside code.`;
-// Only the next client. The names are shades of its theme when it draws, so this text stays
-// the same when the theme changes.
-export const colorHint = String.raw` Display formulas also take color, as in \textcolor{red}{x}. The names red, orange, yellow, green, cyan, blue, purple, pink and gray give readable shades in harmony with the user's theme.`;
+// The same for the next client, which shows color. The names are shades of its theme when it
+// draws, so this text stays the same when the theme changes. dev/color-note.ts has compared
+// wordings: the example in color and the choice before the reply matter most.
+export const colorHint = String.raw`Your replies show LaTeX: $$\textcolor{cyan}{E} = \textcolor{orange}{m} \textcolor{purple}{c}^2$$ by itself is set as a display formula, $a + b = c$ within text. Not inside code. Before a reply with display formulas, give each key symbol a color and keep it in all of them: \textcolor{red}{x}. If they run out, leave the rest plain. Colors, in shades of the user's theme: red, orange, yellow, lime, green, teal, cyan, blue, violet, purple, magenta, pink, brown, gray.`;
 // Older sessions have none of it.
 export type Formulas = "none" | "plain" | "color";
 const liveSource = "\nDevelopment mode: pi-hand is running live TypeScript.";
@@ -57,10 +58,7 @@ function base(
   if (ask) {
     text += "\n" + askHint + "\n" + showHint;
     if (formulas !== "none") {
-      text += "\n" + formulaHint;
-    }
-    if (formulas === "color") {
-      text += colorHint;
+      text += "\n" + (formulas === "color" ? colorHint : formulaHint);
     }
   }
   if (dev) {

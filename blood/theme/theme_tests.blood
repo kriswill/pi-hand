@@ -21,13 +21,7 @@ test "text in the accent can be read on both backgrounds" {
     }
 }
 
-const NAMES: [str; 8] = ["red", "orange", "yellow", "green", "cyan", "blue", "purple", "pink"]
-
-fn apart(a: Rgb, b: Rgb) -> f64 {
-    let (x, y) = (lch(a), lch(b))
-    let across = std.f64.cos(turn(x.h, y.h) / DEGREES) * x.c * y.c * 2.0
-    std.f64.sqrt((x.l - y.l) * (x.l - y.l) + std.num.max(x.c * x.c + y.c * y.c - across, 0.0))
-}
+const NAMES: [str; 14] = ["red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue", "violet", "purple", "magenta", "pink", "brown", "gray"]
 
 test "colors by name go with any highlight, can be read, and stay what they are called" {
     let picked = highlights().map { h => h.1 }
@@ -40,9 +34,8 @@ test "colors by name go with any highlight, can be read, and stay what they are 
                 let .Some(c) = p.named(name) else { return assert false }
                 let (a, b) = (luminance(c) + 0.05, luminance(p.background) + 0.05)
                 assert std.num.max(a, b) >= 4.5 * std.num.min(a, b)
-                let off = turn(hue_of(name) ?? 0.0, lch(c).h)
-                assert std.num.max(off, -off) <= SAME + 1.0
-                for other in seen { assert apart(c, other) > 0.04 }
+                if wheel(light).find({ x => x.0 == name }) is .Some(x) { assert off(x.1.h, lch(c).h) <= SAME + 1.0 }
+                for other in seen { assert apart(lch(c), lch(other)) > CLEAR }
                 seen.push(c)
             }
             assert p.named("mauve").is_none() && p.named("black") == .Some(p.color(.Text))

@@ -29,10 +29,7 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
     if !leaving { a.chat.sample() }
     for line in a.chat.outbox { let _ = outbox.try_send(line.clone()) }
     a.chat.outbox.clear()
-    if std.mem.replace(mut a.chat.wants_reload, false) && a.dev { a.for_parent.push("{\"type\":\"build\"}") }
-    if !a.trust.is_empty() && !a.told_trust && a.dev { a.for_parent.push("{\"trust\":${std.json.encode<str>(a.trust)}}") }
-    for line in a.for_parent { std.sys.Stdio.eprintln("$MARK$line") }
-    a.for_parent.clear()
+    for line in for_parent(mut a) { std.sys.Stdio.eprintln(line) }
     tell_terminal(mut a, leaving)
     write_now(mut a)
     if !a.trust.is_empty() && !a.told_trust {
@@ -200,7 +197,7 @@ struct Given {
     command: str,
 }
 
-fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_ASK_TRUST", "PI_HAND_TRUST", "PI_HAND_PROVIDERS", "PI_HAND_UPDATES", "PI_HAND_CHECK_UPDATES", "PI_HAND_COMMAND", "PI_HAND_RUNTIME", "PI_HAND_PLATFORM", "PI_HAND_DEV"] }
+fn launcher() -> Vec<str> { ["PI_HAND_PI", "PI_HAND_PI_ENTRY", "PI_HAND_EXTENSION", "PI_HAND_SETTINGS", "PI_HAND_ASK_TRUST", "PI_HAND_TRUST", "PI_HAND_PROVIDERS", "PI_HAND_UPDATES", "PI_HAND_CHECK_UPDATES", "PI_HAND_COMMAND", "PI_HAND_RUNTIME", "PI_HAND_PLATFORM", "PI_HAND_DEV", "PI_HAND_DEMO"] }
 
 /// The program is Bun when Pi is a script. The project's .env and bunfig.toml are not ours.
 fn through_bun(script: str) -> Vec<str> { ["--no-env-file", if std.os.windows() { "--config=NUL" } else { "--config=/dev/null" }, script.clone()] }

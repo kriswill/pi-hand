@@ -16,6 +16,7 @@ export const heard = {
   done: 6,
   drawn: 7,
   resumed: 8,
+  parent: 9,
 };
 export const said = {
   screen: 1,
@@ -28,6 +29,7 @@ export const said = {
   leaving: 8,
   modes: 9,
   stop: 10,
+  parent: 11,
 };
 type Message = { kind: number; body: Uint8Array };
 

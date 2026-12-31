@@ -1,4 +1,4 @@
-// `bun start --native` in a disposable copy of the checkout: real edits, builds and
+// `bun start --native`, or `--wasm` if asked, in a disposable copy of the checkout: real edits, builds and
 // restarts, against real Pi. Needs the Blood compiler. Run by scripts/blood-build.ts.
 import assert from "node:assert/strict";
 import {
@@ -19,6 +19,8 @@ import { isolatedEnv } from "../tui/platform.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 import { required } from "./required.ts";
 
+const wasm = process.argv[2] === "--wasm";
+const flag = wasm ? "--wasm" : "--native";
 process.env.PI_HAND_TEST_BIN = process.execPath;
 const { configure, fixture, requests, server } = await import("./fixture.ts");
 const root = resolve(import.meta.dir, "..");
@@ -37,6 +39,7 @@ for (const name of [
   "blood-toolchain.json",
   "bunfig.toml",
   "blood",
+  "wasm",
   "src",
   "tui",
   "dev",
@@ -73,7 +76,7 @@ const terminal = await nativeTerminal(
     "--no-env-file",
     "--config=/dev/null",
     "start.ts",
-    "--native",
+    flag,
     "--provider",
     "localtest",
     "--model",
@@ -135,12 +138,12 @@ try {
 
   step("edited");
   // One that does not build changes nothing.
-  edit(screenFile, "fn title()", "fn title(");
+  edit(screenFile, "fn title(", "fn title((");
   await waitFor("Build failed.", false, 40_000);
   await waitFor("units.blood:");
   assert.match(screen(), /SECOND CLIENT/u);
   step("build failed");
-  edit(screenFile, "fn title(", "fn title()");
+  edit(screenFile, "fn title((", "fn title(");
   edit(screenFile, "SECOND CLIENT", "THIRD CLIENT");
   await reloaded("THIRD CLIENT");
 
@@ -174,25 +177,40 @@ try {
 
   step("Pi repaired");
   // A client that dies at once gives way to the one before.
-  edit(
-    "blood/client/main.blood",
-    "    let args = std.os.args()\n",
-    '    let args = std.os.args()\n        if std.sys.Env.var("PI_HAND_DEV").is_some() { std.sys.Process.exit(9) }\n',
-  );
-  await waitFor("The new build ended with code 9", false, 40_000);
+  if (wasm) {
+    edit(
+      "tui/wasm-client.ts",
+      "try {\n  await main",
+      "try {\n  process.exit(9);\n  await main",
+    );
+  } else {
+    edit(
+      "blood/client/main.blood",
+      "    let args = std.os.args()\n",
+      '    let args = std.os.args()\n        if std.sys.Env.var("PI_HAND_DEV").is_some() { std.sys.Process.exit(9) }\n',
+    );
+  }
+  if (wasm) {
+    await waitFor("The client ended with code 9", false, 40_000);
+    await Bun.sleep(500);
+    edit("tui/wasm-client.ts", "  process.exit(9);\n", "");
+    await waitFor("Restarted", false, 40_000);
+  } else {
+    await waitFor("The new build ended with code 9", false, 40_000);
+  }
   await waitFor("? for shortcuts");
   await waitFor("REPLY TWO");
 
   step("client died");
   terminal.leave();
   assert.equal(await terminal.exit(8000), 0);
-  assert.match(screen(), /bun start --native --resume [0-9a-f]{8}/u);
+  assert.match(screen(), /bun start --(?:native|wasm) --resume [0-9a-f]{8}/u);
   assert.deepEqual(
     readdirSync(temporary).filter((name) => name.startsWith("pi-hand-native-")),
     [],
   );
   console.log(
-    "Native reload: edits, a draft, a failed build, a run, a dead Pi and a dead client passed.",
+    `${wasm ? "WebAssembly" : "Native"} reload: edits, a draft, a failed build, a run, a dead Pi and a dead client passed.`,
   );
 } catch (error) {
   throw Error(`${String(error)}\n${screen()}`, { cause: error });

@@ -27,9 +27,9 @@ if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   const native = took("--native");
   const wasm = took("--wasm");
   const chosen = await configured();
-  // The new client says that it has no demo.
-  const refused = wasm && chosen?.args.includes("--demo");
-  if (chosen && (native || wasm) && (refused || !isLocal(chosen.args))) {
+  // Today's client plays its own demo below.
+  const demo = wasm && chosen?.args.includes("--demo");
+  if (chosen && (native || wasm) && (demo || !isLocal(chosen.args))) {
     await (native ? startNative : startWasm)(chosen.args, chosen.pin);
   } else if (chosen) {
     const { args, pin } = chosen;
@@ -65,6 +65,10 @@ function isLocal(args: Array<string>) {
 async function startWasm(args: Array<string>, pin?: string) {
   const { launchWasm } = await import("./tui/wasm-launch.ts");
   try {
+    // The demo needs none, and Windows has no live reload yet.
+    if (process.platform !== "win32" && !args.includes("--demo")) {
+      return await startNative(args, pin, "wasm");
+    }
     await launchWasm(args, pin);
   } catch (error) {
     process.stderr.write(
@@ -73,11 +77,16 @@ async function startWasm(args: Array<string>, pin?: string) {
     process.exitCode = 1;
   }
 }
-async function startNative(args: Array<string>, pin?: string) {
-  const { devNative } = await import("./scripts/dev-native.ts");
+async function startNative(
+  args: Array<string>,
+  pin?: string,
+  form: "native" | "wasm" = "native",
+) {
+  const { develop } = await import("./scripts/dev-native.ts");
+  const forms = await import("./scripts/dev-builds.ts");
   const { trustQuestion } = await import("./tui/trust.ts");
   try {
-    await devNative(args, { pin, ask: trustQuestion(args) });
+    await develop(forms[form], args, { pin, ask: trustQuestion(args) });
   } catch (error) {
     process.stderr.write(
       `${error instanceof Error ? error.message : String(error)}\n`,

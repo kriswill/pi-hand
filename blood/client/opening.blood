@@ -36,6 +36,8 @@ pub fn begin(move s: Start, l: launch.Launch) -> App needs { std.sys.Env } {
     app.tells = !app.mono && (std.sys.Env.var("TERM") ?? "") != "linux" && (std.sys.Env.var("PI_PROGRAM_STATUS") ?? "") != "0"
     if (std.sys.Env.var("PI_HAND_CHECK_UPDATES") ?? "") == "1" { app.asks.push(.CheckUpdates { asked: false }) }
     app.dev = std.sys.Env.var("PI_HAND_DEV").is_some()
+    app.scripted = std.sys.Env.var("PI_HAND_DEMO").is_some()
+    if app.scripted { tell(mut app, "Auto demo · Scripted replies and usage · Real Bash, trace cleanup and compaction · Any key stops it") }
     app.look = s.look
     app.remembers = !l.args.any({ x => x == "--model" || x == "--provider" || x == "--session" || x == "--continue" || x == "--no-session" })
     if app.remembers {

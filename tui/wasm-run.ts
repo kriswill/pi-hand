@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { objectJSON } from "../src/values.ts";
 import { alarm } from "./wasm-alarm.ts";
 import { agentFolder, asks } from "./wasm-asks.ts";
-import { cleanEnv, piCommand } from "./wasm-env.ts";
+import { Player } from "./wasm-demo.ts";
+import { cleanEnv, given, piCommand } from "./wasm-env.ts";
 import { gallery } from "./wasm-gallery.ts";
 import type { Gallery } from "./wasm-gallery.ts";
 import { face, heard, said } from "./wasm-face.ts";
+import { hearParent } from "./wasm-parent.ts";
 import { startPi } from "./wasm-pi.ts";
 import type { Pi } from "./wasm-pi.ts";
 import { start } from "./wasm-start.ts";
@@ -17,6 +19,28 @@ import type { Terminal } from "./wasm-terminal.ts";
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 type Tell = (kind: number, input?: Uint8Array) => void;
+
+/** What the terminal and Pi go through. With `--demo`, a player reads along and types. The
+ * parent of a client in development says something too. */
+function around(tell: Tell) {
+  const deaf = hearParent((line) => tell(heard.parent, line));
+  if (!given("DEMO")) {
+    return { tell, stop: deaf };
+  }
+  const player = new Player((keys) => tell(heard.keys, keys));
+  return {
+    stop: () => player.stop(),
+    tell(kind: number, input?: Uint8Array) {
+      if (kind === heard.keys && input) {
+        player.typed(input);
+      }
+      tell(kind, input);
+      if (kind === heard.output && input) {
+        player.hear(input);
+      }
+    },
+  };
+}
 
 function openPi(open: Open, trust: string, tell: Tell) {
   const env = cleanEnv();
@@ -78,6 +102,7 @@ const passing = (open: Open): Array<[number, Act]> => [
   [said.modes, (body) => open.terminal?.modes(body)],
   [said.stop, () => open.terminal?.stop()],
   [said.pi, (body) => (open.pi ? open.pi.write(body) : open.early.push(body))],
+  [said.parent, (body) => void process.stderr.write(body)],
   [said.fault, (body) => void open.pi?.stop(decoder.decode(body))],
 ];
 
@@ -103,13 +128,15 @@ export function run(folder: string, round: Round) {
     if (!over) {
       over = true;
       bell.off();
+      outside.stop();
       open.terminal?.close();
       void allClosed(open, pictures, errands).then(() =>
         typeof bye === "string" ? reject(Error(bye)) : resolve(bye),
       );
     }
   }
-  const begin = (trust: string) => openPi(open, trust, tell);
+  const outside = around(tell);
+  const begin = (trust: string) => openPi(open, trust, outside.tell);
   const acts = new Map<number, Act>([
     ...passing(open),
     [said.start, (body) => (open.args = listed(body))],
@@ -141,7 +168,7 @@ export function run(folder: string, round: Round) {
   }
   const gone = () => end("The terminal has gone.");
   try {
-    open.terminal = openTerminal({ tell, gone });
+    open.terminal = openTerminal({ tell: outside.tell, gone });
     open.terminal.measure();
     // With a question about trust, Pi waits for its answer.
     if (!over && !round.ask) {

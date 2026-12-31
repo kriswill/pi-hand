@@ -124,8 +124,10 @@ async function next(round: Round, bye: Goodbye): Promise<Round | undefined> {
     process.exitCode = 1;
     return;
   }
-  if (why !== "quit") {
-    throw Error(`Not in this trial yet: ${why}`);
+  // The parent hears it there, and starts the next one: see scripts/dev-native.ts.
+  if (why === "reload") {
+    process.stderr.write(`${bye.said}\n`);
+    process.exitCode = 75;
   }
   return;
 }
@@ -154,7 +156,9 @@ process.stderr.on("error", () => {});
 try {
   await main();
 } catch (error) {
+  // In development, `bun start` goes on after that.
+  const failed = given("DEV") ? 70 : 1;
   // Something could still hold us here, and it may be that nobody can read this.
-  setTimeout(() => process.exit(1), 500);
-  process.stderr.write(`${message(error)}\n`, () => process.exit(1));
+  setTimeout(() => process.exit(failed), 500);
+  process.stderr.write(`${message(error)}\n`, () => process.exit(failed));
 }

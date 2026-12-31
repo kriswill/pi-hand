@@ -30,9 +30,9 @@ const TITLE: str = "preview"
 const BANNER: str = "  π   pi-hand"
 
 /// Laid out like the header of today's client. draw_row paints the name.
-fn title() -> reading.Sheet {
+fn title(scripted: bool) -> reading.Sheet {
     let row = ink.Styled.of(BANNER, .Accent)
-    row.push("   ·   $TITLE", ink.plain(.Muted))
+    row.push("   ·   ${if scripted { "local demo" } else { TITLE }}", ink.plain(.Muted))
     let out = reading.Sheet.new()
     out.rows = [ink.Styled.new(), row]
     out
@@ -40,7 +40,7 @@ fn title() -> reading.Sheet {
 
 /// Below it, where Pi works.
 fn header(a: App) -> reading.Sheet {
-    let out = title()
+    let out = title(a.scripted)
     out.rows[1] = out.rows[1].shorten(a.width.to_u64())
     out.rows.push(ink.Styled.of("      ${label.one_line(a.cwd)}", .Text).shorten(a.width.to_u64()))
     out.rows.push(ink.Styled.new())

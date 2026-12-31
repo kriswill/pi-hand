@@ -1,5 +1,5 @@
-// `bun start --native`: builds the native client in blood/, runs it, and replaces it when
-// its sources or our extension change. The client decides when: see blood/client/dev.blood.
+// `bun start --native` and `--wasm`: builds the client in blood/, runs it, and replaces it
+// when its sources or our extension change. The client decides when: see blood/client/dev.blood.
 import { watch, writeSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,6 +9,8 @@ import type { TrustQuestion } from "../src/config/trust.ts";
 import { answerName, repeatAnswer } from "../src/config/trusted.ts";
 import { field, objectJSON } from "../src/values.ts";
 import type { Json } from "../src/values.ts";
+import { extension, native } from "./dev-builds.ts";
+import type { Form } from "./dev-builds.ts";
 
 const root = resolve(import.meta.dir, "..");
 const mark = "\u001epi-hand ";
@@ -16,47 +18,6 @@ const mark = "\u001epi-hand ";
 const again = 75;
 // Ctrl+C is the client's.
 const ignore = () => {};
-const extension = "scripts/dev-profile.ts";
-
-/** Outside the devenv shell there is no compiler, but devenv can run it. */
-function compiler() {
-  if (Bun.which("blood")) {
-    return ["blood"];
-  }
-  if (Bun.which("devenv")) {
-    return ["devenv", "shell", "--", "blood"];
-  }
-  throw Error(
-    "The native client needs the Blood compiler. Install devenv, or run this in its shell. See docs/DEVELOPMENT.md.",
-  );
-}
-/** Answers why the client or the extension does not build, or nothing. */
-async function build(blood: Array<string>, out: string) {
-  const native = Bun.spawn([...blood, "build", "native.main", "-o", out], {
-    cwd: root,
-    stdin: "ignore",
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [said, errors, extensionBuild] = await Promise.all([
-    new Response(native.stdout).text(),
-    new Response(native.stderr).text(),
-    Bun.build({
-      entrypoints: [join(root, extension)],
-      root,
-      target: "bun",
-      packages: "external",
-      throw: false,
-    }).catch((error: unknown) => ({ success: false, logs: [error] })),
-  ]);
-  if (await native.exited) {
-    // Its first message names the mistake. The rest often follows from it.
-    return `${errors}${said}`.trim().split("\n").slice(0, 12).join("\n");
-  }
-  return extensionBuild.success
-    ? undefined
-    : extensionBuild.logs.map(String).join("\n").slice(0, 1200);
-}
 
 type Handover = {
   /** Whether Pi had said which session is open. */
@@ -77,14 +38,16 @@ type Settled = {
   ask?: TrustQuestion | undefined;
 };
 function start(
+  form: Form,
   binary: string,
   args: Array<string>,
   { pin, ask }: Settled,
   heard: (message: object) => void,
 ) {
-  const child = Bun.spawn([binary, ...args], {
+  const command = `bun start ${form.flag}`;
+  const child = Bun.spawn([...form.command(binary), ...args], {
     env: {
-      ...nativeEnv({ pin, ask, extension, command: "bun start --native" }),
+      ...nativeEnv({ pin, ask, extension, command }),
       PI_HAND_DEV: "1",
     },
     stdio: ["inherit", "inherit", "pipe", "pipe"],
@@ -158,9 +121,14 @@ class Builds {
   private timer?: ReturnType<typeof setTimeout>;
   private running: Promise<unknown> = Promise.resolve();
   private ready?: { binary: string; seconds: string } | undefined;
+  /** Something other than TypeScript has changed since the last build that worked. */
+  private blood = false;
+  private waiting?: (() => void) | undefined;
   constructor(
-    private readonly blood: Array<string>,
+    private readonly form: Form,
     private readonly folder: string,
+    /** The last build that worked. */
+    private binary: string,
     private readonly tell: (message: Record<string, Json>) => void,
   ) {}
   /** After the last of several saves, and after the build that is running. */
@@ -176,8 +144,14 @@ class Builds {
       return;
     }
     const began = performance.now();
-    const binary = join(this.folder, `client-${++this.count}`);
-    const problem = await build(this.blood, binary);
+    const { blood, form } = this;
+    const fresh = blood || form === native;
+    const binary = fresh
+      ? join(this.folder, `client-${++this.count}`)
+      : this.binary;
+    this.blood = false;
+    const problem = await form.build(binary, blood);
+    this.blood ||= blood && problem !== undefined;
     // A newer save is on its way, and may repair or break it.
     if (ticket !== this.revision) {
       return;
@@ -187,9 +161,20 @@ class Builds {
       this.tell({ type: "failed", text: problem });
       return;
     }
+    this.binary = binary;
     const seconds = ((performance.now() - began) / 1000).toFixed(1);
     this.ready = { binary, seconds };
+    this.waiting?.();
     this.tell({ type: "ready", text: reason });
+  }
+  /** Once there is a build that nobody has taken. */
+  async next() {
+    if (!this.ready) {
+      await new Promise<void>((done) => {
+        this.waiting = done;
+      });
+    }
+    this.waiting = undefined;
   }
   /** The last build, for the client that starts next. */
   take() {
@@ -198,9 +183,10 @@ class Builds {
     return ready;
   }
   watch() {
-    const watchers = ["blood", "src", "dev", "scripts"].map((dir) =>
+    const watchers = this.form.folders.map((dir) =>
       watch(join(root, dir), { recursive: true }, (_, file) => {
         if (file?.endsWith(".blood") || file?.endsWith(".ts")) {
+          this.blood ||= file.endsWith(".blood");
           this.request("Source changed");
         }
       }),
@@ -220,14 +206,15 @@ class Dev {
   private handover?: Handover | undefined;
   private before?: string | undefined;
   private stopping = false;
-  private readonly blood = compiler();
   private readonly builds: Builds;
   constructor(
-    private readonly folder: string,
+    private readonly form: Form,
+    folder: string,
+    private readonly first: string,
     private readonly args: Array<string>,
     private readonly settled: Settled,
   ) {
-    this.builds = new Builds(this.blood, folder, (message) =>
+    this.builds = new Builds(form, folder, first, (message) =>
       this.client?.tell(message),
     );
   }
@@ -247,7 +234,7 @@ class Dev {
   }
   private async play({ binary, args, draft, note }: Next) {
     this.handover = undefined;
-    this.client = start(binary, args, this.settled, (message) => {
+    this.client = start(this.form, binary, args, this.settled, (message) => {
       this.heard(message);
     });
     if (draft) {
@@ -262,7 +249,7 @@ class Dev {
     return code;
   }
   /** What to run after a client has ended, or nothing if the user is done. */
-  private after(ran: Next, code: number, lived: number): Next | undefined {
+  private after(ran: Next, code: number, lived: number) {
     if (code === again && this.handover) {
       const { known, file, draft } = this.handover;
       const ready = this.builds.take();
@@ -275,25 +262,45 @@ class Dev {
         note: ready ? `Reloaded · built in ${ready.seconds}s` : "Restarted",
       };
     }
-    // A new build that dies at once would end the session over a small mistake.
-    if (this.before && !this.stopping && code > 1 && lived < 10_000) {
-      const binary = this.before;
-      this.before = undefined;
-      return {
-        ...ran,
-        binary,
-        note: `The new build ended with code ${code}. This is the one before. Fix the code and save again.`,
-      };
+    return !this.stopping && code > 1 && lived < 10_000
+      ? this.rescue(ran, code)
+      : undefined;
+  }
+  /** A new build that dies at once would end the session over a small mistake. */
+  private rescue(ran: Next, code: number) {
+    const binary = this.before;
+    // Only TypeScript was new. It runs from the checkout, so there is none before.
+    if (binary === ran.binary) {
+      return this.repaired(ran, code);
     }
-    return undefined;
+    this.before = undefined;
+    return binary
+      ? {
+          ...ran,
+          binary,
+          note: `The new build ended with code ${code}. This is the one before. Fix the code and save again.`,
+        }
+      : undefined;
+  }
+  /** Waits for the next build. Nothing if the user is done. */
+  private async repaired(ran: Next, code: number): Promise<Next | undefined> {
+    process.stderr.write(
+      `The client ended with code ${code}. Fix the code and save again, or press Ctrl+C to quit.\n`,
+    );
+    const { promise, resolve: quit } = Promise.withResolvers<boolean>();
+    const stop = () => quit(false);
+    process.on("SIGINT", stop).on("SIGTERM", stop);
+    try {
+      const built = this.builds.next().then(() => true);
+      const binary = (await Promise.race([built, promise]))
+        ? this.builds.take()?.binary
+        : undefined;
+      return binary ? { ...ran, binary, note: "Restarted" } : undefined;
+    } finally {
+      process.off("SIGINT", stop).off("SIGTERM", stop);
+    }
   }
   async run() {
-    const binary = join(this.folder, "client-0");
-    process.stderr.write("Building the native client…\n");
-    const problem = await build(this.blood, binary);
-    if (problem) {
-      throw Error(problem);
-    }
     const stop = () => {
       this.stopping = true;
       this.client?.stop();
@@ -302,11 +309,16 @@ class Dev {
     process.on("SIGTERM", stop);
     const unwatch = this.builds.watch();
     try {
-      let next: Next = { binary, args: this.args, draft: "", note: "" };
+      const { first: binary, args } = this;
+      let next: Next = { binary, args, draft: "", note: "" };
       for (;;) {
         const began = performance.now();
         const code = await this.play(next);
-        const following = this.after(next, code, performance.now() - began);
+        const following = await this.after(
+          next,
+          code,
+          performance.now() - began,
+        );
         if (!following) {
           return code;
         }
@@ -320,15 +332,28 @@ class Dev {
   }
 }
 
-export async function devNative(args: Array<string>, settled: Settled) {
+export async function develop(
+  form: Form,
+  args: Array<string>,
+  settled: Settled,
+) {
   if (process.platform === "win32") {
     throw Error(
-      "bun start --native does not work on Windows yet. Build the client and use dev/native.ts.",
+      `bun start ${form.flag} does not reload on Windows yet. Build the client and use dev/native.ts.`,
     );
   }
   const folder = await mkdtemp(join(tmpdir(), "pi-hand-native-"));
   try {
-    process.exitCode = await new Dev(folder, args, settled).run();
+    let first = form.ready();
+    if (!first) {
+      first = join(folder, "client-0");
+      process.stderr.write("Building the client…\n");
+      const problem = await form.build(first, true);
+      if (problem) {
+        throw Error(problem);
+      }
+    }
+    process.exitCode = await new Dev(form, folder, first, args, settled).run();
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

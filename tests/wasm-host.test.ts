@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { alarm } from "../tui/wasm-alarm.ts";
 import { clipboards } from "../tui/wasm-picture.ts";
+import { pressed } from "../tui/wasm-demo.ts";
 import { gallery } from "../tui/wasm-gallery.ts";
 import { startPi } from "../tui/wasm-pi.ts";
 import { stampOf } from "../tui/wasm-scan.ts";
@@ -128,4 +129,28 @@ test("all that Pi has said is heard after it has gone", async () => {
   });
   expect(why).toBe("it exited");
   expect(got).toBe(size);
+});
+test("only a key stops the demo", () => {
+  for (const key of [
+    "a",
+    "\r",
+    "\u001b",
+    "\u0003",
+    "\u001b[97u",
+    "\u001b[27;1:1u",
+  ]) {
+    expect(pressed(key)).toBe(true);
+  }
+  // The mouse, the focus, a key let go, and what a terminal answers.
+  for (const other of [
+    "\u001b[<35;10;4M",
+    "\u001b[I",
+    "\u001b[97;1:3u",
+    "\u001b[?31u\u001b[?62;c",
+    "\u001b]11;rgb:1717/1717/1717\u001b\\",
+    "\u001b_Gi=1;OK\u001b\\",
+    "\u001b[48;24;80;528;800t",
+  ]) {
+    expect(pressed(other)).toBe(false);
+  }
 });

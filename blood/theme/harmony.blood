@@ -54,41 +54,76 @@ fn turn(from: f64, to: f64) -> f64 {
 
 fn within(v: f64, low: f64, high: f64) -> f64 { std.num.min(std.num.max(v, low), high) }
 
-/// Where a color by its plain name stands on the wheel.
-fn hue_of(name: str) -> Option<f64> {
-    .Some(match name {
-        "red" => 25.0
-        "orange" => 58.0
-        "yellow" => 98.0
-        "green" | "lime" => 148.0
-        "cyan" | "teal" => 205.0
-        "blue" => 260.0
-        "purple" | "violet" => 303.0
-        "pink" | "magenta" => 350.0
-        _ => return .None
-    })
+/// Where a color by its plain name stands on the wheel. Neighbors differ in lightness too: by
+/// the hue alone nobody tells lime from green. A search has spread them, so that the two most
+/// alike differ as much as they can for any highlight.
+fn wheel(light: bool) -> Vec<(str, Lch)> {
+    if light {
+        return [
+            ("red", Lch { l: 0.50, c: 0.0, h: 23.0 })
+            ("orange", Lch { l: 0.55, c: 0.0, h: 60.0 })
+            ("yellow", Lch { l: 0.52, c: 0.0, h: 102.0 })
+            ("lime", Lch { l: 0.37, c: 0.0, h: 121.0 })
+            ("green", Lch { l: 0.51, c: 0.0, h: 152.0 })
+            ("teal", Lch { l: 0.44, c: 0.0, h: 186.0 })
+            ("cyan", Lch { l: 0.54, c: 0.0, h: 215.0 })
+            ("blue", Lch { l: 0.49, c: 0.0, h: 260.0 })
+            ("violet", Lch { l: 0.37, c: 0.0, h: 280.0 })
+            ("purple", Lch { l: 0.50, c: 0.0, h: 312.0 })
+            ("magenta", Lch { l: 0.40, c: 0.0, h: 331.0 })
+            ("pink", Lch { l: 0.56, c: 0.0, h: 355.0 })
+        ]
+    }
+    [
+        ("red", Lch { l: 0.69, c: 0.0, h: 19.0 })
+        ("orange", Lch { l: 0.79, c: 0.0, h: 58.0 })
+        ("yellow", Lch { l: 0.90, c: 0.0, h: 92.0 })
+        ("lime", Lch { l: 0.81, c: 0.0, h: 124.0 })
+        ("green", Lch { l: 0.72, c: 0.0, h: 152.0 })
+        ("teal", Lch { l: 0.62, c: 0.0, h: 182.0 })
+        ("cyan", Lch { l: 0.79, c: 0.0, h: 215.0 })
+        ("blue", Lch { l: 0.71, c: 0.0, h: 256.0 })
+        ("violet", Lch { l: 0.81, c: 0.0, h: 280.0 })
+        ("purple", Lch { l: 0.62, c: 0.0, h: 314.0 })
+        ("magenta", Lch { l: 0.73, c: 0.0, h: 330.0 })
+        ("pink", Lch { l: 0.86, c: 0.0, h: 358.0 })
+    ]
 }
 
-/// So near, the user's own color is what the name means.
-const SAME: f64 = 14.0
+fn off(from: f64, to: f64) -> f64 { let d = turn(from, to); std.num.max(d, -d) }
 
-/// A color by its plain name, in harmony with the user's: a little nearer to its hue, about as
-/// strong, and all equally light, so that each can be read on this ground.
+/// So near, the user's own color is what the name means.
+const SAME: f64 = 18.0
+
+/// So much apart, two colors are easy to tell from each other.
+const CLEAR: f64 = 0.05
+
+fn apart(a: Lch, b: Lch) -> f64 {
+    let across = std.f64.cos(turn(a.h, b.h) / DEGREES) * a.c * b.c * 2.0
+    std.f64.sqrt((a.l - b.l) * (a.l - b.l) + std.num.max(a.c * a.c + b.c * b.c - across, 0.0))
+}
+
+/// One of the wheel, a little nearer to the user's own and about as strong.
+fn beside(c: Lch, own: Lch) -> Lch {
+    let way = if own.c > 0.03 { within(turn(c.h, own.h) * 0.25, -6.0, 6.0) } else { 0.0 }
+    Lch { l: c.l, c: 0.06 + 0.6 * within(own.c, 0.09, 0.19), h: c.h + way }
+}
+
+/// A color by its plain name, in harmony with the user's: a little nearer to its hue and about
+/// as strong. Each can be read on this ground.
 pub fn Palette.named(p: Palette, name: str) -> Option<Rgb> {
     let own = lch(p.accent)
-    let light = if p.light { 0.52 } else { 0.76 }
     let out = match name {
         "black" | "white" => return .Some(p.color(.Text))
-        "gray" | "grey" => shade(Lch { l: if p.light { 0.5 } else { 0.7 }, c: std.num.min(own.c, 0.015), h: own.h })
-        "brown" => shade(Lch { l: if p.light { 0.45 } else { 0.66 }, c: 0.08, h: 62.0 })
+        "gray" | "grey" => shade(Lch { l: if p.light { 0.50 } else { 0.74 }, c: std.num.min(own.c, 0.015), h: own.h })
+        "brown" => shade(Lch { l: if p.light { 0.41 } else { 0.60 }, c: 0.07, h: 58.0 })
         _ => {
-            let hue = hue_of(name)?
-            let way = turn(hue, own.h)
-            if own.c > 0.06 && std.num.max(way, -way) < SAME { return .Some(p.accent) }
-            let strength = 0.06 + 0.6 * within(own.c, 0.09, 0.19)
-            // Yellow is only yellow where it is light.
-            let l = if name == "yellow" && !p.light { 0.86 } else { light }
-            shade(Lch { l, c: strength, h: hue + if own.c > 0.03 { within(way * 0.25, -8.0, 8.0) } else { 0.0 } })
+            let all = wheel(p.light)
+            let (_, c) = all.find({ x => x.0 == name })?
+            // Unless another one is too much like it then.
+            let alone = !all.any({ x => x.0 != name && (off(x.1.h, own.h) < off(c.h, own.h) || apart(lch(shade(beside(x.1, own))), own) <= CLEAR) })
+            if own.c > 0.06 && alone && off(c.h, own.h) < SAME { return .Some(p.accent) }
+            shade(beside(c, own))
         }
     }
     .Some(readable(out, p.background))

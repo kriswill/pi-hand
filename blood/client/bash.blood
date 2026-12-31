@@ -35,6 +35,10 @@ fn select_shell(command: str, windows: bool) -> (str, str) fails { Wrong } {
 
 /// Enter on a prompt that starts with `!`.
 fn run_shell(mut a: App, text: str) {
+    if a.scripted {
+        a.chat.hint = "Shell commands are unavailable in the demo."
+        return
+    }
     let input = label.trim(text)
     let private = input.starts_with("!!")
     let command = label.trim(input[if private { 2u64 } else { 1u64 }..]).clone()

@@ -19,6 +19,10 @@ fn prompts_wait(mut a: App) -> bool {
 }
 
 fn sign_in(mut a: App) {
+    if a.scripted {
+        a.chat.hint = "The demo needs no account. Launch pi-hand without --demo to sign in."
+        return
+    }
     if prompts_wait(mut a) { return }
     if keeps_file(a) {
         a.chat.hint = "Use /discard to forget the checkpoint before signing in."

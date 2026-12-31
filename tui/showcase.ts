@@ -18,6 +18,8 @@ export const opening =
   "The third check is red. Can you fix the footer without breaking wide screens?";
 export const cleanup =
   "Keep the fix. Can you clear the old width trace before the retest?";
+/** Today's client starts anew itself. The next one asks, and its player then does. */
+export const again = "demo";
 const trace = "Original footer width trace";
 const marker = "width=320 label=36 spare=284";
 export const repaired =
@@ -177,6 +179,9 @@ export function scene(body: {
   }
   if (prompt === cleanup) {
     return removeTrace(prior, results);
+  }
+  if (prompt === again) {
+    return { text: "Once more, in a new session." };
   }
   if (prompt !== opening) {
     return {

@@ -410,8 +410,8 @@ function preamble(formulas?: Formulas) {
 }
 test("only a client that shows color in formulas gets the note about it", () => {
   const colored = preamble("color");
-  expect(colored).toContain(formulaHint + colorHint);
-  expect(preamble()).toBe(colored.replace(colorHint, () => ""));
+  expect(colored).toContain(colorHint);
+  expect(preamble()).toBe(colored.replace(colorHint, () => formulaHint));
   // The other client can go on with the session, and the text is still ours.
   const old = system(colored + "\n" + protections);
   const now = system(preamble() + "\n" + protections);

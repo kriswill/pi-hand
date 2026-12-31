@@ -97,7 +97,8 @@ pub fn request(a: App, ask: Ask, sessions_at: str) -> str {
 @derive(std.Json)
 struct Farewell {
     why: str,
-    /// For signing in: what it is called, and Pi's arguments. For a conflict: Pi's words.
+    /// For signing in: what it is called, and Pi's arguments. For a conflict: Pi's words. For a
+    /// reload: what the next client goes on with.
     said: str,
     args: Vec<str>,
     trust: str,
@@ -111,7 +112,7 @@ pub fn farewell(a: App) -> str {
         .Quit => ("quit", "", [])
         .SignIn { name, args } => ("sign-in", name.clone(), args.clone())
         .Conflict { line } => ("conflict", line.clone(), [])
-        .Reload => ("reload", "", [])
+        .Reload => ("reload", handover(a), [])
     }
     let (file, id) = to_resume(a) ?? ("", "")
     std.json.encode<Farewell>(Farewell { why, said, args, trust: a.trust.clone(), file, id })

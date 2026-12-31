@@ -171,3 +171,32 @@ test "after a stop the terminal's modes go on again" {
     step(mut f, 3_100_000_000, KEYS, b"\x1b[?0u")
     assert taken(mut f, .Modes) == first
 }
+
+test "a new build waits for a pause, and hands the draft over" {
+    let c = config("")
+    c.env.push(Setting { name: "PI_HAND_DEV", value: "1" })
+    let f = open(c, 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    step(mut f, 2_000_000_000, ENDED, b"it exited")
+    step(mut f, 3_000_000_000, KEYS, b"half")
+    step(mut f, 3_100_000_000, PARENT, b"{\"type\":\"ready\",\"text\":\"Source changed\"}")
+    assert !f.over && due(f) != 0 && due(f) <= 3_300_000_000
+    step(mut f, 3_300_000_000, TICK, [])
+    assert !f.over
+    let _ = taken(mut f, .Screen)
+    step(mut f, 3_900_000_000, TICK, [])
+    let all = f.out.clone()
+    let bye = taken(mut f, .Leaving)
+    assert f.over && bye.contains("\"why\":\"reload\"") && bye.contains("half")
+    f.out = all
+}
+
+test "/reload asks the parent for a build" {
+    let c = config("")
+    c.env.push(Setting { name: "PI_HAND_DEV", value: "1" })
+    let f = open(c, 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    step(mut f, 2_000_000_000, KEYS, b"/reload")
+    step(mut f, 2_100_000_000, KEYS, b"\r")
+    assert taken(mut f, .Parent) == "\x1epi-hand {\"type\":\"build\"}\n"
+}

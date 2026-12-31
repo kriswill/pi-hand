@@ -16,6 +16,8 @@ type Launch = {
   extension: string;
   /** Pi's program, and its script if the program only runs that. */
   pi?: { bin: string; entry?: string };
+  /** What the client has around it, if not what this process has. */
+  around?: NodeJS.ProcessEnv;
   /** What to type to start this again, or nothing if a shell could misread it. */
   command: string;
 };
@@ -34,8 +36,14 @@ export function nativeEnv({
   extension,
   pi = pinned,
   command,
+  around = process.env,
 }: Launch) {
-  const { PI_HAND_DEV: _, PI_HAND_PI_ENTRY: __, ...env } = process.env;
+  const {
+    PI_HAND_DEV: _,
+    PI_HAND_DEMO: __,
+    PI_HAND_PI_ENTRY: ___,
+    ...env
+  } = around;
   return {
     ...env,
     PI_HAND_PI: pi.bin,
@@ -69,11 +77,24 @@ export async function become(command: Array<string>, env: NodeJS.ProcessEnv) {
   if (process.platform !== "win32" && process.execve) {
     process.execve(program, command, env);
   }
+  process.exitCode = await attend([program, ...args], { env });
+}
+const ignore = () => {};
+/** Lends the terminal, and answers how that ended. */
+export async function attend(
+  [program = "", ...args]: Array<string>,
+  options: { env: NodeJS.ProcessEnv; cwd?: string },
+) {
+  const child = spawn(program, args, { stdio: "inherit", ...options });
   // A console interrupt reaches both processes. It is the client's to act on.
-  process.on("SIGINT", () => {});
-  const child = spawn(program, args, { stdio: "inherit", env });
-  process.exitCode = await new Promise<number>((done) => {
-    child.once("error", () => done(1));
-    child.once("exit", (code) => done(code ?? 1));
-  });
+  const pass = (signal: NodeJS.Signals) => child.kill(signal);
+  process.on("SIGINT", ignore).on("SIGTERM", pass).on("SIGHUP", pass);
+  try {
+    return await new Promise<number>((done) => {
+      child.once("error", () => done(1));
+      child.once("exit", (code) => done(code ?? 1));
+    });
+  } finally {
+    process.off("SIGINT", ignore).off("SIGTERM", pass).off("SIGHUP", pass);
+  }
 }

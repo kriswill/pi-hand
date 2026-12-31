@@ -5,7 +5,7 @@
 // With zip it is the installed Windows archive in Node, on this system:
 //   bun run release:windows && bun tests/packaged-wasm.ts zip
 import assert from "node:assert/strict";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   agent,
@@ -92,10 +92,41 @@ async function session(command: Array<string>) {
   await during(start(), async (terminal) => {
     const { waitFor, keys, exit, leave } = terminal;
     await waitFor("? for shortcuts");
-    await enter(terminal, "/login ");
+    await enter(terminal, "/login");
     await waitFor(/❯ .*[Aa]nthropic/u);
     keys("Escape");
     await waitFor("Type to filter", true);
+    leave();
+    assert.equal(await exit(8000), 0);
+  });
+}
+/** The scripted demo to its end, once more when asked, and until a key is pressed. */
+async function demo(command: Array<string>) {
+  const { dir } = project();
+  const start = nativeTerminal(
+    [...command, "--wasm", "--demo"],
+    dir,
+    { ...env, SSH_TTY: "/dev/pts/0", PI_HAND_FAST_DEMO: "1" },
+    size,
+  );
+  await during(start, async (terminal) => {
+    const { keys, waitFor, screen, exit, clear, leave } = terminal;
+    const end = "All three layouts fit";
+    await waitFor("local demo");
+    await waitFor(end, false, 30_000);
+    await waitFor("? for shortcuts");
+    await enter(terminal, "demo");
+    await waitFor("Attached: checks.png");
+    assert.ok(!screen().includes(end), "it goes on in the same session");
+    keys("x");
+    await waitFor(/› .*x\s*$/mu);
+    // Longer than any of its pauses. The picture may still come.
+    await Bun.sleep(1500);
+    assert.match(screen(), /^› .{0,20}x\s*$/mu);
+    clear();
+    await waitFor("Attached: checks.png", true).catch(() => {});
+    leave();
+    await Bun.sleep(300);
     leave();
     assert.equal(await exit(8000), 0);
   });
@@ -124,11 +155,12 @@ try {
   }
   const commands = zip ? [zipLauncher] : [launcher("node"), launcher("bun")];
   commands.forEach(quick);
-  await Promise.all(commands.map(session));
+  await Promise.all([...commands.map(session), ...commands.map(demo)]);
   assert.equal(requests.length, commands.length);
   assert.deepEqual(strays, []);
+  assert.ok(!readdirSync(home).some((x) => x.startsWith("pi-hand-demo-")));
   console.log(
-    `Packaged --wasm ${zip ? "in the Windows ZIP" : "in Node and Bun"}: a reply, files, a picture, sign-in choices and resuming passed.`,
+    `Packaged --wasm ${zip ? "in the Windows ZIP" : "in Node and Bun"}: a reply, files, a picture, sign-in choices, resuming and the demo passed.`,
   );
 } finally {
   closeTrap();

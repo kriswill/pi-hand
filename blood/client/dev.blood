@@ -1,4 +1,4 @@
-/// Live reload of the client itself, for `bun start --native`. scripts/dev-native.ts
+/// Live reload of the client itself, for `bun start --native` and `--wasm`. scripts/dev-native.ts
 /// watches the sources, builds, and starts the next client. It says so on file 3, and
 /// hears on the error output what to go on with.
 namespace client
@@ -84,6 +84,16 @@ pub fn reload_now(mut a: App, next: tui.Action) -> tui.Action {
     a.leaving = .Reload
     .Quit
 }
+
+/// What the last change has to say to the parent, a line each.
+pub fn for_parent(mut a: App) -> Vec<str> {
+    if std.mem.replace(mut a.chat.wants_reload, false) && a.dev { a.for_parent.push("{\"type\":\"build\"}") }
+    if !a.trust.is_empty() && !a.told_trust && a.dev { a.for_parent.push("{\"trust\":${std.json.encode<str>(a.trust)}}") }
+    std.mem.take(mut a.for_parent).map { line => "$MARK$line" }
+}
+
+/// When to look again whether the user has paused, or 0.
+pub fn reload_at(a: App) -> u64 { if a.reload.is_some() { a.now + EAR } else { 0 } }
 
 /// For the parent: the session and the draft to go on with. A session without a message
 /// has no file yet, so there is nothing to open again.

@@ -207,6 +207,7 @@ tui/waiting.ts
 tui/wasm-alarm.ts
 tui/wasm-asks.ts
 tui/wasm-client.ts
+tui/wasm-demo.ts
 tui/wasm-draw.ts
 tui/wasm-env.ts
 tui/wasm-face.ts
@@ -214,6 +215,7 @@ tui/wasm-file.ts
 tui/wasm-gallery.ts
 tui/wasm-launch.ts
 tui/wasm-module.ts
+tui/wasm-parent.ts
 tui/wasm-pi.ts
 tui/wasm-picture.ts
 tui/wasm-providers.ts

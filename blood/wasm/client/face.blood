@@ -24,9 +24,9 @@ pub struct Face {
 
 /// What a launcher gets. SCREEN and PI are bytes as they are, the others JSON.
 @derive(Copy)
-enum Said { Screen, Pi, Ask, Draw, Start, Trust, Fault, Leaving, Modes, Stop }
+enum Said { Screen, Pi, Ask, Draw, Start, Trust, Fault, Leaving, Modes, Stop, Parent }
 
-fn tag(s: Said) -> u8 { match s { .Screen => 1, .Pi => 2, .Ask => 3, .Draw => 4, .Start => 5, .Trust => 6, .Fault => 7, .Leaving => 8, .Modes => 9, .Stop => 10 } }
+fn tag(s: Said) -> u8 { match s { .Screen => 1, .Pi => 2, .Ask => 3, .Draw => 4, .Start => 5, .Trust => 6, .Fault => 7, .Leaving => 8, .Modes => 9, .Stop => 10, .Parent => 11 } }
 
 fn say(mut f: Face, what: Said, bytes: [u8]) {
     if bytes.is_empty() { return }
@@ -76,6 +76,7 @@ fn settle(mut f: Face) {
     if f.over { client.forget_pictures(mut f.app) } else if !f.app.places_late() { client.place_pictures(mut f.app) }
     if !f.over { f.app.chat.sample() }
     for line in std.mem.take(mut f.app.chat.outbox) { say_text(mut f, .Pi, "$line\n") }
+    for line in client.for_parent(mut f.app) { say_text(mut f, .Parent, "$line\n") }
     client.tell_terminal(mut f.app, f.over)
     write_now(mut f)
     if !f.app.trust.is_empty() && !f.app.told_trust {
@@ -84,6 +85,8 @@ fn settle(mut f: Face) {
         say_text(mut f, .Trust, trust)
     }
     f.wake = client.next_wake(mut f.app)
+    let look = client.reload_at(f.app)
+    if look != 0 && (f.wake == 0 || look < f.wake) { f.wake = look }
     if f.over { say_text(mut f, .Leaving, client.farewell(f.app)) }
 }
 
@@ -199,6 +202,7 @@ const TICK: u32 = 5
 const DONE: u32 = 6
 const DRAWN: u32 = 7
 const RESUMED: u32 = 8
+const PARENT: u32 = 9
 
 fn step(mut f: Face, now: u64, kind: u32, bytes: [u8]) {
     if f.over { return }
@@ -220,6 +224,7 @@ fn step(mut f: Face, now: u64, kind: u32, bytes: [u8]) {
     }
     if kind == DONE { answered(mut f, std.text.from_utf8_lossy(bytes)) }
     if kind == DRAWN && client.drawn_from(std.text.from_utf8_lossy(bytes)) is .Some(msg) { tell(mut f, move msg) }
+    if kind == PARENT { tell(mut f, .Parent { line: std.text.from_utf8_lossy(bytes) }) }
     if kind == RESUMED {
         // All of them went off with the stop, and the launcher has asked the terminal again.
         f.rt.modes.want = 0

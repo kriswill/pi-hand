@@ -6,7 +6,7 @@ import { bunFlags, ownFlags } from "./platform.ts";
 
 // For the client alone. Pi and the commands that it runs must not see them.
 const own = new Set(
-  "PI EXTENSION PI_ENTRY SETTINGS ASK_TRUST TRUST PROVIDERS UPDATES CHECK_UPDATES COMMAND RUNTIME PLATFORM DEV"
+  "PI EXTENSION PI_ENTRY SETTINGS ASK_TRUST TRUST PROVIDERS UPDATES CHECK_UPDATES COMMAND RUNTIME PLATFORM DEV DEMO"
     .split(" ")
     .map((name) => `PI_HAND_${name}`),
 );

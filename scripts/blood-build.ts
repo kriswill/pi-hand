@@ -1,7 +1,8 @@
 // Checks blood/ and builds tui/hand.wasm and wasm/. Run it inside the devenv shell. With
 // its clang the modules are the same to the byte on macOS and Linux.
 // --check builds the same way but only compares the result with the checkout.
-// --modules does only that, without tests: the commit hook runs it.
+// --modules does only that, without tests: the commit hook runs it. --into FOLDER only
+// builds the new client's modules there: `bun start --wasm` does.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
@@ -98,14 +99,17 @@ function terminal(out: string) {
     blood(verb, { BLOOD_CC: compiler }, cwd);
   }
 }
-/** The client as modules for tui/wasm-client.ts, one for each thread, and today's module. */
 function build(folder: string) {
   mkdirSync(join(folder, "tui"), { recursive: true });
-  mkdirSync(join(folder, "wasm"));
   wasm("hand.hand_wordmark", join(folder, "tui/hand.wasm"));
-  wasm("wasm_client.client_open", join(folder, "wasm/client.wasm"));
-  wasm("wasm_pictures.pictures_draw", join(folder, "wasm/pictures.wasm"));
-  wasm("wasm_sessions.scan_open", join(folder, "wasm/sessions.wasm"));
+  buildClient(join(folder, "wasm"));
+}
+/** The client as modules for tui/wasm-client.ts, one for each thread. */
+function buildClient(folder: string) {
+  mkdirSync(folder);
+  wasm("wasm_client.client_open", join(folder, "client.wasm"));
+  wasm("wasm_pictures.pictures_draw", join(folder, "pictures.wasm"));
+  wasm("wasm_sessions.scan_open", join(folder, "sessions.wasm"));
 }
 async function suite(
   test: string,
@@ -169,7 +173,10 @@ async function test(work: string) {
   // Each group shares nothing but its program. All of them at once would be so slow that
   // Pi does not start in time.
   await together(natives, client, env);
-  await together(shared, `wasm:${folder}`, env);
+  await Promise.all([
+    together(shared, `wasm:${folder}`, env),
+    together(["native-reload"], "--wasm", env),
+  ]);
   await together(shared, `wasm-node:${folder}`, env);
 }
 /** Compares what was built with the checkout, and puts it there unless told not to. */
@@ -222,8 +229,11 @@ async function main(args: Array<string>) {
   if (mode === "--modules" && !more.length) {
     return compare();
   }
+  if (mode === "--into" && more[0]) {
+    return buildClient(resolve(more[0]));
+  }
   if (more.length || (mode && mode !== "--check")) {
-    throw Error("usage: blood-build.ts [--check | --modules]");
+    throw Error("usage: blood-build.ts [--check | --modules | --into FOLDER]");
   }
   // A new clone has none of the locked packages yet.
   blood(["pkg", "fetch"]);
