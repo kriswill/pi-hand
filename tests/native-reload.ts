@@ -111,7 +111,7 @@ async function reloaded(title: string) {
   await waitFor("REPLY ONE");
   await waitFor(/\? for shortcuts/u);
   // From Pi's own times: the client that saw the run has gone.
-  await waitFor(/✓ Worked for \d/u);
+  await waitFor(/✓ Worked for \d[^]*╭─ ! echo SHELL/u);
 }
 try {
   await waitFor("Do you trust this folder?", false, 30_000);
@@ -124,6 +124,10 @@ try {
   keys("one", "Enter");
   await waitFor("REPLY ONE");
   await waitFor("? for shortcuts");
+
+  // It comes after the run, also in the next client.
+  keys("!echo SHELL", "Enter");
+  await waitFor(/! echo SHELL[^]*╰─ exit 0/u);
 
   step("answered");
   // An edit starts the next client in the same session, with what was typed.

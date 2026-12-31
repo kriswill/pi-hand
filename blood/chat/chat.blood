@@ -530,15 +530,6 @@ fn ran(r: std.json.Cursor, move out: reading.Ran) -> reading.Ran {
     out
 }
 
-fn show_ran(mut c: Chat, move r: reading.Ran, live: bool) {
-    let private = r.private
-    c.entries.push(.Ran { ran: move r })
-    if private {
-        note(mut c, "Not sent to the model. Pi can still save this command and output locally.", false)
-    } else if live {
-        note(mut c, "The model will see this output with your next message (!! runs without sharing).", false)
-    }
-}
 
 fn field(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
     (try std.json.Cursor.opt_field(c, key)).ok() ?? .None
@@ -843,7 +834,7 @@ fn message(mut c: Chat, m: std.json.Cursor) {
         "toolResult" => result(mut c, m)
         "bashExecution" => {
             let script = text(m, "command")
-            show_ran(mut c, ran(m, reading.Ran { command: script.clone(), script, private: flag(m, "excludeFromContext"), output: "", exit: .None, cancelled: false, truncated: false, whole: "" }), false)
+            c.entries.push(.Ran { ran: ran(m, reading.Ran { command: script.clone(), script, private: flag(m, "excludeFromContext"), output: "", exit: .None, cancelled: false, truncated: false, whole: "" }) })
         }
         "custom" => if flag(m, "display") { note(mut c, content(m), false) }
         _ => {}
@@ -1107,7 +1098,7 @@ fn response(mut c: Chat, r: std.json.Cursor) {
     match command {
         "bash" => if std.mem.replace(mut c.shell, .None) is .Some(s) {
             c.used = true
-            show_ran(mut c, ran(data, s.0.clone()), true)
+            c.entries.push(.Ran { ran: ran(data, s.0.clone()) })
         }
         "get_session_stats" => {
             stats(mut c, data)

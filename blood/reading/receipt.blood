@@ -26,8 +26,7 @@ fn selector(command: str) -> str {
     command[..end].clone()
 }
 
-/// On the rail, and folded unless the output is short. Its mark is green after exit 0. Any
-/// other end is also there in words.
+/// On a rail of its own, and folded unless the output is short. Its mark is green after exit 0.
 pub fn ran(r: Ran, width: u64, open: bool) -> Sheet {
     let out = Sheet.new()
     out.folds = true
@@ -45,7 +44,6 @@ pub fn ran(r: Ran, width: u64, open: bool) -> Sheet {
         let text = if r.output.ends_with("\n") { r.output[..r.output.len() - 1].clone() } else { r.output.clone() }
         let body = muted(label.clean(text)).wrap(room)
         let long = !open && body.len() > PREVIEW
-        if open { rows.push(ink.Styled.of(std.text.repeat("─", std.num.min(room, 24)), .Dim)) }
         out.sources.push(Source { kind: .Output, value: r.output.clone(), row: rows.len() + 1 })
         if long {
             let count = text.split("\n").len()
@@ -56,8 +54,10 @@ pub fn ran(r: Ran, width: u64, open: bool) -> Sheet {
         for i in from..body.len() { rows.push(body[i].clone()) }
     }
     if open && r.truncated { rows.append_move(muted(label.clean("Output truncated · ${if r.whole.is_empty() { "full output unavailable" } else { r.whole }}")).wrap(room)) }
-    if open || !well { rows.append_move(ink.Styled.of(if r.cancelled { "Cancelled" } else if r.exit is .Some(n) { "exit $n" } else { "exit unknown" }, if well { .Success } else { .Error }).wrap(room)) }
-    out.rows = hang(rows)
+    rows.append_move(ink.Styled.of(if r.cancelled { "Cancelled" } else if r.exit is .Some(n) { "exit $n" } else { "exit unknown" }, if well { .Success } else { .Error }).wrap(room))
+    // The user began this, so the rail starts here, and it ends with it.
+    out.rows = [ink.Styled.new()]
+    for i in 0..rows.len() { out.rows.push(if i == 0 { behind(" ╭─ ", rows[i]) } else if i + 1 == rows.len() { behind(" ╰─ ", rows[i]) } else { inside(rows[i]) }) }
     move out
 }
 

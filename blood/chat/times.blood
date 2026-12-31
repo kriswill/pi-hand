@@ -84,7 +84,10 @@ fn recall(mut c: Chat, data: std.json.Cursor) {
         let n = prompts.len() - r.after
         let to = if n < prompts.len() { prompts[n] } else { c.recalled }
         let at = std.num.min(to, c.entries.len())
-        if at <= prompts[n - 1] || c.entries[prompts[n - 1]..at].any({ e => e is .Finished { .. } }) { continue }
+        if at <= prompts[n - 1] { continue }
+        // A command that the user ran afterwards is not part of the run. During one, none starts.
+        if c.entries[prompts[n - 1]..at].find_index({ e => e is .Ran { .. } }) is .Some(i) { at = prompts[n - 1] + i }
+        if c.entries[prompts[n - 1]..at].any({ e => e is .Finished { .. } }) { continue }
         let rest = c.entries[at..].to_vec()
         c.entries.truncate(at)
         c.entries.push(.Finished { outcome: r.outcome, took: r.took })

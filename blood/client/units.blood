@@ -93,8 +93,8 @@ fn add_entry(mut a: App, i: u64) -> u64 {
         .Reply { text, whole } => add_reply(mut a, i, i + 1, text, whole, false)
         .Note { text, error, times } => {
             let sheet = reading.note(text, error, times, width)
-            // The line that ends a run belongs to the run, and this does not.
-            if i > 0 && a.chat.entries[i - 1] is .Finished { .. } {
+            // What is above has ended, and this does not belong to it.
+            if i > 0 && a.chat.entries[i - 1] is .Finished { .. } | .Ran { .. } {
                 let rows: Vec<ink.Styled> = [ink.Styled.new()]
                 rows.append_cloned(sheet.rows)
                 sheet.rows = move rows

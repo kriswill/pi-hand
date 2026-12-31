@@ -21,3 +21,15 @@ test "a session that is opened again says how long each run took" {
     assert said == ["one", "-", "1200 true", "two", "more", "-", "3500 false", "(Reloaded)"]
     assert c.changed <= 2
 }
+
+test "a command that the user ran after a reply comes after the time of the run" {
+    let c = Chat.new("")
+    c.start()
+    let ran = "{\"role\":\"bashExecution\",\"command\":\"ls\",\"output\":\"a\",\"exitCode\":0,\"cancelled\":false,\"truncated\":false}"
+    let said = "{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"OK\"}]}"
+    session(mut c, "s", "{\"role\":\"user\",\"content\":\"one\"},$said,$ran,$ran,{\"role\":\"user\",\"content\":\"two\"},$said,$ran")?
+    let all: Vec<str> = [entry("a", "", "00.000", "user", ""), entry("b", "a", "01.000", "assistant", "stop"), entry("r", "b", "02.000", "bashExecution", ""), entry("q", "r", "03.000", "bashExecution", ""), entry("c", "q", "04.000", "user", ""), entry("d", "c", "06.000", "assistant", "stop"), entry("s", "d", "07.000", "bashExecution", "")]
+    reply(mut c, "get_entries", "{\"leafId\":\"s\",\"entries\":[${std.text.join(all, ",")}]}")?
+    let kinds = c.entries.map { e => match e { .You { .. } => "you", .Reply { .. } => "reply", .Finished { took, .. } => "$took", .Ran { .. } => "ran", _ => "other" } }
+    assert kinds == ["you", "reply", "1000", "ran", "ran", "you", "reply", "2000", "ran"]
+}

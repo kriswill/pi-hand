@@ -266,12 +266,10 @@ const scenes: Record<string, () => Promise<void>> = {
       await waitFor("shared with your next message");
       keys("Enter");
       await waitFor("exit 1");
-      await waitFor("The model will see this output");
       keys("!!echo PRI''VATE");
       await waitFor("not sent to the model");
       keys("Enter");
-      await waitFor("PRIVATE");
-      await waitFor("Not sent to the model.");
+      await waitFor(/PRIVATE[^\n]*\n ╰─ exit 0/u);
       keys("!sh: sleep 30");
       await waitFor("sleep 30");
       keys("Enter");

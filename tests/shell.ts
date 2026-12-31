@@ -67,9 +67,8 @@ try {
   await waitFor("DRAFT_STAYS");
   terminal.keys("C-c");
   enter("!bash: exit 7");
-  const notice = "The model will see this output with your next message";
-  const failed = await waitFor(notice);
-  assert.match(failed, /├─ ! bash: exit 7 +⧉\s+│ +exit 7/);
+  const failed = await waitFor("exit 7\n");
+  assert.match(failed, /╭─ ! bash: exit 7 +⧉\s+╰─ exit 7/);
   assert.equal(requests.length, 0);
   enter("!sh: printf '%s_%s' PUBLIC SHELL");
   await waitFor("PUBLIC_SHELL");
@@ -93,7 +92,6 @@ try {
   const wire = JSON.stringify(required(requests[0]).messages);
   assert.match(wire, /Command exited with code 7/);
   assert.match(wire, /NEXT_USER_MESSAGE/);
-  assert.ok(!wire.includes(notice));
   assert.match(wire, /cat public\.txt/);
   assert.match(wire, /VISIBLE_MARKER/);
   assert.match(wire, /PUBLIC_SHELL/);
@@ -107,8 +105,7 @@ try {
   assert.match(saved, /PRIVATE_MARKER/);
   assert.match(saved, /"excludeFromContext":true/);
   terminal.start(launch);
-  const replay = await waitFor("PRIVATE_MARKER");
-  assert.ok(!replay.includes(notice));
+  await waitFor("PRIVATE_MARKER");
   await waitFor("VISIBLE_MARKER");
   fixture.reply = "SECOND_ANSWER";
   enter("after resume");

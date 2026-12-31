@@ -68,7 +68,7 @@ export function ranCases(add: Add) {
     // Below that Pi puts empty rows between words. The rail takes 4 columns.
     const width = 12 + random(106);
     const chat = new Drawn(() => {}, false, true);
-    shellResult(chat, result, "history");
+    shellResult(chat, result);
     const open = random(2) === 1;
     const marks: Array<string> = [];
     const rows = chat.draw?.(width, open, (row, source) => {

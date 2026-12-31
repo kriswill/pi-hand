@@ -169,7 +169,7 @@ export class Run {
   shell(result: Result, script: string) {
     this.afterHandoff = false;
     this.displayed.push(shellKey({ ...result, command: script }));
-    shellResult(this.chat, result, "live");
+    shellResult(this.chat, result);
   }
   private render(m: Message) {
     if (!isVisible(m)) {
@@ -179,7 +179,7 @@ export class Run {
     this.afterHandoff = this.dev && isHandoff(m);
     this.displayed.push(fingerprint(m));
     if (m.role === "bashExecution") {
-      return shellResult(this.chat, m, "history");
+      return shellResult(this.chat, m);
     }
     if (m.role === "assistant") {
       return this.assistant(m);

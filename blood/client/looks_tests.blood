@@ -768,3 +768,12 @@ test "what is said about removing a picture is what to type" {
     detach(mut a, "2")
     assert seen_at(mut a, 90, 20).contains("No image is attached.")
 }
+
+test "a note after a command of the user's has an empty row before it" {
+    let a = ready()?
+    a.chat.entries.push(.Ran { ran: reading.Ran { command: "ls", script: "ls", private: false, output: "a\nb", exit: .Some(0), cancelled: false, truncated: false, whole: "" } })
+    tell(mut a, "Reloaded")
+    let rows = seen_at(mut a, 100, 30).lines().map { l => l.trim().clone() }
+    let .Some(at) = rows.find_index({ r => r.starts_with("╰─ exit 0") }) else { return assert false }
+    assert rows[at + 1].is_empty() && rows[at + 2] == "Reloaded"
+}

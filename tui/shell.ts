@@ -5,7 +5,7 @@ import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import type { Client, Reply } from "./client.ts";
 import type { Conversation } from "./view.ts";
 import { clean, paint } from "./view.ts";
-import { branch, indent, outputDivider, rail } from "./view-style.ts";
+import { indent } from "./view-style.ts";
 import { commandInk } from "./syntax.ts";
 import { shellInk } from "./shell-prompt.ts";
 import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
@@ -68,26 +68,26 @@ function receipt(
   const room = Math.max(1, width - 4);
   const ok = !cancelled && exitCode === 0;
   const tone = ok ? "success" : "error";
-  // Green after exit 0. Any other end is also there in words.
+  // Green after exit 0.
   const prefix = paint(tone, result.excludeFromContext ? "!! " : "! ");
   const rows = commandRows(prefix + command, room, open);
   if (output) {
-    if (open) {
-      rows.push(outputDivider(room));
-    }
     outputRow(rows.length + 1);
     rows.push(...outputRows(output, room, open, ok));
   }
   if (open && truncated) {
     rows.push(...truncation(result, room));
   }
-  if (open || !ok) {
-    const status = cancelled ? "Cancelled" : `exit ${exitCode ?? "unknown"}`;
-    rows.push(
-      ...wrapTextWithAnsi(status, room).map((line) => paint(tone, line)),
-    );
-  }
-  return [rail, ...rows.map((row, i) => (i ? indent : branch) + row)];
+  const status = cancelled ? "Cancelled" : `exit ${exitCode ?? "unknown"}`;
+  rows.push(...wrapTextWithAnsi(status, room).map((line) => paint(tone, line)));
+  // The user began this, so the rail starts here, and it ends with it.
+  const corner = paint("dim", " ╭─ ");
+  const end = paint("dim", " ╰─ ");
+  const last = rows.length - 1;
+  return [
+    "",
+    ...rows.map((row, i) => (i ? (i === last ? end : indent) : corner) + row),
+  ];
 }
 
 function operatorInk(source: string, prefixWidth: number) {
@@ -99,11 +99,7 @@ function operatorInk(source: string, prefixWidth: number) {
   return () => (selector ? shellInk(selector) : "") + body();
 }
 
-export function shellResult(
-  chat: Conversation,
-  result: Result,
-  origin: "live" | "history",
-) {
+export function shellResult(chat: Conversation, result: Result) {
   const source = clean(result.command);
   const command = operatorInk(source, result.excludeFromContext ? 3 : 2);
   const input: Source = { kind: "Command", value: result.command };
@@ -112,15 +108,6 @@ export function shellResult(
     mark(1, input);
     return receipt(result, width, command(), open, (row) => mark(row, output));
   });
-  if (result.excludeFromContext) {
-    chat.note(
-      "Not sent to the model. Pi can still save this command and output locally.",
-    );
-  } else if (origin === "live") {
-    chat.note(
-      "The model will see this output with your next message (!! runs without sharing).",
-    );
-  }
 }
 
 // Operator commands are neither agent turns nor tool calls. Only the matching
