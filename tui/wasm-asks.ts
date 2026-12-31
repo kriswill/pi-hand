@@ -176,6 +176,10 @@ const worksOf = (
     printed("UPDATES", quiet ? [quiet] : [], signal),
   load,
   paste,
+  async peek(_, __, signal) {
+    const { imageStamp } = await import("./wasm-peek.ts");
+    return { ...nothing, ok: true, text: await imageStamp(signal) };
+  },
 });
 
 type Tell = (kind: number, input: Uint8Array) => void;

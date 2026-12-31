@@ -14,7 +14,7 @@ type Picture = { data: string; mimeType: string };
 const noPicture =
   "No supported clipboard image (up to 10 MiB). Try /image PATH.";
 
-function output(
+export function output(
   program: string,
   args: Array<string>,
   signal: AbortSignal,

@@ -1,0 +1,70 @@
+/// The line above the prompt that comes and goes: what was copied, or that there is an image
+/// on the clipboard.
+namespace client
+
+/// How long it says that an image could be pasted.
+const OFFERED: u64 = 6_000_000_000
+
+/// `1,234 chars`. As the reader counts them, so an emoji is one.
+fn chars(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    "$out ${if n == 1 { "char" } else { "chars" }}"
+}
+
+fn count_chars(s: str) -> u64 {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        at = std.text.next_grapheme(s, at)
+        n += 1
+    }
+    n
+}
+
+fn copy_words(a: App, c: Copied) -> str {
+    let size = chars(a.copy_size)
+    // A picture has no letters, and a selection no name.
+    let what = if a.copy_size == 0 { c.name.clone() } else if c.name == "selection" { size } else { "${c.name} ($size)" }
+    if a.copy_far { return "Sent $what to the terminal’s clipboard" }
+    if a.copy_ok { return if a.copy_here { "✓ Copied $what · only on the computer that runs pi-hand" } else if a.sends_to.is_empty() { "✓ Copied $what to clipboard" } else { "✓ Copied $what to ${a.sends_to}" } }
+    if a.sends_to.is_empty() { "Copy failed · clipboard unavailable" } else { "Copy failed · no clipboard for pictures on ${a.sends_to}" }
+}
+
+fn notice(a: App) -> str {
+    if a.copied is .Some(c) { return copy_words(a, c) }
+    if a.now < a.image_until && in_prompt(a) && takes_pictures(a) { "Image on clipboard · ctrl+v attaches it" } else { "" }
+}
+
+/// A small window has it in the status.
+fn notice_rows(a: App, height: u16) -> u64 { if height < 12 || notice(a).is_empty() { 0 } else { 1 } }
+
+fn draw_notice(a: App, mut v: tui.View<Msg>) {
+    if notice_rows(a, v.height()) == 0 { return }
+    let text = label.shorten(label.one_line(notice(a)), std.num.max(less(a.width.to_u64(), 1), 1))
+    let failed = a.copied.is_some() && !a.copy_ok
+    let mark = if text.starts_with("✓") { "✓".len() } else { 0 }
+    v.rich(.{ width: .Fill }) { mut v =>
+        v.span(" ${text[..mark]}", styled(a, ink.plain(.Success)))
+        v.span(text[mark..].clone(), styled(a, ink.plain(if failed { .Warning } else { .Muted })))
+    }
+}
+
+/// The user has come back to this window, maybe with an image.
+fn came_back(mut a: App) {
+    if a.peeking || !in_prompt(a) || !takes_pictures(a) { return }
+    a.peeking = true
+    a.asks.push(.Peek)
+}
+
+/// `stamp` tells one image from the next, as far as the system does. Nothing if there is none.
+fn peeked(mut a: App, stamp: str) {
+    a.peeking = false
+    if !stamp.is_empty() && stamp != a.image_seen { a.image_until = a.now + OFFERED }
+    if stamp.is_empty() { a.image_until = 0 }
+    a.image_seen = stamp.clone()
+}

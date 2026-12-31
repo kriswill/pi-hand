@@ -1,0 +1,40 @@
+namespace client
+
+test "a line above the prompt says how much was copied" {
+    let a = with_prompt("one two 👩‍👩‍👧")?
+    hit(mut a, 'a', CTRL)
+    hit(mut a, 'c', CTRL)
+    copied(mut a, true, sent_copy(a))
+    let rows = rows_seen(mut a)
+    assert rows[a.prompt_at - 2] == " ✓ Copied 9 chars to clipboard" && rows[a.prompt_at - 1].starts_with("───")
+    assert !rows[29].contains("Copied")
+    // It goes by itself, and a small window has it in the status.
+    assert seen_at(mut a, 60, 11).lines()[10].contains("✓ Copied 9 chars")
+    a.now = a.copied_until
+    let _ = update(mut a, .Alarm)
+    assert !seen_at(mut a, 60, 30).contains("Copied")
+    assert chars(1) == "1 char" && chars(999) == "999 chars" && chars(1234567) == "1,234,567 chars"
+}
+
+fn peeks_of(a: App) -> u64 { a.asks.filter({ y => y is .Peek }).len() }
+
+test "coming back with an image on the clipboard says so once" {
+    let a = with_prompt("")?
+    let _ = on_event(mut a, .Focus(false), [])
+    assert peeks_of(a) == 0
+    let _ = on_event(mut a, .Focus(true), [])
+    let _ = on_event(mut a, .Focus(true), [])
+    assert peeks_of(a) == 1
+    peeked(mut a, "7")
+    assert rows_seen(mut a)[a.prompt_at - 2] == " Image on clipboard · ctrl+v attaches it"
+    a.now = a.image_until
+    let _ = update(mut a, .Alarm)
+    assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
+    // The same one is not news. Another one is.
+    peeked(mut a, "7")
+    assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
+    peeked(mut a, "8")
+    assert seen_at(mut a, 60, 30).contains("Image on clipboard")
+    peeked(mut a, "")
+    assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
+}

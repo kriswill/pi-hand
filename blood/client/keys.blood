@@ -52,7 +52,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         // Pi stopped waiting too.
         .Alarm => {
             let beat = a.beat_at != 0 && a.now >= a.beat_at
-            let due = (a.deadline != 0 && a.now >= a.deadline) || (a.resting_at != 0 && a.now >= a.resting_at) || (a.copied_until != 0 && a.now >= a.copied_until) || (a.studio_until != 0 && a.now >= a.studio_until) || stalled(a)
+            let due = (a.deadline != 0 && a.now >= a.deadline) || (a.resting_at != 0 && a.now >= a.resting_at) || (a.copied_until != 0 && a.now >= a.copied_until) || (a.studio_until != 0 && a.now >= a.studio_until) || (a.image_until != 0 && a.now >= a.image_until) || stalled(a)
             if std.mem.replace(mut a.overwritten, false) { a.placed_again = true }
             // Only pictures wait for it. Another frame would write over them again.
             if !due && !a.resized {
@@ -69,6 +69,7 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
                 a.placed_again = true
             }
             if a.studio_until != 0 && a.now >= a.studio_until { a.studio_until = 0 }
+            if a.now >= a.image_until { a.image_until = 0 }
             if a.copied_until != 0 && a.now >= a.copied_until {
                 a.copied = .None
                 a.copied_until = 0
@@ -195,6 +196,10 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         // Some terminals say here how large they are in pixels.
         if cols > 0 && rows > 0 && width >= cols && height >= rows { a.canvas = Canvas { cell_w: (width / cols).to_u64(), cell_h: (height / rows).to_u64(), ..a.canvas } }
         return .Redraw
+    }
+    if ev is .Focus(here) {
+        if here { came_back(mut a) }
+        return .None
     }
     if ev is .Mode { mode, .. } {
         heard_mark(mut a, mode)

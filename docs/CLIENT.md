@@ -382,6 +382,7 @@ Pi still starts its usual Bash-compatible shell (Git Bash on Windows). The clien
 | Preview a local image without attaching it | `/preview PATH`, then Ctrl+P to open or Esc to cancel |
 | Choose a Markdown chart from a reply | `/preview`, filter and press Enter, then review the path and press Ctrl+P |
 | Add PNG, JPEG, GIF or WebP images (four maximum, 10 MiB combined) | `/image PATH` (local path, including `~/`) |
+| See what was copied (with `--wasm`) | A line above the prompt says how many characters went to the clipboard, or that an image did. When you come back to the terminal with an image on the clipboard, it says so once. It cannot tell over SSH or in Herdr, where the clipboard may be on another computer |
 | Paste a clipboard image | Ctrl+V (Wayland PNG via `wl-paste`, otherwise Pi’s native clipboard if available) |
 | Review a pasted image path | Ctrl+A to stage, Ctrl+T for literal text, Esc to discard |
 | Discard staged images | `/detach 2` removes image #2, `/detach` clears all, Backspace at draft start drops the newest, Ctrl+_ undoes a fresh addition ([Ctrl+Z on native Windows](WINDOWS.md#undo) and with `--wasm`) |

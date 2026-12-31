@@ -104,6 +104,8 @@ pub enum Ask {
     Load { id: u64, path: str, said: str, look: bool, owner: str },
     /// Ctrl+V: what is on the clipboard, a picture only if the prompt takes one.
     Paste { id: u64, pictures: bool, owner: str },
+    /// Whether there is an image on the clipboard, without a look at it.
+    Peek,
 }
 
 /// Whether the terminal still has to say that it takes pictures.
@@ -359,6 +361,12 @@ pub struct App {
     pub for_terminal: std.bytes.Bytes,
     pub mux: terminal.Mux,
     pub copied_until: u64,
+    /// How many letters that was.
+    copy_size: u64,
+    /// The image on the clipboard: whether somebody looks, which one it was, and how long to say so.
+    peeking: bool,
+    image_seen: str,
+    image_until: u64,
     /// Prompts sent or cleared, oldest first, and which one the editor shows.
     past: Vec<str>,
     recalled: Option<u64>,
@@ -372,7 +380,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, loads_for: "", scripted: false, reads_text: false, moving: false, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], newer: "", providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, stops: false, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), gate: Gate.new(), choice: Gate.new(), next_mark: 0, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
-        offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], pasting: .None, paste_left: false, escape_kept: false, formula: .None, copy_next: .None, sending: .None, machines: .None, sends_to: "", sent_before: .None, copied: .None, copy_ok: false, copy_far: false, copy_here: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
+        offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], pasting: .None, paste_left: false, escape_kept: false, formula: .None, copy_next: .None, sending: .None, machines: .None, sends_to: "", sent_before: .None, copied: .None, copy_ok: false, copy_far: false, copy_here: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, copy_size: 0, peeking: false, image_seen: "", image_until: 0, past: [], recalled: .None,
     }
 }
 

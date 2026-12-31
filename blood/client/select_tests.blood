@@ -101,7 +101,7 @@ test "Ctrl+C copies what is selected, and only then has its usual meaning again"
     hit(mut a, 'c', CTRL)
     assert sent_copy(a) == "two" && a.editor.text() == "one two" && chosen_text(a) == ""
     copied(mut a, true, "two")
-    assert seen_at(mut a, 80, 30).contains("Copied selection")
+    assert seen_at(mut a, 80, 30).contains("✓ Copied 3 chars to clipboard")
     hit(mut a, 'c', CTRL)
     assert a.editor.is_empty()
     // On Windows it goes on doing nothing else.

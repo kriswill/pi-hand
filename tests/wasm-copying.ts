@@ -122,6 +122,12 @@ async function here(terminal: NativeTerminal) {
   terminal.clear();
   await waitFor("Ask anything");
 }
+/** The user comes back to the window with an image on the clipboard: said once. */
+async function back({ keys, waitFor }: NativeTerminal) {
+  keys("\u001b[O", "\u001b[I");
+  await waitFor("Image on clipboard · ctrl+v attaches it");
+  await waitFor("Image on clipboard", true);
+}
 /** What the terminal got last. */
 function copied({ raw }: NativeTerminal) {
   const all = Array.from(raw().matchAll(/\]52;c;([\w+/=]+)/gu));
@@ -131,11 +137,15 @@ function copied({ raw }: NativeTerminal) {
 async function away(terminal: NativeTerminal) {
   await ask(terminal);
   await formula(terminal, "SVG");
-  await terminal.waitFor("Sent SVG to the terminal’s clipboard");
+  await terminal.waitFor(
+    /Sent SVG \([\d,]+ chars\) to the terminal’s clipboard/u,
+  );
   assert.match(copied(terminal), /^<svg [^]*<\/svg>/u);
   // The reply, with its formula as GitHub reads it.
   await click(terminal, "md ⧉");
-  await terminal.waitFor("Sent markdown to the terminal’s clipboard");
+  await terminal.waitFor(
+    /Sent markdown \(\d+ chars\) to the terminal’s clipboard/u,
+  );
   const math = String.raw`\frac{a}{b}`;
   assert.equal(copied(terminal), `\`\`\`math\n${math}\n\`\`\``);
   await edit(terminal);
@@ -158,7 +168,7 @@ async function edit(terminal: NativeTerminal) {
   keys(wordBack);
   await waitFor("ctrl+c copies");
   keys("\u0018");
-  await waitFor("Sent selection");
+  await waitFor("Sent 3 chars to the terminal’s clipboard");
   assert.equal(copied(terminal), "two");
   assert.equal(screen().match(prompt)?.at(-1)?.trimEnd(), "› one");
   keys("\u001a");
@@ -167,13 +177,13 @@ async function edit(terminal: NativeTerminal) {
   await waitFor("› one two", true);
   keys("\u001a");
   await waitFor("› one two");
-  await waitFor("Sent selection", true);
+  await waitFor("Sent 3 chars", true);
   // From the second letter to the fifth.
   keys(at("0", 3), at("32", 6), at("0", 6, "m"));
   await waitFor("ctrl+c copies");
   // Such a terminal reports the Ctrl key by itself first.
   keys("\u001b[57442;5u\u001b[99;5u");
-  await waitFor("Sent selection");
+  await waitFor("Sent 4 chars to the terminal’s clipboard");
   assert.equal(copied(terminal), "ne t");
   await waitFor("› one two");
   keys("\u001b[1;2H", "2");
@@ -292,6 +302,11 @@ try {
       here,
     );
     assert.ok(existsSync(took));
+    writeFileSync(join(bin, "wl-paste"), "#!/bin/sh\necho image/png\n");
+    await during(
+      { WAYLAND_DISPLAY: "x", PATH: `${bin}:${process.env.PATH}` },
+      back,
+    );
   }
   console.log(
     `Copying: ${pictures ? "SVG, PNG, a picture and herdr" : "nothing here"} passed.`,

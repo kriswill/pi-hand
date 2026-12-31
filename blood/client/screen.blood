@@ -143,14 +143,14 @@ fn arrange(mut a: App, width: u16, height: u16) {
     let waits = waiting_rows(mut a, width, height)
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
-    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height) + working_rows(a, height) + edit_rows(a) + newer_rows(a, width, height) + waits).to_i64(), if height < 4 { 0 } else { 1 })
+    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height) + working_rows(a, height) + edit_rows(a) + newer_rows(a, width, height) + notice_rows(a, height) + waits).to_i64(), if height < 4 { 0 } else { 1 })
     lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
 }
 
 /// Where a list of the menu, its place and the status have to fit.
-fn menu_room(a: App, height: u16) -> u64 { less(height.to_u64(), editor_rows(a, height) + staged_rows(a) + working_rows(a, height) + edit_rows(a) + badge_rows(a)) }
+fn menu_room(a: App, height: u16) -> u64 { less(height.to_u64(), editor_rows(a, height) + staged_rows(a) + working_rows(a, height) + edit_rows(a) + badge_rows(a) + notice_rows(a, height)) }
 
 /// What the waiting prompts take above the prompt.
 fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
@@ -195,6 +195,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
                 draw_badge(a, mut v)
             }
         }
+        draw_notice(a, mut v)
         if beside_chat(a) {
             draw_panel(mut a, mut v)
         } else if a.offered.is_some() {
@@ -244,7 +245,7 @@ fn unusual(a: App) -> str {
     let command = !prefix.is_empty() && !a.menu.choosing()
     if command && a.ended.is_none() && a.chat.shell.is_none() && !beside_chat(a) && a.offered.is_none() && a.loading == 0 && a.chat.hint.is_empty() { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }
     if a.sending.is_some() { return "Looking for clipboards…" }
-    if a.copied is .Some(c) { return if a.copy_far { "Sent ${c.name} to the terminal’s clipboard" } else if a.copy_ok { if a.copy_here { "✓ Copied ${c.name} · only on the computer that runs pi-hand" } else { "✓ Copied ${c.name}${if a.sends_to.is_empty() { "" } else { " to ${a.sends_to}" }}" } } else if a.sends_to.is_empty() { "Copy failed · clipboard unavailable" } else { "Copy failed · no clipboard for pictures on ${a.sends_to}" } }
+    if notice_rows(a, a.height) == 0 && !notice(a).is_empty() { return notice(a) }
     if a.queue.pending() && !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.reload is .Some(why) && reload_waits(a) is .Some(what) && what != "a pause in typing" { return "$why · reload waits for $what" }
     if a.ended.is_some() { return "Pi stopped · $quit" }

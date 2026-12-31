@@ -5,7 +5,7 @@ namespace client
 @derive(std.Eq)
 pub struct Copied { pub unit: u64, pub source: u64, pub name: str }
 
-const RECEIPT: u64 = 1_500_000_000
+const RECEIPT: u64 = 2_500_000_000
 const FAILURE: u64 = 3_500_000_000
 
 fn App.recolor(mut a: App) {
@@ -198,6 +198,7 @@ fn copied(mut a: App, ok: bool, text: str) {
     a.copy_far = !ok && sent
     a.copy_here = ok && !sent && a.watched_from_afar && a.sends_to.is_empty()
     a.copied = move c
+    a.copy_size = count_chars(text)
     a.copy_ok = ok || a.copy_far
     a.copied_until = a.now + if ok { RECEIPT } else { FAILURE }
 }

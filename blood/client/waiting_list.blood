@@ -313,7 +313,7 @@ fn heading(items: Vec<str>, tail: str, width: u64) -> Vec<Piece> {
 /// What the list may use: what the window has left beside the conversation's last row, and
 /// not much more than half of it.
 fn list_room(a: App, width: u16, height: u16) -> u64 {
-    let others = usual_rows(a, height) + key_rows(a, width.to_u64(), height.to_u64()) + working_rows(a, height)
+    let others = usual_rows(a, height) + key_rows(a, width.to_u64(), height.to_u64()) + working_rows(a, height) + notice_rows(a, height)
     std.num.min(less(height.to_u64(), others + 1), 1 + std.num.max(LEAST, height.to_u64() / 2))
 }
 

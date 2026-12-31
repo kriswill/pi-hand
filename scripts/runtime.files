@@ -216,6 +216,7 @@ tui/wasm-gallery.ts
 tui/wasm-launch.ts
 tui/wasm-module.ts
 tui/wasm-parent.ts
+tui/wasm-peek.ts
 tui/wasm-pi.ts
 tui/wasm-picture.ts
 tui/wasm-providers.ts

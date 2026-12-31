@@ -81,7 +81,7 @@ async function reading() {
   keys("Enter");
   await waitFor("Copy ·");
   keys("code", "Enter");
-  await waitFor("Sent code to the terminal’s clipboard");
+  await waitFor(/Sent code \(\d+ chars\) to the terminal’s clipboard/u);
   const sent = Buffer.from("const answer = 42;").toString("base64");
   assert.ok(terminal.raw().includes(`\u001b]52;c;${sent}`));
   // The light theme paints its own background.

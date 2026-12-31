@@ -83,6 +83,7 @@ pub fn request(a: App, ask: Ask, sessions_at: str) -> str {
         .CheckUpdates { asked } => "{\"type\":\"updates\",\"text\":${quoted(if asked { "" } else { "--quiet" })}}"
         .Load { path, said, .. } => "{\"type\":\"load\",\"path\":${quoted(path)},\"text\":${quoted(said)}}"
         .Paste { pictures, .. } => "{\"type\":\"paste\",\"text\":\"${if pictures { "pictures" } else { "" }}\"}"
+        .Peek => "{\"type\":\"peek\"}"
         .Open { saved } => "{\"type\":\"unchanged\",\"path\":${quoted(saved.path)},\"text\":${quoted(saved.stamp)}}"
         .Fork { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
         .Report { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
@@ -184,6 +185,9 @@ pub fn done(mut a: App, ask: Ask, d: Done) {
         .ListMachines => { let _ = update(mut a, .Machines { names: machine_names(d.text) }) }
         .AskMachines { names: asked } => { let _ = update(mut a, .Reached { names: asked.clone(), said: names }) }
         .CopyMaths { .. } | .CopyImage { .. } => { let _ = update(mut a, .Copied { ok, text: d.text.clone() }) }
+        .Peek => {
+            peeked(mut a, if ok { d.text.clone() } else { "" })
+        }
         .Open { saved } => can_open(mut a, saved, ok)
         .ListFiles => { let _ = update(mut a, .Files { listing: files.listed(names, d.nested) }) }
         .ReadFolder { dir } => { let _ = update(mut a, .Folder { dir: dir.clone(), names: files.ordered(names) }) }

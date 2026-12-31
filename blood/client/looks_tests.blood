@@ -664,12 +664,12 @@ test "in herdr a copied text also goes to whoever looks, and a picture says wher
         copied(mut a, true, "x^2")
         let sent = std.text.from_utf8_lossy(a.for_terminal.view_of())
         assert sent.contains("]52;c;eF4y") == afar
-        assert unusual(a) == "✓ Copied LaTeX"
+        assert notice(a) == "✓ Copied LaTeX (3 chars) to clipboard"
         a.for_terminal.clear()
         a.copy_next = .Some(Copied { unit: 0, source: 0, name: "PNG dark" })
         copied(mut a, true, "")
         assert a.for_terminal.is_empty()
-        assert unusual(a) == (if afar { "✓ Copied PNG dark · only on the computer that runs pi-hand" } else { "✓ Copied PNG dark" })
+        assert notice(a) == (if afar { "✓ Copied PNG dark · only on the computer that runs pi-hand" } else { "✓ Copied PNG dark to clipboard" })
     }
 }
 

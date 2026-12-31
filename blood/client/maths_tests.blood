@@ -577,12 +577,12 @@ test "a picture goes nowhere that the user has not said" {
     assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "", .. } && a.menu.mode != .Popup
 }
 
-test "who sees the output of a command is more important than what was copied" {
+test "who sees the output of a command is said beside what was copied" {
     let a = drawing()?
     a.copied = .Some(Copied { unit: 0, source: 0, name: "LaTeX" })
     a.copy_ok = true
     a.width = 100
-    assert unusual(a).starts_with("✓ Copied LaTeX")
+    assert notice(a).starts_with("✓ Copied LaTeX")
     set_prompt(mut a, "!ls")
     assert unusual(a).starts_with("! shell")
 }
