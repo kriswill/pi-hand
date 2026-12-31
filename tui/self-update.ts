@@ -41,7 +41,9 @@ export function globalTarget(home: string, prefix: string, win = windows) {
   const modules = join(prefix, win ? "node_modules" : "lib/node_modules");
   const scope = join(modules, "@kriswill");
   const pkg = join(scope, "pi-hand");
+  // npm may have a global folder without this package, as beside a Bun install.
   return (
+    existsSync(pkg) &&
     ![modules, scope, pkg].some((file) => lstatSync(file).isSymbolicLink()) &&
     realpathSync(pkg) === realpathSync(home)
   );

@@ -214,6 +214,12 @@ done
 tm respawn-pane -k '"$PREFIX/bin/node" --import "$MOCK" --import "$HOME/../no-bun.mjs" "$HOME/.cache/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
 wait_for 'RESULT=1'
 [[ $screen == *'Not a supported global'*'Bun, from your home folder: '* && ! -e $cache/install/global/called ]]
+# The same when npm has never installed it: its folder is then not there at all.
+mv "$modules/@kriswill" "$work/npm-copy"
+tm respawn-pane -k '"$PREFIX/bin/node" --import "$MOCK" --import "$HOME/../no-bun.mjs" "$HOME/.cache/.bun/bin/pi-hand" --update; echo RESULT=$?; exec bash --norc'
+wait_for 'RESULT=1'
+[[ $screen == *'Not a supported global'*'Bun, from your home folder: '* && $screen != *'Update failed'* && ! -e $cache/install/global/called ]]
+mv "$work/npm-copy" "$modules/@kriswill"
 xdg="$work/home/custom cache"
 mkdir -p "$xdg"
 cp -R "$cache" "$xdg/.bun"

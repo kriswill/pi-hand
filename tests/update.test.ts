@@ -1,3 +1,4 @@
+import { bunBinary } from "../tui/bun-prefix.ts";
 import { bunLayout } from "../tui/bun-update.ts";
 import { expect, test } from "bun:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
@@ -19,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 
 test("numeric versions, stable after RC, no downgrades or invalid targets", () => {
   for (const [a, b] of [
@@ -107,9 +108,32 @@ test("disabled sessions never check; requests coalesce, cancel and clear stale n
   );
 });
 
+test.skipIf(process.platform === "win32")(
+  "Bun is found where it installs itself, then where the system has it",
+  () => {
+    const home = join(process.env.BUN_INSTALL ?? join(homedir(), ".bun"));
+    const [own, nix, system] = [
+      join(home, "bin/bun"),
+      "/run/current-system/sw/bin/bun",
+      "/usr/bin/bun",
+    ];
+    const found = (...there: Array<string>) =>
+      bunBinary(home, (path) => there.includes(String(path)));
+    expect(found(system, nix, own)).toBe(own);
+    expect(found(system, nix)).toBe(nix);
+    expect(found(system)).toBe(system);
+    // Not from PATH.
+    expect(found("/usr/local/bin/bun", "./bun")).toBeUndefined();
+  },
+);
+
 test("only matching global package directories, not local dependencies or links", () => {
   const prefix = realpathSync(mkdtempSync(join(tmpdir(), "pi-hand update ")));
   try {
+    // npm's folder is there, but this package is not.
+    expect(globalTarget(prefix, prefix, false)).toBe(false);
+    mkdirSync(join(prefix, "lib/node_modules"), { recursive: true });
+    expect(globalTarget(prefix, prefix, false)).toBe(false);
     const local = join(prefix, "node_modules/@kriswill/pi-hand");
     const pkg = join(prefix, "lib/node_modules/@kriswill/pi-hand");
     mkdirSync(local, { recursive: true });
