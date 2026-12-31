@@ -20,7 +20,7 @@ const typed =
   /^(?:start\.ts|(?:src|tui|tests|scripts)\/.*\.ts|dev\/[^/]*\.ts)$/;
 // What the committed modules are built from, and themselves.
 const compiled =
-  /^(?:blood\/|wasm\/|tui\/hand\.wasm$|package\.lock$|workspace\.blood$|blood-toolchain\.json$|scripts\/blood-build\.ts$)/;
+  /^(?:blood\/|wasm\/|tui\/hand\.wasm$|package\.lock$|workspace\.blood$|blood-toolchain\.json$|devenv\.(?:nix|lock|yaml)$|scripts\/blood-build\.ts$)/;
 const say = (text: string) => process.stderr.write(`${text}\n`);
 
 function git(...args: Array<string>) {

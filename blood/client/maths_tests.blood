@@ -438,6 +438,7 @@ fn machines_answer(mut a: App, names: Vec<str>, said: str) {
     for ask in a.asks { if ask is .AskMachines { names: all } { asked = all.clone() } }
     a.asks = a.asks.filter { x => !(x is .AskMachines { .. }) }
     let _ = update(mut a, .Reached { names: asked.clone(), said: asked.map { _ => said.clone() } })
+    a.now += UNEXPECTED
 }
 
 test "in herdr a picture goes to the computer that the user names, and there again" {
@@ -531,4 +532,48 @@ test "the list of computers has those with a clipboard, and first those with her
     a.asks.clear()
     let _ = update(mut a, .Reached { names: ["server"], said: ["no"] })
     assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "", .. }
+}
+
+test "a picture goes nowhere that the user has not said" {
+    let a = drawing()?
+    a.herdr = "t1"
+    a.copies_pictures = false
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    // Something else opens before the computers have answered. Not even the last one gets it.
+    for before in [Option<str>.None, .Some("laptop")] {
+        a.sent_before = before.clone()
+        copy_dark(mut a)
+        a.asks.clear()
+        a.loading = 7
+        let _ = update(mut a, .Reached { names: ["laptop"], said: ["open"] })
+        assert a.asks.is_empty() && a.sending.is_none() && a.menu.mode != .Popup && a.chat.hint.starts_with("Not copied")
+        a.loading = 0
+        a.chat.hint = ""
+    }
+    // An Enter that comes with the list was meant for the prompt.
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["laptop"], said: ["open"] })
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.is_empty() && a.menu.mode == .Popup
+    a.now += UNEXPECTED
+    let _ = tap(mut a, terminal.KEY_ENTER)
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "laptop", .. }
+    // Only here: nothing to ask.
+    a.copies_pictures = true
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["", "server"], said: ["yes", "no"] })
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "", .. } && a.menu.mode != .Popup
+}
+
+test "who sees the output of a command is more important than what was copied" {
+    let a = drawing()?
+    a.copied = .Some(Copied { unit: 0, source: 0, name: "LaTeX" })
+    a.copy_ok = true
+    a.width = 100
+    assert unusual(a).starts_with("✓ Copied LaTeX")
+    set_prompt(mut a, "!ls")
+    assert unusual(a).starts_with("! shell")
 }

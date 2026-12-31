@@ -175,7 +175,7 @@ fn output_from_herdr(site: Site, stop: () -> bool) -> Option<str> needs { std.sy
 }
 
 /// Asks them all at once. Each answer is a line that starts with its place in the list.
-const ASK_ALL: str = "p=$$1; h=$$2; shift 2; i=0\nfor n; do\n  ( if [ -z \"$$n\" ]; then a=$$(sh -c \"$$p\"); else a=$$(\"$$h\" exec --timeout 3 --on \"$$n\" -- sh -c \"$$p\"); fi; echo \"$$i $$a\" ) &\n  i=$$((i + 1))\ndone\nwait"
+const ASK_ALL: str = "p=$$1; h=$$2; shift 2; i=0\nfor n; do\n  ( if [ -z \"$$n\" ]; then a=$$(sh -c \"$$p\" | head -n 1); else a=$$(\"$$h\" exec --timeout 3 --on \"$$n\" -- sh -c \"$$p\" | head -n 1); fi; echo \"$$i $$a\" ) &\n  i=$$((i + 1))\ndone\nwait"
 
 /// What each computer says, or nothing if it is too late. An empty name is this one.
 fn ask_all(site: Site, names: Vec<str>, stop: () -> bool) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
@@ -186,6 +186,9 @@ fn ask_all(site: Site, names: Vec<str>, stop: () -> bool) -> Vec<str> needs { st
     let args: Vec<str> = ["-c", ASK_ALL, "sh", PROBE, program]
     args.append_cloned(names)
     command.args = move args
+    // The script finds its programs there. One of the project is as untrusted as the project.
+    env = env.filter { v => !v.starts_with("PATH=") }
+    env.push("PATH=${trusted_path(site)}")
     command.env = .Some(env)
     let .Ok(child) = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }) else { return silent }
     let said = std.bytes.Bytes.new()
@@ -216,7 +219,7 @@ fn answers_in(said: str, count: u64) -> Vec<str> {
 fn copy_picture(site: Site, file: [u8], to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     if !to.is_empty() {
         let .Some((program, env)) = herdr(site) else { return false }
-        return is_png(file) && send_to(env, program, hold_there(to), file)
+        return is_png(file) && send_to(env, program, hold_there(to, file.len()), file)
     }
     if site.remote || std.os.windows() || !is_png(file) { return false }
     if runs("/usr/bin/osascript") {

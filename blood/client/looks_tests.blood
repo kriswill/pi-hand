@@ -696,11 +696,11 @@ test "in herdr a copied text also goes to whoever looks, and a picture says wher
 }
 
 test "a picture that herdr brings is attached at once, and no other path is" {
-    let ours = "/Users/k/.local/state/herdr-core/default/files/t16s/herdr-paste-1.png"
+    let ours = "/Users/someone/.local/state/herdr-core/default/files/t16s/herdr-paste-1.png"
     for (path, id, takes) in [
         (ours.clone(), "t16s", true), (ours.clone(), "t16", false), (ours.clone(), "", false),
-        ("/Users/k/.local/state/herdr-core/default/files/t16s/../t1/herdr-paste-1.png", "t16s", false),
-        ("/Users/k/.local/state/herdr-core/default/files/t16s/herdr-paste-x/a.png", "t16s", false),
+        ("/Users/someone/.local/state/herdr-core/default/files/t16s/../t1/herdr-paste-1.png", "t16s", false),
+        ("/Users/someone/.local/state/herdr-core/default/files/t16s/herdr-paste-x/a.png", "t16s", false),
         ("/tmp/files/t16s/herdr-paste-1.png", "t16s", false), ("/w/chart.png", "t16s", false)
     ] {
         let a = ready()?

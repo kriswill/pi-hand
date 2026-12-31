@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -130,36 +131,62 @@ async function away(terminal: NativeTerminal) {
   assert.match(Buffer.from(text, "base64").toString(), /^<svg [^]*<\/svg>/u);
 }
 
-/** herdr knows four computers. One cannot take a picture, one never answers, and one is gone. */
+/** herdr knows four computers. One cannot take a picture, one never answers, and one is gone.
+ * The laptop runs our scripts: a Linux desktop of stand-ins, with herdr's app open. */
 function herdr() {
   const machines = ["server", "slow", "laptop", "gone"].map((name) => ({
     name,
     state: name === "gone" ? "lost" : "connected",
   }));
-  const says = [
-    "#!/bin/sh",
-    'case "$*" in',
-    `  "machine ls") echo '${JSON.stringify({ machines })}';;`,
-    `  "exec -i "*" --on laptop "*) cat > '${took}.next' && mv '${took}.next' '${took}';;`,
-    '  *" --on server "*) echo no;;',
-    '  *" --on laptop "*) echo open;;',
-    "  *) sleep 5; echo open;;",
-    "esac",
-  ];
-  writeFileSync(join(bin, "hc"), `${says.join("\n")}\n`, { mode: 0o755 });
+  const desk = join(home, "laptop");
+  const programs = {
+    [join(bin, "hc")]: [
+      'case "$*" in',
+      `  "machine ls") echo '${JSON.stringify({ machines })}'; exit;;`,
+      '  *" --on server "*) echo no; exit;;',
+      '  *" --on laptop "*) ;;',
+      "  *) sleep 5; echo open; exit;;",
+      "esac",
+      'while [ "$1" != -- ]; do shift; done; shift',
+      `export WAYLAND_DISPLAY=x XDG_RUNTIME_DIR='${desk}' PATH='${desk}':/usr/bin:/bin`,
+      'exec "$@"',
+    ],
+    [join(desk, "uname")]: ["echo Linux"],
+    [join(desk, "ps")]: ["echo herdr-app"],
+    [join(desk, "systemctl")]: ["exit 0"],
+    [join(desk, "systemd-run")]: [
+      'while [ "$1" != sh ]; do shift; done',
+      '"$@" > /dev/null 2>&1 &',
+    ],
+    [join(desk, "wl-copy")]: [
+      `cat > '${took}.next' && mv '${took}.next' '${took}'`,
+    ],
+  };
+  mkdirSync(desk);
+  for (const [file, lines] of Object.entries(programs)) {
+    writeFileSync(file, ["#!/bin/sh", ...lines, ""].join("\n"), {
+      mode: 0o755,
+    });
+  }
 }
+/** None of ours stays on the laptop. */
+const leftThere = () =>
+  readdirSync(join(home, "laptop")).filter((x) => x.startsWith("pi-hand-"));
 /** To the computer that the user picks, of those that can take it. */
 async function there(terminal: NativeTerminal) {
   const { keys, screen, waitFor } = terminal;
   await ask(terminal);
   await formula(terminal, "PNG dark");
   await waitFor("Copy the picture to the clipboard of");
+  // An Enter just now would have been meant for the prompt.
+  await Bun.sleep(600);
   assert.match(screen(), /❯ laptop +Herdr is open\n.*slow +did not answer/u);
   assert.doesNotMatch(screen(), /server|gone|this computer/u);
   keys("Enter");
   await waitFor("✓ Copied PNG dark to laptop");
   assert.ok((size(readFileSync(took))[1] ?? 0) > 150);
   await waitFor("✓ Copied", true);
+  assert.deepEqual(leftThere(), []);
 }
 
 try {

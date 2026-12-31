@@ -215,7 +215,7 @@ fn picture_unit(a: App, key: u64) -> (reading.Sheet, Option<u64>) {
     let rows: Vec<ink.Styled> = []
     for r in 0..n { rows.push(ink.Styled.new()) }
     let sheet = reading.beside(rows)
-    if a.copies_pictures { sheet.sources.push(reading.Source { kind: .Image, value: "${a.pictures[i].w} × ${a.pictures[i].h} pixels", row: 0 }) }
+    if a.copies_pictures || !a.herdr.is_empty() { sheet.sources.push(reading.Source { kind: .Image, value: "${a.pictures[i].w} × ${a.pictures[i].h} pixels", row: 0 }) }
     (sheet, .Some(i))
 }
 

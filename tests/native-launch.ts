@@ -303,7 +303,14 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       await terminal.waitFor("Type yes to retry");
       terminal.keys("yes", "Enter");
       await terminal.waitFor("? for shortcuts");
+      fixture.reply = "ALONE";
+      terminal.keys("hello", "Enter");
+      await terminal.waitFor("Worked for");
+      await terminal.waitFor("? for shortcuts");
       await quit(terminal);
+      // Else the same question comes again.
+      const shown = terminal.screen().replaceAll("\n", "");
+      assert.match(shown, /--resume [0-9a-f]{8}.*--no-extensions/u);
     });
   },
 

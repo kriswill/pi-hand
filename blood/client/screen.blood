@@ -235,6 +235,10 @@ fn unusual(a: App) -> str {
     if stalled(a) { return PASTING }
     if a.waiting.adrift { return "The session changed · Esc goes on in the prompt" }
     if a.ended.is_some() && a.queue.pending() { return "Pi stopped · /quit discard leaves and loses what waits here" }
+    let prefix = shell_prefix(a.editor.text())
+    // Before what has just been copied: it says who will see the output.
+    let command = !prefix.is_empty() && !a.menu.choosing()
+    if command && a.ended.is_none() && a.chat.shell.is_none() && !beside_chat(a) && a.offered.is_none() && a.loading == 0 && a.chat.hint.is_empty() { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }
     if a.sending.is_some() && a.menu.mode != .Popup { return "Looking for clipboards…" }
     if a.copied is .Some(c) { return if a.copy_far { "Sent ${c.name} to the terminal’s clipboard" } else if a.copy_ok { if a.copy_here { "✓ Copied ${c.name} · only on the computer that runs pi-hand" } else { "✓ Copied ${c.name}${if a.sends_to.is_empty() { "" } else { " to ${a.sends_to}" }}" } } else if a.sends_to.is_empty() { "Copy failed · clipboard unavailable" } else { "Copy failed · no clipboard for pictures on ${a.sends_to}" } }
     if a.queue.pending() && !a.chat.hint.is_empty() { return a.chat.hint.clone() }
@@ -247,8 +251,7 @@ fn unusual(a: App) -> str {
     if a.offered.is_some() { return "Nothing is opened until you say so" }
     if a.chat.commanding() && a.opening { return "Opening Context Studio…" }
     if a.loading > 0 { return "Reading image… · Esc to cancel" }
-    let prefix = shell_prefix(a.editor.text())
-    if !prefix.is_empty() && !a.menu.choosing() { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }
+    if command { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }
     if a.chat.mistaken() { return "Different session opened · $quit" }
     if a.chat.failed { return "Session not loaded · /sync retries · $quit" }
     if a.chat.busy() && a.chat.stopping { return "Stopping… · $quit" }

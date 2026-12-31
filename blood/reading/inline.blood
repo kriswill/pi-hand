@@ -25,7 +25,7 @@ fn Inline.url(x: Inline) -> str {
 }
 
 fn Inline.text(mut x: Inline, s: str) {
-    let t = with_formulas(s.replace(KEPT, " "), x.formulas, true)
+    let t = with_formulas(formula.bare(s).replace(KEPT, " "), x.formulas, true)
     if x.comment {
         // A comment leaves no gap where it was.
         x.comment = false

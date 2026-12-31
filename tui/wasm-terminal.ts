@@ -1,5 +1,5 @@
 import { heard } from "./wasm-face.ts";
-import { stopper } from "./wasm-stop.ts";
+import { isStopped, stopper } from "./wasm-stop.ts";
 
 // The terminal, as Blood's own host sets it up: see `host_enter_modes` in pkg/terminal.
 const enter = [
@@ -69,6 +69,8 @@ function tenant({ stdin, stdout } = process) {
   let undo = "";
   return {
     open() {
+      // Also if it still has them: another program can have stopped this one and let it go on.
+      stdout.write(undo);
       undo = "";
       // After a stop the shell may have changed it, and only a change is passed on.
       stdin.setRawMode(false);
@@ -83,12 +85,17 @@ function tenant({ stdin, stdout } = process) {
     },
     /** At once. */
     restore() {
+      if (isStopped()) {
+        return;
+      }
       stdout.write(undo + hush + leave);
+      undo = "";
       stdin.setRawMode(false);
     },
     /** Once nothing more comes from it. */
     async giveBack() {
       stdout.write(undo + hush);
+      undo = "";
       await settled();
       stdout.write(leave);
       stdin.setRawMode(false);

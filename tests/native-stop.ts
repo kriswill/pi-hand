@@ -140,6 +140,58 @@ async function moving() {
     await removeFolder(home);
   }
 }
+/** `kill %1` ends a stopped client, and its Pi, and leaves the shell's screen alone. */
+async function killed() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-stop-")));
+  const shell = ["/bin/bash", "--norc", "--noprofile", "-i"];
+  const terminal = await open(shell, home, "refuse");
+  const { keys, waitFor, raw } = terminal;
+  try {
+    await waitFor("SHELL>");
+    keys(command, "Enter");
+    await waitFor("? for shortcuts");
+    keys("\u001a");
+    await waitFor("Stopped");
+    const from = raw().length;
+    keys("kill %1; sleep 1; jobs; echo jobs ended", "Enter");
+    await waitFor(/^jobs ended$/mu);
+    const said = raw().slice(from);
+    assert.doesNotMatch(said, /Stopped|\?1049/u, "it is still there");
+    const pi = piIn(join(home, "log"));
+    assert.throws(() => process.kill(pi, 0), "Pi still runs");
+  } finally {
+    process.kill(terminal.pid, "SIGKILL");
+    await terminal.close();
+    await removeFolder(home);
+  }
+}
+/** Stopped from outside, it still switches off all that it has switched on. */
+async function paused() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-stop-")));
+  const terminal = await open(program(client ?? ""), home, "refuse");
+  try {
+    await terminal.waitFor("? for shortcuts");
+    await switchedOn(terminal, 0);
+    const from = terminal.raw().length;
+    process.kill(terminal.pid, "SIGCONT");
+    // It asks the terminal again.
+    for (
+      let i = 0;
+      i < 100 && !terminal.raw().includes("\u001b[?1049h", from);
+      i += 1
+    ) {
+      await Bun.sleep(20);
+    }
+    await switchedOn(terminal, from);
+    terminal.leave();
+    assert.equal(await terminal.exit(8000), 0);
+    const all = terminal.raw();
+    assert.equal(all.split(keyboard).length, all.split("\u001b[<u").length);
+  } finally {
+    await terminal.close();
+    await removeFolder(home);
+  }
+}
 /** Waits for a whole frame with this. In half of one the emulators can disagree, and here
  * the next is always on its way. */
 async function drawn({ screen }: Shown, mark: string) {
@@ -192,8 +244,8 @@ if (process.platform === "win32") {
     stopped("\u001a"),
     stopped("\u001b[122;5u"),
     talking(),
-    // Blood's own host does not wait for that yet.
-    ...(client.startsWith("wasm") ? [moving()] : []),
+    // Blood's own host cannot do these yet.
+    ...(client.startsWith("wasm") ? [moving(), killed(), paused()] : []),
   ]);
   console.log("Ctrl+Z: back to the shell and on again passed.");
 }

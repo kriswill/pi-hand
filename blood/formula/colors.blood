@@ -1,10 +1,11 @@
 /// Marks around what a formula shows in color. They take no room, and whoever draws the text
-/// takes them out again. Only a formula within a sentence has them.
+/// takes them out again. Only a formula within a sentence has them. Unicode keeps these for
+/// use inside a program: no text has them, while icons of some fonts are in the private areas.
 namespace formula
 
-const PLAIN_AGAIN: u32 = 0xf0010
-const COLORED: u32 = 0xf0011
-const LAST_MARK: u32 = 0xf0011 + 13
+const PLAIN_AGAIN: u32 = 0xfdd0
+const COLORED: u32 = 0xfdd1
+const LAST_MARK: u32 = 0xfdd1 + 13
 
 fn is_mark(c: str) -> bool { !c.is_empty() && marks(std.text.decode_char(c, 0).c) }
 fn marks(c: u32) -> bool { c >= PLAIN_AGAIN && c <= LAST_MARK }
@@ -26,6 +27,20 @@ pub fn bare(s: str) -> str {
     let out = ""
     for c in s.chars() { if !marks(c) { out.push_char(c) } }
     out
+}
+
+/// How many columns it takes.
+fn room_of(s: str) -> u64 { label.width(bare(s)) }
+
+/// With an accent on its first letter.
+fn accented(s: str, accent: str) -> str {
+    let at: u64 = 0
+    while at < s.len() {
+        let c = std.text.decode_char(s, at)
+        at += c.len
+        if !marks(c.c) { break }
+    }
+    "${s[..at]}$accent${s[at..]}"
 }
 
 /// Each part of a text, and its color if it has one. The inner one counts.

@@ -18,3 +18,9 @@ test "a formula does not make the rest of a long reply slow" {
     assert without_displays(long).1.len() == 1
     assert without_displays(std.text.repeat("$$$$ a\n\n", 20_000)).1.is_empty()
 }
+
+test "icons of a font are text, not colors" {
+    let x = Inline.new(false, [])
+    x.text("An icon \u{f0012} and \u{f0010} end")
+    assert x.out == ink.Styled.of("An icon \u{f0012} and \u{f0010} end", .Text)
+}

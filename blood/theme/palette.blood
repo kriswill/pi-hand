@@ -2,7 +2,8 @@
 namespace theme
 
 @derive(Copy, Eq)
-pub struct Palette { pub light: bool, pub accent: Rgb, pub background: Rgb, pub panel: Rgb }
+/// `ground` is what the text really stands on, as far as that is known.
+pub struct Palette { pub light: bool, ground: Rgb, pub accent: Rgb, pub background: Rgb, pub panel: Rgb }
 
 fn linear(v: u8) -> f64 {
     let x = v.to_f64() / 255.0
@@ -28,7 +29,7 @@ fn readable(c: Rgb, background: Rgb) -> Rgb {
 /// `ground` is the background of the terminal, if it is known and shows.
 pub fn Palette.new(light: bool, accent: Rgb, ground: Option<Rgb>) -> Palette {
     let background = if light { rgb(250, 250, 250) } else { rgb(23, 23, 23) }
-    Palette { light, accent: readable(accent, ground ?? background), background, panel: if light { rgb(231, 234, 239) } else { rgb(38, 38, 38) } }
+    Palette { light, ground: ground ?? background, accent: readable(accent, ground ?? background), background, panel: if light { rgb(231, 234, 239) } else { rgb(38, 38, 38) } }
 }
 
 pub fn Palette.color(p: Palette, i: ink.Ink) -> Rgb {

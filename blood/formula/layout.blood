@@ -32,14 +32,14 @@ fn starts_blank(s: str) -> bool { !s.is_empty() && label.is_space(std.text.decod
 fn ends_blank(s: str) -> bool { trim_end(s).len() < s.len() }
 
 fn padded(line: str, width: u64, centered: bool) -> str {
-    let more = less(width, label.width(line))
+    let more = less(width, room_of(line))
     let left = if centered { more / 2 } else { 0 }
     "${std.text.repeat(" ", left)}$line${std.text.repeat(" ", more - left)}"
 }
 
 fn widest(lines: Vec<str>) -> u64 {
     let out: u64 = 0
-    for l in lines { out = std.num.max(out, label.width(l)) }
+    for l in lines { out = std.num.max(out, room_of(l)) }
     out
 }
 
@@ -71,7 +71,7 @@ fn beside(all: Vec<Box>) -> Box {
     Box { lines, width, baseline }
 }
 
-fn text_box(text: str) -> Box { Box { lines: [text.clone()], width: label.width(text), baseline: 0 } }
+fn text_box(text: str) -> Box { Box { lines: [text.clone()], width: room_of(text), baseline: 0 } }
 
 fn node_box(t: Tall, nodes: Vec<Tall>) -> Box {
     match t {
@@ -85,7 +85,7 @@ fn node_box(t: Tall, nodes: Vec<Tall>) -> Box {
             Box { lines, width: inner + 2, baseline }
         }
         .Operator { name, lower, upper } => {
-            let inner = std.num.max(label.width(name), std.num.max(label.width(lower ?? ""), label.width(upper ?? "")))
+            let inner = std.num.max(room_of(name), std.num.max(room_of(lower ?? ""), room_of(upper ?? "")))
             let lines: Vec<str> = []
             if upper is .Some(u) { lines.push("${padded(u, inner, true)} ") }
             lines.push("${padded(name, inner, true)} ")

@@ -52,3 +52,14 @@ test "the user's own color is the one of its name" {
 test "a color comes back from OKLCH as it was" {
     for c in [TANGERINE, rgb(0, 0, 0), rgb(255, 255, 255), rgb(64, 147, 255), rgb(1, 2, 3)] { assert exact(lch(c)) == .Some(c) }
 }
+
+test "a color by its name can be read on what the terminal really has behind it" {
+    for (light, ground) in [(false, rgb(46, 52, 64)), (false, rgb(40, 42, 54)), (false, rgb(0, 43, 54)), (true, rgb(253, 246, 227))] {
+        let p = Palette.new(light, TANGERINE, .Some(ground))
+        for name in ["red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue", "violet", "purple", "magenta", "pink", "brown", "gray"] {
+            let .Some(c) = p.named(name) else { return assert false }
+            let (a, b) = (luminance(c) + 0.05, luminance(ground) + 0.05)
+            assert std.num.max(a, b) / std.num.min(a, b) >= 4.45
+        }
+    }
+}

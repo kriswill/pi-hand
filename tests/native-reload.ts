@@ -172,6 +172,13 @@ try {
   assert.equal(requests.length, sent);
 
   step("waited for a run");
+  // A save while the build runs that only TypeScript was changed for.
+  edit(screenFile, "FOURTH CLIENT", "FIFTH CLIENT");
+  await Bun.sleep(350);
+  edit("scripts/dev-profile.ts", "const root", "// Saved.\nconst root");
+  await reloaded("FIFTH CLIENT");
+
+  step("saved during a build");
   // A mistake that stops Pi can be repaired from the same client.
   const profile = "scripts/dev-profile.ts";
   const begin = 'const root = resolve(import.meta.dirname, "..");';
@@ -179,7 +186,7 @@ try {
   await waitFor("Pi stopped", false, 40_000);
   step("Pi died");
   edit(profile, " process.exit(9);", "");
-  await reloaded("FOURTH CLIENT");
+  await reloaded("FIFTH CLIENT");
 
   step("Pi repaired");
   // A client that dies at once gives way to the one before.
@@ -199,7 +206,9 @@ try {
   if (wasm) {
     await waitFor("The client ended with code 9", false, 40_000);
     await Bun.sleep(500);
-    edit("tui/wasm-client.ts", "  process.exit(9);\n", "");
+    edit("tui/wasm-client.ts", "  process.exit(9);\n", "  oops(;\n");
+    await waitFor("Build failed.", false, 40_000);
+    edit("tui/wasm-client.ts", "  oops(;\n", "");
     await waitFor("Restarted", false, 40_000);
   } else {
     await waitFor("The new build ended with code 9", false, 40_000);

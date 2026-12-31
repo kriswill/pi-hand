@@ -289,7 +289,7 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
             own.push(g.settings.clone())
         }
         let args = g.before.clone()
-        args.append_cloned(pi_args(g.extension, own, l.telemetry ?? false))
+        args.append_cloned(pi_args(g.extension, own, l.telemetry ?? false, colorless()))
         let app = begin(Start {
             cwd: site.cwd.clone(), home: site.home.clone(), windows: std.os.windows(), expected: expected.clone(), signed_in, zones: zones(),
             look: read_theme(site.theme_at), model: read_model(site.model_at), ask: g.ask.clone(), now: std.sys.Clock.now(),

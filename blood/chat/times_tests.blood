@@ -2,7 +2,7 @@ namespace chat
 
 test "a moment in Pi's words is one in milliseconds" {
     assert instant("1970-01-01T00:00:00.000Z") == .Some(0) && instant("2026-12-31T05:58:48.623Z") == .Some(1_798_696_728_623) && instant("2024-02-29T12:00:00Z") == .Some(1_709_208_000_000)
-    for odd in ["", "2026-12-30", "2026-12-30T21:05:09.123+01:00", "2026-13-30T21:05:09.123Z", "xxxx-12-30T21:05:09.123Z"] { assert instant(odd).is_none() }
+    for odd in ["", "202é12-30T21:05:09Z", "éé26-12-3T21:05:09Z", "2026-12-30", "2026-12-30T21:05:09.123+01:00", "2026-13-30T21:05:09.123Z", "xxxx-12-30T21:05:09.123Z"] { assert instant(odd).is_none() }
 }
 
 fn entry(id: str, parent: str, second: str, role: str, stop: str) -> str { "{\"type\":\"message\",\"id\":\"$id\",\"parentId\":\"$parent\",\"timestamp\":\"2026-12-30T21:00:${second}Z\",\"message\":{\"role\":\"$role\",\"stopReason\":\"$stop\"}}" }
@@ -14,7 +14,7 @@ test "a session that is opened again says how long each run took" {
     assert !asked(c, "get_entries").is_empty()
     note(mut c, "Reloaded", false)
     // Another branch has a run of its own, and a prompt can come while one goes on.
-    let all: Vec<str> = [entry("a", "", "00.000", "user", ""), entry("b", "a", "01.200", "assistant", "stop"), entry("x", "b", "05.000", "user", ""), entry("y", "x", "59.000", "assistant", "stop"), entry("c", "b", "10.000", "user", ""), entry("t", "c", "11.000", "assistant", "toolUse"), entry("d", "t", "12.000", "user", ""), entry("e", "d", "13.500", "assistant", "aborted")]
+    let all: Vec<str> = [entry("a", "", "00.000", "user", ""), entry("b", "a", "01.200", "assistant", "stop"), entry("x", "b", "05.000", "user", ""), entry("y", "x", "59.000", "assistant", "stop"), entry("c", "b", "10.000", "user", ""), entry("t", "c", "11.000", "assistant", "toolUse"), entry("u", "t", "11.990", "toolResult", ""), entry("d", "u", "12.000", "user", ""), entry("e", "d", "13.500", "assistant", "aborted")]
     reply(mut c, "get_entries", "{\"leafId\":\"e\",\"entries\":[${std.text.join(all, ",")}]}")?
     let said: Vec<str> = []
     for e in c.entries { match e { .You { text } => said.push(text.clone()), .Finished { outcome, took } => said.push("$took ${outcome == .Completed}"), .Note { text, .. } => said.push("(${text})"), _ => said.push("-") } }
@@ -32,4 +32,57 @@ test "a command that the user ran after a reply comes after the time of the run"
     reply(mut c, "get_entries", "{\"leafId\":\"s\",\"entries\":[${std.text.join(all, ",")}]}")?
     let kinds = c.entries.map { e => match e { .You { .. } => "you", .Reply { .. } => "reply", .Finished { took, .. } => "$took", .Ran { .. } => "ran", _ => "other" } }
     assert kinds == ["you", "reply", "1000", "ran", "ran", "you", "reply", "2000", "ran"]
+}
+
+const PROMPTED: str = "{\"role\":\"user\",\"content\":\"ask\"}"
+const SAID: str = "{\"role\":\"assistant\",\"stopReason\":\"stop\",\"content\":[{\"type\":\"text\",\"text\":\"OK\"}]}"
+
+/// Each entry follows the one before: a letter for its ID, the second, the role and the end.
+fn chained(rows: Vec<(str, str, str)>) -> str {
+    let out: Vec<str> = []
+    for i in 0..rows.len() { out.push(entry("e$i", if i == 0 { "" } else { "e${i - 1}" }, rows[i].0, rows[i].1, rows[i].2)) }
+    "{\"leafId\":\"e${less_one(rows.len())}\",\"entries\":[${std.text.join(out, ",")}]}"
+}
+fn less_one(n: u64) -> u64 { if n > 0 { n - 1 } else { 0 } }
+fn kinds(c: Chat) -> str { std.text.join(c.entries.map { e => match e { .You { .. } => "you", .Reply { .. } => "reply", .Finished { took, outcome } => "$took${if outcome == .Completed { "" } else { " bad" }}", _ => "other" } }, " ") }
+fn again(messages: str, rows: Vec<(str, str, str)>) -> str fails { pi.FrameError } {
+    let c = Chat.new("")
+    c.start()
+    session(mut c, "s", messages)?
+    reply(mut c, "get_entries", chained(rows))?
+    kinds(c)
+}
+
+test "the time of a run goes on through what Pi tries again and what waited for it, and through nothing else" {
+    // Pi has tried again after a failure.
+    assert again("$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "error"), ("50.000", "assistant", "stop")])? == "you reply 50000"
+    assert again("$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "error")])? == "you reply 1000 bad"
+    // It was killed, and somebody came back later.
+    assert again("$PROMPTED,$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "toolUse"), ("50.000", "user", ""), ("51.000", "assistant", "stop")])? == "you you reply 1000"
+    assert again("$PROMPTED,$PROMPTED,$SAID", [("00.000", "user", ""), ("50.000", "user", ""), ("51.000", "assistant", "stop")])? == "you you reply 1000"
+    // A prompt that waited for the reply belongs to the run, and one typed after it does not.
+    assert again("$PROMPTED,$SAID,$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("01.003", "user", ""), ("15.000", "assistant", "stop")])? == "you reply you reply 15000"
+    assert again("$PROMPTED,$SAID,$PROMPTED,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("02.000", "user", ""), ("15.000", "assistant", "stop")])? == "you reply 1000 you reply 13000"
+    // A run that nobody asked for here.
+    assert again("$PROMPTED,$SAID,$SAID", [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("40.000", "assistant", "stop")])? == "you reply reply 1000"
+}
+
+test "the times come back when Pi has shortened the history" {
+    let c = Chat.new("")
+    c.start()
+    let rows: Vec<(str, str, str)> = [("00.000", "user", ""), ("01.000", "assistant", "stop"), ("10.000", "user", ""), ("15.000", "assistant", "stop")]
+    session(mut c, "s", "$PROMPTED,$SAID,$PROMPTED,$SAID")?
+    reply(mut c, "get_entries", chained(rows))?
+    assert kinds(c) == "you reply 1000 you reply 5000"
+    c.outbox.clear()
+    c.start()
+    session(mut c, "s", "$PROMPTED,$SAID")?
+    assert !asked(c, "get_entries").is_empty()
+    reply(mut c, "get_entries", chained(rows))?
+    assert kinds(c) == "you reply 5000"
+    // The same history again asks for nothing.
+    c.outbox.clear()
+    c.start()
+    session(mut c, "s", "$PROMPTED,$SAID")?
+    assert asked(c, "get_entries").is_empty() && kinds(c) == "you reply 5000"
 }

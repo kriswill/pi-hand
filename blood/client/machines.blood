@@ -6,9 +6,9 @@ namespace client
 /// A picture that waits for that, and the button that it is from.
 struct Sending { copied: Copied, ask: Ask }
 
-/// Runs there, with the PNG as its input. Whoever offers something to a Linux desktop has to
+/// Runs there, with the PNG as its input and its size as what follows. Whoever offers something to a Linux desktop has to
 /// stay, and herdr ends all that a command has started. The service manager keeps it.
-const HOLD: str = "f=$$(mktemp \"$${XDG_RUNTIME_DIR:-/tmp}/pi-hand-XXXXXX\") && cat > \"$$f\" || exit 1\nif [ \"$$(uname)\" = Darwin ]; then\n  osascript -e \"set the clipboard to (read (POSIX file \\\"$$f\\\") as «class PNGf»)\"; s=$$?; rm -f \"$$f\"; exit $$s\nfi\nif [ -n \"$$WAYLAND_DISPLAY\" ] && c=$$(command -v wl-copy); then e=WAYLAND_DISPLAY; c=\"'$$c' --foreground --type image/png\"\nelif [ -n \"$$DISPLAY\" ] && c=$$(command -v xclip); then e=DISPLAY; c=\"'$$c' -quiet -selection clipboard -t image/png -i\"\nelse rm -f \"$$f\"; exit 3; fi\ncommand -v systemd-run > /dev/null || { rm -f \"$$f\"; exit 4; }\nexec systemd-run --user --quiet --collect -E \"$$e\" sh -c \"$$c < \\\"\\$$1\\\"; rm -f \\\"\\$$1\\\"\" sh \"$$f\""
+const HOLD: str = "f=$$(mktemp \"$${XDG_RUNTIME_DIR:-/tmp}/pi-hand-XXXXXX\") || exit 1\ntrap 'rm -f \"$$f\"' EXIT\ntrap 'exit 1' HUP INT TERM\ncat > \"$$f\" && [ $$(wc -c < \"$$f\") -eq \"$$1\" ] || exit 1\nif [ \"$$(uname)\" = Darwin ]; then\n  osascript -e \"set the clipboard to (read (POSIX file \\\"$$f\\\") as «class PNGf»)\"\n  exit\nfi\nif [ -n \"$$WAYLAND_DISPLAY\" ] && c=$$(command -v wl-copy); then e=WAYLAND_DISPLAY; c=\"'$$c' --foreground --type image/png\"\nelif [ -n \"$$DISPLAY\" ] && c=$$(command -v xclip); then e=DISPLAY; c=\"'$$c' -quiet -selection clipboard -t image/png -i\"\nelse exit 3; fi\ncommand -v systemd-run > /dev/null || exit 4\nu=$$(basename \"$$f\")\nsystemd-run --user --quiet --collect --unit=\"$$u\" -E \"$$e\" sh -c \"$$c < \\\"\\$$1\\\"; rm -f \\\"\\$$1\\\"\" sh \"$$f\" || exit 5\ntrap - EXIT\nsleep 0.4\nsystemctl --user is-active --quiet \"$$u\""
 
 /// Runs there too, and changes nothing. Says `open` if herdr's app is, `yes` if there is only a
 /// clipboard, and `no` if there is none that we can reach. A Mac has one only for programs of
@@ -19,7 +19,7 @@ const PROBE: str = "if [ \"$$(uname)\" = Darwin ]; then\n  case \"$$(osascript -
 const PROBE_WAIT: u64 = 1500
 
 /// What runs that. The name comes from herdr, but must never be an option.
-fn hold_there(to: str) -> Vec<str> { ["exec", "-i", "--timeout", "15", "--on", to.clone(), "--", "sh", "-c", HOLD] }
+fn hold_there(to: str, size: u64) -> Vec<str> { ["exec", "-i", "--timeout", "15", "--on", to.clone(), "--", "sh", "-c", HOLD, "sh", "$size"] }
 
 @derive(std.Json)
 struct Machine { name: str, state: str }
@@ -77,6 +77,9 @@ fn about_machine(name: str, said: str) -> str {
     if !name.is_empty() { app } else if app.is_empty() { "where pi-hand runs" } else { "where pi-hand runs · $app" }
 }
 
+/// The list comes a while after the click. An Enter just then was meant for the prompt.
+const UNEXPECTED: u64 = 500_000_000
+
 /// Leaves out what cannot take a picture. Among equals, the one used last comes first, and
 /// then this one.
 fn offer_machines(mut a: App, names: Vec<str>, said: Vec<str>) {
@@ -94,14 +97,17 @@ fn offer_machines(mut a: App, names: Vec<str>, said: Vec<str>) {
     }
     // Then it says that there is no clipboard.
     if all.is_empty() { return send_picture(mut a, "") }
-    // Without a choice, only where the user has sent one before, or here.
+    if all.len() == 1 && all[0].0.is_empty() { return send_picture(mut a, "") }
+    // Without a choice it goes nowhere: it is the user who says whose clipboard it replaces.
     if !can_pop_up(a) {
-        let usual = last ?? ""
-        return send_picture(mut a, if all.any({ x => x.0 == usual }) { usual } else if a.copies_pictures { "" } else { all[0].0.clone() })
+        a.sending = .None
+        a.chat.hint = "Not copied: something else has opened. Copy it again."
+        return
     }
     let items = all.map { x => menu.Item.new(if x.0.is_empty() { "this computer" } else { x.0.clone() }, about_machine(x.0, x.1)) }
     a.menu.pop_up("Copy the picture to the clipboard of", move items)
     a.targets = all.map { x => x.0.clone() }
+    a.popup_quiet = a.now + UNEXPECTED
     a.finder.closed = true
     close_unseen(mut a, a.width, a.height)
 }

@@ -45,7 +45,7 @@ pub fn begin(move s: Start, l: launch.Launch) -> App needs { std.sys.Env } {
         if app.chat.wish.model.is_some() { app.chat.wish.effort = launch.effort(l) }
     }
     app.ground_light = theme.light_ground(std.sys.Env.var("COLORFGBG") ?? "")
-    app.mono = (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb"
+    app.mono = colorless()
     app.motion = !app.mono && (std.sys.Env.var("PI_HAND_REDUCED_MOTION") ?? "") != "1"
     // Windows Terminal keeps Alt+Enter for itself.
     app.ctrl_q = s.windows || ["WSL_DISTRO_NAME", "WSL_INTEROP", "WSLENV"].any({ name => (std.sys.Env.var(name) ?? "") != "" })
@@ -56,6 +56,8 @@ pub fn begin(move s: Start, l: launch.Launch) -> App needs { std.sys.Env } {
     if !app.trusting.is_empty() { app.quiet_until = std.u64.MAX }
     app
 }
+
+fn colorless() -> bool needs { std.sys.Env } { (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb" }
 
 /// Drawing took a while, and the time in `now` is from before.
 fn settle_question(mut a: App) { if std.mem.replace(mut a.just_seen, false) { a.quiet_until = a.now + SETTLING } }

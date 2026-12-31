@@ -113,12 +113,12 @@ fn has_word(s: str) -> bool {
 fn Parser.cases(mut p: Parser, mut nodes: Vec<Tall>, body: str) -> str {
     let rows = p.cells(mut nodes, body)
     let wide: u64 = 0
-    for r in rows { wide = std.num.max(wide, label.width(without_comma(r[0]))) }
+    for r in rows { wide = std.num.max(wide, room_of(without_comma(r[0]))) }
     let all: Vec<str> = []
     for r in rows {
         let value = without_comma(r[0])
         let when = if r.len() > 1 { r[1].clone() } else { "" }
-        all.push(if when.is_empty() { value } else { "$value${std.text.repeat(KEPT, wide - label.width(value))}${if has_word(when) { " " } else { " if " }}$when" })
+        all.push(if when.is_empty() { value } else { "$value${std.text.repeat(KEPT, wide - room_of(value))}${if has_word(when) { " " } else { " if " }}$when" })
     }
     if all.is_empty() { return "" }
     if all.len() == 1 { return "⎧ ${all[0]}" }
@@ -138,7 +138,7 @@ fn Parser.matrix(mut p: Parser, mut nodes: Vec<Tall>, name: str, body: str) -> s
     let wide: Vec<u64> = []
     for c in 0..columns {
         let most: u64 = 0
-        for r in rows { if c < r.len() { most = std.num.max(most, label.width(r[c])) } }
+        for r in rows { if c < r.len() { most = std.num.max(most, room_of(r[c])) } }
         wide.push(most)
     }
     // At the top, in the middle and at the bottom, left and right.
@@ -148,7 +148,7 @@ fn Parser.matrix(mut p: Parser, mut nodes: Vec<Tall>, name: str, body: str) -> s
         let cells: Vec<str> = []
         for c in 0..columns {
             let cell = if c < rows[i].len() { rows[i][c].clone() } else { "" }
-            cells.push("$cell${std.text.repeat(KEPT, less(wide[c], label.width(cell)))}")
+            cells.push("$cell${std.text.repeat(KEPT, less(wide[c], room_of(cell)))}")
         }
         let row = std.text.join(cells, " │ ")
         let at: u64 = if i == 0 { 0 } else if i + 1 == rows.len() { 4 } else { 2 }

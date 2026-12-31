@@ -126,5 +126,5 @@ pub fn Palette.named(p: Palette, name: str) -> Option<Rgb> {
             shade(beside(c, own))
         }
     }
-    .Some(readable(out, p.background))
+    .Some(readable(out, p.ground))
 }

@@ -14,9 +14,10 @@ const DEEP: u64 = 60
 const LONGEST: u64 = 16_384
 
 /// `turned` counts the colors that hold to the end of their group.
-struct Parser { turned: u64 = 0, s: str, at: u64, tall: bool, stacks: bool, scripts: u64, depth: u64, ok: bool }
+/// `marks`: whether color shows, see `render`.
+struct Parser { turned: u64 = 0, s: str, at: u64, tall: bool, marks: bool, stacks: bool, scripts: u64, depth: u64, ok: bool }
 
-fn Parser.new(s: str, tall: bool, depth: u64) -> Parser { Parser { s: s.clone(), at: 0, tall, stacks: true, scripts: 0, depth, ok: true } }
+fn Parser.new(s: str, tall: bool, marks: bool, depth: u64) -> Parser { Parser { s: s.clone(), at: 0, tall, marks, stacks: true, scripts: 0, depth, ok: true } }
 
 fn Parser.done(p: Parser) -> bool { p.at >= p.s.len() }
 /// The letter at the cursor, or nothing at the end.
@@ -193,10 +194,7 @@ fn Parser.sequence(mut p: Parser, mut nodes: Vec<Tall>, group: bool) -> str {
             p.depth -= 1
             if !group { return p.fail() }
             p.at += 1
-            while p.turned > before {
-                out.push(plain_again())
-                p.turned -= 1
-            }
+            p.turn_back(mut out, before)
             return out
         }
         if c == "\\" {
@@ -231,7 +229,16 @@ fn Parser.sequence(mut p: Parser, mut nodes: Vec<Tall>, group: bool) -> str {
     }
     p.depth -= 1
     if group { p.ok = false }
+    p.turn_back(mut out, before)
     out
+}
+
+/// The colors since then end here.
+fn Parser.turn_back(mut p: Parser, mut out: str, before: u64) {
+    while p.turned > before {
+        out.push(plain_again())
+        p.turned -= 1
+    }
 }
 
 /// A full stop after a matrix belongs to its last row.
@@ -346,8 +353,7 @@ fn Parser.long_command(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> str {
         let value = label.trim(p.argument(mut nodes, false))
         if negated_symbols(value) is .Some(x) { return " $x " }
         if value.is_empty() { return p.fail() }
-        let first = std.text.decode_char(value, 0).len
-        return " ${value[..first]}\u{338}${value[first..]} "
+        return " ${accented(value, "\u{338}")} "
     }
     if is_limit_operator(name) { return p.operator(mut nodes, name, true, true, true) }
     if symbols(name) is .Some(x) {
@@ -362,7 +368,7 @@ fn Parser.long_command(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> str {
     }
     if accents(name) is .Some(x) {
         let value = p.argument(mut nodes, true)
-        return if letters(value) == 1 { "$value$x" } else { "$name($value)" }
+        return if letters(value) == 1 { accented(value, x) } else { "$name($value)" }
     }
     if name == "begin" { return p.environment(mut nodes) }
     if p.built(mut nodes, name) is .Some(x) { return x }
@@ -404,7 +410,7 @@ fn Parser.built(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> Option<str> {
             let color = p.color()
             // It holds from there on.
             p.skip_blank()
-            match color { .Some(i) if !p.tall => {
+            match color { .Some(i) if p.marks => {
                 p.turned += 1
                 colored_from(i)
             }, _ => "" }
@@ -412,7 +418,7 @@ fn Parser.built(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> Option<str> {
         "textcolor" => {
             let color = p.color()
             let value = p.argument(mut nodes, true)
-            match color { .Some(i) if !p.tall => in_color(value, i), _ => value }
+            match color { .Some(i) if p.marks => in_color(value, i), _ => value }
         }
         "colorbox" => {
             let _ = p.color()
@@ -501,7 +507,7 @@ priv fn Parser.operator(mut p: Parser, mut nodes: Vec<Tall>, name: str, brackets
 }
 
 fn Parser.nested(mut p: Parser, mut nodes: Vec<Tall>, source: str, stacks: bool) -> str {
-    let inner = Parser.new(source, p.tall && stacks, p.depth + 1)
+    let inner = Parser.new(source, p.tall && stacks, p.marks, p.depth + 1)
     let out = inner.sequence(mut nodes, false)
     if inner.ok { return normal(out) }
     p.ok = false
@@ -513,9 +519,9 @@ fn Parser.nested(mut p: Parser, mut nodes: Vec<Tall>, source: str, stacks: bool)
 /// marks around what is in color: see `colored`.
 pub fn render(source: str, tall: bool) -> Option<str> {
     // Letters that stand for something here would name a part of the formula, even itself.
-    if source.len() > LONGEST || label.any(source, { c => c == 0 || (c >= 0xf0000 && c <= LAST_MARK) }) { return .None }
+    if source.len() > LONGEST || label.any(source, { c => c == 0 || (c >= 0xf0000 && c <= 0xf000f) || marks(c) }) { return .None }
     let nodes: Vec<Tall> = []
-    let p = Parser.new(source, tall, 0)
+    let p = Parser.new(source, tall, !tall, 0)
     let text = p.sequence(mut nodes, false)
     if !p.ok { return .None }
     text = normal(text)

@@ -151,17 +151,21 @@ class Builds {
       : this.binary;
     this.blood = false;
     const problem = await form.build(binary, blood);
-    this.blood ||= blood && problem !== undefined;
+    if (problem === undefined) {
+      // Also for the next build, which may only have TypeScript to look at.
+      this.binary = binary;
+    } else {
+      this.blood ||= blood;
+    }
     // A newer save is on its way, and may repair or break it.
     if (ticket !== this.revision) {
       return;
     }
-    if (problem) {
+    if (problem !== undefined) {
       this.ready = undefined;
       this.tell({ type: "failed", text: problem });
       return;
     }
-    this.binary = binary;
     const seconds = ((performance.now() - began) / 1000).toFixed(1);
     this.ready = { binary, seconds };
     this.waiting?.();
@@ -206,6 +210,8 @@ class Dev {
   private handover?: Handover | undefined;
   private before?: string | undefined;
   private stopping = false;
+  /** No client is there to say what is wrong with a build. */
+  private alone = false;
   private readonly builds: Builds;
   constructor(
     private readonly form: Form,
@@ -214,9 +220,13 @@ class Dev {
     private readonly args: Array<string>,
     private readonly settled: Settled,
   ) {
-    this.builds = new Builds(form, folder, first, (message) =>
-      this.client?.tell(message),
-    );
+    this.builds = new Builds(form, folder, first, (message) => {
+      if (!this.alone) {
+        this.client?.tell(message);
+      } else if (message.type === "failed") {
+        process.stderr.write(`Build failed.\n${String(message.text)}\n`);
+      }
+    });
   }
   private heard(message: object) {
     const file = field(message, "file");
@@ -290,6 +300,7 @@ class Dev {
     const { promise, resolve: quit } = Promise.withResolvers<boolean>();
     const stop = () => quit(false);
     process.on("SIGINT", stop).on("SIGTERM", stop);
+    this.alone = true;
     try {
       const built = this.builds.next().then(() => true);
       const binary = (await Promise.race([built, promise]))
@@ -297,6 +308,7 @@ class Dev {
         : undefined;
       return binary ? { ...ran, binary, note: "Restarted" } : undefined;
     } finally {
+      this.alone = false;
       process.off("SIGINT", stop).off("SIGTERM", stop);
     }
   }

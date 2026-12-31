@@ -69,7 +69,7 @@ fn open(c: Config, now: u64) -> Face fails { launch.Refused } {
             own.push("--hand-settings")
             own.push(c.settings.clone())
         }
-        say_text(mut f, .Start, std.json.encode<Vec<str>>(client.pi_args(c.extension, own, l.telemetry ?? false)))
+        say_text(mut f, .Start, std.json.encode<Vec<str>>(client.pi_args(c.extension, own, l.telemetry ?? false, f.app.mono)))
         settle(mut f)
         f
     }

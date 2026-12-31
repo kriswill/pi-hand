@@ -398,6 +398,7 @@ fn menu_key(code: u32) -> Option<menu.Key> {
 fn press(mut a: App, code: u32) -> tui.Action {
     let .Some(key) = menu_key(code) else { return .None }
     if holds(mut a, key) { return .Redraw }
+    if a.menu.mode == .Popup && a.sending.is_some() && a.now < a.popup_quiet && (key is .Enter | .Tab) { return .Redraw }
     match a.menu.press(key, a.editor.text()) {
         .None => {}
         .Done => {

@@ -939,12 +939,13 @@ fn typed(mut c: Chat, old: Vec<Entry>) {
 }
 
 /// Shows the history that Pi has. What is on screen stays if it says the same.
-fn history(mut c: Chat, data: std.json.Cursor) {
+/// Answers whether the entries are others than before.
+fn history(mut c: Chat, data: std.json.Cursor) -> bool {
     // A run can hold a result that an extension still replaces. Read it all again once
     // the run has settled.
     if c.running {
         c.replay = true
-        return
+        return false
     }
     c.replay = false
     c.open.clear()
@@ -959,12 +960,12 @@ fn history(mut c: Chat, data: std.json.Cursor) {
     typed(mut c, old)
     if !c.moved && spoken(old) == spoken(c.entries) {
         c.entries = move old
-        return
+        return false
     }
     c.changed = 0
     // Errors shown while Pi started stay, after the history.
     if c.moved { for e in move old { c.entries.push(move e) } }
-    if !c.moved { return }
+    if !c.moved { return true }
     c.moved = false
     c.arrived = std.mem.replace(mut c.arrival, .None)
     let here = c.held.any({ h => h.session == c.place.id })
@@ -972,6 +973,7 @@ fn history(mut c: Chat, data: std.json.Cursor) {
     if c.held.any({ h => h.uncertain }) { note(mut c, "Pi may already have accepted a held prompt. Check its session before sending it again.", true) }
     if elsewhere { note(mut c, "Drafts held in memory. Return to that session or use /recover parked to bring a draft here before exiting.", false) }
     if here { note(mut c, "Use /recover for drafts held in this session.", false) }
+    true
 }
 
 fn commands(mut c: Chat, data: std.json.Cursor) {
@@ -1117,9 +1119,8 @@ fn response(mut c: Chat, r: std.json.Cursor) {
         }
         "get_state" => state(mut c, data)
         "get_messages" => {
-            let arrives = c.moved && !c.running
-            history(mut c, data)
-            if arrives && c.received <= LONG && c.entries.any({ e => e is .Reply { .. } }) { c.ask_times = ask(mut c, "get_entries", "") }
+            // The times are lost with the entries, also when Pi has shortened what it has.
+            if history(mut c, data) && c.received <= LONG && c.entries.any({ e => e is .Reply { .. } }) { c.ask_times = ask(mut c, "get_entries", "") }
         }
         "get_entries" => recall(mut c, data)
         "get_commands" => commands(mut c, data)

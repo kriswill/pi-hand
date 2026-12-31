@@ -1,3 +1,9 @@
+let stopped = false;
+/** The shell has the terminal, and nothing here may touch it. */
+export const isStopped = () => stopped;
+/** `kill %1` also makes a stopped program go on, just after it was told to end. */
+const soon = 50;
+
 /** Stops this program as Ctrl+Z does, and goes on after the shell's `fg`. */
 export function stopper(terminal: {
   leave: () => Promise<void>;
@@ -15,6 +21,7 @@ export function stopper(terminal: {
     process.off("SIGTSTP", asked);
     await terminal.leave();
     leaving = false;
+    stopped = true;
     if (closed) {
       return;
     }
@@ -29,17 +36,22 @@ export function stopper(terminal: {
       return;
     }
     clearTimeout(waits);
+    stopped = false;
     process.off("SIGTSTP", asked).on("SIGTSTP", asked);
     terminal.enter();
   }
-  process.on("SIGCONT", goOn).on("SIGTSTP", asked);
+  function told() {
+    clearTimeout(waits);
+    waits = setTimeout(goOn, soon);
+  }
+  process.on("SIGCONT", told).on("SIGTSTP", asked);
   return {
     /** The whole job, as the terminal itself would do it. Pi is a job of its own. */
     stop: () => void stop(0),
     close() {
       closed = true;
       clearTimeout(waits);
-      process.off("SIGCONT", goOn).off("SIGTSTP", asked);
+      process.off("SIGCONT", told).off("SIGTSTP", asked);
     },
   };
 }

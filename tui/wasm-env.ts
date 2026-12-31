@@ -56,10 +56,10 @@ function runs(file: string) {
     return false;
   }
 }
-/** A program from PATH. One in a folder of the project is as untrusted as the project. */
-export function findProgram(name: string, cwd = process.cwd()) {
-  const windows = process.platform === "win32";
-  return searched(project(cwd), process.env.PATH ?? "", windows)
+/** The folders of PATH that are not in the project: a program there is as untrusted. */
+export const trustedFolders = (cwd = process.cwd()) =>
+  searched(project(cwd), process.env.PATH ?? "", process.platform === "win32");
+export const findProgram = (name: string, cwd = process.cwd()) =>
+  trustedFolders(cwd)
     .map((folder) => join(folder, name))
     .find(runs);
-}

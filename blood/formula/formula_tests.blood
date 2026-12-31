@@ -40,3 +40,26 @@ test "a formula in a sentence says what is in color" {
     // One that stands by itself is a picture, and plain where it cannot be one.
     assert render("\\textcolor{red}{x}", true) == .Some("x")
 }
+
+test "a color ends where its formula or its part does" {
+    for (tex, says) in [
+        ("\\sqrt[\\color{red}3]{x}", "x"), ("\\begin{aligned}\\color{red}a\\\\b\\end{aligned}", "b"), ("\\hat{\\textcolor{red}{x}}", ""), ("\\not{\\textcolor{red}{=}}", "")
+    ] {
+        let last: (str, Option<u64>) = ("", .None)
+        colored("${render(tex, false) ?? "none"} after", { s, color => last = (s.clone(), color) })
+        assert last.1.is_none() && last.0.ends_with(" after") && last.0.contains(says)
+    }
+    let ended = ""
+    colored("${render("\\color{red} x", false) ?? "none"} and more", { s, color => if color.is_none() { ended = s.clone() } })
+    assert ended == " and more"
+    assert parts("\\hat{\\textcolor{red}{x}}") == "[red x\u{302}]"
+}
+
+test "columns stand straight with a color in them, and a formula by itself has no marks" {
+    for (tex, plain) in [
+        ("\\begin{pmatrix}\\textcolor{red}{a}&b\\\\cc&d\\end{pmatrix}", "\\begin{pmatrix}a&b\\\\cc&d\\end{pmatrix}")
+        ("\\begin{cases}\\textcolor{red}{a}&x>0\\\\bcd&y\\end{cases}", "\\begin{cases}a&x>0\\\\bcd&y\\end{cases}")
+    ] {
+        assert bare(render(tex, false) ?? "none") == (render(plain, false) ?? "?") && render(tex, true) == render(plain, true)
+    }
+}

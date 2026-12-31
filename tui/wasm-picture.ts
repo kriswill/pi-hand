@@ -1,6 +1,7 @@
 // Pictures for the prompt: a file, or the clipboard. Agrees with
 // blood/client/image_file.blood.
 import { execFile, spawn } from "node:child_process";
+import { delimiter } from "node:path";
 import {
   attachment,
   imageBytes,
@@ -8,7 +9,7 @@ import {
   maxImageBytes,
 } from "../src/local-image.ts";
 import type { JsonObject } from "../src/values.ts";
-import { cleanEnv, findProgram, remote } from "./wasm-env.ts";
+import { cleanEnv, findProgram, remote, trustedFolders } from "./wasm-env.ts";
 
 type Picture = { data: string; mimeType: string };
 const noPicture =
@@ -18,7 +19,7 @@ function output(
   program: string,
   args: Array<string>,
   signal: AbortSignal,
-  timeout = 5000,
+  { env = herdrEnv(), timeout = 5000 } = {},
 ) {
   return new Promise<Buffer>((resolve, reject) => {
     execFile(
@@ -27,7 +28,7 @@ function output(
       {
         signal,
         encoding: "buffer",
-        env: herdrEnv(),
+        env,
         killSignal: "SIGKILL",
         maxBuffer: maxImageBytes,
         timeout,
@@ -125,6 +126,9 @@ export function askMachines(
     return Promise.resolve([]);
   }
   const limit = typeof patience === "number" ? patience : 1500;
+  // The script finds its programs there.
+  const PATH = trustedFolders().join(delimiter);
+  const env = herdrEnv();
   const there = ["exec", "--timeout", "3", "--on"];
   return Promise.all(
     names.map(async (name) => {
@@ -132,7 +136,10 @@ export function askMachines(
       const program = name ? herdr() : findProgram("sh");
       const args = name ? [...there, String(name), "--", "sh", ...run] : run;
       return program
-        ? await output(program, args, signal, limit).then(
+        ? await output(program, args, signal, {
+            timeout: limit,
+            env: name ? env : { ...env, PATH },
+          }).then(
             (said) => said.toString().trim(),
             () => "",
           )
@@ -152,7 +159,7 @@ export async function holdThere(
     return false;
   }
   const run = ["exec", "-i", "--timeout", "15", "--on", machine];
-  const args = [...run, "--", "sh", "-c", hold];
+  const args = [...run, "--", "sh", "-c", hold, "sh", String(png.length)];
   return fed(program, args, Buffer.from(png), herdrEnv(), 20_000);
 }
 /** Gives a program its input. Some leave a process behind that holds the clipboard, so it

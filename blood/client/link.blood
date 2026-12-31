@@ -15,8 +15,10 @@ const ERROR_TAIL: u64 = 2000
 
 /// Pi's command line: RPC mode, our extension, and the user's own options. The
 /// extension sees its flags under a `standalone-` prefix, like tui/launch.ts does it.
-pub fn pi_args(extension: str, own: Vec<str>, telemetry: bool) -> Vec<str> {
-    let out: Vec<str> = ["--mode", "rpc", "-e", extension.clone(), "--standalone-hand", "--standalone-hand-client", "--standalone-hand-review-v1", "--standalone-hand-color"]
+/// `mono`: nothing has color here, so the model is not told to use it.
+pub fn pi_args(extension: str, own: Vec<str>, telemetry: bool, mono: bool) -> Vec<str> {
+    let out: Vec<str> = ["--mode", "rpc", "-e", extension.clone(), "--standalone-hand", "--standalone-hand-client", "--standalone-hand-review-v1"]
+    if !mono { out.push("--standalone-hand-color") }
     if telemetry { out.push("--standalone-hand-telemetry") }
     for arg in own {
         out.push(if arg == "--hand" || arg.starts_with("--hand-") { "--standalone-${arg[2..arg.len()]}" } else { arg.clone() })

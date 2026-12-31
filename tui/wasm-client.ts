@@ -14,6 +14,7 @@ import { again, options } from "./wasm-face.ts";
 import { message, run } from "./wasm-run.ts";
 import type { Goodbye } from "./wasm-run.ts";
 import { start } from "./wasm-start.ts";
+import { isStopped } from "./wasm-stop.ts";
 import type { Round } from "./wasm-start.ts";
 import { tmuxForwards } from "./wasm-tmux.ts";
 
@@ -30,7 +31,14 @@ function heedSignals() {
     ["SIGQUIT", 131],
     ["SIGTERM", 143],
   ] as const) {
-    process.on(name, () => process.exit(code));
+    process.on(name, () => {
+      // The shell has the terminal, and Bun or Node would touch it as they end: then the
+      // system stops them again. After all others, so that Pi has ended.
+      if (isStopped()) {
+        process.on("exit", () => process.kill(process.pid, "SIGKILL"));
+      }
+      process.exit(code);
+    });
   }
 }
 /** Pi has the terminal to itself. */
@@ -146,7 +154,7 @@ async function main() {
   while (round) {
     const bye: Goodbye = await run(folder, round);
     if (bye.why === "quit") {
-      return offerResume(folder, sessions, bye, argv);
+      return offerResume(folder, sessions, bye, round.argv);
     }
     round = await next(round, bye);
   }

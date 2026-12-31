@@ -213,7 +213,8 @@ fn runs(path: str) -> bool needs { std.sys.Fs } {
 /// the project is as untrusted as the project.
 fn find_git(cwd: str, path: str) -> Option<str> needs { std.sys.Fs } { find_program(cwd, path, if std.os.windows() { "git.exe" } else { "git" }) }
 
-fn find_program(cwd: str, path: str, name: str) -> Option<str> needs { std.sys.Fs } {
+/// The folders of PATH that are not in the project.
+fn trusted_folders(cwd: str, path: str) -> Vec<str> needs { std.sys.Fs } {
     let project = cwd.clone()
     let at = cwd.clone()
     loop {
@@ -225,9 +226,15 @@ fn find_program(cwd: str, path: str, name: str) -> Option<str> needs { std.sys.F
         if up == at || up.is_empty() { break }
         at = up
     }
-    for dir in std.path.split_paths(path) {
-        if !outside(std.path.host_flavor(), dir, project) { continue }
-        let folder = normal(dir)
+    let out: Vec<str> = []
+    for dir in std.path.split_paths(path) { if outside(std.path.host_flavor(), dir, project) { out.push(normal(dir)) } }
+    out
+}
+
+fn trusted_path(site: Site) -> str needs { std.sys.Fs } { std.text.join(trusted_folders(site.cwd, site.path), if std.os.windows() { ";" } else { ":" }) }
+
+fn find_program(cwd: str, path: str, name: str) -> Option<str> needs { std.sys.Fs } {
+    for folder in trusted_folders(cwd, path) {
         let file = join(folder, name)
         if runs(file) { return .Some(file) }
     }
