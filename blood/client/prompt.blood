@@ -7,6 +7,10 @@ fn line_across(a: App, mut v: tui.View<Msg>, color: ink.Ink) { v.rich(.{ width: 
 /// The lines around the prompt, and the status. A small window does without the second.
 fn frame_rows(height: u16) -> u64 { if height >= 12 { 3 } else { std.num.min(less(height.to_u64(), 1), 2) } }
 
+/// The line that parts what has opened below the prompt from the status. A small window needs
+/// the row for that itself.
+fn foot_rows(height: u16) -> u64 { if height >= 16 { 1 } else { 0 } }
+
 /// The rows of the prompt with its lines, its pictures and the status.
 fn usual_rows(a: App, height: u16) -> u64 { editor_rows(a, height) + staged_rows(a) + frame_rows(height) }
 
@@ -148,7 +152,7 @@ fn key_rows(a: App, width: u64, height: u64) -> u64 {
     if !a.shows_keys || !a.editor.is_empty() || a.menu.active() || beside_chat(a) || a.offered.is_some() { return 0 }
     let n = shortcuts(a).len()
     let columns = columns_of_keys(width)
-    std.num.min((n + columns - 1) / columns, less(height, usual_rows(a, height.to_u16()) + working_rows(a, height.to_u16()) + badge_rows(a) + notice_rows(a, height.to_u16()) + 1))
+    std.num.min((n + columns - 1) / columns, less(height, usual_rows(a, height.to_u16()) + working_rows(a, height.to_u16()) + badge_rows(a) + notice_rows(a, height.to_u16()) + foot_rows(height.to_u16()) + 1))
 }
 
 fn draw_keys(a: App, mut v: tui.View<Msg>, rows: u64) {

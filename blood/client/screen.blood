@@ -143,14 +143,16 @@ fn arrange(mut a: App, width: u16, height: u16) {
     let waits = waiting_rows(mut a, width, height)
     let reading: Option<Reading> = if following { .None } else { top_of(a) }
     a.landed = .None
-    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + key_rows(a, width.to_u64(), height.to_u64()) + frame_rows(height) + working_rows(a, height) + edit_rows(a) + newer_rows(a, width, height) + notice_rows(a, height) + waits).to_i64(), if height < 4 { 0 } else { 1 })
+    let keys = key_rows(a, width.to_u64(), height.to_u64())
+    let foot = if keys > 0 || !listed.is_empty() { foot_rows(height) } else { 0 }
+    a.rows = std.num.max(height.to_i64() - editor.to_i64() - listed.len().to_i64() - (staged_rows(a) + keys + foot + frame_rows(height) + working_rows(a, height) + edit_rows(a) + newer_rows(a, width, height) + notice_rows(a, height) + waits).to_i64(), if height < 4 { 0 } else { 1 })
     lay_out(mut a, width)
     if following { a.list.set_follow_tail(true, a.rows) }
     if reading is .Some(r) { return_to(mut a, r) }
 }
 
 /// Where a list of the menu, its place and the status have to fit.
-fn menu_room(a: App, height: u16) -> u64 { less(height.to_u64(), editor_rows(a, height) + staged_rows(a) + working_rows(a, height) + edit_rows(a) + badge_rows(a) + notice_rows(a, height)) }
+fn menu_room(a: App, height: u16) -> u64 { less(height.to_u64(), editor_rows(a, height) + staged_rows(a) + working_rows(a, height) + edit_rows(a) + badge_rows(a) + notice_rows(a, height) + foot_rows(height)) }
 
 /// What the waiting prompts take above the prompt.
 fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
@@ -170,6 +172,8 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
     let editor = editor_rows(a, v.height())
     let listed = if beside_chat(a) { [] } else { a.menu.rows(v.width().to_u64(), menu_room(a, v.height())) }
     let working = working_rows(a, v.height())
+    let keys = key_rows(a, v.width().to_u64(), v.height().to_u64())
+    let foot = if keys > 0 || !listed.is_empty() { foot_rows(v.height()) } else { 0 }
     // The working line follows the last row of a short conversation.
     let content = if working > 0 { std.num.min(a.rows, a.list.total_rows()) } else { a.rows }
     let shown = a.list.visible_range(a.rows, 0)
@@ -207,13 +211,12 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
             draw_staged(mut a, mut v)
             let framed = frame_rows(a.height)
             // What stands below it: its line, the keys, the list, the status and a newer version.
-            let under = less(framed, 2) + key_rows(a, v.width().to_u64(), v.height().to_u64()) + listed.len() + std.num.min(framed, 1) + newer_rows(a, a.width, a.height)
+            let under = less(framed, 2) + keys + listed.len() + foot + std.num.min(framed, 1) + newer_rows(a, a.width, a.height)
             a.prompt_at = less(v.height().to_u64(), editor + under)
             if a.waiting.open { draw_draft(a, mut v, editor.to_u16()) } else { draw_prompt(mut a, mut v, editor.to_u16()) }
         }
         let below = if beside_chat(a) || a.offered.is_some() || a.waiting.open { 0 } else { less(rows_of(a.editor, prompt_room(a, a.width)), a.prompt_top + editor) }
         if frame_rows(v.height()) == 3 { border_across(a, mut v, if shell_prefix(a.editor.text()).is_empty() || a.menu.choosing() || beside_chat(a) { .Dim } else { .Shell }, false, below) }
-        let keys = key_rows(a, v.width().to_u64(), v.height().to_u64())
         if keys > 0 { draw_keys(a, mut v, keys) }
         for r in listed {
             v.row(tui.Box { width: .Fill }) { mut v =>
@@ -224,6 +227,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
             // For the whole row. Inside, it would only be for the text drawn last.
             if r.item is .Some(item) { v.on_click(.Picked { item }) }
         }
+        if foot > 0 { line_across(a, mut v, .Dim) }
         draw_status(a, mut v)
         draw_newer(a, mut v)
     }

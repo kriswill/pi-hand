@@ -755,3 +755,25 @@ test "a note after a command of the user's has an empty row before it" {
     let .Some(at) = rows.find_index({ r => r.starts_with("╰─ exit 0") }) else { return assert false }
     assert rows[at + 1].is_empty() && rows[at + 2] == "Reloaded"
 }
+
+test "a line parts what has opened below the prompt from the status" {
+    let a = ready()?
+    let plain = seen_at(mut a, 80, 24).split("\n")
+    assert plain[22].starts_with("────") && plain[20].starts_with("────")
+    for key in "?/".chars() {
+        let _ = tap(mut a, key)
+        let seen = seen_at(mut a, 80, 24).split("\n")
+        assert seen[22].starts_with("────") && !seen[21].starts_with("────") && seen[23].starts_with("  m ")
+        // The mouse still finds the prompt.
+        assert seen[a.prompt_at].starts_with("›")
+        let _ = tap(mut a, terminal.KEY_ESCAPE)
+    }
+    // Every size has its status in the last row, with and without the line.
+    for h in 8..30u16 {
+        for key in "?/".chars() {
+            let _ = tap(mut a, key)
+            assert last_row(mut a, 80, h).contains("context")
+            let _ = tap(mut a, terminal.KEY_ESCAPE)
+        }
+    }
+}
