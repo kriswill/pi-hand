@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { program } from "../dev/client-program.ts";
 import { isolatedEnv } from "../tui/platform.ts";
 import { pick, random } from "./native-random.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
@@ -54,7 +55,14 @@ async function during(
   scene: (terminal: NativeTerminal) => Promise<void>,
 ) {
   const terminal = await nativeTerminal(
-    [client ?? "", "--no-mcp", "--provider", "localtest", "--model", "fixture"],
+    [
+      ...program(client ?? ""),
+      "--no-mcp",
+      "--provider",
+      "localtest",
+      "--model",
+      "fixture",
+    ],
     cwd,
     {
       ...isolatedEnv(home, agent),
@@ -136,6 +144,10 @@ async function play(
   actions: Array<ReturnType<typeof action>>,
 ) {
   await ask(terminal);
+  // On a busy computer what draws them can take its time to start.
+  for (let n = 0; n < 100 && !terminal.images().placed.length; n++) {
+    await Bun.sleep(50);
+  }
   await rest(terminal);
   let seen = check(terminal);
   assert.ok(seen > 0, "No formula was shown as a picture");

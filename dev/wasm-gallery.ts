@@ -1,0 +1,39 @@
+// Pictures from pictures.wasm. Its thread starts with the first one.
+import { Worker } from "node:worker_threads";
+import type { Made, Order } from "./wasm-draw.ts";
+
+export type Gallery = ReturnType<typeof gallery>;
+export function gallery(file: string) {
+  let artist: Worker | undefined;
+  let last = 0;
+  const waiting = new Map<number, (bytes: Uint8Array) => void>();
+  function take({ id, bytes }: Made) {
+    waiting.get(id)?.(bytes);
+    waiting.delete(id);
+  }
+  /** What it had to do is not done then. The next picture gets another thread. */
+  function gone() {
+    artist = undefined;
+    for (const id of Array.from(waiting.keys())) {
+      take({ id, bytes: new Uint8Array() });
+    }
+  }
+  function open() {
+    const worker = new Worker(new URL("./wasm-draw.ts", import.meta.url), {
+      workerData: file,
+    });
+    return worker.on("message", take).on("error", gone);
+  }
+  return {
+    /** Answers nothing if there is no such picture. */
+    make(what: Order["what"], request: Uint8Array) {
+      const { promise, resolve } = Promise.withResolvers<Uint8Array>();
+      const id = ++last;
+      waiting.set(id, resolve);
+      artist ??= open();
+      artist.postMessage({ id, what, request } satisfies Order);
+      return promise;
+    },
+    close: () => artist?.terminate(),
+  };
+}

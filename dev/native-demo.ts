@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { program } from "./client-program.ts";
 import { isolatedEnv } from "../tui/platform.ts";
 import { removeFolder } from "../tests/native-terminal.ts";
 
@@ -30,7 +31,7 @@ fixture.reply = readFileSync(reply, "utf8");
 const { TERM = "", TERM_PROGRAM = "", COLORTERM = "" } = process.env;
 const child = Bun.spawn(
   [
-    resolve(client),
+    ...program(client.startsWith("wasm") ? client : resolve(client)),
     "--no-mcp",
     "--provider",
     "localtest",

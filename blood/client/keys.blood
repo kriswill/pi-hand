@@ -201,6 +201,11 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     // Held, it would close one thing after another, and then the client.
     if ev is .Key { kind, .. } && kind == terminal.KEY_REPEAT && tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return .Redraw }
+    // The list has it for undoing, and so has the prompt on Windows, where nothing stops.
+    if !a.windows && !a.waiting.open && ev is .Key { kind, .. } && tui.matches_chord(tui.chord('z', terminal.MOD_CTRL), ev) {
+        a.stops = a.stops || kind == terminal.KEY_PRESS
+        return .None
+    }
     if beside_chat(a) && scrolled(mut a, ev) { return .Redraw }
     let held = a.waiting.escape_down
     if ev is .Key { code, kind, .. } { heed_held(mut a, code, kind) }

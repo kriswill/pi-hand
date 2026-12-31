@@ -1,4 +1,5 @@
 import { heard } from "./wasm-face.ts";
+import { stopper } from "./wasm-stop.ts";
 
 // The terminal, as Blood's own host sets it up: see `host_enter_modes` in pkg/terminal.
 const enter = [
@@ -55,23 +56,27 @@ export function openTerminal(hear: {
     stdout.write(undo + leave);
     stdin.setRawMode(false);
   }
-  function resumed() {
-    undo = "";
-    open();
-    hear.tell(heard.resumed);
-    measure();
-  }
+  const job = stopper({
+    leave: restore,
+    enter() {
+      undo = "";
+      open();
+      hear.tell(heard.resumed);
+      measure();
+    },
+  });
   function close() {
     stdin.off("data", keys).off("end", hear.gone);
     stdout.off("resize", measure);
-    process.off("SIGCONT", resumed).off("exit", restore);
+    job.close();
+    process.off("exit", restore);
     restore();
     stdin.pause();
   }
   stdin.on("data", keys).on("end", hear.gone);
   stdout.on("resize", measure);
   // Whatever ends us, the user gets their terminal back.
-  process.on("SIGCONT", resumed).on("exit", restore);
+  process.on("exit", restore);
   // They can stay: a terminal that has gone may say so more than once.
   stdin.on("error", hear.gone);
   stdout.on("error", hear.gone);
@@ -83,6 +88,7 @@ export function openTerminal(hear: {
       undo = undone(new TextDecoder().decode(bytes)) + undo;
       stdout.write(bytes);
     },
+    stop: job.stop,
     measure,
     close,
   };

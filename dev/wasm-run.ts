@@ -1,10 +1,11 @@
 // One client in this terminal, with its Pi and its helpers.
 import { join } from "node:path";
-import { Worker } from "node:worker_threads";
 import { objectJSON } from "../src/values.ts";
 import { alarm } from "./wasm-alarm.ts";
 import { agentFolder, asks } from "./wasm-asks.ts";
 import { cleanEnv, piCommand } from "./wasm-env.ts";
+import { gallery } from "./wasm-gallery.ts";
+import type { Gallery } from "./wasm-gallery.ts";
 import { face, heard, said } from "./wasm-face.ts";
 import { startPi } from "./wasm-pi.ts";
 import type { Pi } from "./wasm-pi.ts";
@@ -29,25 +30,6 @@ function openPi(open: Open, trust: string, tell: Tell) {
   );
   open.early.splice(0).map(open.pi.write);
 }
-/** Starts its thread with the first picture. */
-function gallery(file: string, tell: Tell) {
-  let artist: Worker | undefined;
-  return {
-    draw(request: Uint8Array) {
-      if (!artist) {
-        artist = new Worker(new URL("./wasm-draw.ts", import.meta.url), {
-          workerData: file,
-        });
-        artist.on("message", (done: Uint8Array) => tell(heard.drawn, done));
-        // Its pictures stay away then. The next one gets another thread.
-        artist.on("error", () => (artist = undefined));
-      }
-      artist.postMessage(request);
-    },
-    close: () => artist?.terminate(),
-  };
-}
-
 /** Pi's arguments, from the client. */
 function listed(body: Uint8Array) {
   const list: unknown = JSON.parse(decoder.decode(body));
@@ -81,6 +63,7 @@ type Open = {
 const passing = (open: Open): Array<[number, Act]> => [
   [said.screen, (body) => open.terminal?.write(body)],
   [said.modes, (body) => open.terminal?.modes(body)],
+  [said.stop, () => open.terminal?.stop()],
   [said.pi, (body) => (open.pi ? open.pi.write(body) : open.early.push(body))],
   [said.fault, (body) => void open.pi?.stop(decoder.decode(body))],
 ];
@@ -89,12 +72,15 @@ type Helper = { close: () => Promise<number> | undefined | void };
 const allClosed = ({ pi }: Open, ...helpers: Array<Helper>) =>
   Promise.allSettled([pi?.stop(), ...helpers.map((x) => x.close())]);
 
+const draw = async (pictures: Gallery, request: Uint8Array, tell: Tell) =>
+  tell(heard.drawn, await pictures.make("pictures_draw", request));
+
 /** Runs one client. Answers how it said goodbye, and fails if it did not. */
 export function run(folder: string, round: Round) {
   const { promise, resolve, reject } = Promise.withResolvers<Goodbye>();
   const client = face(folder, start(round, agentFolder()));
-  const errands = asks(folder);
-  const pictures = gallery(join(folder, "pictures.wasm"), tell);
+  const pictures = gallery(join(folder, "pictures.wasm"));
+  const errands = asks(folder, pictures);
   const bell = alarm(() => tell(heard.tick));
   const open: Open = { args: [], early: [] };
   let over = false;
@@ -115,7 +101,7 @@ export function run(folder: string, round: Round) {
     ...passing(open),
     [said.start, (body) => (open.args = listed(body))],
     [said.ask, (body) => void errands.answer(body, tell)],
-    [said.draw, (body) => pictures.draw(body)],
+    [said.draw, (body) => void draw(pictures, body, tell)],
     [said.trust, (body) => begin(decoder.decode(body))],
     [said.leaving, (body) => end(goodbye(body))],
   ]);

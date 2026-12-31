@@ -138,21 +138,27 @@ fn maths_file(tex: str, dark: bool) -> Option<Vec<u8>> {
     mathfont.png(f.framed(MARGIN), .Some(if dark { (30, 30, 30) } else { (255, 255, 255) }))
 }
 
+fn maths_svg(tex: str) -> Option<str> { .Some(mathfont.typeset(tex, 24.0, "currentColor")?.svg.clone()) }
+
 /// Also answers the text of an SVG, for the clipboard of the terminal.
 fn copy_maths(site: Site, tex: str, form: Form) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
     if form == .Svg {
-        let .Some(f) = mathfont.typeset(tex, 24.0, "currentColor") else { return (false, "") }
-        return (copy_text(site, f.svg), f.svg.clone())
+        let .Some(svg) = maths_svg(tex) else { return (false, "") }
+        return (copy_text(site, svg), svg)
     }
     (match maths_file(tex, form == .Dark) { .Some(file) => copy_picture(site, file), .None => false }, "")
 }
 
 /// A picture of the history, in any format that it came in.
 fn copy_image(site: Site, data: str) -> bool needs { std.sys.Fs, std.sys.Process } {
-    let .Ok(file) = try std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Strict) else { return false }
-    if is_png(file) { return copy_picture(site, file) }
-    let .Ok(whole) = try image.decode(file, caps()) else { return false }
-    match try image.png_encode(whole) { .Ok(png) => copy_picture(site, png), .Err(_) => false }
+    match png_of(data) { .Some(png) => copy_picture(site, png), .None => false }
+}
+
+fn png_of(data: str) -> Option<Vec<u8>> {
+    let .Ok(file) = try std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Strict) else { return .None }
+    if is_png(file) { return .Some(file) }
+    let .Ok(whole) = try image.decode(file, caps()) else { return .None }
+    (try image.png_encode(whole)).ok()
 }
 
 /// Puts a PNG on the clipboard of this computer.

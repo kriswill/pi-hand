@@ -361,11 +361,8 @@ if (!client) {
 const windows = process.platform === "win32";
 // Windows has no such signals.
 const posix = new Set(["asked twice", "output kept", "signals"]);
-// Ctrl+Z is not in the trial with WebAssembly yet.
-const missing = new Set(client.startsWith("wasm") ? ["kitty stopped"] : []);
 const names = Object.keys(modes).filter(
   (mode) =>
-    !missing.has(mode) &&
     !(windows && posix.has(mode)) &&
     // Only the emulator in SCREEN_WASM knows pictures. The Windows console keeps these
     // commands from the terminal.

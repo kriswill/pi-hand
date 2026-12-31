@@ -19,7 +19,7 @@ fn check_frames() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed
 const HELPER: u64 = 4_000_000_000
 
 /// Sends what the last change left to do.
-fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, loading: std.sync.Atomic<u64>, listing: std.sync.Atomic<u64>, jobs: std.sync.Channel<Ask>, far: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.Stdio, std.os.Libc } {
+fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>, sessions_at: str, theme_at: str, model_at: str, loading: std.sync.Atomic<u64>, listing: std.sync.Atomic<u64>, jobs: std.sync.Channel<Ask>, far: std.sync.Channel<Ask>, gate: std.sync.Channel<str>, leaving: bool) needs { std.sys.Fs, std.sys.ProcSys, std.sys.Stdio, std.os.Libc } {
     if !leaving { want_pictures(mut a) }
     loading.store(a.loading, .Release)
     listing.store(if a.awaiting == .Providers { 1 } else { 0 }, .Release)
@@ -40,6 +40,14 @@ fn flush(mut a: App, alarm: std.sync.Atomic<u64>, outbox: std.sync.Channel<str>,
         let _ = gate.try_send(a.trust.clone())
     }
     alarm.store(next_wake(mut a), .Release)
+    // The whole job, as the terminal itself would do it. Pi is a job of its own and goes on.
+    if std.mem.replace(mut a.stops, false) && !leaving { stop_job() }
+}
+
+fn stop_job() needs { std.sys.ProcSys } {
+    if std.os.target() is .Windows { return }
+    // 0 is all of them, also the program that has started this one. Nobody can refuse it.
+    let _ = try std.sys.ProcSys.send_signal(0, std.os.SIGTSTP)
 }
 
 /// On the screen's thread, so it cannot land inside a frame.
@@ -102,7 +110,7 @@ fn canvas(usual: Canvas) -> Canvas needs { std.os.Libc } {
 }
 
 /// One run of the client with one Pi.
-fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
+fn interactive(program: str, args: Vec<str>, trust: str, site: Site, move app: App) -> Ended needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } {
     let config = tui.RunConfig { title: "pi-hand" }
     let tmux = (std.sys.Env.var("TMUX") ?? "") != "" || (std.sys.Env.var("TERM") ?? "").starts_with("tmux")
     let rt = screen_for(mut app, config, std.os.windows(), site.remote, tmux && tmux_forwards(site), std.sys.Clock.now())
@@ -275,7 +283,7 @@ fn without_extensions(line: str) -> bool needs { std.sys.Stdio } fails { std.sys
 enum End { Quit, Broken, Conflict { line: str }, Reload }
 
 /// Runs the client until the user quits: signing in ends one run, and the next goes on.
-fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
     let signed_in: Option<bool> = .None
     loop {
         let own = l.args.clone()
@@ -315,7 +323,7 @@ fn rounds(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End need
 /// Keeps Ctrl+C from ending the client while Pi signs in. The client reads the key itself,
 /// so it only matters there. Linux blocks the signal per thread: this has to come before
 /// the client starts any.
-fn guarded(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+fn guarded(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
     let watcher = std.sys.Signals.open([.Int])?
     let end = try rounds(mut g, site, l, expected)
     // One that was for Pi must not end the client now.
@@ -324,7 +332,7 @@ fn guarded(mut g: Given, site: Site, l: launch.Launch, expected: str) -> End nee
     end?
 }
 
-fn session(mut g: Given, site: Site, move l: launch.Launch, expected: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
+fn session(mut g: Given, site: Site, move l: launch.Launch, expected: str) -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Signals, std.sys.Stdio, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError } {
     loop {
         let line = match guarded(mut g, site, l, expected)? {
             .Quit => return 0
@@ -354,7 +362,7 @@ fn options(site: Site, argv: Vec<str>) -> (launch.Launch, str) needs { std.sys.F
 }
 
 /// The whole program. blood/native gives it the system.
-pub fn start() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError, std.Malformed } {
+pub fn start() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.ProcSys, std.sys.Stdio, std.sys.Signals, std.os.Libc, std.os.ExitCleanup, std.tasks.Tasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } fails { std.sys.IoError, std.Malformed } {
     let args = std.os.args()
     if args.len() == 1 && args[0] == "--check-frames" {
         check_frames()?

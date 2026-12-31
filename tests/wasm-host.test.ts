@@ -10,6 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { alarm } from "../dev/wasm-alarm.ts";
+import { clipboards } from "../dev/wasm-picture.ts";
 import { stampOf } from "../dev/wasm-scan.ts";
 import { zones } from "../dev/wasm-start.ts";
 import { undone } from "../dev/wasm-terminal.ts";
@@ -79,4 +80,17 @@ test("a session's stamp changes with it, and a link has none", () => {
   } finally {
     rmSync(folder, { recursive: true });
   }
+});
+const names = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv) =>
+  clipboards({ env, platform }).map(({ program }) => program);
+test("a Wayland session copies to its own clipboard and no other", () => {
+  const wayland = { WAYLAND_DISPLAY: "x" };
+  expect(names("darwin", {})).toEqual(["/usr/bin/osascript"]);
+  expect(names("darwin", wayland)).toEqual(["wl-copy"]);
+  expect(names("linux", { ...wayland, DISPLAY: ":0" })).toEqual([
+    "wl-copy",
+    "xclip",
+  ]);
+  expect(names("linux", {})).toEqual([]);
+  expect(names("win32", wayland)).toEqual([]);
 });

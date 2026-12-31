@@ -5,8 +5,16 @@ namespace wasm_pictures
 /// is longer than `output`, it is not written: ask again with that much room.
 @export("pictures_draw")
 pub fn pictures_draw(input: [u8], mut output: [u8]) -> u32 {
-    let drawn = client.drawn_for(std.text.from_utf8_lossy(input))
-    let bytes = std.bytes.of_str(drawn)
+    reply(std.bytes.of_str(client.drawn_for(std.text.from_utf8_lossy(input))), mut output)
+}
+
+/// The same for a file that the user copies.
+@export("pictures_file")
+pub fn pictures_file(input: [u8], mut output: [u8]) -> u32 {
+    reply(client.file_for(std.text.from_utf8_lossy(input)), mut output)
+}
+
+fn reply(bytes: [u8], mut output: [u8]) -> u32 {
     if bytes.len() <= output.len() { for i in 0..bytes.len() { output[i] = bytes[i] } }
     bytes.len().to_u32()
 }

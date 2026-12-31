@@ -24,9 +24,9 @@ pub struct Face {
 
 /// What a launcher gets. SCREEN and PI are bytes as they are, the others JSON.
 @derive(Copy)
-enum Said { Screen, Pi, Ask, Draw, Start, Trust, Fault, Leaving, Modes }
+enum Said { Screen, Pi, Ask, Draw, Start, Trust, Fault, Leaving, Modes, Stop }
 
-fn tag(s: Said) -> u8 { match s { .Screen => 1, .Pi => 2, .Ask => 3, .Draw => 4, .Start => 5, .Trust => 6, .Fault => 7, .Leaving => 8, .Modes => 9 } }
+fn tag(s: Said) -> u8 { match s { .Screen => 1, .Pi => 2, .Ask => 3, .Draw => 4, .Start => 5, .Trust => 6, .Fault => 7, .Leaving => 8, .Modes => 9, .Stop => 10 } }
 
 fn say(mut f: Face, what: Said, bytes: [u8]) {
     if bytes.is_empty() { return }
@@ -217,6 +217,8 @@ fn step(mut f: Face, now: u64, kind: u32, bytes: [u8]) {
     if kind == DRAWN && client.drawn_from(std.text.from_utf8_lossy(bytes)) is .Some(msg) { tell(mut f, move msg) }
     if kind == RESUMED { tell(mut f, .Resumed) }
     paint(mut f)
+    // After the frame, which belongs to the screen that goes.
+    if std.mem.replace(mut f.app.stops, false) && !f.over { say_text(mut f, .Stop, "{}") }
     // The launcher writes it before anything else happens.
     f.app.unwritten = false
 }

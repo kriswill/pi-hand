@@ -27,6 +27,7 @@ export const said = {
   fault: 7,
   leaving: 8,
   modes: 9,
+  stop: 10,
 };
 type Message = { kind: number; body: Uint8Array };
 

@@ -72,9 +72,11 @@ async function model(root: string) {
 const demo = (reply: string) => [
   process.execPath,
   join(import.meta.dir, "../dev/native-demo.ts"),
-  resolve(client),
+  client.startsWith("wasm") ? client : resolve(client),
   reply,
 ];
+/** Ready, in a window of 60 columns: beside the meter there is no room for the hint. */
+const narrow = "─ 0%";
 /** Terminals disagree about the width of these. The frame around them stays straight. */
 async function wide(program: string, work: string) {
   const words = [
@@ -89,7 +91,7 @@ async function wide(program: string, work: string) {
   writeFileSync(reply, ["| a | b | c |", "|---|---|---|", ...rows].join("\n"));
   const { must, end } = terminal(program);
   await must({ do: "start", command: demo(reply), cols: 60, rows: 40 });
-  await must({ do: "wait", text: "? for shortcuts" });
+  await must({ do: "wait", text: narrow });
   await must({ do: "type", text: "ﾊﾞ ☝🏽 go" });
   await must({ do: "wait", text: "☝🏽" });
   await must({ do: "keys", keys: ["Enter"] });
@@ -111,7 +113,7 @@ async function pasting(program: string, work: string) {
   writeFileSync(reply, "Sent");
   const { must, end } = terminal(program);
   await must({ do: "start", command: demo(reply), cols: 60, rows: 20 });
-  await must({ do: "wait", text: "? for shortcuts" });
+  await must({ do: "wait", text: narrow });
   await must({ do: "raw", text: "\u001b[200~first\rsec" });
   await must({ do: "wait", text: "Pasting…" });
   await Bun.sleep(5500);

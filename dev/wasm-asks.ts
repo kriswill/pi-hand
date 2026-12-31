@@ -10,6 +10,7 @@ import { field, objectJSON } from "../src/values.ts";
 import { readFolder } from "../tui/at-files.ts";
 import { cleanEnv, given, helper, remote } from "./wasm-env.ts";
 import { heard } from "./wasm-face.ts";
+import type { Gallery } from "./wasm-gallery.ts";
 import { nothing, stampOf } from "./wasm-scan.ts";
 import type { Found } from "./wasm-scan.ts";
 
@@ -93,32 +94,49 @@ function long(module: string, type: string, path: string, signal: AbortSignal) {
   return promise;
 }
 
+const file = (pictures: Gallery, request: string) =>
+  pictures.make("pictures_file", new TextEncoder().encode(request));
+type Work = (
+  path: string,
+  text: string,
+  signal: AbortSignal,
+) => Found | Promise<Found>;
+// One that is missing here is not in the trial yet.
+const worksOf = (
+  module: string,
+  pictures: Gallery,
+): Partial<Record<string, Work>> => ({
+  files: (path, _, signal) => long(module, "files", path, signal),
+  sessions: (path, _, signal) => long(module, "sessions", path, signal),
+  describe: (path, _, signal) => long(module, "describe", path, signal),
+  folder: async (path) => done(true, await readFolder(path)),
+  exists: async (path) => done(existsSync(path), await beside(path)),
+  unchanged: (path, stamp) => done(unchanged(path, stamp)),
+  "save-theme": (_, text) => done(save("pi-hand-theme.json", text)),
+  "save-model": (_, text) => done(save("pi-hand-model.json", text)),
+  copy: async (_, text) => done(await copy(text)),
+  "copy-svg": async (_, request) => {
+    const text = new TextDecoder().decode(await file(pictures, request));
+    const ok = text !== "" && (await copy(text).catch(() => false));
+    // The client can still give it to the terminal.
+    return { ...nothing, ok, text };
+  },
+  "copy-picture": async (_, request) => {
+    const { copyPicture } = await import("./wasm-picture.ts");
+    return done(await copyPicture(await file(pictures, request)));
+  },
+  providers: (_, __, signal) => printed(helper(given("PROVIDERS")), signal),
+  updates: (_, quiet, signal) =>
+    printed(helper(given("UPDATES"), ...(quiet ? [quiet] : [])), signal),
+  load,
+});
+
 type Tell = (kind: number, input: Uint8Array) => void;
 /** `folder` holds the modules. */
-export function asks(folder: string) {
+export function asks(folder: string, pictures: Gallery) {
   const running = new Map<unknown, AbortController>();
   const module = join(folder, "sessions.wasm");
-  type Work = (
-    path: string,
-    text: string,
-    signal: AbortSignal,
-  ) => Found | Promise<Found>;
-  // One that is missing here is not in the trial yet.
-  const works: Partial<Record<string, Work>> = {
-    files: (path, _, signal) => long(module, "files", path, signal),
-    sessions: (path, _, signal) => long(module, "sessions", path, signal),
-    describe: (path, _, signal) => long(module, "describe", path, signal),
-    folder: async (path) => done(true, await readFolder(path)),
-    exists: async (path) => done(existsSync(path), await beside(path)),
-    unchanged: (path, stamp) => done(unchanged(path, stamp)),
-    "save-theme": (_, text) => done(save("pi-hand-theme.json", text)),
-    "save-model": (_, text) => done(save("pi-hand-model.json", text)),
-    copy: async (_, text) => done(await copy(text)),
-    providers: (_, __, signal) => printed(helper(given("PROVIDERS")), signal),
-    updates: (_, quiet, signal) =>
-      printed(helper(given("UPDATES"), ...(quiet ? [quiet] : [])), signal),
-    load,
-  };
+  const works = worksOf(module, pictures);
   async function work(id: unknown, ask: unknown) {
     const [type = "", path = "", text = ""] = ["type", "path", "text"].map(
       (key) => string(field(ask, key)),

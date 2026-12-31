@@ -540,3 +540,18 @@ test "a new name waits for a compaction, and says so" {
     set_prompt(mut a, "/rename x")
     assert !enter(mut a) && a.chat.hint == "Before changing settings: wait for compaction." && a.editor.text() == "/rename x"
 }
+
+test "Ctrl+Z stops the client, but not in the list, nor on Windows" {
+    let z: terminal.Event = .Key { code: 'z', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    let a = ready()?
+    let _ = on_event(mut a, z, [])
+    assert a.stops
+    let b = ready()?
+    b.waiting.open = true
+    let _ = on_event(mut b, z, [])
+    assert !b.stops
+    let c = ready()?
+    c.windows = true
+    let _ = on_event(mut c, z, [])
+    assert !c.stops
+}

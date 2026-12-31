@@ -105,3 +105,14 @@ test "a question about trust comes before Pi" {
     step(mut f, 3_100_000_000, KEYS, b"\r")
     assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
 }
+
+test "Ctrl+Z asks to be stopped, once" {
+    for key in ["\x1a", "\x1b[122;5u", "\x1b[122;5:1u\x1b[122;5:3u"] {
+        let f = opened()?
+        let _ = taken(mut f, .Stop)
+        step(mut f, 2_000_000_000, KEYS, std.bytes.of_str(key))
+        assert taken(mut f, .Stop) == "{}"
+        step(mut f, 2_100_000_000, KEYS, b"x")
+        assert taken(mut f, .Stop).is_empty() && f.app.editor.text() == "x"
+    }
+}
