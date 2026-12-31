@@ -1,40 +1,18 @@
 // Pictures for the prompt: a file, or the clipboard. Agrees with
 // blood/client/image_file.blood.
 import { execFile, spawn } from "node:child_process";
-import { access, constants } from "node:fs/promises";
-import { join } from "node:path";
 import {
   attachment,
   imageBytes,
   imageProblem,
   maxImageBytes,
 } from "../src/local-image.ts";
-import { searched } from "../tui/at-files.ts";
-import { cleanEnv, remote } from "./wasm-env.ts";
+import { cleanEnv, findProgram, remote } from "./wasm-env.ts";
 
 type Picture = { data: string; mimeType: string };
 const noPicture =
   "No supported clipboard image (up to 10 MiB). Try /image PATH.";
 
-/** Never a program of the project. */
-async function find(name: string) {
-  const windows = process.platform === "win32";
-  for (const folder of searched(
-    process.cwd(),
-    process.env.PATH ?? "",
-    windows,
-  )) {
-    const file = join(folder, name);
-    const runs = await access(file, constants.X_OK).then(
-      () => true,
-      () => false,
-    );
-    if (runs) {
-      return file;
-    }
-  }
-  return;
-}
 function output(program: string, args: Array<string>, signal: AbortSignal) {
   return new Promise<Buffer>((resolve, reject) => {
     execFile(
@@ -55,7 +33,7 @@ function output(program: string, args: Array<string>, signal: AbortSignal) {
 /** Only when the user asks for it. Never text instead. */
 async function clipboard(signal: AbortSignal): Promise<Picture> {
   // A Wayland session counts on any system.
-  const paste = process.env.WAYLAND_DISPLAY && (await find("wl-paste"));
+  const paste = process.env.WAYLAND_DISPLAY && findProgram("wl-paste");
   if (paste) {
     const type = ["--no-newline", "--type", "image/png"];
     return imageBytes(await output(paste, type, signal));
@@ -119,7 +97,7 @@ export async function copyPicture(png: Uint8Array) {
     return false;
   }
   for (const { program, args, script } of clipboards()) {
-    const file = program.startsWith("/") ? program : await find(program);
+    const file = program.startsWith("/") ? program : findProgram(program);
     const input = script
       ? `set the clipboard to «data PNGf${Buffer.from(png).toString("hex")}»\n`
       : png;

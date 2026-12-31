@@ -71,6 +71,7 @@ export type Found = {
   text: string;
   data: string;
   mime: string;
+  keeps: boolean;
 };
 export const nothing: Found = {
   ok: false,
@@ -80,6 +81,7 @@ export const nothing: Found = {
   text: "",
   data: "",
   mime: "",
+  keeps: false,
 };
 /** A folder that is not there has no sessions. Another one that cannot be read is a failure. */
 function namesIn(folder: string) {

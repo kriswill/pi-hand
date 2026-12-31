@@ -15,6 +15,7 @@ import { message, run } from "./wasm-run.ts";
 import type { Goodbye } from "./wasm-run.ts";
 import { start } from "./wasm-start.ts";
 import type { Round } from "./wasm-start.ts";
+import { tmuxForwards } from "./wasm-tmux.ts";
 
 const oneLine = (text: string) =>
   text.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, " ").trim();
@@ -139,7 +140,7 @@ async function main() {
     throw Error("pi-hand requires an interactive terminal.");
   }
   heedSignals();
-  let round: Round | undefined = { ...first, resumed };
+  let round: Round | undefined = { ...first, resumed, links: tmuxForwards() };
   while (round) {
     const bye: Goodbye = await run(folder, round);
     if (bye.why === "quit") {

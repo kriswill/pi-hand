@@ -131,17 +131,23 @@ fn checkpoint_says(mut a: App, root: str, command: str, arg: str) -> str needs {
 }
 
 /// It belongs to the session that it was made in.
-fn keeps_file(a: App) -> bool { match a.kept { .Some(k) => k.session == a.chat.place.id, .None => false } }
+fn keeps_file(a: App) -> bool {
+    let id = a.chat.place.id.clone()
+    match a.kept { .Some(k) => k.session == id, .None => !id.is_empty() && a.kept_for == id }
+}
 
 /// Pi trusts this folder, and works in it with our Bash.
 fn may_restore(a: App, root: str) -> bool {
     a.workspace && !root.is_empty() && !a.chat.place.id.is_empty() && a.chat.grant == .Some((a.chat.place.id.clone(), root.clone()))
 }
 
+const NOT_ALLOWED: str = "Requires --workspace and trusted pi-hand Bash."
+const BUSY: str = "Wait for the run to finish first."
+
 fn on_file(mut a: App, command: str, arg: str) needs { std.sys.Fs, std.os.Libc } {
     let root = (try std.sys.Fs.resolve(a.cwd)).ok() ?? ""
-    if !may_restore(a, root) { return fault(mut a, "Requires --workspace and trusted pi-hand Bash.") }
-    if a.chat.busy() { return fault(mut a, "Wait for the run to finish first.") }
+    if !may_restore(a, root) { return fault(mut a, NOT_ALLOWED) }
+    if a.chat.busy() { return fault(mut a, BUSY) }
     match try checkpoint_says(mut a, root, command, arg) {
         .Ok(said) => tell(mut a, said)
         .Err(e) => fault(mut a, e.why)

@@ -16,6 +16,7 @@ import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { isolatedEnv } from "../tui/platform.ts";
 import { user } from "./context-fixture.ts";
+import { program } from "../dev/client-program.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 import type { NativeTerminal } from "./native-terminal.ts";
 import { required } from "./required.ts";
@@ -37,7 +38,7 @@ async function during(
   options: Array<string> = [],
 ) {
   const terminal = await nativeTerminal(
-    [client ?? "", "--no-mcp", "--provider", "localtest"].concat([
+    [...program(client ?? ""), "--no-mcp", "--provider", "localtest"].concat([
       "--model",
       "fixture",
       "--session",

@@ -10,6 +10,7 @@ import { field, objectJSON } from "../src/values.ts";
 import { readFolder } from "../tui/at-files.ts";
 import { cleanEnv, given, helper, remote } from "./wasm-env.ts";
 import { heard } from "./wasm-face.ts";
+import { keeper } from "./wasm-file.ts";
 import type { Gallery } from "./wasm-gallery.ts";
 import { nothing, stampOf } from "./wasm-scan.ts";
 import type { Found } from "./wasm-scan.ts";
@@ -72,12 +73,13 @@ function printed(command: Array<string>, signal: AbortSignal) {
   });
 }
 async function load(path: string, said: string, signal: AbortSignal) {
-  const { picture } = await import("./wasm-picture.ts");
   try {
+    const { picture } = await import("./wasm-picture.ts");
     const { data, mimeType } = await picture(path, said, signal);
     return { ...nothing, ok: true, data, mime: mimeType };
   } catch (error) {
-    return { ...nothing, text: string(field(error, "message")) };
+    const why = string(field(error, "message"));
+    return { ...nothing, text: why || "Could not read the picture." };
   }
 }
 
@@ -101,11 +103,11 @@ type Work = (
   text: string,
   signal: AbortSignal,
 ) => Found | Promise<Found>;
-// One that is missing here is not in the trial yet.
 const worksOf = (
   module: string,
   pictures: Gallery,
 ): Partial<Record<string, Work>> => ({
+  "on-file": keeper(),
   files: (path, _, signal) => long(module, "files", path, signal),
   sessions: (path, _, signal) => long(module, "sessions", path, signal),
   describe: (path, _, signal) => long(module, "describe", path, signal),

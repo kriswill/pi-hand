@@ -677,3 +677,20 @@ test "a provider cannot count so high that sums overflow" {
     for _ in 0..3u64 { feed(mut a, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[],\"usage\":$huge}}")? }
     assert a.chat.tokens().fresh > 0
 }
+
+test "in herdr a copied text also goes to whoever looks, and a picture says where it is" {
+    for afar in [false, true] {
+        let a = ready()?
+        a.watched_from_afar = afar
+        a.copy_next = .Some(Copied { unit: 0, source: 0, name: "LaTeX" })
+        copied(mut a, true, "x^2")
+        let sent = std.text.from_utf8_lossy(a.for_terminal.view_of())
+        assert sent.contains("]52;c;eF4y") == afar
+        assert unusual(a) == "✓ Copied LaTeX"
+        a.for_terminal.clear()
+        a.copy_next = .Some(Copied { unit: 0, source: 0, name: "PNG dark" })
+        copied(mut a, true, "")
+        assert a.for_terminal.is_empty()
+        assert unusual(a) == (if afar { "✓ Copied PNG dark · only on the computer that runs pi-hand" } else { "✓ Copied PNG dark" })
+    }
+}

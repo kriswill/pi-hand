@@ -66,6 +66,8 @@ pub fn screen_for(mut app: App, config: tui.RunConfig, windows: bool, remote: bo
     app.wants_maths = !app.mono && (std.sys.Env.var("PI_HAND_MATHS") ?? "") != "text"
     app.maths = app.canvas.kitty && app.wants_maths
     app.copies_pictures = !remote && !windows
+    // It says nothing about who looks. The other is Pi's own setting for that.
+    app.watched_from_afar = (std.sys.Env.var("HC_TERMINAL_ID") ?? "") != "" || (std.sys.Env.var("PI_CLIPBOARD_OSC52") ?? "") == "1"
     caps.force_hyperlink = .Some(app.clicks)
     caps.osc8 = app.clicks
     // Not the same numbers as another client that shares this terminal.

@@ -262,6 +262,13 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           bun tests/native-inputs.ts "wasm:$env:RUNNER_TEMP\wasm"
           bun tests/native-inputs.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+      - name: Edit the context in Bun and Node
+        if: ${{ !cancelled() }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          bun tests/native-context.ts "wasm:$env:RUNNER_TEMP\wasm"
+          bun tests/native-context.ts "wasm-node:$env:RUNNER_TEMP\wasm"
       - name: Drive the client in blootty
         if: ${{ !cancelled() }}
         run: bun tests/native-blootty.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

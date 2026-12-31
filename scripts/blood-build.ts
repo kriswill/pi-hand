@@ -120,10 +120,12 @@ const shared = ["native-client", "native-compact", "native-failures"].concat(
   "native-blootty",
   "native-stop",
   "native-copying",
+  "native-context",
+  "native-links",
 );
 const natives = shared
   .concat("pi-frames", "native-lists", "native-queue", "native-studio")
-  .concat("native-reading", "native-reload", "native-context", "native-edits")
+  .concat("native-reading", "native-reload", "native-edits")
   .concat("native-checkpoint", "native-latex");
 // The native client is not shipped yet. Hold it to the TypeScript client's rules.
 async function native() {

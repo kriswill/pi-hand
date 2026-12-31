@@ -56,12 +56,13 @@ fn say_text(mut f: Face, what: Said, text: str) { say(mut f, what, std.bytes.of_
 fn settle(mut f: Face) {
     if !f.over { client.want_pictures(mut f.app) }
     for ask in std.mem.take(mut f.app.asks) {
+        if client.refused(mut f.app, ask) { continue }
         f.next += 1
         let id = f.next
         match client.wanted(ask) {
             .Some(request) => say_text(mut f, .Draw, request)
             .None => {
-                say_text(mut f, .Ask, "{\"id\":$id,\"ask\":${client.request(ask, f.sessions_at)}}")
+                say_text(mut f, .Ask, "{\"id\":$id,\"ask\":${client.request(f.app, ask, f.sessions_at)}}")
                 f.asked.insert(id, ask.clone())
             }
         }

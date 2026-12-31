@@ -48,8 +48,13 @@ export type Round = {
   /** What to ask before Pi starts, or what the user has answered. */
   ask: string;
   trust: string;
+  /** tmux passes links on. */
+  links?: boolean;
 };
-export function start({ argv, resumed, signedIn, ask }: Round, agent: string) {
+export function start(
+  { argv, resumed, signedIn, ask, links = false }: Round,
+  agent: string,
+) {
   return JSON.stringify({
     cwd: process.cwd(),
     home: homedir(),
@@ -65,7 +70,7 @@ export function start({ argv, resumed, signedIn, ask }: Round, agent: string) {
     model: small(join(agent, "pi-hand-model.json")),
     ask,
     remote: remote(),
-    forwards: false,
+    forwards: links,
     env: Object.entries(process.env).map(([name, value = ""]) => ({
       name,
       value,

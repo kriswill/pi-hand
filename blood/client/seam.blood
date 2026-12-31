@@ -51,12 +51,25 @@ pub fn file_for(request: str) -> Vec<u8> {
     }
 }
 
+/// Whether this may not be asked now. Then the user has been told why.
+pub fn refused(mut a: App, ask: Ask) -> bool {
+    if !(ask is .OnFile { .. }) { return false }
+    let why = if !(a.chat.grant is .Some(g) && may_restore(a, g.1)) { NOT_ALLOWED } else if a.chat.busy() { BUSY } else { return false }
+    fault(mut a, why)
+    true
+}
+
 fn quoted(s: str) -> str { std.json.encode<str>(s) }
 
 /// What a launcher has to do for any other request, as JSON.
 /// `sessions_at` is where Pi saves the sessions of this project.
-pub fn request(ask: Ask, sessions_at: str) -> str {
+pub fn request(a: App, ask: Ask, sessions_at: str) -> str {
     match ask {
+        // The folder that Pi trusts, which has to be the one that the launcher is in.
+        .OnFile { command, arg } => {
+            let (session, folder) = a.chat.grant.clone() ?? ("", "")
+            "{\"type\":\"on-file\",\"path\":${quoted(folder)},\"text\":${quoted(std.json.encode<Vec<str>>([session, command.clone(), arg.clone()]))}}"
+        }
         .ListFiles => "{\"type\":\"files\"}"
         .ReadFolder { dir } => "{\"type\":\"folder\",\"path\":${quoted(dir)}}"
         .ListSessions { .. } => "{\"type\":\"sessions\",\"path\":${quoted(sessions_at)}}"
@@ -120,6 +133,8 @@ pub struct Done {
     /// A picture in Base64, and what kind it is.
     pub data: str,
     pub mime: str,
+    /// A checkpoint is kept after this.
+    pub keeps: bool,
 }
 
 /// Nobody waits for the answer any more, so the launcher can stop.
@@ -164,7 +179,10 @@ pub fn done(mut a: App, ask: Ask, d: Done) {
             let _ = update(mut a, .Described { session: session.clone(), short: sessions.short(keys, session), origin })
         }
         .Load { id, look, owner, said, .. } => { let _ = update(mut a, .Loaded { id, look, owner: owner.clone(), found: if ok { .Ok(chat.Staged.new(d.data.clone(), d.mime, said)) } else { .Err(d.text.clone()) } }) }
-        .OnFile { .. } => fault(mut a, "Not in this trial yet.")
+        .OnFile { .. } => {
+            a.kept_for = if d.keeps { a.chat.place.id.clone() } else { "" }
+            if ok { tell(mut a, d.text) } else { fault(mut a, d.text) }
+        }
         .Draw { .. } | .DrawMaths { .. } => {}
     }
 }

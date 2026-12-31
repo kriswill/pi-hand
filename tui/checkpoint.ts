@@ -103,7 +103,8 @@ function diff(before: Version, after: Version) {
 export class Checkpoint {
   private base?: { file: string; path: string; version: Version };
   private review?: { version: Version; code: string };
-  constructor(private root: string) {
+  private readonly root: string;
+  constructor(root: string) {
     this.root = realpathSync(root);
   }
   allows(grant: Workspace | undefined, session: string | undefined) {
