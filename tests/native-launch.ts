@@ -77,6 +77,19 @@ function sandbox() {
 }
 type Box = ReturnType<typeof sandbox>;
 type Running = Awaited<ReturnType<Box["start"]>>;
+/** What was typed before the question could be read does not count. That ends 0.4 seconds
+ * after it is there, and a busy Windows runner has shown it to us later than that. */
+async function tooEarly({ keys, waitFor }: Running) {
+  const early = process.platform === "win32";
+  if (early) {
+    keys("1", "Enter");
+  }
+  await waitFor("Do you trust this folder?");
+  await waitFor("3. No, continue without trust");
+  if (!early) {
+    keys("1", "Enter");
+  }
+}
 /** Runs `scene` in a client that is gone afterwards. */
 async function during(
   terminal: Running,
@@ -319,10 +332,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       ] as const) {
         await during(await begin(), async (terminal) => {
           const { keys, waitFor } = terminal;
-          await waitFor("Do you trust this folder?");
-          await waitFor("3. No, continue without trust");
-          // What was typed before it could be read does not count.
-          keys("1", "Enter");
+          await tooEarly(terminal);
           await Bun.sleep(900);
           await waitFor("❯ 3. ");
           assert.ok(!ran(), "Pi started");
