@@ -22,16 +22,21 @@ const HELD: u8 = 63
 /// Shift, Ctrl and the like by themselves, which some terminals report as keys.
 fn is_modifier(code: u32) -> bool { (code >= 57358 && code <= 57360) || (code >= 57441 && code <= 57454) }
 
-/// Whether keys and clicks are for the prompt itself.
-fn in_prompt(a: App) -> bool { a.chat.asked.is_none() && !a.waiting.open && !a.waiting.adrift && a.offered.is_none() && a.menu.mode != .Popup }
+/// Whether keys and clicks are for the prompt itself, perhaps after a popup that they close.
+fn at_prompt(a: App) -> bool { a.chat.asked.is_none() && !a.waiting.open && !a.waiting.adrift && a.offered.is_none() }
+
+fn in_prompt(a: App) -> bool { at_prompt(a) && a.menu.mode != .Popup }
 
 fn anchored(a: App) -> Option<u64> { if a.anchor is .Some(x) && x.rev == a.editor.rev() && x.len == a.editor.text().len() { .Some(x.at) } else { .None } }
 
 /// What is selected, if that is anything.
-fn marked(a: App) -> Option<(u64, u64)> {
+fn marked(a: App) -> Option<(u64, u64)> { if in_prompt(a) { selected_text(a) } else { .None } }
+
+/// Also while something else has the keys.
+fn selected_text(a: App) -> Option<(u64, u64)> {
     let at = anchored(a)?
     let caret = a.editor.caret()
-    if at == caret || !in_prompt(a) { .None } else { .Some((std.num.min(at, caret), std.num.max(at, caret))) }
+    if at == caret { .None } else { .Some((std.num.min(at, caret), std.num.max(at, caret))) }
 }
 
 fn anchor_at(mut a: App, at: u64) { a.anchor = .Some(Anchor { at, rev: a.editor.rev(), len: a.editor.text().len() }) }
@@ -113,7 +118,7 @@ fn motion_key(mut a: App, code: u32, held: u8) -> bool {
 
 /// Puts text where the selection is, or the cursor. One step to undo.
 fn put_text(mut a: App, text: str) -> bool {
-    let .Some(m) = marked(a) else { return a.editor.insert(text) }
+    let .Some(m) = selected_text(a) else { return a.editor.insert(text) }
     a.anchor = .None
     // The same text again is no change for Blood, but the cursor goes behind it.
     if !a.editor.replace_range(m.0, m.1, text) { go_to(mut a.editor, m.1) }
@@ -121,7 +126,7 @@ fn put_text(mut a: App, text: str) -> bool {
 }
 
 fn put_paste(mut a: App, text: str) -> bool {
-    if marked(a).is_none() { return a.editor.paste(text) }
+    if selected_text(a).is_none() { return a.editor.paste(text) }
     // Blood takes out what a terminal must not get.
     let clean = tui.TextInputState.multiline()
     let _ = clean.paste(text)

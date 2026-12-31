@@ -4,15 +4,49 @@
 namespace reading
 
 /// What between dollars needs no backticks: nothing of it means anything in Markdown.
-fn is_tame(tex: str) -> bool { !label.any(tex, { c => c == '\\' || c == '_' || c == '*' || c == '<' || c == '>' || c == '|' || c == '[' || c == ']' || c == '~' || c == '&' || c == '#' }) }
+fn is_tame(tex: str) -> bool { !label.any(tex, { c => c == '\\' || c == '_' || c == '*' || c == '<' || c == '>' || c == '|' || c == '[' || c == ']' || c == '~' || c == '&' || c == '#' || c == '$' }) }
 
-/// `raw` is a formula in a line, with its marks.
-fn inline_for_github(raw: str) -> str {
-    let size: u64 = if raw.starts_with("$$$$") || raw.starts_with("\\") { 2 } else { 1 }
-    if raw.len() < size * 2 { return raw.clone() }
-    let tex = label.trim(raw[size..raw.len() - size]).clone()
-    if tex.is_empty() || tex.contains("`") { return raw.clone() }
-    if is_tame(tex) { "$$$tex$$" } else { "$$`$tex`$$" }
+/// A longer one in a line is none.
+const LONGEST: u64 = 4000
+
+fn in_word(s: str, at: u64) -> bool { at < s.len() && (std.text.is_ascii_alnum(s.byte(at)) || s.byte(at) == '_') }
+
+/// The formula in a line that starts there: where it ends, and what it says. Only one that is
+/// whole: a dollar is often only the name of a variable. `row`: a table's, where | parts cells.
+fn whole_formula(s: str, at: u64, row: bool) -> Option<(u64, str)> {
+    let last = std.num.min(at + LONGEST, s.len())
+    let rest = s[at..if last == s.len() { last } else { std.text.floor_char_boundary(s, last) }].clone()
+    let (open, close) = if rest.starts_with("$$$$") { ("$$$$", "$$$$") } else if rest.starts_with("\\(") { ("\\(", "\\)") } else if rest.starts_with("\\[") { ("\\[", "\\]") } else if rest.starts_with("$$") { ("$$", "$$") } else { return .None }
+    let end = closing(rest, close, open.len())?
+    let text = rest[open.len()..end].clone()
+    let to = at + end + close.len()
+    // GitHub takes no formula that touches a word. Before a dollar or a backtick it is the
+    // next one that starts there.
+    if (to < s.len() && (s.byte(to) == 36 || s.byte(to) == '`')) || (at > 0 && s.byte(at - 1) == 36) { return .None }
+    if label.is_blank(text) || text.contains("\n") || text.contains("`") || in_word(s, to) || (at > 0 && in_word(s, at - 1)) { return .None }
+    if row && text.contains("|") { return .None }
+    if open == "$$" && label.trim(text).len() < text.len() { return .None }
+    .Some((to, label.trim(text).clone()))
+}
+
+/// Lines that Markdown reads as one: code can go from one to the next.
+fn lines_for_github(s: str, row: bool) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < s.len() {
+        let c = s.byte(at)
+        if c == 36 || c == '\\' {
+            if whole_formula(s, at, row) is .Some(f) {
+                out.push(if is_tame(f.1) { "$$${f.1}$$" } else { "$$`${f.1}`$$" })
+                at = f.0
+                continue
+            }
+        }
+        let to = if c == '\\' || c == '`' || c == '<' || c == 'h' || c == 'w' || c == ']' { solid_end(s, at) } else { at + std.text.decode_char(s, at).len }
+        out.push(s[at..to])
+        at = to
+    }
+    out
 }
 
 /// Only list marks and quotes: what a line has before its text, for the lines after it.
@@ -22,32 +56,42 @@ fn hanging(lead: str) -> str {
     out
 }
 
+/// A tab goes to the next fourth column.
+fn indentation(line: str) -> u64 {
+    let n: u64 = 0
+    for c in line.chars() { if c == ' ' { n += 1 } else if c == '\t' { n = n / 4 * 4 + 4 } else { return n } }
+    n
+}
+
 pub fn github(src: str) -> str {
-    let (text, displays) = without_displays(src)
-    if displays.is_empty() && !(src.contains("$$") || src.contains("\\(") || src.contains("\\[")) { return src.clone() }
+    if !(src.contains("$$") || src.contains("\\(") || src.contains("\\[")) { return src.clone() }
+    let (text, displays) = displays_of(src, true)
     let out: Vec<str> = []
+    // Lines of the paragraph so far.
+    let going: Vec<str> = []
     let fence = ""
+    let code = false
+    let blank = true
     for line in text.split("\n") {
         let m = margin(line)
         let rest = line[m.end..].clone()
-        if !fence.is_empty() {
-            if rest.starts_with(fence) && label.trim(rest.replace(fence[..1], "")).is_empty() { fence = "" }
-            out.push(line.clone())
+        let was_blank = std.mem.replace(mut blank, label.is_blank(line))
+        let row = rest.starts_with("|")
+        // Four columns make it code, unless it goes on with something. A blank line does not end it.
+        code = fence.is_empty() && ((code && blank) || (!blank && indentation(line) >= 4 && !m.item && m.quotes == 0 && (code || was_blank)))
+        let display: Option<u64> = if fence.is_empty() && !code { display_at(rest) } else { .None }
+        let opens = fence.is_empty() && !code && opens_fence(rest)
+        let plain = fence.is_empty() && !code && !opens && !blank && !(display is .Some(i) && i < displays.len())
+        if !going.is_empty() && (!plain || row || m.item || m.quotes > 0 || rest.starts_with("#")) { out.push(lines_for_github(std.text.join(std.mem.take(mut going), "\n"), false)) }
+        if plain {
+            if row { out.push(lines_for_github(line, true)) } else { going.push(line.clone()) }
             continue
         }
-        if (rest.starts_with("```") && !label.trim_marks(rest, "`").contains("`")) || rest.starts_with("~~~") {
-            let n: u64 = 0
-            while n < rest.len() && rest.byte(n) == rest.byte(0) { n += 1 }
-            fence = rest[..n].clone()
-            out.push(line.clone())
-            continue
-        }
-        if display_at(rest) is .Some(i) && i < displays.len() {
+        if display is .Some(i) && i < displays.len() {
             let lead = line[..m.end].clone()
             let after = hanging(lead)
             let d = displays[i].clone()
-            // One that is not whole stays as it was written.
-            let body = if d.tex.is_empty() || d.tex.contains("```") { d.raw } else { "```math\n${d.tex}\n```" }
+            let body = if d.tex.contains("```") { d.raw } else { "```math\n${d.tex}\n```" }
             let first = true
             for l in body.split("\n") {
                 out.push("${if first { lead } else { after }}$l")
@@ -55,15 +99,11 @@ pub fn github(src: str) -> str {
             }
             continue
         }
-        // Four columns make it code, unless it goes on with something.
-        if m.spaces >= 4 && !m.item && m.quotes == 0 && (out.is_empty() || label.is_blank(out[out.len() - 1])) {
-            out.push(line.clone())
-            continue
-        }
-        let (bare, found) = without_formulas(line)
-        let done = ""
-        for c in bare.chars() { if c >= INLINE && (c - INLINE).to_u64() < found.len() { done.push(inline_for_github(found[(c - INLINE).to_u64()].0)) } else { done.push_char(c) } }
-        out.push(done)
+        if opens { fence = fence_of(rest) } else if !fence.is_empty() && ends_fence(line, fence) { fence = "" }
+        out.push(line.clone())
     }
-    std.text.join(out, "\n")
+    if !going.is_empty() { out.push(lines_for_github(std.text.join(going, "\n"), false)) }
+    let done = std.text.join(out, "\n")
+    // Where the two readings of a line differ, as in code within code, it stays as it was.
+    if has_stand_in(done) { src.clone() } else { done }
 }

@@ -72,6 +72,7 @@ fn answer(c: std.json.Cursor) -> Vec<str> {
             for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
             out
         }
+        "github" => [reading.github(text)]
         "pasted" => [pasted_image(text, yes(c, "windows")) ?? "none"]
         "escaped" => [escaped(text)]
         "links" => {

@@ -91,7 +91,8 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Waiting { what } => list_press(mut a, what)
         .Counted => review(mut a, true)
         // The model's question goes out with Enter, like in today's client.
-        .Answered { option } => if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
+        // A click on trust can be as early as a key.
+        .Answered { option } => if !a.trusting.is_empty() && !a.gate.opens(a.now) { return .Redraw } else if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
         .Picked { item } => if a.menu.mode == .Popup { if a.menu.has(item) { popped(mut a, item) } } else if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
     }
     if !a.chat.returned.is_empty() {
@@ -184,7 +185,10 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         a.escape_kept = false
         if a.pasting.is_some() { let _ = finish_paste(mut a) }
     }
-    heard(mut a, ev, rx)
+    let next = heard(mut a, ev, rx)
+    // The cursor may come back to where it was, but the user has gone on.
+    if !looks_around(a) { a.prompt_look = .None }
+    next
 }
 
 /// What the terminal said, with a paste in one piece.

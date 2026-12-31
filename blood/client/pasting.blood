@@ -37,11 +37,11 @@ fn goal(a: App) -> str {
 }
 
 /// While a paste is open, what the terminal says about keys and the mouse comes as pieces of
-/// it. `plain` is a piece without that.
-struct Sifted { plain: std.bytes.Bytes, leaves: bool }
+/// it. `plain` is a piece without that. `marks` are what it says about our own questions.
+struct Sifted { plain: std.bytes.Bytes, leaves: bool, marks: Vec<u32> }
 
 fn sift(piece: [u8]) -> Sifted {
-    let s = Sifted { plain: std.bytes.Bytes.new(), leaves: false }
+    let s = Sifted { plain: std.bytes.Bytes.new(), leaves: false, marks: [] }
     let keys = terminal.input_stream()
     loop {
         let from = keys.cursor.at
@@ -53,6 +53,10 @@ fn sift(piece: [u8]) -> Sifted {
         }
         if to <= from { continue }
         let said = piece[from] == 27 || piece[from] == 3
+        if said && ev is .Mode { mode, .. } {
+            s.marks.push(mode)
+            continue
+        }
         if !said || !(ev is .Key { .. } | .Mouse { .. } | .Focus(_)) { s.plain.push_bytes(piece[from..to]) }
         if said && ev is .Key { code, mods, kind, .. } && kind == terminal.KEY_PRESS && ((code == terminal.KEY_ESCAPE && mods == 0) || (code == 'c' && mods == terminal.MOD_CTRL)) { s.leaves = true }
     }
@@ -92,6 +96,7 @@ fn take_piece(mut a: App, piece: [u8], whole: bool) -> tui.Action {
     let starts = !piece.is_empty() && (piece[0] == 27 || piece[0] == 3)
     // Before the silence it is most likely text, and there can be much of it.
     let sifted: Option<Sifted> = if a.pasting.is_some() && (told || (starts && piece.len() < 256)) { .Some(sift(piece)) } else { .None }
+    if sifted is .Some(s) { for mark in s.marks { heard_mark(mut a, mark) } }
     if told && sifted is .Some(s) && s.leaves && s.plain.is_empty() {
         a.paste_left = !whole
         // Blood only lets go of an Escape because of the next one, which it then keeps.
@@ -121,7 +126,9 @@ fn typed_anyway(mut a: App, raw: [u8]) -> tui.Action {
     let piece = if kept && raw.len() > 1 { raw[1..] } else { raw }
     a.escape_kept = kept && raw.len() == 1
     if piece.is_empty() { return .Redraw }
-    let plain = sift(piece).plain
+    let s = sift(piece)
+    for mark in s.marks { heard_mark(mut a, mark) }
+    let plain = s.plain
     let one = std.text.from_utf8_lossy(plain.view_of())
     if !one.is_empty() && std.text.next_grapheme(one, 0) < one.len() { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: plain.len().to_u32() }), plain.view_of()) }
     let keys = terminal.input_stream()

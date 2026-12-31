@@ -40,8 +40,8 @@ fn notice(a: App) -> str {
     if a.now < a.image_until && in_prompt(a) && takes_pictures(a) { "Image on clipboard · ctrl+v attaches it" } else { "" }
 }
 
-/// A small window has it in the status.
-fn notice_rows(a: App, height: u16) -> u64 { if height < 12 || notice(a).is_empty() { 0 } else { 1 } }
+/// A small window has it in the status, and so has one with a question, which needs its rows.
+fn notice_rows(a: App, height: u16) -> u64 { if height < 12 || beside_chat(a) || notice(a).is_empty() { 0 } else { 1 } }
 
 fn draw_notice(a: App, mut v: tui.View<Msg>) {
     if notice_rows(a, v.height()) == 0 { return }
@@ -54,16 +54,23 @@ fn draw_notice(a: App, mut v: tui.View<Msg>) {
     }
 }
 
-/// The user has come back to this window, maybe with an image.
+/// Looking can take the focus itself for a moment, and give it back.
+const AGAIN: u64 = 1_000_000_000
+
+/// The user has come back to this window, maybe with an image. On Windows only the image itself
+/// would tell, and nobody asked for that.
 fn came_back(mut a: App) {
-    if a.peeking || !in_prompt(a) || !takes_pictures(a) { return }
+    if a.windows || a.peeking || (a.peeked_at != 0 && a.now < a.peeked_at + AGAIN) || !in_prompt(a) || !takes_pictures(a) { return }
     a.peeking = true
     a.asks.push(.Peek)
 }
 
-/// `stamp` tells one image from the next, as far as the system does. Nothing if there is none.
-fn peeked(mut a: App, stamp: str) {
+/// `found` tells one image from the next, as far as the system does. Empty if there is none, and
+/// None if nobody could look.
+fn peeked(mut a: App, found: Option<str>) {
     a.peeking = false
+    a.peeked_at = a.now
+    let .Some(stamp) = found else { return }
     if !stamp.is_empty() && stamp != a.image_seen { a.image_until = a.now + OFFERED }
     if stamp.is_empty() { a.image_until = 0 }
     a.image_seen = stamp.clone()

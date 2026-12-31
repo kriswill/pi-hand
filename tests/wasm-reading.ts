@@ -115,6 +115,63 @@ for (const [i, picture] of pictures.entries()) {
   const answer = prepared[i];
   checkFile(picture, answer ?? []);
 }
+const words = (text: string) =>
+  text.replaceAll("```math", "").replaceAll(/[`$\\()[\]\s>]/gu, "");
+/** A copied reply has other marks around its formulas, and no word less. */
+function copies(count: number) {
+  const bits = [
+    "word ",
+    "$5 ",
+    String.raw`\$ `,
+    "`co$de$` ",
+    "é→ ",
+    "$HOME/bin ",
+    "_",
+    "*b* ",
+    "\n",
+    "\n\n",
+    "- ",
+    "> ",
+    "1. ",
+    "    ",
+    "\t",
+    "~~~\n",
+    "```\n",
+    "|",
+    String.raw`\(x_1\) `,
+    "$y$ ",
+    "$$z_1$$ ",
+    "\n\\[\nq\n\\]\n",
+    "\n$$\nw\n$$\n",
+    "$",
+    String.raw`\(`,
+    String.raw`\)`,
+    String.raw`\[`,
+    String.raw`\]`,
+    "$$",
+    "`",
+    "\\",
+    "[l](u$v) ",
+  ];
+  let seed = 11;
+  function next(n: number) {
+    seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+    return (seed >>> 16) % n;
+  }
+  const replies = Array.from({ length: count }, () =>
+    Array.from({ length: 1 + next(12) }, () => bits[next(bits.length)]).join(
+      "",
+    ),
+  );
+  const got = answersTo(replies.map((text) => ({ ask: "github", text })));
+  for (const [i, reply] of replies.entries()) {
+    const copy = got[i]?.[0] ?? "";
+    if (words(copy) !== words(reply)) {
+      throw Error(`Not the same words: ${JSON.stringify([reply, copy])}`);
+    }
+  }
+}
+copies(20_000);
 console.log(
   `Reading: ${cases.length} replies, commands and colours are alike in both clients.`,
 );

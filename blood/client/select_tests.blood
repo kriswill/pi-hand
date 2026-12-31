@@ -298,3 +298,28 @@ test "deleting a word leaves a picture its keys, and undo comes back to where it
     hit(mut b, 'z', CTRL)
     assert b.editor.text() == "one two" && b.editor.caret() == 0
 }
+
+test "the view goes back to the cursor for good, and a lost release does not hold the bar" {
+    let a = with_long_prompt()?
+    wheel(mut a, true, a.prompt_at)
+    hit(mut a, terminal.KEY_HOME, CTRL)
+    hit(mut a, terminal.KEY_END, CTRL)
+    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 31")
+    mouse_at(mut a, terminal.MOUSE_PRESS, 59, a.prompt_at + 9)
+    mouse_at(mut a, terminal.MOUSE_PRESS, 4, a.prompt_at + 2)
+    mouse_at(mut a, terminal.MOUSE_DRAG, 6, a.prompt_at + 2)
+    assert chosen_text(a) == "ne " && a.prompt_held == false
+}
+
+test "Ctrl+Z undoes from a popup too, and a late paste takes the place of the selection" {
+    let a = with_prompt("")?
+    type_in(mut a, "word")
+    a.menu.pop_up("Copy formula as", [menu.Item.new("LaTeX", "")].to_vec())
+    hit(mut a, 'z', CTRL)
+    assert !a.stops && a.editor.is_empty()
+    let b = with_prompt("one two")?
+    hit(mut b, terminal.KEY_LEFT, SHIFT | CTRL)
+    asks(mut b, "input", "\"title\":\"Name?\"")?
+    let _ = deliver(mut b, "prompt", b"NEW")
+    assert b.editor.text() == "one NEW"
+}

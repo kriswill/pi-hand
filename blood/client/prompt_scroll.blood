@@ -46,6 +46,7 @@ fn thumb_of(total: u64, rows: u64, top: u64) -> (u64, u64) {
 
 /// The mouse on the prompt. False if this was for something else.
 fn prompt_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
+    if kind == terminal.MOUSE_PRESS { a.prompt_held = false }
     if (kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN) && over_prompt(a, row) {
         let (_, rows) = prompt_size(a)
         // Less than all of a small one, so that nothing is skipped.

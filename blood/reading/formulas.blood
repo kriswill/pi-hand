@@ -267,8 +267,26 @@ fn rows_in(s: str) -> Vec<str> {
     out
 }
 
+fn opens_fence(text: str) -> bool { (text.starts_with("```") && !label.trim_marks(text, "`").contains("`")) || text.starts_with("~~~") }
+
+fn fence_of(text: str) -> str {
+    let n: u64 = 0
+    while n < text.len() && text.byte(n) == text.byte(0) { n += 1 }
+    text[..n].clone()
+}
+
+/// In code a list mark is only a letter, so what follows one does not end it.
+fn ends_fence(line: str, fence: str) -> bool {
+    let m = margin(line)
+    let text = line[m.end..].clone()
+    !m.item && text.starts_with(fence) && label.trim(text.replace(fence[..1], "")).is_empty()
+}
+
 /// The reply with a line for each formula that stands by itself, and these.
-fn without_displays(src: str) -> (str, Vec<Display>) {
+fn without_displays(src: str) -> (str, Vec<Display>) { displays_of(src, false) }
+
+/// `whole`: without one that is still being written.
+fn displays_of(src: str, whole: bool) -> (str, Vec<Display>) {
     let found: Vec<Display> = []
     if !(src.contains("$$$$") || src.contains("\\[")) || has_stand_in(src) { return (src.clone(), found) }
     let lines = rows_in(src)
@@ -279,7 +297,11 @@ fn without_displays(src: str) -> (str, Vec<Display>) {
     let column: u64 = 2
     let hopeless = false
     let last_end: u64 = 0
-    for n in 0..lines.len() { if label.trim(lines[n]).ends_with("$$$$") { last_end = n } }
+    let last_bracket: u64 = 0
+    for n in 0..lines.len() {
+        if label.trim(lines[n]).ends_with("$$$$") { last_end = n }
+        if label.trim(lines[n]).ends_with("\\]") { last_bracket = n }
+    }
     let i: u64 = 0
     while i < lines.len() {
         let m = margin(lines[i])
@@ -288,16 +310,16 @@ fn without_displays(src: str) -> (str, Vec<Display>) {
         if fence.is_empty() && !m.item && !text.is_empty() && m.spaces == 0 && (i == 0 || label.is_blank(lines[i - 1])) { listed = false }
         if fence.is_empty() && m.item { column = if listed { std.num.min(column, m.end) } else { m.end } }
         if !fence.is_empty() {
-            if text.starts_with(fence) && label.trim(text.replace(fence[..1], "")).is_empty() { fence = "" }
-        } else if (text.starts_with("```") && !label.trim_marks(text, "`").contains("`")) || text.starts_with("~~~") {
-            let n: u64 = 0
-            while n < text.len() && text.byte(n) == text.byte(0) { n += 1 }
-            fence = text[..n].clone()
+            if ends_fence(lines[i], fence) { fence = "" }
+        } else if opens_fence(text) {
+            fence = fence_of(text)
+        } else if whole && i > (if text.starts_with("\\[") { last_bracket } else { last_end }) {
+            // No end comes any more.
         } else if (m.spaces < 4 || listed) && found.len() < MOST && (text.starts_with("\\[") || (text.starts_with("$$$$") && !hopeless)) {
             // Where no end comes any more, all that is left is one, or no line of it is.
             if text.starts_with("$$$$") && i > last_end && !like_math(std.text.join(lines[i..].to_vec(), "\n")) { hopeless = true }
             let within = Margin { column, item: m.item || (listed && m.spaces >= std.num.min(column, if i > 0 && !label.is_blank(lines[i - 1]) { 2 } else { column })), lazy: listed && !m.item && m.spaces < 2, ..m }
-            if display_formula(within_margin(lines, i, within)) is .Some(f) {
+            if display_formula(within_margin(lines, i, within)) is .Some(f) && !(whole && f.0.tex.is_empty()) {
                 out.push("${lines[i][..m.end]}${stand_in(DISPLAY, found.len())}")
                 i += f.1
                 found.push(f.0)

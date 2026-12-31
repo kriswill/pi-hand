@@ -25,16 +25,47 @@ test "coming back with an image on the clipboard says so once" {
     let _ = on_event(mut a, .Focus(true), [])
     let _ = on_event(mut a, .Focus(true), [])
     assert peeks_of(a) == 1
-    peeked(mut a, "7")
+    peeked(mut a, .Some("7"))
     assert rows_seen(mut a)[a.prompt_at - 2] == " Image on clipboard · ctrl+v attaches it"
     a.now = a.image_until
     let _ = update(mut a, .Alarm)
     assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
     // The same one is not news. Another one is.
-    peeked(mut a, "7")
+    peeked(mut a, .Some("7"))
     assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
-    peeked(mut a, "8")
+    peeked(mut a, .Some("8"))
     assert seen_at(mut a, 60, 30).contains("Image on clipboard")
-    peeked(mut a, "")
+    peeked(mut a, .Some(""))
     assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
+}
+
+test "looking for an image cannot go around in circles, and a failed look changes nothing" {
+    let a = with_prompt("")?
+    a.now = 5_000_000_000
+    for i in 0..5u64 {
+        let _ = on_event(mut a, .Focus(true), [])
+        peeked(mut a, .Some("7"))
+        a.now += 100_000_000
+    }
+    assert peeks_of(a) == 1
+    a.now += AGAIN
+    let _ = on_event(mut a, .Focus(true), [])
+    assert peeks_of(a) == 2 && a.peeking
+    a.image_until = 0
+    peeked(mut a, .None)
+    peeked(mut a, .Some("7"))
+    assert notice(a).is_empty()
+    peeked(mut a, .Some("8"))
+    from_clipboard(mut a)
+    a.loading = 0
+    assert notice(a).is_empty()
+    a.windows = true
+    a.now += AGAIN * 2
+    let _ = on_event(mut a, .Focus(true), [])
+    assert !a.peeking
+}
+
+test "an answer of the terminal in the middle of a paste is no part of it" {
+    let s = sift(std.bytes.of_str("ab\x1b[?30001;0$$yc"))
+    assert s.marks.len() == 1 && s.marks[0] == 30_001 && std.text.from_utf8_lossy(s.plain.view_of()) == "abc"
 }

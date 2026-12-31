@@ -186,7 +186,8 @@ pub fn done(mut a: App, ask: Ask, d: Done) {
         .AskMachines { names: asked } => { let _ = update(mut a, .Reached { names: asked.clone(), said: names }) }
         .CopyMaths { .. } | .CopyImage { .. } => { let _ = update(mut a, .Copied { ok, text: d.text.clone() }) }
         .Peek => {
-            peeked(mut a, if ok { d.text.clone() } else { "" })
+            let found: Option<str> = if ok { .Some(d.text.clone()) } else { .None }
+            peeked(mut a, found)
         }
         .Open { saved } => can_open(mut a, saved, ok)
         .ListFiles => { let _ = update(mut a, .Files { listing: files.listed(names, d.nested) }) }

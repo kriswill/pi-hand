@@ -238,3 +238,48 @@ test "a key that only moves the cursor is on the screen at once, and where it is
     // At the start, nothing is left to do.
     assert went == ["6", "4", "0", "1", "0", "0-"] && f.app.editor.text() == "abc def"
 }
+
+test "a click answers the question about trust no earlier than a key" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    let rows = f.rt.capture_text().lines()
+    let at = rows.find_index({ r => r.contains("1. Yes") }) ?? 0
+    step(mut f, 1_000_000_002, KEYS, std.bytes.of_str("\x1b[<0;20;${at + 1}M\x1b[<0;20;${at + 1}m"))
+    let all = f.out.clone()
+    assert taken(mut f, .Trust) == ""
+    f.out = all
+    let _ = terminal_draws(mut f, 1_100_000_000)
+    step(mut f, 2_000_000_000, KEYS, std.bytes.of_str("\x1b[<0;20;${at + 1}M\x1b[<0;20;${at + 1}m"))
+    assert taken(mut f, .Trust).contains("\"trusted\":true")
+}
+
+test "where the terminal never answers, a choice and its Enter at once confirm nothing" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    step(mut f, 1_000_000_002, TICK, [])
+    // No reply. A first choice after the time limit, another a second later with its Enter in one read.
+    step(mut f, 3_000_000_000, KEYS, b"j")
+    step(mut f, 3_000_000_001, TICK, [])
+    step(mut f, 4_100_000_000, KEYS, b"1\r")
+    assert taken(mut f, .Trust) == ""
+}
+
+/// All by the launcher's own calls. The hint ends at 8_000_000_000.
+fn hint_face() -> Face fails { launch.Refused } {
+    let f = opened()?
+    f.app.chat.ready = true
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[I")
+    let id: u64 = 0
+    for k in f.asked.keys() { if (try f.asked.get(k)).ok() is .Some(q) && q is .Peek { id = k } }
+    step(mut f, 2_000_000_000, DONE, std.bytes.of_str("{\"id\":$id,\"ok\":true,\"names\":[],\"nested\":[],\"facts\":[],\"wall\":0,\"text\":\"7\",\"data\":\"\",\"mime\":\"\",\"keeps\":false}"))
+    f
+}
+
+test "the hint for an image goes, also if the mouse moves just then" {
+    let f = hint_face()?
+    step(mut f, 8_000_000_050, KEYS, b"\x1b[<35;6;5M")
+    step(mut f, 8_000_000_060, TICK, [])
+    step(mut f, 20_000_000_000, KEYS, b"\x1b[<35;7;5M")
+    step(mut f, 20_000_000_010, TICK, [])
+    assert !f.rt.capture_text().contains("Image on clipboard")
+}

@@ -81,6 +81,7 @@ fn brought(a: App, path: str) -> bool {
 fn takes_clipboard(a: App) -> bool { takes_pictures(a) || (a.reads_text && a.chat.ready && a.ended.is_none() && a.loading == 0 && !a.menu.choosing()) }
 
 fn from_clipboard(mut a: App) {
+    a.image_until = 0
     let pictures = takes_pictures(a)
     a.loads_for = goal(a)
     a.asks.push(.Paste { id: next_load(mut a), pictures, owner: a.chat.place.id.clone() })

@@ -17,9 +17,48 @@ test "a copied reply has its formulas as GitHub reads them" {
         ("No formula at *all*", "No formula at *all*")
         // Its end has not come.
         ("\\[ x + ", "\\[ x + ")
+        ("Install it to $$HOME/bin and go", "Install it to $$HOME/bin and go")
+        ("Use $$(pwd) here, Then $$x=→", "Use $$(pwd) here, Then $$x=→")
+        ("| $$foo_bar | 3 |", "| $$foo_bar | 3 |")
+        ("|$$x|$$y|", "|$$x|$$y|")
+        ("| $$a|b$$ |", "| $$a|b$$ |")
+        ("Set $$HOME/foo_bar:$$PATH now", "Set $$HOME/foo_bar:$$PATH now")
+        ("So \\(a_1 +\nb\\) here", "So \\(a_1 +\nb\\) here")
+        ("\\[ x + \n\nThen \\(x_1\\)\n", "\\[ x + \n\nThen $$`x_1`$$\n")
+        ("\\[ a_1 \\] is first. Then \\(x_1\\).\n\nAnd \\(y\\).", "$$`a_1`$$ is first. Then $$`x_1`$$.\n\nAnd $$y$$.")
+        ("The \\(n\\)th", "The \\(n\\)th")
+        ("\\(a $$ b\\)", "$$`a $$ b`$$")
+        ("costs $$5 |\\(x_1\\) now", "costs $$5 |$$`x_1`$$ now")
+        ("    ~~~\n~~~\n\\[ x_1 \\]", "    ~~~\n~~~\n\\[ x_1 \\]")
+        // Code.
+        ("Text\n\n    sed '\\(a\\)'\n    sed '\\(b\\)'\n\n    \\(c\\)", "Text\n\n    sed '\\(a\\)'\n    sed '\\(b\\)'\n\n    \\(c\\)")
+        ("Text\n\n\techo '\\(b\\)'", "Text\n\n\techo '\\(b\\)'")
+        ("a `code\n\\(x_1\\)` b", "a `code\n\\(x_1\\)` b")
+        ("```\n- ```\n\\(x_1\\)\n\\[ y \\]\n```\n\\(z\\)", "```\n- ```\n\\(x_1\\)\n\\[ y \\]\n```\n$$z$$")
     ] {
         assert github(src) == says
         // Copied again, it is the same.
         assert github(says) == says
+    }
+}
+
+fn kept(s: str) -> str {
+    let out = s.replace("math", "")
+    for mark in ["$$", "\\", "(", ")", "[", "]", "`", ">", "-", " ", "\n", "\t"] { out = out.replace(mark, "") }
+    out
+}
+
+test "a copy loses nothing, whatever the reply is" {
+    let parts = ["$$", "$$$$", "\\(", "\\)", "\\[", "\\]", "x_1", "→", "HOME", " ", "\n", "\n\n", "`", "```", "- ", "> ", "|", "    ", "\t", "5", "é"]
+    let seed: u64 = 7
+    for round in 0..150u64 {
+        let src = ""
+        for i in 0..12u64 {
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            src.push(parts[(seed / 65536) % parts.len()])
+        }
+        let out = github(src)
+        // Only marks come, go or change.
+        assert kept(out) == kept(src)
     }
 }

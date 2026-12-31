@@ -79,9 +79,13 @@ test "with a terminal that never answers, time alone has to do" {
     let g = a.gate.clone()
     g.shut(5, a.now)
     let out = std.bytes.Bytes.new()
-    g.ask(FIRST_MARK, mut out)
+    g.ask(FIRST_MARK, false, mut out)
     g.asked = a.now
-    assert !g.opens(a.now + 4) && g.opens(a.now + 5)
+    assert !g.opens(a.now + SEEN) && g.opens(a.now + SEEN + 5)
+    // Apple's Terminal would write the question on the screen.
+    out.clear()
+    g.ask(FIRST_MARK, true, mut out)
+    assert out.is_empty() && g.mark == FIRST_MARK
     let a = asked_about_trust()
     terminal_says(mut a, marks_in(mut a)[0])
     a.now += SETTLING
@@ -103,4 +107,8 @@ test "with a terminal that never answers, time alone has to do" {
     let _ = ask_gates(mut a)
     let again = marks_in(mut a)
     assert again.len() == 1 && again[0] != first[0]
+    // Time in the shell says nothing about the terminal.
+    a.now += UNANSWERED * 3
+    let _ = update(mut a, .Resumed)
+    assert a.gate.patience == UNANSWERED
 }

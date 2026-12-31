@@ -13,6 +13,8 @@ const MARKS: u32 = 2_000
 const UNANSWERED: u64 = 1_000_000_000
 /// One that has answered before is only slow. A busy Windows took 1.4 seconds.
 const SLOW: u64 = 5_000_000_000
+/// Where none ever comes, a frame still takes some time to be seen.
+const SEEN: u64 = 100_000_000
 
 /// It shuts when something new is about to be on the screen, and opens when the terminal has
 /// drawn that and the user has had time to read it.
@@ -32,6 +34,10 @@ fn Gate.new() -> Gate { Gate { waits: false, mark: 0, asked: 0, drawn: .Some(0),
 /// `pause` is for people: a terminal cannot say whether anybody has read it.
 fn Gate.shut(mut g: Gate, pause: u64, now: u64) {
     if g.drawn.is_none() && g.asked != 0 && now >= g.asked + g.patience { g.patience = 0 }
+    g.reset(pause)
+}
+
+fn Gate.reset(mut g: Gate, pause: u64) {
     g.waits = true
     g.drawn = .None
     g.mark = 0
@@ -42,14 +48,15 @@ fn Gate.shut(mut g: Gate, pause: u64, now: u64) {
 fn Gate.opens(g: Gate, now: u64) -> bool {
     match g.drawn {
         .Some(at) => now >= at + g.pause
-        .None => g.asked != 0 && now >= g.asked + g.pause + g.patience
+        .None => g.asked != 0 && now >= g.asked + g.pause + std.num.max(g.patience, SEEN)
     }
 }
 
-fn Gate.ask(mut g: Gate, mark: u32, mut out: std.bytes.Bytes) {
+/// `mute`: Apple's Terminal writes such a question on the screen, so there time has to do.
+fn Gate.ask(mut g: Gate, mark: u32, mute: bool, mut out: std.bytes.Bytes) {
     g.waits = false
     g.mark = mark
-    out.push_str("\x1b[?$mark$$p")
+    if !mute { out.push_str("\x1b[?$mark$$p") }
 }
 
 /// Once the frame has been written, since what is asked has to stand behind it. Answers whether
@@ -59,12 +66,12 @@ pub fn ask_gates(mut a: App) -> bool {
     // What does not fit in the window has not been shown.
     if a.gate.waits && (a.chat.asked.is_none() || a.readable) {
         a.next_mark += 1
-        a.gate.ask(FIRST_MARK + a.next_mark % MARKS, mut a.for_terminal)
+        a.gate.ask(FIRST_MARK + a.next_mark % MARKS, a.no_marks, mut a.for_terminal)
         some = true
     }
     if a.choice.waits {
         a.next_mark += 1
-        a.choice.ask(FIRST_MARK + a.next_mark % MARKS, mut a.for_terminal)
+        a.choice.ask(FIRST_MARK + a.next_mark % MARKS, a.no_marks, mut a.for_terminal)
         some = true
     }
     some
@@ -77,15 +84,16 @@ fn start_gates(mut a: App) {
 }
 
 fn heard_mark(mut a: App, mark: u32) {
-    if mark == 0 || (mark != a.gate.mark && mark != a.choice.mark) { return }
+    if mark < FIRST_MARK || mark >= FIRST_MARK + MARKS { return }
+    // Also one that is late: this terminal does answer.
     a.gate.patience = SLOW
     a.choice.patience = SLOW
     if mark == a.gate.mark && a.gate.drawn.is_none() { a.gate.drawn = .Some(a.now) }
     if mark == a.choice.mark && a.choice.drawn.is_none() { a.choice.drawn = .Some(a.now) }
 }
 
-/// The shell had the terminal, and has taken the answers. All is drawn and asked again.
+/// The shell had the terminal, and has taken the answers. That says nothing about the terminal. All is drawn and asked again.
 fn ask_gates_again(mut a: App) {
-    if a.gate.drawn.is_none() { a.gate.shut(a.gate.pause, a.now) }
-    if a.choice.drawn.is_none() { a.choice.shut(a.choice.pause, a.now) }
+    if a.gate.drawn.is_none() { a.gate.reset(a.gate.pause) }
+    if a.choice.drawn.is_none() { a.choice.reset(a.choice.pause) }
 }
