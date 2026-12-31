@@ -1,0 +1,115 @@
+/// What a line of Markdown stands in: quotes and items of lists, in the order in which CommonMark
+/// goes through them. Only for copies. The screen follows Pi's reader instead.
+namespace reading
+
+/// `Item`: the columns before its text, from where the item itself may start.
+@derive(Copy, Eq)
+enum Holds { Quote, Item(u64) }
+
+/// What is left of a line, with its white space as spaces, and the column where that starts.
+struct Rest { text: str, column: u64 }
+
+fn Rest.of(s: str, column: u64) -> Rest {
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < s.len() && (s.byte(at) == ' ' || s.byte(at) == '\t') {
+        n += if s.byte(at) == ' ' { 1 } else { 4 - (column + n) % 4 }
+        at += 1
+    }
+    Rest { text: "${std.text.repeat(" ", n)}${s[at..]}", column }
+}
+
+fn Rest.lead(r: Rest) -> u64 {
+    let n: u64 = 0
+    while n < r.text.len() && r.text.byte(n) == ' ' { n += 1 }
+    n
+}
+
+/// Over spaces and marks, which take one column each.
+fn Rest.skip(r: Rest, n: u64) -> Rest { Rest.of(r.text[n..], r.column + n) }
+
+/// What stands in it, or None if the line does not go on with it.
+fn Rest.inside(r: Rest, h: Holds) -> Option<Rest> {
+    let n = r.lead()
+    match h {
+        .Quote => {
+            if n > 3 || n == r.text.len() || r.text.byte(n) != '>' { return .None }
+            let after = r.skip(n + 1)
+            .Some(if after.text.starts_with(" ") { after.skip(1) } else { after })
+        }
+        .Item(width) => if n == r.text.len() { .Some(r.skip(std.num.min(n, width))) } else if n >= width { .Some(r.skip(width)) } else { .None }
+    }
+}
+
+/// The item that starts there, what is left after its mark, and whether it may do so in the middle of a paragraph: `2.` there is
+/// only a number.
+fn Rest.item(r: Rest) -> Option<(Holds, bool, Rest)> {
+    let n = r.lead()
+    let to = n
+    while to < r.text.len() && to < n + 9 && std.text.is_ascii_digit(r.text.byte(to)) { to += 1 }
+    if to == r.text.len() { return .None }
+    let c = r.text.byte(to)
+    if !(if to > n { c == '.' || c == ')' } else { c == '-' || c == '*' || c == '+' }) { return .None }
+    if to + 1 < r.text.len() && r.text.byte(to + 1) != ' ' && r.text.byte(to + 1) != '\t' { return .None }
+    let after = r.skip(to + 1)
+    let gap = after.lead()
+    let empty = gap == after.text.len()
+    // More than four are the start of code in it.
+    let space = if empty || gap > 4 { 1 } else { gap }
+    .Some((.Item(to + 1 + space), !empty && (to == n || r.text[n..to] == "1"), after.skip(std.num.min(space, gap))))
+}
+
+/// `* * *` and the like: a line across, and no list.
+fn is_across(line: str) -> bool {
+    let t = line.replace(" ", "")
+    t.len() >= 3 && (t.byte(0) == '*' || t.byte(0) == '-' || t.byte(0) == '_') && label.trim_marks(t, t[..1].clone()).is_empty()
+}
+
+/// The line below a paragraph that makes it a heading. One dash is enough.
+fn is_underline(text: str) -> bool {
+    let t = std.text.trim_end(text)
+    label.trim_marks(t, "-").is_empty() || label.trim_marks(t, "=").is_empty()
+}
+
+fn is_heading(text: str) -> bool {
+    let n: u64 = 0
+    while n < text.len() && text.byte(n) == '#' { n += 1 }
+    n > 0 && n < 7 && (n == text.len() || text.byte(n) == ' ')
+}
+
+/// What a line needs to stand in all of these.
+fn before_text(holds: Vec<Holds>) -> str {
+    let out = ""
+    for h in holds { out.push(match h { .Quote => "> ", .Item(width) => std.text.repeat(" ", width) }) }
+    out
+}
+
+/// Whether a line means something else once no paragraph is before it: then it would be code, a
+/// list or a line across, or would leave the quote or the item that it goes on with.
+fn needs_paragraph(line: str, holds: Vec<Holds>) -> bool {
+    let r = Rest.of(line, 0)
+    let left = false
+    for h in holds { if r.inside(h) is .Some(x) { r = x } else {
+        left = true
+        break
+    } }
+    let n = r.lead()
+    if n == r.text.len() { return false }
+    let text = r.text[n..].clone()
+    if n >= 4 || is_underline(text) { return true }
+    match r.item() { .Some(x) => !x.1, .None => left && !(text.starts_with(">") || opens_fence(text) || is_heading(text) || is_across(text)) }
+}
+
+/// The lines from `i` on that go on with all of these, without what stands before their text.
+/// Up to a code block, which no formula has in it.
+fn lines_inside(lines: Vec<str>, i: u64, holds: Vec<Holds>, first: str) -> Vec<str> {
+    let out: Vec<str> = [first.clone()]
+    for n in i + 1..lines.len() {
+        let r = Rest.of(lines[n], 0)
+        for h in holds { if r.inside(h) is .Some(x) { r = x } else { return out } }
+        let lead = r.lead()
+        if opens_fence(r.text[lead..]) || (lead >= 4 && lead < r.text.len() && label.is_blank(out[out.len() - 1])) { return out }
+        out.push(r.text.clone())
+    }
+    out
+}

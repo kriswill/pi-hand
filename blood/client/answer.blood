@@ -72,7 +72,7 @@ fn answer_key(mut a: App, q: chat.Question, code: u32, mods: u8, kind: u8) {
         return
     }
     if takes_text(q) {
-        if step_row(mut a.answer, code, mods, answer_room(a, q)) { return }
+        if step_row(mut a.answer, code, mods, wrapped(a.answer, answer_room(a, q))) { return }
         // Alt+Enter is a new line, as in the prompt.
         let _ = a.answer.handle_key(tui.KeyEvent { code, mods, kind })
         return
@@ -124,7 +124,7 @@ fn draw_panel(mut a: App, mut v: tui.View<Msg>) {
         if q.options.is_empty() {
             let room = std.num.max(a.width.to_u64(), 12) - 4
             let rows = panel_field(a, room)
-            draw_text(mut v, "answer", a.answer, "Type your feedback", room, rows, mut a.answer_top)
+            draw_text(mut v, "answer", a.answer, "Type your feedback", wrapped(a.answer, room), rows, mut a.answer_top)
         } else {
             for i in 0..q.options.len() { option(a, mut v, q, i, a.picked, true, faint, accent.foreground) }
         }
@@ -140,7 +140,7 @@ fn answer_room(a: App, q: chat.Question) -> u64 { if q.kind == .Model { std.num.
 /// Below the words of another question, in its card.
 fn draw_field(mut a: App, mut v: tui.View<Msg>, q: chat.Question, room: u64, rows: u16) {
     let hint = if q.hint.is_empty() || q.hint.starts_with(REVIEW) || label.trim(q.hint).lower() == "yes" { "" } else { "Hint: ${label.one_line(q.hint)}" }
-    draw_text(mut v, "answer", a.answer, hint, room, rows.to_u64(), mut a.answer_top)
+    draw_text(mut v, "answer", a.answer, hint, wrapped(a.answer, room), rows.to_u64(), mut a.answer_top)
 }
 
 /// The rows that the field takes.

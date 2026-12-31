@@ -54,7 +54,8 @@ fn is_motion(code: u32) -> bool { code == terminal.KEY_LEFT || code == terminal.
 
 /// A row up or down. Beyond the first and the last there is the start and the end.
 fn go_row(mut a: App, up: bool) {
-    if !step_row(mut a.editor, if up { terminal.KEY_UP } else { terminal.KEY_DOWN }, 0, prompt_room(a, a.width)) { go_to(mut a.editor, if up { 0 } else { a.editor.text().len() }) }
+    let rows = prompt_rows(mut a)
+    if !step_row(mut a.editor, if up { terminal.KEY_UP } else { terminal.KEY_DOWN }, 0, rows) { go_to(mut a.editor, if up { 0 } else { a.editor.text().len() }) }
 }
 
 /// Moves the cursor. `held` is without Shift. False if the key means nothing here.
@@ -77,7 +78,7 @@ fn go(mut a: App, code: u32, held: u8) -> bool {
         return true
     }
     if held != 0 { return false }
-    let (_, seen) = prompt_size(a)
+    let (_, seen) = prompt_size(mut a)
     for i in 0..if rows { 1 } else { std.num.max(less(seen, 1), 1) } { go_row(mut a, back) }
     true
 }
@@ -214,13 +215,13 @@ fn edit_key(mut a: App, ev: terminal.Event) -> bool {
 }
 
 /// The letter under the mouse. Above and below the prompt it is one of the next row.
-fn letter_under(a: App, col: u64, row: u64) -> (u64, u64) {
+fn letter_under(mut a: App, col: u64, row: u64) -> (u64, u64) {
     let text = a.editor.text()
-    let wrapped = field.wrap(text, field_room(prompt_room(a, a.width)))
-    let (_, rows) = prompt_size(a)
-    let top = prompt_first(a, wrapped, rows)
-    let i = if row < a.view.at { less(top, 1) } else { std.num.min(top + std.num.min(row - a.view.at, rows), less(wrapped.len(), 1)) }
-    field.letter_at(text, wrapped[i], less(col, if in_shell(a) { 0 } else { 2 }))
+    let lines = prompt_rows(mut a)
+    let (_, rows) = prompt_size(mut a)
+    let top = prompt_first(a, lines, rows)
+    let i = if row < a.view.at { less(top, 1) } else { std.num.min(top + std.num.min(row - a.view.at, rows), less(lines.len(), 1)) }
+    field.letter_at(text, lines[i], less(col, if in_shell(a) { 0 } else { 2 }))
 }
 
 /// The mouse in the text of the prompt. False if this was for something else.
@@ -228,7 +229,7 @@ fn pick_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
     if kind == terminal.MOUSE_PRESS { a.view.pick.held = false }
     if !in_prompt(a) || a.editor.is_empty() { return false }
     if kind == terminal.MOUSE_PRESS && button == 0 && row >= a.view.at && row < a.view.at + editor_rows(a, a.height) {
-        let (from, to) = letter_under(a, col, row)
+        let (from, to) = letter_under(mut a, col, row)
         let p = a.view.pick
         let clicks = if a.now < p.until && p.col == col && p.row == row { p.clicks % 3 + 1 } else { 1 }
         let text = a.editor.text()
@@ -246,7 +247,7 @@ fn pick_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
     if !p.moved && p.col == col && p.row == row { return true }
     a.view.pick.moved = true
     // The letters at both ends are in it, as where a terminal selects.
-    let (from, to) = letter_under(a, col, row)
+    let (from, to) = letter_under(mut a, col, row)
     let ahead = from >= p.from
     go_to(mut a.editor, if ahead { std.num.max(to, p.to) } else { from })
     anchor_at(mut a, if ahead { p.from } else { p.to })

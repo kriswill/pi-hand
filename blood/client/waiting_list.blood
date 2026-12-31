@@ -172,7 +172,7 @@ fn list_key(mut a: App, ev: terminal.Event) {
         return
     }
     if a.waiting.editing {
-        if step_row(mut a.waiting.field, code, mods, less(a.width.to_u64(), 1)) { return }
+        if step_row(mut a.waiting.field, code, mods, wrapped(a.waiting.field, less(a.width.to_u64(), 1))) { return }
         let _ = a.waiting.field.handle_key(tui.KeyEvent { code, mods, kind })
         return
     }
@@ -459,7 +459,7 @@ fn draw_list(mut a: App, mut v: tui.View<Msg>, rows: Vec<Vec<Piece>>, field: u64
         if i == 2 && field > 0 {
             v.row(tui.Box { width: .Fill }) { mut v =>
                 v.text(" ")
-                draw_text(mut v, "waiting", a.waiting.field, "", less(a.width.to_u64(), 1), field, mut a.waiting_top)
+                draw_text(mut v, "waiting", a.waiting.field, "", wrapped(a.waiting.field, less(a.width.to_u64(), 1)), field, mut a.waiting_top)
             }
         }
         v.row_keyed("waiting:$i", tui.Box { width: .Fill }) { mut v =>

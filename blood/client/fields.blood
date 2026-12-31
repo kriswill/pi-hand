@@ -8,12 +8,13 @@ fn field_room(width: u64) -> u64 { std.num.max(less(width, 1), 1) }
 /// The same up to `most`, which is enough to know how high it is.
 fn rows_up_to(s: tui.TextInputState, width: u64, most: u64) -> u64 { field.count(s.text(), field_room(width), most) }
 
-fn rows_of(s: tui.TextInputState, width: u64) -> u64 { field.wrap(s.text(), field_room(width)).len() }
+fn wrapped(s: tui.TextInputState, width: u64) -> Vec<field.Row> { field.wrap(s.text(), field_room(width)) }
+
+fn rows_of(s: tui.TextInputState, width: u64) -> u64 { wrapped(s, width).len() }
 
 /// Draws the rows in view. `top` is the first of them, also next time.
-fn draw_text(mut v: tui.View<Msg>, key: str, s: tui.TextInputState, hint: str, width: u64, height: u64, mut top: u64) {
+fn draw_text(mut v: tui.View<Msg>, key: str, s: tui.TextInputState, hint: str, rows: Vec<field.Row>, height: u64, mut top: u64) {
     let text = s.text()
-    let rows = field.wrap(text, field_room(width))
     let row = field.row_at(rows, s.caret())
     top = field.scroll(rows.len(), height, row, top)
     let shown = tui.TextInputState.multiline()
@@ -54,10 +55,10 @@ fn draw_rows(mut v: tui.View<Msg>, text: str, rows: Vec<field.Row>, top: u64, he
 }
 
 /// ↑ and ↓ go by what is on screen. False at the first and the last row.
-fn step_row(mut s: tui.TextInputState, code: u32, mods: u8, width: u64) -> bool {
+fn step_row(mut s: tui.TextInputState, code: u32, mods: u8, rows: Vec<field.Row>) -> bool {
     if mods != 0 || (code != terminal.KEY_UP && code != terminal.KEY_DOWN) { return false }
     let text = s.text()
-    let .Some(to) = field.step(text, field.wrap(text, field_room(width)), s.caret(), code == terminal.KEY_UP) else { return false }
+    let .Some(to) = field.step(text, rows, s.caret(), code == terminal.KEY_UP) else { return false }
     let last = s.caret() + 1
     while s.caret() != to && s.caret() != last {
         last = s.caret()

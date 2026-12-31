@@ -16,9 +16,13 @@ struct PromptView {
     anchor: Option<Anchor>,
     pick: Pick,
     undone: bool,
+    /// Its rows, for this text in so many columns.
+    rows: Vec<field.Row>,
+    room: u64,
+    text: str,
 }
 
-fn PromptView.new(at: u64) -> PromptView { PromptView { top: 0, at, look: .None, held: false, anchor: .None, pick: Pick.none(), undone: false } }
+fn PromptView.new(at: u64) -> PromptView { PromptView { top: 0, at, look: .None, held: false, anchor: .None, pick: Pick.none(), undone: false, rows: [], room: 0, text: "" } }
 
 fn most_rows(height: u16) -> u64 { std.num.max(height.to_u64() / 3, 1) }
 
@@ -41,10 +45,23 @@ fn prompt_first(a: App, wrapped: Vec<field.Row>, rows: u64) -> u64 {
 }
 
 /// Rows of the prompt, and how many of them are in view.
-fn prompt_size(a: App) -> (u64, u64) { (rows_of(a.editor, prompt_room(a, a.width)), editor_rows(a, a.height)) }
+fn prompt_size(mut a: App) -> (u64, u64) { (prompt_rows(mut a).len(), editor_rows(a, a.height)) }
+
+/// The rows of the prompt. Kept until the text or the width is another: a text of a megabyte takes
+/// a while, and one key asks for them many times.
+fn prompt_rows(mut a: App) -> Vec<field.Row> {
+    let room = prompt_room(a, a.width)
+    let text = a.editor.text()
+    if a.view.rows.is_empty() || a.view.room != room || a.view.text != text {
+        a.view.rows = wrapped(a.editor, room)
+        a.view.room = room
+        a.view.text = text
+    }
+    a.view.rows.clone()
+}
 
 fn show_prompt_from(mut a: App, top: i64) {
-    let (total, rows) = prompt_size(a)
+    let (total, rows) = prompt_size(mut a)
     a.view.top = std.num.clamp(top, 0, less(total, rows).to_i64()).to_u64()
     a.view.look = .Some((a.editor.caret(), a.editor.text().len()))
 }
@@ -66,7 +83,7 @@ fn thumb_of(total: u64, rows: u64, top: u64) -> (u64, u64) {
 fn prompt_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
     if kind == terminal.MOUSE_PRESS { a.view.held = false }
     if (kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN) && over_prompt(a, row) {
-        let (_, rows) = prompt_size(a)
+        let (_, rows) = prompt_size(mut a)
         // Less than all of a small one, so that nothing is skipped.
         let by = std.num.min(3, std.num.max(less(rows, 1), 1)).to_i64()
         show_prompt_from(mut a, a.view.top.to_i64() + if kind == terminal.MOUSE_SCROLL_UP { -by } else { by })
@@ -74,7 +91,7 @@ fn prompt_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
     }
     if kind == terminal.MOUSE_PRESS && button == 0 && prompt_shows(a) && col + 1 == a.width.to_u64() && row >= a.view.at && row < a.view.at + editor_rows(a, a.height) { a.view.held = true } else if kind != terminal.MOUSE_DRAG || !a.view.held { return false }
     if !prompt_shows(a) { return true }
-    let (total, rows) = prompt_size(a)
+    let (total, rows) = prompt_size(mut a)
     let at = std.num.min(less(row, a.view.at), less(rows, 1))
     show_prompt_from(mut a, (at * less(total, rows) / std.num.max(less(rows, 1), 1)).to_i64())
     true
@@ -83,7 +100,7 @@ fn prompt_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
 /// Alt and a page key.
 fn prompt_page(mut a: App, up: bool) -> bool {
     if !prompt_shows(a) { return false }
-    let (_, rows) = prompt_size(a)
+    let (_, rows) = prompt_size(mut a)
     let by = std.num.max(less(rows, 1), 1).to_i64()
     show_prompt_from(mut a, a.view.top.to_i64() + if up { -by } else { by })
     true

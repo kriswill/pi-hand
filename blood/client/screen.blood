@@ -210,7 +210,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
             a.view.at = r.first_of_prompt(v.height().to_u64())
             if a.waiting.open { draw_draft(a, mut v, editor.to_u16()) } else { draw_prompt(mut a, mut v, editor.to_u16()) }
         }
-        let below = if beside_chat(a) || a.offered.is_some() || a.waiting.open { 0 } else { less(rows_of(a.editor, prompt_room(a, a.width)), a.view.top + editor) }
+        let below = if beside_chat(a) || a.offered.is_some() || a.waiting.open { 0 } else { less(prompt_rows(mut a).len(), a.view.top + editor) }
         if r.frame == 3 { border_across(a, mut v, if shell_prefix(a.editor.text()).is_empty() || a.menu.choosing() || beside_chat(a) { .Dim } else { .Shell }, false, below) }
         if r.keys > 0 { draw_keys(a, mut v, r.keys) }
         for x in r.listed {

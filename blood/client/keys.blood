@@ -447,7 +447,8 @@ fn press(mut a: App, code: u32) -> tui.Action {
 /// A key for the prompt itself.
 fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
     a.view.anchor = .None
-    if step_row(mut a.editor, code, mods, prompt_room(a, a.width)) {
+    let rows: Vec<field.Row> = if code == terminal.KEY_UP || code == terminal.KEY_DOWN { prompt_rows(mut a) } else { [] }
+    if step_row(mut a.editor, code, mods, rows) {
         look(mut a, false)
         return .Redraw
     }

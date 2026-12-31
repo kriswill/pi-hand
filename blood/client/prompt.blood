@@ -23,10 +23,9 @@ fn border_across(a: App, mut v: tui.View<Msg>, color: ink.Ink, up: bool, hidden:
 
 fn draw_prompt(mut a: App, mut v: tui.View<Msg>, rows: u16) {
     let shell = in_shell(a)
-    let room = prompt_room(a, a.width)
-    let wrapped = field.wrap(a.editor.text(), field_room(room))
-    let top = prompt_first(a, wrapped, rows.to_u64())
-    let more = wrapped.len() > rows.to_u64() && prompt_overflows(a)
+    let lines = prompt_rows(mut a)
+    let top = prompt_first(a, lines, rows.to_u64())
+    let more = lines.len() > rows.to_u64() && prompt_overflows(a)
     a.view.top = top
     if frame_rows(a.height) > 1 { border_across(a, mut v, if shell { .Shell } else { .Dim }, true, top) }
     // The cursor stands before the hint, not on its first letter.
@@ -35,14 +34,14 @@ fn draw_prompt(mut a: App, mut v: tui.View<Msg>, rows: u16) {
     v.row(tui.Box { width: .Fill }) { mut v =>
         if !shell { v.rich(.{ width: .Fixed(2) }) { mut v => v.span("› ", mark) } }
         let some = marked(a)
-        if some.is_some() || (looks_around(a) && !field.in_view(wrapped, a.editor.caret(), top, rows.to_u64())) {
+        if some.is_some() || (looks_around(a) && !field.in_view(lines, a.editor.caret(), top, rows.to_u64())) {
             let (from, to) = some ?? (0, 0)
             let plain = styled(a, ink.plain(.Text))
-            draw_rows(mut v, a.editor.text(), wrapped, top, rows.to_u64(), from, to, plain, if a.mono { tui.Style { reverse: true } } else { tui.Style { background: painted(a.palette.selection()), ..plain } })
+            draw_rows(mut v, a.editor.text(), lines, top, rows.to_u64(), from, to, plain, if a.mono { tui.Style { reverse: true } } else { tui.Style { background: painted(a.palette.selection()), ..plain } })
         } else {
-            draw_text(mut v, "prompt", a.editor, hint, room, rows.to_u64(), mut a.view.top)
+            draw_text(mut v, "prompt", a.editor, hint, lines, rows.to_u64(), mut a.view.top)
         }
-        if more { draw_prompt_bar(a, mut v, wrapped.len(), rows.to_u64(), top) }
+        if more { draw_prompt_bar(a, mut v, lines.len(), rows.to_u64(), top) }
     }
 }
 
