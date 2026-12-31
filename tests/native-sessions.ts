@@ -219,6 +219,8 @@ const scenes: Record<string, (lab: Lab) => Promise<void>> = {
       ),
     );
     lab.keys("zzz");
+    // One z is enough for no match. Without this, "zzz" would be gone before it was there.
+    await lab.waitFor("› zzz");
     await lab.waitFor("No matches");
     lab.keys("Escape");
     await lab.waitFor("zzz", true);
