@@ -40,7 +40,7 @@ on:
       - tests/native-status.ts
       - dev/native.ts
       - dev/wasm-*.ts
-      - tests/client-program.ts
+      - dev/client-program.ts
       - dev/native-providers.ts
       - src/config/**
       - tui/filter.ts
@@ -85,7 +85,7 @@ concurrency:
 jobs:
   client:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -227,19 +227,13 @@ jobs:
           blood build wasm_client.client_open @build "$out\client.wasm"
           blood build wasm_pictures.pictures_draw @build "$out\pictures.wasm"
           blood build wasm_sessions.scan_open @build "$out\sessions.wasm"
-      - name: Hold a conversation in Bun
-        if: ${{ !cancelled() }}
-        run: bun tests/native-client.ts "wasm:$env:RUNNER_TEMP\wasm"
-      - name: Hold a conversation in Node
-        if: ${{ !cancelled() }}
-        run: bun tests/native-client.ts "wasm-node:$env:RUNNER_TEMP\wasm"
-      - name: Fork, resume and find files in Bun and Node
+      - name: Hold a conversation in Bun and Node
         if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          bun tests/native-sessions.ts "wasm:$env:RUNNER_TEMP\wasm"
-          bun tests/native-sessions.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+          bun tests/native-client.ts "wasm:$env:RUNNER_TEMP\wasm"
+          bun tests/native-client.ts "wasm-node:$env:RUNNER_TEMP\wasm"
       - name: Survive a failing Pi in Bun and Node
         if: ${{ !cancelled() }}
         run: |
@@ -247,6 +241,27 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           bun tests/native-failures.ts "wasm:$env:RUNNER_TEMP\wasm"
           bun tests/native-failures.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+      - name: Fork, resume and find files in Bun and Node
+        if: ${{ !cancelled() }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          bun tests/native-sessions.ts "wasm:$env:RUNNER_TEMP\wasm"
+          bun tests/native-sessions.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+      - name: Settings, sign-in and resuming in Bun and Node
+        if: ${{ !cancelled() }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          bun tests/native-launch.ts "wasm:$env:RUNNER_TEMP\wasm"
+          bun tests/native-launch.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+      - name: Models, questions, commands and pictures in Bun and Node
+        if: ${{ !cancelled() }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          bun tests/native-inputs.ts "wasm:$env:RUNNER_TEMP\wasm"
+          bun tests/native-inputs.ts "wasm-node:$env:RUNNER_TEMP\wasm"
       - name: Drive the client in blootty
         if: ${{ !cancelled() }}
         run: bun tests/native-blootty.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

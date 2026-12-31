@@ -1,8 +1,10 @@
 // The client module: what it hears, and what it has to say after each call.
 import { join } from "node:path";
 import { objectJSON } from "../src/values.ts";
+import type { JsonObject } from "../src/values.ts";
 import { load } from "./wasm-module.ts";
-import { resume } from "./wasm-scan.ts";
+import type { Blood } from "./wasm-module.ts";
+import { resume, shortFor } from "./wasm-scan.ts";
 
 // As in blood/wasm/client/face.blood.
 export const heard = {
@@ -44,31 +46,55 @@ function split(all: Uint8Array) {
 const now = () => process.hrtime.bigint();
 const none = new Uint8Array();
 
-type Resumed = { path: string; id: string };
-/** `folder` holds the modules. `config` can be asked for again with the session to resume. */
-export function face(folder: string, config: (resumed?: Resumed) => string) {
-  const blood = load(join(folder, "client.wasm"));
-  const encoder = new TextEncoder();
-  const asked = encoder.encode(config());
-  const options = objectJSON(
-    blood.lend(asked, (at) =>
-      blood.told((to, room) =>
-        blood.number("client_options", at, asked.length, to, room),
-      ),
-    ),
+const encoder = new TextEncoder();
+const modules = {
+  client: (folder: string) => load(join(folder, "client.wasm")),
+  sessions: (folder: string) => load(join(folder, "sessions.wasm")),
+};
+/** What one call makes of JSON. */
+function ask(blood: Blood, name: string, request: string) {
+  const given = encoder.encode(request);
+  return blood.lend(given, (at) =>
+    blood.told((to, room) => blood.number(name, at, given.length, to, room)),
   );
-  if (options.why) {
-    throw Error(String(options.why));
+}
+
+export type Resumed = { path: string; id: string };
+/** Reads the options, and finds the session that `--resume` names. */
+export function options(folder: string, config: string) {
+  const found = objectJSON(
+    ask(modules.client(folder), "client_options", config),
+  );
+  if (found.why) {
+    throw Error(String(found.why));
   }
-  // Only here are the names of the files known.
-  const resumed = options.short
-    ? resume(
-        load(join(folder, "sessions.wasm")),
-        String(options.folder),
-        String(options.short),
-      )
-    : undefined;
-  const given = encoder.encode(config(resumed));
+  const sessions = String(found.folder);
+  const short = String(found.short);
+  return {
+    sessions,
+    resumed: short
+      ? resume(modules.sessions(folder), sessions, short)
+      : undefined,
+  };
+}
+/** The command that opens a session again, or nothing if a shell could misread it. */
+export function again(
+  folder: string,
+  sessions: string,
+  session: { file: string; id: string },
+  launch: JsonObject,
+) {
+  const key = shortFor(modules.sessions(folder), sessions, session);
+  return ask(
+    modules.client(folder),
+    "client_again",
+    JSON.stringify({ ...launch, key, file: session.file }),
+  );
+}
+/** One client. */
+export function face(folder: string, config: string) {
+  const blood = modules.client(folder);
+  const given = encoder.encode(config);
   const id = blood.lend(given, (at) =>
     blood.long("client_open", now(), at, given.length),
   );

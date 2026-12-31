@@ -91,6 +91,13 @@ pub fn sessions_match(input: [u8], mut output: [u8]) -> u32 {
     reply(std.json.encode<Match>(m), mut output)
 }
 
+/// The short form of the ID `wanted`, among `names`.
+@export("sessions_short")
+pub fn sessions_short(input: [u8], mut output: [u8]) -> u32 {
+    let .Ok(w) = try std.json.decode_bytes<Wanted>(input) else { return 0 }
+    reply(sessions.short(sessions.keys(w.names), w.wanted), mut output)
+}
+
 fn facts(text: str, size: u64, limit: u64) -> sessions.Facts {
     let s = Scanner { scan: sessions.Scan.new(), rest: std.bytes.Bytes.new(), limit, skips: false }
     let all = std.bytes.of_str(text)

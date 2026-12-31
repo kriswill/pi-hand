@@ -1,4 +1,6 @@
-// What the client module asks for, because WebAssembly has no files and no clipboard.
+// What the client module asks for, because WebAssembly has no files, no other programs and
+// no clipboard.
+import { execFile } from "node:child_process";
 import { existsSync, renameSync, writeFileSync } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -6,10 +8,10 @@ import { dirname, join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import { field, objectJSON } from "../src/values.ts";
 import { readFolder } from "../tui/at-files.ts";
+import { cleanEnv, given, helper, remote } from "./wasm-env.ts";
 import { heard } from "./wasm-face.ts";
 import { nothing, stampOf } from "./wasm-scan.ts";
 import type { Found } from "./wasm-scan.ts";
-import { remote } from "./wasm-start.ts";
 
 const string = (value: unknown) => (typeof value === "string" ? value : "");
 
@@ -49,64 +51,103 @@ function unchanged(path: string, stamp: string) {
     return false;
   }
 }
+/** What a program of ours prints, if it ends well and in time. */
+function printed(command: Array<string>, signal: AbortSignal) {
+  const [program = "", ...args] = command;
+  return new Promise<Found>((found) => {
+    execFile(
+      program,
+      args,
+      {
+        signal,
+        env: cleanEnv(),
+        killSignal: "SIGKILL",
+        maxBuffer: 8_388_608,
+        timeout: 15_000,
+        windowsHide: true,
+      },
+      (error, text) => found(error ? nothing : { ...nothing, ok: true, text }),
+    );
+  });
+}
+async function load(path: string, said: string, signal: AbortSignal) {
+  const { picture } = await import("./wasm-picture.ts");
+  try {
+    const { data, mimeType } = await picture(path, said, signal);
+    return { ...nothing, ok: true, data, mime: mimeType };
+  } catch (error) {
+    return { ...nothing, text: string(field(error, "message")) };
+  }
+}
+
+/** On a thread of its own, which goes when nobody waits for it. */
+function long(module: string, type: string, path: string, signal: AbortSignal) {
+  const { promise, resolve: found } = Promise.withResolvers<Found>();
+  const thread = new Worker(new URL("./wasm-work.ts", import.meta.url), {
+    workerData: { type, path, module },
+  });
+  signal.addEventListener("abort", () => void thread.terminate());
+  thread.once("message", found);
+  thread.once("error", () => found(nothing));
+  thread.once("exit", () => found(nothing));
+  return promise;
+}
 
 type Tell = (kind: number, input: Uint8Array) => void;
 /** `folder` holds the modules. */
 export function asks(folder: string) {
-  const threads = new Set<Worker>();
-  function long(type: string, path: string) {
-    const { promise, resolve: found } = Promise.withResolvers<Found>();
-    const thread = new Worker(new URL("./wasm-work.ts", import.meta.url), {
-      workerData: { type, path, module: join(folder, "sessions.wasm") },
-    });
-    threads.add(thread);
-    thread.once("message", found);
-    thread.once("error", () => found(nothing));
-    thread.once("exit", () => {
-      threads.delete(thread);
-      found(nothing);
-    });
-    return promise;
-  }
-  /** Not every request works in this trial yet. */
-  async function work(
-    type: string,
+  const running = new Map<unknown, AbortController>();
+  const module = join(folder, "sessions.wasm");
+  type Work = (
     path: string,
     text: string,
-  ): Promise<Found> {
-    switch (type) {
-      case "files":
-      case "sessions":
-      case "describe":
-        return long(type, path);
-      case "folder":
-        return done(true, await readFolder(path));
-      case "exists":
-        return done(existsSync(path), await beside(path));
-      case "unchanged":
-        return done(unchanged(path, text));
-      case "save-theme":
-        return done(save("pi-hand-theme.json", text));
-      case "save-model":
-        return done(save("pi-hand-model.json", text));
-      case "copy":
-        return done(await copy(text));
-      default:
-        return nothing;
+    signal: AbortSignal,
+  ) => Found | Promise<Found>;
+  // One that is missing here is not in the trial yet.
+  const works: Partial<Record<string, Work>> = {
+    files: (path, _, signal) => long(module, "files", path, signal),
+    sessions: (path, _, signal) => long(module, "sessions", path, signal),
+    describe: (path, _, signal) => long(module, "describe", path, signal),
+    folder: async (path) => done(true, await readFolder(path)),
+    exists: async (path) => done(existsSync(path), await beside(path)),
+    unchanged: (path, stamp) => done(unchanged(path, stamp)),
+    "save-theme": (_, text) => done(save("pi-hand-theme.json", text)),
+    "save-model": (_, text) => done(save("pi-hand-model.json", text)),
+    copy: async (_, text) => done(await copy(text)),
+    providers: (_, __, signal) => printed(helper(given("PROVIDERS")), signal),
+    updates: (_, quiet, signal) =>
+      printed(helper(given("UPDATES"), ...(quiet ? [quiet] : [])), signal),
+    load,
+  };
+  async function work(id: unknown, ask: unknown) {
+    const [type = "", path = "", text = ""] = ["type", "path", "text"].map(
+      (key) => string(field(ask, key)),
+    );
+    const stop = new AbortController();
+    running.set(id, stop);
+    try {
+      return (await works[type]?.(path, text, stop.signal)) ?? nothing;
+    } catch {
+      return nothing;
+    } finally {
+      running.delete(id);
     }
   }
   return {
     /** Does what a request says. A refusal is an answer too. */
     async answer(request: Uint8Array, tell: Tell) {
       const all = objectJSON(new TextDecoder().decode(request));
-      const ask = field(all, "ask");
-      const [type = "", path = "", text = ""] = ["type", "path", "text"].map(
-        (key) => string(field(ask, key)),
-      );
-      const found = await work(type, path, text).catch(() => nothing);
-      const done = { id: field(all, "id"), ...found, wall: Date.now() };
-      tell(heard.done, new TextEncoder().encode(JSON.stringify(done)));
+      const { id, ask } = all;
+      if (field(ask, "type") === "stop") {
+        return running.get(id)?.abort();
+      }
+      const found = { id, ...(await work(id, ask)), wall: Date.now() };
+      tell(heard.done, new TextEncoder().encode(JSON.stringify(found)));
     },
-    close: () => Promise.all(Array.from(threads, (x) => x.terminate())),
+    close() {
+      for (const stop of running.values()) {
+        stop.abort();
+      }
+    },
   };
 }

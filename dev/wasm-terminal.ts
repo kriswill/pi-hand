@@ -48,6 +48,8 @@ export function openTerminal(hear: {
     stdin.setRawMode(false);
     stdin.setRawMode(true);
     stdout.write(enter + probe);
+    // A client before this one has paused it.
+    stdin.resume();
   }
   function restore() {
     stdout.write(undo + leave);

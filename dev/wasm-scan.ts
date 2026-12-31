@@ -25,7 +25,8 @@ export function samePath(a: string, b: string) {
 /** Changes when the file does. Fails for a link: Pi's own files are not links. */
 export function stampOf(path: string) {
   const info = lstatSync(path, { bigint: true });
-  const real = realpathSync.native(path);
+  // Not the native one: on Windows that also writes out short names such as RUNNER~1.
+  const real = realpathSync(path);
   if (!info.isFile() || info.nlink !== 1n || !samePath(real, path)) {
     throw Error("Not a regular session file");
   }
@@ -67,8 +68,19 @@ export type Found = {
   names: Array<string>;
   nested: Array<string>;
   facts: Array<JsonObject>;
+  text: string;
+  data: string;
+  mime: string;
 };
-export const nothing = { ok: false, names: [], nested: [], facts: [] };
+export const nothing: Found = {
+  ok: false,
+  names: [],
+  nested: [],
+  facts: [],
+  text: "",
+  data: "",
+  mime: "",
+};
 /** A folder that is not there has no sessions. Another one that cannot be read is a failure. */
 function namesIn(folder: string) {
   try {
@@ -137,6 +149,27 @@ export function resume(blood: Blood, folder: string, wanted: string) {
     throw Error(why);
   }
   return { path, id: id ?? "" };
+}
+/** The short ID that finds this very file again, or nothing. */
+export function shortFor(
+  blood: Blood,
+  folder: string,
+  { file, id }: { file: string; id: string },
+) {
+  try {
+    const request = new TextEncoder().encode(
+      JSON.stringify({ names: namesIn(folder), wanted: id }),
+    );
+    const key = blood.lend(request, (at) =>
+      blood.told((to, room) =>
+        blood.number("sessions_short", at, request.length, to, room),
+      ),
+    );
+    return samePath(resume(blood, folder, key).path, file) ? key : "";
+  } catch {
+    // Custom storage: the exact path does as well.
+    return "";
+  }
 }
 function opens(blood: Blood, path: string, id: string) {
   try {

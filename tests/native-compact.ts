@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 import type { NativeTerminal } from "./native-terminal.ts";
-import { program } from "./client-program.ts";
+import { program } from "../dev/client-program.ts";
 import { required } from "./required.ts";
 
 const [client] = process.argv.slice(2);

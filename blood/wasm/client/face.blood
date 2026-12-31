@@ -66,6 +66,12 @@ fn settle(mut f: Face) {
             }
         }
     }
+    for id in f.asked.keys() {
+        if (try f.asked.get(id)).ok() is .Some(ask) && client.given_up(f.app, ask) {
+            let _ = f.asked.remove(id)
+            say_text(mut f, .Ask, "{\"id\":$id,\"ask\":{\"type\":\"stop\"}}")
+        }
+    }
     if f.over { client.forget_pictures(mut f.app) } else if !f.app.places_late() { client.place_pictures(mut f.app) }
     if !f.over { f.app.chat.sample() }
     for line in std.mem.take(mut f.app.chat.outbox) { say_text(mut f, .Pi, "$line\n") }

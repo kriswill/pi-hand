@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PhotonImage } from "@silvia-odwyer/photon-node";
 import { isolatedEnv } from "../tui/platform.ts";
-import { program } from "./client-program.ts";
+import { program } from "../dev/client-program.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 import type { NativeTerminal } from "./native-terminal.ts";
 
@@ -361,10 +361,8 @@ if (!client) {
 const windows = process.platform === "win32";
 // Windows has no such signals.
 const posix = new Set(["asked twice", "output kept", "signals"]);
-// Signing in and Ctrl+Z are not in the trial with WebAssembly yet.
-const missing = new Set(
-  client.startsWith("wasm") ? ["login", "kitty stopped"] : [],
-);
+// Ctrl+Z is not in the trial with WebAssembly yet.
+const missing = new Set(client.startsWith("wasm") ? ["kitty stopped"] : []);
 const names = Object.keys(modes).filter(
   (mode) =>
     !missing.has(mode) &&

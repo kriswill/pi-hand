@@ -312,14 +312,18 @@ fn ask_helper(site: Site, program: Vec<str>, more: Vec<str>, stop: () -> bool) -
 
 /// Only Pi's own code knows them. It reads files and asks no server.
 fn list_providers(site: Site, stop: () -> bool) -> Option<Vec<Provider>> needs { std.sys.Clock, std.sys.Process } {
-    let said = ask_helper(site, site.providers, [], stop)?
+    .Some(providers_in(ask_helper(site, site.providers, [], stop)?))
+}
+
+/// One a line, as dev/native-providers.ts prints them.
+fn providers_in(said: str) -> Vec<Provider> {
     let found: Vec<Provider> = []
     for line in said.lines() {
         let c = std.json.Cursor.new(line)
         let name = string(c, "name")
         if !name.is_empty() { found.push(Provider { name, description: string(c, "description"), aliases: string(c, "aliases"), models: string(c, "models"), args: strings(c, "args") }) }
     }
-    .Some(found)
+    found
 }
 
 /// Answers the slow questions one after another until `jobs` closes.

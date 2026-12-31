@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
-import { program } from "./client-program.ts";
+import { program } from "../dev/client-program.ts";
 import { required } from "./required.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 

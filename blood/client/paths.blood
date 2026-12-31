@@ -9,7 +9,10 @@ fn normal(path: str) -> str { std.path.normalize_in(std.path.host_flavor(), path
 fn above(path: str) -> str { std.path.parent_in(std.path.host_flavor(), path) ?? "" }
 
 /// Where a path leads from `cwd`.
-fn resolved(cwd: str, path: str) -> str { on_drive(cwd, normal(if std.path.is_abs_in(std.path.host_flavor(), path) { path } else { join(cwd, path) })) }
+fn resolved(cwd: str, path: str, windows: bool) -> str {
+    let f = flavor(windows)
+    on_drive(cwd, std.path.normalize_in(f, if std.path.is_abs_in(f, path) { path } else { std.path.join_in(f, cwd, path) }))
+}
 
 /// On Windows `\tmp` is on the drive of the folder that it is named in. Two of them start
 /// a network path.

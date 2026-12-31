@@ -3,6 +3,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { given, remote } from "./wasm-env.ts";
 
 const week = 604_800_000;
 const ahead = (at: number) => -new Date(at).getTimezoneOffset();
@@ -37,33 +38,37 @@ function small(file: string) {
     return "";
   }
 }
-/** The terminal is on another computer, which has the clipboard. */
-export const remote = ({ env } = process) =>
-  env.SSH_CONNECTION !== undefined || env.SSH_TTY !== undefined;
-
-/** `session` and `expected` are the file and the ID that `--resume` means. */
-export function start(
-  args: Array<string>,
-  agent: string,
-  { path, id } = { path: "", id: "" },
-) {
-  const { env } = process;
+/** What changes from one client to the next in the same terminal. */
+export type Round = {
+  argv: Array<string>;
+  /** The session that `--resume` means. */
+  resumed?: { path: string; id: string } | undefined;
+  /** How signing in with Pi ended, if that was the last thing. */
+  signedIn?: boolean | undefined;
+  /** What to ask before Pi starts, or what the user has answered. */
+  ask: string;
+  trust: string;
+};
+export function start({ argv, resumed, signedIn, ask }: Round, agent: string) {
   return JSON.stringify({
     cwd: process.cwd(),
     home: homedir(),
     windows: process.platform === "win32",
-    args,
-    settings: env.PI_HAND_SETTINGS ?? "",
-    extension: env.PI_HAND_EXTENSION ?? "",
-    session: path,
-    expected: id,
-    signed_in: null,
+    args: argv,
+    settings: given("SETTINGS"),
+    extension: given("EXTENSION"),
+    session: resumed?.path ?? "",
+    expected: resumed?.id ?? "",
+    signed_in: signedIn ?? null,
     zones: zones(),
     theme: small(join(agent, "pi-hand-theme.json")),
     model: small(join(agent, "pi-hand-model.json")),
-    ask: env.PI_HAND_ASK_TRUST ?? "",
+    ask,
     remote: remote(),
     forwards: false,
-    env: Object.entries(env).map(([name, value = ""]) => ({ name, value })),
+    env: Object.entries(process.env).map(([name, value = ""]) => ({
+      name,
+      value,
+    })),
   });
 }

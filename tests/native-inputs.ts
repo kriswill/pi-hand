@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { program } from "../dev/client-program.ts";
 import { isolatedEnv } from "../tui/platform.ts";
 import { field, objectJSON } from "../src/values.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
@@ -35,7 +36,7 @@ async function during(
   more: NodeJS.ProcessEnv = {},
 ) {
   const terminal = await nativeTerminal(
-    [client ?? "", "--no-mcp", ...args],
+    [...program(client ?? ""), "--no-mcp", ...args],
     cwd,
     {
       ...isolatedEnv(home, agent),
@@ -100,6 +101,8 @@ async function begin({ keys, waitFor }: NativeTerminal) {
     resolve();
   };
 }
+const lastSays = (text: string) =>
+  JSON.stringify(requests.at(-1) ?? "").includes(text);
 /** What the last request says, in this order, and nothing of the rest. */
 function inOrder(...texts: Array<string>) {
   const said = JSON.stringify(requests.at(-1));
@@ -350,6 +353,10 @@ const scenes: Record<string, () => Promise<void>> = {
       keys("Enter");
       await waitFor("queued", true);
       await waitFor("? for shortcuts");
+      // The list is empty a moment before the last prompt is in a request.
+      for (let n = 0; n < 100 && !lastSays("beta two"); n++) {
+        await Bun.sleep(20);
+      }
       inOrder("gamma three", "alpha one", "beta two");
     });
   },

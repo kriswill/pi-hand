@@ -106,6 +106,22 @@ async function suite(
     throw Error(`${test} failed with ${client}`);
   }
 }
+const together = (
+  tests: Array<string>,
+  client: string,
+  env: Record<string, string>,
+) => Promise.all(tests.map((test) => suite(test, client, env)));
+/** What the modules can do so far. */
+const shared = ["native-client", "native-compact", "native-failures"].concat(
+  "native-sessions",
+  "native-launch",
+  "native-inputs",
+);
+const natives = shared
+  .concat("pi-frames", "native-lists", "native-queue", "native-studio")
+  .concat("native-reading", "native-reload", "native-context", "native-edits")
+  .concat("native-checkpoint", "native-latex", "native-formulas")
+  .concat("native-blootty");
 // The native client is not shipped yet. Hold it to the TypeScript client's rules.
 async function native() {
   const work = mkdtempSync(join(tmpdir(), "hand-native-"));
@@ -120,22 +136,11 @@ async function native() {
     const env = { SCREEN_WASM: screen, BLOOTTY: blootty };
     const folder = join(work, "wasm");
     modules(folder);
-    // They share nothing but the programs.
-    await Promise.all([
-      ...[`wasm:${folder}`, `wasm-node:${folder}`].flatMap((x) => [
-        suite("native-client", x, env),
-        suite("native-compact", x, env),
-        suite("native-failures", x, env),
-        suite("native-sessions", x, env),
-      ]),
-      ...["pi-frames", "native-lists", "native-queue", "native-studio"]
-        .concat("native-client", "native-failures", "native-sessions")
-        .concat("native-launch", "native-reading", "native-reload")
-        .concat("native-inputs", "native-compact", "native-context")
-        .concat("native-edits", "native-checkpoint", "native-latex")
-        .concat("native-formulas", "native-blootty")
-        .map((test) => suite(test, client, env)),
-    ]);
+    // Each group shares nothing but its program. All of them at once would be so slow that
+    // Pi does not start in time.
+    await together(natives, client, env);
+    await together(shared, `wasm:${folder}`, env);
+    await together(shared, `wasm-node:${folder}`, env);
   } finally {
     rmSync(work, { recursive: true });
   }

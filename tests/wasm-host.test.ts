@@ -1,6 +1,16 @@
 // The launcher of the client as WebAssembly, where no module is needed.
 import { expect, test } from "bun:test";
+import {
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { alarm } from "../dev/wasm-alarm.ts";
+import { stampOf } from "../dev/wasm-scan.ts";
 import { zones } from "../dev/wasm-start.ts";
 import { undone } from "../dev/wasm-terminal.ts";
 
@@ -50,5 +60,23 @@ test("the clock's changes agree with the clock", () => {
   for (let at = now - 261 * week; at < now; at += week) {
     const zone = all.findLast(({ from }) => from <= at);
     expect(zone?.ahead).toBe(-new Date(at).getTimezoneOffset());
+  }
+});
+test("a session's stamp changes with it, and a link has none", () => {
+  const folder = mkdtempSync(join(tmpdir(), "hand-stamp-"));
+  try {
+    const file = join(realpathSync(folder), "a.jsonl");
+    writeFileSync(file, "one");
+    const first = stampOf(file);
+    expect(stampOf(file)).toBe(first);
+    writeFileSync(file, "three");
+    expect(stampOf(file)).not.toBe(first);
+    if (process.platform !== "win32") {
+      symlinkSync(file, `${file}.link`);
+      expect(() => stampOf(`${file}.link`)).toThrow();
+    }
+    expect(() => stampOf(folder)).toThrow();
+  } finally {
+    rmSync(folder, { recursive: true });
   }
 });

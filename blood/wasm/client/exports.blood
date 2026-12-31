@@ -97,14 +97,42 @@ struct Options {
 pub fn client_options(config: [u8], mut output: [u8]) -> u32 {
     let said = match try std.json.decode_bytes<Config>(config) {
         .Ok(c) => match try launch.parse(c.args) {
-            .Ok(l) => Options { why: "", short: l.short ?? "", folder: folder(c) }
+            .Ok(l) => Options { why: if l.workspace && c.windows { "--workspace is not supported on Windows." } else { "" }, short: l.short ?? "", folder: folder(c) }
             .Err(e) => Options { why: label.one_line(e.why), short: "", folder: "" }
         }
         .Err(_) => Options { why: "The launcher and the client do not belong together.", short: "", folder: "" }
     }
-    let bytes = std.bytes.of_str(std.json.encode<Options>(said))
+    reply(std.json.encode<Options>(said), mut output)
+}
+
+fn reply(text: str, mut output: [u8]) -> u32 {
+    let bytes = std.bytes.of_str(text)
     if bytes.len() <= output.len() { for i in 0..bytes.len() { output[i] = bytes[i] } }
     bytes.len().to_u32()
+}
+
+@derive(std.Json)
+struct Again {
+    /// How the user started pi-hand, ready for a shell.
+    command: str,
+    /// The short ID that finds this very file, or empty.
+    key: str,
+    file: str,
+    args: Vec<str>,
+    settings: str,
+    windows: bool,
+}
+
+/// The command that opens the session again. Empty if a shell could misread it.
+@export("client_again")
+pub fn client_again(input: [u8], mut output: [u8]) -> u32 {
+    let .Ok(a) = try std.json.decode_bytes<Again>(input) else { return 0 }
+    let .Ok(l) = try launch.parse(a.args) else { return 0 }
+    let .Some(command) = launch.again(a.command, a.key, a.file, a.windows) else { return 0 }
+    let .Some(more) = launch.repeated(l, a.settings, a.windows) else { return 0 }
+    let words: Vec<str> = [command]
+    words.append_cloned(more)
+    reply(std.text.join(words, " "), mut output)
 }
 
 /// Something has happened. Answers how many bytes wait in `client_take`.

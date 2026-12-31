@@ -47,6 +47,9 @@ pub fn request(ask: Ask, sessions_at: str) -> str {
         .ReadFolder { dir } => "{\"type\":\"folder\",\"path\":${quoted(dir)}}"
         .ListSessions { .. } => "{\"type\":\"sessions\",\"path\":${quoted(sessions_at)}}"
         .Describe { file, .. } => "{\"type\":\"describe\",\"path\":${quoted(file)}}"
+        .ListProviders => "{\"type\":\"providers\"}"
+        .CheckUpdates { asked } => "{\"type\":\"updates\",\"text\":${quoted(if asked { "" } else { "--quiet" })}}"
+        .Load { path, said, .. } => "{\"type\":\"load\",\"path\":${quoted(path)},\"text\":${quoted(said)}}"
         .Open { saved } => "{\"type\":\"unchanged\",\"path\":${quoted(saved.path)},\"text\":${quoted(saved.stamp)}}"
         .Fork { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
         .Report { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
@@ -93,6 +96,20 @@ pub struct Done {
     pub facts: Vec<sessions.Facts>,
     /// The time, in milliseconds.
     pub wall: i64,
+    /// What a helper has printed, or why it did not work.
+    pub text: str,
+    /// A picture in Base64, and what kind it is.
+    pub data: str,
+    pub mime: str,
+}
+
+/// Nobody waits for the answer any more, so the launcher can stop.
+pub fn given_up(a: App, ask: Ask) -> bool {
+    match ask {
+        .Load { id, .. } => a.loading != id
+        .ListProviders => a.awaiting != .Providers
+        _ => false
+    }
 }
 
 /// Milliseconds, moved from UTC to the clock of the launcher.
@@ -119,15 +136,15 @@ pub fn done(mut a: App, ask: Ask, d: Done) {
             let saved: Option<Vec<sessions.Saved>> = if ok { .Some(sessions.gather(flavor(a.windows), d.facts, names, a.cwd, current, d.wall, { ms => local_in(zones, ms) })) } else { .None }
             let _ = update(mut a, .Sessions { saved })
         }
-        .ListProviders => { let _ = update(mut a, .Providers { found: .None }) }
-        .CheckUpdates { asked } => { let _ = update(mut a, .Updates { asked, said: .None }) }
+        .ListProviders => { let _ = update(mut a, .Providers { found: if ok { .Some(providers_in(d.text)) } else { .None } }) }
+        .CheckUpdates { asked } => { let _ = update(mut a, .Updates { asked, said: if ok { .Some(d.text.clone()) } else { .None } }) }
         .Describe { session, .. } => {
             let keys = sessions.keys(names)
             let beside: Option<sessions.Facts> = if d.facts.len() > 1 { .Some(d.facts[1].clone()) } else { .None }
             let origin: Option<sessions.Origin> = if d.facts.is_empty() { .None } else { sessions.origin_of(flavor(a.windows), d.facts[0], beside, keys) }
             let _ = update(mut a, .Described { session: session.clone(), short: sessions.short(keys, session), origin })
         }
-        .Load { id, look, owner, .. } => { let _ = update(mut a, .Loaded { id, look, owner: owner.clone(), found: .Err("Not in this trial yet.") }) }
+        .Load { id, look, owner, said, .. } => { let _ = update(mut a, .Loaded { id, look, owner: owner.clone(), found: if ok { .Ok(chat.Staged.new(d.data.clone(), d.mime, said)) } else { .Err(d.text.clone()) } }) }
         .OnFile { .. } => fault(mut a, "Not in this trial yet.")
         .Draw { .. } | .DrawMaths { .. } => {}
     }
