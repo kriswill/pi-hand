@@ -14,12 +14,15 @@ const enter = [
 // What it can do. The answers arrive as input, and the client reads them.
 const probe =
   "\u001bP+q524742\u001b\\\u001b[>q\u001b]11;?\u001b\\\u001b[?2031$p\u001b[?2027$p\u001b[?1016$p\u001b[?2026$p\u001b[?u\u001b[c";
-const leave = [
+// First what makes the terminal talk, and once it is quiet the shell's screen.
+const hush = [
   "\u001b[?2048l",
   "\u001b[?1006l",
   "\u001b[?1003l",
   "\u001b[?2004l",
   "\u001b[?1004l",
+].join("");
+const leave = [
   "\u001b[?2026l\u001b]8;;\u001b\\\u001b[0m\u001b[?25h",
   "\u001b[r\u001b[?1049l",
 ].join("");
@@ -37,37 +40,82 @@ function size({ columns, rows } = process.stdout) {
   return bytes;
 }
 
+/** Takes what is still on its way, such as moves of the mouse. The shell would print it. A
+ * terminal answers the question after all that, but herdr can answer for one that is far
+ * away, so it also has to be quiet for a moment. */
+function settled({ stdin, stdout } = process) {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  let said = "";
+  let quiet: NodeJS.Timeout | undefined;
+  function hear(bytes: Uint8Array) {
+    said = (said + Buffer.from(bytes).toString("latin1")).slice(-256);
+    if (said.split("\u001b[?").some((x) => /^[\d;]*c/u.test(x))) {
+      clearTimeout(quiet);
+      quiet = setTimeout(resolve, 80);
+    }
+  }
+  const late = setTimeout(resolve, 500);
+  stdin.on("data", hear).once("end", resolve);
+  stdout.write("\u001b[c");
+  return promise.finally(() => {
+    clearTimeout(quiet);
+    clearTimeout(late);
+    stdin.off("data", hear).off("end", resolve);
+  });
+}
+
+/** Has the terminal, and gives it back. */
+function tenant({ stdin, stdout } = process) {
+  let undo = "";
+  return {
+    open() {
+      undo = "";
+      // After a stop the shell may have changed it, and only a change is passed on.
+      stdin.setRawMode(false);
+      stdin.setRawMode(true);
+      stdout.write(enter + probe);
+      // A client before this one has paused it.
+      stdin.resume();
+    },
+    modes(bytes: Uint8Array) {
+      undo = undone(new TextDecoder().decode(bytes)) + undo;
+      stdout.write(bytes);
+    },
+    /** At once. */
+    restore() {
+      stdout.write(undo + hush + leave);
+      stdin.setRawMode(false);
+    },
+    /** Once nothing more comes from it. */
+    async giveBack() {
+      stdout.write(undo + hush);
+      await settled();
+      stdout.write(leave);
+      stdin.setRawMode(false);
+    },
+  };
+}
+
 export type Terminal = ReturnType<typeof openTerminal>;
 export function openTerminal(hear: {
   tell: (kind: number, input?: Uint8Array) => void;
   gone: () => void;
 }) {
   const { stdin, stdout } = process;
-  let undo = "";
+  const own = tenant();
+  const restore = () => own.restore();
   /** The shell has the terminal. All is drawn anew after that, so nothing is kept. */
   let away = false;
-  const keys = (bytes: Uint8Array) => hear.tell(heard.keys, bytes);
+  const keys = (bytes: Uint8Array) =>
+    void (away || hear.tell(heard.keys, bytes));
   const measure = () => hear.tell(heard.size, size());
-  function open() {
-    // After a stop the shell may have changed it, and only a change is passed on.
-    stdin.setRawMode(false);
-    stdin.setRawMode(true);
-    stdout.write(enter + probe);
-    // A client before this one has paused it.
-    stdin.resume();
-  }
-  function restore() {
-    stdout.write(undo + leave);
-    stdin.setRawMode(false);
-  }
   const job = stopper({
     leave() {
       away = true;
-      restore();
+      return own.giveBack();
     },
     enter() {
-      undo = "";
-      open();
+      own.open();
       away = false;
       hear.tell(heard.resumed);
       measure();
@@ -75,12 +123,18 @@ export function openTerminal(hear: {
       process.kill(process.pid, "SIGWINCH");
     },
   });
-  function close() {
+  /** `now`: the next client takes it over. */
+  async function close(now: boolean) {
     stdin.off("data", keys).off("end", hear.gone);
     stdout.off("resize", measure);
+    away = true;
     job.close();
+    if (now || stdin.readableEnded || stdin.destroyed) {
+      own.restore();
+    } else {
+      await own.giveBack();
+    }
     process.off("exit", restore);
-    restore();
     stdin.pause();
   }
   stdin.on("data", keys).on("end", hear.gone);
@@ -90,15 +144,14 @@ export function openTerminal(hear: {
   // They can stay: a terminal that has gone may say so more than once.
   stdin.on("error", hear.gone);
   stdout.on("error", hear.gone);
-  open();
+  own.open();
   return {
     write: (bytes: Uint8Array) => away || stdout.write(bytes),
     /** Switches modes on, until the terminal is given back. */
     modes(bytes: Uint8Array) {
       // The terminal is asked again after a stop.
       if (!away) {
-        undo = undone(new TextDecoder().decode(bytes)) + undo;
-        stdout.write(bytes);
+        own.modes(bytes);
       }
     },
     stop: job.stop,

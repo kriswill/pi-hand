@@ -107,8 +107,12 @@ const passing = (open: Open): Array<[number, Act]> => [
 ];
 
 type Helper = { close: () => Promise<number> | undefined | void };
-const allClosed = ({ pi }: Open, ...helpers: Array<Helper>) =>
-  Promise.allSettled([pi?.stop(), ...helpers.map((x) => x.close())]);
+const allClosed = (open: Open, now: boolean, ...helpers: Array<Helper>) =>
+  Promise.allSettled([
+    open.terminal?.close(now),
+    open.pi?.stop(),
+    ...helpers.map((x) => x.close()),
+  ]);
 
 const draw = async (pictures: Gallery, request: Uint8Array, tell: Tell) =>
   tell(heard.drawn, await pictures.make("pictures_draw", request));
@@ -129,8 +133,8 @@ export function run(folder: string, round: Round) {
       over = true;
       bell.off();
       outside.stop();
-      open.terminal?.close();
-      void allClosed(open, pictures, errands).then(() =>
+      const now = typeof bye !== "string" && bye.why === "reload";
+      void allClosed(open, now, pictures, errands).then(() =>
         typeof bye === "string" ? reject(Error(bye)) : resolve(bye),
       );
     }

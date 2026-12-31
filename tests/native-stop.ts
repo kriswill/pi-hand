@@ -103,6 +103,43 @@ async function stopped(key: string) {
     await removeFolder(home);
   }
 }
+/** The terminal is far away: it still reports the mouse after it was told to stop. */
+async function lateMouse({ keys, raw, waitFor }: Shown, key: string) {
+  const from = raw().length;
+  keys(key);
+  for (let i = 0; i < 400 && !raw().includes("\u001b[?1003l", from); i += 1) {
+    await Bun.sleep(5);
+  }
+  for (let i = 0; i < 6; i += 1) {
+    await Bun.sleep(10);
+    keys(`\u001b[<35;${13 + i};8M`);
+  }
+  keys("\u001b[?62;22c");
+  await waitFor("SHELL>");
+  await Bun.sleep(200);
+  assert.doesNotMatch(raw().slice(from), /\[<35;|62;22c/u, "the shell got it");
+}
+async function moving() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-stop-")));
+  const shell = ["/bin/bash", "--norc", "--noprofile", "-i"];
+  const terminal = await open(shell, home, "refuse");
+  const { keys, waitFor } = terminal;
+  try {
+    await waitFor("SHELL>");
+    keys(command, "Enter");
+    await waitFor("? for shortcuts");
+    await lateMouse(terminal, "\u001a");
+    keys("fg", "Enter");
+    await waitFor("? for shortcuts");
+    await lateMouse(terminal, "C-c");
+    keys("echo ended $?", "Enter");
+    await waitFor("ended 0");
+  } finally {
+    process.kill(terminal.pid, "SIGKILL");
+    await terminal.close();
+    await removeFolder(home);
+  }
+}
 /** Waits for a whole frame with this. In half of one the emulators can disagree, and here
  * the next is always on its way. */
 async function drawn({ screen }: Shown, mark: string) {
@@ -151,6 +188,12 @@ if (process.platform === "win32") {
   console.log("Windows stops no programs.");
 } else {
   // As a byte, and by the Kitty keyboard protocol.
-  await Promise.all([stopped("\u001a"), stopped("\u001b[122;5u"), talking()]);
+  await Promise.all([
+    stopped("\u001a"),
+    stopped("\u001b[122;5u"),
+    talking(),
+    // Blood's own host does not wait for that yet.
+    ...(client.startsWith("wasm") ? [moving()] : []),
+  ]);
   console.log("Ctrl+Z: back to the shell and on again passed.");
 }

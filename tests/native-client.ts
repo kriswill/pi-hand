@@ -158,7 +158,8 @@ try {
   // The saved session comes back without asking the model again.
   await terminal.close();
   terminal = await nativeTerminal(command, cwd, env);
-  await terminal.waitFor("Tool finished");
+  // With the time of each run, which has left the older ones no room on this screen.
+  await terminal.waitFor(/const answer = 42;[^]*✓ Worked for \d/u);
   await terminal.waitFor("? for shortcuts");
   assert.equal(requests.length, 5);
   await quit();
