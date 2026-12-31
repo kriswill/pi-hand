@@ -310,14 +310,7 @@ fn heading(items: Vec<str>, tail: str, width: u64) -> Vec<Piece> {
     [piece("──", .Dim), piece("$title ", .Accent), piece(std.text.repeat("─", fill), .Dim), piece(end, .Dim)]
 }
 
-/// What the list may use: what the window has left beside the conversation's last row, and
-/// not much more than half of it.
-fn list_room(a: App, width: u16, height: u16) -> u64 {
-    let others = usual_rows(a, height) + key_rows(a, width.to_u64(), height.to_u64()) + passing_rows(a, width, height)
-    std.num.min(less(height.to_u64(), others + 1), 1 + std.num.max(LEAST, height.to_u64() / 2))
-}
-
-fn list_fits(a: App, width: u16, height: u16) -> bool { width >= 32 && height >= 10 && list_room(a, width, height) >= LEAST }
+fn list_fits(a: App, width: u16, height: u16) -> bool { width >= 32 && height >= 10 && room_for(a, .List, width, height) >= LEAST }
 
 /// All rows of it, for this window. Notes what is where for the mouse.
 fn compose_list(mut a: App, width: u16, height: u16) -> Vec<Vec<Piece>> {
@@ -327,7 +320,7 @@ fn compose_list(mut a: App, width: u16, height: u16) -> Vec<Vec<Piece>> {
         let done = if a.queue.here.blocked() { "Esc done, stays held" } else { "Esc done" }
         return [[piece(phrases([if kept { "Esc close, keep edit" } else { done }, "enlarge to edit"], wide), .Accent)]]
     }
-    let room = list_room(a, width, height)
+    let room = room_for(a, .List, width, height)
     if a.waiting.editing { compose_edit(a, wide, room) } else { compose_rows(mut a, wide, room) }
 }
 
@@ -452,7 +445,7 @@ fn compose_edit(a: App, wide: u64, _room: u64) -> Vec<Vec<Piece>> {
 }
 
 /// The rows of the text that is being edited.
-fn field_height(a: App, width: u16, height: u16) -> u64 { if a.waiting.editing && list_fits(a, width, height) { std.num.clamp(rows_of(a.waiting.field, less(width.to_u64(), 1)), 1, less(list_room(a, width, height), 5)) } else { 0 } }
+fn field_height(a: App, width: u16, height: u16) -> u64 { if a.waiting.editing && list_fits(a, width, height) { std.num.clamp(rows_of(a.waiting.field, less(width.to_u64(), 1)), 1, less(room_for(a, .List, width, height), 5)) } else { 0 } }
 
 fn draw_list(mut a: App, mut v: tui.View<Msg>, rows: Vec<Vec<Piece>>, field: u64) {
     for i in 0..rows.len() {

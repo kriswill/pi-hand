@@ -236,7 +236,7 @@ fn offer_rows(a: App, width: u64) -> Vec<str> {
     out
 }
 
-fn offer_fits(a: App, width: u16, high: u16) -> bool { width >= 42 && offer_rows(a, width.to_u64()).len().to_i64() <= high.to_i64() - 4 - (badge_rows(a) + edit_rows(a)).to_i64() }
+fn offer_fits(a: App, width: u16, high: u16) -> bool { width >= 42 && offer_rows(a, width.to_u64()).len() <= room_for(a, .Offer, width, high) }
 
 /// Only its own keys answer, and only once all of the path can be seen.
 fn offer_key(mut a: App, ev: terminal.Event) {
@@ -327,9 +327,7 @@ fn thumb_room(a: App) -> Room { Room { width: std.num.max(a.width.to_u64(), 6) -
 /// Which prepared picture stands above the prompt. A small window has no room for one.
 fn thumb(a: App) -> Option<u64> {
     if a.offered.is_some() || beside_chat(a) || hidden(a) { return .None }
-    // With a list, a long draft and some of the history.
-    let taken = editor_rows(a, a.height) + THUMB + if a.menu.active() { 13 } else { 7 }
-    if a.height.to_u64() < std.num.max(taken, 16) { return .None }
+    if room_for(a, .Thumb, a.width, a.height) < THUMB { return .None }
     let key = thumb_key(a)?
     a.pictures.find_index { p => p.key == key && p.rows > 0 && p.rows <= THUMB && p.columns + 4 <= a.width.to_u64() }
 }

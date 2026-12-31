@@ -57,9 +57,7 @@ fn working_text(phase: str, seconds: u64, t: chat.Tokens, width: u64, stops: boo
 fn working_rows(a: App, height: u16) -> u64 {
     if !a.chat.working() || a.ended.is_some() || height < 5 { return 0 }
     let usual = 1 + (if height >= 10 { 1 } else { 0 }) + (if height >= 14 { 1 } else { 0 })
-    // What has to be read before it can be answered comes first.
-    let first = if beside_chat(a) { panel_height(a, a.width).to_u64() } else if a.offered.is_some() { offer_rows(a, a.width.to_u64()).len() + badge_rows(a) + edit_rows(a) } else { return usual }
-    std.num.min(usual, less(height.to_u64(), first + frame_rows(height) + 1))
+    std.num.min(usual, room_for(a, .Working, a.width, height))
 }
 
 fn draw_working(a: App, mut v: tui.View<Msg>, rows: u64) {

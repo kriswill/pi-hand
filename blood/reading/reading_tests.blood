@@ -24,3 +24,22 @@ test "icons of a font are text, not colors" {
     x.text("An icon \u{f0012} and \u{f0010} end")
     assert x.out == ink.Styled.of("An icon \u{f0012} and \u{f0010} end", .Text)
 }
+
+test "a formula in what is code shows as it was written" {
+    for src in ["text\n    ```\n    1. $$$$\nw\n$$$$\n", "\\[\nq\n\\]\n        - $$$$\nw\n$$$$\n", "\\[ y \\]\n    1. \\[\nq\n\\]\n1.   "] {
+        let shown = ""
+        for sheet in reply(src, 80, { _ => true }, false, src, false, false) { for r in sheet.rows { shown.push("${r.text()}\n") } }
+        assert !has_stand_in(shown) && shown.contains("w") == src.contains("w")
+    }
+}
+
+test "a formula in an item needs no indentation, and one before a list that has just begun stays" {
+    for src in ["- $$$$\nw\n$$$$\n", "1. \\[\nw\n\\]\n", "$$$$\nw\n$$$$\n- ", "\\[\nw\n\\]\n-   \n", "\\[\nw\n\\]\nwhere y\n---\n"] {
+        assert without_displays(src).1.len() == 1
+        let shown = ""
+        for sheet in reply(src, 80, { _ => true }, false, src, false, false) { for r in sheet.rows { shown.push("${r.text()}\n") } }
+        assert shown.contains("w") && !shown.contains("$$") && !shown.contains("[")
+    }
+    // Code in an item, and a list of its own.
+    assert without_displays("-     $$$$\nw\n$$$$\n").1.is_empty() && without_displays("- \\[\n- b\n\\]").1.len() < 2
+}

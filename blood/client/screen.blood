@@ -150,9 +150,6 @@ fn arrange(mut a: App, width: u16, height: u16) -> Rows {
     move rows
 }
 
-/// Where a list of the menu, its place and the status have to fit.
-fn menu_room(a: App, height: u16) -> u64 { less(height.to_u64(), editor_rows(a, height) + staged_rows(a) + passing_rows(a, a.width, height) + foot_rows(height)) }
-
 /// What the list of the waiting prompts takes above the prompt.
 fn waiting_rows(mut a: App, width: u16, height: u16) -> u64 {
     if beside_chat(a) || !a.waiting.open { return 0 }
@@ -172,6 +169,9 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
     if a.chat.asked.clone() is .Some(q) && q.kind != .Model { return draw_question(mut a, mut v, q) }
     let r = arrange(mut a, v.width(), v.height())
     let (editor, working) = (r.editor, r.working)
+    a.thumb_at = if r.staged > 1 { r.history + r.above() + r.notice } else { 0 }
+    a.noticed = r.notice > 0
+    a.plays = r.edits > 0
     // The working line follows the last row of a short conversation.
     let content = if working > 0 { std.num.min(a.rows, a.list.total_rows()) } else { a.rows }
     let shown = a.list.visible_range(a.rows, 0)
@@ -186,7 +186,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
         }
         draw_working(a, mut v, working)
         if content < a.rows { v.col(tui.Box { width: .Fill, height: .Fixed((a.rows - content).to_u16()) }) { _ => } }
-        draw_edit(a, mut v)
+        if r.edits > 0 { draw_edit(a, mut v) }
         if !beside_chat(a) {
             if a.waiting.open {
                 a.waiting.at = r.first_waiting()
@@ -197,7 +197,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
                 draw_badge(a, mut v)
             }
         }
-        draw_notice(a, mut v)
+        if r.notice > 0 { draw_notice(a, mut v) }
         if beside_chat(a) {
             draw_panel(mut a, mut v)
         } else if a.offered.is_some() {
@@ -206,7 +206,7 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
             let rows: Vec<str> = if offer_fits(a, v.width(), v.height()) { offer_rows(a, v.width().to_u64()) } else { ["Resize to review path. Esc cancels."] }
             for r in rows { v.rich(.{ width: .Fill }) { mut v => v.span(r, accent) } }
         } else {
-            draw_staged(mut a, mut v)
+            if r.staged > 0 { draw_staged(mut a, mut v) }
             a.view.at = r.first_of_prompt(v.height().to_u64())
             if a.waiting.open { draw_draft(a, mut v, editor.to_u16()) } else { draw_prompt(mut a, mut v, editor.to_u16()) }
         }
@@ -244,7 +244,7 @@ fn unusual(a: App) -> str {
     let command = !prefix.is_empty() && !a.menu.choosing()
     if command && a.ended.is_none() && a.chat.shell.is_none() && !beside_chat(a) && a.offered.is_none() && a.loading == 0 && a.chat.hint.is_empty() { return shell_hint(prefix, std.num.max(less(a.width.to_u64(), 4), 1)) }
     if a.sending.is_some() { return "Looking for clipboards…" }
-    if notice_rows(a, a.height) == 0 && !notice(a).is_empty() { return notice(a) }
+    if !a.noticed && !notice(a).is_empty() { return notice(a) }
     if a.queue.pending() && !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.reload is .Some(why) && reload_waits(a) is .Some(what) && what != "a pause in typing" { return "$why · reload waits for $what" }
     if a.ended.is_some() { return "Pi stopped · $quit" }

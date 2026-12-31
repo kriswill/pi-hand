@@ -84,32 +84,78 @@ fn before_text(holds: Vec<Holds>) -> str {
     out
 }
 
-/// Whether a line means something else once no paragraph is before it: then it would be code, a
-/// list or a line across, or would leave the quote or the item that it goes on with.
-fn needs_paragraph(line: str, holds: Vec<Holds>) -> bool {
+/// What is left of a line in all of these, and whether it leaves one of them.
+fn inside_all(line: str, holds: Vec<Holds>) -> (Rest, bool) {
     let r = Rest.of(line, 0)
-    let left = false
-    for h in holds { if r.inside(h) is .Some(x) { r = x } else {
-        left = true
-        break
-    } }
-    let n = r.lead()
-    if n == r.text.len() { return false }
-    let text = r.text[n..].clone()
-    if n >= 4 || is_underline(text) { return true }
-    match r.item() { .Some(x) => !x.1, .None => left && !(text.starts_with(">") || opens_fence(text) || is_heading(text) || is_across(text)) }
+    for h in holds { if r.inside(h) is .Some(x) { r = x } else { return (r, true) } }
+    (r, false)
 }
 
-/// The lines from `i` on that go on with all of these, without what stands before their text.
-/// Up to a code block, which no formula has in it.
-fn lines_inside(lines: Vec<str>, i: u64, holds: Vec<Holds>, first: str) -> Vec<str> {
-    let out: Vec<str> = [first.clone()]
-    for n in i + 1..lines.len() {
-        let r = Rest.of(lines[n], 0)
-        for h in holds { if r.inside(h) is .Some(x) { r = x } else { return out } }
-        let lead = r.lead()
-        if opens_fence(r.text[lead..]) || (lead >= 4 && lead < r.text.len() && label.is_blank(out[out.len() - 1])) { return out }
-        out.push(r.text.clone())
-    }
-    out
+/// The same words, without what starts a list, a quote or the like.
+fn literal(text: str) -> str {
+    let n: u64 = 0
+    while n < text.len() && std.text.is_ascii_digit(text.byte(n)) { n += 1 }
+    "${text[..n]}\\${text[n..]}"
 }
+
+/// The line after a formula that becomes a block. It may have gone on with the paragraph of the
+/// formula, and then needs its place and its meaning without that. None if it cannot have them.
+fn after_block(line: str, holds: Vec<Holds>) -> Option<str> {
+    let (r, left) = inside_all(line, holds)
+    let n = r.lead()
+    if n == r.text.len() { return .Some(line.clone()) }
+    let text = r.text[n..].clone()
+    let fence = opens_fence(text) || is_tag("$text ", 0, "<pre")
+    let starts = is_across(text) || text.starts_with(">") || is_heading(text)
+    let item = r.item()
+    if n >= 4 {
+        if fence { return .None }
+        return .Some("${before_text(holds)}${if starts || item.is_some() || is_underline(text) { literal(text) } else { text }}")
+    }
+    if starts || fence { return .Some(line.clone()) }
+    // It makes a heading of the formula.
+    if is_underline(text) { return .None }
+    if item is .Some(x) { return .Some(if left || x.1 { line.clone() } else { "${line[..line.len() - text.len()]}${literal(text)}" }) }
+    .Some(if left { "${before_text(holds)}$text" } else { line.clone() })
+}
+
+/// The formula by itself that starts there: how many lines it takes, and what it says if it can
+/// stand in a block. None if it has no end in its paragraph.
+fn formula_inside(lines: Vec<str>, i: u64, holds: Vec<Holds>, first: str) -> Option<(u64, Option<str>)> {
+    let close = if first.starts_with("$$$$") { "$$$$" } else { "\\]" }
+    let body = ""
+    let blank = false
+    for n in 0..std.num.min(lines.len() - i, TALLEST) {
+        let line = first[2..].clone()
+        if n > 0 {
+            let (r, left) = inside_all(lines[i + n], holds)
+            line = r.text.clone()
+            let text = label.trim_start(line)
+            let empty = text.is_empty()
+            if opens_fence(text) || is_heading(text) || is_across(text) || (line.contains("|") && is_delimiter_row(line)) { return .None }
+            // From the edge it goes on with a line, and with nothing else.
+            if left && (empty || blank || text.starts_with(">") || r.item().is_some()) { return .None }
+            if blank && r.lead() >= 4 { return .None }
+            // A blank line stands only next to its marks.
+            if blank && !empty && !label.is_blank(body) && !text.starts_with(close) { return .None }
+            blank = empty
+            body.push("\n")
+        }
+        if closing(line, close, 0) is .Some(end) {
+            body.push(line[..end])
+            let tex = label.trim(body).clone()
+            if tex.is_empty() { return .None }
+            let after = label.trim(line[end + 2..]).clone()
+            // The end of a sentence may be a part of it.
+            if after.len() == 1 && ".,;:!?".contains(after) { tex.push(after) } else if !after.is_empty() { return .Some((n + 1, .None)) }
+            return .Some((n + 1, .Some(tex)))
+        }
+        // Two dollars also stand in a sentence.
+        if n == 0 && close == "$$$$" && !label.is_blank(line) && !like_math(line) { return .None }
+        body.push(line)
+    }
+    .None
+}
+
+/// More lines than that no formula has.
+const TALLEST: u64 = 200

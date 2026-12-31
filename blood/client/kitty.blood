@@ -199,9 +199,8 @@ fn spots(a: App) -> Vec<(u64, Spot)> {
         let to = std.num.min(top + rows, a.rows)
         if to > from { out.push((i, Spot { line: (from + 1).to_u64(), skip: (from - top).to_u64(), rows: (to - from).to_u64() })) }
     }
-    if thumb(a) is .Some(p) {
-        // Right below the history.
-        out.push((ABOVE, Spot { line: (a.rows + 1).to_u64(), skip: 0, rows: a.pictures[p].rows }))
+    if a.thumb_at > 0 && thumb(a) is .Some(p) {
+        out.push((ABOVE, Spot { line: a.thumb_at + 1, skip: 0, rows: a.pictures[p].rows }))
     }
     out
 }

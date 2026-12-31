@@ -125,7 +125,7 @@ fn close_unseen(mut a: App, width: u16, height: u16) {
         a.formula = .None
         return
     }
-    let seen = can_pop_up(a) && (a.machines.is_some() || formula_at(a).is_some()) && a.menu.rows(width.to_u64(), menu_room(a, height)).any { r => r.selected }
+    let seen = can_pop_up(a) && (a.machines.is_some() || formula_at(a).is_some()) && a.menu.rows(width.to_u64(), room_for(a, .Menu, a.width, height)).any { r => r.selected }
     if !seen { leave_list(mut a) }
 }
 

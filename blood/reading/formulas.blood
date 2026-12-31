@@ -203,16 +203,17 @@ fn has_table(s: str) -> bool {
     false
 }
 
-/// The text of the lines from `i` on that belong to what the first is in.
-fn within_margin(lines: Vec<str>, i: u64, m: Margin) -> Vec<str> {
+/// The text of the lines from `i` up to `to` that belong to what the first is in.
+fn within_margin(lines: Vec<str>, i: u64, to: u64, m: Margin) -> Vec<str> {
     let out: Vec<str> = [lines[i][m.end..].clone()]
-    for n in i + 1..lines.len() {
+    for n in i + 1..to {
         let line = lines[n].clone()
         let own = margin(line)
         if m.quotes > 0 && own.quotes < m.quotes { break }
         let lead = line.len() - label.trim_start(line).len()
-        if m.item && !label.is_blank(line) && (lead < 2 || (lead < m.column && label.is_blank(lines[n - 1]))) { break }
-        if m.lazy && (own.item || (!label.is_blank(line) && lead < 2 && label.is_blank(lines[n - 1]))) { break }
+        // Without a blank line before it, a line goes on with an item also from the edge.
+        if m.item && !label.is_blank(line) && ((lead < m.column && label.is_blank(lines[n - 1])) || (lead < 2 && (own.item || own.quotes > m.quotes || starts_block(line[lead..])))) { break }
+        if m.lazy && (own.item || (lead < 4 && is_heading(line[lead..])) || (!label.is_blank(line) && lead < 2 && label.is_blank(lines[n - 1]))) { break }
         // Code and tables are parts of their own, whatever is around them.
         if !m.item && m.quotes == 0 && n + 1 < lines.len() && (line.contains("|") || lines[n + 1].contains("|")) && is_delimiter_row(lines[n + 1]) { break }
         if !m.item && m.quotes == 0 && lead < 4 && (line[lead..].starts_with("```") || line[lead..].starts_with("~~~")) { break }
@@ -269,6 +270,9 @@ fn rows_in(s: str) -> Vec<str> {
     out
 }
 
+/// What ends an item where it stands left of its text.
+fn starts_block(text: str) -> bool { opens_fence(text) || is_heading(text) || is_across(text) }
+
 fn opens_fence(text: str) -> bool { (text.starts_with("```") && !label.trim_marks(text, "`").contains("`")) || text.starts_with("~~~") }
 
 fn fence_of(text: str) -> str {
@@ -304,6 +308,30 @@ fn indentation(line: str) -> u64 {
     n
 }
 
+/// The next line that ends with a mark. Kept, so that a long reply is gone through once and not
+/// for every formula.
+struct Ahead { dollars: u64, bracket: u64 }
+
+/// Behind the last line that the formula in line `i` can have: all, if its end is not there yet.
+fn Ahead.end(mut x: Ahead, lines: Vec<str>, i: u64, text: str) -> u64 {
+    let dollars = text.starts_with("$$$$")
+    let mark = if dollars { "$$$$" } else { "\\]" }
+    if label.trim(text[2..]).ends_with(mark) { return i + 1 }
+    let n = std.num.max(if dollars { x.dollars } else { x.bracket }, i + 1)
+    while n < lines.len() && !label.trim(lines[n]).ends_with(mark) { n += 1 }
+    if dollars { x.dollars = n } else { x.bracket = n }
+    std.num.min(n + 1, lines.len())
+}
+
+/// Whether the paragraph from there on ends with the line that makes it a heading.
+fn heading_below(lines: Vec<str>, i: u64) -> bool {
+    for n in i..lines.len() {
+        if label.is_blank(lines[n]) { return false }
+        if is_underline(label.trim_start(lines[n])) { return true }
+    }
+    false
+}
+
 /// The reply with a line for each formula that stands by itself, and these.
 fn without_displays(src: str) -> (str, Vec<Display>) {
     let found: Vec<Display> = []
@@ -318,6 +346,7 @@ fn without_displays(src: str) -> (str, Vec<Display>) {
     let hopeless = false
     let last_end: u64 = 0
     for n in 0..lines.len() { if label.trim(lines[n]).ends_with("$$$$") { last_end = n } }
+    let ahead = Ahead { dollars: 0, bracket: 0 }
     let i: u64 = 0
     while i < lines.len() {
         let m = margin(lines[i])
@@ -326,6 +355,12 @@ fn without_displays(src: str) -> (str, Vec<Display>) {
         // A line at the edge after a blank one is out of the list.
         let after_blank = i == 0 || label.is_blank(lines[i - 1])
         if fence.is_none() && !m.item && !text.is_empty() && m.spaces == 0 && after_blank { listed = false }
+        // So far in, it is code, or goes on with a paragraph.
+        if m.item && !listed && indentation(lines[i]) >= 4 {
+            out.push(lines[i].clone())
+            i += 1
+            continue
+        }
         if fence.is_none() && m.item {
             column = if listed { std.num.min(column, m.end) } else { m.end }
             outer = if listed { std.num.min(outer, m.outer) } else { m.outer }
@@ -334,13 +369,15 @@ fn without_displays(src: str) -> (str, Vec<Display>) {
             if x.at(lines[i]) == .Ends { fence = .None }
         } else if opens_fence(text) && (m.spaces < 4 || listed) {
             fence = .Some(Fence.of(m, text, if listed { (column, outer) } else { (0, 0) }))
-        } else if (m.spaces < 4 || listed) && found.len() < MOST && (text.starts_with("\\[") || (text.starts_with("$$$$") && !hopeless)) {
+        } else if (m.spaces < 4 || (listed && !m.item && !(after_blank && m.spaces >= column + 4))) && found.len() < MOST && (text.starts_with("\\[") || (text.starts_with("$$$$") && !hopeless)) {
             // Where no end comes any more, all that is left is one, or no line of it is.
             if text.starts_with("$$$$") && i > last_end && !like_math(std.text.join(lines[i..].to_vec(), "\n")) { hopeless = true }
             let within = Margin { column, item: m.item || (listed && m.spaces >= std.num.min(column, if i > 0 && !label.is_blank(lines[i - 1]) { 2 } else { column })), lazy: listed && !m.item && m.spaces < 2, ..m }
-            if display_formula(within_margin(lines, i, within)) is .Some(f) {
+            if display_formula(within_margin(lines, i, ahead.end(lines, i, text), within)) is .Some(f) {
                 out.push("${lines[i][..m.end]}${stand_in(DISPLAY, found.len())}")
                 i += f.1
+                // The letter that stands in for it is no text of a heading.
+                if !within.item && after_blank && heading_below(lines, i) { out.push("") }
                 found.push(f.0)
                 listed = listed || m.item
                 continue

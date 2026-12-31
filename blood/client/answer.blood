@@ -100,7 +100,7 @@ fn panel_hint(a: App, q: chat.Question) -> str {
     if too_long(a) { "Feedback is limited to $LIMIT characters · Esc skips" } else if q.options.is_empty() { "Enter sends to model · Esc skips" } else { "↑↓ or number to choose · Enter sends to model · Esc skips" }
 }
 
-fn panel_fits(a: App, width: u16, high: u16) -> bool { width.to_u64() >= PANEL && panel_height(a, width) <= high.to_i64() - 5 }
+fn panel_fits(a: App, width: u16, high: u16) -> bool { width.to_u64() >= PANEL && panel_height(a, width) <= room_for(a, .Panel, width, high).to_i64() }
 
 fn draw_panel(mut a: App, mut v: tui.View<Msg>) {
     let .Some(q) = a.chat.asked.clone() else { return }

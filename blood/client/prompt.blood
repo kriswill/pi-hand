@@ -114,7 +114,7 @@ fn draw_status(a: App, mut v: tui.View<Msg>) {
             }
         }
         .Some(s) => row.append(ink.Styled.of(label.one_line(s), if a.chat.shell.is_some() { .Accent } else { .Muted }).shorten(room))
-        .None => row.append(footer_line(room, if a.chat.ready && a.chat.no_model { "/login · Connect provider" } else { engine(a) }, if marked(a).is_some() { "ctrl+c copies · ctrl+x cuts" } else if a.waiting.open || a.chat.commanding() || !a.chat.ready || refuses(a) { "" } else if a.chat.working() { "enter queues a message" } else if a.chat.busy() { "Sending… · Esc stops" } else { "" }, a.chat.fullness(), a.playing.is_none()))
+        .None => row.append(footer_line(room, if a.chat.ready && a.chat.no_model { "/login · Connect provider" } else { engine(a) }, if marked(a).is_some() { "ctrl+c copies · ctrl+x cuts" } else if a.waiting.open || a.chat.commanding() || !a.chat.ready || refuses(a) { "" } else if a.chat.working() { "enter queues a message" } else if a.chat.busy() { "Sending… · Esc stops" } else { "" }, a.chat.fullness(), !a.plays))
     }
     v.rich(.{ width: .Fill }) { mut v => spans(a, mut v, row) }
 }
@@ -151,7 +151,7 @@ fn key_rows(a: App, width: u64, height: u64) -> u64 {
     if !a.shows_keys || !a.editor.is_empty() || a.menu.active() || beside_chat(a) || a.offered.is_some() || a.waiting.open { return 0 }
     let n = shortcuts(a).len()
     let columns = columns_of_keys(width)
-    std.num.min((n + columns - 1) / columns, less(height, usual_rows(a, height.to_u16()) + passing_rows(a, width.to_u16(), height.to_u16()) + foot_rows(height.to_u16()) + 1))
+    std.num.min((n + columns - 1) / columns, room_for(a, .Keys, width.to_u16(), height.to_u16()))
 }
 
 fn draw_keys(a: App, mut v: tui.View<Msg>, rows: u64) {

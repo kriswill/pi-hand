@@ -24,6 +24,18 @@ fn with_company(mut a: App, which: u64) {
     }
 }
 
+test "the rows of a window add up, whatever is in it" {
+    for which in 0..16u64 { for long in [false, true] { for listed in [false, true] {
+        let a = if listed { listed_two()? } else { ready()? }
+        with_company(mut a, which)
+        a.editor.set_text(if long { std.text.repeat("a line\n", 12) } else { "" })
+        for h in 6..32u16 {
+            let r = share_rows(mut a, 80, h)
+            assert "$which $long $listed $h: ${r.history + r.taken()}" == "$which $long $listed $h: $h"
+        }
+    } } }
+}
+
 test "the status stays in every window, whatever else is there" {
     let bad = ""
     for which in 0..16u64 {
@@ -71,4 +83,52 @@ test "the status stays in every window, whatever else is there" {
         }
     }
     assert bad == ""
+}
+
+test "the rows add up during a run too, with what waits and a note about it" {
+    for which in [0u64, 8, 15] { for long in [false, true] { for key in ["", "/", "?"] {
+        let a = running()?
+        queue_up(mut a, "one", LATER, "\"steering\":[],\"followUp\":[\"one\"]")?
+        a.waiting.note = "NOTE"
+        with_company(mut a, which)
+        if long { a.editor.set_text(std.text.repeat("a line\n", 12)) } else { type_in(mut a, key) }
+        for h in 12..32u16 {
+            a.height = h
+            let r = share_rows(mut a, 80, h)
+            assert "$which $long $key $h: ${r.history + r.taken()}" == "$which $long $key $h: $h"
+        }
+    } } }
+}
+
+/// The small picture above the prompt starts where its rows are, or is not there.
+test "the picture of what was attached stands on its own rows" {
+    for busy in [false, true] { for which in [8u64, 10, 12, 14] { for listed in [false, true] {
+        let a = if listed { listed_two()? } else if busy { running()? } else { ready()? }
+        with_company(mut a, which)
+        pic(mut a, 80, 30)
+        if listed { a.editor.set_text(std.text.repeat("a line\n", 12)) }
+        for h in [17u16, 20, 21, 24, 30] {
+            let t = tui.TestApp.new<Msg>(80, h)
+            let _ = frame(mut a, mut t)
+            let _ = frame(mut a, mut t)
+            let line: u64 = match spots(a).find({ x => x.0 == ABOVE }) { .Some(x) => x.1.line, .None => 0 }
+            let below: u64 = 0
+            for i in 0..h.to_u64() { if t.row(i).contains("Attached:") { below = i } }
+            let rows: u64 = match thumb(a) { .Some(i) => a.pictures[i].rows, .None => 0 }
+            // Counted from 1 there, and from 0 here.
+            assert line == 0 || "$busy $which $listed $h: ${line + rows}" == "$busy $which $listed $h: ${below + 1}"
+        }
+    } } }
+}
+
+test "what was copied is said in the status where its line has no room" {
+    for h in 10..32u16 {
+        let a = running()?
+        queue_up(mut a, "one", LATER, "\"steering\":[],\"followUp\":[\"one\"]")?
+        a.waiting.note = "NOTE"
+        with_company(mut a, 12)
+        a.editor.set_text(std.text.repeat("a line\n", 12))
+        let _ = seen_at(mut a, 80, h)
+        assert "$h ${seen_at(mut a, 80, h).contains("Copied")}" == "$h true"
+    }
 }

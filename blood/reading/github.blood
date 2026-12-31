@@ -49,6 +49,12 @@ fn lines_for_github(s: str, row: bool) -> str {
             at = end
             continue
         }
+        // `x<y` is no tag.
+        if c == '<' && !is_markup(s, at) {
+            out.push("<")
+            at += 1
+            continue
+        }
         let to = if c == '\\' || c == '`' || c == '<' || c == 'h' || c == 'w' || c == ']' { solid_end(s, at) } else { at + std.text.decode_char(s, at).len }
         out.push(s[at..to])
         at = to
@@ -56,10 +62,20 @@ fn lines_for_github(s: str, row: bool) -> str {
     out
 }
 
+/// Whether an HTML tag or an address may start there. Neither has a formula outside of quotes.
+fn is_markup(s: str, at: u64) -> bool {
+    let quote: u8 = 0
+    for i in at + 1..s.len() {
+        let c = s.byte(i)
+        if quote != 0 { if c == quote { quote = 0 } } else if c == '>' { return true } else if c == '\\' || c == '<' || c == 36 { return false } else if c == '"' || c == '\'' { quote = c }
+    }
+    false
+}
+
 /// Only list marks and quotes: what a line has before its text, for the lines after it.
 fn hanging(lead: str) -> str {
     let out = ""
-    for c in lead.chars() { out.push(if c == '>' { ">" } else { " " }) }
+    for c in lead.chars() { out.push(if c == '>' { ">" } else if c == '\t' { "\t" } else { " " }) }
     out
 }
 
@@ -72,26 +88,6 @@ fn html_code_end(s: str, at: u64) -> Option<u64> {
         if is_tag(s, at, open) && (try std.text.find(s[at..].clone().lower(), close)).ok() is .Some(n) { return .Some(at + n + close.len()) }
     }
     .None
-}
-
-/// The next line that ends with a mark, and the next row of a table that parts it from its
-/// head. Kept, so that a long reply is gone through once and not for every formula.
-struct Ahead { dollars: u64, bracket: u64, table: u64 }
-
-fn next_line(lines: Vec<str>, from: u64, fits: fn(str) -> bool) -> u64 {
-    let n = from
-    while n < lines.len() && !fits(lines[n]) { n += 1 }
-    n
-}
-
-/// Whether the formula that starts in line `i` can have an end.
-fn Ahead.may_end(mut x: Ahead, lines: Vec<str>, i: u64, text: str) -> bool {
-    let dollars = text.starts_with("$$$$")
-    if label.trim(text[2..]).ends_with(if dollars { "$$$$" } else { "\\]" }) { return true }
-    if dollars { x.dollars = next_line(lines, std.num.max(x.dollars, i + 1), { l => label.trim(l).ends_with("$$$$") }) } else { x.bracket = next_line(lines, std.num.max(x.bracket, i + 1), { l => label.trim(l).ends_with("\\]") }) }
-    x.table = next_line(lines, std.num.max(x.table, i + 1), { l => l.contains("|") && is_delimiter_row(l) })
-    let end = if dollars { x.dollars } else { x.bracket }
-    end < lines.len() && end <= x.table
 }
 
 /// The lines of a reply that have been converted, and where the one at hand stands.
@@ -159,30 +155,42 @@ fn Copy.enter(mut c: Copy, given: Rest, from: u64) -> (Rest, u64) {
     }
 }
 
-/// The formula by itself that starts there, and how many lines it takes.
-fn Copy.display(mut c: Copy, lines: Vec<str>, i: u64, r: Rest, at: u64) -> Option<u64> {
+/// The formula by itself that starts there. Answers how many lines it takes, or 0 if there is
+/// none. One that cannot be a block stays as it was, up to its own end.
+fn Copy.display(mut c: Copy, mut lines: Vec<str>, i: u64, r: Rest, at: u64) -> u64 {
     let text = label.trim_start(r.text)
-    let holds = c.holds[..at].to_vec()
     // It can go on with the paragraph of a quote or an item, and has to stay in there.
-    let lazy = !c.going.is_empty() && at < c.holds.len()
-    let (d, n) = display_formula(lines_inside(lines, i, holds, text))?
-    if d.tex.is_empty() || (i + n < lines.len() && needs_paragraph(lines[i + n], if lazy { c.holds.clone() } else { holds })) { return .None }
-    let lead = if lazy { before_text(c.holds) } else { lines[i][..lines[i].len() - text.len()].clone() }
-    if lazy { c.flush() } else { c.leave(at) }
-    let body = if d.tex.contains("```") { d.raw } else { "```math\n${d.tex}\n```" }
-    let first = true
-    for l in body.split("\n") {
-        c.out.push("${if first { lead } else { hanging(lead) }}$l")
-        first = false
+    let going_on = !c.going.is_empty() && (at < c.holds.len() || r.lead() >= 4)
+    let holds = if going_on { c.holds.clone() } else { c.holds[..at].to_vec() }
+    let .Some((n, found)) = formula_inside(lines, i, c.holds[..at].to_vec(), text) else { return 0 }
+    let next: Option<str> = if i + n < lines.len() { after_block(lines[i + n], holds) } else { .Some("") }
+    if !(found is .Some(_) && next.is_some()) {
+        if n == 1 { return 0 }
+        if c.going.is_empty() { c.leave(at) }
+        for k in i..i + n { c.going.push(lines[k].clone()) }
+        return n
     }
-    .Some(n)
+    let tex = found ?? ""
+    if i + n < lines.len() { lines[i + n] = next ?? "" }
+    let lead = if going_on { before_text(holds) } else { lines[i][..lines[i].len() - text.len()].clone() }
+    if going_on { c.flush() } else { c.leave(at) }
+    let marks = if tex.contains("```") { ("$$$$", "$$$$") } else { ("```math", "```") }
+    c.out.push("$lead${marks.0}")
+    for l in tex.split("\n") { c.out.push("${hanging(lead)}$l") }
+    c.out.push("${hanging(lead)}${marks.1}")
+    n
+}
+
+fn display_at_hand(mut c: Copy, mut lines: Vec<str>, from: u64, r: Rest, at: u64, mut i: u64) -> bool {
+    let n = c.display(mut lines, from, r, at)
+    if n > 0 { i = from + n }
+    n > 0
 }
 
 pub fn github(src: str) -> str {
     if !(src.contains("$$") || src.contains("\\(") || src.contains("\\[")) { return src.clone() }
     let c = Copy { out: [], going: [], holds: [], fence: .None, html: .None, bare: false }
     let lines = rows_in(src)
-    let ahead = Ahead { dollars: 0, bracket: 0, table: 0 }
     let i: u64 = 0
     while i < lines.len() {
         let line = lines[i].clone()
@@ -210,6 +218,8 @@ pub fn github(src: str) -> str {
             c.leave(at)
             c.bare = text.is_empty()
             c.out.push(line)
+        } else if (text.starts_with("\\[") || text.starts_with("$$$$")) && display_at_hand(mut c, mut lines, i - 1, r, at, mut i) {
+            // It has been taken.
         } else if r.lead() >= 4 {
             c.going.push(line)
         } else if opens_fence(text) {
@@ -223,8 +233,6 @@ pub fn github(src: str) -> str {
         } else if c.underlines(r, at) || is_heading(text) || is_across(text) || text.starts_with("|") {
             c.leave(at)
             c.out.push(lines_for_github(line, text.starts_with("|")))
-        } else if (text.starts_with("\\[") || text.starts_with("$$$$")) && ahead.may_end(lines, i - 1, text) && c.display(lines, i - 1, r, at) is .Some(n) {
-            i += n - 1
         } else {
             // A line can go on with the paragraph of a quote or an item without their marks.
             if c.going.is_empty() { c.leave(at) }

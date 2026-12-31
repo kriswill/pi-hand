@@ -37,6 +37,17 @@ test "a copied reply has its formulas as GitHub reads them" {
         ("1. Step one:\n\n    \\[ x_1 \\]\n\nThen \\(y_1\\).", "1. Step one:\n\n    ```math\n    x_1\n    ```\n\nThen $$`y_1`$$.")
         ("- a\n\n    Let \\(x_1\\) be", "- a\n\n    Let $$`x_1`$$ be")
         ("- a\n\n      sed '\\(x_1\\)'", "- a\n\n      sed '\\(x_1\\)'")
+        // By themselves.
+        ("1. Step:\n\n\t\\[ x_1 \\]\n\nafter", "1. Step:\n\n\t```math\n\tx_1\n\t```\n\nafter")
+        ("Text:\n\n$$$$\nx_1\n$$$$\n---\n\n## Next\n\n$$$$\ny_1\n$$$$\n\nend", "Text:\n\n```math\nx_1\n```\n---\n\n## Next\n\n```math\ny_1\n```\n\nend")
+        ("$$$$\nx_1\n$$$$,\nwhere\n\n## Next", "```math\nx_1,\n```\nwhere\n\n## Next")
+        ("$$$$\nx_1\n$$$$ where\n\n## Next\n\n$$$$\ny_1\n$$$$", "$$$$\nx_1\n$$$$ where\n\n## Next\n\n```math\ny_1\n```")
+        ("$$$$ is money\n\n$$$$\ny_1\n$$$$", "$$$$ is money\n\n```math\ny_1\n```")
+        ("1. First:\n   \\[\n   x_1\n   \\]\n2. b", "1. First:\n   ```math\n   x_1\n   ```\n2. b")
+        ("1. First\n\\[\nx_1\n\\]\nwhere x", "1. First\n   ```math\n   x_1\n   ```\n   where x")
+        ("Text:\n    \\[\n    x_1\n    \\]", "Text:\n```math\nx_1\n```")
+        ("if x<y then \\(a_1\\), not A -> B", "if x<y then $$`a_1`$$, not A -> B")
+        ("<a title=\"\\(x_1\\)\">\\(y_1\\)</a>", "<a title=\"\\(x_1\\)\">$$`y_1`$$</a>")
         // Code.
         ("Add this:\n\n    steps:\n    - run: sed 's/\\(a_1\\)/b/' f\n\nDone.", "Add this:\n\n    steps:\n    - run: sed 's/\\(a_1\\)/b/' f\n\nDone.")
         ("    - a\n    sed '\\(a_1\\)' f", "    - a\n    sed '\\(a_1\\)' f")
