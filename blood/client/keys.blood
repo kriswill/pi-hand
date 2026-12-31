@@ -3,6 +3,7 @@ namespace client
 
 pub fn update(mut a: App, move msg: Msg) -> tui.Action {
     a.beating = false
+    settle_question(mut a)
     let before = (a.chat.ready, a.chat.busy(), a.chat.shell.is_some(), a.loading, a.chat.pending())
     let next = receive(mut a, msg)
     watch_question(mut a)
@@ -172,6 +173,7 @@ fn scrolled(mut a: App, ev: terminal.Event) -> bool {
 }
 
 pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
+    settle_question(mut a)
     if ev is .Paste(span) { return take_piece(mut a, rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()], is_whole(ev, rx)) }
     // A key cannot come before the end of a paste.
     if ev is .Key { .. } | .Mouse { .. } {

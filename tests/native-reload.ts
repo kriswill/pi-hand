@@ -110,7 +110,7 @@ async function reloaded(title: string) {
 }
 try {
   await waitFor("Do you trust this folder?", false, 30_000);
-  await Bun.sleep(500);
+  await Bun.sleep(900);
   keys("2");
   await waitFor("❯ 2. ");
   keys("Enter");

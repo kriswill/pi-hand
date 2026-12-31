@@ -48,9 +48,15 @@ pub fn begin(move s: Start, l: launch.Launch) -> App needs { std.sys.Env } {
     // Windows Terminal keeps Alt+Enter for itself.
     app.ctrl_q = s.windows || ["WSL_DISTRO_NAME", "WSL_INTEROP", "WSLENV"].any({ name => (std.sys.Env.var(name) ?? "") != "" })
     app.ask_trust(s.ask)
-    if !s.ask.is_empty() { app.quiet_until = s.now + SETTLING }
+    // Now, not with the first event: that would make it unreadable until the next frame.
+    watch_question(mut app)
+    // Not from now: on a slow computer it takes that long until the question is there.
+    if !app.trusting.is_empty() { app.quiet_until = std.u64.MAX }
     app
 }
+
+/// Drawing took a while, and the time in `now` is from before.
+fn settle_question(mut a: App) { if std.mem.replace(mut a.just_seen, false) { a.quiet_until = a.now + SETTLING } }
 
 /// The screen for this terminal. `remote`: its clipboard is on another computer. `forwards`:
 /// tmux passes links on.
@@ -98,6 +104,10 @@ pub fn next_wake(mut a: App) -> u64 {
 /// to prepare them for the new size once the window rests.
 pub fn frame_drawn(mut a: App) -> bool {
     let wakes = ask_pictures(mut a)
+    if a.quiet_until == std.u64.MAX && a.readable {
+        a.just_seen = true
+        wakes = true
+    }
     if a.resized {
         a.resized = false
         a.placed_again = true

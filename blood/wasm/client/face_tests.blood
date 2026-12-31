@@ -97,12 +97,17 @@ test "a frame counts as written after every call" {
     assert !f.app.unwritten
 }
 
-test "a question about trust comes before Pi" {
+test "a question about trust comes before Pi, and what was typed before it could be read is no answer" {
     let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    // A slow computer: the first frame takes three seconds.
     step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
     let _ = taken(mut f, .Screen)
-    step(mut f, 3_000_000_000, KEYS, b"2")
-    step(mut f, 3_100_000_000, KEYS, b"\r")
+    step(mut f, 4_000_000_000, KEYS, b"1\r")
+    assert taken(mut f, .Trust).is_empty()
+    step(mut f, 4_300_000_000, KEYS, b"1\r")
+    assert taken(mut f, .Trust).is_empty()
+    step(mut f, 4_500_000_000, KEYS, b"2")
+    step(mut f, 4_600_000_000, KEYS, b"\r")
     assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
 }
 
@@ -115,4 +120,15 @@ test "Ctrl+Z asks to be stopped, once" {
         step(mut f, 2_100_000_000, KEYS, b"x")
         assert taken(mut f, .Stop).is_empty() && f.app.editor.text() == "x"
     }
+}
+
+test "the first key after a pause answers the question about trust" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    assert due(f) != 0
+    step(mut f, 1_010_000_000, TICK, [])
+    step(mut f, 2_000_000_000, KEYS, b"2")
+    assert f.rt.capture_text().contains("❯ 2.")
+    step(mut f, 2_100_000_000, KEYS, b"\r")
+    assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
 }

@@ -323,7 +323,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
           await waitFor("3. No, continue without trust");
           // What was typed before it could be read does not count.
           keys("1", "Enter");
-          await Bun.sleep(500);
+          await Bun.sleep(900);
           await waitFor("❯ 3. ");
           assert.ok(!ran(), "Pi started");
           for (const [press, at] of ["11", "22", "x2", "j3", "j1", "k3"]) {
