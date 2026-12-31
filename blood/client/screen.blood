@@ -4,7 +4,10 @@ namespace client
 fn painted(c: theme.Rgb) -> ui.tokens.PackedColor { ui.tokens.PackedColor.rgb(c.r, c.g, c.b) }
 
 fn styled(a: App, s: ink.Style) -> tui.Style {
-    if s.tile > 0 && !a.mono {
+    if s.color_name() is .Some(name) && !a.mono && a.palette.named(name) is .Some(c) {
+        return tui.Style { foreground: painted(c), bold: s.bold, italic: s.italic, underline: s.underline, strike: s.strike }
+    }
+    if s.tile > 0 && s.color_name().is_none() && !a.mono {
         let (front, ground) = a.palette.tile(s.tile)
         return tui.Style { foreground: painted(front), background: match ground { .Some(c) => painted(c), .None => ui.tokens.PackedColor.default() } }
     }

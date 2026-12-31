@@ -13,7 +13,8 @@ const DEEP: u64 = 60
 /// Nobody writes a longer one, and the widths of a matrix take time.
 const LONGEST: u64 = 16_384
 
-struct Parser { s: str, at: u64, tall: bool, stacks: bool, scripts: u64, depth: u64, ok: bool }
+/// `turned` counts the colors that hold to the end of their group.
+struct Parser { turned: u64 = 0, s: str, at: u64, tall: bool, stacks: bool, scripts: u64, depth: u64, ok: bool }
 
 fn Parser.new(s: str, tall: bool, depth: u64) -> Parser { Parser { s: s.clone(), at: 0, tall, stacks: true, scripts: 0, depth, ok: true } }
 
@@ -34,11 +35,12 @@ fn Parser.fail(mut p: Parser) -> str {
 
 fn letters(s: str) -> u64 {
     let n: u64 = 0
-    for _ in s.chars() { n += 1 }
+    for c in s.chars() { if !marks(c) { n += 1 } }
     n
 }
 
-fn all_letters(s: str, fits: str -> bool) -> bool {
+fn all_letters(given: str, fits: str -> bool) -> bool {
+    let s = bare(given)
     let at: u64 = 0
     while at < s.len() {
         let to = at + std.text.decode_char(s, at).len
@@ -53,7 +55,7 @@ fn replaced(s: str, by: str -> Option<str>) -> Option<str> {
     let at: u64 = 0
     while at < s.len() {
         let to = at + std.text.decode_char(s, at).len
-        out.push(by(s[at..to].clone())?)
+        out.push(if is_mark(s[at..to].clone()) { s[at..to].clone() } else { by(s[at..to].clone())? })
         at = to
     }
     .Some(out)
@@ -105,7 +107,15 @@ fn root(s: str, sign: str) -> str {
 }
 
 /// The letter that ends there, or nothing.
-fn letter_before(s: str, at: u64) -> str { if at == 0 { "" } else { s[std.text.char_start_before(s, at)..at].clone() } }
+fn letter_before(s: str, end: u64) -> str {
+    let at = end
+    while at > 0 {
+        let from = std.text.char_start_before(s, at)
+        if !is_mark(s[from..at].clone()) { return s[from..at].clone() }
+        at = from
+    }
+    ""
+}
 
 /// A space between a function and what stands beside it.
 fn named(s: str) -> str {
@@ -176,12 +186,17 @@ fn Parser.sequence(mut p: Parser, mut nodes: Vec<Tall>, group: bool) -> str {
     p.depth += 1
     if p.depth > DEEP { return p.fail() }
     let out = ""
+    let before = p.turned
     while !p.done() && p.ok {
         let c = p.peek()
         if c == "}" {
             p.depth -= 1
             if !group { return p.fail() }
             p.at += 1
+            while p.turned > before {
+                out.push(plain_again())
+                p.turned -= 1
+            }
             return out
         }
         if c == "\\" {
@@ -386,13 +401,21 @@ fn Parser.built(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> Option<str> {
             p.operator(mut nodes, value, true, starred, true)
         }
         "color" => {
-            p.skip_color()
+            let color = p.color()
             // It holds from there on.
             p.skip_blank()
-            ""
+            match color { .Some(i) if !p.tall => {
+                p.turned += 1
+                colored_from(i)
+            }, _ => "" }
         }
-        "textcolor" | "colorbox" => {
-            p.skip_color()
+        "textcolor" => {
+            let color = p.color()
+            let value = p.argument(mut nodes, true)
+            match color { .Some(i) if !p.tall => in_color(value, i), _ => value }
+        }
+        "colorbox" => {
+            let _ = p.color()
             p.argument(mut nodes, true)
         }
         "mod" | "bmod" => " mod "
@@ -406,17 +429,20 @@ fn Parser.built(mut p: Parser, mut nodes: Vec<Tall>, name: str) -> Option<str> {
     })
 }
 
-/// Over the name of a color, or a model in brackets and its numbers.
-fn Parser.skip_color(mut p: Parser) {
+/// The color that is named, if it is one of ours. Also goes over a model in brackets and its
+/// numbers, which are none.
+fn Parser.color(mut p: Parser) -> Option<u64> {
     for (open, close) in [("[", "]"), ("{", "}")] {
         p.skip_blank()
         if p.peek() == open {
             let .Ok(n) = try std.text.find(p.s[p.at..], close) else { break }
+            let name = p.s[p.at + 1..p.at + n].clone()
             p.at += n + 1
-            if open == "{" { return }
+            if open == "{" { return ink.named(name) }
         }
     }
     p.ok = false
+    .None
 }
 
 /// The root that is asked for, in brackets.
@@ -483,10 +509,11 @@ fn Parser.nested(mut p: Parser, mut nodes: Vec<Tall>, source: str, stacks: bool)
 }
 
 /// What a formula says, in one or more rows. None if there is something in it that this does
-/// not know. `tall`: it stands by itself, so a fraction may take three rows.
+/// not know. `tall`: it stands by itself, so a fraction may take three rows. If not, it has
+/// marks around what is in color: see `colored`.
 pub fn render(source: str, tall: bool) -> Option<str> {
     // Letters that stand for something here would name a part of the formula, even itself.
-    if source.len() > LONGEST || label.any(source, { c => c == 0 || (c >= 0xf0000 && c <= 0xf0005) }) { return .None }
+    if source.len() > LONGEST || label.any(source, { c => c == 0 || (c >= 0xf0000 && c <= LAST_MARK) }) { return .None }
     let nodes: Vec<Tall> = []
     let p = Parser.new(source, tall, 0)
     let text = p.sequence(mut nodes, false)

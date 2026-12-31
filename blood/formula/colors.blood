@@ -1,0 +1,45 @@
+/// Marks around what a formula shows in color. They take no room, and whoever draws the text
+/// takes them out again. Only a formula within a sentence has them.
+namespace formula
+
+const PLAIN_AGAIN: u32 = 0xf0010
+const COLORED: u32 = 0xf0011
+const LAST_MARK: u32 = 0xf0011 + 13
+
+fn is_mark(c: str) -> bool { !c.is_empty() && marks(std.text.decode_char(c, 0).c) }
+fn marks(c: u32) -> bool { c >= PLAIN_AGAIN && c <= LAST_MARK }
+
+fn colored_from(i: u64) -> str { let out = ""; out.push_char(std.text.Char(COLORED + i.to_u32())); out }
+fn plain_again() -> str { let out = ""; out.push_char(std.text.Char(PLAIN_AGAIN)); out }
+
+/// `text` between marks. Space at its ends stays outside, where the rest of this looks for it.
+fn in_color(text: str, i: u64) -> str {
+    let inner = label.trim(text)
+    if inner.is_empty() { return text.clone() }
+    let from = text.len() - label.trim_start(text).len()
+    "${text[..from]}${colored_from(i)}$inner${plain_again()}${text[from + inner.len()..]}"
+}
+
+/// The text without them.
+pub fn bare(s: str) -> str {
+    if !label.any(s, { c => marks(c) }) { return s.clone() }
+    let out = ""
+    for c in s.chars() { if !marks(c) { out.push_char(c) } }
+    out
+}
+
+/// Each part of a text, and its color if it has one. The inner one counts.
+pub fn colored(s: str, emit: (str, Option<u64>) -> ()) {
+    let open: Vec<u64> = []
+    let part = ""
+    for c in s.chars() {
+        if !marks(c) {
+            part.push_char(c)
+            continue
+        }
+        if !part.is_empty() { emit(part.clone(), if open.is_empty() { .None } else { .Some(open[open.len() - 1]) }) }
+        part = ""
+        if c == PLAIN_AGAIN { open.truncate(open.len() - std.num.min(open.len(), 1)) } else { open.push((c - COLORED).to_u64()) }
+    }
+    if !part.is_empty() { emit(part.clone(), if open.is_empty() { .None } else { .Some(open[open.len() - 1]) }) }
+}

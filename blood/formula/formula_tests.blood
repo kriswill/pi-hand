@@ -16,8 +16,27 @@ test "groups in each other end somewhere" {
 
 test "a formula in color is text without it" {
     for (tex, says) in [("\\textcolor{red}{x} + y", "x + y"), ("\\color{blue} x^2", "x²"), ("\\color{red}{a}+b", "a+b"), ("\\textcolor[rgb]{1,0,0}{x}", "x"), ("\\colorbox{yellow}{x}", "x"), ("\\textcolor{#ff0000}{x}", "x")] {
-        assert render(tex, false) == .Some(says.clone())
+        let .Some(shown) = render(tex, false) else { return assert false }
+        assert bare(shown) == says
     }
     assert render("\\textcolor{red}{\\frac{a}{b}}", true) == .Some("a\n─\nb")
     for broken in ["\\color", "\\color{red", "\\textcolor{red}", "\\color x"] { assert render(broken, false).is_none() }
+}
+
+fn parts(tex: str) -> str {
+    let out: Vec<str> = []
+    colored(render(tex, false) ?? "none", { s, color => out.push(match color { .Some(i) => "[${ink.NAMED[i]} $s]", .None => s.clone() }) })
+    std.text.join(out, "|")
+}
+
+test "a formula in a sentence says what is in color" {
+    for (tex, says) in [
+        ("\\textcolor{red}{x} + y", "[red x]| + y"), ("\\textcolor{cyan}{f_t}", "[cyan fₜ]"), ("\\textcolor{cyan}{f}_t", "[cyan f]|ₜ"), ("x^{\\textcolor{red}{2}}", "x|[red ²]"),
+        ("{\\color{blue} a b} c", "[blue a b]| c"), ("\\color{blue} a", "[blue a]"), ("\\textcolor{red}{a \\textcolor{grey}{b} c}", "[red a ]|[gray b]|[red  c]"),
+        ("\\frac{\\textcolor{red}{a}}{\\textcolor{blue}{b}}", "[red a]|/|[blue b]"), ("\\sqrt{\\textcolor{red}{x}}", "√|[red x]"), ("\\sin \\textcolor{red}{x}", "sin |[red x]"), ("\\textcolor{#123456}{x}", "x"), ("a", "a")
+    ] {
+        assert parts(tex) == says
+    }
+    // One that stands by itself is a picture, and plain where it cannot be one.
+    assert render("\\textcolor{red}{x}", true) == .Some("x")
 }

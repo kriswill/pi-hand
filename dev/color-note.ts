@@ -1,7 +1,8 @@
 // How reliably a model colors formulas, by the wording of the note in the prompt (colorHint in
 // src/prompt.ts). It asks a real model through Pi, so it costs what that model costs.
 //   bun dev/color-note.ts PROVIDER MODEL [REPLIES] [NOTE.txt]...
-// Without a file it measures the note that pi-hand has.
+// Without a file it measures the note that pi-hand has. The model has Bash, and the rest of
+// the prompt, as in a session: without a tool it follows weaker notes, too.
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -35,12 +36,22 @@ function prompt(note: string) {
     canReload: () => false,
     questions: true,
     formulas: "color",
-    context: () => undefined,
+    context: () => ({
+      simple: true,
+      command: true,
+      edit: true,
+      recall: false,
+      proactive: false,
+      automatic: true,
+      review: true,
+      batches: true,
+      strategy: "passive",
+    }),
   });
   return (options.customPrompt ?? "").replace(colorHint, () => note);
 }
 async function ask(system: string, question: string) {
-  const alone = ["session", "extensions", "tools", "skills", "context-files"];
+  const alone = ["session", "extensions", "skills", "context-files"];
   const run = Bun.spawn(
     [
       process.execPath,
@@ -51,6 +62,8 @@ async function ask(system: string, question: string) {
       "--model",
       model ?? "",
       ...alone.map((name) => `--no-${name}`),
+      "--tools",
+      "bash",
       "--system-prompt",
       system,
       "-p",

@@ -41,9 +41,9 @@ export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
 // Both clients show them: the next one as pictures where the terminal can.
 export const formulaHint = String.raw`Your replies show LaTeX: $$\int_{-\infty}^{\infty} e^{-x^2}\,dx = \sqrt{\pi}$$ by itself is set as a display formula, $a + b = c$ within text. Not inside code.`;
 // The same for the next client, which shows color. The names are shades of its theme when it
-// draws, so this text stays the same when the theme changes. dev/color-note.ts has compared
-// wordings: the example in color and the choice before the reply matter most.
-export const colorHint = String.raw`Your replies show LaTeX: $$\textcolor{cyan}{E} = \textcolor{orange}{m} \textcolor{purple}{c}^2$$ by itself is set as a display formula, $a + b = c$ within text. Not inside code. Before a reply with display formulas, give each key symbol a color and keep it in all of them: \textcolor{red}{x}. If they run out, leave the rest plain. Colors, in shades of the user's theme: red, orange, yellow, lime, green, teal, cyan, blue, violet, purple, magenta, pink, brown, gray.`;
+// draws, so this text stays the same when the theme changes. Chosen by dev/color-note.ts: with
+// Bash at hand a model skips a mere rule, and follows the reason.
+export const colorHint = String.raw`The user reads formulas by color: $$\textcolor{cyan}{E} = \textcolor{orange}{m} \textcolor{purple}{c}^2$$ by itself is set as a display formula, $\textcolor{cyan}{E}$ within text. So wrap each symbol in \textcolor, always the same color for the same symbol, in every formula and sentence of the reply. If colors run out, leave the rest plain. Not inside code. Colors, in shades of the user's theme: red, orange, yellow, lime, green, teal, cyan, blue, violet, purple, magenta, pink, brown, gray.`;
 // Older sessions have none of it.
 export type Formulas = "none" | "plain" | "color";
 const liveSource = "\nDevelopment mode: pi-hand is running live TypeScript.";

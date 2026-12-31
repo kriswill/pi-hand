@@ -34,7 +34,7 @@ fn Inline.text(mut x: Inline, s: str) {
     }
     let style = x.style(.Text)
     let url = x.url()
-    x.out.push_link(t, style, url)
+    formula.colored(t, { part, color => x.out.push_link(part, match color { .Some(i) => style.colored(i), .None => style }, url) })
 }
 
 /// Where nothing opens it, it is printed after the text, unless it is the text.

@@ -3,5 +3,5 @@ Package {
     name: "formula"
     version: "0.1.0"
     caps: []
-    deps: [Dep { name: "label" }]
+    deps: [Dep { name: "ink" }, Dep { name: "label" }]
 }

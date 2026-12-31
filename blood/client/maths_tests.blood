@@ -407,3 +407,18 @@ test "a copied formula in color can be read on its ground" {
     assert maths_svg("\\textcolor{yellow}{x}") is .Some(svg) && svg.contains(shade.hex()) && svg.contains("currentColor")
     assert maths_file("\\textcolor{yellow}{x}", true).is_some() && maths_file("\\textcolor{yellow}{x}", true) != maths_file("x", true)
 }
+
+test "a symbol in a sentence has the color that it has in the formula" {
+    let a = drawing()?
+    say(mut a, "assistant", "**The gate $$\\textcolor{cyan}{f_t}$$ forgets**, $$\\textcolor{red}{x}$$ is new.\n\n| a |\n| --- |\n| $$\\textcolor{blue}{h}$$ |")?
+    let seen = seen_at(mut a, 60, 20)
+    assert seen.contains("The gate fₜ forgets, x is new.") && !label.any(seen, { c => c >= 0xf0000 && c < 0xf0100 })
+    let found: Vec<str> = []
+    for u in a.units { for r in u.sheet.rows { r.parts { s, style => if style.color_name() is .Some(name) { found.push("$name $s ${style.bold}") } } } }
+    assert found == ["cyan fₜ true", "red x false", "blue h false"]
+    let style = styled(a, ink.plain(.Text).colored(ink.named("cyan") ?? 0))
+    let .Some(shade) = a.palette.named("cyan") else { return assert false }
+    assert style.foreground == painted(shade)
+    a.mono = true
+    assert styled(a, ink.plain(.Text).colored(0)).foreground == ui.tokens.PackedColor.default()
+}
