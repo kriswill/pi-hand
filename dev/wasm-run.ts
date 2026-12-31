@@ -51,6 +51,19 @@ function goodbye(body: Uint8Array) {
 export type Goodbye = ReturnType<typeof goodbye>;
 
 type Act = (body: Uint8Array) => void;
+/** Nothing counts after a goodbye. */
+function perform(
+  messages: ReturnType<ReturnType<typeof face>>["messages"],
+  acts: Map<number, Act>,
+  over: () => boolean,
+) {
+  for (const { kind, body } of messages) {
+    if (over()) {
+      return;
+    }
+    acts.get(kind)?.(body);
+  }
+}
 /** `early` is what the client has to say to a Pi that has not started. */
 type Open = {
   terminal?: Terminal;
@@ -111,9 +124,7 @@ export function run(folder: string, round: Round) {
     }
     const { wait, messages } = client(kind, input);
     bell.set(wait);
-    for (const { kind: what, body } of messages) {
-      acts.get(what)?.(body);
-    }
+    perform(messages, acts, () => over);
   }
   /** Tells the client what happened, and does what follows from it. */
   function tell(kind: number, input?: Uint8Array) {

@@ -106,11 +106,20 @@ async function suite(
     throw Error(`${test} failed with ${client}`);
   }
 }
-const together = (
+/** Waits for all: after a failure the programs go, and the others still use them. */
+async function together(
   tests: Array<string>,
   client: string,
   env: Record<string, string>,
-) => Promise.all(tests.map((test) => suite(test, client, env)));
+) {
+  const runs = tests.map((test) => suite(test, client, env));
+  const failed = (await Promise.allSettled(runs)).flatMap((run) =>
+    run.status === "rejected" ? [String(run.reason)] : [],
+  );
+  if (failed.length) {
+    throw Error(failed.join("\n"));
+  }
+}
 /** What the modules can do so far. */
 const shared = ["native-client", "native-compact", "native-failures"].concat(
   "native-sessions",

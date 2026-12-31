@@ -311,7 +311,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         if kind == terminal.KEY_PRESS { send_later(mut a) }
         return .Redraw
     }
-    if a.chat.ready && a.loading == 0 && !a.menu.choosing() && (tui.matches_chord(tui.chord('v', terminal.MOD_CTRL), ev) || (a.windows && tui.matches_chord(tui.chord('v', terminal.MOD_ALT), ev))) {
+    if takes_clipboard(a) && (tui.matches_chord(tui.chord('v', terminal.MOD_CTRL), ev) || (a.windows && tui.matches_chord(tui.chord('v', terminal.MOD_ALT), ev))) {
         from_clipboard(mut a)
         return .Redraw
     }

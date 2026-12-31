@@ -131,6 +131,16 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
       process.kill(Number(/^kept (\d+)$/m.exec(log())?.[1]));
     }
   },
+  /** Then its end shows only in the process. */
+  async "crash with output kept"({ keys, waitFor, quit, log }) {
+    try {
+      keys("hello", "Enter");
+      await waitFor("Pi stopped: line one");
+      await quit(2500);
+    } finally {
+      process.kill(Number(/^kept (\d+)$/m.exec(log())?.[1]));
+    }
+  },
   async signals({ keys, waitFor, pid, exit, raw, log }) {
     process.kill(pid, "SIGINT");
     keys("still here");
@@ -360,7 +370,12 @@ if (!client) {
 }
 const windows = process.platform === "win32";
 // Windows has no such signals.
-const posix = new Set(["asked twice", "output kept", "signals"]);
+const posix = new Set([
+  "asked twice",
+  "output kept",
+  "crash with output kept",
+  "signals",
+]);
 const names = Object.keys(modes).filter(
   (mode) =>
     !(windows && posix.has(mode)) &&

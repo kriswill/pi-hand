@@ -30,6 +30,13 @@ export function undone(modes: string) {
   return `${set.map((x) => `\u001b[?${x.slice(0, -1)}l`).join("")}${kitty}`;
 }
 
+function size({ columns, rows } = process.stdout) {
+  const bytes = Buffer.alloc(4);
+  bytes.writeUInt16LE(columns, 0);
+  bytes.writeUInt16LE(rows, 2);
+  return bytes;
+}
+
 export type Terminal = ReturnType<typeof openTerminal>;
 export function openTerminal(hear: {
   tell: (kind: number, input?: Uint8Array) => void;
@@ -37,13 +44,10 @@ export function openTerminal(hear: {
 }) {
   const { stdin, stdout } = process;
   let undo = "";
+  /** The shell has the terminal. All is drawn anew after that, so nothing is kept. */
+  let away = false;
   const keys = (bytes: Uint8Array) => hear.tell(heard.keys, bytes);
-  function measure() {
-    const size = Buffer.alloc(4);
-    size.writeUInt16LE(stdout.columns, 0);
-    size.writeUInt16LE(stdout.rows, 2);
-    hear.tell(heard.size, size);
-  }
+  const measure = () => hear.tell(heard.size, size());
   function open() {
     // After a stop the shell may have changed it, and only a change is passed on.
     stdin.setRawMode(false);
@@ -57,12 +61,18 @@ export function openTerminal(hear: {
     stdin.setRawMode(false);
   }
   const job = stopper({
-    leave: restore,
+    leave() {
+      away = true;
+      restore();
+    },
     enter() {
       undo = "";
       open();
+      away = false;
       hear.tell(heard.resumed);
       measure();
+      // If the window has changed meanwhile, only the shell heard of it. This looks again.
+      process.kill(process.pid, "SIGWINCH");
     },
   });
   function close() {
@@ -82,11 +92,14 @@ export function openTerminal(hear: {
   stdout.on("error", hear.gone);
   open();
   return {
-    write: (bytes: Uint8Array) => stdout.write(bytes),
+    write: (bytes: Uint8Array) => away || stdout.write(bytes),
     /** Switches modes on, until the terminal is given back. */
     modes(bytes: Uint8Array) {
-      undo = undone(new TextDecoder().decode(bytes)) + undo;
-      stdout.write(bytes);
+      // The terminal is asked again after a stop.
+      if (!away) {
+        undo = undone(new TextDecoder().decode(bytes)) + undo;
+        stdout.write(bytes);
+      }
     },
     stop: job.stop,
     measure,

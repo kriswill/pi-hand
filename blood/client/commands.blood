@@ -79,6 +79,8 @@ fn help(a: App) -> str {
     out
 }
 
+const MOVING: str = "Changing the session… Send this again in a moment."
+
 /// Enter. Answers true to quit.
 fn enter(mut a: App) -> bool {
     let text = a.editor.text()
@@ -93,6 +95,10 @@ fn enter(mut a: App) -> bool {
     // Sent now, the prompt would go without its picture.
     if a.loading > 0 {
         a.chat.hint = "Reading the image… Press Enter again when it is there, or Esc to cancel."
+        return false
+    }
+    if a.moving {
+        a.chat.hint = MOVING
         return false
     }
     if a.chat.shell.is_some() {
@@ -257,11 +263,13 @@ fn copy(mut a: App, kind: Copying) {
         a.chat.hint = "Forking needs a saved session."
         return
     }
+    a.moving = true
     a.asks.push(.Fork { file: a.chat.place.file.clone(), kind })
 }
 
 /// The host has looked for the session's file.
 pub fn can_fork(mut a: App, saved: bool, kind: Copying) {
+    a.moving = false
     if !saved {
         tell(mut a, "Nothing to fork yet. Send a message first.")
     } else if kind == .All {
@@ -316,7 +324,10 @@ fn chosen(mut a: App, i: u64) {
         let saved = a.menu.sessions[i].clone()
         a.menu.close()
         set_prompt(mut a, "")
-        if !saved.current && can_leave(mut a) { a.asks.push(.Open { saved }) }
+        if !saved.current && can_leave(mut a) {
+            a.moving = true
+            a.asks.push(.Open { saved })
+        }
         return
     }
     let found = std.mem.take(mut a.forks)
@@ -328,6 +339,7 @@ fn chosen(mut a: App, i: u64) {
 
 /// The host has looked at the session's file again.
 pub fn can_open(mut a: App, saved: sessions.Saved, same: bool) {
+    a.moving = false
     if !same {
         a.chat.entries.push(.Note { text: "Session changed or missing. Refresh with /resume.", error: true })
         return

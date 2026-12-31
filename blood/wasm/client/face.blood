@@ -184,7 +184,7 @@ fn sized(mut f: Face, bytes: [u8]) {
 }
 
 fn answered(mut f: Face, text: str) {
-    let .Ok(d) = try std.json.decode<client.Done>(text) else { return }
+    let .Some(d) = client.done_in(text) else { return }
     let .Some(ask) = f.asked.remove(d.id) else { return }
     client.done(mut f.app, ask, d)
     after(mut f, .Redraw)
@@ -201,10 +201,13 @@ const DRAWN: u32 = 7
 const RESUMED: u32 = 8
 
 fn step(mut f: Face, now: u64, kind: u32, bytes: [u8]) {
+    if f.over { return }
     f.app.now = now
     // An Escape by itself, once nothing has followed it in time. Before anything else: on a busy
     // computer the next key can be here before TICK, and would make it Alt and that key.
     if f.rt.keys.deadline != 0 && now >= f.rt.keys.deadline { typed(mut f, []) }
+    // It can have been the goodbye. The key after it must not answer what was asked then.
+    if f.over { return }
     if kind == KEYS { typed(mut f, bytes) }
     if kind == OUTPUT { heard(mut f, bytes) }
     if kind == ENDED { tell(mut f, .Ended { reason: std.text.from_utf8_lossy(bytes) }) }
@@ -217,7 +220,15 @@ fn step(mut f: Face, now: u64, kind: u32, bytes: [u8]) {
     }
     if kind == DONE { answered(mut f, std.text.from_utf8_lossy(bytes)) }
     if kind == DRAWN && client.drawn_from(std.text.from_utf8_lossy(bytes)) is .Some(msg) { tell(mut f, move msg) }
-    if kind == RESUMED { tell(mut f, .Resumed) }
+    if kind == RESUMED {
+        // All of them went off with the stop, and the launcher has asked the terminal again.
+        f.rt.modes.want = 0
+        f.rt.modes.on = 0
+        f.rt.modes.preexisting = 0
+        f.rt.modes.tried = 0
+        f.rt.modes.pixels_ok = false
+        tell(mut f, .Resumed)
+    }
     paint(mut f)
     // After the frame, which belongs to the screen that goes.
     if std.mem.replace(mut f.app.stops, false) && !f.over { say_text(mut f, .Stop, "{}") }

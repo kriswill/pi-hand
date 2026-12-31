@@ -391,6 +391,7 @@ test "Windows paths: the session folder, case, and which git is trusted" {
     assert session_folder(.Windows, "C:\\work", "C:\\Users\\me", "") == at
     assert session_folder(.Windows, "D:\\work", "C:\\Users\\me", "C:\\agent") == "C:\\agent\\sessions\\--D--work--"
     assert session_folder(.Posix, "/work", "/home", "~/a") == "/home/a/sessions/--work--"
+    assert session_folder(.Windows, "C:\\work", "C:\\Users\\me", "~\\a") == "C:\\Users\\me\\a\\sessions\\--C--work--"
     assert same_path(.Windows, "c:\\Work", "C:/work") && !same_path(.Posix, "/Work", "/work")
     for bad in ["C:\\work", "c:\\WORK\\bin", "bin", "\\bin", "C:bin", "."] { assert !outside(.Windows, bad, "C:\\work") }
     assert outside(.Windows, "C:\\Git\\cmd", "C:\\work") && outside(.Windows, "C:\\work2", "C:\\work")

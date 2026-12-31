@@ -43,6 +43,12 @@ on:
       - dev/client-program.ts
       - dev/native-providers.ts
       - src/config/**
+      - src/local-image.ts
+      - src/values.ts
+      - tui/bitmap.ts
+      - tui/checkpoint.ts
+      - tui/platform.ts
+      - tui/trust.ts
       - tui/filter.ts
       - tui/highlight.ts
       - tui/intent.ts

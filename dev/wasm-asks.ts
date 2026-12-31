@@ -18,7 +18,10 @@ import type { Found } from "./wasm-scan.ts";
 const string = (value: unknown) => (typeof value === "string" ? value : "");
 
 export function agentFolder(set = process.env.PI_CODING_AGENT_DIR ?? "") {
-  return set === "~" || set.startsWith("~/")
+  const windows = process.platform === "win32";
+  return set === "~" ||
+    set.startsWith("~/") ||
+    (windows && set.startsWith("~\\"))
     ? join(homedir(), set.slice(1))
     : resolve(set || join(homedir(), ".pi/agent"));
 }
@@ -33,6 +36,11 @@ function save(name: string, text: string) {
 async function copy(text: string) {
   if (remote()) {
     return false;
+  }
+  if (process.platform === "linux") {
+    // Pi would also take a program from a folder of the project.
+    const { copyWords } = await import("./wasm-picture.ts");
+    return copyWords(text);
   }
   // Pi knows every clipboard, but takes long to load.
   const { copyToClipboard } = await import("@earendil-works/pi-coding-agent");
@@ -53,9 +61,13 @@ function unchanged(path: string, stamp: string) {
     return false;
   }
 }
-/** What a program of ours prints, if it ends well and in time. */
-function printed(command: Array<string>, signal: AbortSignal) {
-  const [program = "", ...args] = command;
+/** What a program of ours prints, if there is one and it ends well and in time. */
+function printed(name: string, options: Array<string>, signal: AbortSignal) {
+  const script = given(name);
+  if (!script) {
+    return nothing;
+  }
+  const [program = "", ...args] = helper(script, ...options);
   return new Promise<Found>((found) => {
     execFile(
       program,
@@ -146,9 +158,9 @@ const worksOf = (
     const { copyPicture } = await import("./wasm-picture.ts");
     return done(await copyPicture(await file(pictures, request)));
   },
-  providers: (_, __, signal) => printed(helper(given("PROVIDERS")), signal),
+  providers: (_, __, signal) => printed("PROVIDERS", [], signal),
   updates: (_, quiet, signal) =>
-    printed(helper(given("UPDATES"), ...(quiet ? [quiet] : [])), signal),
+    printed("UPDATES", quiet ? [quiet] : [], signal),
   load,
   paste,
 });

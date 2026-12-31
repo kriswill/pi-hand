@@ -22,6 +22,10 @@ function say(text: string) {
   messages.push(message);
   send({ type: "message_end", message });
 }
+function crash() {
+  writeSync(2, "line one\nBoom \u001b]0;evil\u0007 stack\n");
+  process.exit(3);
+}
 const prompts: Record<string, () => void> = {
   refuse() {
     send({
@@ -47,10 +51,8 @@ const prompts: Record<string, () => void> = {
     reply("prompt", { disposition: "handled" });
     say("TOOK IT");
   },
-  crash() {
-    writeSync(2, "line one\nBoom \u001b]0;evil\u0007 stack\n");
-    process.exit(3);
-  },
+  crash,
+  "crash with output kept": crash,
   malformed() {
     process.stdout.write("not json\n");
   },
@@ -91,13 +93,17 @@ if (process.argv[2] === "auth") {
   await Bun.sleep(60_000);
 }
 log(`pid ${process.pid}`);
-if (mode === "output kept") {
+if (mode.endsWith("output kept")) {
   const kept = spawn("sleep", ["30"], {
     detached: true,
     stdio: ["ignore", "inherit", "inherit"],
   });
   kept.unref();
   log(`kept ${kept.pid}`);
+}
+if (mode === "chatter") {
+  let lines = 0;
+  setInterval(() => say(`line ${++lines}`), 15);
 }
 process.on("SIGTERM", () => {
   log("SIGTERM");

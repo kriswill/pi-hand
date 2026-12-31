@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { alarm } from "../dev/wasm-alarm.ts";
 import { clipboards } from "../dev/wasm-picture.ts";
+import { gallery } from "../dev/wasm-gallery.ts";
+import { startPi } from "../dev/wasm-pi.ts";
 import { stampOf } from "../dev/wasm-scan.ts";
 import { zones } from "../dev/wasm-start.ts";
 import { undone } from "../dev/wasm-terminal.ts";
@@ -56,11 +58,25 @@ test("only modes that were switched on are switched off", () => {
 });
 test("the clock's changes agree with the clock", () => {
   const now = Date.UTC(2026, 11, 30);
-  const all = zones(now);
   const week = 604_800_000;
-  for (let at = now - 261 * week; at < now; at += week) {
-    const zone = all.findLast(({ from }) => from <= at);
-    expect(zone?.ahead).toBe(-new Date(at).getTimezoneOffset());
+  const { TZ } = process.env;
+  try {
+    // In winter London's clock is not ahead at all.
+    for (const zone of ["Europe/London", "America/New_York"]) {
+      process.env.TZ = zone;
+      const all = zones(now);
+      expect(new Set(all.map(({ ahead }) => ahead)).size).toBe(2);
+      for (let at = now - 261 * week; at < now; at += week) {
+        const { ahead } = all.findLast(({ from }) => from <= at) ?? {};
+        expect(ahead).toBe(-new Date(at).getTimezoneOffset());
+      }
+    }
+  } finally {
+    if (TZ === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = TZ;
+    }
   }
 });
 test("a session's stamp changes with it, and a link has none", () => {
@@ -93,4 +109,23 @@ test("a Wayland session copies to its own clipboard and no other", () => {
   ]);
   expect(names("linux", {})).toEqual([]);
   expect(names("win32", wayland)).toEqual([]);
+});
+test("no picture is made after the end", async () => {
+  const pictures = gallery("none.wasm");
+  await pictures.close();
+  const made = await pictures.make("pictures_draw", new Uint8Array([1]));
+  expect(made.length).toBe(0);
+});
+test("all that Pi has said is heard after it has gone", async () => {
+  const size = 3_000_000;
+  const say = `require("node:fs").writeSync(1, "x".repeat(${size}))`;
+  let got = 0;
+  const why = await new Promise<string>((ended) => {
+    startPi([process.execPath, "-e", say], process.env, {
+      output: (bytes) => (got += bytes.length),
+      ended,
+    });
+  });
+  expect(why).toBe("it exited");
+  expect(got).toBe(size);
 });

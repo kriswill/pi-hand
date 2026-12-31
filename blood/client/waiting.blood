@@ -159,6 +159,10 @@ fn send_later(mut a: App) {
         a.chat.hint = "Reading the image… Press ${later_key(a)} again when it is there, or Esc to cancel."
         return
     }
+    if a.moving {
+        a.chat.hint = MOVING
+        return
+    }
     let slash = input.starts_with("/")
     let known: Option<chat.Command> = if slash { a.chat.commands.find({ c => c.name == input[1..label.word_end(input)] }) } else { .None }
     if input.starts_with("!") || (slash && (match known { .Some(c) => c.source == "extension", .None => true })) {

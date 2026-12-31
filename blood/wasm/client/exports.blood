@@ -61,6 +61,7 @@ fn open(c: Config, now: u64) -> Face fails { launch.Refused } {
         }, l)
         let rt = client.screen_for(mut app, config, c.windows, c.remote, c.forwards, now)
         app.now = now
+        app.reads_text = true
         app.chat.start()
         let f = Face { app: move app, rt: move rt, lines: pi.Lines.new(), out: std.bytes.Bytes.new(), sessions_at: folder(c), asked: std.Map.new(), next: 0, cols: 0, rows: 0, wake: 0, over: false, broken: false }
         let own = l.args.clone()

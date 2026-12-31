@@ -6,6 +6,7 @@ export type Gallery = ReturnType<typeof gallery>;
 export function gallery(file: string) {
   let artist: Worker | undefined;
   let last = 0;
+  let closed = false;
   const waiting = new Map<number, (bytes: Uint8Array) => void>();
   function take({ id, bytes }: Made) {
     waiting.get(id)?.(bytes);
@@ -27,6 +28,10 @@ export function gallery(file: string) {
   return {
     /** Answers nothing if there is no such picture. */
     make(what: Order["what"], request: Uint8Array) {
+      // A new thread would keep the program from ending.
+      if (closed) {
+        return Promise.resolve(new Uint8Array());
+      }
       const { promise, resolve } = Promise.withResolvers<Uint8Array>();
       const id = ++last;
       waiting.set(id, resolve);
@@ -34,6 +39,9 @@ export function gallery(file: string) {
       artist.postMessage({ id, what, request } satisfies Order);
       return promise;
     },
-    close: () => artist?.terminate(),
+    close() {
+      closed = true;
+      return artist?.terminate();
+    },
   };
 }

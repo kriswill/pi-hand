@@ -96,3 +96,74 @@ test "a link is opened by the terminal, or printed" {
         assert seen.contains("(https://example.org/d)") == !clicks && seen.contains("a file (x.md)")
     }
 }
+
+const CTRL_V: terminal.Event = .Key { code: 'v', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+
+test "text from the clipboard goes where Ctrl+V was pressed, whatever has opened since" {
+    let a = ready()?
+    a.reads_text = true
+    let _ = on_event(mut a, CTRL_V, [])
+    let _ = update(mut a, .Record { kind: "extension_ui_request", line: "{\"type\":\"extension_ui_request\",\"id\":\"q\",\"method\":\"input\",\"title\":\"Name?\",\"placeholder\":\"\"}" })
+    assert seen_at(mut a, 100, 24).contains("Name?")
+    let owner = a.chat.place.id.clone()
+    let id = a.loading
+    words_loaded(mut a, id, owner, "secret")
+    assert a.answer.text() == "" && a.editor.text() == "secret"
+}
+
+test "the clipboard has the limit of a paste" {
+    for (size, fits) in [(LARGEST, true), (LARGEST + 1, false)] {
+        let a = ready()?
+        a.reads_text = true
+        let _ = on_event(mut a, CTRL_V, [])
+        let owner = a.chat.place.id.clone()
+        let id = a.loading
+        words_loaded(mut a, id, owner, std.text.repeat("x", size))
+        assert a.editor.text().len() == (if fits { size } else { 0 }) && a.loading == 0
+        assert a.chat.hint.contains("more than 1 MB") == !fits
+    }
+}
+
+test "without text to read, Ctrl+V in a command does nothing, and nowhere once Pi has stopped" {
+    for (reads, draft, ended, asks) in [(false, "/rename x", false, false), (false, "! ls", false, false), (false, "see ", false, true), (true, "/rename x", false, true), (true, "see ", true, false)] {
+        let a = ready()?
+        a.reads_text = reads
+        set_prompt(mut a, draft)
+        if ended { let _ = update(mut a, .Ended { reason: "it exited" }) }
+        a.asks.clear()
+        let _ = on_event(mut a, CTRL_V, [])
+        assert (a.loading != 0) == asks && (a.asks.len() == 1) == asks
+    }
+}
+
+test "a prompt right after /clone waits for the new session" {
+    let a = ready()?
+    a.chat.place.file = "/s/a.jsonl"
+    a.asks.clear()
+    set_prompt(mut a, "/clone")
+    let _ = enter(mut a)
+    let ask = a.asks[0].clone()
+    a.chat.outbox.clear()
+    set_prompt(mut a, "hello")
+    let _ = enter(mut a)
+    send_later(mut a)
+    assert a.chat.outbox.is_empty() && a.editor.text() == "hello" && a.chat.hint == MOVING && a.queue.total() == 0
+    let .Some(d) = done_in("{\"id\":1,\"ok\":true,\"names\":[],\"nested\":[],\"facts\":[],\"wall\":0,\"text\":\"\",\"data\":\"\",\"mime\":\"\",\"keeps\":false}") else { return assert false }
+    done(mut a, ask, d)
+    assert !a.moving && a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("clone")
+}
+
+test "an answer that cannot be read still ends the wait" {
+    let .Some(d) = done_in("{\"id\":7,\"ok\":\"yes\"}") else { return assert false }
+    assert d.id == 7 && !d.ok && !d.text.is_empty()
+    assert done_in("{").is_none() && done_in("{\"ok\":true}").is_none()
+}
+
+test "a winter without an offset is one all the same" {
+    let zones: Vec<(i64, i64)> = [(0, 0), (1_000_000, 60), (2_000_000, 0), (3_000_000, 60)]
+    let hour: i64 = 3_600_000
+    let moved: Vec<(i64, i64)> = [(500_000, 0), (1_000_000, hour), (2_500_000, 0), (3_000_000, hour)]
+    for (at, ahead) in moved { assert local_in(zones, at) == at + ahead }
+    // Before the first change that is known, and without any.
+    assert local_in([(1_000_000, 60)], 5) == 5 + hour && local_in([], 5) == 5
+}

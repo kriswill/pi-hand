@@ -61,17 +61,22 @@ fn sift(piece: [u8]) -> Sifted {
 /// All of it at once, as if it had come so.
 fn finish_paste(mut a: App) -> tui.Action {
     let .Some(p) = std.mem.replace(mut a.pasting, .None) else { return .None }
-    if p.text.len() > LARGEST {
+    deliver(mut a, p.goal, p.text.view_of())
+}
+
+/// Also for text that the host has read from the clipboard.
+fn deliver(mut a: App, wanted: str, text: [u8]) -> tui.Action {
+    if text.len() > LARGEST {
         a.chat.hint = "Not pasted: more than 1 MB is too much. Save it to a file and name that."
         return .Redraw
     }
-    if p.goal == goal(a) { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: p.text.len().to_u32() }), p.text.view_of()) }
-    if p.goal != "prompt" {
+    if wanted == goal(a) { return heard(mut a, .Paste(std.bytes.Span { off: 0, len: text.len().to_u32() }), text) }
+    if wanted != "prompt" {
         a.chat.hint = "Not pasted: what it was for has closed."
         return .Redraw
     }
     // The prompt is still there, under what has opened.
-    if a.editor.paste(pasted_text(p.text.view_of())) { edited(mut a, false) }
+    if a.editor.paste(pasted_text(text)) { edited(mut a, false) }
     .Redraw
 }
 

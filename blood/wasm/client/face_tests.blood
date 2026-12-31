@@ -142,3 +142,32 @@ test "a key after Escape is a key of its own, also if nobody rang in between" {
     step(mut f, 2_200_000_000, KEYS, b"a")
     assert !f.app.shows_keys && f.app.editor.text() == "a"
 }
+
+test "Escape leaves the question about trust, and no key after it answers" {
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    step(mut f, 1_010_000_000, TICK, [])
+    step(mut f, 2_000_000_000, KEYS, b"1")
+    assert f.rt.capture_text().contains("❯ 1.")
+    step(mut f, 3_000_000_000, KEYS, b"\x1b")
+    // Nobody rang in between.
+    step(mut f, 3_100_000_000, KEYS, b"\r")
+    let all = f.out.clone()
+    assert f.over && taken(mut f, .Trust).is_empty()
+    f.out = all
+    assert taken(mut f, .Leaving).contains("\"trust\":\"\"")
+    step(mut f, 3_200_000_000, KEYS, b"1\r")
+    assert f.out.is_empty()
+}
+
+test "after a stop the terminal's modes go on again" {
+    let f = opened()?
+    let _ = taken(mut f, .Modes)
+    step(mut f, 2_000_000_000, KEYS, b"\x1b[?0u")
+    let first = taken(mut f, .Modes)
+    assert first.contains("[>31u")
+    step(mut f, 2_100_000_000, KEYS, b"\x1a")
+    step(mut f, 3_000_000_000, RESUMED, [])
+    step(mut f, 3_100_000_000, KEYS, b"\x1b[?0u")
+    assert taken(mut f, .Modes) == first
+}

@@ -81,7 +81,8 @@ async function words(signal: AbortSignal) {
 /** What Ctrl+V means: the text, or the picture. Programs that copy a table add a picture of
  * it, and browsers add the address of a picture. */
 export async function pasted(pictures: boolean, signal: AbortSignal) {
-  const text = await words(signal).catch(() => "");
+  // The client refuses more than a megabyte, and need not get all of it for that.
+  const text = (await words(signal).catch(() => "")).slice(0, 1_048_577);
   const address = /^\s*(?:https?|file|data):\S*\s*$/u.test(text);
   if (!pictures || (text.trim() && !address)) {
     return text ? { text } : undefined;
@@ -133,6 +134,23 @@ export function clipboards({
   return platform === "darwin"
     ? [{ program: "/usr/bin/osascript", args: ["-"], script: true }]
     : others;
+}
+/** Puts text on the clipboard of a Linux desktop. */
+export async function copyWords(text: string) {
+  const { DISPLAY, WAYLAND_DISPLAY } = process.env;
+  const x11: Array<Way> = [
+    { program: "xclip", args: ["-selection", "clipboard"] },
+    { program: "xsel", args: ["--clipboard", "--input"] },
+  ];
+  const wayland: Array<Way> = [{ program: "wl-copy", args: [] }];
+  const ways = (WAYLAND_DISPLAY ? wayland : []).concat(DISPLAY ? x11 : []);
+  for (const { program, args } of ways) {
+    const file = findProgram(program);
+    if (file && (await fed(file, args, Buffer.from(text)))) {
+      return true;
+    }
+  }
+  return false;
 }
 /** Puts a PNG on the clipboard of this computer. */
 export async function copyPicture(png: Uint8Array) {

@@ -727,6 +727,7 @@ test "Ctrl+V takes what is there, and in a command only text" {
     let v: terminal.Event = .Key { code: 'v', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
     for (draft, pictures) in [("see ", true), ("/rename ", false), ("! echo ", false)] {
         let a = ready()?
+        a.reads_text = true
         a.asks.clear()
         set_prompt(mut a, draft)
         let _ = on_event(mut a, v, [])

@@ -17,60 +17,83 @@ const command = program(client).map(quotePosix).join(" ");
 /** Pi's process, from its own log. */
 const piIn = (log: string) =>
   Number(/^pid (\d+)$/mu.exec(readFileSync(log, "utf8"))?.[1]);
+/** The Kitty keyboard, without which Shift+Enter would send a prompt. */
+const keyboard = "\u001b[>31u";
+type Shown = Awaited<ReturnType<typeof nativeTerminal>>;
+/** Answers as a terminal that has it, and waits until the client switches it on. */
+async function switchedOn({ keys, raw }: Shown, from: number) {
+  keys("\u001b[?0u");
+  for (let i = 0; i < 100 && !raw().includes(keyboard, from); i += 1) {
+    await Bun.sleep(50);
+  }
+  assert(raw().includes(keyboard, from), "the keyboard's mode stays off");
+}
+function open(start: Array<string>, home: string, mode: string) {
+  return nativeTerminal(start, home, {
+    ...isolatedEnv(home, home),
+    LANG: "C.UTF-8",
+    PS1: "SHELL> ",
+    SSH_TTY: "/dev/pts/0",
+    PI_HAND_PI: process.execPath,
+    PI_HAND_PI_ENTRY: join(import.meta.dir, "fake-pi.ts"),
+    PI_HAND_EXTENSION: "unused",
+    FAKE_PI: mode,
+    FAKE_LOG: join(home, "log"),
+  });
+}
+/** To the shell with this key, and back. */
+async function visit(terminal: Shown, key: string, meanwhile: () => void) {
+  const { keys, waitFor, raw } = terminal;
+  const from = raw().length;
+  keys(key);
+  await waitFor("SHELL>");
+  for (const mode of ["?1049l", "?2004l", "<u"]) {
+    const at = raw().indexOf(`\u001b[${mode}`, from);
+    assert.notEqual(at, -1, `mode ${mode} stays on`);
+  }
+  // The shell reads whole lines again.
+  keys(
+    String.raw`stty -a | tr ' ' '\n' | grep -x -e icanon -e -icanon`,
+    "Enter",
+  );
+  await waitFor(/^icanon$/mu);
+  meanwhile();
+  const back = raw().length;
+  keys("fg", "Enter");
+  await waitFor("READY");
+  await switchedOn(terminal, back);
+}
 /** `key` is how the terminal sends Ctrl+Z. */
 async function stopped(key: string) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-stop-")));
-  const log = join(home, "log");
-  const terminal = await nativeTerminal(
-    ["/bin/bash", "--norc", "--noprofile", "-i"],
-    home,
-    {
-      ...isolatedEnv(home, home),
-      LANG: "C.UTF-8",
-      PS1: "SHELL> ",
-      SSH_TTY: "/dev/pts/0",
-      PI_HAND_PI: process.execPath,
-      PI_HAND_PI_ENTRY: join(import.meta.dir, "fake-pi.ts"),
-      PI_HAND_EXTENSION: "unused",
-      FAKE_PI: "refuse",
-      FAKE_LOG: log,
-    },
-  );
-  const { keys, waitFor, raw, screen } = terminal;
+  const shell = ["/bin/bash", "--norc", "--noprofile", "-i"];
+  const terminal = await open(shell, home, "refuse");
+  const { keys, waitFor, screen, resize } = terminal;
   try {
     await waitFor("SHELL>");
     keys(command, "Enter");
     await waitFor("READY");
     await waitFor("? for shortcuts");
+    await switchedOn(terminal, 0);
     keys("a draft");
     await waitFor("a draft");
-    for (const written of ["a draft", "a draft and more"]) {
-      const from = raw().length;
-      keys(key);
-      await waitFor("SHELL>");
-      for (const mode of ["1049", "2004"]) {
-        const at = raw().indexOf(`\u001b[?${mode}l`, from);
-        assert.notEqual(at, -1, `mode ${mode} stays on`);
-      }
-      // The shell reads whole lines again.
-      keys(
-        String.raw`stty -a | tr ' ' '\n' | grep -x -e icanon -e -icanon`,
-        "Enter",
-      );
-      await waitFor(/^icanon$/mu);
-      keys("fg", "Enter");
-      await waitFor("READY");
-      await waitFor(written);
-      keys(" and more");
-      await waitFor(`${written} and more`);
-    }
+    await visit(terminal, key, () => {});
+    await waitFor("a draft");
+    keys(" and more");
+    await waitFor("a draft and more");
+    // Only the shell hears of it. In the old size the prompt would be below the window.
+    await visit(terminal, key, () => resize(60, 14));
+    await waitFor("a draft and more");
+    keys("!");
+    await waitFor("a draft and more!");
     keys("C-c");
     await waitFor("Ask anything");
     keys("C-c");
     await waitFor("SHELL>");
     keys("echo ended $?", "Enter");
     await waitFor("ended 0");
-    assert.throws(() => process.kill(piIn(log), 0), "Pi still runs");
+    const pi = piIn(join(home, "log"));
+    assert.throws(() => process.kill(pi, 0), "Pi still runs");
   } catch (error) {
     throw Error(`${String(error)}\n${screen()}`, { cause: error });
   } finally {
@@ -80,10 +103,54 @@ async function stopped(key: string) {
     await removeFolder(home);
   }
 }
+/** Waits for a whole frame with this. In half of one the emulators can disagree, and here
+ * the next is always on its way. */
+async function drawn({ screen }: Shown, mark: string) {
+  let last: unknown;
+  for (let i = 0; i < 1000; i += 1) {
+    try {
+      last = screen();
+      if (String(last).includes(mark)) {
+        return;
+      }
+    } catch (error) {
+      last = error;
+    }
+    await Bun.sleep(10);
+  }
+  throw Error(`Expected ${mark}:\n${String(last)}`);
+}
+/** Pi goes on talking, and there is no shell, so the client goes on too. */
+async function talking() {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "hand-stop-")));
+  const terminal = await open(program(client ?? ""), home, "chatter");
+  const { keys, waitFor, raw } = terminal;
+  try {
+    await waitFor("line 20");
+    const from = raw().length;
+    keys("\u001a");
+    let back = -1;
+    for (let i = 0; i < 100 && back < 0; i += 1) {
+      await Bun.sleep(50);
+      back = raw().indexOf("\u001b[?1049h", from);
+    }
+    const left = raw().indexOf("\u001b[?1049l", from);
+    assert(left > 0 && back > left, "it did not give the terminal back");
+    const between = raw().slice(left, back);
+    assert(!between.includes("line"), "it drew on the shell's screen");
+    const said = Array.from(raw().matchAll(/line (\d+)/gu), ([, n]) =>
+      Number(n),
+    );
+    await drawn(terminal, `line ${Math.max(...said) + 60}`);
+  } finally {
+    await terminal.close();
+    await removeFolder(home);
+  }
+}
 if (process.platform === "win32") {
   console.log("Windows stops no programs.");
 } else {
   // As a byte, and by the Kitty keyboard protocol.
-  await Promise.all([stopped("\u001a"), stopped("\u001b[122;5u")]);
+  await Promise.all([stopped("\u001a"), stopped("\u001b[122;5u"), talking()]);
   console.log("Ctrl+Z: back to the shell and on again passed.");
 }

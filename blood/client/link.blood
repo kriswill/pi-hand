@@ -54,6 +54,13 @@ fn listen(mut child: std.sys.IoChild, mut errors: std.bytes.Bytes, wait: u64) {
     }
 }
 
+/// Why Pi has ended, in its own words if it had any.
+fn last_words(mut child: std.sys.IoChild, mut errors: std.bytes.Bytes) -> str {
+    listen(mut child, mut errors, POLL)
+    let said = std.text.from_utf8_lossy(errors.view_of())
+    if said.trim().is_empty() { "it exited" } else { said.trim() }
+}
+
 /// Commands Pi has not read yet. Except on Windows, writing never waits.
 struct Pending { bytes: std.bytes.Bytes, at: u64 }
 
@@ -119,6 +126,7 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
     let errors = std.bytes.Bytes.new()
     let chunk = std.bytes.Bytes.new()
     let pending = Pending { bytes: std.bytes.Bytes.new(), at: 0 }
+    let gone = false
     loop {
         chunk.clear()
         let since = std.sys.Clock.now()
@@ -126,13 +134,13 @@ fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: st
         // Before anything that can wait for the screen.
         notice(since, inbox, waker)
         match got {
-            .Ok(0) => {
-                listen(mut child, mut errors, POLL)
-                let said = std.text.from_utf8_lossy(errors.view_of())
-                return if said.trim().is_empty() { "it exited" } else { said.trim() }
-            }
+            .Ok(0) => return last_words(mut child, mut errors)
             .Ok(_) => if forward(mut lines, chunk.view_of(), inbox, waker) is .Some(why) { return why }
-            .Err(e) => if e.kind is .TimedOut | .WouldBlock {} else { return "its output failed" }
+            .Err(e) => if e.kind is .TimedOut | .WouldBlock {
+                if gone { return last_words(mut child, mut errors) }
+                // What Pi has started can hold its output open. The next read gets the rest.
+                gone = (std.sys.IoChild.wait_within(mut child, 0) ?? .None).is_some()
+            } else { return "its output failed" }
         }
         listen(mut child, mut errors, 0)
         if !ring(alarm, inbox, waker) { return "closed" }

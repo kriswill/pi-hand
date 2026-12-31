@@ -138,6 +138,17 @@ pub struct Done {
     pub keeps: bool,
 }
 
+/// For an answer that says nothing else.
+@derive(std.Json)
+struct Numbered { id: u64 }
+
+/// An answer that cannot be read is one all the same: somebody waits for it.
+pub fn done_in(answer: str) -> Option<Done> {
+    if (try std.json.decode<Done>(answer)).ok() is .Some(d) { return .Some(d) }
+    let .Ok(n) = try std.json.decode<Numbered>(answer) else { return .None }
+    .Some(Done { id: n.id, ok: false, names: [], nested: [], facts: [], wall: 0, text: "The launcher’s answer could not be read.", data: "", mime: "", keeps: false })
+}
+
 /// Nobody waits for the answer any more, so the launcher can stop.
 pub fn given_up(a: App, ask: Ask) -> bool {
     match ask {
@@ -149,8 +160,8 @@ pub fn given_up(a: App, ask: Ask) -> bool {
 
 /// Milliseconds, moved from UTC to the clock of the launcher.
 fn local_in(zones: Vec<(i64, i64)>, ms: i64) -> i64 {
-    let ahead: i64 = 0
-    for z in zones { if z.0 <= ms || ahead == 0 { ahead = z.1 } }
+    let ahead = if zones.is_empty() { 0 } else { zones[0].1 }
+    for z in zones { if z.0 <= ms { ahead = z.1 } }
     ms + ahead * 60_000
 }
 

@@ -67,8 +67,12 @@ fn brought(a: App, path: str) -> bool {
     whole[..at].contains("/herdr-core/") && !whole[at + folder.len()..].contains("/")
 }
 
+/// Whether Ctrl+V can bring anything here.
+fn takes_clipboard(a: App) -> bool { takes_pictures(a) || (a.reads_text && a.chat.ready && a.ended.is_none() && a.loading == 0 && !a.menu.choosing()) }
+
 fn from_clipboard(mut a: App) {
     let pictures = takes_pictures(a)
+    a.loads_for = goal(a)
     a.asks.push(.Paste { id: next_load(mut a), pictures, owner: a.chat.place.id.clone() })
 }
 
@@ -76,7 +80,9 @@ fn from_clipboard(mut a: App) {
 fn words_loaded(mut a: App, id: u64, owner: str, text: str) {
     if a.loading != id { return }
     a.loading = 0
-    if owner == a.chat.place.id { let _ = heard(mut a, .Paste(std.bytes.Span { off: 0, len: text.len().to_u32() }), std.bytes.of_str(text)) }
+    if owner != a.chat.place.id { return }
+    let wanted = a.loads_for.clone()
+    let _ = deliver(mut a, wanted, std.bytes.of_str(text))
 }
 
 fn leave_commands(mut a: App) { if !a.menu.choosing() { a.menu.close() } }
