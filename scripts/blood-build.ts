@@ -86,6 +86,7 @@ function modules(folder: string) {
   mkdirSync(folder);
   wasm("wasm_client.client_open", join(folder, "client.wasm"));
   wasm("wasm_pictures.pictures_draw", join(folder, "pictures.wasm"));
+  wasm("wasm_sessions.scan_open", join(folder, "sessions.wasm"));
 }
 async function suite(
   test: string,
@@ -125,6 +126,7 @@ async function native() {
         suite("native-client", x, env),
         suite("native-compact", x, env),
         suite("native-failures", x, env),
+        suite("native-sessions", x, env),
       ]),
       ...["pi-frames", "native-lists", "native-queue", "native-studio"]
         .concat("native-client", "native-failures", "native-sessions")

@@ -8,6 +8,8 @@ pub struct Face {
     lines: pi.Lines,
     /// For the launcher: a kind, a length and that many bytes, again and again.
     out: std.bytes.Bytes,
+    /// Where Pi saves this project's sessions.
+    sessions_at: str,
     /// What the launcher still works on, by number.
     asked: std.Map<u64, client.Ask>,
     next: u64,
@@ -59,7 +61,7 @@ fn settle(mut f: Face) {
         match client.wanted(ask) {
             .Some(request) => say_text(mut f, .Draw, request)
             .None => {
-                say_text(mut f, .Ask, "{\"id\":$id,\"ask\":${client.request(ask)}}")
+                say_text(mut f, .Ask, "{\"id\":$id,\"ask\":${client.request(ask, f.sessions_at)}}")
                 f.asked.insert(id, ask.clone())
             }
         }
@@ -174,14 +176,10 @@ fn sized(mut f: Face, bytes: [u8]) {
     f.rt.mark_dirty()
 }
 
-/// The answer to a request.
-@derive(std.Json)
-struct Done { id: u64, ok: bool, names: Vec<str> }
-
 fn answered(mut f: Face, text: str) {
-    let .Ok(d) = try std.json.decode<Done>(text) else { return }
+    let .Ok(d) = try std.json.decode<client.Done>(text) else { return }
     let .Some(ask) = f.asked.remove(d.id) else { return }
-    client.done(mut f.app, ask, d.ok, d.names)
+    client.done(mut f.app, ask, d)
     after(mut f, .Redraw)
 }
 

@@ -226,12 +226,20 @@ jobs:
           $build = '--release', '--opt', 'z', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o'
           blood build wasm_client.client_open @build "$out\client.wasm"
           blood build wasm_pictures.pictures_draw @build "$out\pictures.wasm"
+          blood build wasm_sessions.scan_open @build "$out\sessions.wasm"
       - name: Hold a conversation in Bun
         if: ${{ !cancelled() }}
         run: bun tests/native-client.ts "wasm:$env:RUNNER_TEMP\wasm"
       - name: Hold a conversation in Node
         if: ${{ !cancelled() }}
         run: bun tests/native-client.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+      - name: Fork, resume and find files in Bun and Node
+        if: ${{ !cancelled() }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          bun tests/native-sessions.ts "wasm:$env:RUNNER_TEMP\wasm"
+          bun tests/native-sessions.ts "wasm-node:$env:RUNNER_TEMP\wasm"
       - name: Survive a failing Pi in Bun and Node
         if: ${{ !cancelled() }}
         run: |

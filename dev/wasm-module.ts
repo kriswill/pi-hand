@@ -51,6 +51,21 @@ export function load(file: string) {
     });
   const copy = (at: number, length: number) =>
     new Uint8Array(memory.buffer).slice(at, at + length);
-  return { number, long, room, lend, copy };
+  /** What a call writes. One that needs more room than usual is made twice. */
+  function written(
+    visit: (to: number, room: number) => number,
+    usual = 65_536,
+  ) {
+    const attempt = (size: number) =>
+      room(size, (to) => {
+        const length = visit(to, size);
+        return { length, bytes: copy(to, Math.min(length, size)) };
+      });
+    const first = attempt(usual);
+    return first.length <= usual ? first.bytes : attempt(first.length).bytes;
+  }
+  const told = (visit: (to: number, room: number) => number) =>
+    new TextDecoder().decode(written(visit));
+  return { number, long, room, lend, copy, written, told };
 }
 export type Blood = ReturnType<typeof load>;

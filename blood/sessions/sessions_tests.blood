@@ -42,3 +42,27 @@ test "short IDs grow until they differ, and --resume takes them" {
     assert matching(both, "f1f578503")? == one
     assert (try matching(both, "1f578503")).is_err() && (try matching(both, "1f57")).is_err()
 }
+
+fn read(path: str, id: str, cwd: str, parent: str, messages: u64) -> Facts {
+    Facts { path: path.clone(), stamp: "s", id: id.clone(), cwd: cwd.clone(), name: "N $id", messages, parent: parent.clone(), copied: true, foreign: false, at: 5, modified: 5, newest: "" }
+}
+
+test "a project's sessions are those of its folder, by the rules of its system" {
+    let all: Vec<Facts> = [read("C:\\s\\a.jsonl", "a", "c:\\Work\\p", "", 1), read("C:\\s\\b.jsonl", "b", "C:\\work\\P\\", "C:\\s\\x\\..\\a.jsonl", 1), read("C:\\s\\c.jsonl", "c", "C:\\other", "", 1), read("C:\\s\\d.jsonl", "d", "C:\\Work\\p", "", 0)]
+    let rows = gather(.Windows, all, [], "C:\\Work\\p", "", 60_000, { ms => ms })
+    assert ids(rows) == "a b"
+    assert rows[1].origin is .Some(o) && o.name == "N a" && o.copied
+    // The open one is there also without a message.
+    assert gather(.Windows, all, [], "C:\\Work\\p", "d", 60_000, { ms => ms }).any({ s => s.id == "d" && s.current })
+    // Elsewhere case matters.
+    assert gather(.Posix, [read("/s/a.jsonl", "a", "/Work", "", 1)], [], "/work", "", 60_000, { ms => ms }).is_empty()
+}
+
+test "an original that is not listed still has the ID in its name" {
+    let id = "01a2bb0c-d00f-7354-8ea8-1a5f1f578503"
+    let far = read("/s/b.jsonl", "b", "/w", "/gone/2026_$id.jsonl", 1)
+    let rows = gather(.Posix, [far.clone()], [], "/w", "", 60_000, { ms => ms })
+    assert rows[0].origin is .Some(o) && o.id == "1f578503" && o.name == "Original not in this project"
+    assert origin_of(.Posix, far, .None, []) is .Some(o) && o.id == "1f578503" && o.name.is_empty()
+    assert origin_of(.Posix, read("/s/b.jsonl", "b", "/w", "", 1), .None, []).is_none()
+}

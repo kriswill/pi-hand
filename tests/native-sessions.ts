@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { isolatedEnv } from "../tui/platform.ts";
+import { program } from "./client-program.ts";
 import { required } from "./required.ts";
 import { nativeTerminal, removeFolder } from "./native-terminal.ts";
 
@@ -36,10 +37,15 @@ const switcher = `export default function (pi) {
 `;
 function launch(home: string, cwd: string, agent: string, args: Array<string>) {
   return nativeTerminal(
-    [client ?? "", "--provider", "localtest", "--model", "fixture"].concat(
-      ["--no-mcp"],
-      args,
-    ),
+    [
+      ...program(client ?? ""),
+      "--provider",
+      "localtest",
+      "--model",
+      "fixture",
+      "--no-mcp",
+      ...args,
+    ],
     cwd,
     {
       ...isolatedEnv(home, agent),

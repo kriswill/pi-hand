@@ -3,7 +3,7 @@ namespace wasm_client
 
 fn config(ask: str) -> Config {
     Config {
-        cwd: "/project", home: "/home", windows: false, args: ["--model", "m"], settings: "", extension: "/ext.ts", expected: "", signed_in: .None, zones: [], theme: "", model: "", ask: ask.clone(), remote: true, forwards: false,
+        cwd: "/project", home: "/home", windows: false, args: ["--model", "m"], settings: "", extension: "/ext.ts", session: "", expected: "", signed_in: .None, zones: [], theme: "", model: "", ask: ask.clone(), remote: true, forwards: false,
         env: [Setting { name: "TERM", value: "xterm-256color" }, Setting { name: "COLORTERM", value: "truecolor" }],
     }
 }

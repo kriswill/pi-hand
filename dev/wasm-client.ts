@@ -1,14 +1,14 @@
 // The client in blood/ as WebAssembly, in Bun or Node: a trial. It takes the place of the
 // native client, with the same environment from its launcher:
 //   dev/wasm-client.ts FOLDER [pi-hand options]
-// FOLDER holds client.wasm and pictures.wasm. The modules decide and draw. This program has
+// FOLDER holds client.wasm, pictures.wasm and sessions.wasm. The modules decide and draw. This program has
 // the terminal, Pi, the files and the clock.
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import { field, objectJSON } from "../src/values.ts";
 import { bunFlags } from "../tui/platform.ts";
 import { alarm } from "./wasm-alarm.ts";
-import { agentFolder, answer } from "./wasm-asks.ts";
+import { agentFolder, asks } from "./wasm-asks.ts";
 import { face, heard, said } from "./wasm-face.ts";
 import { startPi } from "./wasm-pi.ts";
 import type { Pi } from "./wasm-pi.ts";
@@ -26,7 +26,8 @@ const launcher = new Set(
     .split(" ")
     .map((name) => `PI_HAND_${name}`),
 );
-function openPi(open: Open, args: Array<string>, trust: string, tell: Tell) {
+function openPi(open: Open, trust: string, tell: Tell) {
+  const { args } = open;
   const { PI_HAND_PI: program = "pi", PI_HAND_PI_ENTRY: entry } = process.env;
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !launcher.has(name)),
@@ -71,7 +72,13 @@ const asksTrust = Boolean(process.env.PI_HAND_ASK_TRUST);
 
 type Act = (body: Uint8Array) => void;
 /** `early` is what the client has to say to a Pi that has not started. */
-type Open = { terminal?: Terminal; pi?: Pi; early: Array<Uint8Array> };
+type Open = {
+  terminal?: Terminal;
+  pi?: Pi;
+  /** Pi's arguments. */
+  args: Array<string>;
+  early: Array<Uint8Array>;
+};
 /** What goes to the terminal or to Pi as it is. */
 const passing = (open: Open): Array<[number, Act]> => [
   [said.screen, (body) => open.terminal?.write(body)],
@@ -80,14 +87,18 @@ const passing = (open: Open): Array<[number, Act]> => [
   [said.fault, (body) => void open.pi?.stop(decoder.decode(body))],
 ];
 
+type Helper = { close: () => Promise<number | Array<number>> | undefined };
+const allClosed = ({ pi }: Open, ...helpers: Array<Helper>) =>
+  Promise.allSettled([pi?.stop(), ...helpers.map((x) => x.close())]);
+
 /** Runs one client until the user quits. Fails if it ends in any other way. */
 function run(folder: string, argv: Array<string>) {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
-  const client = face(join(folder, "client.wasm"), start(argv, agentFolder()));
+  const client = face(folder, (x) => start(argv, agentFolder(), x));
+  const errands = asks(folder);
   const pictures = gallery(join(folder, "pictures.wasm"), tell);
   const bell = alarm(() => tell(heard.tick));
-  const open: Open = { early: [] };
-  let args: Array<string> = [];
+  const open: Open = { args: [], early: [] };
   let over = false;
 
   /** The only way out. The terminal comes first, and Pi never stays behind. */
@@ -96,16 +107,16 @@ function run(folder: string, argv: Array<string>) {
       over = true;
       bell.off();
       open.terminal?.close();
-      void Promise.allSettled([open.pi?.stop(), pictures.close()]).then(() =>
+      void allClosed(open, pictures, errands).then(() =>
         why === undefined ? resolve() : reject(Error(why)),
       );
     }
   }
-  const begin = (trust: string) => openPi(open, args, trust, tell);
+  const begin = (trust: string) => openPi(open, trust, tell);
   const acts = new Map<number, Act>([
     ...passing(open),
-    [said.start, (body) => (args = listed(body))],
-    [said.ask, (body) => void reply(body, tell)],
+    [said.start, (body) => (open.args = listed(body))],
+    [said.ask, (body) => void errands.answer(body, tell)],
     [said.draw, (body) => pictures.draw(body)],
     [said.trust, (body) => begin(decoder.decode(body))],
     [said.leaving, (body) => end(unfinished(body))],
@@ -144,9 +155,6 @@ function run(folder: string, argv: Array<string>) {
     end(message(error));
   }
   return promise;
-}
-async function reply(body: Uint8Array, tell: Tell) {
-  tell(heard.done, encoder.encode(await answer(decoder.decode(body))));
 }
 /** What the trial cannot do yet, or nothing if the user has quit. */
 function unfinished(body: Uint8Array) {

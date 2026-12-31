@@ -41,7 +41,12 @@ function small(file: string) {
 export const remote = ({ env } = process) =>
   env.SSH_CONNECTION !== undefined || env.SSH_TTY !== undefined;
 
-export function start(args: Array<string>, agent: string) {
+/** `session` and `expected` are the file and the ID that `--resume` means. */
+export function start(
+  args: Array<string>,
+  agent: string,
+  { path, id } = { path: "", id: "" },
+) {
   const { env } = process;
   return JSON.stringify({
     cwd: process.cwd(),
@@ -50,7 +55,8 @@ export function start(args: Array<string>, agent: string) {
     args,
     settings: env.PI_HAND_SETTINGS ?? "",
     extension: env.PI_HAND_EXTENSION ?? "",
-    expected: "",
+    session: path,
+    expected: id,
     signed_in: null,
     zones: zones(),
     theme: small(join(agent, "pi-hand-theme.json")),

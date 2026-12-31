@@ -40,8 +40,14 @@ pub fn drawn_from(answer: str) -> Option<Msg> {
 fn quoted(s: str) -> str { std.json.encode<str>(s) }
 
 /// What a launcher has to do for any other request, as JSON.
-pub fn request(ask: Ask) -> str {
+/// `sessions_at` is where Pi saves the sessions of this project.
+pub fn request(ask: Ask, sessions_at: str) -> str {
     match ask {
+        .ListFiles => "{\"type\":\"files\"}"
+        .ReadFolder { dir } => "{\"type\":\"folder\",\"path\":${quoted(dir)}}"
+        .ListSessions { .. } => "{\"type\":\"sessions\",\"path\":${quoted(sessions_at)}}"
+        .Describe { file, .. } => "{\"type\":\"describe\",\"path\":${quoted(file)}}"
+        .Open { saved } => "{\"type\":\"unchanged\",\"path\":${quoted(saved.path)},\"text\":${quoted(saved.stamp)}}"
         .Fork { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
         .Report { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
         .Copy { text } => "{\"type\":\"copy\",\"text\":${quoted(text)}}"
@@ -75,8 +81,29 @@ pub fn farewell(a: App) -> str {
     std.json.encode<Farewell>(Farewell { why, said, args, trust: a.trust.clone(), file, id })
 }
 
-/// What the launcher did for it. `names` are the files beside the one it looked for.
-pub fn done(mut a: App, ask: Ask, ok: bool, names: Vec<str>) {
+/// What the launcher did for a request.
+@derive(std.Json)
+pub struct Done {
+    pub id: u64,
+    pub ok: bool,
+    /// Files, as the request wants them: in the project, in a folder, or beside a session.
+    pub names: Vec<str>,
+    /// Folders that are repositories of their own.
+    pub nested: Vec<str>,
+    pub facts: Vec<sessions.Facts>,
+    /// The time, in milliseconds.
+    pub wall: i64,
+}
+
+/// Milliseconds, moved from UTC to the clock of the launcher.
+fn local_in(zones: Vec<(i64, i64)>, ms: i64) -> i64 {
+    let ahead: i64 = 0
+    for z in zones { if z.0 <= ms || ahead == 0 { ahead = z.1 } }
+    ms + ahead * 60_000
+}
+
+pub fn done(mut a: App, ask: Ask, d: Done) {
+    let (ok, names) = (d.ok, d.names.clone())
     match ask {
         .Fork { kind, .. } => can_fork(mut a, ok, kind)
         .Report { arrival, file } => report(mut a, arrival, sessions.keys(names), file.is_empty() || ok)
@@ -85,12 +112,21 @@ pub fn done(mut a: App, ask: Ask, ok: bool, names: Vec<str>) {
         .Copy { text } => { let _ = update(mut a, .Copied { ok, text: text.clone() }) }
         .CopyMaths { .. } | .CopyImage { .. } => { let _ = update(mut a, .Copied { ok: false, text: "" }) }
         .Open { saved } => can_open(mut a, saved, ok)
-        .ListFiles => { let _ = update(mut a, .Files { listing: files.Listing.empty() }) }
-        .ReadFolder { dir } => { let _ = update(mut a, .Folder { dir: dir.clone(), names: [] }) }
-        .ListSessions { .. } => { let _ = update(mut a, .Sessions { saved: .None }) }
+        .ListFiles => { let _ = update(mut a, .Files { listing: files.listed(names, d.nested) }) }
+        .ReadFolder { dir } => { let _ = update(mut a, .Folder { dir: dir.clone(), names: files.ordered(names) }) }
+        .ListSessions { current } => {
+            let zones = a.studio.zones.clone()
+            let saved: Option<Vec<sessions.Saved>> = if ok { .Some(sessions.gather(flavor(a.windows), d.facts, names, a.cwd, current, d.wall, { ms => local_in(zones, ms) })) } else { .None }
+            let _ = update(mut a, .Sessions { saved })
+        }
         .ListProviders => { let _ = update(mut a, .Providers { found: .None }) }
         .CheckUpdates { asked } => { let _ = update(mut a, .Updates { asked, said: .None }) }
-        .Describe { session, .. } => { let _ = update(mut a, .Described { session: session.clone(), short: "", origin: .None }) }
+        .Describe { session, .. } => {
+            let keys = sessions.keys(names)
+            let beside: Option<sessions.Facts> = if d.facts.len() > 1 { .Some(d.facts[1].clone()) } else { .None }
+            let origin: Option<sessions.Origin> = if d.facts.is_empty() { .None } else { sessions.origin_of(flavor(a.windows), d.facts[0], beside, keys) }
+            let _ = update(mut a, .Described { session: session.clone(), short: sessions.short(keys, session), origin })
+        }
         .Load { id, look, owner, .. } => { let _ = update(mut a, .Loaded { id, look, owner: owner.clone(), found: .Err("Not in this trial yet.") }) }
         .OnFile { .. } => fault(mut a, "Not in this trial yet.")
         .Draw { .. } | .DrawMaths { .. } => {}

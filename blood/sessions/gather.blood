@@ -1,0 +1,79 @@
+/// The sessions of one folder, from what a host has read. Agrees with tui/sessions.ts.
+namespace sessions
+
+/// One file. `at` and `modified` as in `Saved`.
+@derive(std.Json)
+pub struct Facts {
+    pub path: str,
+    /// Changes when the file does.
+    pub stamp: str,
+    pub id: str,
+    pub cwd: str,
+    pub name: str,
+    pub messages: u64,
+    pub parent: str,
+    pub copied: bool,
+    pub foreign: bool,
+    pub at: i64,
+    pub modified: i64,
+    pub newest: str,
+}
+
+/// `changed` is when the file was, in milliseconds.
+pub fn Scan.facts(s: Scan, path: str, stamp: str, changed: i64) -> Facts {
+    Facts { path: path.clone(), stamp: stamp.clone(), id: s.id.clone(), cwd: s.cwd.clone(), name: s.name.clone(), messages: s.messages, parent: s.parent.clone(), copied: s.copied, foreign: s.foreign, at: s.used(changed), modified: s.modified(changed), newest: s.newest() }
+}
+
+/// Windows ignores case.
+pub fn same_path(flavor: std.path.PathFlavor, a: str, b: str) -> bool {
+    let left = std.path.normalize_in(flavor, a)
+    let right = std.path.normalize_in(flavor, b)
+    if flavor is .Windows { left.eq_fold(right) } else { left == right }
+}
+
+/// Pi's file names hold the ID, so a moved original still has one. Under another name only a
+/// file beside the session tells.
+fn original(flavor: std.path.PathFlavor, path: str, beside: Option<Facts>) -> str {
+    let name = std.path.file_name_in(flavor, path) ?? ""
+    if named(name) is .Some(id) { return id.clone() }
+    match beside { .Some(b) => b.id.clone(), .None => "" }
+}
+
+/// Where a session comes from. `beside` is what it was opened from, if that is in the same
+/// folder: only this project's are read for their name.
+pub fn origin_of(flavor: std.path.PathFlavor, s: Facts, beside: Option<Facts>, keys: Vec<str>) -> Option<Origin> {
+    if s.parent.is_empty() { return .None }
+    let id = original(flavor, std.path.normalize_in(flavor, s.parent), beside)
+    .Some(Origin { id: if id.is_empty() { "" } else { short(keys, id) }, name: match beside { .Some(b) => b.name.clone(), .None => "" }, copied: s.copied })
+}
+
+/// The project's sessions as /resume lists them. `files` are all names in the folder, `now`
+/// is in milliseconds, and `local` moves such a time to the clock here.
+pub fn gather(flavor: std.path.PathFlavor, all: Vec<Facts>, files: Vec<str>, cwd: str, current: str, now: i64, local: i64 -> i64) -> Vec<Saved> {
+    let keys = keys(files)
+    let out: Vec<Saved> = []
+    for f in all {
+        if f.foreign || f.id.is_empty() || f.cwd.is_empty() || !same_path(flavor, f.cwd, cwd) { continue }
+        if f.messages == 0 && f.id != current { continue }
+        out.push(Saved {
+            path: f.path.clone(), id: f.id.clone(), short: short(keys, f.id), name: f.name.clone(), stamp: f.stamp.clone(), at: f.at, modified: f.modified,
+            when: when(f.at, now, local(f.at), local(now)),
+            current: f.id == current,
+            origin: if f.parent.is_empty() { .None } else { .Some(Origin { id: "", name: "", copied: f.copied }) },
+            from: if f.parent.is_empty() { "" } else { std.path.normalize_in(flavor, f.parent) },
+            newest: f.newest.clone(), root: "",
+        })
+    }
+    for i in 0..out.len() {
+        let .Some(o) = out[i].origin.clone() else { continue }
+        let from = out[i].from.clone()
+        match out.find_index({ x => x.path == from }) {
+            .Some(p) => out[i].origin = .Some(Origin { id: out[p].short.clone(), name: out[p].name.clone(), copied: o.copied })
+            .None => {
+                let id = original(flavor, from, all.find({ f => f.path == from }))
+                out[i].origin = .Some(Origin { id: if id.is_empty() { "" } else { short(keys, id) }, name: "Original not in this project", copied: o.copied })
+            }
+        }
+    }
+    families(move out)
+}

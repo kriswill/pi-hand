@@ -28,6 +28,8 @@ struct Config {
     args: Vec<str>,
     settings: str,
     extension: str,
+    /// The session that `--resume` means, and its ID.
+    session: str,
     expected: str,
     signed_in: Option<bool>,
     zones: Vec<Zone>,
@@ -40,8 +42,17 @@ struct Config {
     env: Vec<Setting>,
 }
 
+fn folder(c: Config) -> str {
+    let set = match c.env.find({ v => v.name == "PI_CODING_AGENT_DIR" }) { .Some(v) => v.value.clone(), .None => "" }
+    client.session_folder(client.flavor(c.windows), c.cwd, c.home, set)
+}
+
 fn open(c: Config, now: u64) -> Face fails { launch.Refused } {
     let l = launch.parse(c.args)?
+    if !c.session.is_empty() {
+        l.args.push("--session")
+        l.args.push(c.session.clone())
+    }
     let config = tui.RunConfig { title: "pi-hand" }
     provide { Told(c.env) } {
         let app = client.begin(client.Start {
@@ -51,7 +62,7 @@ fn open(c: Config, now: u64) -> Face fails { launch.Refused } {
         let rt = client.screen_for(mut app, config, c.windows, c.remote, c.forwards, now)
         app.now = now
         app.chat.start()
-        let f = Face { app: move app, rt: move rt, lines: pi.Lines.new(), out: std.bytes.Bytes.new(), asked: std.Map.new(), next: 0, cols: 0, rows: 0, wake: 0, over: false, broken: false }
+        let f = Face { app: move app, rt: move rt, lines: pi.Lines.new(), out: std.bytes.Bytes.new(), sessions_at: folder(c), asked: std.Map.new(), next: 0, cols: 0, rows: 0, wake: 0, over: false, broken: false }
         let own = l.args.clone()
         if !c.settings.is_empty() {
             own.push("--hand-settings")
@@ -71,17 +82,29 @@ pub fn client_open(now: u64, config: [u8]) -> u64 {
     std.hot.box_new<Face>(move f)
 }
 
-/// Why there is none, for the user. Not more than fits.
-@export("client_refusal")
-pub fn client_refusal(config: [u8], mut output: [u8]) -> u32 {
-    let why = match try std.json.decode_bytes<Config>(config) {
-        .Ok(c) => match try launch.parse(c.args) { .Ok(_) => "The client did not start.", .Err(e) => label.one_line(e.why) }
-        .Err(_) => "The launcher and the client do not belong together."
+/// What the options say to the launcher itself.
+@derive(std.Json)
+struct Options {
+    /// Not empty if they are refused.
+    why: str,
+    /// What `--resume` names, and the folder to look in.
+    short: str,
+    folder: str,
+}
+
+/// Comes before `client_open`: only the launcher can find a session.
+@export("client_options")
+pub fn client_options(config: [u8], mut output: [u8]) -> u32 {
+    let said = match try std.json.decode_bytes<Config>(config) {
+        .Ok(c) => match try launch.parse(c.args) {
+            .Ok(l) => Options { why: "", short: l.short ?? "", folder: folder(c) }
+            .Err(e) => Options { why: label.one_line(e.why), short: "", folder: "" }
+        }
+        .Err(_) => Options { why: "The launcher and the client do not belong together.", short: "", folder: "" }
     }
-    let bytes = std.bytes.of_str(why)
-    let n = std.num.min(bytes.len(), output.len())
-    for i in 0..n { output[i] = bytes[i] }
-    n.to_u32()
+    let bytes = std.bytes.of_str(std.json.encode<Options>(said))
+    if bytes.len() <= output.len() { for i in 0..bytes.len() { output[i] = bytes[i] } }
+    bytes.len().to_u32()
 }
 
 /// Something has happened. Answers how many bytes wait in `client_take`.

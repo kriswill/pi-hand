@@ -111,9 +111,7 @@ pub fn project_sessions(site: Site, current: str, stop: () -> bool) -> Option<Ve
         .Err(e) => return if e.kind is .NotFound { .Some([]) } else { .None }
     }
     let files = entries.map { e => e.name.clone() }
-    let keys = sessions.keys(files)
-    let now = std.sys.Clock.wall()
-    let out: Vec<sessions.Saved> = []
+    let all: Vec<sessions.Facts> = []
     for f in files {
         if stop() { return .None }
         if !f.ends_with(".jsonl") { continue }
@@ -121,50 +119,22 @@ pub fn project_sessions(site: Site, current: str, stop: () -> bool) -> Option<Ve
         let .Ok(stamp) = try identity(path) else { continue }
         let read: Option<sessions.Scan> = try scan(path, true, stop)
         let .Some(s) = read else { continue }
-        if s.foreign || s.id.is_empty() || s.cwd.is_empty() || !same_path(std.path.host_flavor(), s.cwd, site.cwd) { continue }
-        if s.messages == 0 && s.id != current { continue }
-        let file = match (try std.sys.Fs.stat(path)).ok() { .Some(st) => st.modified.ns / 1_000_000, .None => 0 }
-        let at = s.used(file)
-        out.push(sessions.Saved {
-            path, id: s.id.clone(), short: sessions.short(keys, s.id), name: s.name.clone(), stamp, at, modified: s.modified(file),
-            when: sessions.when(at, now.ns / 1_000_000, local(at), local(now.ns / 1_000_000)),
-            current: s.id == current,
-            origin: if s.parent.is_empty() { .None } else { .Some(sessions.Origin { id: "", name: "", copied: s.copied }) },
-            from: if s.parent.is_empty() { "" } else { normal(s.parent) },
-            newest: s.newest(), root: "",
-        })
+        all.push(s.facts(path, stamp, changed(path)))
     }
-    for i in 0..out.len() {
-        let .Some(o) = out[i].origin.clone() else { continue }
-        let from = out[i].from.clone()
-        match out.find_index({ x => x.path == from }) {
-            .Some(p) => out[i].origin = .Some(sessions.Origin { id: out[p].short.clone(), name: out[p].name.clone(), copied: o.copied })
-            .None => {
-                let id = original(from, dir, stop)
-                out[i].origin = .Some(sessions.Origin { id: if id.is_empty() { "" } else { sessions.short(keys, id) }, name: "Original not in this project", copied: o.copied })
-            }
-        }
-    }
-    .Some(sessions.families(move out))
+    let now = std.sys.Clock.wall().ns / 1_000_000
+    .Some(sessions.gather(std.path.host_flavor(), all, files, site.cwd, current, now, { ms => local(ms) }))
 }
 
-/// Pi's file names hold the ID, so a moved original still has one. For another name,
-/// open the file, but only beside the session.
-fn original(path: str, dir: str, stop: () -> bool) -> str needs { std.sys.Fs } {
-    let name = std.path.file_name_in(std.path.host_flavor(), path) ?? ""
-    if sessions.named(name) is .Some(id) { return id.clone() }
-    if above(path) != dir { return "" }
-    match (try scan(path, false, stop)).ok() { .Some(s) => s.id.clone(), .None => "" }
-}
+fn changed(path: str) -> i64 needs { std.sys.Fs } { match (try std.sys.Fs.stat(path)).ok() { .Some(st) => st.modified.ns / 1_000_000, .None => 0 } }
 
 /// Where a saved session comes from. Only this project's are opened for their name.
 fn find_origin(site: Site, file: str, stop: () -> bool) -> Option<sessions.Origin> needs { std.sys.Fs } {
     let s = (try scan_start(file)).ok()?
     if s.parent.is_empty() { return .None }
     let from = normal(s.parent)
-    let id = original(from, above(file), stop)
     let read: Option<sessions.Scan> = if above(from) == above(file) { try scan(from, true, stop) } else { .None }
-    .Some(sessions.Origin { id: if id.is_empty() { "" } else { sessions.short(session_keys(site.sessions_at), id) }, name: match read { .Some(x) => x.name.clone(), .None => "" }, copied: s.copied })
+    let beside: Option<sessions.Facts> = match read { .Some(x) => .Some(x.facts(from, "", 0)), .None => .None }
+    sessions.origin_of(std.path.host_flavor(), s.facts(file, "", 0), beside, session_keys(site.sessions_at))
 }
 
 const WEEK: i64 = 604_800_000

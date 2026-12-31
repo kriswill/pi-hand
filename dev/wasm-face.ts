@@ -1,5 +1,8 @@
 // The client module: what it hears, and what it has to say after each call.
+import { join } from "node:path";
+import { objectJSON } from "../src/values.ts";
 import { load } from "./wasm-module.ts";
+import { resume } from "./wasm-scan.ts";
 
 // As in blood/wasm/client/face.blood.
 export const heard = {
@@ -41,22 +44,36 @@ function split(all: Uint8Array) {
 const now = () => process.hrtime.bigint();
 const none = new Uint8Array();
 
-export function face(file: string, config: string) {
-  const blood = load(file);
-  const given = new TextEncoder().encode(config);
+type Resumed = { path: string; id: string };
+/** `folder` holds the modules. `config` can be asked for again with the session to resume. */
+export function face(folder: string, config: (resumed?: Resumed) => string) {
+  const blood = load(join(folder, "client.wasm"));
+  const encoder = new TextEncoder();
+  const asked = encoder.encode(config());
+  const options = objectJSON(
+    blood.lend(asked, (at) =>
+      blood.told((to, room) =>
+        blood.number("client_options", at, asked.length, to, room),
+      ),
+    ),
+  );
+  if (options.why) {
+    throw Error(String(options.why));
+  }
+  // Only here are the names of the files known.
+  const resumed = options.short
+    ? resume(
+        load(join(folder, "sessions.wasm")),
+        String(options.folder),
+        String(options.short),
+      )
+    : undefined;
+  const given = encoder.encode(config(resumed));
   const id = blood.lend(given, (at) =>
     blood.long("client_open", now(), at, given.length),
   );
   if (!id) {
-    const why = blood.lend(given, (at) =>
-      blood.room(1024, (to) =>
-        blood.copy(
-          to,
-          blood.number("client_refusal", at, given.length, to, 1024),
-        ),
-      ),
-    );
-    throw Error(new TextDecoder().decode(why));
+    throw Error("The client did not start.");
   }
   /** `wait`: call again after so many milliseconds, if nothing happens before. */
   return function tell(kind: number, input: Uint8Array = none) {

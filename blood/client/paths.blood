@@ -18,15 +18,13 @@ fn on_drive(cwd: str, path: str) -> str {
     if rooted && cwd.len() > 2 && std.text.is_ascii_alpha(cwd.byte(0)) && cwd.byte(1) == ':' { "${cwd[..2]}$path" } else { path.clone() }
 }
 
-/// Windows ignores case.
-fn same_path(flavor: std.path.PathFlavor, a: str, b: str) -> bool {
-    let left = std.path.normalize_in(flavor, a)
-    let right = std.path.normalize_in(flavor, b)
-    if flavor is .Windows { left.eq_fold(right) } else { left == right }
-}
+fn same_path(flavor: std.path.PathFlavor, a: str, b: str) -> bool { sessions.same_path(flavor, a, b) }
+
+/// A module cannot ask the system which one it is on.
+pub fn flavor(windows: bool) -> std.path.PathFlavor { if windows { .Windows } else { .Posix } }
 
 /// Where Pi saves the sessions of a project. `set` is PI_CODING_AGENT_DIR.
-fn session_folder(flavor: std.path.PathFlavor, cwd: str, home: str, set: str) -> str {
+pub fn session_folder(flavor: std.path.PathFlavor, cwd: str, home: str, set: str) -> str {
     let agent = if set.is_empty() { std.path.join_in(flavor, home, ".pi/agent") } else if set == "~" { home.clone() } else if set.starts_with("~/") { std.path.join_in(flavor, home, set[2..].clone()) } else { std.path.join_in(flavor, cwd, set) }
     let inside = if cwd.starts_with("/") || cwd.starts_with("\\") { cwd[1..].clone() } else { cwd.clone() }
     let name = "--${inside.replace("/", "-").replace("\\", "-").replace(":", "-")}--"
