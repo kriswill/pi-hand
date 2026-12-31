@@ -32,6 +32,8 @@ pub enum Msg {
     CopyUnit { unit: u64, source: u64 },
     Copied { ok: bool, text: str },
     Machines { names: Vec<str> },
+    /// What each has said, or nothing if it was too late.
+    Reached { names: Vec<str>, said: Vec<str> },
     Drawn { picture: Drawn },
     /// Where the session of an overview comes from, and its short ID.
     Described { session: str, short: str, origin: Option<sessions.Origin> },
@@ -96,6 +98,8 @@ pub enum Ask {
     CopyImage { data: str, to: str },
     /// The computers that herdr can reach.
     ListMachines,
+    /// Whether each has a clipboard, and herdr's app open.
+    AskMachines { names: Vec<str> },
     /// Quick, like the first three.
     SaveTheme { text: str },
     SaveModel { text: str },

@@ -431,6 +431,15 @@ fn copy_dark(mut a: App) {
     popped(mut a, 3)
 }
 
+/// herdr names the computers, and then each says the same.
+fn machines_answer(mut a: App, names: Vec<str>, said: str) {
+    let _ = update(mut a, .Machines { names: names.clone() })
+    let asked: Vec<str> = []
+    for ask in a.asks { if ask is .AskMachines { names: all } { asked = all.clone() } }
+    a.asks = a.asks.filter { x => !(x is .AskMachines { .. }) }
+    let _ = update(mut a, .Reached { names: asked.clone(), said: asked.map { _ => said.clone() } })
+}
+
 test "in herdr a picture goes to the computer that the user names, and there again" {
     let a = drawing()?
     a.herdr = "t1"
@@ -441,7 +450,7 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     assert a.asks == [.ListMachines]
     let names = machine_names("{\"machines\":[{\"name\":\"tower\",\"state\":\"connected\",\"host\":\"m\"},{\"name\":\"laptop\",\"state\":\"connected\"},{\"name\":\"off\",\"state\":\"lost\"},{\"name\":\"-x\",\"state\":\"connected\"}]}")
     assert names == ["tower", "laptop"]
-    let _ = update(mut a, .Machines { names: names.clone() })
+    machines_answer(mut a, names, "open")
     let seen = seen_at(mut a, 80, 30)
     assert seen.contains("❯ this computer") && seen.contains("laptop") && seen.contains("tower")
     a.asks.clear()
@@ -453,7 +462,7 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     assert seen_at(mut a, 80, 30).contains("✓ Copied PNG dark to laptop")
     // The next one starts there.
     copy_dark(mut a)
-    let _ = update(mut a, .Machines { names: names.clone() })
+    machines_answer(mut a, names, "open")
     assert a.targets == ["laptop", "", "tower"] && seen_at(mut a, 80, 30).contains("❯ laptop")
     a.asks.clear()
     let _ = tap(mut a, terminal.KEY_ENTER)
@@ -461,15 +470,15 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     assert seen_at(mut a, 80, 30).contains("no clipboard for pictures on laptop")
     // Escape sends it nowhere, also if the list comes late.
     copy_dark(mut a)
-    let _ = update(mut a, .Machines { names: names.clone() })
+    machines_answer(mut a, names, "open")
     a.asks.clear()
     let _ = tap(mut a, terminal.KEY_ESCAPE)
-    let _ = update(mut a, .Machines { names: names.clone() })
+    machines_answer(mut a, names, "open")
     assert a.asks.is_empty() && a.menu.mode != .Popup
     // Over SSH there is no clipboard here to offer.
     a.copies_pictures = false
     copy_dark(mut a)
-    let _ = update(mut a, .Machines { names: names.clone() })
+    machines_answer(mut a, names, "open")
     assert a.targets == ["laptop", "tower"]
     let _ = tap(mut a, terminal.KEY_ESCAPE)
     a.copies_pictures = true
@@ -483,4 +492,43 @@ test "in herdr a picture goes to the computer that the user names, and there aga
     copy_source(mut a, unit, source)
     popped(mut a, 0)
     assert a.asks.len() == 1 && a.asks[0] is .Copy { .. }
+}
+
+/// Answers for this computer, a server, a desk, a laptop and one that is slow.
+fn some_answer(mut a: App, here: str, desk: str, laptop: str) {
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: ["server", "desk", "laptop", "slow"] })
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["", "server", "desk", "laptop", "slow"], said: [here.clone(), "no", desk.clone(), laptop.clone(), ""] })
+}
+
+test "the list of computers has those with a clipboard, and first those with herdr's app open" {
+    let a = drawing()?
+    a.herdr = "t1"
+    say(mut a, "assistant", "$$$$x^2$$$$")?
+    let _ = shown_at(mut a, 80, 30)
+    copy_dark(mut a)
+    let _ = update(mut a, .Machines { names: ["server"] })
+    assert seen_at(mut a, 80, 30).contains("Looking for clipboards…")
+    some_answer(mut a, "yes", "yes", "open")
+    assert a.targets == ["laptop", "", "desk", "slow"]
+    let seen = seen_at(mut a, 80, 30)
+    assert seen.contains("❯ laptop") && seen.contains("Herdr is open") && seen.contains("did not answer") && !seen.contains("server")
+    // This one is first among equals, and also if it cannot say.
+    some_answer(mut a, "open", "yes", "open")
+    assert a.targets == ["", "laptop", "desk", "slow"]
+    some_answer(mut a, "", "yes", "open")
+    assert a.targets == ["", "laptop", "desk", "slow"]
+    // The last choice is, but not before one where the app is open.
+    a.sent_before = .Some("desk")
+    some_answer(mut a, "yes", "yes", "open")
+    assert a.targets == ["laptop", "desk", "", "slow"]
+    some_answer(mut a, "open", "open", "open")
+    assert a.targets == ["desk", "", "laptop", "slow"]
+    // With no clipboard anywhere, the copy fails and says so.
+    a.copies_pictures = false
+    copy_dark(mut a)
+    a.asks.clear()
+    let _ = update(mut a, .Reached { names: ["server"], said: ["no"] })
+    assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "", .. }
 }

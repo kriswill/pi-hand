@@ -167,6 +167,10 @@ const worksOf = (
     const { machines } = await import("./wasm-picture.ts");
     return { ...nothing, ok: true, text: await machines(signal) };
   },
+  "ask-machines": async (_, question, signal) => {
+    const { askMachines } = await import("./wasm-picture.ts");
+    return done(true, await askMachines(objectJSON(question), signal));
+  },
   providers: (_, __, signal) => printed("PROVIDERS", [], signal),
   updates: (_, quiet, signal) =>
     printed("UPDATES", quiet ? [quiet] : [], signal),

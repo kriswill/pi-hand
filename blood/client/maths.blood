@@ -174,6 +174,44 @@ fn output_from_herdr(site: Site, stop: () -> bool) -> Option<str> needs { std.sy
     .Some(std.text.from_utf8_lossy(output_of(site, stop, program, ["machine", "ls"])?.view_of()))
 }
 
+/// Asks them all at once. Each answer is a line that starts with its place in the list.
+const ASK_ALL: str = "p=$$1; h=$$2; shift 2; i=0\nfor n; do\n  ( if [ -z \"$$n\" ]; then a=$$(sh -c \"$$p\"); else a=$$(\"$$h\" exec --timeout 3 --on \"$$n\" -- sh -c \"$$p\"); fi; echo \"$$i $$a\" ) &\n  i=$$((i + 1))\ndone\nwait"
+
+/// What each computer says, or nothing if it is too late. An empty name is this one.
+fn ask_all(site: Site, names: Vec<str>, stop: () -> bool) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let silent = names.map { _ => "" }
+    let .Some((program, env)) = herdr(site) else { return silent }
+    let .Some(shell) = find_program(site.cwd, site.path, "sh") else { return silent }
+    let command = std.sys.command(shell)
+    let args: Vec<str> = ["-c", ASK_ALL, "sh", PROBE, program]
+    args.append_cloned(names)
+    command.args = move args
+    command.env = .Some(env)
+    let .Ok(child) = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }) else { return silent }
+    let said = std.bytes.Bytes.new()
+    let end = std.sys.Clock.now() + PROBE_WAIT * 1_000_000
+    let ended = false
+    while !ended && !stop() && said.len() < 100_000 && std.sys.Clock.now() < end {
+        ended = match try std.sys.IoChild.read_stdout_within(mut child, mut said, 20_000_000) {
+            .Ok(n) => n == 0
+            .Err(e) => !(e.kind is .TimedOut | .WouldBlock)
+        }
+    }
+    if ended { let _ = try std.sys.IoChild.wait(move child) } else { std.sys.IoChild.abort(move child) }
+    answers_in(std.text.from_utf8_lossy(said.view_of()), names.len())
+}
+
+fn answers_in(said: str, count: u64) -> Vec<str> {
+    let lines = said.split("\n")
+    let out: Vec<str> = []
+    for i in 0..count {
+        let answer = ""
+        for line in lines { if line.starts_with("$i ") { answer = label.trim(line["$i ".len()..]) } }
+        out.push(answer)
+    }
+    out
+}
+
 /// Puts a PNG on the clipboard of this computer, or of one that herdr knows.
 fn copy_picture(site: Site, file: [u8], to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     if !to.is_empty() {

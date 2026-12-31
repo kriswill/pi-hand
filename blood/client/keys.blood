@@ -82,7 +82,8 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Parent { line } => heed(mut a, line)
         .Fold { unit } => toggle(mut a, unit)
         .CopyUnit { unit, source } => copy_source(mut a, unit, source)
-        .Machines { names } => offer_machines(mut a, names)
+        .Machines { names } => ask_machines(mut a, names)
+        .Reached { names, said } => offer_machines(mut a, names, said)
         .Copied { ok, text } => if in_studio(a) && a.copy_next.is_none() { studio_copied(mut a, ok, text) } else { copied(mut a, ok, text) }
         .Loaded { id, look, owner, found } => loaded(mut a, id, look, owner, move found)
         .Drawn { picture } => drawn(mut a, picture)

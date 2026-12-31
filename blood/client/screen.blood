@@ -235,6 +235,7 @@ fn unusual(a: App) -> str {
     if stalled(a) { return PASTING }
     if a.waiting.adrift { return "The session changed · Esc goes on in the prompt" }
     if a.ended.is_some() && a.queue.pending() { return "Pi stopped · /quit discard leaves and loses what waits here" }
+    if a.sending.is_some() && a.menu.mode != .Popup { return "Looking for clipboards…" }
     if a.copied is .Some(c) { return if a.copy_far { "Sent ${c.name} to the terminal’s clipboard" } else if a.copy_ok { if a.copy_here { "✓ Copied ${c.name} · only on the computer that runs pi-hand" } else { "✓ Copied ${c.name}${if a.sends_to.is_empty() { "" } else { " to ${a.sends_to}" }}" } } else if a.sends_to.is_empty() { "Copy failed · clipboard unavailable" } else { "Copy failed · no clipboard for pictures on ${a.sends_to}" } }
     if a.queue.pending() && !a.chat.hint.is_empty() { return a.chat.hint.clone() }
     if a.reload is .Some(why) && reload_waits(a) is .Some(what) && what != "a pause in typing" { return "$why · reload waits for $what" }

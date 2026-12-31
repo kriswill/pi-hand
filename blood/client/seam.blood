@@ -42,6 +42,10 @@ pub fn drawn_from(answer: str) -> Option<Msg> {
 /// `hold` is what keeps it on the clipboard of another computer.
 struct Fair { kind: str, tex: str, data: str, hold: str }
 
+/// Computers, what each has to run, and for how long.
+@derive(std.Json)
+struct Question { names: Vec<str>, probe: str, patience: u64 }
+
 /// The PNG, or the text of the SVG. Empty if there is none.
 pub fn file_for(request: str) -> Vec<u8> {
     let .Ok(f) = try std.json.decode<Fair>(request) else { return [] }
@@ -86,6 +90,7 @@ pub fn request(a: App, ask: Ask, sessions_at: str) -> str {
         .SaveTheme { text } => "{\"type\":\"save-theme\",\"text\":${quoted(text)}}"
         .SaveModel { text } => "{\"type\":\"save-model\",\"text\":${quoted(text)}}"
         .ListMachines => "{\"type\":\"machines\"}"
+        .AskMachines { names } => "{\"type\":\"ask-machines\",\"text\":${quoted(std.json.encode<Question>(Question { names: names.clone(), probe: PROBE, patience: PROBE_WAIT }))}}"
         .CopyMaths { tex, form, to } => {
             let kind = match form { .Svg => "svg", .Light => "light", .Dark => "dark" }
             "{\"type\":\"copy-${if form == .Svg { "svg" } else { "picture" }}\",\"path\":${quoted(to)},\"text\":${quoted(std.json.encode<Fair>(Fair { kind, tex: tex.clone(), data: "", hold: HOLD }))}}"
@@ -177,6 +182,7 @@ pub fn done(mut a: App, ask: Ask, d: Done) {
         .SaveModel { .. } => if !ok { fault(mut a, "Model selected for this session only. Could not save the pi-hand preference.") }
         .Copy { text } => { let _ = update(mut a, .Copied { ok, text: text.clone() }) }
         .ListMachines => { let _ = update(mut a, .Machines { names: machine_names(d.text) }) }
+        .AskMachines { names: asked } => { let _ = update(mut a, .Reached { names: asked.clone(), said: names }) }
         .CopyMaths { .. } | .CopyImage { .. } => { let _ = update(mut a, .Copied { ok, text: d.text.clone() }) }
         .Open { saved } => can_open(mut a, saved, ok)
         .ListFiles => { let _ = update(mut a, .Files { listing: files.listed(names, d.nested) }) }

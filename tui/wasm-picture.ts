@@ -7,13 +7,19 @@ import {
   imageProblem,
   maxImageBytes,
 } from "../src/local-image.ts";
+import type { JsonObject } from "../src/values.ts";
 import { cleanEnv, findProgram, remote } from "./wasm-env.ts";
 
 type Picture = { data: string; mimeType: string };
 const noPicture =
   "No supported clipboard image (up to 10 MiB). Try /image PATH.";
 
-function output(program: string, args: Array<string>, signal: AbortSignal) {
+function output(
+  program: string,
+  args: Array<string>,
+  signal: AbortSignal,
+  timeout = 5000,
+) {
   return new Promise<Buffer>((resolve, reject) => {
     execFile(
       program,
@@ -21,10 +27,10 @@ function output(program: string, args: Array<string>, signal: AbortSignal) {
       {
         signal,
         encoding: "buffer",
-        env: cleanEnv(),
+        env: herdrEnv(),
         killSignal: "SIGKILL",
         maxBuffer: maxImageBytes,
-        timeout: 5000,
+        timeout,
       },
       (error, stdout) => (error ? reject(error) : resolve(stdout)),
     );
@@ -108,6 +114,31 @@ export async function machines(signal: AbortSignal) {
   return program
     ? (await output(program, ["machine", "ls"], signal)).toString()
     : "";
+}
+/** Asks all of them at once whether they can take a picture. An empty name is this computer,
+ * and an empty answer is none in time. */
+export function askMachines(
+  { names, probe, patience }: JsonObject,
+  signal: AbortSignal,
+) {
+  if (!Array.isArray(names) || typeof probe !== "string") {
+    return Promise.resolve([]);
+  }
+  const limit = typeof patience === "number" ? patience : 1500;
+  const there = ["exec", "--timeout", "3", "--on"];
+  return Promise.all(
+    names.map(async (name) => {
+      const run = ["-c", probe];
+      const program = name ? herdr() : findProgram("sh");
+      const args = name ? [...there, String(name), "--", "sh", ...run] : run;
+      return program
+        ? await output(program, args, signal, limit).then(
+            (said) => said.toString().trim(),
+            () => "",
+          )
+        : "";
+    }),
+  );
 }
 /** Puts a PNG on the clipboard of a computer that herdr knows. `hold` runs there: see
  * blood/client/machines.blood. */

@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -129,6 +130,38 @@ async function away(terminal: NativeTerminal) {
   assert.match(Buffer.from(text, "base64").toString(), /^<svg [^]*<\/svg>/u);
 }
 
+/** herdr knows four computers. One cannot take a picture, one never answers, and one is gone. */
+function herdr() {
+  const machines = ["server", "slow", "laptop", "gone"].map((name) => ({
+    name,
+    state: name === "gone" ? "lost" : "connected",
+  }));
+  const says = [
+    "#!/bin/sh",
+    'case "$*" in',
+    `  "machine ls") echo '${JSON.stringify({ machines })}';;`,
+    `  "exec -i "*" --on laptop "*) cat > '${took}.next' && mv '${took}.next' '${took}';;`,
+    '  *" --on server "*) echo no;;',
+    '  *" --on laptop "*) echo open;;',
+    "  *) sleep 5; echo open;;",
+    "esac",
+  ];
+  writeFileSync(join(bin, "hc"), `${says.join("\n")}\n`, { mode: 0o755 });
+}
+/** To the computer that the user picks, of those that can take it. */
+async function there(terminal: NativeTerminal) {
+  const { keys, screen, waitFor } = terminal;
+  await ask(terminal);
+  await formula(terminal, "PNG dark");
+  await waitFor("Copy the picture to the clipboard of");
+  assert.match(screen(), /❯ laptop +Herdr is open\n.*slow +did not answer/u);
+  assert.doesNotMatch(screen(), /server|gone|this computer/u);
+  keys("Enter");
+  await waitFor("✓ Copied PNG dark to laptop");
+  assert.ok((size(readFileSync(took))[1] ?? 0) > 150);
+  await waitFor("✓ Copied", true);
+}
+
 try {
   mkdirSync(cwd);
   mkdirSync(agent);
@@ -141,6 +174,16 @@ try {
   const safe = client.startsWith("wasm") || process.platform === "linux";
   if (pictures) {
     await during({ SSH_TTY: "/dev/pts/0" }, away);
+    herdr();
+    await during(
+      {
+        SSH_TTY: "/dev/pts/0",
+        HC_TERMINAL_ID: "t1",
+        PATH: `${bin}:${process.env.PATH}`,
+      },
+      there,
+    );
+    rmSync(took);
   }
   if (pictures && safe) {
     const copy = `#!/bin/sh\ncat > '${took}.next' && mv '${took}.next' '${took}'\n`;
@@ -154,7 +197,7 @@ try {
     assert.ok(existsSync(took));
   }
   console.log(
-    `Copying: ${pictures ? (safe ? "SVG, PNG and a picture" : "SVG") : "nothing here"} passed.`,
+    `Copying: ${pictures ? (safe ? "SVG, PNG, a picture and herdr" : "SVG and herdr") : "nothing here"} passed.`,
   );
 } finally {
   await server.stop(true);

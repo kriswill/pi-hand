@@ -10,6 +10,14 @@ struct Sending { copied: Copied, ask: Ask }
 /// stay, and herdr ends all that a command has started. The service manager keeps it.
 const HOLD: str = "f=$$(mktemp \"$${XDG_RUNTIME_DIR:-/tmp}/pi-hand-XXXXXX\") && cat > \"$$f\" || exit 1\nif [ \"$$(uname)\" = Darwin ]; then\n  osascript -e \"set the clipboard to (read (POSIX file \\\"$$f\\\") as «class PNGf»)\"; s=$$?; rm -f \"$$f\"; exit $$s\nfi\nif [ -n \"$$WAYLAND_DISPLAY\" ] && c=$$(command -v wl-copy); then e=WAYLAND_DISPLAY; c=\"'$$c' --foreground --type image/png\"\nelif [ -n \"$$DISPLAY\" ] && c=$$(command -v xclip); then e=DISPLAY; c=\"'$$c' -quiet -selection clipboard -t image/png -i\"\nelse rm -f \"$$f\"; exit 3; fi\ncommand -v systemd-run > /dev/null || { rm -f \"$$f\"; exit 4; }\nexec systemd-run --user --quiet --collect -E \"$$e\" sh -c \"$$c < \\\"\\$$1\\\"; rm -f \\\"\\$$1\\\"\" sh \"$$f\""
 
+/// Runs there too, and changes nothing. Says `open` if herdr's app is, `yes` if there is only a
+/// clipboard, and `no` if there is none that we can reach. A Mac has one only for programs of
+/// the user's own login, and a count of its changes shows that without reading it.
+const PROBE: str = "if [ \"$$(uname)\" = Darwin ]; then\n  case \"$$(osascript -l JavaScript -e 'ObjC.import(\"AppKit\"); $$.NSPasteboard.generalPasteboard.changeCount' 2> /dev/null)\" in ''|*[!0-9]*) echo no; exit;; esac\nelif ! { { [ -n \"$$WAYLAND_DISPLAY\" ] && command -v wl-copy; } || { [ -n \"$$DISPLAY\" ] && command -v xclip; }; } > /dev/null || ! command -v systemd-run > /dev/null; then echo no; exit; fi\nif ps -u \"$$(id -u)\" -o comm= | grep -qE '(^|/)(Herdr|herdr-app)$$'; then echo open; else echo yes; fi"
+
+/// How long a computer may take to answer, in milliseconds.
+const PROBE_WAIT: u64 = 1500
+
 /// What runs that. The name comes from herdr, but must never be an option.
 fn hold_there(to: str) -> Vec<str> { ["exec", "-i", "--timeout", "15", "--on", to.clone(), "--", "sh", "-c", HOLD] }
 
@@ -45,22 +53,55 @@ fn send_picture(mut a: App, to: str) {
     })
 }
 
-/// The one used last comes first, so that Enter is enough. Before that it is this one: a
-/// quick Enter must not send anything to another computer.
-fn offer_machines(mut a: App, names: Vec<str>) {
+/// The answer of `hc machine ls`. Now each is asked, and this one too if it has a clipboard.
+fn ask_machines(mut a: App, names: Vec<str>) {
     if a.sending.is_none() { return }
     if names.is_empty() { return send_picture(mut a, "") }
     let all: Vec<str> = if a.copies_pictures { [""] } else { [] }
     all.append_cloned(names)
-    if a.sent_before is .Some(last) && all.contains(last) {
-        let others = all.filter { n => n != last }
-        all = [last.clone()]
-        all.append_cloned(others)
+    a.asks.push(.AskMachines { names: all })
+}
+
+/// Where a computer comes in the list. Someone may look from it if herdr's app is open there.
+/// This one does not come later because nobody could say.
+fn rank(name: str, said: str) -> u64 {
+    match said {
+        "open" => 0
+        "yes" => 1
+        _ => if !name.is_empty() { 2 } else if said.is_empty() { 0 } else { 1 }
     }
-    if !can_pop_up(a) { return send_picture(mut a, all[0].clone()) }
-    let items = all.map { n => if n.is_empty() { menu.Item.new("this computer", "where pi-hand runs") } else { menu.Item.new(n, "") } }
+}
+
+fn about_machine(name: str, said: str) -> str {
+    let app = match said { "open" => "Herdr is open", "yes" => "Herdr is not open", _ => if name.is_empty() { "" } else { "did not answer" } }
+    if !name.is_empty() { app } else if app.is_empty() { "where pi-hand runs" } else { "where pi-hand runs · $app" }
+}
+
+/// Leaves out what cannot take a picture. Among equals, the one used last comes first, and
+/// then this one.
+fn offer_machines(mut a: App, names: Vec<str>, said: Vec<str>) {
+    if a.sending.is_none() { return }
+    let last = a.sent_before.clone()
+    let all: Vec<(str, str)> = []
+    for wanted in 0..3 {
+        for again in [true, false] {
+            for i in 0..names.len() {
+                let answer = if i < said.len() { said[i].clone() } else { "" }
+                if answer == "no" && !names[i].is_empty() { continue }
+                if rank(names[i], answer) == wanted && (last == .Some(names[i].clone())) == again { all.push((names[i].clone(), answer)) }
+            }
+        }
+    }
+    // Then it says that there is no clipboard.
+    if all.is_empty() { return send_picture(mut a, "") }
+    // Without a choice, only where the user has sent one before, or here.
+    if !can_pop_up(a) {
+        let usual = last ?? ""
+        return send_picture(mut a, if all.any({ x => x.0 == usual }) { usual } else if a.copies_pictures { "" } else { all[0].0.clone() })
+    }
+    let items = all.map { x => menu.Item.new(if x.0.is_empty() { "this computer" } else { x.0.clone() }, about_machine(x.0, x.1)) }
     a.menu.pop_up("Copy the picture to the clipboard of", move items)
-    a.targets = all.clone()
+    a.targets = all.map { x => x.0.clone() }
     a.finder.closed = true
     close_unseen(mut a, a.width, a.height)
 }
