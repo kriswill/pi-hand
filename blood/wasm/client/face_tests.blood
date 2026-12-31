@@ -132,3 +132,13 @@ test "the first key after a pause answers the question about trust" {
     step(mut f, 2_100_000_000, KEYS, b"\r")
     assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
 }
+
+test "a key after Escape is a key of its own, also if nobody rang in between" {
+    let f = opened()?
+    step(mut f, 2_000_000_000, KEYS, b"?")
+    let open = f.app.shows_keys
+    assert open
+    step(mut f, 2_100_000_000, KEYS, b"\x1b")
+    step(mut f, 2_200_000_000, KEYS, b"a")
+    assert !f.app.shows_keys && f.app.editor.text() == "a"
+}

@@ -79,13 +79,11 @@ async function queue(terminal: NativeTerminal, text: string, count: number) {
   keys(text);
   await waitFor(text);
   const key = text.startsWith("follow") ? later : "Enter";
-  keys(key);
-  // A slow machine may still wait for Pi's reply to the one before.
-  const early = "Press Enter again when it has.";
-  await waitFor(/\[\d queued\] ↑ review|again when it has/u);
-  if (screen().includes(early)) {
-    await waitFor(early, true);
+  // Pi may not have answered the one before. Then the prompt stays, with a hint that can be
+  // gone again before it was seen.
+  for (let tries = 0; tries < 10 && screen().includes(`› ${text}`); tries++) {
     keys(key);
+    await waitFor(`[${count} queued] ↑ review`, false, 3000).catch(() => {});
   }
   await waitFor(`[${count} queued] ↑ review`);
 }

@@ -202,13 +202,14 @@ const RESUMED: u32 = 8
 
 fn step(mut f: Face, now: u64, kind: u32, bytes: [u8]) {
     f.app.now = now
+    // An Escape by itself, once nothing has followed it in time. Before anything else: on a busy
+    // computer the next key can be here before TICK, and would make it Alt and that key.
+    if f.rt.keys.deadline != 0 && now >= f.rt.keys.deadline { typed(mut f, []) }
     if kind == KEYS { typed(mut f, bytes) }
     if kind == OUTPUT { heard(mut f, bytes) }
     if kind == ENDED { tell(mut f, .Ended { reason: std.text.from_utf8_lossy(bytes) }) }
     if kind == SIZE { sized(mut f, bytes) }
     if kind == TICK {
-        // An Escape by itself, once nothing has followed it.
-        if f.rt.keys.deadline != 0 && now >= f.rt.keys.deadline { typed(mut f, []) }
         if f.wake != 0 && now >= f.wake {
             f.wake = 0
             tell(mut f, .Alarm)
