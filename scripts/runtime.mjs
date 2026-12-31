@@ -94,13 +94,15 @@ export function layout(target, files) {
         ...shared,
         ...licenses,
         "package.json",
+        ...files.filter((f) => f.startsWith("wasm/")),
         "windows/locate.mjs",
+        "windows/resolve.mjs",
         "windows/start.mjs",
         "pi-hand.ps1",
         ...vendored,
       ],
       aliases: [["docs/WINDOWS.md", "README.md"]],
-      bundles: commonBundles,
+      bundles: [...commonBundles, ...wasmBundles],
     };
   }
   if (target === "npm") {
@@ -218,6 +220,7 @@ export const archiveExtras = [
   "scripts/windows.sh",
   "scripts/check-windows.sh",
   "windows/locate.mjs",
+  "windows/resolve.mjs",
   "windows/start.mjs",
 ];
 if (import.meta.main) {

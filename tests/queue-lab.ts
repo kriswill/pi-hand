@@ -1,13 +1,7 @@
 // One terminal, one real Pi and a model that answers only when told to. Each
 // scene has a process of its own, so scenes can run side by side.
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import {
@@ -17,6 +11,8 @@ import {
   launcher,
   project,
   write,
+  installZip,
+  zipLauncher,
 } from "./packaged-workspace.ts";
 import { configure, fixture } from "./fixture.ts";
 import { late } from "./queue-late.ts";
@@ -267,10 +263,7 @@ export class Lab {
     return lab;
   }
   private launch([cols = 120, rows = 40]: Array<number>) {
-    const start =
-      this.runtime === "zip"
-        ? [required(Bun.which("node")), join(installed, "windows/start.mjs")]
-        : launcher(this.runtime);
+    const start = this.runtime === "zip" ? zipLauncher : launcher(this.runtime);
     const model = ["--provider", "localtest", "--model", "fixture", "--no-mcp"];
     this.terminal.start([...start, ...model], cols, rows);
   }
@@ -497,27 +490,3 @@ const usage = (n: number, tokens: number) => ({
     total_tokens: tokens + 1,
   },
 });
-
-// What install.mjs leaves on Windows, made from the ZIP itself.
-const installed = at("installed client");
-async function installZip() {
-  const checkout = join(import.meta.dir, "..");
-  const archive = Bun.file(join(checkout, "dist/pi-hand-windows.zip"));
-  assert.ok(await archive.exists(), "Run bun run release:windows first");
-  const work = at("zip");
-  mkdirSync(work);
-  await new Bun.Archive(archive, { format: "zip" }).extract(work);
-  const pi = "node_modules/@earendil-works/pi-coding-agent";
-  const install = Bun.spawnSync(
-    [
-      required(Bun.which("node")),
-      join(work, "pi-hand/install.mjs"),
-      "--destination",
-      installed,
-      "--pi-root",
-      join(checkout, pi),
-    ],
-    { env },
-  );
-  assert.equal(install.exitCode, 0, install.stderr.toString());
-}

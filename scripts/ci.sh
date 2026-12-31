@@ -58,7 +58,7 @@ task() {
     zip) bun run release:windows ;;
     login) bash tests/installed-login.sh ;;
     update) bash tests/installed-update.sh ;;
-    settings) bun tests/packaged-settings.ts; bun tests/packaged-wasm.ts ;;
+    settings) bun tests/packaged-settings.ts; bun tests/packaged-wasm.ts; bun tests/packaged-wasm.ts zip ;;
     package)
       : "${PI_HAND_TEST_BIN:?Install pinned stock Pi before the package task}"
       bun run check:npm ;;

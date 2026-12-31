@@ -186,3 +186,30 @@ export function run(
   const text = child.stdout.toString() + child.stderr.toString();
   return { code: child.exitCode, text };
 }
+
+// What install.mjs leaves on Windows, made from the ZIP itself.
+export const installed = at("installed client");
+export async function installZip() {
+  const archive = Bun.file(join(source, "dist/pi-hand-windows.zip"));
+  assert.ok(await archive.exists(), "Run bun run release:windows first");
+  const work = at("zip");
+  mkdirSync(work);
+  await new Bun.Archive(archive, { format: "zip" }).extract(work);
+  const pi = "node_modules/@earendil-works/pi-coding-agent";
+  const install = Bun.spawnSync(
+    [
+      required(Bun.which("node")),
+      join(work, "pi-hand/install.mjs"),
+      "--destination",
+      installed,
+      "--pi-root",
+      join(source, pi),
+    ],
+    { env },
+  );
+  assert.equal(install.exitCode, 0, install.stderr.toString());
+}
+export const zipLauncher = [
+  required(Bun.which("node")),
+  join(installed, "windows/start.mjs"),
+];

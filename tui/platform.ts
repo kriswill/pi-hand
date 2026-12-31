@@ -2,6 +2,7 @@ import type { JsonObject } from "../src/values.ts";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, win32, posix } from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { usesBun, root } from "./layout.ts";
 
@@ -39,6 +40,15 @@ export const bunFlags = [
   "--no-env-file",
   `--config=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
 ];
+
+// The Windows ZIP has no Pi beside it. This finds the user's in every process of ours.
+const finder = join(root, "windows/resolve.mjs");
+/** For a program of ours, in the runtime that this one has. */
+export const ownFlags = usesBun
+  ? bunFlags
+  : installed && existsSync(finder)
+    ? ["--import", pathToFileURL(finder).href]
+    : [];
 
 // Use the actual CLI entry point instead of passing arguments through a .cmd
 // shim. Only source builds use a host Pi.

@@ -4,15 +4,15 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resumeLauncher } from "./doctor.ts";
-import { root, usesBun } from "./layout.ts";
+import { root } from "./layout.ts";
 import { become, nativeEnv } from "./native-env.ts";
 import {
   backend,
   beside,
-  bunFlags,
   checkoutLauncher,
   installed,
   launcherCommand,
+  ownFlags,
 } from "./platform.ts";
 import { trustQuestion } from "./trust.ts";
 
@@ -32,12 +32,6 @@ export async function launchWasm(args: Array<string>, pin?: string) {
   if (args.includes("--demo")) {
     throw Error(`--demo does not work with ${wasmFlag} yet.`);
   }
-  if (installed && !npm) {
-    // It borrows Pi's libraries in a way that ends with this process.
-    throw Error(
-      `The Windows ZIP has no ${wasmFlag} yet. The npm package has it.`,
-    );
-  }
   const { bin, entry } = backend();
   const env = nativeEnv({
     pin,
@@ -47,9 +41,8 @@ export async function launchWasm(args: Array<string>, pin?: string) {
     command: again(),
   });
   const host = fileURLToPath(beside("wasm-client"));
-  const flags = usesBun ? bunFlags : [];
   await become(
-    [process.execPath, ...flags, host, join(root, "wasm"), ...args],
+    [process.execPath, ...ownFlags, host, join(root, "wasm"), ...args],
     env,
   );
 }

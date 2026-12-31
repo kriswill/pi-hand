@@ -2,7 +2,7 @@
 import { accessSync, constants, existsSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { searched } from "./at-files.ts";
-import { bunFlags } from "./platform.ts";
+import { bunFlags, ownFlags } from "./platform.ts";
 
 // For the client alone. Pi and the commands that it runs must not see them.
 const own = new Set(
@@ -30,7 +30,8 @@ export function piCommand(...args: Array<string>) {
 export function helper(script: string, ...args: Array<string>) {
   // Pi's program can run a script only if Pi is one.
   const program = given("PI_ENTRY") ? given("PI") : process.execPath;
-  return [program, ...flagsFor(program), script, ...args];
+  const flags = program === process.execPath ? ownFlags : bunFlags;
+  return [program, ...flags, script, ...args];
 }
 /** The terminal is on another computer, which has the clipboard. */
 export const remote = ({ env } = process) =>
