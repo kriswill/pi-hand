@@ -1,0 +1,75 @@
+namespace client
+
+/// Forty short lines, with the cursor behind the last one.
+fn with_long_prompt() -> App fails { pi.FrameError } {
+    let a = ready()?
+    // Then the handle is a sign of its own.
+    a.mono = true
+    let lines: Vec<str> = []
+    for i in 1..41 { lines.push("line $i") }
+    set_prompt(mut a, std.text.join(lines, "\n"))
+    let _ = seen_at(mut a, 60, 30)
+    a
+}
+
+fn wheel(mut a: App, up: bool, row: u64) {
+    let _ = on_event(mut a, .Mouse { kind: if up { terminal.MOUSE_SCROLL_UP } else { terminal.MOUSE_SCROLL_DOWN }, button: 0, col: 5, row: row.to_u32(), mods: 0 }, [])
+}
+
+fn mouse_at(mut a: App, kind: u8, col: u64, row: u64) { let _ = on_event(mut a, .Mouse { kind, button: 0, col: col.to_u32(), row: row.to_u32(), mods: 0 }, []) }
+
+fn rows_seen(mut a: App) -> Vec<str> { seen_at(mut a, 60, 30).lines().map { l => std.text.trim_end(l) } }
+
+test "the wheel over a long prompt looks around in it, and typing goes back to the cursor" {
+    let a = with_long_prompt()?
+    let rows = rows_seen(mut a)
+    // The place that the mouse goes by is the one on the screen.
+    assert rows[a.prompt_at].starts_with("› line 31") && rows[a.prompt_at + 9].starts_with("  line 40") && rows[a.prompt_at - 1].contains("↑ 30 more")
+    // At the end, with its thumb at the bottom.
+    assert rows[a.prompt_at].ends_with("│") && rows[a.prompt_at + 9].ends_with("┃")
+    let caret = a.editor.caret()
+    wheel(mut a, true, a.prompt_at + 2)
+    let rows = rows_seen(mut a)
+    assert rows[a.prompt_at].starts_with("› line 28") && rows[a.prompt_at - 1].contains("↑ 27 more") && rows[a.prompt_at + 10].contains("↓ 3 more")
+    for i in 0..30 { wheel(mut a, true, a.prompt_at) }
+    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 1") && a.editor.caret() == caret
+    for i in 0..30 { wheel(mut a, false, a.prompt_at) }
+    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 31")
+    wheel(mut a, true, a.prompt_at)
+    type_in(mut a, "!")
+    let rows = rows_seen(mut a)
+    assert rows[a.prompt_at + 9].starts_with("  line 40!")
+    // Above it, the wheel is for the conversation.
+    let before = a.prompt_top
+    wheel(mut a, true, 2)
+    assert a.prompt_top == before
+}
+
+test "the scroll bar of the prompt can be clicked and dragged" {
+    let a = with_long_prompt()?
+    mouse_at(mut a, terminal.MOUSE_PRESS, 59, a.prompt_at)
+    let rows = rows_seen(mut a)
+    assert rows[a.prompt_at].starts_with("› line 1") && rows[a.prompt_at].ends_with("┃") && rows[a.prompt_at + 9].ends_with("│")
+    mouse_at(mut a, terminal.MOUSE_DRAG, 40, a.prompt_at + 9)
+    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 31")
+    // Beyond its end, it stays there.
+    mouse_at(mut a, terminal.MOUSE_DRAG, 40, 0)
+    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 1")
+    mouse_at(mut a, terminal.MOUSE_RELEASE, 40, 0)
+    mouse_at(mut a, terminal.MOUSE_DRAG, 40, a.prompt_at + 9)
+    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 1")
+}
+
+test "Alt and the page keys go through the prompt, and a short one has no bar" {
+    let a = with_long_prompt()?
+    let _ = on_event(mut a, .Key { code: terminal.KEY_PAGE_UP, mods: terminal.MOD_ALT, kind: terminal.KEY_PRESS }, [])
+    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 22")
+    let _ = on_event(mut a, .Key { code: terminal.KEY_PAGE_DOWN, mods: terminal.MOD_ALT, kind: terminal.KEY_PRESS }, [])
+    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 31")
+    set_prompt(mut a, "short\ntext")
+    let rows = rows_seen(mut a)
+    assert rows[a.prompt_at].starts_with("› short") && !rows[a.prompt_at].ends_with("┃") && !rows[a.prompt_at].ends_with("│")
+    // Every row is as wide as the window lets it be.
+    set_prompt(mut a, std.text.repeat("word ", 200))
+    for r in rows_seen(mut a) { assert label.width(r) <= 60 }
+}

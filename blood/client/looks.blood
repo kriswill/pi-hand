@@ -171,7 +171,7 @@ fn start_copy(mut a: App, unit: u64, source: u64, name: str, value: str, kind: r
     }
     a.sends_to = ""
     a.copy_next = .Some(c)
-    a.asks.push(.Copy { text: label.copyable(value) })
+    a.asks.push(.Copy { text: label.copyable(if kind == .Markdown || kind == .Table { reading.github(value) } else { value }) })
 }
 
 /// The file that a unit shows, in Base64. Nothing if it has become another one since.

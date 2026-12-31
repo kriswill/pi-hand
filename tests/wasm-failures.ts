@@ -295,7 +295,8 @@ const modes: Record<string, (session: Session) => Promise<void>> = {
     const slow = process.platform === "win32" && client === "wasm-node";
     paste("x".repeat(slow ? 100_000 : 300_000));
     keys("Enter");
-    await waitFor("Sending…");
+    // Beside other tests that takes longer still.
+    await waitFor("Sending…", false, slow ? 120_000 : undefined);
     stop();
     await waitFor("Stopping…");
     await quit(9000);

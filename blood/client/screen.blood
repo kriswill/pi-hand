@@ -12,7 +12,7 @@ fn styled(a: App, s: ink.Style) -> tui.Style {
         return tui.Style { foreground: painted(front), background: match ground { .Some(c) => painted(c), .None => ui.tokens.PackedColor.default() } }
     }
     // Without colours, what stands back is dim.
-    let dim = a.mono && (s.ink == .Dim || s.ink == .Muted)
+    let dim = a.mono && (s.ink == .Dim || s.ink == .Faint || s.ink == .Muted)
     let bold = s.bold || (a.mono && (s.ink == .Error || s.ink == .Heading))
     // The usual text keeps the terminal's own colour unless the user chose a theme.
     let usual = a.mono || (s.ink == .Text && a.look.mode == .System)
@@ -124,7 +124,7 @@ pub fn draw(mut a: App, mut v: tui.View<Msg>) {
 fn editor_rows(a: App, height: u16) -> u64 {
     if beside_chat(a) { return if panel_fits(a, a.width, height) { panel_height(a, a.width).to_u64() } else { 1 } }
     if a.offered.is_some() { return if offer_fits(a, a.width, height) { offer_rows(a, a.width.to_u64()).len() } else { 1 } }
-    std.num.clamp(rows_of(a.editor, prompt_room(a, a.width)), 1, std.num.max(height.to_u64() / 3, 1))
+    std.num.clamp(rows_of(a.editor, prompt_room(a, a.width)), 1, most_rows(height))
 }
 
 /// Lays out the history for a window, and decides what of it is on screen.
@@ -204,6 +204,10 @@ fn draw_all(mut a: App, mut v: tui.View<Msg>) {
             for r in rows { v.rich(.{ width: .Fill }) { mut v => v.span(r, accent) } }
         } else {
             draw_staged(mut a, mut v)
+            let framed = frame_rows(a.height)
+            // What stands below it: its line, the keys, the list, the status and a newer version.
+            let under = less(framed, 2) + key_rows(a, v.width().to_u64(), v.height().to_u64()) + listed.len() + std.num.min(framed, 1) + newer_rows(a, a.width, a.height)
+            a.prompt_at = less(v.height().to_u64(), editor + under)
             if a.waiting.open { draw_draft(a, mut v, editor.to_u16()) } else { draw_prompt(mut a, mut v, editor.to_u16()) }
         }
         let below = if beside_chat(a) || a.offered.is_some() || a.waiting.open { 0 } else { less(rows_of(a.editor, prompt_room(a, a.width)), a.prompt_top + editor) }

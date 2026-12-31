@@ -38,6 +38,8 @@ pub fn Palette.color(p: Palette, i: ink.Ink) -> Rgb {
             .Text => rgb(32, 32, 32)
             .Muted => rgb(85, 85, 85)
             .Dim => rgb(130, 130, 130)
+            // What is left of a bar. It must not compete with the lines around it.
+            .Faint => rgb(178, 178, 178)
             .Accent => p.accent
             .Success => rgb(0, 116, 62)
             .Warning => rgb(145, 83, 0)
@@ -59,6 +61,8 @@ pub fn Palette.color(p: Palette, i: ink.Ink) -> Rgb {
         .Text => rgb(204, 204, 204)
         .Muted => rgb(160, 160, 160)
         .Dim => rgb(88, 88, 88)
+        // What is left of a bar. It must not compete with the lines around it.
+        .Faint => rgb(58, 58, 58)
         .Accent => p.accent
         .Success => rgb(48, 220, 125)
         .Warning => rgb(242, 184, 75)

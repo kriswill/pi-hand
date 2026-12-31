@@ -205,7 +205,12 @@ try {
       {
         to: "clipboard",
         type: "text/plain",
-        text: windows ? source : formula,
+        // As GitHub reads it.
+        text: windows
+          ? source.replaceAll("$$", (_, at) =>
+              at < 20 ? "```math\n" : "\n```",
+            )
+          : formula,
       },
     ],
     bells: 0,

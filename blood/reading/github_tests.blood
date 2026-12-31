@@ -1,0 +1,25 @@
+namespace reading
+
+test "a copied reply has its formulas as GitHub reads them" {
+    for (src, says) in [
+        ("Look:\n\n\\[\nE = mc^2\n\\]\n\ndone", "Look:\n\n```math\nE = mc^2\n```\n\ndone")
+        ("$$$$E = mc^2$$$$", "```math\nE = mc^2\n```")
+        ("So \\(a_1 + b\\) and $$x + y$$ and $$\\alpha$$.", "So $$`a_1 + b`$$ and $$x + y$$ and $$`\\alpha`$$.")
+        ("- one:\n\n  \\[ x^2 \\]\n- two", "- one:\n\n  ```math\n  x^2\n  ```\n- two")
+        ("1. \\[ x \\]", "1. ```math\n   x\n   ```")
+        ("> \\[\n> x\n> \\]", "> ```math\n> x\n> ```")
+        ("| a | b |\n|---|---|\n| \\(x_i\\) | 2 |", "| a | b |\n|---|---|\n| $$`x_i`$$ | 2 |")
+        // Not formulas.
+        ("It costs $$5, and $$HOME/$$USER too.", "It costs $$5, and $$HOME/$$USER too.")
+        ("```sh\necho \\(a\\) $$x$$\n```", "```sh\necho \\(a\\) $$x$$\n```")
+        ("Code `\\(a\\)` stays", "Code `\\(a\\)` stays")
+        ("```math\nx_1\n```", "```math\nx_1\n```")
+        ("No formula at *all*", "No formula at *all*")
+        // Its end has not come.
+        ("\\[ x + ", "\\[ x + ")
+    ] {
+        assert github(src) == says
+        // Copied again, it is the same.
+        assert github(says) == says
+    }
+}

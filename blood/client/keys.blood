@@ -292,6 +292,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
             open_studio(mut a, true)
             return .Redraw
         }
+        if ev is .Mouse { button, col, row, .. } && prompt_mouse(mut a, kind, button, col.to_u64(), row.to_u64()) { return .Redraw }
         if kind == terminal.MOUSE_SCROLL_UP { a.list.scroll_by(-3, a.rows) }
         if kind == terminal.MOUSE_SCROLL_DOWN { a.list.scroll_by(3, a.rows) }
         return if kind == terminal.MOUSE_SCROLL_UP || kind == terminal.MOUSE_SCROLL_DOWN { .Redraw } else { .None }
@@ -351,6 +352,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         return .Redraw
     }
     if code == terminal.KEY_PAGE_UP || code == terminal.KEY_PAGE_DOWN {
+        if mods == terminal.MOD_ALT && prompt_page(mut a, code == terminal.KEY_PAGE_UP) { return .Redraw }
         a.list.scroll_by(if code == terminal.KEY_PAGE_UP { 1 - a.rows } else { a.rows - 1 }, a.rows)
         return .Redraw
     }

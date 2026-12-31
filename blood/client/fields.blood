@@ -32,6 +32,16 @@ fn draw_text(mut v: tui.View<Msg>, key: str, s: tui.TextInputState, hint: str, w
     tui.text_input(mut v, key, mut shown, hint, .{ width: .Fill, height: .Fixed(height.to_u16()) })
 }
 
+/// The same without the cursor, which is out of view.
+fn draw_rows(mut v: tui.View<Msg>, text: str, rows: Vec<field.Row>, top: u64, height: u64) {
+    v.col(tui.Box { width: .Fill, height: .Fixed(height.to_u16()) }) { mut v =>
+        for i in top..std.num.min(top + height, rows.len()) {
+            let line = as_planned(text[rows[i].start..rows[i].end].clone().replace("\t", " "), v.width_method)
+            v.rich(.{ width: .Fill }) { mut v => v.span(terminal.sanitize(line), tui.Style {}) }
+        }
+    }
+}
+
 /// ↑ and ↓ go by what is on screen. False at the first and the last row.
 fn step_row(mut s: tui.TextInputState, code: u32, mods: u8, width: u64) -> bool {
     if mods != 0 || (code != terminal.KEY_UP && code != terminal.KEY_DOWN) { return false }

@@ -4,7 +4,7 @@ namespace ink
 /// What a part is. The theme gives each its colour.
 @derive(Copy, Eq, std.Show)
 pub enum Ink {
-    Text, Muted, Dim, Accent, Success, Warning, Error, Handoff,
+    Text, Muted, Dim, Faint, Accent, Success, Warning, Error, Handoff,
     Heading, Link, Code, Quote,
     Comment, Keyword, String, Number, Type, Function, Variable, Operator,
     Executable, Subcommand, Shell,

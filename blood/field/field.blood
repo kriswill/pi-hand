@@ -93,6 +93,11 @@ pub fn step(s: str, rows: Vec<Row>, caret: u64, up: bool) -> Option<u64> {
     .Some(i)
 }
 
+pub fn in_view(rows: Vec<Row>, caret: u64, top: u64, height: u64) -> bool {
+    let at = row_at(rows, caret)
+    at >= top && at < top + height
+}
+
 /// The first row on screen: as before if the cursor stays in view.
 pub fn scroll(total: u64, height: u64, row: u64, top: u64) -> u64 {
     let first = if row < top { row } else if row >= top + height { row + 1 - height } else { top }

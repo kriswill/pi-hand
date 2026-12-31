@@ -122,13 +122,22 @@ async function here(terminal: NativeTerminal) {
   terminal.clear();
   await waitFor("Ask anything");
 }
+/** What the terminal got last. */
+function copied({ raw }: NativeTerminal) {
+  const all = Array.from(raw().matchAll(/\]52;c;([\w+/=]+)/gu));
+  return Buffer.from(all.at(-1)?.[1] ?? "", "base64").toString();
+}
 /** The clipboard is on another computer: the terminal gets the text. */
 async function away(terminal: NativeTerminal) {
   await ask(terminal);
   await formula(terminal, "SVG");
   await terminal.waitFor("Sent SVG to the terminal’s clipboard");
-  const [, text = ""] = /\]52;c;([\w+/=]+)/u.exec(terminal.raw()) ?? [];
-  assert.match(Buffer.from(text, "base64").toString(), /^<svg [^]*<\/svg>/u);
+  assert.match(copied(terminal), /^<svg [^]*<\/svg>/u);
+  // The reply, with its formula as GitHub reads it.
+  await click(terminal, "md ⧉");
+  await terminal.waitFor("Sent markdown to the terminal’s clipboard");
+  const math = String.raw`\frac{a}{b}`;
+  assert.equal(copied(terminal), `\`\`\`math\n${math}\n\`\`\``);
 }
 
 /** herdr knows four computers. One cannot take a picture, one never answers, and one is gone.
