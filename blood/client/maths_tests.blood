@@ -438,7 +438,7 @@ fn machines_answer(mut a: App, names: Vec<str>, said: str) {
     for ask in a.asks { if ask is .AskMachines { names: all } { asked = all.clone() } }
     a.asks = a.asks.filter { x => !(x is .AskMachines { .. }) }
     let _ = update(mut a, .Reached { names: asked.clone(), said: asked.map { _ => said.clone() } })
-    a.now += UNEXPECTED
+    seen_by_user(mut a)
 }
 
 test "in herdr a picture goes to the computer that the user names, and there again" {
@@ -559,7 +559,7 @@ test "a picture goes nowhere that the user has not said" {
     let _ = update(mut a, .Reached { names: ["laptop"], said: ["open"] })
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.asks.is_empty() && a.menu.mode == .Popup
-    a.now += UNEXPECTED
+    seen_by_user(mut a)
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.asks.len() == 1 && a.asks[0] is .CopyMaths { to: "laptop", .. }
     // Nor a click.
@@ -596,7 +596,7 @@ test "a choice in the menu of a formula never sends a picture that still waits" 
     copy_dark(mut a)
     let _ = update(mut a, .Machines { names: ["laptop"] })
     let _ = update(mut a, .Reached { names: ["", "laptop"], said: ["yes", "open"] })
-    a.now += UNEXPECTED
+    seen_by_user(mut a)
     let _ = tap(mut a, terminal.KEY_ENTER)
     // The next waits for its list, and the user copies LaTeX instead.
     copy_dark(mut a)
@@ -612,7 +612,7 @@ test "a choice in the menu of a formula never sends a picture that still waits" 
     // With the list open, the button of the formula takes its place.
     copy_dark(mut a)
     let _ = update(mut a, .Reached { names: ["", "laptop"], said: ["yes", "open"] })
-    a.now += UNEXPECTED
+    seen_by_user(mut a)
     a.asks.clear()
     copy_source(mut a, unit, source)
     assert a.machines.is_none() && a.menu.mode == .Popup

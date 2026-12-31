@@ -93,9 +93,8 @@ async function tooEarly({ keys, waitFor }: Running) {
 }
 /** A choice and its Enter that come at once were typed for something else, also if the console
  * has held them back until now. Windows did that once. */
-async function together({ keys, screen, waitFor }: Running) {
-  keys("1\r");
-  await waitFor("❯ 1. ");
+async function together({ press, screen }: Running) {
+  await press("1\r", "❯ 1. ");
   await Bun.sleep(300);
   assert.match(screen(), /Do you trust this folder\?/u);
 }
@@ -359,10 +358,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
           }
           keys(key);
           await waitFor(`❯ ${key}. `);
-          // It has to be seen before it can be confirmed.
-          await Bun.sleep(200);
-          keys("Enter");
-          await waitFor("Do you trust this folder?", true);
+          await terminal.press("Enter", "Do you trust this folder?", true);
           await waitFor(/\? for shortcuts/u);
           if (key === "2") {
             await hop(terminal);

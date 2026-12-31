@@ -16,7 +16,7 @@ fn begin_answer(mut a: App, q: chat.Question) {
     a.answer = if q.kind == .Page { tui.TextInputState.multiline() } else { tui.TextInputState.single_line() }
     if !q.prefill.is_empty() { a.answer.set_text(q.prefill.clone()) }
     if q.kind == .Model && !q.options.is_empty() { a.picked = .Some(0) }
-    a.startled_until = a.now + STARTLED
+    a.gate.shut(STARTLED, a.now)
     a.answer_top = 0
 }
 
@@ -37,7 +37,7 @@ fn units(s: str) -> u64 {
 }
 
 fn send_answer(mut a: App, q: chat.Question) {
-    if a.now < a.startled_until { return }
+    if !a.gate.opens(a.now) { return }
     let text = a.answer.text()
     if q.kind == .Model {
         if q.options.is_empty() {

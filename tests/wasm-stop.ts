@@ -112,14 +112,16 @@ async function stopped(key: string) {
 async function lateMouse({ keys, raw, waitFor }: Shown, key: string) {
   const from = raw().length;
   keys(key);
-  for (let i = 0; i < 400 && !raw().includes("\u001b[?1003l", from); i += 1) {
-    await Bun.sleep(5);
+  // It has switched the mouse off, and asks what stands behind the last reports.
+  const asks = "\u001b[?1003l\u001b[?2004l\u001b[?1004l\u001b[c";
+  for (let i = 0; i < 2000 && !raw().includes(asks, from); i += 1) {
+    await Bun.sleep(1);
   }
-  for (let i = 0; i < 6; i += 1) {
-    await Bun.sleep(10);
-    keys(`\u001b[<35;${13 + i};8M`);
-  }
-  keys("\u001b[?62;22c");
+  const reports = Array.from(
+    { length: 6 },
+    (_, i) => `\u001b[<35;${13 + i};8M`,
+  );
+  keys(...reports, "\u001b[?62;22c");
   await waitFor("SHELL>");
   await Bun.sleep(200);
   assert.doesNotMatch(raw().slice(from), /\[<35;|62;22c/u, "the shell got it");

@@ -111,12 +111,12 @@ fn offer_machines(mut a: App, names: Vec<str>, said: Vec<str>) {
     a.menu.pop_up("Copy the picture to the clipboard of", move items)
     a.formula = .None
     a.machines = .Some(Desks { sending: move s, targets: all.map { x => x.0.clone() } })
-    a.popup_quiet = a.now + UNEXPECTED
+    a.gate.shut(UNEXPECTED, a.now)
     a.finder.closed = true
     close_unseen(mut a, a.width, a.height)
 }
 
-fn too_soon(a: App) -> bool { a.machines.is_some() && a.now < a.popup_quiet }
+fn too_soon(a: App) -> bool { a.machines.is_some() && !a.gate.opens(a.now) }
 
 /// A choice in one of the two popups.
 fn popped(mut a: App, i: u64) {

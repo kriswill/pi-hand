@@ -179,15 +179,14 @@ const leftThere = () =>
   readdirSync(join(home, "laptop")).filter((x) => x.startsWith("pi-hand-"));
 /** To the computer that the user picks, of those that can take it. */
 async function there(terminal: NativeTerminal) {
-  const { keys, screen, waitFor } = terminal;
+  const { press, screen, waitFor } = terminal;
   await ask(terminal);
   await formula(terminal, "PNG dark");
   await waitFor("Copy the picture to the clipboard of");
-  // An Enter just now would have been meant for the prompt.
-  await Bun.sleep(600);
   assert.match(screen(), /❯ laptop +Herdr is open\n.*slow +did not answer/u);
   assert.doesNotMatch(screen(), /server|gone|this computer/u);
-  keys("Enter");
+  // At first, an Enter would have been meant for the prompt.
+  await press("Enter", "Copy the picture to the clipboard of", true);
   await waitFor("✓ Copied PNG dark to laptop");
   assert.ok((size(readFileSync(took))[1] ?? 0) > 150);
   await waitFor("✓ Copied", true);
@@ -197,8 +196,7 @@ async function there(terminal: NativeTerminal) {
     writeFileSync(join(home, "laptop", trouble), "");
     await formula(terminal, "PNG dark");
     await waitFor("Copy the picture to the clipboard of");
-    await Bun.sleep(600);
-    keys("Enter");
+    await press("Enter", "Copy the picture to the clipboard of", true);
     await waitFor("Copy failed · no clipboard for pictures on laptop");
     assert.ok(!existsSync(took), trouble);
     rmSync(join(home, "laptop", trouble));

@@ -293,15 +293,13 @@ pub struct App {
     trusting: str,
     pub trust: str,
     pub told_trust: bool,
-    /// Keys before then were typed when nobody could read it.
-    pub quiet_until: u64,
-    /// When a key last changed what is chosen there.
-    picked_at: u64,
-    /// The question about trust has just been drawn. That time runs from the next moment on.
-    just_seen: bool,
+    /// For what wants an answer: a question, or the list of computers. And for what is chosen
+    /// in the question about trust, before Enter confirms it.
+    gate: Gate,
+    choice: Gate,
+    next_mark: u32,
     /// What the user types for a question that takes text.
     answer: tui.TextInputState,
-    startled_until: u64,
     /// The list of keys is open below the prompt.
     shows_keys: bool,
     /// The question whose clock runs.
@@ -339,8 +337,6 @@ pub struct App {
     sending: Option<Sending>,
     /// The open popup is the list of computers, and what it is for.
     machines: Option<Desks>,
-    /// Until then the list of them takes no Enter.
-    popup_quiet: u64,
     sends_to: str,
     sent_before: Option<str>,
     copied: Option<Copied>,
@@ -365,8 +361,8 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
         chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), studio: studio.Studio.new(), opening: false, from_studio: false, studio_until: 0, photo: ("", 0), say_later: "", unwritten: false, ctrl_q: windows, maths: false, wants_maths: false, pictures_answer: .None, pictures_at: 0, live_laid: .None, maths_left: 0, maths_new: 0, maths_at: 0, copies_pictures: false, watched_from_afar: false, herdr: "", maths_wait: false, clicks: false, tells: false, told: .None, prompt_top: 0, answer_top: 0, waiting_top: 0, workspace: false, kept_for: "", playing: .None, motion: false, beat_at: 0, beating: false, editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, loads_for: "", scripted: false, reads_text: false, moving: false, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
-        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], newer: "", providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, stops: false, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, picked_at: 0, just_seen: false, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
-        offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], pasting: .None, paste_left: false, escape_kept: false, formula: .None, copy_next: .None, sending: .None, machines: .None, popup_quiet: 0, sends_to: "", sent_before: .None, copied: .None, copy_ok: false, copy_far: false, copy_here: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
+        cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], newer: "", providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, stops: false, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), gate: Gate.new(), choice: Gate.new(), next_mark: 0, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
+        offer: .None, models: [], remembers: false, look: theme.Choice.usual(), palette: theme.Palette.new(false, theme.TANGERINE, .None), ground_light: false, ground: .None, mono: false, copying: [], pasting: .None, paste_left: false, escape_kept: false, formula: .None, copy_next: .None, sending: .None, machines: .None, sends_to: "", sent_before: .None, copied: .None, copy_ok: false, copy_far: false, copy_here: false, for_terminal: std.bytes.Bytes.new(), mux: .None, copied_until: 0, past: [], recalled: .None,
     }
 }
 

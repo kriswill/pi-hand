@@ -179,12 +179,12 @@ const TRUST: str = "{\"folder\":\"/a \\\"b\",\"title\":\"Do you trust this folde
 test "the question before Pi starts has an answer of its own" {
     let a = App.new("/work", "/home", false, "")
     a.ask_trust(TRUST)
-    a.quiet_until = 5
+    a.gate.shut(SETTLING, 0)
     let seen = seen_at(mut a, 80, 24)
     assert seen.contains("π   pi-hand") && seen.contains("Do you trust") && seen.contains("1. Yes") && seen.contains("For good") && seen.contains("Esc quit")
     let _ = tap(mut a, '1')
     assert tap(mut a, terminal.KEY_ENTER) == .Redraw && a.trust.is_empty()
-    a.now = 5
+    seen_by_user(mut a)
     // One is always chosen, at first the one that gives no trust.
     assert a.picked == .Some(2)
     // 1 2 x 9 j j k Backspace 1
@@ -197,7 +197,7 @@ test "the question before Pi starts has an answer of its own" {
     }
     // An Enter that comes with the choice confirms nothing.
     assert tap(mut a, terminal.KEY_ENTER) == .Redraw && a.trust.is_empty()
-    a.now += SEEN
+    seen_by_user(mut a)
     let _ = tap(mut a, terminal.KEY_ENTER)
     // Nothing of it goes to Pi's commands.
     assert a.trust == "{\"folder\":\"/a \\\"b\",\"trusted\":true,\"remember\":true}" && a.chat.asked.is_none() && a.chat.outbox.is_empty()
@@ -224,13 +224,13 @@ test "a question for text has a field of its own" {
     // An Enter that was meant for the prompt.
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.asked.is_some()
-    a.now += STARTLED
+    seen_by_user(mut a)
     type_in(mut a, "a 1")
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"value\":\"a 1\"}"] && a.editor.text() == "draft"
     a.chat.outbox.clear()
     asks(mut a, "editor", "\"title\":\"Summary\",\"prefill\":\"one\\ntwo\"")?
-    a.now += STARTLED
+    seen_by_user(mut a)
     assert seen_at(mut a, 60, 20).contains("two")
     let _ = tap(mut a, terminal.KEY_ESCAPE)
     assert a.chat.outbox[0].contains("\"cancelled\":true")
@@ -241,7 +241,7 @@ test "only a typed yes approves a batch, and it names what was read" {
         let a = ready()?
         asks(mut a, "input", "\"title\":\"$title\",\"placeholder\":\"pi-hand-review-v1:c1\"")?
         assert !seen_at(mut a, 60, 20).contains("review-v1")
-        a.now += STARTLED
+        seen_by_user(mut a)
         type_in(mut a, typed)
         let _ = tap(mut a, terminal.KEY_ENTER)
         assert a.chat.outbox[0].contains("\"value\":\"yes:") == ok && a.chat.outbox[0].contains("cancelled") != ok
@@ -258,14 +258,14 @@ test "the model's question leaves the conversation readable" {
     assert seen.contains("reply 29") && seen.contains("── Model question ─") && seen.contains("❯ 1. Stacked") && !seen.contains("draft")
     let _ = tap(mut a, terminal.KEY_PAGE_UP)
     assert !seen_at(mut a, 70, 20).contains("reply 29") && a.chat.asked.is_some()
-    a.now += STARTLED
+    seen_by_user(mut a)
     let _ = tap(mut a, '2')
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox[0].contains("\"value\":\"Split\"") && seen_at(mut a, 70, 20).contains("draft")
     // A window too small to read it takes no answer.
     a.chat.outbox.clear()
     asks(mut a, "select", two)?
-    a.now += STARTLED
+    seen_by_user(mut a)
     assert seen_at(mut a, 30, 20).contains("Resize for feedback")
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox.is_empty()
@@ -273,7 +273,7 @@ test "the model's question leaves the conversation readable" {
     assert a.chat.outbox[0].contains("cancelled")
     a.chat.outbox.clear()
     asks(mut a, "select", "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Why?\\\"}\"]")?
-    a.now += STARTLED
+    seen_by_user(mut a)
     assert seen_at(mut a, 70, 20).contains("Type your feedback")
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox.is_empty()

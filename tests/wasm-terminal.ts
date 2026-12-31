@@ -176,29 +176,67 @@ function typing(pty: Bun.Terminal) {
     },
   };
 }
+/** Behind a frame with something to agree to, the client asks for a mode that no terminal has.
+ * A terminal says so: see blood/client/gate.blood. Windows' console does that itself. */
+function answering() {
+  let answered = 0;
+  return (written: string, pty: Bun.Terminal) => {
+    const marks = written
+      .split("\u001b[?")
+      .flatMap((x) => /^3\d{4}(?=\$p)/u.exec(x) ?? []);
+    const own = process.platform === "win32";
+    for (const mark of own ? [] : marks.slice(answered)) {
+      pty.write(`\u001b[?${mark};0$y`);
+    }
+    answered = marks.length;
+  };
+}
+async function reading(size: Size) {
+  const module = process.env.SCREEN_WASM;
+  return [
+    ...(module ? [replay(module, size)] : []),
+    ...(process.platform === "win32" ? [] : [await emulator(size)]),
+  ];
+}
+/** Presses until the screen shows it, as a person does: a key does not count before what it
+ * answers has been on the screen for a moment, and nobody knows how slow that is today. */
+function pressing(
+  keys: (...input: Array<string>) => void,
+  waitFor: ReturnType<typeof watch>["waitFor"],
+) {
+  return async (key: string, mark: string | RegExp, absent = false) => {
+    for (const end = Date.now() + patience; Date.now() < end;) {
+      keys(key);
+      try {
+        return await waitFor(mark, absent, 300);
+      } catch {
+        // Not yet.
+      }
+    }
+    await waitFor(mark, absent, 1);
+  };
+}
 export async function nativeTerminal(
   command: Array<string>,
   cwd: string,
   env: NodeJS.ProcessEnv,
   size: Size = { cols: 80, rows: 24 },
 ) {
-  const module = process.env.SCREEN_WASM;
-  const readers = [
-    ...(module ? [replay(module, size)] : []),
-    ...(process.platform === "win32" ? [] : [await emulator(size)]),
-  ];
+  const readers = await reading(size);
   const listeners = new Set<() => void>();
   let written = "";
+  const answer = answering();
   const child = Bun.spawn(command, {
     cwd,
     env: { TERM: "xterm-256color", ...env },
     terminal: {
       ...size,
-      data(_, bytes) {
+      data(own, bytes) {
         written += Buffer.from(bytes).toString("latin1");
         for (const reader of readers) {
           reader.write(bytes);
         }
+        answer(written, own);
         for (const listener of listeners) {
           listener();
         }
@@ -209,9 +247,12 @@ export async function nativeTerminal(
   if (!pty) {
     throw Error("No terminal");
   }
+  const watched = watch(readers, listeners);
+  const hands = typing(pty);
   return {
-    ...watch(readers, listeners),
-    ...typing(pty),
+    ...watched,
+    ...hands,
+    press: pressing(hands.keys, watched.waitFor),
     pid: child.pid,
     images: () => pictures(readers.find((r) => r.images)?.images?.() ?? ""),
     /** Everything the client has written, as bytes. */

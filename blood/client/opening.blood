@@ -52,15 +52,11 @@ pub fn begin(move s: Start, l: launch.Launch) -> App needs { std.sys.Env } {
     app.ask_trust(s.ask)
     // Now, not with the first event: that would make it unreadable until the next frame.
     watch_question(mut app)
-    // Not from now: on a slow computer it takes that long until the question is there.
-    if !app.trusting.is_empty() { app.quiet_until = std.u64.MAX }
+    if !app.trusting.is_empty() { app.gate.shut(SETTLING, app.now) }
     app
 }
 
 fn colorless() -> bool needs { std.sys.Env } { (std.sys.Env.var("NO_COLOR") ?? "") != "" || (std.sys.Env.var("TERM") ?? "") == "dumb" }
-
-/// Drawing took a while, and the time in `now` is from before.
-fn settle_question(mut a: App) { if std.mem.replace(mut a.just_seen, false) { a.quiet_until = a.now + SETTLING } }
 
 /// The screen for this terminal. `remote`: its clipboard is on another computer. `forwards`:
 /// tmux passes links on.
@@ -109,10 +105,6 @@ pub fn next_wake(mut a: App) -> u64 {
 /// to prepare them for the new size once the window rests.
 pub fn frame_drawn(mut a: App) -> bool {
     let wakes = ask_pictures(mut a)
-    if a.quiet_until == std.u64.MAX && a.readable {
-        a.just_seen = true
-        wakes = true
-    }
     if a.resized {
         a.resized = false
         a.placed_again = true

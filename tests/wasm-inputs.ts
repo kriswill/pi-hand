@@ -101,6 +101,12 @@ async function begin({ keys, waitFor }: NativeTerminal) {
 }
 const lastSays = (text: string) =>
   JSON.stringify(requests.at(-1) ?? "").includes(text);
+/** The list is empty a moment before the last prompt is in a request. */
+async function requested(text: string) {
+  for (let n = 0; n < 500 && !lastSays(text); n++) {
+    await Bun.sleep(20);
+  }
+}
 /** What the last request says, in this order, and nothing of the rest. */
 function inOrder(...texts: Array<string>) {
   const said = JSON.stringify(requests.at(-1));
@@ -320,6 +326,7 @@ const scenes: Record<string, () => Promise<void>> = {
       release();
       await waitFor("queued]", true);
       await waitFor("? for shortcuts");
+      await requested("follow one");
       const half = "follow three and a half";
       const said = inOrder("Begin", "steer this", half, "follow one");
       assert.ok(!said.includes("follow two"));
@@ -349,10 +356,7 @@ const scenes: Record<string, () => Promise<void>> = {
       keys("Enter");
       await waitFor("queued", true);
       await waitFor("? for shortcuts");
-      // The list is empty a moment before the last prompt is in a request.
-      for (let n = 0; n < 100 && !lastSays("beta two"); n++) {
-        await Bun.sleep(20);
-      }
+      await requested("beta two");
       inOrder("gamma three", "alpha one", "beta two");
     });
   },

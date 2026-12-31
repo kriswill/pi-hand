@@ -113,11 +113,8 @@ async function reloaded(title: string) {
 }
 try {
   await waitFor("Do you trust this folder?", false, 30_000);
-  await Bun.sleep(900);
-  keys("2");
-  await waitFor("❯ 2. ");
-  await Bun.sleep(200);
-  keys("Enter");
+  await terminal.press("2", "❯ 2. ");
+  await terminal.press("Enter", "Do you trust this folder?", true);
   await waitFor("? for shortcuts", false, 30_000);
   fixture.reply = "REPLY ONE";
   keys("one", "Enter");

@@ -9,7 +9,7 @@ test "withdrawn question then confirm starts at No" {
     a.now = 1_000_000_000
     asks(mut a, "select", q_two("Which?"))?
     let _ = seen_at(mut a, 70, 20)
-    a.now += STARTLED
+    seen_by_user(mut a)
     let _ = tap(mut a, '2')
     withdraw(mut a)?
     assert a.chat.asked.is_none()
@@ -156,7 +156,7 @@ test "choices are sent back as the model wrote them" {
     let a = ready()?
     asks(mut a, "select", "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Combien?\\\",\\\"choices\\\":[\\\"3\\u00a0000\\\",\\\"a  b\\\"]}\"]")?
     let _ = seen_at(mut a, 80, 24)
-    a.now += STARTLED
+    seen_by_user(mut a)
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox[0].contains("3\u{a0}000")
 }

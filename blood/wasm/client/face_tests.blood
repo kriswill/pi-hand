@@ -97,17 +97,38 @@ test "a frame counts as written after every call" {
     assert !f.app.unwritten
 }
 
+/// The terminal has drawn all that has come, and answers what stands behind it.
+fn terminal_draws(mut f: Face, now: u64) -> str {
+    let all = f.out.clone()
+    let shown = taken(mut f, .Screen)
+    f.out = all
+    let mark = ""
+    for part in shown.split("\x1b[?") { if part.starts_with("3") && part.ends_with("$$p") { mark = part[..part.len() - 2].clone() } }
+    if !mark.is_empty() { step(mut f, now, KEYS, std.bytes.of_str("\x1b[?$mark;0$$y")) }
+    shown
+}
+
 test "a question about trust comes before Pi, and what was typed before it could be read is no answer" {
     let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
     // A slow computer: the first frame takes three seconds.
     step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
-    let _ = taken(mut f, .Screen)
     step(mut f, 4_000_000_000, KEYS, b"1\r")
     assert taken(mut f, .Trust).is_empty()
+    let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
+    step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
+    // What stands behind the frame is answered once that has been drawn.
+    let shown = terminal_draws(mut f, 4_200_000_000)
+    assert (try std.text.rfind(shown, "$$p")).ok() is .Some(at) && (try std.text.rfind(shown, "Trust?")).ok() is .Some(title) && title < at
     step(mut f, 4_300_000_000, KEYS, b"1\r")
     assert taken(mut f, .Trust).is_empty()
-    step(mut f, 4_500_000_000, KEYS, b"2")
-    step(mut f, 4_600_000_000, KEYS, b"\r")
+    // The choice and its Enter come at once: only the choice counts.
+    step(mut f, 4_700_000_000, KEYS, b"2\r")
+    assert f.rt.capture_text().contains("❯ 2.")
+    let _ = terminal_draws(mut f, 4_700_000_001)
+    let all = f.out.clone()
+    assert taken(mut f, .Trust).is_empty()
+    f.out = all
+    step(mut f, 4_700_000_002, KEYS, b"\r")
     assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
 }
 
@@ -126,9 +147,10 @@ test "the first key after a pause answers the question about trust" {
     let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
     step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
     assert due(f) != 0
-    step(mut f, 1_010_000_000, TICK, [])
+    let _ = terminal_draws(mut f, 1_010_000_000)
     step(mut f, 2_000_000_000, KEYS, b"2")
     assert f.rt.capture_text().contains("❯ 2.")
+    let _ = terminal_draws(mut f, 2_000_000_001)
     step(mut f, 2_100_000_000, KEYS, b"\r")
     assert taken(mut f, .Trust).contains("\"trusted\":true,\"remember\":false")
 }
@@ -146,7 +168,7 @@ test "a key after Escape is a key of its own, also if nobody rang in between" {
 test "Escape leaves the question about trust, and no key after it answers" {
     let f = open(config("{\"folder\":\"/project\",\"title\":\"Trust?\",\"text\":\"Why\",\"options\":[\"Yes\",\"Once\",\"No\"]}"), 1_000_000_000)?
     step(mut f, 1_000_000_001, SIZE, [80, 0, 24, 0])
-    step(mut f, 1_010_000_000, TICK, [])
+    let _ = terminal_draws(mut f, 1_010_000_000)
     step(mut f, 2_000_000_000, KEYS, b"1")
     assert f.rt.capture_text().contains("❯ 1.")
     step(mut f, 3_000_000_000, KEYS, b"\x1b")

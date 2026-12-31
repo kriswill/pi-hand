@@ -119,6 +119,10 @@ fn paint(mut f: Face) {
     if f.app.places_late() { write_now(mut f) }
     let frame = std.mem.replace(mut f.rt.out, std.bytes.Bytes.new())
     show(mut f, frame.view_of())
+    if client.ask_gates(mut f.app) {
+        write_now(mut f)
+        wakes = true
+    }
     if wakes || f.rt.is_dirty() { f.wake = std.num.max(f.app.now, 1) }
 }
 
