@@ -99,6 +99,9 @@ function tenant({ stdin, stdout } = process) {
       await settled();
       stdout.write(leave);
       stdin.setRawMode(false);
+      // What is typed now is for the shell. Whoever reads it from behind is stopped again, also
+      // when it has just been told to end.
+      stdin.pause();
     },
   };
 }

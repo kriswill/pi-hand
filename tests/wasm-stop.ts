@@ -164,10 +164,15 @@ async function killed() {
     keys("\u001a");
     await waitFor("Stopped");
     const from = raw().length;
-    keys("kill %1; sleep 1; jobs; echo jobs ended", "Enter");
+    // However long that takes. The shell only knows of the stop until it has ended.
+    keys("p=$(jobs -p); kill %1", "Enter");
+    keys("while kill -0 $p; do sleep .1; done 2> /dev/null", "Enter");
+    keys("jobs; echo 'jobs' ended", "Enter");
     await waitFor(/^jobs ended$/mu);
     const said = raw().slice(from);
-    assert.doesNotMatch(said, /Stopped|\?1049/u, "it is still there");
+    assert.doesNotMatch(said, /\?1049/u, "the shell's screen changed");
+    const listed = said.slice(said.lastIndexOf("echo 'jobs'"));
+    assert.doesNotMatch(listed, /Stopped/u, "it is still there");
     const pi = piIn(join(home, "log"));
     assert.throws(() => process.kill(pi, 0), "Pi still runs");
   } finally {

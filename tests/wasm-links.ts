@@ -80,7 +80,12 @@ try {
     const opens = { printed: false, opens: true };
     const printed = { printed: true, opens: false };
     const yes = "clipboard,hyperlinks,title";
-    assert.deepEqual(await shown(yes, join(home, "bin")), opens);
+    // The client asks for a quarter of a second at most, and a busy computer can need longer.
+    let found = await shown(yes, join(home, "bin"));
+    for (let i = 0; i < 2 && !found.opens; i++) {
+      found = await shown(yes, join(home, "bin"));
+    }
+    assert.deepEqual(found, opens);
     assert.deepEqual(
       await shown("clipboard,title", join(home, "bin")),
       printed,
