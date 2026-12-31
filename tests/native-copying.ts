@@ -114,6 +114,11 @@ async function here(terminal: NativeTerminal) {
   await click(terminal, "image ⧉");
   await waitFor("✓ Copied");
   assert.ok(readFileSync(took).equals(chart));
+  // Ctrl+V takes text too, and sends nothing.
+  keys("Say ", "\u0016");
+  await waitFor(/› Say two\n +lines/u);
+  terminal.clear();
+  await waitFor("Ask anything");
 }
 /** The clipboard is on another computer: the terminal gets the text. */
 async function away(terminal: NativeTerminal) {
@@ -140,6 +145,8 @@ try {
   if (pictures && safe) {
     const copy = `#!/bin/sh\ncat > '${took}.next' && mv '${took}.next' '${took}'\n`;
     writeFileSync(join(bin, "wl-copy"), copy, { mode: 0o755 });
+    const words = `#!/bin/sh\ncase "$*" in\n  --list-types) echo 'text/plain;charset=utf-8';;\n  *text) printf 'two\\nlines';;\n  *) exit 1;;\nesac\n`;
+    writeFileSync(join(bin, "wl-paste"), words, { mode: 0o755 });
     await during(
       { WAYLAND_DISPLAY: "x", PATH: `${bin}:${process.env.PATH}` },
       here,

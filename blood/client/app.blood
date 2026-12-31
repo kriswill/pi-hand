@@ -97,6 +97,8 @@ pub enum Ask {
     SaveModel { text: str },
     /// A picture for the prompt, or to look at. An empty path is the clipboard.
     Load { id: u64, path: str, said: str, look: bool, owner: str },
+    /// Ctrl+V: what is on the clipboard, a picture only if the prompt takes one.
+    Paste { id: u64, pictures: bool, owner: str },
 }
 
 /// Whether the terminal still has to say that it takes pictures.
@@ -166,6 +168,8 @@ pub struct App {
     pub copies_pictures: bool,
     /// Whoever looks at this may sit at another computer, as in herdr.
     pub watched_from_afar: bool,
+    /// This terminal's name in herdr, or empty.
+    pub herdr: str,
     /// One on screen has not been drawn, and nobody has been asked to.
     maths_wait: bool,
     /// Counts the changes of `pictures` that units have to follow.
@@ -335,7 +339,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     let m = menu.Menu.new()
     m.commands = local_commands()
     App {
-        chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), studio: studio.Studio.new(), opening: false, from_studio: false, studio_until: 0, photo: ("", 0), say_later: "", unwritten: false, ctrl_q: windows, maths: false, wants_maths: false, pictures_answer: .None, pictures_at: 0, live_laid: .None, maths_left: 0, maths_new: 0, maths_at: 0, copies_pictures: false, watched_from_afar: false, maths_wait: false, clicks: false, tells: false, told: .None, prompt_top: 0, answer_top: 0, waiting_top: 0, workspace: false, kept: .None, kept_for: "", playing: .None, motion: false, beat_at: 0, beating: false, editor: tui.TextInputState.multiline(), menu: move m,
+        chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), studio: studio.Studio.new(), opening: false, from_studio: false, studio_until: 0, photo: ("", 0), say_later: "", unwritten: false, ctrl_q: windows, maths: false, wants_maths: false, pictures_answer: .None, pictures_at: 0, live_laid: .None, maths_left: 0, maths_new: 0, maths_at: 0, copies_pictures: false, watched_from_afar: false, herdr: "", maths_wait: false, clicks: false, tells: false, told: .None, prompt_top: 0, answer_top: 0, waiting_top: 0, workspace: false, kept: .None, kept_for: "", playing: .None, motion: false, beat_at: 0, beating: false, editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], newer: "", providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, stops: false, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, just_seen: false, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,

@@ -83,6 +83,25 @@ async function load(path: string, said: string, signal: AbortSignal) {
   }
 }
 
+/** Ctrl+V. */
+async function paste(_: string, what: string, signal: AbortSignal) {
+  try {
+    const { pasted } = await import("./wasm-picture.ts");
+    const got = await pasted(what === "pictures", signal);
+    if (!got) {
+      return { ...nothing, text: "There is no text on the clipboard." };
+    }
+    return "text" in got
+      ? { ...nothing, ok: true, text: got.text, mime: "text/plain" }
+      : { ...nothing, ok: true, data: got.data, mime: got.mimeType };
+  } catch (error) {
+    return {
+      ...nothing,
+      text: string(field(error, "message")) || "Could not read the clipboard.",
+    };
+  }
+}
+
 /** On a thread of its own, which goes when nobody waits for it. */
 function long(module: string, type: string, path: string, signal: AbortSignal) {
   const { promise, resolve: found } = Promise.withResolvers<Found>();
@@ -131,6 +150,7 @@ const worksOf = (
   updates: (_, quiet, signal) =>
     printed(helper(given("UPDATES"), ...(quiet ? [quiet] : [])), signal),
   load,
+  paste,
 });
 
 type Tell = (kind: number, input: Uint8Array) => void;

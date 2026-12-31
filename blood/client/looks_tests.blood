@@ -694,3 +694,48 @@ test "in herdr a copied text also goes to whoever looks, and a picture says wher
         assert unusual(a) == (if afar { "✓ Copied PNG dark · only on the computer that runs pi-hand" } else { "✓ Copied PNG dark" })
     }
 }
+
+test "a picture that herdr brings is attached at once, and no other path is" {
+    let ours = "/Users/k/.local/state/herdr-core/default/files/t16s/herdr-paste-1.png"
+    for (path, id, takes) in [
+        (ours.clone(), "t16s", true), (ours.clone(), "t16", false), (ours.clone(), "", false),
+        ("/Users/k/.local/state/herdr-core/default/files/t16s/../t1/herdr-paste-1.png", "t16s", false),
+        ("/Users/k/.local/state/herdr-core/default/files/t16s/herdr-paste-x/a.png", "t16s", false),
+        ("/tmp/files/t16s/herdr-paste-1.png", "t16s", false), ("/w/chart.png", "t16s", false)
+    ] {
+        let a = ready()?
+        a.herdr = id.clone()
+        a.asks.clear()
+        paste_in(mut a, std.bytes.of_str(path))
+        assert a.offered.is_none() == takes && (a.asks.len() == 1) == takes
+        if takes { assert a.asks[0] is .Load { path: p, look: false, .. } && p == path }
+    }
+}
+
+test "without a picture anywhere, herdr's users learn where to copy it" {
+    for (id, says) in [("t16s", "terminal.paste"), ("", "No supported clipboard image")] {
+        let a = ready()?
+        a.herdr = id.clone()
+        a.loading = 1
+        let owner = a.chat.place.id.clone()
+        loaded(mut a, 1, false, owner, .Err("No supported clipboard image (up to 10 MiB). Try /image PATH."))
+        assert seen_at(mut a, 100, 24).contains(says)
+    }
+}
+
+test "Ctrl+V takes what is there, and in a command only text" {
+    let v: terminal.Event = .Key { code: 'v', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }
+    for (draft, pictures) in [("see ", true), ("/rename ", false), ("! echo ", false)] {
+        let a = ready()?
+        a.asks.clear()
+        set_prompt(mut a, draft)
+        let _ = on_event(mut a, v, [])
+        assert a.asks.len() == 1 && a.asks[0] is .Paste { id: 1, pictures: p, .. } && p == pictures
+        let owner = a.chat.place.id.clone()
+        words_loaded(mut a, 1, owner, "one\r\ntwo")
+        assert a.editor.text() == "${draft}one\ntwo" && a.loading == 0 && a.chat.outbox.is_empty()
+        // Given up, or late.
+        words_loaded(mut a, 1, owner, "again")
+        assert a.editor.text() == "${draft}one\ntwo"
+    }
+}

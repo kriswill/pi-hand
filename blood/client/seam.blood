@@ -77,6 +77,7 @@ pub fn request(a: App, ask: Ask, sessions_at: str) -> str {
         .ListProviders => "{\"type\":\"providers\"}"
         .CheckUpdates { asked } => "{\"type\":\"updates\",\"text\":${quoted(if asked { "" } else { "--quiet" })}}"
         .Load { path, said, .. } => "{\"type\":\"load\",\"path\":${quoted(path)},\"text\":${quoted(said)}}"
+        .Paste { pictures, .. } => "{\"type\":\"paste\",\"text\":\"${if pictures { "pictures" } else { "" }}\"}"
         .Open { saved } => "{\"type\":\"unchanged\",\"path\":${quoted(saved.path)},\"text\":${quoted(saved.stamp)}}"
         .Fork { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
         .Report { file, .. } => "{\"type\":\"exists\",\"path\":${quoted(file)}}"
@@ -140,7 +141,7 @@ pub struct Done {
 /// Nobody waits for the answer any more, so the launcher can stop.
 pub fn given_up(a: App, ask: Ask) -> bool {
     match ask {
-        .Load { id, .. } => a.loading != id
+        .Load { id, .. } | .Paste { id, .. } => a.loading != id
         .ListProviders => a.awaiting != .Providers
         _ => false
     }
@@ -179,6 +180,9 @@ pub fn done(mut a: App, ask: Ask, d: Done) {
             let _ = update(mut a, .Described { session: session.clone(), short: sessions.short(keys, session), origin })
         }
         .Load { id, look, owner, said, .. } => { let _ = update(mut a, .Loaded { id, look, owner: owner.clone(), found: if ok { .Ok(chat.Staged.new(d.data.clone(), d.mime, said)) } else { .Err(d.text.clone()) } }) }
+        .Paste { id, owner, .. } => if ok && d.mime == "text/plain" { words_loaded(mut a, id, owner, d.text) } else {
+            let _ = update(mut a, .Loaded { id, look: false, owner: owner.clone(), found: if ok { .Ok(chat.Staged.new(d.data.clone(), d.mime, "clipboard")) } else { .Err(d.text.clone()) } })
+        }
         .OnFile { .. } => {
             a.kept_for = if d.keeps { a.chat.place.id.clone() } else { "" }
             if ok { tell(mut a, d.text) } else { fault(mut a, d.text) }

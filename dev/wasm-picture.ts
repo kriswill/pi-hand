@@ -41,8 +41,7 @@ async function clipboard(signal: AbortSignal): Promise<Picture> {
   if (remote()) {
     throw Error("The clipboard is on another computer");
   }
-  const { getNativeClipboard } = await import("@earendil-works/pi-tui");
-  const bytes = await getNativeClipboard()?.getImage();
+  const bytes = await (await native())?.getImage();
   if (!bytes) {
     throw Error("No picture there");
   }
@@ -51,6 +50,50 @@ async function clipboard(signal: AbortSignal): Promise<Picture> {
   }
   const { clipboardPng } = await import("../tui/bitmap.ts");
   return imageBytes(clipboardPng(bytes, maxImageBytes));
+}
+async function native() {
+  const { getNativeClipboard } = await import("@earendil-works/pi-tui");
+  return getNativeClipboard();
+}
+/** The text on the clipboard of this computer, or nothing. */
+async function words(signal: AbortSignal) {
+  // herdr keeps Ctrl+V for pictures. If it lets it through, the user's own clipboard may be
+  // at another computer, and the text here is not what they mean.
+  if (remote() || process.env.HC_TERMINAL_ID) {
+    return "";
+  }
+  const paste = process.env.WAYLAND_DISPLAY && findProgram("wl-paste");
+  if (paste) {
+    const types = (await output(paste, ["--list-types"], signal)).toString();
+    const text = ["--no-newline", "--type", "text"];
+    return /^text\/plain/mu.test(types)
+      ? (await output(paste, text, signal)).toString()
+      : "";
+  }
+  const xclip = process.env.DISPLAY && findProgram("xclip");
+  if (xclip && process.platform === "linux") {
+    return (
+      await output(xclip, ["-selection", "clipboard", "-o"], signal)
+    ).toString();
+  }
+  return (await (await native())?.getText()) ?? "";
+}
+/** What Ctrl+V means: the text, or the picture. Programs that copy a table add a picture of
+ * it, and browsers add the address of a picture. */
+export async function pasted(pictures: boolean, signal: AbortSignal) {
+  const text = await words(signal).catch(() => "");
+  const address = /^\s*(?:https?|file|data):\S*\s*$/u.test(text);
+  if (!pictures || (text.trim() && !address)) {
+    return text ? { text } : undefined;
+  }
+  try {
+    return await clipboard(signal);
+  } catch (error) {
+    if (text) {
+      return { text };
+    }
+    throw Error(noPicture, { cause: error });
+  }
 }
 /** Gives a program its input. Some leave a process behind that holds the clipboard, so it
  * is not ended with the client. */

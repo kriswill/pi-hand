@@ -270,6 +270,10 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         }
         if takes_pictures(a) && pasted_image(pasted, a.windows) is .Some(path) {
             leave_commands(mut a)
+            if brought(a, path) {
+                a.asks.push(.Load { id: next_load(mut a), path, said: "clipboard", look: false, owner: a.chat.place.id.clone() })
+                return .Redraw
+            }
             a.offered = .Some(Offered { path, raw: pasted, look: false })
             return .Redraw
         }
@@ -307,7 +311,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         if kind == terminal.KEY_PRESS { send_later(mut a) }
         return .Redraw
     }
-    if takes_pictures(a) && (tui.matches_chord(tui.chord('v', terminal.MOD_CTRL), ev) || (a.windows && tui.matches_chord(tui.chord('v', terminal.MOD_ALT), ev))) {
+    if a.chat.ready && a.loading == 0 && !a.menu.choosing() && (tui.matches_chord(tui.chord('v', terminal.MOD_CTRL), ev) || (a.windows && tui.matches_chord(tui.chord('v', terminal.MOD_ALT), ev))) {
         from_clipboard(mut a)
         return .Redraw
     }

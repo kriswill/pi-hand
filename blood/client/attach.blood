@@ -3,6 +3,8 @@
 namespace client
 
 const MOST: u64 = 10 * 1024 * 1024
+/// The key itself only gets here if herdr has kept it for pictures and found none.
+const NO_PICTURE: str = "herdr found no picture on your clipboard. Its Ctrl+V pastes text too with \"ctrl-v\": \"terminal.paste\" in herdr’s keys.json."
 /// The rows of the small picture above the prompt.
 const THUMB: u64 = 6
 
@@ -55,9 +57,26 @@ fn load(mut a: App, path: str, look: bool) {
     a.asks.push(.Load { id: next_load(mut a), path: image_path(a, path), said: path.clone(), look, owner: a.chat.place.id.clone() })
 }
 
+/// Whether herdr has just brought this file, from the clipboard of whoever looks: it puts it
+/// beside this very terminal and pastes the path. That was Ctrl+V, so nothing is left to ask.
+fn brought(a: App, path: str) -> bool {
+    if a.herdr.is_empty() || path.contains("..") { return false }
+    let folder = "/files/${a.herdr}/herdr-paste-"
+    let whole = path.replace("\\", "/")
+    let .Ok(at) = try std.text.rfind(whole, folder) else { return false }
+    whole[..at].contains("/herdr-core/") && !whole[at + folder.len()..].contains("/")
+}
+
 fn from_clipboard(mut a: App) {
-    leave_commands(mut a)
-    a.asks.push(.Load { id: next_load(mut a), path: "", said: "clipboard", look: false, owner: a.chat.place.id.clone() })
+    let pictures = takes_pictures(a)
+    a.asks.push(.Paste { id: next_load(mut a), pictures, owner: a.chat.place.id.clone() })
+}
+
+/// There was text on the clipboard. It goes on as if the terminal had pasted it.
+fn words_loaded(mut a: App, id: u64, owner: str, text: str) {
+    if a.loading != id { return }
+    a.loading = 0
+    if owner == a.chat.place.id { let _ = heard(mut a, .Paste(std.bytes.Span { off: 0, len: text.len().to_u32() }), std.bytes.of_str(text)) }
 }
 
 fn leave_commands(mut a: App) { if !a.menu.choosing() { a.menu.close() } }
@@ -68,7 +87,8 @@ fn loaded(mut a: App, id: u64, look: bool, owner: str, move found: Result<chat.S
     a.loading = 0
     if owner != a.chat.place.id { return }
     match move found {
-        .Err(why) => fault(mut a, why)
+        // Ctrl+V only gets here if herdr has found no picture where the user is.
+        .Err(why) => fault(mut a, if !a.herdr.is_empty() && (why.starts_with("No supported clipboard image") || why.starts_with("There is no text")) { NO_PICTURE } else { why })
         .Ok(p) => if look {
             tell(mut a, "Local preview only: ${label.one_line(p.name)}")
             a.chat.show(p.data)
