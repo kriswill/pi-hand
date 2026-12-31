@@ -1,5 +1,5 @@
-// Format, lint and types of the staged files, as they will be committed. The
-// checks read a copy of the index, so unstaged work and the index stay as they
+// Format, lint and types of the staged files, as they will be committed, and
+// whether the modules still come from the code in blood/. The checks read a copy of the index, so unstaged work and the index stay as they
 // are. bun run ci still checks the whole project.
 import {
   existsSync,
@@ -18,6 +18,9 @@ const sources =
 // The checker refuses files that tsconfig.json does not include.
 const typed =
   /^(?:start\.ts|(?:src|tui|tests|scripts)\/.*\.ts|dev\/[^/]*\.ts)$/;
+// What the committed modules are built from, and themselves.
+const compiled =
+  /^(?:blood\/|wasm\/|tui\/hand\.wasm$|package\.lock$|workspace\.blood$|blood-toolchain\.json$|scripts\/blood-build\.ts$)/;
 const say = (text: string) => process.stderr.write(`${text}\n`);
 
 function git(...args: Array<string>) {
@@ -58,18 +61,16 @@ function install() {
   say("Commits in this clone now check their staged files.");
   return true;
 }
-// A renamed file counts as new. Deleted files are left out.
-const staged = () =>
+// A renamed file counts as new, and as deleted.
+const staged = (kinds: string) =>
   git(
     "diff",
     "--cached",
     "--name-only",
     "--no-renames",
-    "--diff-filter=AMT",
+    `--diff-filter=${kinds}`,
     "-z",
-  )
-    .split("\0")
-    .filter((path) => sources.test(path));
+  ).split("\0");
 
 function snapshot() {
   const copy = mkdtempSync(join(tmpdir(), "pi-hand-commit-"));
@@ -81,23 +82,21 @@ function snapshot() {
   symlinkSync(resolve("node_modules"), join(copy, "node_modules"), "junction");
   return copy;
 }
-async function passes(cwd: string, command: string, files: Array<string>) {
-  // Without a file, Bun would check the whole project.
-  if (!files.length) {
-    return true;
-  }
+// Without a file, Bun would check the whole project.
+const passes = (cwd: string, command: string, files: Array<string>) =>
+  !files.length ||
+  runs(cwd, [...command.split(" "), ...files.map((path) => `./${path}`)]);
+async function runs(cwd: string, command: Array<string>) {
   // Git points its own variables at the real repository.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_")),
   );
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      ...command.split(" "),
-      ...files.map((path) => `./${path}`),
-    ],
-    { cwd, env, stdout: "pipe", stderr: "pipe" },
-  );
+  const child = Bun.spawn([process.execPath, ...command], {
+    cwd,
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const output = await Promise.all([
     new Response(child.stdout).text(),
     new Response(child.stderr).text(),
@@ -109,8 +108,9 @@ async function passes(cwd: string, command: string, files: Array<string>) {
   return passed;
 }
 async function check() {
-  const paths = staged();
-  if (!paths.length) {
+  const paths = staged("AMT").filter((path) => sources.test(path));
+  const builds = staged("ADMT").some((path) => compiled.test(path));
+  if (!paths.length && !builds) {
     return true;
   }
   if (!existsSync("node_modules")) {
@@ -133,7 +133,14 @@ async function check() {
       "check --no-script --no-follow-imports --no-pretty",
       files.filter((path) => typed.test(path)),
     ),
+    !builds ||
+      runs(copy, ["--no-env-file", "scripts/blood-build.ts", "--modules"]),
   ]);
+  if (builds && !process.env.BLOOD_WASM_CC) {
+    say(
+      "The modules were not built again to compare them. That needs `devenv shell`.",
+    );
+  }
   const passed = !results.includes(false);
   if (!passed) {
     say("Not committed. Fix the files above and stage them again.");

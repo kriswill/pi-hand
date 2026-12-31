@@ -44,7 +44,7 @@ task() {
     lint)
       bash tests/lint.sh
       # A source archive has no commit hook.
-      if [[ -f .githooks/pre-commit ]]; then bun tests/pre-commit.ts; bun tests/devenv-guard.ts; fi
+      if [[ -f .githooks/pre-commit ]]; then bun tests/pre-commit.ts; bun tests/commit-modules.ts; bun tests/devenv-guard.ts; fi
       bun run lint ;;
     native) bun run tui ;;
     standalone) bun run tests/client.ts ;;

@@ -1,6 +1,7 @@
 // Checks blood/ and builds tui/hand.wasm and wasm/. Run it inside the devenv shell. The
 // modules are the same to the byte on every system.
 // --check builds the same way but only compares the result with the checkout.
+// --modules does only that, without tests: the commit hook runs it.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import {
@@ -196,9 +197,33 @@ function settle(
     writeFileSync(join(root, stamp), fingerprint({ files, stamp, packages }));
   }
 }
+/** Without the compiler, only whether the build was forgotten. */
+function compare() {
+  for (const built of [drawing, modules]) {
+    if (fingerprint(built) !== read(built.stamp).toString()) {
+      throw Error(`${built.stamp} is stale. Run \`bun run blood:build\`.`);
+    }
+  }
+  if (!process.env.BLOOD_WASM_CC) {
+    return;
+  }
+  const work = mkdtempSync(join(tmpdir(), "hand-modules-"));
+  try {
+    blood(["pkg", "fetch"]);
+    build(work);
+    settle(work, drawing, true);
+    settle(work, modules, true);
+  } finally {
+    rmSync(work, { recursive: true });
+  }
+}
 async function main(args: Array<string>) {
-  if (args.some((x) => x !== "--check")) {
-    throw Error("usage: blood-build.ts [--check]");
+  const [mode, ...more] = args;
+  if (mode === "--modules" && !more.length) {
+    return compare();
+  }
+  if (more.length || (mode && mode !== "--check")) {
+    throw Error("usage: blood-build.ts [--check | --modules]");
   }
   // A new clone has none of the locked packages yet.
   blood(["pkg", "fetch"]);
@@ -216,5 +241,10 @@ async function main(args: Array<string>) {
   }
 }
 if (import.meta.main) {
-  await main(process.argv.slice(2));
+  try {
+    await main(process.argv.slice(2));
+  } catch (error) {
+    process.stderr.write(`${String(error)}\n`);
+    process.exitCode = 1;
+  }
 }
