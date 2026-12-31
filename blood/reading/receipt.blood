@@ -26,43 +26,57 @@ fn selector(command: str) -> str {
     command[..end].clone()
 }
 
-pub fn ran(r: Ran, width: u64) -> Sheet {
+/// On the rail, and folded unless the output is short. Its mark is green after exit 0. Any
+/// other end is also there in words.
+pub fn ran(r: Ran, width: u64, open: bool) -> Sheet {
     let out = Sheet.new()
+    out.folds = true
+    let room = std.num.max(less(width, HANG), 1)
+    let well = !r.cancelled && r.exit == .Some(0)
+    let command = ran_command(r, if well { .Success } else { .Error })
+    let rows = command.wrap(room)
+    if !open && rows.len() > 1 {
+        let first = command.wrap(std.num.max(less(room, 2), 1))[0].clone()
+        first.push(" …", ink.plain(.Muted))
+        rows = [first]
+    }
+    out.sources.push(Source { kind: .Command, value: r.command.clone(), row: 1 })
+    if !r.output.is_empty() {
+        let text = if r.output.ends_with("\n") { r.output[..r.output.len() - 1].clone() } else { r.output.clone() }
+        let body = muted(label.clean(text)).wrap(room)
+        let long = !open && body.len() > PREVIEW
+        if open { rows.push(ink.Styled.of(std.text.repeat("─", std.num.min(room, 24)), .Dim)) }
+        out.sources.push(Source { kind: .Output, value: r.output.clone(), row: rows.len() + 1 })
+        if long {
+            let count = text.split("\n").len()
+            rows.push(ink.Styled.of("… $count ${if count == 1 { "line" } else { "lines" }} · click to show", .Text).shorten(room))
+        }
+        // After a failure, the end usually says why.
+        let from = if !long { 0 } else if well { body.len() } else { body.len() - PREVIEW }
+        for i in from..body.len() { rows.push(body[i].clone()) }
+    }
+    if open && r.truncated { rows.append_move(muted(label.clean("Output truncated · ${if r.whole.is_empty() { "full output unavailable" } else { r.whole }}")).wrap(room)) }
+    if open || !well { rows.append_move(ink.Styled.of(if r.cancelled { "Cancelled" } else if r.exit is .Some(n) { "exit $n" } else { "exit unknown" }, if well { .Success } else { .Error }).wrap(room)) }
+    out.rows = hang(rows)
+    move out
+}
+
+fn ran_command(r: Ran, mark: ink.Ink) -> ink.Styled {
     let prefix = if r.private { "!! " } else { "! " }
     let command = label.clean(r.command)
-    let all = ink.Styled.of(prefix, .Shell)
+    let all = ink.Styled.of(prefix, mark)
     let first = selector(command)
     let shell_name = first.lower()
     if !first.is_empty() && !shell_name.starts_with("bash:") && !shell_name.starts_with("sh:") {
         all.push(command, ink.plain(.Shell))
-    } else {
-        all.push(first, ink.plain(.Shell))
-        let body = command[first.len()..].clone()
-        let rows = shell(if body.len() <= LIMIT { shell_layout(body) } else { body })
-        for i in 0..rows.len() {
-            if i > 0 { all.push(if rows[i].is_empty() { "\n" } else { "\n${std.text.repeat(" ", prefix.len())}" }, ink.plain(.Text)) }
-            all.append(rows[i])
-        }
+        return move all
     }
-    out.rows = all.wrap(std.num.max(width, 1))
-    out.sources.push(Source { kind: .Command, value: r.command.clone(), row: 0 })
-    let indent = if width >= 16 { "     " } else { "" }
-    let room = std.num.max(less(width, indent.len()), 1)
-    if !r.output.is_empty() {
-        out.sources.push(Source { kind: .Output, value: r.output.clone(), row: out.rows.len() + 1 })
-        out.rows.push(ink.Styled.of("$indent${std.text.repeat("─", std.num.min(room, 24))}", .Dim))
-        details(mut out, if r.output.ends_with("\n") { r.output[..r.output.len() - 1].clone() } else { r.output.clone() }, .Muted, indent, room)
+    all.push(first, ink.plain(.Shell))
+    let body = command[first.len()..].clone()
+    let rows = shell(if body.len() <= LIMIT { shell_layout(body) } else { body })
+    for i in 0..rows.len() {
+        if i > 0 { all.push(if rows[i].is_empty() { "\n" } else { "\n${std.text.repeat(" ", prefix.len())}" }, ink.plain(.Text)) }
+        all.append(rows[i])
     }
-    if r.truncated { details(mut out, "Output truncated · ${if r.whole.is_empty() { "full output unavailable" } else { r.whole }}", .Muted, indent, room) }
-    let well = !r.cancelled && r.exit == .Some(0)
-    details(mut out, if r.cancelled { "Cancelled" } else if r.exit is .Some(n) { "exit $n" } else { "exit unknown" }, if well { .Success } else { .Error }, indent, room)
-    move out
-}
-
-fn details(mut out: Sheet, text: str, color: ink.Ink, indent: str, room: u64) {
-    for r in ink.Styled.of(label.clean(text), color).wrap(room) {
-        let row = ink.Styled.of(indent, .Text)
-        row.append(r)
-        out.rows.push(row)
-    }
+    move all
 }

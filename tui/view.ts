@@ -64,6 +64,7 @@ class Block implements Component {
   }
 }
 
+type Folding = (width: number, open: boolean, mark: Mark) => Array<string>;
 export class ConversationViewport extends ScrollView {
   private pending?: { top: number; clamped: number };
 
@@ -210,10 +211,7 @@ export class Conversation extends Container {
       this.copy?.block(draw) ?? lines((width) => draw(width, () => {}).slice())
     );
   }
-  private expandable(
-    body: (width: number, open: boolean, mark: Mark) => Array<string>,
-    tool = false,
-  ) {
+  private expandable(body: Folding, tool: boolean | "always" = false) {
     let open = this.expanded;
     this.toggles.push((value) => {
       open = value;
@@ -222,7 +220,9 @@ export class Conversation extends Container {
       new MouseRegion(
         this.block((width, mark) =>
           body(
-            tool && open && this.copy ? detailWidth(width) : width,
+            tool && (open || tool === "always") && this.copy
+              ? detailWidth(width)
+              : width,
             open,
             mark,
           ),
@@ -403,13 +403,15 @@ export class Conversation extends Container {
     );
   }
 
-  edit(render: Drawing, tool = false) {
+  edit(render: Drawing) {
     this.group = undefined;
-    this.addChild(
-      this.block((width, mark) =>
-        render(tool && this.copy ? detailWidth(width) : width, mark),
-      ),
-    );
+    this.addChild(this.block(render));
+  }
+
+  /** A command that the user ran. Its copy buttons are there even if it is folded. */
+  ran(draw: Folding) {
+    this.group = undefined;
+    this.expandable(draw, "always");
   }
 
   modelEdit(receipt: ModelReceipt) {

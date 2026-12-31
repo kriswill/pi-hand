@@ -22,8 +22,8 @@ const starts = [
 ];
 /** Keeps how a receipt is drawn. */
 class Drawn extends Conversation {
-  draw?: Parameters<Conversation["edit"]>[0];
-  override edit(draw: Parameters<Conversation["edit"]>[0]) {
+  draw?: Parameters<Conversation["ran"]>[0];
+  override ran(draw: Parameters<Conversation["ran"]>[0]) {
     this.draw = draw;
   }
 }
@@ -65,12 +65,13 @@ export function ranCases(add: Add) {
         ? { fullOutputPath: "/tmp/a long path/to the output.log" }
         : null),
     };
-    // Below that Pi puts empty rows between words.
-    const width = 8 + random(110);
+    // Below that Pi puts empty rows between words. The rail takes 4 columns.
+    const width = 12 + random(106);
     const chat = new Drawn(() => {}, false, true);
     shellResult(chat, result, "history");
+    const open = random(2) === 1;
     const marks: Array<string> = [];
-    const rows = chat.draw?.(width, (row, source) => {
+    const rows = chat.draw?.(width, open, (row, source) => {
       marks.push(`${source?.kind} ${row}`);
     });
     add(
@@ -85,6 +86,7 @@ export function ranCases(add: Add) {
         truncated: result.truncated,
         whole: result.fullOutputPath ?? "",
         width,
+        open,
       },
       [...(rows ?? []), ...marks],
     );

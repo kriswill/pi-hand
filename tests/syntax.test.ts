@@ -108,6 +108,7 @@ test.skipIf(monochrome)(
 test("operator prefixes keep their meaning, output is plain and explicit non-Bash selectors stay opaque", () => {
   theme(false);
   const chat = new Conversation(() => {});
+  chat.toggle();
   for (const source of [bash, "pwsh: Write-Host 'value'"]) {
     shellResult(
       chat,
@@ -124,9 +125,9 @@ test("operator prefixes keep their meaning, output is plain and explicit non-Bas
   }
   const rows = chat.render(90).join("\n");
   expect(plain(rows)).toContain("!! " + bash);
-  expect(rows).toContain(shellInk("!! "));
+  expect(rows).toContain(paint("success", "!! "));
   expect(rows).toContain(shellInk("pwsh: Write-Host 'value'"));
-  expect(plain(rows)).toContain("     " + "─".repeat(24) + "\n     result");
+  expect(plain(rows)).toContain(" │  " + "─".repeat(24) + "\n │  result");
   expect(rows).toContain(paint("muted", "result"));
   if (!monochrome) {
     expect(rows).toContain(required(highlightCode(bash, "bash")[0]));
@@ -200,7 +201,7 @@ test("semicolon breaks align one command chain above a single output block", () 
   };
   shellResult(chat, original, "live");
   expect(chat.render(90).map(plain).join("\n")).toContain(
-    "!! bun run lint:strict;\n   bun run test 2>&1 | tail -8;\n   git diff --check;",
+    " ├─ !! bun run lint:strict;\n │     bun run test 2>&1 | tail -8;\n │     git diff --check;",
   );
   expect(original.command).toBe(source);
 });
@@ -279,7 +280,7 @@ test("existing and inserted command breaks align after both tool and private pre
       "history",
     );
     expect(chat.render(80).map(plain).join("\n")).toContain(
-      `!! ${selector}echo a;\n   echo b;\n   echo c`,
+      ` ├─ !! ${selector}echo a;\n │     echo b;\n │     echo c`,
     );
   }
 });

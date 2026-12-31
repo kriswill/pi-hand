@@ -76,7 +76,7 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         }
         "ran" => {
             let r = reading.Ran { command: text.clone(), script: text, private: yes(c, "private"), output: string(c, "output"), exit: if yes(c, "exited") { .Some(count(c, "exit").to_i64()) } else { .None }, cancelled: yes(c, "cancelled"), truncated: yes(c, "truncated"), whole: string(c, "whole") }
-            let sheet = reading.ran(r, count(c, "width"))
+            let sheet = reading.ran(r, count(c, "width"), yes(c, "open"))
             let out = sheet.rows.map { x => std.text.trim_end(x.text()) }
             for s in sheet.sources { out.push("${s.kind.name()} ${s.row}") }
             out

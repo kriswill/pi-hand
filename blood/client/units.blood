@@ -122,7 +122,7 @@ fn add_entry(mut a: App, i: u64) -> u64 {
             let sheet = edit_sheet(a, number, edit, said)
             add(mut a, i, i + 1, 0, sheet, .None)
         }
-        .Ran { ran } => add(mut a, i, i + 1, 0, reading.ran(ran, beside(width)), .None)
+        .Ran { ran } => add(mut a, i, i + 1, 0, reading.ran(ran, beside(width), open), .None)
         .Picture { key, .. } => {
             let (sheet, picture) = picture_unit(a, key)
             add(mut a, i, i + 1, 0, sheet, picture)

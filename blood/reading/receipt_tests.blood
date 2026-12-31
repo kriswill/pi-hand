@@ -1,0 +1,38 @@
+namespace reading
+
+fn some_run(command: str, output: str, exit: i64) -> Ran {
+    Ran { command: command.clone(), script: command.clone(), private: false, output: output.clone(), exit: .Some(exit), cancelled: false, truncated: false, whole: "" }
+}
+
+fn texts(s: Sheet) -> Vec<str> { s.rows.map { r => std.text.trim_end(r.text()) } }
+
+fn long_output() -> str {
+    let out = ""
+    for i in 1..21 { out = "${out}row $i\n" }
+    out
+}
+
+test "a command of the user's is one row on the rail, and a click shows a long output" {
+    let r = some_run("ls", long_output(), 0)
+    let folded = ran(r, 60, false)
+    assert folded.folds && texts(folded) == [" │", " ├─ ! ls", " │  … 20 lines · click to show"]
+    let open = texts(ran(r, 60, true))
+    assert open.len() == 24 && open[3] == " │  row 1" && open[23] == " │  exit 0"
+    // A short one needs no click.
+    assert texts(ran(some_run("ls", "a\nb\n", 0), 60, false)) == [" │", " ├─ ! ls", " │  a", " │  b"]
+    assert texts(ran(some_run("true", "", 0), 60, false)) == [" │", " ├─ ! true"]
+}
+
+test "a failed command shows its end and says so, and only a good one has a green mark" {
+    let bad = ran(some_run("make", long_output(), 2), 60, false)
+    let rows = texts(bad)
+    assert rows[2] == " │  … 20 lines · click to show" && rows[3] == " │  row 15" && rows[8] == " │  row 20" && rows[9] == " │  exit 2" && rows.len() == 10
+    let good = ran(some_run("make", "", 0), 60, false)
+    assert good.rows[1] == marked(.Success) && bad.rows[1] == marked(.Error)
+}
+
+fn marked(color: ink.Ink) -> ink.Styled {
+    let row = ink.Styled.of("! ", color)
+    row.append(shell("make")[0])
+    branch(row)
+}

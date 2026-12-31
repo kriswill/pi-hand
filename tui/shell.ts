@@ -5,10 +5,10 @@ import type { RpcResponse } from "@earendil-works/pi-coding-agent";
 import type { Client, Reply } from "./client.ts";
 import type { Conversation } from "./view.ts";
 import { clean, paint } from "./view.ts";
-import { outputDivider } from "./view-style.ts";
+import { branch, indent, outputDivider, rail } from "./view-style.ts";
 import { commandInk } from "./syntax.ts";
 import { shellInk } from "./shell-prompt.ts";
-import { wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 
 type Command = { command: string; excludeFromContext?: boolean };
 export function shellAction(input: string) {
@@ -24,51 +24,70 @@ export function shellAction(input: string) {
 }
 export type Result = Reply<"bash">["data"] & Command;
 
+/** Rows of an output that show without a click. */
+const preview = 6;
+/** The command, in one row unless it is open. */
+function commandRows(text: string, room: number, open: boolean) {
+  const rows = wrapTextWithAnsi(text, room);
+  return open || rows.length < 2
+    ? rows
+    : [
+        `${wrapTextWithAnsi(text, Math.max(1, room - 2))[0]}${paint("muted", " …")}`,
+      ];
+}
+function outputRows(output: string, room: number, open: boolean, ok: boolean) {
+  const text = output.replace(/\n$/, "");
+  const body = wrapTextWithAnsi(clean(text), room).map((line) =>
+    paint("muted", line),
+  );
+  if (open || body.length <= preview) {
+    return body;
+  }
+  const count = text.split("\n").length;
+  const more = `… ${count} ${count === 1 ? "line" : "lines"} · click to show`;
+  // After a failure, the end usually says why.
+  return [truncateToWidth(more, room), ...(ok ? [] : body.slice(-preview))];
+}
+function truncation(result: Result, room: number) {
+  const where =
+    result.fullOutputPath ??
+    result.fullOutputError ??
+    "full output unavailable";
+  return wrapTextWithAnsi(clean(`Output truncated · ${where}`), room).map(
+    (line) => paint("muted", line),
+  );
+}
 function receipt(
   result: Result,
   width: number,
   command: string,
+  open: boolean,
   outputRow: (row: number) => void,
 ) {
-  const {
-    excludeFromContext,
-    output,
-    exitCode,
-    cancelled,
-    truncated,
-    fullOutputPath,
-    fullOutputError,
-  } = result;
-  const indent = width >= 16 ? "     " : "";
-  const detail = (text: string, tone: "muted" | "error" | "success") =>
-    wrapTextWithAnsi(clean(text), Math.max(1, width - indent.length)).map(
-      (line) => indent + paint(tone, line),
-    );
-  const prefix = excludeFromContext ? "!!" : "!";
-  const rows = wrapTextWithAnsi(
-    shellInk(prefix + " ") + command,
-    Math.max(1, width),
-  );
+  const { output, exitCode, cancelled, truncated } = result;
+  const room = Math.max(1, width - 4);
+  const ok = !cancelled && exitCode === 0;
+  const tone = ok ? "success" : "error";
+  // Green after exit 0. Any other end is also there in words.
+  const prefix = paint(tone, result.excludeFromContext ? "!! " : "! ");
+  const rows = commandRows(prefix + command, room, open);
   if (output) {
+    if (open) {
+      rows.push(outputDivider(room));
+    }
     outputRow(rows.length + 1);
+    rows.push(...outputRows(output, room, open, ok));
+  }
+  if (open && truncated) {
+    rows.push(...truncation(result, room));
+  }
+  if (open || !ok) {
+    const status = cancelled ? "Cancelled" : `exit ${exitCode ?? "unknown"}`;
     rows.push(
-      indent + outputDivider(width - indent.length),
-      ...detail(output.replace(/\n$/, ""), "muted"),
+      ...wrapTextWithAnsi(status, room).map((line) => paint(tone, line)),
     );
   }
-  if (truncated) {
-    rows.push(
-      ...detail(
-        `Output truncated · ${fullOutputPath ?? fullOutputError ?? "full output unavailable"}`,
-        "muted",
-      ),
-    );
-  }
-  const status = cancelled ? "Cancelled" : `exit ${exitCode ?? "unknown"}`;
-  rows.push(
-    ...detail(status, cancelled || exitCode !== 0 ? "error" : "success"),
-  );
-  return rows;
+  return [rail, ...rows.map((row, i) => (i ? indent : branch) + row)];
 }
 
 function operatorInk(source: string, prefixWidth: number) {
@@ -89,10 +108,10 @@ export function shellResult(
   const command = operatorInk(source, result.excludeFromContext ? 3 : 2);
   const input: Source = { kind: "Command", value: result.command };
   const output: Source = { kind: "Output", value: result.output };
-  chat.edit((width, mark) => {
-    mark(0, input);
-    return receipt(result, width, command(), (row) => mark(row, output));
-  }, true);
+  chat.ran((width, open, mark) => {
+    mark(1, input);
+    return receipt(result, width, command(), open, (row) => mark(row, output));
+  });
   if (result.excludeFromContext) {
     chat.note(
       "Not sent to the model. Pi can still save this command and output locally.",
