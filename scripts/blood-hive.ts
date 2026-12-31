@@ -1,5 +1,5 @@
 // Writes the colours of the context hive: bun scripts/blood-hive.ts. Blood has no OKHSL,
-// and tui/hive-view.ts chooses them in it. tests/native-studio-colors.ts compares both.
+// and tui/hive-view.ts chooses them in it. tests/wasm-studio-colors.ts compares both.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { okhslColor } from "@earendil-works/pi-tui";

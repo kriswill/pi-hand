@@ -1,7 +1,0 @@
-/// One file that the user can compare with and go back to: its rules and the diff. No host.
-Package {
-    name: "checkpoint"
-    version: "0.1.0"
-    caps: []
-    deps: [Dep { name: "label" }]
-}

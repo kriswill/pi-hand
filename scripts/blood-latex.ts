@@ -1,5 +1,5 @@
 // Writes the symbols of blood/formula: bun scripts/blood-latex.ts. They are Pi's, which
-// does not export them. Run it when Pi changes; tests/native-latex.ts compares both.
+// does not export them. Run it when Pi changes; tests/wasm-latex.ts compares both.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

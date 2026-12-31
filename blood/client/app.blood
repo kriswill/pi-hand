@@ -194,7 +194,6 @@ pub struct App {
     told: Option<terminal.ProgramStatus.State>,
     /// Started with --workspace, and the file that the user can go back to.
     pub workspace: bool,
-    kept: Option<Kept>,
     /// The session for which a launcher keeps it instead. Empty if it keeps none.
     kept_for: str,
     /// The edit of the context whose bar moves now.
@@ -286,7 +285,7 @@ pub struct App {
     pub leaving: Leaving,
     /// Ctrl+Z: back to the shell until `fg`. The host does it and clears this.
     pub stops: bool,
-    /// Started by `bun start --native`, which can build and restart the client.
+    /// Started by `bun start --wasm`, which can build and restart the client.
     pub dev: bool,
     /// Why the next client should start, once it is ready.
     reload: Option<str>,
@@ -363,7 +362,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     let m = menu.Menu.new()
     m.commands = local_commands()
     App {
-        chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), studio: studio.Studio.new(), opening: false, from_studio: false, studio_until: 0, photo: ("", 0), say_later: "", unwritten: false, ctrl_q: windows, maths: false, wants_maths: false, pictures_answer: .None, pictures_at: 0, live_laid: .None, maths_left: 0, maths_new: 0, maths_at: 0, copies_pictures: false, watched_from_afar: false, herdr: "", maths_wait: false, clicks: false, tells: false, told: .None, prompt_top: 0, answer_top: 0, waiting_top: 0, workspace: false, kept: .None, kept_for: "", playing: .None, motion: false, beat_at: 0, beating: false, editor: tui.TextInputState.multiline(), menu: move m,
+        chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), studio: studio.Studio.new(), opening: false, from_studio: false, studio_until: 0, photo: ("", 0), say_later: "", unwritten: false, ctrl_q: windows, maths: false, wants_maths: false, pictures_answer: .None, pictures_at: 0, live_laid: .None, maths_left: 0, maths_new: 0, maths_at: 0, copies_pictures: false, watched_from_afar: false, herdr: "", maths_wait: false, clicks: false, tells: false, told: .None, prompt_top: 0, answer_top: 0, waiting_top: 0, workspace: false, kept_for: "", playing: .None, motion: false, beat_at: 0, beating: false, editor: tui.TextInputState.multiline(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, loads_for: "", scripted: false, reads_text: false, moving: false, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], newer: "", providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, stops: false, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), startled_until: 0, quiet_until: 0, just_seen: false, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,

@@ -1,4 +1,4 @@
-/// Must agree with the text helpers of the TypeScript client: tests/native-lists.ts
+/// Must agree with the text helpers of the TypeScript client: tests/wasm-lists.ts
 /// compares the two.
 namespace label
 

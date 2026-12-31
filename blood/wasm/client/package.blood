@@ -1,14 +1,13 @@
-/// The client's state and screen as WebAssembly, for the launcher in wasm/. Bytes go in and
+/// The client's state and screen as WebAssembly, for the launcher in tui/. Bytes go in and
 /// come out: the launcher has the terminal, Pi, the files and the clock.
-/// `caps` are those of `client`, which also holds the native host. Nothing here can use them:
-/// WebAssembly has none of it, and a module that reached for one would not link.
+/// `.Env` is what the launcher has told: see Told.
 Package {
     name: "wasm_client"
     version: "0.1.0"
-    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    caps: [.Env]
     ffi: Ffi { symbols: ["client_open", "client_options", "client_again", "client_send", "client_take", "client_close"] }
     deps: [
-        Dep { name: "client", caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio], allow_ffi: true }
+        Dep { name: "client", caps: [.Env], allow_ffi: true }
         Dep { name: "pi" }
         Dep { name: "launch" }
         Dep { name: "label" }

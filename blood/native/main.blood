@@ -1,6 +1,0 @@
-/// Only a program's own package may take hold of the system.
-namespace native
-
-pub fn main() -> u8 fails { std.sys.IoError, std.Malformed } {
-    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.FsSys, std.sys.SystemProcess, std.sys.ProcSys, std.sys.SystemStdio, std.sys.Signals.Live, std.os.Libc, std.os.ExitCleanup, std.tasks.PoolTasks, terminal.HostSys, terminal.TermWakeCtlSys, terminal.TermWakeSys } { client.start()? }
-}

@@ -1,10 +1,9 @@
-/// What a checkpoint does to the rest of the client. The commands themselves are compared
-/// with the TypeScript client's in tests/native-checkpoint.ts.
+/// What a checkpoint does to the rest of the client.
 namespace client
 
 fn with_file() -> App fails { pi.FrameError } {
     let a = ready()?
-    a.kept = .Some(Kept { session: "s", file: "f", path: "/f", version: Version { text: "", mode: 0, key: "" }, seen: .None })
+    a.kept_for = a.chat.place.id.clone()
     move a
 }
 

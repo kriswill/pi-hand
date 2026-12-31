@@ -1,5 +1,5 @@
 /// Edits of the context in the client. Each frame of the bar is compared with the TypeScript
-/// client's in tests/native-edits.ts.
+/// client's in tests/wasm-edits.ts.
 namespace client
 
 fn edit_event(mut a: App, actor: str, before: u64, after: u64) fails { pi.FrameError } {

@@ -72,3 +72,14 @@ fn greet(mut a: App) {
         tell(mut a, "Pi setup finished. Using ${label.one_line(a.chat.model)}.")
     }
 }
+
+/// One a line, as tui/wasm-providers.ts prints them.
+fn providers_in(said: str) -> Vec<Provider> {
+    let found: Vec<Provider> = []
+    for line in said.lines() {
+        let c = std.json.Cursor.new(line)
+        let name = string(c, "name")
+        if !name.is_empty() { found.push(Provider { name, description: string(c, "description"), aliases: string(c, "aliases"), models: string(c, "models"), args: strings(c, "args") }) }
+    }
+    found
+}

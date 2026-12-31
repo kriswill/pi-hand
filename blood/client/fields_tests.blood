@@ -1,5 +1,5 @@
 /// Text that is longer than the window, and what the terminal may do to it on the way. How it
-/// wraps is compared with Pi's editor in tests/native-lists.ts.
+/// wraps is compared with Pi's editor in tests/wasm-lists.ts.
 namespace client
 
 fn paste_in(mut a: App, bytes: [u8]) {

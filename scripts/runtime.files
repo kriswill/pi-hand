@@ -111,6 +111,7 @@ tui/bun-launcher.ts
 tui/bun-prefix.ts
 tui/bun-update.ts
 tui/checkpoint.ts
+tui/client-env.ts
 tui/client.ts
 tui/commands.ts
 tui/compaction.ts
@@ -152,7 +153,6 @@ tui/login.ts
 tui/main.ts
 tui/model-controls.ts
 tui/model-preference.ts
-tui/native-env.ts
 tui/options.ts
 tui/paste.ts
 tui/pi-queue.ts

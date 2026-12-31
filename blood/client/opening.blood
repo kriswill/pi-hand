@@ -136,3 +136,10 @@ pub fn frame_drawn(mut a: App) -> bool {
     }
     wakes
 }
+
+/// The session can be opened again: it is known, and has something in it.
+fn to_resume(a: App) -> Option<(str, str)> {
+    let empty = a.chat.silent()
+    if !a.chat.ready || a.ended.is_some() || empty || a.chat.place.file.is_empty() { return .None }
+    .Some((a.chat.place.file.clone(), a.chat.place.id.clone()))
+}

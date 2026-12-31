@@ -19,7 +19,7 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 - **To see it:** `cutMiddle("abcdefghij😀", 4)` gives `ab…` (3 columns). `a…😀` fits. With `你` as the last character it gives `a…你`, as it should.
 - **Cause:** without a `/`, `lastIndexOf` is -1 and `path.slice(-1)` takes only the last code unit, which measures 1 column or none. Too little room is kept for the end.
 - **In Blood:** `cut_path` in `blood/label/label.blood` takes the last whole character.
-- **When fixed:** drop the condition around `cut_path` in `tests/native-lists.ts`.
+- **When fixed:** drop the condition around `cut_path` in `tests/wasm-lists.ts`.
 
 ## 2. Typing can say Yes to a question (fixed)
 
@@ -39,7 +39,7 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 - **Shows:** in a project that Pi does not trust, `pi-hand:show` ends with “Local display unavailable.” Neither the user nor the model learns that trusting the project would help. A model that then writes `![](chart.png)` leaves an empty reply, because a picture without a description shows nothing.
 - **To see it:** start in a folder with `.agents/skills` that is not in Pi’s `trust.json`, and let the model use `pi-hand:show`.
 - **Cause:** one message covers every reason. The usual one is `isProjectTrusted()` in `questions` in `src/index.ts`.
-- **In Blood:** the same, since the message comes from the extension in `src/`, which stays TypeScript. With trust, the native client shows the pictures.
+- **In Blood:** the same, since the message comes from the extension in `src/`, which stays TypeScript. With trust, the new client shows the pictures.
 
 ## 5. A prompt right after choosing a model can go to the old one
 
@@ -57,11 +57,11 @@ Add an entry when the two clients differ and the TypeScript is wrong. Say how to
 
 ## In Pi, not here
 
-`tests/native-reading.ts` compares replies in both clients. These differences come from Markdown in `@earendil-works/pi-tui`, which today’s client uses. The native client does not have them.
+`tests/wasm-reading.ts` compares replies in both clients. These differences come from Markdown in `@earendil-works/pi-tui`, which today’s client uses. The new client does not have them.
 
 - An empty row appears before a coloured word that is too long for its row, such as a link that wraps.
 - A table column that is one cell wide breaks the frame around a wide character such as `你`.
 - A list or table that follows a quote, list or table without a blank line can land inside or outside the wrong one.
 - A wide character such as `你` in a text field that is one column wide ends the client: `wordWrapLine` in its editor calls itself without end.
 - A formula with U+F0000, a number and U+F0001 in it ends the client: `renderLayout` takes them for its own marks, and the formula then contains itself.
-- On Windows a picture can be an empty space, by reading: `detectCapabilities` goes by the name of the terminal, but the console of Windows 11 (10.0.26100) drops Kitty graphics on the way there. The native client asks first: see `must_ask` in `blood/client/kitty.blood`.
+- On Windows a picture can be an empty space, by reading: `detectCapabilities` goes by the name of the terminal, but the console of Windows 11 (10.0.26100) drops Kitty graphics on the way there. The new client asks first: see `must_ask` in `blood/client/kitty.blood`.

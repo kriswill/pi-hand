@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resumeLauncher } from "./doctor.ts";
 import { root } from "./layout.ts";
-import { attend, become, nativeEnv } from "./native-env.ts";
+import { attend, become, clientEnv } from "./client-env.ts";
 import {
   backend,
   beside,
@@ -48,7 +48,7 @@ async function playDemo() {
       copyFileSync(join(root, "tests/assets", name), join(cwd, name));
     }
     const own = Object.entries(process.env).filter(([name]) => look.test(name));
-    const env = nativeEnv({
+    const env = clientEnv({
       extension: "src/standalone.ts",
       pi: entry ? { bin, entry } : { bin },
       command: "",
@@ -68,7 +68,7 @@ export async function launchWasm(args: Array<string>, pin?: string) {
     return playDemo();
   }
   const { bin, entry } = backend();
-  const env = nativeEnv({
+  const env = clientEnv({
     pin,
     ask: trustQuestion(args),
     extension: "src/standalone.ts",

@@ -1,4 +1,4 @@
-/// Must agree with tui/at-files.ts and tui/at-list.ts: tests/native-lists.ts compares
+/// Must agree with tui/at-files.ts and tui/at-list.ts: tests/wasm-lists.ts compares
 /// them.
 namespace files
 

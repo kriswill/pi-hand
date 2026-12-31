@@ -1,5 +1,5 @@
 // The client in blood/ as WebAssembly, in Bun or Node: a trial. It takes the place of the
-// native client, with the same environment from its launcher, tui/wasm-launch.ts or dev/native.ts:
+// new client, with the same environment from its launcher, tui/wasm-launch.ts or dev/wasm.ts:
 //   tui/wasm-client.ts FOLDER [pi-hand options]
 // FOLDER holds client.wasm, pictures.wasm and sessions.wasm. The modules decide and draw.
 // This program has the terminal, Pi, the files and the clock.
@@ -132,7 +132,7 @@ async function next(round: Round, bye: Goodbye): Promise<Round | undefined> {
     process.exitCode = 1;
     return;
   }
-  // The parent hears it there, and starts the next one: see scripts/dev-native.ts.
+  // The parent hears it there, and starts the next one: see scripts/dev-wasm.ts.
   if (why === "reload") {
     process.stderr.write(`${bye.said}\n`);
     process.exitCode = 75;

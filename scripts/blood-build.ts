@@ -39,7 +39,7 @@ export const modules: Built = {
       .filter((path) => path.endsWith("/package.blood"))
       .map((path) => path.slice(0, path.lastIndexOf("/")))
       // Programs of their own.
-      .filter((path) => !/^blood\/(?:blootty|native|screen)\b/u.test(path))
+      .filter((path) => !/^blood\/(?:blootty|screen|wasm\/check)\b/u.test(path))
       .toSorted(),
 };
 const read = (file: string) => readFileSync(join(root, file));
@@ -144,38 +144,43 @@ async function together(
   }
 }
 /** What the modules can do so far. */
-const shared = ["native-client", "native-compact", "native-failures"].concat(
-  "native-sessions",
-  "native-launch",
-  "native-inputs",
-  "native-formulas",
-  "native-blootty",
-  "native-stop",
-  "native-copying",
-  "native-context",
-  "native-links",
+const shared = ["wasm-client", "wasm-compact", "wasm-failures"].concat(
+  "wasm-sessions",
+  "wasm-launch",
+  "wasm-inputs",
+  "wasm-formulas",
+  "wasm-blootty",
+  "wasm-stop",
+  "wasm-copying",
+  "wasm-context",
+  "wasm-links",
 );
-const natives = shared
-  .concat("pi-frames", "native-lists", "native-queue", "native-studio")
-  .concat("native-reading", "native-reload", "native-edits")
-  .concat("native-checkpoint", "native-latex");
+/** Against today's client, without a terminal. */
+const compared = [
+  "pi-frames",
+  "wasm-lists",
+  "wasm-queue",
+  "wasm-studio",
+  "wasm-reading",
+  "wasm-edits",
+  "wasm-latex",
+];
 // The new client is not shipped yet. Hold it to the TypeScript client's rules.
 async function test(work: string) {
-  const client = join(work, "client");
-  blood(["build", "native.main", "-o", client]);
   // Read each screen with both emulators, since Windows has only this one.
   const screen = join(work, "screen.wasm");
   wasm("screen.screen_text", screen);
   const blootty = join(work, "blootty");
   terminal(blootty);
-  const env = { SCREEN_WASM: screen, BLOOTTY: blootty };
+  const check = join(work, "check.wasm");
+  wasm("wasm_check.check_lists", check);
+  const env = { SCREEN_WASM: screen, BLOOTTY: blootty, CHECK_WASM: check };
   const folder = join(work, "wasm");
   // Each group shares nothing but its program. All of them at once would be so slow that
   // Pi does not start in time.
-  await together(natives, client, env);
   await Promise.all([
-    together(shared, `wasm:${folder}`, env),
-    together(["native-reload"], "--wasm", env),
+    together(compared, folder, env),
+    together(shared.concat("wasm-reload"), `wasm:${folder}`, env),
   ]);
   await together(shared, `wasm-node:${folder}`, env);
 }
@@ -240,7 +245,7 @@ async function main(args: Array<string>) {
   blood(["check"]);
   blood(["lint"]);
   blood(["test"]);
-  const work = mkdtempSync(join(tmpdir(), "hand-native-"));
+  const work = mkdtempSync(join(tmpdir(), "hand-blood-"));
   try {
     build(work);
     await test(work);

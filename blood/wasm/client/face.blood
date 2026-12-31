@@ -52,7 +52,7 @@ fn show(mut f: Face, bytes: [u8]) {
 
 fn say_text(mut f: Face, what: Said, text: str) { say(mut f, what, std.bytes.of_str(text)) }
 
-/// What the client's last change left to do. The native client's `flush` does the same.
+/// What the client's last change left to do. The new client's `flush` does the same.
 fn settle(mut f: Face) {
     if !f.over { client.want_pictures(mut f.app) }
     for ask in std.mem.take(mut f.app.asks) {

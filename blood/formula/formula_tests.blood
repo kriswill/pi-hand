@@ -1,4 +1,4 @@
-/// Compared with Pi's renderer in tests/native-latex.ts. These say what it is for.
+/// Compared with Pi's renderer in tests/wasm-latex.ts. These say what it is for.
 namespace formula
 
 test "a formula is text on one line, or several rows by itself" {

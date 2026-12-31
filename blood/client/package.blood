@@ -1,9 +1,8 @@
-/// The terminal client, and what it needs from the system as a program: see blood/native. The
-/// modules in blood/wasm use the rest of it.
+/// The terminal client: its state, layout and frames. The modules in blood/wasm are made of it.
 Package {
     name: "client"
     version: "0.1.0"
-    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    caps: [.Env]
     ffi: Ffi {}
     deps: [
         Dep { name: "pi" }
@@ -14,7 +13,6 @@ Package {
         Dep { name: "formula" }
         Dep { name: "mathfont" }
         Dep { name: "field" }
-        Dep { name: "checkpoint" }
         Dep { name: "label" }
         Dep { name: "files" }
         Dep { name: "sessions" }

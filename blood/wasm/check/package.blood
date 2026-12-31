@@ -1,0 +1,9 @@
+/// Answers for tests that compare the client with the TypeScript one. Built by
+/// scripts/blood-build.ts, never shipped.
+Package {
+    name: "wasm_check"
+    version: "0.1.0"
+    caps: [.Env]
+    ffi: Ffi { symbols: ["check_lists", "check_frames"] }
+    deps: [Dep { name: "client", caps: [.Env], allow_ffi: true }]
+}

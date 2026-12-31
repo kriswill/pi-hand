@@ -22,7 +22,7 @@ import {
   zipLauncher,
 } from "./packaged-workspace.ts";
 import { configure, fixture, requests, server } from "./fixture.ts";
-import { nativeTerminal } from "./native-terminal.ts";
+import { nativeTerminal } from "./wasm-terminal.ts";
 
 const model = ["--provider", "localtest", "--model", "fixture", "--no-mcp"];
 const reply = "PACKAGED REPLY.";

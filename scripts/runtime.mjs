@@ -187,7 +187,7 @@ export const archiveExtras = [
   "scripts/worktree-config.ts",
   "dev/*.ts",
   "scripts/dev-profile.ts",
-  "scripts/dev-native.ts",
+  "scripts/dev-wasm.ts",
   "scripts/dev-builds.ts",
   "scripts/dev-windows.ts",
   "scripts/bun-bin/pi",

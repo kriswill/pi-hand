@@ -1,5 +1,5 @@
 /// Prompts that wait while Pi works, as the user sees them. The rules themselves are
-/// compared with the TypeScript client in tests/native-queue.ts.
+/// compared with the TypeScript client in tests/wasm-queue.ts.
 namespace client
 
 const ASKS: str = "{\"type\":\"extension_ui_request\",\"method\":\"input\",\"title\":\"pi-hand:waiting\",\"id\":"

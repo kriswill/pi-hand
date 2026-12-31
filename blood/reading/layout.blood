@@ -1,5 +1,5 @@
 /// Rows of a reply. Agrees with Markdown in pi-tui, and with tui/sections.ts and
-/// tui/view-reply.ts: tests/native-reading.ts compares the two.
+/// tui/view-reply.ts: tests/wasm-reading.ts compares the two.
 namespace reading
 
 /// What the text around a block looks like, and whether it is in a list.

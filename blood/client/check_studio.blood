@@ -1,4 +1,4 @@
-/// Presses the same keys in the Studio as tests/native-studio.ts, and says after each what
+/// Presses the same keys in the Studio as tests/wasm-studio.ts, and says after each what
 /// the screen shows.
 namespace client
 

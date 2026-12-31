@@ -32,7 +32,7 @@ jobs:
       # The committed modules need no Blood. Ctrl+Z is not on Windows, the other platform here.
       - name: The new client in Bun and Node
         run: |
-          for test in native-client native-failures native-stop; do
+          for test in wasm-client wasm-failures wasm-stop; do
             bun --no-env-file "tests/$test.ts" wasm
             bun --no-env-file "tests/$test.ts" wasm-node
           done

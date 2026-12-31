@@ -1,10 +1,10 @@
-/// `hand` draws for the TypeScript client as WebAssembly. `client` is the native
-/// terminal client that is replacing it. Everything that can be decided without a
+/// `hand` draws for the TypeScript client as WebAssembly. `client` is the
+/// terminal client that is replacing it, also as WebAssembly. Everything that can be decided without a
 /// host lives in packages with `caps: []`, so one edit re-checks and re-tests only
 /// the code that reaches it.
 Workspace {
     members: [
         "blood/hand", "blood/pi", "blood/label", "blood/files", "blood/sessions",
-        "blood/ink", "blood/theme", "blood/reading", "blood/menu", "blood/launch", "blood/chat", "blood/queue", "blood/studio", "blood/stage", "blood/field", "blood/formula", "blood/mathfont", "blood/checkpoint", "blood/client", "blood/native", "blood/wasm/client", "blood/wasm/pictures", "blood/wasm/sessions", "blood/screen"
+        "blood/ink", "blood/theme", "blood/reading", "blood/menu", "blood/launch", "blood/chat", "blood/queue", "blood/studio", "blood/stage", "blood/field", "blood/formula", "blood/mathfont", "blood/client", "blood/wasm/client", "blood/wasm/check", "blood/wasm/pictures", "blood/wasm/sessions", "blood/screen"
     ]
 }

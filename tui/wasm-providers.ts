@@ -1,4 +1,4 @@
-// The ways to sign in, one a line, for /login in the native client in blood/. Only
+// The ways to sign in, one a line, for /login in the new client in blood/. Only
 // Pi's own code knows them. Started by the client.
 import { discoverProviders } from "./login.ts";
 

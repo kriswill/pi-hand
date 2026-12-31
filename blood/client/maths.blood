@@ -142,94 +142,9 @@ fn maths_file(tex: str, dark: bool) -> Option<Vec<u8>> {
 /// Nobody knows on what it will stand. Most documents are light.
 fn maths_svg(tex: str) -> Option<str> { .Some(mathfont.typeset(tinted(tex, theme.Palette.new(true, theme.TANGERINE, .None)), 24.0, "currentColor")?.svg.clone()) }
 
-/// Also answers the text of an SVG, for the clipboard of the terminal.
-fn copy_maths(site: Site, tex: str, form: Form, to: str) -> (bool, str) needs { std.sys.Fs, std.sys.Process } {
-    if form == .Svg {
-        let .Some(svg) = maths_svg(tex) else { return (false, "") }
-        return (copy_text(site, svg), svg)
-    }
-    (match maths_file(tex, form == .Dark) { .Some(file) => copy_picture(site, file, to), .None => false }, "")
-}
-
-/// A picture of the history, in any format that it came in.
-fn copy_image(site: Site, data: str, to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
-    match png_of(data) { .Some(png) => copy_picture(site, png, to), .None => false }
-}
-
 fn png_of(data: str) -> Option<Vec<u8>> {
     let .Ok(file) = try std.enc.base64_decode_vec_with(std.bytes.of_str(data), .Standard, .Strict) else { return .None }
     if is_png(file) { return .Some(file) }
     let .Ok(whole) = try image.decode(file, caps()) else { return .None }
     (try image.png_encode(whole)).ok()
-}
-
-/// herdr's program, and what it must not think: that this is about the terminal it runs in.
-fn herdr(site: Site) -> Option<(str, Vec<str>)> needs { std.sys.Fs } {
-    let program = find_program(site.cwd, site.path, "hc") ?? find_program(site.cwd, site.path, "herdr-core")?
-    .Some((program, site.env.filter { v => !v.starts_with("HC_TERMINAL_ID=") }))
-}
-
-fn output_from_herdr(site: Site, stop: () -> bool) -> Option<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let (program, _) = herdr(site)?
-    .Some(std.text.from_utf8_lossy(output_of(site, stop, program, ["machine", "ls"])?.view_of()))
-}
-
-/// Asks them all at once. Each answer is a line that starts with its place in the list.
-const ASK_ALL: str = "p=$$1; h=$$2; shift 2; i=0\nfor n; do\n  ( if [ -z \"$$n\" ]; then a=$$(sh -c \"$$p\" | head -n 1); else a=$$(\"$$h\" exec --timeout 3 --on \"$$n\" -- sh -c \"$$p\" | head -n 1); fi; echo \"$$i $$a\" ) &\n  i=$$((i + 1))\ndone\nwait"
-
-/// What each computer says, or nothing if it is too late. An empty name is this one.
-fn ask_all(site: Site, names: Vec<str>, stop: () -> bool) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
-    let silent = names.map { _ => "" }
-    let .Some((program, env)) = herdr(site) else { return silent }
-    let .Some(shell) = find_program(site.cwd, site.path, "sh") else { return silent }
-    let command = std.sys.command(shell)
-    let args: Vec<str> = ["-c", ASK_ALL, "sh", PROBE, program]
-    args.append_cloned(names)
-    command.args = move args
-    // The script finds its programs there. One of the project is as untrusted as the project.
-    env = env.filter { v => !v.starts_with("PATH=") }
-    env.push("PATH=${trusted_path(site)}")
-    command.env = .Some(env)
-    let .Ok(child) = try std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }) else { return silent }
-    let said = std.bytes.Bytes.new()
-    let end = std.sys.Clock.now() + PROBE_WAIT * 1_000_000
-    let ended = false
-    while !ended && !stop() && said.len() < 100_000 && std.sys.Clock.now() < end {
-        ended = match try std.sys.IoChild.read_stdout_within(mut child, mut said, 20_000_000) {
-            .Ok(n) => n == 0
-            .Err(e) => !(e.kind is .TimedOut | .WouldBlock)
-        }
-    }
-    if ended { let _ = try std.sys.IoChild.wait(move child) } else { std.sys.IoChild.abort(move child) }
-    answers_in(std.text.from_utf8_lossy(said.view_of()), names.len())
-}
-
-fn answers_in(said: str, count: u64) -> Vec<str> {
-    let lines = said.split("\n")
-    let out: Vec<str> = []
-    for i in 0..count {
-        let answer = ""
-        for line in lines { if line.starts_with("$i ") { answer = label.trim(line["$i ".len()..]) } }
-        out.push(answer)
-    }
-    out
-}
-
-/// Puts a PNG on the clipboard of this computer, or of one that herdr knows.
-fn copy_picture(site: Site, file: [u8], to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
-    if !to.is_empty() {
-        let .Some((program, env)) = herdr(site) else { return false }
-        return is_png(file) && send_to(env, program, hold_there(to, file.len()), file)
-    }
-    if site.remote || std.os.windows() || !is_png(file) { return false }
-    if runs("/usr/bin/osascript") {
-        let script = std.bytes.of_str("set the clipboard to «data PNGf${std.enc.hex_str(file)}»\n")
-        return send_to(site.env, "/usr/bin/osascript", ["-"], script)
-    }
-    let ways: Vec<(str, Vec<str>)> = [("wl-copy", ["--type", "image/png"]), ("xclip", ["-selection", "clipboard", "-t", "image/png", "-i"])]
-    for (name, args) in ways {
-        if !site.clipboards.any({ c => c.0 == name }) { continue }
-        if find_program(site.cwd, site.path, name) is .Some(program) && send_to(site.env, program, args, file) { return true }
-    }
-    false
 }

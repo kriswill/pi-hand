@@ -1,52 +1,54 @@
 // Plays the terminal tests of the new client on Windows, several at once. Run it there,
 // before a push that touches the client: see docs/DEVELOPMENT.md.
-//   bun scripts/windows-check.ts HAND.exe BLOOTTY.exe SCREEN.wasm [WORD]
+//   bun scripts/windows-check.ts BLOOTTY.exe SCREEN.wasm CHECK.wasm [WORD]
 // The programs can come from another computer. WORD picks the tests with it in their name.
 import { existsSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { join, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
-/** Against today's client, or only in the native one. */
+/** Against today's client, without a terminal. */
 const compared = [
   "pi-frames",
-  "native-lists",
-  "native-queue",
-  "native-studio",
-  "native-edits",
-  "native-latex",
-  "native-reading",
-  "native-compact",
-  "native-blootty",
+  "wasm-lists",
+  "wasm-queue",
+  "wasm-studio",
+  "wasm-edits",
+  "wasm-latex",
+  "wasm-reading",
 ];
-/** In every form of the client. */
+/** In Bun and in Node. */
 const everywhere = [
-  "native-client",
-  "native-failures",
-  "native-sessions",
-  "native-launch",
-  "native-inputs",
-  "native-context",
+  "wasm-client",
+  "wasm-failures",
+  "wasm-sessions",
+  "wasm-launch",
+  "wasm-inputs",
+  "wasm-context",
+  "wasm-compact",
+  "wasm-blootty",
 ];
 
-const [native, blootty, screen, word = ""] = process.argv.slice(2);
-if (!native || !blootty || !screen) {
+const [blootty, screen, check, word = ""] = process.argv.slice(2);
+if (!blootty || !screen || !check) {
   throw Error(
-    "usage: windows-check.ts HAND.exe BLOOTTY.exe SCREEN.wasm [WORD]",
+    "usage: windows-check.ts BLOOTTY.exe SCREEN.wasm CHECK.wasm [WORD]",
   );
 }
-const [hand, BLOOTTY, SCREEN_WASM] = [native, blootty, screen].map((file) => {
-  const path = resolve(file);
-  if (!existsSync(path)) {
-    throw Error(`There is no ${path}`);
-  }
-  return path;
-});
+const [BLOOTTY, SCREEN_WASM, CHECK_WASM] = [blootty, screen, check].map(
+  (file) => {
+    const path = resolve(file);
+    if (!existsSync(path)) {
+      throw Error(`There is no ${path}`);
+    }
+    return path;
+  },
+);
 const jobs = [
   ...everywhere.flatMap((test) =>
-    ["wasm", "wasm-node", "native"].map((form) => ({ test, form })),
+    ["wasm", "wasm-node"].map((form) => ({ test, form })),
   ),
-  ...compared.map((test) => ({ test, form: "native" })),
+  ...compared.map((test) => ({ test, form: "" })),
 ].filter(({ test, form }) => `${test} ${form}`.includes(word));
 if (!jobs.length) {
   throw Error(`No test has ${word} in its name`);
@@ -61,11 +63,11 @@ async function play({ test, form }: (typeof jobs)[number]) {
       process.execPath,
       "--no-env-file",
       join(root, `tests/${test}.ts`),
-      form === "native" ? (hand ?? "") : form,
+      ...(form ? [form] : []),
     ],
     {
       cwd: root,
-      env: { ...process.env, BLOOTTY, SCREEN_WASM },
+      env: { ...process.env, BLOOTTY, SCREEN_WASM, CHECK_WASM },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",

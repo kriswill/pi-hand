@@ -1,5 +1,5 @@
 // What `bun start --wasm` says to its client: a line each, on file 3. The other way they go to
-// the error output. See scripts/dev-native.ts and blood/client/dev.blood.
+// the error output. See scripts/dev-wasm.ts and blood/client/dev.blood.
 import { Socket } from "node:net";
 import { given } from "./wasm-env.ts";
 

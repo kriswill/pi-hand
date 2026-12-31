@@ -11,7 +11,7 @@
 { pkgs, lib, ... }:
 
 let
-  # Its Windows archive is for .github/workflows/windows-native.yml.
+  # Its Windows archive is for .github/workflows/windows-client.yml.
   pin = lib.importJSON ./blood-toolchain.json;
   inherit (pin) version archives;
 
@@ -153,7 +153,7 @@ in
     # The skill for exactly this compiler version: $BLOOD_SKILL/SKILL.md
     BLOOD_SKILL = "${blood}/libexec/blood/share/skill";
     # For scripts/blood-build.ts only. nixpkgs' wrapped clang cannot target
-    # WebAssembly, but native Blood builds need the wrapper's SDK paths.
+    # WebAssembly, but programs written in Blood need the wrapper's SDK paths.
     BLOOD_WASM_CC = "${pkgs.llvmPackages.clang-unwrapped}/bin/clang";
     BLOOD_WASM_LD = "${pkgs.llvmPackages.lld}/bin/wasm-ld";
     BLOOTTY_CC = "${bloottyCompiler}/bin/clang";

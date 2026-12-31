@@ -1,4 +1,4 @@
-// A scripted Pi that misbehaves as FAKE_PI says. Started by native-failures.ts.
+// A scripted Pi that misbehaves as FAKE_PI says. Started by wasm-failures.ts.
 import { spawn } from "node:child_process";
 import { appendFileSync, readFileSync, writeSync } from "node:fs";
 import { objectJSON } from "../src/values.ts";

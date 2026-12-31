@@ -1,6 +1,7 @@
-// The native client must accept, ignore and refuse exactly the records that the
+// The new client must accept, ignore and refuse exactly the records that the
 // TypeScript client does. Start from one valid record of each kind, then damage
 // every field in turn. Run by scripts/blood-build.ts.
+import { verdicts } from "./wasm-check.ts";
 import { parsePiEvent } from "../tui/rpc-frame.ts";
 import type { Json, JsonObject } from "../src/values.ts";
 
@@ -151,24 +152,17 @@ function verdict(line: string) {
   }
 }
 
-const [client] = process.argv.slice(2);
-if (!client) {
-  throw Error("usage: pi-frames.ts NATIVE_CLIENT");
-}
 const lines = corpus();
-const run = Bun.spawnSync([client, "--check-frames"], {
-  stdin: new TextEncoder().encode(`${lines.join("\n")}\n`),
-});
-const actual = run.stdout.toString().trimEnd().split("\n");
+const actual = verdicts(lines);
 const wrong = lines.flatMap((line, i) => {
   const expected = verdict(line);
   return actual[i] === expected
     ? []
-    : [`${line}\n  TypeScript: ${expected}, native: ${actual[i]}`];
+    : [`${line}\n  TypeScript: ${expected}, Blood: ${actual[i]}`];
 });
-if (run.exitCode !== 0 || actual.length !== lines.length || wrong.length) {
+if (wrong.length) {
   throw Error(
-    `${wrong.length} of ${lines.length} records differ\n${wrong.slice(0, 20).join("\n")}\n${run.stderr.toString()}`,
+    `${wrong.length} of ${lines.length} records differ\n${wrong.slice(0, 20).join("\n")}`,
   );
 }
 console.log(`Pi records: ${lines.length} judged alike by both clients.`);

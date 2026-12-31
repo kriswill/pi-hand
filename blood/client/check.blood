@@ -1,5 +1,5 @@
-/// Answers questions about the pure parts on standard input, one a line, so that
-/// tests/native-lists.ts can compare them with the TypeScript client.
+/// Answers questions about what the client decides and draws, so that tests can compare it
+/// with the TypeScript client: see blood/wasm/check. Never shipped.
 namespace client
 
 fn string(c: std.json.Cursor, key: str) -> str { std.json.Cursor.str_or(c, key, "") ?? "" }
@@ -19,8 +19,15 @@ fn strings(c: std.json.Cursor, key: str) -> Vec<str> {
 
 fn paths(l: files.Listing) -> Vec<str> { l.names.map { n => n.path.clone() } }
 
-fn list_rows(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std.sys.Fs } {
-    let .Some(saved) = project_sessions(site, string(c, "current"), { => false }) else { return ["unreadable"] }
+fn item(s: str) -> menu.Item {
+    let c = std.json.Cursor.new(s)
+    menu.Item { name: string(c, "name"), description: "", aliases: string(c, "aliases"), models: string(c, "models"), swatch: .None }
+}
+
+/// Saved sessions, as the launcher has read them.
+fn list_rows(c: std.json.Cursor) -> Vec<str> {
+    let .Ok(d) = try std.json.decode<Done>(string(c, "done")) else { return ["unreadable"] }
+    let saved = sessions.gather(flavor(yes(c, "windows")), d.facts, d.names, string(c, "cwd"), string(c, "current"), d.wall, { ms => ms })
     let m = menu.Menu.new()
     m.browse("Resume", saved)
     m.change(string(c, "filter"))
@@ -28,12 +35,7 @@ fn list_rows(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, 
     m.rows(count(c, "width"), 40).map { r => std.text.trim_end("${r.bright}${r.faint}") }
 }
 
-fn item(s: str) -> menu.Item {
-    let c = std.json.Cursor.new(s)
-    menu.Item { name: string(c, "name"), description: "", aliases: string(c, "aliases"), models: string(c, "models"), swatch: .None }
-}
-
-fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.os.Libc } {
+fn answer(c: std.json.Cursor) -> Vec<str> {
     let text = string(c, "text")
     match string(c, "ask") {
         "find" => {
@@ -62,8 +64,8 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         "prompt_line" => [sessions.prompt_line(text)]
         "plain" => [label.plain(text)]
         "usable" => [if files.usable(text) { "yes" } else { "no" }]
-        "sessions" => list_rows(c, site)
-        "files" => paths(list_files(site, { => false }))
+        "sessions" => list_rows(c)
+        "files" => paths(files.listed(strings(c, "paths"), []))
         "find_items" => {
             let m = menu.Menu.new()
             m.choose("x", strings(c, "items").map { s => item(s) })
@@ -84,12 +86,11 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
         "pasted" => [pasted_image(text, yes(c, "windows")) ?? "none"]
         "escaped" => [escaped(text)]
         "links" => {
-            let a = App.new(site.cwd, site.home, std.os.windows(), "")
+            let a = App.new(string(c, "cwd"), string(c, "home"), yes(c, "windows"), "")
             a.chat.entries.push(.Reply { text, whole: "" })
             image_links(a)
         }
         "footer" => [footer_line(count(c, "width"), text, string(c, "hint"), if yes(c, "known") { .Some(count(c, "tenths").to_f64() / 10.0) } else { .None }, true).text()]
-        "checkpoint" => check_checkpoint(string(c, "root"), strings(c, "ops"))
         "formula" => [formula.bare(formula.render(text, yes(c, "tall")) ?? "unknown")]
         "math" => match mathfont.typeset(text, count(c, "size").to_f32(), string(c, "color")) {
             .Some(f) => [f.svg.clone(), "${f.width} ${f.height}", match mathfont.png(f, .None) { .Some(file) => std.enc.base64_str(file, .Standard), .None => "none" }]
@@ -175,20 +176,26 @@ fn answer(c: std.json.Cursor, site: Site) -> Vec<str> needs { std.sys.Clock, std
             ["${p.w} ${p.h}", "${p.columns} ${p.rows}", p.png]
         }
         "again" => [launch.again("pi-hand", string(c, "key"), text, yes(c, "windows")) ?? "none"]
-        "resume" => match try resolve_session(site.sessions_at, site.cwd, text) {
-            .Ok(found) => [found.0, found.1]
-            .Err(e) => [e.why]
-        }
         _ => ["unknown"]
     }
 }
 
-fn check_lists() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.Malformed } {
-    let site = Site.here()?
-    let out = std.bytes.Bytes.new()
-    for line in std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?.lines() {
-        out.push_str(std.json.encode<Vec<str>>(answer(std.json.Cursor.new(line), site)))
-        out.push_byte('\n')
+/// One question a line, and one answer.
+pub fn check_lists(questions: str) -> str {
+    let out = ""
+    for line in questions.lines() { out.push("${std.json.encode<Vec<str>>(answer(std.json.Cursor.new(line)))}\n") }
+    out
+}
+
+/// One of Pi's records a line, and one verdict: see tests/pi-frames.ts.
+pub fn check_frames(records: str) -> str {
+    let out = ""
+    for line in records.lines() {
+        out.push(match try pi.parse(line) {
+            .Ok(.Some(_)) => "ok\n"
+            .Ok(.None) => "ignored\n"
+            .Err(_) => "refused\n"
+        })
     }
-    std.sys.Stdio.write_out(out)?
+    out
 }

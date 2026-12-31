@@ -223,23 +223,6 @@ test "without colours a picture is named, not drawn" {
     assert a.asks.is_empty()
 }
 
-test "a clipboard program may leave a process behind that holds the text" {
-    if std.os.windows() { return }
-    provide { std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
-        // NixOS has nothing in /usr/bin.
-        let path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
-        let file = "/tmp/pi-hand-test-${std.sys.Clock.now()}"
-        let script = "cat > $file; (sleep 0.3; echo held >> $file) >/dev/null 2>&1 & exit 0"
-        assert send_to(["PATH=$path"], "/bin/sh", ["-c", script], std.bytes.of_str("text "))
-        let got = ""
-        let end = std.sys.Clock.now() + 5_000_000_000
-        while !got.contains("held") && std.sys.Clock.now() < end { got = std.sys.Fs.read_text(file) ?? "" }
-        let _ = (try std.sys.Fs.remove(file)).is_ok()
-        assert got == "text held\n"
-        assert !send_to([], "/bin/sh", ["-c", "exit 3"], [])
-    }
-}
-
 fn dev_ready() -> App fails { pi.FrameError } {
     let a = ready()?
     a.dev = true
@@ -534,11 +517,6 @@ test "a pasted path is opened only when the user says so" {
 test "a rooted path on Windows is on the drive of the folder" {
     assert on_drive("D:\\work", "\\tmp\\x.png") == "D:\\tmp\\x.png" && on_drive("D:\\work", "\\\\server\\x.png") == "\\\\server\\x.png"
     assert on_drive("D:\\work", "C:\\x.png") == "C:\\x.png" && on_drive("/work", "/tmp/x.png") == "/tmp/x.png"
-}
-
-test "the clipboard's picture on macOS is read from its digits" {
-    assert apple_data("«data PNGf89504E47»\n") == .Some([0x89, 0x50, 0x4e, 0x47])
-    assert apple_data("«data TIFF00»").is_none() && apple_data("«data PNGf8»").is_none() && apple_data("«data PNGfzz»").is_none()
 }
 
 test "the prompt stands between two lines, above the model and the context" {

@@ -24,13 +24,12 @@ Reflect.set(globalThis, Symbol.for("pi-hand.dev.source"), import.meta.path);
 if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   await import("./tests/native-rpc.ts");
 } else {
-  const native = took("--native");
   const wasm = took("--wasm");
   const chosen = await configured();
   // Today's client plays its own demo below.
   const demo = wasm && chosen?.args.includes("--demo");
-  if (chosen && (native || wasm) && (demo || !isLocal(chosen.args))) {
-    await (native ? startNative : startWasm)(chosen.args, chosen.pin);
+  if (chosen && wasm && (demo || !isLocal(chosen.args))) {
+    await startWasm(chosen.args, chosen.pin);
   } else if (chosen) {
     const { args, pin } = chosen;
     if (pin) {
@@ -67,7 +66,7 @@ async function startWasm(args: Array<string>, pin?: string) {
   try {
     // The demo needs none, and Windows has no live reload yet.
     if (process.platform !== "win32" && !args.includes("--demo")) {
-      return await startNative(args, pin, "wasm");
+      return await reloading(args, pin);
     }
     await launchWasm(args, pin);
   } catch (error) {
@@ -77,22 +76,10 @@ async function startWasm(args: Array<string>, pin?: string) {
     process.exitCode = 1;
   }
 }
-async function startNative(
-  args: Array<string>,
-  pin?: string,
-  form: "native" | "wasm" = "native",
-) {
-  const { develop } = await import("./scripts/dev-native.ts");
-  const forms = await import("./scripts/dev-builds.ts");
+async function reloading(args: Array<string>, pin?: string) {
+  const { develop } = await import("./scripts/dev-wasm.ts");
   const { trustQuestion } = await import("./tui/trust.ts");
-  try {
-    await develop(forms[form], args, { pin, ask: trustQuestion(args) });
-  } catch (error) {
-    process.stderr.write(
-      `${error instanceof Error ? error.message : String(error)}\n`,
-    );
-    process.exitCode = 1;
-  }
+  await develop(args, { pin, ask: trustQuestion(args) });
 }
 async function configured() {
   const { prepare } = await import("./src/config/launch.ts");

@@ -1,5 +1,5 @@
 /// Context Studio in the client. Its screen is compared with the TypeScript client's in
-/// tests/native-studio.ts, and played on real Pi in tests/native-context.ts.
+/// tests/wasm-studio.ts, and played on real Pi in tests/wasm-context.ts.
 namespace client
 
 fn studio_page(mut a: App, id: str, options: Vec<str>) fails { pi.FrameError } { feed(mut a, "{\"type\":\"extension_ui_request\",\"id\":\"$id\",\"method\":\"select\",\"title\":\"pi-hand:inspector-v1\",\"options\":${std.json.encode<Vec<str>>(options)}}")? }

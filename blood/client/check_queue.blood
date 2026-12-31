@@ -1,4 +1,4 @@
-/// Follows a conversation step by step for tests/native-queue.ts, and says after each step
+/// Follows a conversation step by step for tests/wasm-queue.ts, and says after each step
 /// what waits, where, and what went to Pi.
 namespace client
 
