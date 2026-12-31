@@ -89,20 +89,6 @@ pub fn screen_for(mut app: App, config: tui.RunConfig, windows: bool, remote: bo
     rt
 }
 
-/// When something has to happen without a key or a record, or 0.
-pub fn next_wake(mut a: App) -> u64 {
-    let next = if a.deadline == 0 { std.u64.MAX } else { a.deadline }
-    if a.copied_until != 0 { next = std.num.min(next, a.copied_until) }
-    if a.image_until != 0 { next = std.num.min(next, a.image_until) }
-    if a.resting_at != 0 { next = std.num.min(next, a.resting_at) }
-    if a.studio_until != 0 { next = std.num.min(next, a.studio_until) }
-    if stalls_at(a) != 0 { next = std.num.min(next, stalls_at(a)) }
-    a.beat_at = next_beat(a)
-    if a.beat_at != 0 { next = std.num.min(next, a.beat_at) }
-    if a.upload.is_some() || a.overwritten { next = std.num.max(a.now, 1) }
-    if next == std.u64.MAX { 0 } else { next }
-}
-
 /// Drawing cannot place pictures. Answers whether the client has to be woken to do it now, and
 /// to prepare them for the new size once the window rests.
 pub fn frame_drawn(mut a: App) -> bool {

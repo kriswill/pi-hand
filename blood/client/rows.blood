@@ -1,0 +1,44 @@
+/// How the rows of the window are shared out. Worked out once for each frame: drawing and the
+/// mouse read the same numbers.
+namespace client
+
+struct Rows {
+    /// The conversation gets what is left.
+    history: u64,
+    working: u64,
+    /// The bar of an edit, the list of waiting prompts or what stands for it, and the notice.
+    edits: u64, waits: u64, badge: u64, notice: u64,
+    /// Pictures, the prompt or the question in its place, and its two lines with the status.
+    staged: u64, editor: u64, frame: u64,
+    /// The shortcuts, and the line below them or below the list of the menu.
+    keys: u64, listed: Vec<menu.Row>, foot: u64,
+    newer: u64,
+}
+
+/// For a window of this size, which `a` need not have yet.
+fn share_rows(mut a: App, width: u16, height: u16) -> Rows {
+    let last = std.mem.replace(mut a.width, width)
+    let wide = width.to_u64()
+    let listed = if beside_chat(a) { [] } else { a.menu.rows(wide, menu_room(a, height)) }
+    let keys = key_rows(a, wide, height.to_u64())
+    let foot = if keys > 0 || !listed.is_empty() { foot_rows(height) } else { 0 }
+    let r = Rows {
+        history: 0, working: working_rows(a, height), edits: edit_rows(a), waits: waiting_rows(mut a, width, height),
+        badge: if beside_chat(a) || a.waiting.open { 0 } else { badge_rows(a) }, notice: notice_rows(a, height),
+        staged: staged_rows(a), editor: editor_rows(a, height), frame: frame_rows(height), keys, listed, foot, newer: newer_rows(a, width, height),
+    }
+    a.width = last
+    let others = r.above() + r.notice + r.staged + r.editor + r.frame + r.keys + r.listed.len() + r.foot + r.newer
+    r.history = std.num.max(less(height.to_u64(), others), if height < 4 { 0 } else { 1 })
+    move r
+}
+
+/// Between the conversation and the notice.
+fn Rows.above(r: Rows) -> u64 { r.working + r.edits + r.waits + r.badge }
+
+/// The first row of the list of waiting prompts that can be chosen: below its heading.
+fn Rows.first_waiting(r: Rows) -> u64 { r.history + r.working + r.edits + 1 }
+
+/// The first row of the prompt. What stands below it is its line, the shortcuts or the list of the
+/// menu, the status and a newer version.
+fn Rows.first_of_prompt(r: Rows, height: u64) -> u64 { less(height, r.editor + less(r.frame, 2) + r.keys + r.listed.len() + r.foot + std.num.min(r.frame, 1) + r.newer) }

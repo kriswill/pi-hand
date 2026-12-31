@@ -83,9 +83,9 @@ async function queue(terminal: NativeTerminal, text: string, count: number) {
   // gone again before it was seen.
   for (let tries = 0; tries < 10 && screen().includes(`› ${text}`); tries++) {
     keys(key);
-    await waitFor(`[${count} queued] ↑ review`, false, 3000).catch(() => {});
+    await waitFor(` ${count} queued  ↑ review`, false, 3000).catch(() => {});
   }
-  await waitFor(`[${count} queued] ↑ review`);
+  await waitFor(` ${count} queued  ↑ review`);
 }
 /** Starts a run that goes on until the answer is called. */
 async function begin({ keys, waitFor }: NativeTerminal) {
@@ -322,9 +322,9 @@ const scenes: Record<string, () => Promise<void>> = {
       keys("\u001bk");
       await waitFor("3 edits");
       keys("Escape");
-      await waitFor("[3 queued] ↑ review");
+      await waitFor(" 3 queued  ↑ review");
       release();
-      await waitFor("queued]", true);
+      await waitFor("queued", true);
       await waitFor("? keys");
       await requested("follow one");
       const half = "follow three and a half";
@@ -340,11 +340,11 @@ const scenes: Record<string, () => Promise<void>> = {
       await queue(terminal, "alpha one", 1);
       await queue(terminal, "beta two", 2);
       keys("Escape");
-      await waitFor("[2 queued] · wait for your next prompt · ↑ review");
+      await waitFor(" 2 queued  · wait for your next prompt · ↑ review");
       keys("\u001b[A");
       await waitFor("Queue held · waits for your next prompt");
       keys("Escape");
-      await waitFor("[2 queued here] · wait for your next prompt");
+      await waitFor(" 2 queued here  · wait for your next prompt");
       keys("/quit");
       await waitFor("/quit");
       keys("Enter");
@@ -386,11 +386,11 @@ const scenes: Record<string, () => Promise<void>> = {
       await waitFor(/#2 Later +follow two[^]*#1 Later +follow one/u);
       const stop = screen()
         .split("\n")
-        .findIndex((line) => line.includes("[Stop]"));
+        .findIndex((line) => / Stop $/u.test(line.trimEnd() + " "));
       keys(`\u001b[<0;106;${stop + 1}M`);
       await waitFor("Queue held · waits for your next prompt");
       keys("Escape");
-      await waitFor("[2 queued here] · wait for your next prompt");
+      await waitFor(" 2 queued here  · wait for your next prompt");
       release();
       await waitFor("Interrupted");
       requests.length = 0;
@@ -404,7 +404,7 @@ const scenes: Record<string, () => Promise<void>> = {
       // Long enough for one that should not have gone.
       await Bun.sleep(700);
       assert.ok(!JSON.stringify(requests).includes("follow"));
-      await waitFor("[2 queued here] · wait for your next prompt");
+      await waitFor(" 2 queued here  · wait for your next prompt");
       keys("/quit discard");
       await waitFor("/quit discard");
       keys("Enter");

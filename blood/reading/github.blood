@@ -25,7 +25,9 @@ fn whole_formula(s: str, at: u64, row: bool) -> Option<(u64, str)> {
     if (to < s.len() && (s.byte(to) == 36 || s.byte(to) == '`')) || (at > 0 && s.byte(at - 1) == 36) { return .None }
     if label.is_blank(text) || text.contains("\n") || text.contains("`") || in_word(s, to) || (at > 0 && in_word(s, at - 1)) { return .None }
     if row && text.contains("|") { return .None }
-    if open == "$$" && label.trim(text).len() < text.len() { return .None }
+    // `$$FOO/$$(date)` names a variable twice, and `$$$$ and $$$$` is no formula.
+    if open.starts_with("$$") && label.trim(text).len() < text.len() { return .None }
+    if open == "$$" && ((to < s.len() && (s.byte(to) == '(' || s.byte(to) == '{')) || (is_variable(text) && !in_word(text, text.len() - 1))) { return .None }
     .Some((to, label.trim(text).clone()))
 }
 
@@ -42,6 +44,11 @@ fn lines_for_github(s: str, row: bool) -> str {
                 continue
             }
         }
+        if c == '<' && html_code_end(s, at) is .Some(end) {
+            out.push(s[at..end])
+            at = end
+            continue
+        }
         let to = if c == '\\' || c == '`' || c == '<' || c == 'h' || c == 'w' || c == ']' { solid_end(s, at) } else { at + std.text.decode_char(s, at).len }
         out.push(s[at..to])
         at = to
@@ -56,38 +63,100 @@ fn hanging(lead: str) -> str {
     out
 }
 
-/// A tab goes to the next fourth column.
-fn indentation(line: str) -> u64 {
+/// Whether an HTML tag starts there, in either case.
+fn is_tag(s: str, at: u64, name: str) -> bool { at + name.len() < s.len() && std.text.is_char_boundary(s, at + name.len()) && s[at..at + name.len()].clone().lower() == name && !std.text.is_ascii_alnum(s.byte(at + name.len())) }
+
+/// Where the text of an HTML tag for code ends, if one starts there.
+fn html_code_end(s: str, at: u64) -> Option<u64> {
+    for (open, close) in [("<code", "</code>"), ("<pre", "</pre>")] {
+        if is_tag(s, at, open) && (try std.text.find(s[at..].clone().lower(), close)).ok() is .Some(n) { return .Some(at + n + close.len()) }
+    }
+    .None
+}
+
+/// Whether a list can start in the middle of a paragraph: `2.` there is only a number.
+fn starts_list(line: str) -> bool {
+    let t = label.trim(line.replace(">", ""))
+    !(!t.is_empty() && std.text.is_ascii_digit(t.byte(0))) || t.starts_with("1.") || t.starts_with("1)")
+}
+
+fn is_heading(text: str) -> bool {
     let n: u64 = 0
-    for c in line.chars() { if c == ' ' { n += 1 } else if c == '\t' { n = n / 4 * 4 + 4 } else { return n } }
-    n
+    while n < text.len() && text.byte(n) == '#' { n += 1 }
+    n > 0 && n < 7 && (n == text.len() || text.byte(n) == ' ')
+}
+
+/// `* * *` and the like: a line across, and no list.
+fn is_across(line: str) -> bool {
+    let t = line.replace(" ", "").replace("\t", "")
+    t.len() >= 3 && (t.byte(0) == '*' || t.byte(0) == '-' || t.byte(0) == '_') && label.trim_marks(t, t[..1].clone()).is_empty()
+}
+
+/// A line at the edge that no paragraph of a list goes on with.
+fn ends_list(line: str) -> bool { !line.is_empty() && line.byte(0) != ' ' && (is_heading(line) || is_across(line) || opens_fence(line) || line.starts_with("|") || line.starts_with(">")) }
+
+/// `outer`: where the text of the outermost item starts.
+fn leaves_list(line: str, m: Margin, after_blank: bool, outer: u64) -> bool { (after_blank && indentation(line) < outer && !m.item) || ends_list(line) }
+
+/// The margin, where `listed` and `fresh` say whether a list is open and no paragraph is.
+fn list_margin(line: str, listed: bool, fresh: bool) -> Margin {
+    let m = margin(line)
+    if m.item && (is_across(line.replace(">", "")) || !(listed || fresh || starts_list(line))) { m.item = false }
+    m
 }
 
 pub fn github(src: str) -> str {
     if !(src.contains("$$") || src.contains("\\(") || src.contains("\\[")) { return src.clone() }
     let (text, displays) = displays_of(src, true)
     let out: Vec<str> = []
-    // Lines of the paragraph so far.
+    // Lines of the paragraph so far, and in how many quotes.
     let going: Vec<str> = []
-    let fence = ""
+    let quotes: u64 = 0
+    let fence: Option<Fence> = .None
+    let html = false
     let code = false
     let blank = true
+    // Whether a list is open, and where the text of its items starts.
+    let listed = false
+    let column: u64 = 0
+    let outer: u64 = 0
     for line in text.split("\n") {
-        let m = margin(line)
+        let m = list_margin(line, listed, going.is_empty())
         let rest = line[m.end..].clone()
         let was_blank = std.mem.replace(mut blank, label.is_blank(line))
-        let row = rest.starts_with("|")
-        // Four columns make it code, unless it goes on with something. A blank line does not end it.
-        code = fence.is_empty() && ((code && blank) || (!blank && indentation(line) >= 4 && !m.item && m.quotes == 0 && (code || was_blank)))
-        let display: Option<u64> = if fence.is_empty() && !code { display_at(rest) } else { .None }
-        let opens = fence.is_empty() && !code && opens_fence(rest)
-        let plain = fence.is_empty() && !code && !opens && !blank && !(display is .Some(i) && i < displays.len())
-        if !going.is_empty() && (!plain || row || m.item || m.quotes > 0 || rest.starts_with("#")) { out.push(lines_for_github(std.text.join(std.mem.take(mut going), "\n"), false)) }
-        if plain {
-            if row { out.push(lines_for_github(line, true)) } else { going.push(line.clone()) }
+        if fence is .Some(x) && x.at(line) == .Left { fence = .None }
+        if fence is .Some(_) || html {
+            if fence is .Some(x) && x.at(line) == .Ends { fence = .None }
+            if html && line.lower().contains("</pre>") { html = false }
+            out.push(line.clone())
             continue
         }
-        if display is .Some(i) && i < displays.len() {
+        if listed && !blank && leaves_list(line, m, was_blank, outer) { listed = false }
+        // Four columns make it code, more in a list, unless it goes on with something. A blank
+        // line does not end it.
+        let deep = indentation(line) >= 4 + if listed { column } else { 0 }
+        code = (code && blank) || (!blank && deep && !m.item && m.quotes == 0 && (code || was_blank || going.is_empty()))
+        if m.item {
+            column = if listed { std.num.min(column, m.end) } else { m.end }
+            outer = if listed { std.num.min(outer, m.outer) } else { m.outer }
+        }
+        let display: Option<u64> = match display_at(rest) { .Some(i) if i < displays.len() => .Some(i), _ => .None }
+        let opens = !code && opens_fence(rest)
+        html = !code && is_tag("$rest ", 0, "<pre") && !line.lower().contains("</pre>")
+        let plain = !code && !opens && !html && !blank && display.is_none()
+        let row = rest.starts_with("|")
+        // By themselves: what follows is no part of them.
+        let alone = row || is_heading(rest) || is_across(line.replace(">", ""))
+        let parts = alone || m.quotes > quotes || (m.item && (listed || starts_list(line)))
+        if !going.is_empty() && (!plain || parts) { out.push(lines_for_github(std.text.join(std.mem.take(mut going), "\n"), false)) }
+        listed = listed || m.item
+        // A line without the mark can go on with a quote.
+        quotes = if going.is_empty() { m.quotes } else { std.num.max(quotes, m.quotes) }
+        if plain {
+            if alone { out.push(lines_for_github(line, row)) } else { going.push(line.clone()) }
+            continue
+        }
+        if display is .Some(i) {
             let lead = line[..m.end].clone()
             let after = hanging(lead)
             let d = displays[i].clone()
@@ -99,7 +168,7 @@ pub fn github(src: str) -> str {
             }
             continue
         }
-        if opens { fence = fence_of(rest) } else if !fence.is_empty() && ends_fence(line, fence) { fence = "" }
+        if opens { fence = .Some(Fence.of(m, rest, if listed { (column, outer) } else { (0, 0) })) }
         out.push(line.clone())
     }
     if !going.is_empty() { out.push(lines_for_github(std.text.join(going, "\n"), false)) }

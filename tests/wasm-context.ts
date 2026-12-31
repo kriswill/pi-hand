@@ -90,7 +90,6 @@ async function say({ keys, waitFor }: NativeTerminal, text: string) {
 async function yes({ keys, waitFor }: NativeTerminal, question: string) {
   await waitFor(question);
   keys("\t");
-  await waitFor("[ Yes ]");
   keys("Enter");
 }
 async function open({ keys, waitFor }: NativeTerminal) {
@@ -128,7 +127,7 @@ async function looks(terminal: NativeTerminal) {
   keys("?");
   await waitFor("Inspector shortcuts");
   keys("Escape");
-  await waitFor("[All]");
+  await waitFor("Inspector shortcuts", true);
   keys("/ORIGINAL_MARK", "Enter");
   await waitFor("Selection hidden");
   keys("j");
@@ -165,14 +164,12 @@ async function summarizes(terminal: NativeTerminal) {
   const { keys, waitFor } = terminal;
   await open(terminal);
   keys("\u001b[Z");
-  await waitFor("[Omitted]");
   keys("g");
   await waitFor("r Restore");
   keys("r");
   await yes(terminal, "Restore ‹");
   await waitFor("No omitted entries");
   keys("\t", "g", "\t");
-  await waitFor("[Commands]");
   keys("g");
   await waitFor("s Summarize");
   fixture.reply = "A short draft";

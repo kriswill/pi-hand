@@ -10,11 +10,17 @@ pub enum Ink {
     Executable, Subcommand, Shell,
 }
 
+/// What can be clicked stands on a ground of its own, and what is chosen on a stronger one.
+@derive(Copy, Eq, std.Show)
+pub enum Button { None, Plain, Chosen }
+
 /// `tile` is a cell or a word of the hive, which has colours of its own. 0 is none.
 @derive(Copy, Eq, std.Show)
-pub struct Style { pub ink: Ink, pub bold: bool = false, pub italic: bool = false, pub underline: bool = false, pub strike: bool = false, pub tile: u16 = 0 }
+pub struct Style { pub ink: Ink, pub bold: bool = false, pub italic: bool = false, pub underline: bool = false, pub strike: bool = false, pub tile: u16 = 0, pub button: Button = .None }
 
 pub fn plain(ink: Ink) -> Style { Style { ink } }
+
+pub fn button(chosen: bool) -> Style { Style { ink: .Text, button: if chosen { .Chosen } else { .Plain } } }
 
 /// Up to `end`, the text looks like this, and a click on it opens `url`.
 @derive(Eq)

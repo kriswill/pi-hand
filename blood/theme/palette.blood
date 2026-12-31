@@ -35,6 +35,10 @@ pub fn Palette.new(light: bool, accent: Rgb, ground: Option<Rgb>) -> Palette {
 /// Behind selected text: enough of the accent to see it, and little enough to read on.
 pub fn Palette.selection(p: Palette) -> Rgb { rgb(mixed(p.accent.r, p.ground.r.to_f64(), 65), mixed(p.accent.g, p.ground.g.to_f64(), 65), mixed(p.accent.b, p.ground.b.to_f64(), 65)) }
 
+/// The text of a button and the ground it stands on. The accent can be read on the ground of the
+/// terminal, so that can be read on the accent.
+pub fn Palette.button(p: Palette, chosen: bool) -> (Rgb, Rgb) { if chosen { (p.ground, p.accent) } else { (p.color(.Text), p.selection()) } }
+
 pub fn Palette.color(p: Palette, i: ink.Ink) -> Rgb {
     if p.light {
         return match i {

@@ -35,6 +35,8 @@ fn watch_question(mut a: App) {
     if q.sure { a.picked = .Some(0) }
     if !a.trusting.is_empty() { a.picked = .Some(DECLINE) }
     if takes_text(q) || q.kind == .Model { begin_answer(mut a, q) }
+    // A click can have been meant for what was there before. For trust the gate is shut already.
+    if a.trusting.is_empty() && !takes_text(q) && q.kind != .Model && q.kind != .Studio { a.gate.shut(STARTLED, a.now) }
     if q.kind == .Studio {
         studio_asked(mut a, q.options)
         if a.chat.asked.is_none() { return }
@@ -164,11 +166,11 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
             if typing {
                 draw_field(mut a, mut v, q, body, field)
             } else if q.sure {
-                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(mut v, q, i, picked, false, faint, ui.tokens.PackedColor.default()) } }
+                v.row(tui.Box { width: .Fill, justify: .Center, gap: 2 }) { mut v => for i in 0..q.options.len() { option(a, mut v, q, i, picked, false, faint, ui.tokens.PackedColor.default()) } }
             } else {
                 for i in 0..q.options.len() {
                     if spaced && i > 0 { v.text(" ") }
-                    option(mut v, q, i, picked, true, faint, if first { accent.foreground } else { ui.tokens.PackedColor.default() })
+                    option(a, mut v, q, i, picked, true, faint, if first { accent.foreground } else { ui.tokens.PackedColor.default() })
                 }
             }
         }
@@ -185,12 +187,12 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     }
 }
 
-fn option(mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, wide: bool, faint: tui.Style, chosen: ui.tokens.PackedColor) {
+fn option(a: App, mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option<u64>, wide: bool, faint: tui.Style, chosen: ui.tokens.PackedColor) {
     let on = picked == .Some(i)
     let name = q.options[i].clone()
     if !wide {
         v.row(tui.Box {}) { mut v =>
-            v.text(if on { " [ $name ] " } else { "   $name   " }, .{ reverse: on })
+            v.rich(.{}) { mut v => v.span("   ${terminal.sanitize(name)}   ", styled(a, ink.button(on))) }
             v.on_click(.Answered { option: i })
         }
         return

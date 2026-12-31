@@ -162,18 +162,9 @@ pub struct App {
     pub unwritten: bool,
     /// Ctrl+Q queues a follow-up here, not Alt+Enter: on Windows and WSL.
     pub ctrl_q: bool,
-    /// The first row on screen of the prompt, of an answer and of a waiting prompt.
-    prompt_top: u64,
-    /// The user looks around in it, away from the cursor: as long as the cursor and the text
-    /// stay as they were then.
-    prompt_look: Option<(u64, u64)>,
-    /// Its first row on the screen, and whether its scroll bar is held.
-    prompt_at: u64,
-    prompt_held: bool,
-    /// Where the selection in it was started, what the mouse is on, and whether all has been undone.
-    anchor: Option<Anchor>,
-    pick: Pick,
-    undone: bool,
+    /// How the prompt is seen and what is selected in it.
+    view: PromptView,
+    /// The first row on screen of an answer and of a waiting prompt.
     answer_top: u64,
     waiting_top: u64,
     /// Formulas by themselves are pictures here.
@@ -379,7 +370,7 @@ pub fn App.new(cwd: str, home: str, windows: bool, expected: str) -> App {
     let m = menu.Menu.new()
     m.commands = local_commands()
     App {
-        chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), studio: studio.Studio.new(), opening: false, from_studio: false, studio_until: 0, photo: ("", 0), say_later: "", unwritten: false, ctrl_q: windows, maths: false, wants_maths: false, pictures_answer: .None, pictures_at: 0, live_laid: .None, maths_left: 0, maths_new: 0, maths_at: 0, copies_pictures: false, watched_from_afar: false, herdr: "", maths_wait: false, clicks: false, tells: false, told: .None, prompt_top: 0, prompt_look: .None, prompt_at: 0, prompt_held: false, anchor: .None, pick: Pick.none(), undone: false, answer_top: 0, waiting_top: 0, workspace: false, kept_for: "", playing: .None, motion: false, beat_at: 0, beating: false, editor: new_prompt(), menu: move m,
+        chat: chat.Chat.new(expected), queue: queue.Handoff.new(), waiting: Waits.new(), studio: studio.Studio.new(), opening: false, from_studio: false, studio_until: 0, photo: ("", 0), say_later: "", unwritten: false, ctrl_q: windows, maths: false, wants_maths: false, pictures_answer: .None, pictures_at: 0, live_laid: .None, maths_left: 0, maths_new: 0, maths_at: 0, copies_pictures: false, watched_from_afar: false, herdr: "", maths_wait: false, clicks: false, tells: false, told: .None, view: PromptView.new(0), answer_top: 0, waiting_top: 0, workspace: false, kept_for: "", playing: .None, motion: false, beat_at: 0, beating: false, editor: new_prompt(), menu: move m,
         finder: Finder { id: .None, listing: files.Listing.empty(), loading: false, dir: "", folder: .None, opened: .None, closed: false, waiting: .None, until: 0 },
         asks: [], units: [], folds: Folds.new(), shown_entries: 0, live_at: .None, landed: .None, pictures: [], loading: 0, loads: 0, loads_for: "", scripted: false, reads_text: false, moving: false, offered: .None, next_staged: 0, just_staged: false, emptied_until: 0, drawing: [], sent: [], upload: .None, next_picture: 0, placed_again: false, overwritten: false, canvas: Canvas.usual(), resized: false, resting_at: 0, list: tui.VList.new(256), width: 0, height: 0, rows: 0, ended: .None,
         cwd: cwd.clone(), home: home.clone(), windows, awaiting: .Nothing, now: 0, origin: .None, forked: .None, overview: .None, runtime: "", platform: "", forks: [], newer: "", providers: [], fixed: false, signed_in: .None, greeted: false, heard: false, leaving: .Quit, stops: false, dev: false, reload: .None, touched: 0, for_parent: [], trusting: "", trust: "", told_trust: false, answer: tui.TextInputState.single_line(), gate: Gate.new(), no_marks: false, choice: Gate.new(), next_mark: 0, shows_keys: false, watched: .None, picked: .None, typed: "", readable: false, deadline: 0,
@@ -392,9 +383,7 @@ fn set_prompt(mut a: App, text: str) {
     // The list was for the text before.
     if !a.menu.choosing() { a.menu.close() }
     a.editor.set_text(text.clone())
-    a.anchor = .None
-    a.pick = Pick.none()
-    a.undone = false
+    a.view = PromptView.new(a.view.at)
     a.finder.opened = .None
     a.finder.id = .None
     a.recalled = .None

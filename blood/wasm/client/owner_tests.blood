@@ -1,0 +1,268 @@
+/// Who gets a key, a click and both halves of a paste, for everything that can be open.
+namespace wasm_client
+
+fn send(mut f: Face, kind: u32, text: str) {
+    let now = f.app.now + 10_000_000
+    step(mut f, now, kind, std.bytes.of_str(text))
+}
+
+fn pi_says(mut f: Face, line: str) { send(mut f, OUTPUT, "$line\n") }
+
+fn pi_answers(mut f: Face, id: str, command: str, data: str) { pi_says(mut f, "{\"type\":\"response\",\"id\":\"$id\",\"command\":\"$command\",\"success\":true,\"data\":$data}") }
+
+fn pi_asks(mut f: Face, id: str, more: str) { pi_says(mut f, "{\"type\":\"extension_ui_request\",\"id\":\"$id\",$more}") }
+
+/// Pi is there, with a reply that has a formula, and a draft is in the prompt.
+fn drafting() -> Face fails { launch.Refused } {
+    let f = open(config(""), 1_000_000_000)?
+    f.app.maths = true
+    f.app.canvas.kitty = true
+    f.app.canvas.cell_w = 10
+    f.app.canvas.cell_h = 20
+    step(mut f, 1_000_000_001, SIZE, [100, 0, 40, 0])
+    pi_answers(mut f, "hand-1", "get_state", "{\"sessionId\":\"s\",\"sessionFile\":\"/s.jsonl\",\"model\":{\"id\":\"m\",\"provider\":\"p\"}}")
+    pi_answers(mut f, "hand-2", "get_messages", "{\"messages\":[]}")
+    pi_answers(mut f, "hand-3", "get_commands", "{\"commands\":[{\"name\":\"plan\",\"source\":\"prompt\"},{\"name\":\"standalone-hand\",\"source\":\"extension\"}]}")
+    pi_says(mut f, "{\"type\":\"message_end\",\"message\":{\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"\\\\[ x^2 \\\\]\"}]}}")
+    send(mut f, KEYS, "draft")
+    f
+}
+
+/// Everything on which a key, a click or a paste could act, each with a name.
+fn state(f: Face) -> Vec<(str, str)> {
+    let a = f.app
+    let q = match a.chat.asked { .Some(q) => q.id.clone(), .None => "" }
+    [
+        ("prompt", "${a.editor.text()}|${a.editor.caret()}")
+        ("answer", a.answer.text())
+        ("picked", match a.picked { .Some(i) => "$i", .None => "" })
+        ("question", q.clone())
+        ("typed", a.typed.clone())
+        ("list", "${a.waiting.open} ${a.waiting.editing} ${a.waiting.index}")
+        ("list prompt", a.waiting.field.text())
+        ("menu", "${a.menu.active()} ${a.menu.choosing()} ${std.text.join(a.menu.names(), ",")}")
+        ("picture", "${a.offered.is_some()}")
+        ("studio", if q != "p1" { "" } else { std.text.join(f.rt.capture_text().lines().filter { l => l.contains("/ ") }, "\n") })
+    ]
+}
+
+fn changed(before: Vec<(str, str)>, f: Face) -> str {
+    let now = state(f)
+    let out: Vec<str> = []
+    for i in 0..now.len() { if now[i].1 != before[i].1 { out.push(now[i].0.clone()) } }
+    std.text.join(out, "+")
+}
+
+/// Where the row with that text is, counted from 1.
+fn row_with(f: Face, text: str) -> u64 { (f.rt.capture_text().lines().find_index({ l => l.contains(text) }) ?? 0) + 1 }
+
+fn click_at(mut f: Face, col: u64, row: u64) { send(mut f, KEYS, "\x1b[<0;$col;${row}M\x1b[<0;$col;${row}m") }
+
+/// The ID in the last line for Pi that has this in it.
+fn asked_id(mut f: Face, what: str) -> str {
+    let id = ""
+    for line in taken(mut f, .Pi).lines() { if line.contains(what) { id = line.split("\"id\":\"")[1].split("\"")[0].clone() } }
+    id
+}
+
+/// Pi works, two prompts wait, and their list is open.
+fn list_prompts(mut f: Face) {
+    let waiting = "\"method\":\"input\",\"title\":\"pi-hand:waiting\",\"placeholder\":\"pi-hand:waiting"
+    for _ in 0..5 { send(mut f, KEYS, "\x7f") }
+    pi_asks(mut f, "w1", "$waiting new s\"")
+    pi_asks(mut f, "w2", "$waiting clear s\"")
+    pi_says(mut f, "{\"type\":\"agent_start\"}")
+    pi_says(mut f, "{\"type\":\"message_start\",\"message\":{\"role\":\"assistant\",\"content\":[]}}")
+    for (text, listed) in [("first", "\"first\""), ("second", "\"first\",\"second\"")] {
+        let _ = taken(mut f, .Pi)
+        send(mut f, KEYS, text)
+        send(mut f, KEYS, "\r")
+        let id = asked_id(mut f, "\"prompt\"")
+        pi_says(mut f, "{\"type\":\"queue_update\",\"steering\":[$listed],\"followUp\":[]}")
+        pi_answers(mut f, id, "prompt", "{\"disposition\":\"queued\"}")
+    }
+    send(mut f, KEYS, "\x1b[A")
+    let _ = taken(mut f, .Pi)
+    pi_asks(mut f, "w3", "$waiting waiting s\"")
+    let id = asked_id(mut f, "clear_queue")
+    pi_says(mut f, "{\"type\":\"queue_update\",\"steering\":[],\"followUp\":[]}")
+    pi_answers(mut f, id, "clear_queue", "{\"steering\":[],\"followUp\":[]}")
+}
+
+/// Opens it as it opens for the user.
+fn open_thing(mut f: Face, what: str) {
+    match what {
+        "input" => pi_asks(mut f, "q", "\"method\":\"input\",\"title\":\"Name?\"")
+        "confirm" => pi_asks(mut f, "q", "\"method\":\"confirm\",\"title\":\"Sure?\",\"message\":\"\"")
+        "select" => pi_asks(mut f, "q", "\"method\":\"select\",\"title\":\"Which?\",\"options\":[\"aa\",\"bb\"]")
+        "model" => pi_asks(mut f, "q", "\"method\":\"select\",\"title\":\"pi-hand:question-v1\",\"timeout\":60000,\"options\":[\"t\",\"{\\\"text\\\":\\\"Which?\\\",\\\"choices\\\":[\\\"aa\\\",\\\"bb\\\"]}\"]")
+        "studio" | "leaving studio" => {
+            send(mut f, KEYS, "\x1b[18~")
+            pi_asks(mut f, "p1", "\"method\":\"select\",\"title\":\"pi-hand:inspector-v1\",\"options\":[\"{\\\"token\\\":\\\"t\\\",\\\"usage\\\":\\\"~5 / 9 tokens\\\",\\\"proposal\\\":\\\"\\\",\\\"history\\\":true}\",\"{\\\"id\\\":\\\"a\\\",\\\"role\\\":\\\"Bash\\\",\\\"title\\\":\\\"Entry a\\\",\\\"command\\\":\\\"ls\\\",\\\"body\\\":\\\"out\\\",\\\"summary\\\":\\\"\\\",\\\"actions\\\":\\\"sed\\\",\\\"bytes\\\":3,\\\"time\\\":0,\\\"omitted\\\":false}\",\"{\\\"id\\\":\\\"b\\\",\\\"role\\\":\\\"Bash\\\",\\\"title\\\":\\\"Entry b\\\",\\\"command\\\":\\\"ls\\\",\\\"body\\\":\\\"out\\\",\\\"summary\\\":\\\"\\\",\\\"actions\\\":\\\"sed\\\",\\\"bytes\\\":3,\\\"time\\\":0,\\\"omitted\\\":false}\"]")
+            if what == "leaving studio" {
+                send(mut f, KEYS, "j")
+                send(mut f, KEYS, "d")
+            }
+        }
+        "filter" => {
+            for _ in 0..5 { send(mut f, KEYS, "\x7f") }
+            send(mut f, KEYS, "/theme")
+            send(mut f, KEYS, "\r")
+        }
+        "list" => list_prompts(mut f)
+        "list prompt" => {
+            list_prompts(mut f)
+            send(mut f, KEYS, "\r")
+        }
+        "session changed" => f.app.waiting.adrift = true
+        "popup" => {
+            // As if it had been drawn: only then its button opens one.
+            for u in 0..f.app.units.len() { for i in 0..f.app.units[u].sheet.sources.len() { if f.app.units[u].sheet.sources[i].kind == .Latex {
+                f.app.units[u].sheet.sources[i].kind = .Formula
+                tell(mut f, .CopyUnit { unit: u, source: i })
+            } } }
+            send(mut f, TICK, "")
+        }
+        "picture" => send(mut f, KEYS, "\x1b[200~/tmp/a.png\x1b[201~")
+        _ => {}
+    }
+}
+
+fn act(what: str, bytes: str) -> str fails { launch.Refused } {
+    let f = drafting()?
+    open_thing(mut f, what)
+    let before = state(f)
+    let _ = taken(mut f, .Stop)
+    send(mut f, KEYS, bytes)
+    "${changed(before, f)}${if taken(mut f, .Stop).is_empty() { "" } else { "stop" }}"
+}
+
+const WHOLE: str = "\x1b[200~one two\x1b[201~"
+
+test "a key, a paste and Ctrl+Z reach what is open, and only that" {
+    for (what, key, arrow, paste, undo) in [
+        ("prompt", "prompt", "", "prompt", "prompt")
+        ("input", "answer", "", "answer", "stop")
+        ("confirm", "typed", "picked", "", "stop")
+        ("select", "typed", "picked", "", "stop")
+        ("model", "", "picked", "", "stop")
+        ("studio", "", "studio", "", "stop")
+        ("leaving studio", "", "", "", "stop")
+        ("session changed", "", "", "", "stop")
+        ("list", "", "list", "", "")
+        ("list prompt", "list prompt", "", "list prompt", "")
+        ("picture", "", "", "", "stop")
+        ("filter", "prompt+menu", "", "prompt+menu", "stop")
+        // It closes, and the rest is for the prompt.
+        ("popup", "prompt+menu", "", "prompt+menu", "prompt+menu")
+    ] {
+        assert "$what: ${act(what, "z")?}, ${act(what, "\x1b[B")?}, ${act(what, WHOLE)?}, ${act(what, "\x1a")?}" == "$what: $key, $arrow, $paste, $undo"
+    }
+}
+
+test "a paste that began in the prompt stays out of what opens before its end" {
+    for what in ["input", "confirm", "select", "model", "session changed", "popup"] {
+        let f = drafting()?
+        send(mut f, KEYS, "\x1b[200~one ")
+        open_thing(mut f, what)
+        let before = state(f)
+        send(mut f, KEYS, "two\x1b[201~")
+        assert "$what: ${changed(before, f)}: ${f.app.editor.text()}" == "$what: ${if what == "popup" { "prompt+menu" } else { "prompt" }}: draftone two"
+    }
+}
+
+test "a paste that began in something that has closed does not reach the prompt" {
+    for what in ["input", "studio", "session changed", "list prompt", "picture", "filter"] {
+        let f = drafting()?
+        open_thing(mut f, what)
+        send(mut f, KEYS, "\x1b[200~secret ")
+        assert f.app.pasting.is_some()
+        // As when Pi takes the question back, or the list has nothing left.
+        f.app.chat.asked = .None
+        f.app.waiting.adrift = false
+        f.app.waiting.open = false
+        f.app.offered = .None
+        f.app.menu.close()
+        let text = f.app.editor.text()
+        send(mut f, KEYS, "words\x1b[201~")
+        assert "$what: ${f.app.editor.text()}" == "$what: $text" && f.app.chat.hint.starts_with("Not pasted")
+    }
+}
+
+test "a click on the prompt reaches it only while it has the keys" {
+    for what in ["prompt", "input", "confirm", "select", "model", "leaving studio", "session changed", "picture", "popup"] {
+        let f = drafting()?
+        let row = row_with(f, "› draft")
+        open_thing(mut f, what)
+        let before = state(f)
+        click_at(mut f, 5, row)
+        assert "$what: ${changed(before, f)}" == "$what: ${if what == "prompt" { "prompt" } else { "" }}"
+    }
+}
+
+test "a click answers no question that has only just come" {
+    for what in ["confirm", "select"] {
+        let f = drafting()?
+        open_thing(mut f, what)
+        let text = if what == "confirm" { "   Yes   " } else { "aa" }
+        let row = row_with(f, text)
+        let line = f.rt.capture_text().lines()[row - 1].clone()
+        let col = label.width(line[..std.text.find(line, text) ?? 0]) + 5
+        let _ = terminal_draws(mut f, f.app.now + 1)
+        click_at(mut f, col, row)
+        assert f.app.chat.asked.is_some()
+        step(mut f, f.app.now + 500_000_000, TICK, [])
+        click_at(mut f, col, row)
+        assert f.app.chat.asked.is_none()
+    }
+}
+
+/// Whether what `starting` has begun is still there.
+fn goes_on(f: Face, what: str) -> bool {
+    match what {
+        "copied" => f.rt.capture_text().contains("Copied")
+        "question" => f.rt.capture_text().contains("Sure?")
+        "leaving studio" => f.rt.capture_text().contains("Keep your history")
+        "paste" => !f.rt.capture_text().contains("Pasting…")
+        "resized" => f.app.resting_at != 0
+        _ => false
+    }
+}
+
+fn starting(mut f: Face, what: str) {
+    match what {
+        "copied" => {
+            send(mut f, KEYS, "\x01")
+            send(mut f, KEYS, "\x03")
+            let id: u64 = 0
+            for k in f.asked.keys() { if (try f.asked.get(k)).ok() is .Some(x) && x is .Copy { .. } { id = k } }
+            send(mut f, DONE, "{\"id\":$id,\"ok\":true,\"names\":[],\"nested\":[],\"facts\":[],\"wall\":0,\"text\":\"draft\",\"data\":\"\",\"mime\":\"\",\"keeps\":false}")
+        }
+        "question" => pi_asks(mut f, "q", "\"method\":\"confirm\",\"title\":\"Sure?\",\"message\":\"\",\"timeout\":5000")
+        "leaving studio" => open_thing(mut f, what)
+        "paste" => send(mut f, KEYS, "\x1b[200~one ")
+        "resized" => {
+            let now = f.app.now + 10_000_000
+            step(mut f, now, SIZE, [90, 0, 30, 0])
+        }
+        _ => {}
+    }
+}
+
+test "what ends after a while does so, also if the mouse moves just then" {
+    for (what, lasts) in [("copied", 2_500_000_000u64), ("question", 5_000_000_000), ("leaving studio", 400_000_000), ("paste", 1_000_000_000), ("resized", 120_000_000)] {
+        let f = drafting()?
+        starting(mut f, what)
+        let from = f.app.now
+        step(mut f, from + 1, TICK, [])
+        // The launcher rings when it is told to, and never later than this.
+        step(mut f, from + lasts - 1_000_000, TICK, [])
+        assert "$what ${goes_on(f, what)}" == "$what true"
+        assert "$what ${due(f) != 0 && due(f) <= from + lasts}" == "$what true"
+        step(mut f, from + lasts, KEYS, b"\x1b[<35;6;5M")
+        assert "$what then ${!goes_on(f, what) || (due(f) != 0 && due(f) <= from + lasts + 1_000_000)}" == "$what then true"
+        step(mut f, from + lasts + 1_000_000, TICK, [])
+        step(mut f, from + lasts + 2_000_000, TICK, [])
+        assert "$what ${goes_on(f, what)}" == "$what false"
+    }
+}

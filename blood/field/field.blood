@@ -23,7 +23,7 @@ fn is_cjk(s: str, at: u64) -> bool {
 
 fn is_gap(s: str, at: u64) -> bool { label.is_space(std.text.decode_char(s, at).c) }
 
-fn wrap_line(s: str, from: u64, to: u64, width: u64, mut out: Vec<Row>) {
+fn wrap_line(s: str, from: u64, to: u64, width: u64, most: u64, mut out: Vec<Row>) {
     let start = from
     let used: u64 = 0
     // Where the row may end, and how much of it is before that.
@@ -34,6 +34,7 @@ fn wrap_line(s: str, from: u64, to: u64, width: u64, mut out: Vec<Row>) {
         let next = letter_end(s, at, to)
         let wide = letter_width(s, at, next)
         if used + wide > width {
+            if out.len() >= most { return }
             if gap is .Some(g) && used - before + wide <= width {
                 out.push(Row { start, end: g })
                 start = g
@@ -56,12 +57,18 @@ fn wrap_line(s: str, from: u64, to: u64, width: u64, mut out: Vec<Row>) {
 }
 
 /// At least one row. A field needs one more column than `width` for its cursor.
-pub fn wrap(s: str, width: u64) -> Vec<Row> {
+pub fn wrap(s: str, width: u64) -> Vec<Row> { wrap_some(s, width, std.u64.MAX) }
+
+/// How many rows there are, or `most` if there are more. A text can have a megabyte.
+pub fn count(s: str, width: u64, most: u64) -> u64 { std.num.min(wrap_some(s, width, most).len(), most) }
+
+fn wrap_some(s: str, width: u64, most: u64) -> Vec<Row> {
     let out: Vec<Row> = []
     let from: u64 = 0
     for i in 0..s.len() + 1 {
         if i < s.len() && s.byte(i) != '\n' { continue }
-        wrap_line(s, from, i, std.num.max(width, 1), mut out)
+        wrap_line(s, from, i, std.num.max(width, 1), most, mut out)
+        if out.len() >= most { return out }
         from = i + 1
     }
     out

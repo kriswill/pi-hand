@@ -75,11 +75,11 @@ fn tab_row(m: Model, width: u64, mut targets: Vec<Target>) -> ink.Styled {
     if m.help { return framed(ink.Styled.of(" Inspector shortcuts", .Accent), width) }
     if !m.snapshot.proposal.is_empty() { return framed(ink.Styled.of(" Proposed summary · Not saved", .Accent), width) }
     if m.at.expanded { return framed(ink.Styled.of(" Preview · ${if m.at.raw { "Plain text" } else { "Formatted" }}", .Accent), width) }
-    let short = "[${m.tab()}] ›"
+    let short = " ${m.tab()}  ›"
     let search = search_label(m.at.query, short, width, m.editing)
     let names = m.tabs()
     let labels: Vec<str> = []
-    for i in 0..names.len() { labels.push(if i == m.at.filter { "[${names[i]}]" } else { names[i].clone() }) }
+    for i in 0..names.len() { labels.push(if i == m.at.filter { " ${names[i]} " } else { names[i].clone() }) }
     let room = less(width, search.width() + 6)
     let spacer = if m.mapping() && label.width(std.text.join(labels, "  ")) > room { " " } else { "  " }
     let compact = label.width(std.text.join(labels, spacer)) > room
@@ -90,7 +90,13 @@ fn tab_row(m: Model, width: u64, mut targets: Vec<Target>) -> ink.Styled {
         if i > 0 { row.push(spacer, ink.plain(.Text)) }
         let end = x + label.width(labels[i])
         targets.push(Target { x, y: 2, end, action: if compact { "tab" } else { "tab:$i" } })
-        row.push(labels[i], ink.plain(if compact || i == m.at.filter { .Accent } else { .Muted }))
+        if compact {
+            let name = less(labels[i].len(), " ›".len())
+            row.push(labels[i][..name], ink.button(true))
+            row.push(labels[i][name..], ink.plain(.Accent))
+        } else {
+            row.push(labels[i], if i == m.at.filter { ink.button(true) } else { ink.plain(.Muted) })
+        }
         x = end + spacer.len()
     }
     x = x + 2 - spacer.len()

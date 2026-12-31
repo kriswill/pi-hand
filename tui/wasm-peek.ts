@@ -1,4 +1,5 @@
 // Whether there is an image on the clipboard, for a hint when the user comes back.
+import { field } from "../src/values.ts";
 import { findProgram, remote } from "./wasm-env.ts";
 import { output } from "./wasm-picture.ts";
 
@@ -18,8 +19,18 @@ export function stampOf(types: string) {
 export async function imageStamp(signal: AbortSignal) {
   const { DISPLAY, HC_TERMINAL_ID, WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP } =
     process.env;
-  const said = async (program: string | undefined, args: Array<string>) =>
-    program ? stampOf((await output(program, args, signal)).toString()) : "";
+  async function said(program: string | undefined, args: Array<string>) {
+    try {
+      const types = program ? await output(program, args, signal) : "";
+      return stampOf(types.toString());
+    } catch (error) {
+      // So these programs say that there is nothing at all.
+      if (field(error, "code") === 1) {
+        return "";
+      }
+      throw error;
+    }
+  }
   if (remote() || HC_TERMINAL_ID) {
     return "";
   }

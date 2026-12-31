@@ -19,16 +19,16 @@ test "a question starts at No, takes the keys, and leaves the draft alone" {
     let _ = a.editor.insert("draft")
     confirm(mut a, "Read this.", 0)?
     let seen = seen_at(mut a, 60, 20)
-    assert seen.contains("Use them?") && seen.contains("Read this.") && seen.contains("[ No ]")
+    assert seen.contains("Use them?") && seen.contains("Read this.") && seen.contains("  No  ")
     let _ = tap(mut a, 'x')
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"confirmed\":false}"]
     assert a.editor.text() == "draft"
     a.chat.outbox.clear()
     confirm(mut a, "Read this.", 0)?
-    assert seen_at(mut a, 60, 20).contains("[ No ]")
+    assert seen_at(mut a, 60, 20).contains("  No  ")
     let _ = tap(mut a, terminal.KEY_RIGHT)
-    assert seen_at(mut a, 60, 20).contains("[ Yes ]")
+    assert seen_at(mut a, 60, 20).contains("  Yes  ")
     let _ = tap(mut a, terminal.KEY_ENTER)
     assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"confirmed\":true}"]
 }
@@ -50,12 +50,12 @@ test "nobody can agree to what does not fit, but anybody can leave it" {
     confirm(mut a, std.text.repeat("one more line\n", 30), 0)?
     assert tap(mut a, terminal.KEY_ENTER) == .Redraw && a.chat.outbox.is_empty()
     let seen = seen_at(mut a, 60, 20)
-    assert seen.contains("Input blocked") && !seen.contains("[ No ]")
+    assert seen.contains("Input blocked") && !seen.contains("  No  ")
     let _ = tap(mut a, terminal.KEY_RIGHT)
     let _ = tap(mut a, terminal.KEY_ENTER)
     let _ = update(mut a, .Answered { option: 1 })
     assert a.chat.outbox.is_empty()
-    assert seen_at(mut a, 60, 50).contains("[ No ]")
+    assert seen_at(mut a, 60, 50).contains("  No  ")
     let _ = tap(mut a, terminal.KEY_ESCAPE)
     assert a.chat.outbox == ["{\"type\":\"extension_ui_response\",\"id\":\"q\",\"cancelled\":true}"]
 }
@@ -65,9 +65,9 @@ test "the last row of a question that just fits is there" {
         let a = ready()?
         confirm(mut a, "one\ntwo\nthree", 0)?
         let seen = seen_at(mut a, 60, h)
-        assert seen.contains("[ No ]") == seen.contains("Use them?")
-        assert seen.contains("[ No ]") == seen.contains("Esc cancel\n") || seen.contains("Esc cancel ")
-        assert seen.contains("[ No ]") == (h >= 10)
+        assert seen.contains("  No  ") == seen.contains("Use them?")
+        assert seen.contains("  No  ") == seen.contains("Esc cancel\n") || seen.contains("Esc cancel ")
+        assert seen.contains("  No  ") == (h >= 10)
     }
 }
 

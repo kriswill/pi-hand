@@ -148,8 +148,9 @@ fn with_formulas(s: str, found: Vec<(str, str)>, shown: bool) -> str {
 /// What a line has before its text: quotes, and marks of lists.
 @derive(Copy)
 /// `lazy`: the line goes on with an item of a list without being indented.
-/// `column`: where the text of the item starts.
-struct Margin { end: u64, quotes: u64, item: bool, spaces: u64, lazy: bool = false, column: u64 = 2 }
+/// `column`: where the text of the item starts. `outer`: that of the first, where one line
+/// starts several.
+struct Margin { end: u64, quotes: u64, item: bool, spaces: u64, lazy: bool = false, column: u64 = 2, outer: u64 = 0 }
 
 fn margin(line: str) -> Margin {
     let m = Margin { end: 0, quotes: 0, item: false, spaces: 0 }
@@ -170,8 +171,9 @@ fn margin(line: str) -> Margin {
         while to < line.len() && std.text.is_ascii_digit(line.byte(to)) { to += 1 }
         let mark = if to > at { to < line.len() && (line.byte(to) == '.' || line.byte(to) == ')') } else { c == '-' || c == '*' || c == '+' }
         if !mark || to + 1 >= line.len() || line.byte(to + 1) != ' ' { return m }
-        m.item = true
         m.end = to + 1
+        if !m.item { m.outer = m.end + 1 }
+        m.item = true
     }
 }
 
@@ -275,11 +277,51 @@ fn fence_of(text: str) -> str {
     text[..n].clone()
 }
 
-/// In code a list mark is only a letter, so what follows one does not end it.
-fn ends_fence(line: str, fence: str) -> bool {
+/// A code block that is open: its marks, and what they stand in.
+/// `edge`: a line that starts before that is out of the item.
+struct Fence { marks: str, quotes: u64, edge: u64, column: u64 }
+
+/// `within`: where the text of the list starts that it may stand in, and of the one around it.
+fn Fence.of(m: Margin, text: str, within: (u64, u64)) -> Fence { Fence { marks: fence_of(text), quotes: m.quotes, edge: if m.item { m.end } else if m.spaces >= within.0 { within.0 } else if m.spaces >= within.1 { within.1 } else { 0 }, column: if m.item { m.end } else { m.spaces } } }
+
+/// `Left`: the quote or the item of the list that it stands in has ended, and the code with it.
+@derive(Copy, Eq)
+enum Inside { Goes, Ends, Left }
+
+/// In code a list mark is only a letter, and marks that stand further in are a part of it.
+fn Fence.at(f: Fence, line: str) -> Inside {
     let m = margin(line)
+    if m.quotes < f.quotes { return .Left }
+    if f.quotes == 0 && !label.is_blank(line) && indentation(line) < f.edge { return .Left }
     let text = line[m.end..].clone()
-    !m.item && text.starts_with(fence) && label.trim(text.replace(fence[..1], "")).is_empty()
+    if !m.item && m.quotes == f.quotes && m.spaces < f.column + 4 && text.starts_with(f.marks) && label.trim(text.replace(f.marks[..1], "")).is_empty() { .Ends } else { .Goes }
+}
+
+/// A tab goes to the next fourth column.
+fn indentation(line: str) -> u64 {
+    let n: u64 = 0
+    for c in line.chars() { if c == ' ' { n += 1 } else if c == '\t' { n = n / 4 * 4 + 4 } else { return n } }
+    n
+}
+
+/// The next line that ends with a mark, and the next row of a table that parts it from its
+/// head. Kept, so that a long reply is gone through once and not for every formula.
+struct Ahead { dollars: u64, bracket: u64, table: u64 }
+
+fn next_line(lines: Vec<str>, from: u64, fits: fn(str) -> bool) -> u64 {
+    let n = from
+    while n < lines.len() && !fits(lines[n]) { n += 1 }
+    n
+}
+
+/// Whether the formula that starts in line `i` can have an end.
+fn Ahead.may_end(mut x: Ahead, lines: Vec<str>, i: u64, text: str) -> bool {
+    let dollars = text.starts_with("$$$$")
+    if label.trim(text[2..]).ends_with(if dollars { "$$$$" } else { "\\]" }) { return true }
+    if dollars { x.dollars = next_line(lines, std.num.max(x.dollars, i + 1), { l => label.trim(l).ends_with("$$$$") }) } else { x.bracket = next_line(lines, std.num.max(x.bracket, i + 1), { l => label.trim(l).ends_with("\\]") }) }
+    x.table = next_line(lines, std.num.max(x.table, i + 1), { l => l.contains("|") && is_delimiter_row(l) })
+    let end = if dollars { x.dollars } else { x.bracket }
+    end < lines.len() && end <= x.table
 }
 
 /// The reply with a line for each formula that stands by itself, and these.
@@ -292,29 +334,32 @@ fn displays_of(src: str, whole: bool) -> (str, Vec<Display>) {
     let lines = rows_in(src)
     let out: Vec<str> = []
     // The marks of the code block that is open, and whether a list is.
-    let fence = ""
+    let fence: Option<Fence> = .None
     let listed = false
     let column: u64 = 2
+    let outer: u64 = 0
     let hopeless = false
     let last_end: u64 = 0
-    let last_bracket: u64 = 0
-    for n in 0..lines.len() {
-        if label.trim(lines[n]).ends_with("$$$$") { last_end = n }
-        if label.trim(lines[n]).ends_with("\\]") { last_bracket = n }
-    }
+    for n in 0..lines.len() { if label.trim(lines[n]).ends_with("$$$$") { last_end = n } }
+    let ahead = Ahead { dollars: 0, bracket: 0, table: 0 }
     let i: u64 = 0
     while i < lines.len() {
-        let m = margin(lines[i])
+        let m = if whole { list_margin(lines[i], listed, i == 0 || label.is_blank(lines[i - 1])) } else { margin(lines[i]) }
         let text = lines[i][m.end..].clone()
+        if fence is .Some(x) && x.at(lines[i]) == .Left { fence = .None }
         // A line at the edge after a blank one is out of the list.
-        if fence.is_empty() && !m.item && !text.is_empty() && m.spaces == 0 && (i == 0 || label.is_blank(lines[i - 1])) { listed = false }
-        if fence.is_empty() && m.item { column = if listed { std.num.min(column, m.end) } else { m.end } }
-        if !fence.is_empty() {
-            if ends_fence(lines[i], fence) { fence = "" }
-        } else if opens_fence(text) {
-            fence = fence_of(text)
-        } else if whole && i > (if text.starts_with("\\[") { last_bracket } else { last_end }) {
-            // No end comes any more.
+        let after_blank = i == 0 || label.is_blank(lines[i - 1])
+        if fence.is_none() && !m.item && !text.is_empty() && (if whole { leaves_list(lines[i], m, after_blank, outer) } else { m.spaces == 0 && after_blank }) { listed = false }
+        if fence.is_none() && m.item {
+            column = if listed { std.num.min(column, m.end) } else { m.end }
+            outer = if listed { std.num.min(outer, m.outer) } else { m.outer }
+        }
+        if fence is .Some(x) {
+            if x.at(lines[i]) == .Ends { fence = .None }
+        } else if opens_fence(text) && (m.spaces < 4 || listed) {
+            fence = .Some(Fence.of(m, text, if listed { (column, outer) } else { (0, 0) }))
+        } else if whole && (text.starts_with("\\[") || text.starts_with("$$$$")) && !ahead.may_end(lines, i, text) {
+            // No end comes, or only after a table.
         } else if (m.spaces < 4 || listed) && found.len() < MOST && (text.starts_with("\\[") || (text.starts_with("$$$$") && !hopeless)) {
             // Where no end comes any more, all that is left is one, or no line of it is.
             if text.starts_with("$$$$") && i > last_end && !like_math(std.text.join(lines[i..].to_vec(), "\n")) { hopeless = true }

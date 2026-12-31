@@ -165,7 +165,13 @@ class Visit {
       return;
     }
     const rows = (this.page ?? this.ui).render(this.terminal.columns);
-    this.frame = this.withoutPicture(rows.map(stripTerminalSequences));
+    // Only the new client shows the chosen tab by its background, without brackets.
+    this.frame = this.withoutPicture(
+      rows.map((row, y) => {
+        const text = stripTerminalSequences(row);
+        return y === 2 ? text.replace(/\[([\w ]+)\]/u, " $1 ") : text;
+      }),
+    );
     const text = this.frame.map((row) => row.trimEnd()).join("\n");
     this.seen.push([text, ...this.effects].join("\n"));
   }

@@ -72,7 +72,7 @@ test "prompts go to Pi during a run, to steer it or to follow it" {
     let _ = on_event(mut a, LATER, [])
     assert a.chat.outbox[0].contains("\"streamingBehavior\":\"followUp\"")
     let screen = frame(mut a, mut t)
-    assert screen.contains("[1 queued]") && screen.contains("Thinking…") && screen.contains("esc to interrupt")
+    assert screen.contains(" 1 queued ") && screen.contains("Thinking…") && screen.contains("esc to interrupt")
 }
 
 test "up takes the prompts back into a list, and Escape returns them" {
@@ -80,14 +80,14 @@ test "up takes the prompts back into a list, and Escape returns them" {
     let t = tui.TestApp.new<Msg>(80, 24)
     let screen = frame(mut a, mut t)
     assert screen.contains("Queue paused · agent still working") && screen.contains("› ⠿ #1 Steer  first") && screen.contains("  ⠿ #2 Later  second")
-    assert screen.contains("Esc done, resumes · Enter edit · Del remove") && screen.contains("[Edit] [Remove] [Done]") && screen.contains("[Stop]")
+    assert screen.contains("Esc done, resumes · Enter edit · Del remove") && screen.contains(" Edit   Remove   Done ") && screen.contains(" Stop")
     // Not in this list: they would change lanes.
     let _ = on_event(mut a, .Key { code: terminal.KEY_DOWN, mods: terminal.MOD_ALT, kind: terminal.KEY_PRESS }, [])
     assert frame(mut a, mut t).contains("Move within the same lane")
     let _ = on_event(mut a, key('j'), [])
     let _ = on_event(mut a, key(terminal.KEY_DELETE), [])
     let removed = frame(mut a, mut t)
-    assert !removed.contains("second") && removed.contains("1 edit") && removed.contains("[Undo]")
+    assert !removed.contains("second") && removed.contains("1 edit") && removed.contains(" Undo ")
     let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
     assert !a.waiting.open && a.chat.outbox.len() == 1 && a.chat.outbox[0].contains("\"message\":\"first\"") && a.chat.outbox[0].contains("\"streamingBehavior\":\"steer\"")
     // The same key, held down or pressed again, does not stop the run.
@@ -142,7 +142,7 @@ test "a stop holds what waits, and nothing is lost by quitting" {
     assert frame(mut a, mut t).contains("Queue held · waits for your next prompt")
     a.chat.outbox.clear()
     let _ = on_event(mut a, key(terminal.KEY_ESCAPE), [])
-    assert !a.waiting.open && a.chat.outbox.is_empty() && frame(mut a, mut t).contains("[2 queued here] · wait for your next prompt · ↑ review")
+    assert !a.waiting.open && a.chat.outbox.is_empty() && frame(mut a, mut t).contains(" 2 queued here  · wait for your next prompt · ↑ review")
     let _ = on_event(mut a, key(terminal.KEY_DOWN), [])
     set_prompt(mut a, "/quit")
     assert !enter(mut a) && a.chat.hint.contains("2 prompts wait here")
@@ -429,7 +429,7 @@ test "a compaction holds what is sent meanwhile, and ends with one line" {
     a.chat.outbox.clear()
     keys(mut a, "next")
     let _ = on_event(mut a, key(terminal.KEY_ENTER), [])
-    assert !sends(a, "next") && frame(mut a, mut t).contains("[1 queued here] · held · Pi is compacting")
+    assert !sends(a, "next") && frame(mut a, mut t).contains(" 1 queued here  · held · Pi is compacting")
     // A second one is refused and stays in the prompt.
     set_prompt(mut a, "/compact again")
     assert !enter(mut a) && a.chat.hint == "Before compacting: wait for compaction." && a.editor.text() == "/compact again"

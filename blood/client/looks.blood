@@ -100,7 +100,7 @@ fn copy_source(mut a: App, unit: u64, source: u64) {
 }
 
 /// Whether a popup would be seen, and gets the keys.
-fn can_pop_up(a: App) -> bool { a.chat.asked.is_none() && a.trusting.is_empty() && !a.waiting.open && !a.waiting.adrift && a.offered.is_none() && a.loading == 0 && !a.menu.choosing() }
+fn can_pop_up(a: App) -> bool { a.loading == 0 && match holder(a) { .Prompt | .Popup => true, _ => false } }
 
 fn holds_formula(s: reading.Source, tex: str) -> bool { (s.kind == .Formula || s.kind == .Latex) && s.value == tex }
 

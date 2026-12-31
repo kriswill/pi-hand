@@ -94,7 +94,7 @@ fn panel_height(a: App, width: u16) -> i64 {
 }
 
 /// The rows of an answer to it.
-fn panel_field(a: App, room: u64) -> u64 { std.num.clamp(rows_of(a.answer, room), 1, 4) }
+fn panel_field(a: App, room: u64) -> u64 { std.num.clamp(rows_up_to(a.answer, room, 4), 1, 4) }
 
 fn panel_hint(a: App, q: chat.Question) -> str {
     if too_long(a) { "Feedback is limited to $LIMIT characters · Esc skips" } else if q.options.is_empty() { "Enter sends to model · Esc skips" } else { "↑↓ or number to choose · Enter sends to model · Esc skips" }
@@ -126,7 +126,7 @@ fn draw_panel(mut a: App, mut v: tui.View<Msg>) {
             let rows = panel_field(a, room)
             draw_text(mut v, "answer", a.answer, "Type your feedback", room, rows, mut a.answer_top)
         } else {
-            for i in 0..q.options.len() { option(mut v, q, i, a.picked, true, faint, accent.foreground) }
+            for i in 0..q.options.len() { option(a, mut v, q, i, a.picked, true, faint, accent.foreground) }
         }
         v.text(hint, .{ width: .Fill, wrap: true, foreground: faint.foreground, dim: faint.dim })
     }

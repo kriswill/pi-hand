@@ -5,6 +5,9 @@ namespace client
 /// One column is for the cursor behind the last letter.
 fn field_room(width: u64) -> u64 { std.num.max(less(width, 1), 1) }
 
+/// The same up to `most`, which is enough to know how high it is.
+fn rows_up_to(s: tui.TextInputState, width: u64, most: u64) -> u64 { field.count(s.text(), field_room(width), most) }
+
 fn rows_of(s: tui.TextInputState, width: u64) -> u64 { field.wrap(s.text(), field_room(width)).len() }
 
 /// Draws the rows in view. `top` is the first of them, also next time.

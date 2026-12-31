@@ -28,14 +28,6 @@ fn is_whole(ev: terminal.Event, rx: [u8]) -> bool {
     std.bytes.starts_with(rx[span.off.to_u64() + span.len.to_u64()..], std.bytes.of_str(PASTE_ENDS))
 }
 
-/// Where a paste goes. Something else can open before it ends.
-fn goal(a: App) -> str {
-    if lingers(a) || a.waiting.adrift { return "nothing" }
-    if a.chat.asked is .Some(q) { return "question ${q.id}" }
-    if a.waiting.open { return if a.waiting.editing { "waiting prompt" } else { "list" } }
-    if a.offered.is_some() { "picture" } else { "prompt" }
-}
-
 /// While a paste is open, what the terminal says about keys and the mouse comes as pieces of
 /// it. `plain` is a piece without that. `marks` are what it says about our own questions.
 struct Sifted { plain: std.bytes.Bytes, leaves: bool, marks: Vec<u32> }
@@ -79,6 +71,11 @@ fn deliver(mut a: App, wanted: str, text: [u8]) -> tui.Action {
         a.chat.hint = "Not pasted: what it was for has closed."
         return .Redraw
     }
+    // The prompt filters a list now.
+    if holder(a) == .Filter {
+        a.chat.hint = "Not pasted: a list has opened."
+        return .Redraw
+    }
     // The prompt is still there, under what has opened.
     if put_paste(mut a, pasted_text(text)) { edited(mut a, false) }
     .Redraw
@@ -95,7 +92,9 @@ fn take_piece(mut a: App, piece: [u8], whole: bool) -> tui.Action {
     let told = stalled(a)
     let starts = !piece.is_empty() && (piece[0] == 27 || piece[0] == 3)
     // Before the silence it is most likely text, and there can be much of it.
-    let sifted: Option<Sifted> = if a.pasting.is_some() && (told || (starts && piece.len() < 256)) { .Some(sift(piece)) } else { .None }
+    // An answer to a question of ours can stand anywhere in it.
+    let answers = (try std.text.find(std.text.from_utf8_lossy(piece), "\x1b[?3")).ok().is_some()
+    let sifted: Option<Sifted> = if answers || (a.pasting.is_some() && (told || (starts && piece.len() < 256))) { .Some(sift(piece)) } else { .None }
     if sifted is .Some(s) { for mark in s.marks { heard_mark(mut a, mark) } }
     if told && sifted is .Some(s) && s.leaves && s.plain.is_empty() {
         a.paste_left = !whole
@@ -108,7 +107,7 @@ fn take_piece(mut a: App, piece: [u8], whole: bool) -> tui.Action {
     // It is refused then, but its end still has to be found.
     if before <= LARGEST {
         match sifted {
-            .Some(s) if told || s.plain.is_empty() => p.text.push_bytes(s.plain.view_of())
+            .Some(s) if told || s.plain.is_empty() || !s.marks.is_empty() => p.text.push_bytes(s.plain.view_of())
             _ => p.text.push_bytes(piece)
         }
     }

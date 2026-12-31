@@ -13,7 +13,7 @@ fn reachable(a: App) -> bool { a.ended.is_none() && a.chat.open_now() && a.chat.
 /// The list may take the keyboard.
 fn list_free(a: App) -> bool { reachable(a) && keyboard_free(a) }
 
-fn keyboard_free(a: App) -> bool { a.chat.asked.is_none() && !a.menu.active() && a.offered.is_none() && a.loading == 0 && !a.waiting.open }
+fn keyboard_free(a: App) -> bool { holder(a) == .Prompt && !a.menu.active() && a.loading == 0 }
 
 fn world(a: App) -> queue.World {
     // It must not open under someone who has started to write.
@@ -300,7 +300,14 @@ fn draw_badge(a: App, mut v: tui.View<Msg>) {
     if !count.is_empty() {
         v.row(tui.Box { width: .Fill }) { mut v =>
             v.row(tui.Box {}) { mut v =>
-                v.rich(.{}) { mut v => v.span(" ${label.shorten(count, room)}", styled(a, ink.plain(.Accent))) }
+                let text = label.shorten(count, room)
+                // "[2 queued]" and what follows it.
+                let end = match try std.text.find(text, "]") { .Ok(n) if text.starts_with("[") => n + 1, _ => 0 }
+                v.rich(.{}) { mut v =>
+                    v.span(" ", tui.Style {})
+                    if end > 0 { v.span(" ${text[1..end - 1]} ", styled(a, ink.button(false))) }
+                    v.span(text[end..].clone(), styled(a, ink.plain(.Accent)))
+                }
                 v.on_click(.Counted)
             }
         }

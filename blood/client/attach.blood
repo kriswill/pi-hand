@@ -236,7 +236,7 @@ fn offer_rows(a: App, width: u64) -> Vec<str> {
     out
 }
 
-fn offer_fits(a: App, width: u16, high: u16) -> bool { width >= 42 && offer_rows(a, width.to_u64()).len().to_i64() <= high.to_i64() - 4 }
+fn offer_fits(a: App, width: u16, high: u16) -> bool { width >= 42 && offer_rows(a, width.to_u64()).len().to_i64() <= high.to_i64() - 4 - (badge_rows(a) + edit_rows(a)).to_i64() }
 
 /// Only its own keys answer, and only once all of the path can be seen.
 fn offer_key(mut a: App, ev: terminal.Event) {

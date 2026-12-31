@@ -6,7 +6,7 @@ test "a line above the prompt says how much was copied" {
     hit(mut a, 'c', CTRL)
     copied(mut a, true, sent_copy(a))
     let rows = rows_seen(mut a)
-    assert rows[a.prompt_at - 2] == " ✓ Copied 9 chars to clipboard" && rows[a.prompt_at - 1].starts_with("───")
+    assert rows[a.view.at - 2] == " ✓ Copied 9 chars to clipboard" && rows[a.view.at - 1].starts_with("───")
     assert !rows[29].contains("Copied")
     // It goes by itself, and a small window has it in the status.
     assert seen_at(mut a, 60, 11).lines()[10].contains("✓ Copied 9 chars")
@@ -26,7 +26,7 @@ test "coming back with an image on the clipboard says so once" {
     let _ = on_event(mut a, .Focus(true), [])
     assert peeks_of(a) == 1
     peeked(mut a, .Some("7"))
-    assert rows_seen(mut a)[a.prompt_at - 2] == " Image on clipboard · ctrl+v attaches it"
+    assert rows_seen(mut a)[a.view.at - 2] == " Image on clipboard · ctrl+v attaches it"
     a.now = a.image_until
     let _ = update(mut a, .Alarm)
     assert !seen_at(mut a, 60, 30).contains("Image on clipboard")
@@ -68,4 +68,14 @@ test "looking for an image cannot go around in circles, and a failed look change
 test "an answer of the terminal in the middle of a paste is no part of it" {
     let s = sift(std.bytes.of_str("ab\x1b[?30001;0$$yc"))
     assert s.marks.len() == 1 && s.marks[0] == 30_001 && std.text.from_utf8_lossy(s.plain.view_of()) == "abc"
+}
+
+test "the question that opens in the middle of a paste hears the terminal's answer in it" {
+    let a = with_prompt("")?
+    a.gate.shut(5, a.now)
+    let _ = ask_gates(mut a)
+    let mark = marks_in(mut a)[0]
+    let _ = on_event(mut a, .Paste(std.bytes.Span { off: 0, len: 0 }), std.bytes.of_str(""))
+    let _ = take_piece(mut a, std.bytes.of_str("ab\x1b[?$mark;0$$yc"), true)
+    assert a.gate.drawn.is_some() && a.gate.patience == SLOW && a.editor.text() == "abc"
 }

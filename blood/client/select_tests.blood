@@ -71,10 +71,10 @@ test "Shift and the page keys select by what is in view, and scroll where there 
     hit(mut a, terminal.KEY_PAGE_DOWN, SHIFT)
     assert chosen_text(a) == ""
     for i in 0..9 { hit(mut a, terminal.KEY_PAGE_UP, SHIFT) }
-    assert chosen_text(a) == a.editor.text() && rows_seen(mut a)[a.prompt_at].starts_with("› line 1")
+    assert chosen_text(a) == a.editor.text() && rows_seen(mut a)[a.view.at].starts_with("› line 1")
     set_prompt(mut a, "")
     hit(mut a, terminal.KEY_PAGE_UP, SHIFT)
-    assert a.anchor is .None
+    assert a.view.anchor is .None
 }
 
 test "typing, pasting and deleting take the place of the selection, as one step to undo" {
@@ -166,7 +166,7 @@ test "a word can be deleted, and Command does what it does on a Mac" {
 
 test "the mouse puts the cursor somewhere, and selects by letters, words and lines" {
     let a = with_prompt("one two\nthree four")?
-    let y = a.prompt_at
+    let y = a.view.at
     mouse_at(mut a, terminal.MOUSE_PRESS, 6, y)
     mouse_at(mut a, terminal.MOUSE_RELEASE, 6, y)
     assert a.editor.caret() == 4 && chosen_text(a) == ""
@@ -200,31 +200,31 @@ test "the mouse puts the cursor somewhere, and selects by letters, words and lin
 
 test "dragging beyond a long prompt goes on through it, and a click does not move the view" {
     let a = with_long_prompt()?
-    for i in 0..3 { wheel(mut a, true, a.prompt_at) }
-    let top = rows_seen(mut a)[a.prompt_at].clone()
-    mouse_at(mut a, terminal.MOUSE_PRESS, 7, a.prompt_at + 4)
-    assert rows_seen(mut a)[a.prompt_at] == top
+    for i in 0..3 { wheel(mut a, true, a.view.at) }
+    let top = rows_seen(mut a)[a.view.at].clone()
+    mouse_at(mut a, terminal.MOUSE_PRESS, 7, a.view.at + 4)
+    assert rows_seen(mut a)[a.view.at] == top
     for i in 0..5u64 {
-        mouse_at(mut a, terminal.MOUSE_DRAG, 2 + i % 2, a.prompt_at - 1)
+        mouse_at(mut a, terminal.MOUSE_DRAG, 2 + i % 2, a.view.at - 1)
         let _ = rows_seen(mut a)
     }
-    assert rows_seen(mut a)[a.prompt_at] != top && chosen_text(a).starts_with("line 17\n") && chosen_text(a).ends_with("\nline 2")
+    assert rows_seen(mut a)[a.view.at] != top && chosen_text(a).starts_with("line 17\n") && chosen_text(a).ends_with("\nline 2")
     // On its bar, a press is not for the text.
     mouse_at(mut a, terminal.MOUSE_RELEASE, 2, 0)
     let caret = a.editor.caret()
-    mouse_at(mut a, terminal.MOUSE_PRESS, 59, a.prompt_at + 9)
-    assert a.editor.caret() == caret && !a.pick.held
+    mouse_at(mut a, terminal.MOUSE_PRESS, 59, a.view.at + 9)
+    assert a.editor.caret() == caret && !a.view.pick.held
 }
 
 test "wide letters and a command select like others, and nothing is selected under a question" {
     let a = with_prompt("日本 go")?
-    let y = a.prompt_at
+    let y = a.view.at
     mouse_at(mut a, terminal.MOUSE_PRESS, 5, y)
     mouse_at(mut a, terminal.MOUSE_DRAG, 7, y)
     assert chosen_text(a) == "本 g"
     let b = with_prompt("!ls -la")?
-    mouse_at(mut b, terminal.MOUSE_PRESS, 1, b.prompt_at)
-    mouse_at(mut b, terminal.MOUSE_DRAG, 2, b.prompt_at)
+    mouse_at(mut b, terminal.MOUSE_PRESS, 1, b.view.at)
+    mouse_at(mut b, terminal.MOUSE_DRAG, 2, b.view.at)
     assert chosen_text(b) == "ls"
     asks(mut b, "input", "\"title\":\"Name?\"")?
     assert marked(b).is_none()
@@ -245,7 +245,7 @@ test "Ctrl and Shift by themselves, as some terminals report them, leave the sel
 
 test "a drag ends with the text that it was in" {
     let a = with_prompt("hello world")?
-    let y = a.prompt_at
+    let y = a.view.at
     mouse_at(mut a, terminal.MOUSE_PRESS, 12, y)
     for i in 0..3 { hit(mut a, terminal.KEY_BACKSPACE, 0) }
     mouse_at(mut a, terminal.MOUSE_DRAG, 4, y)
@@ -255,7 +255,7 @@ test "a drag ends with the text that it was in" {
     mouse_at(mut a, terminal.MOUSE_PRESS, 6, y)
     asks(mut a, "input", "\"title\":\"Name?\"")?
     mouse_at(mut a, terminal.MOUSE_RELEASE, 6, y)
-    assert !a.pick.held
+    assert !a.view.pick.held
     a.chat.asked = .None
     mouse_at(mut a, terminal.MOUSE_PRESS, 6, y)
     set_prompt(mut a, "hi")
@@ -301,14 +301,14 @@ test "deleting a word leaves a picture its keys, and undo comes back to where it
 
 test "the view goes back to the cursor for good, and a lost release does not hold the bar" {
     let a = with_long_prompt()?
-    wheel(mut a, true, a.prompt_at)
+    wheel(mut a, true, a.view.at)
     hit(mut a, terminal.KEY_HOME, CTRL)
     hit(mut a, terminal.KEY_END, CTRL)
-    assert rows_seen(mut a)[a.prompt_at].starts_with("› line 31")
-    mouse_at(mut a, terminal.MOUSE_PRESS, 59, a.prompt_at + 9)
-    mouse_at(mut a, terminal.MOUSE_PRESS, 4, a.prompt_at + 2)
-    mouse_at(mut a, terminal.MOUSE_DRAG, 6, a.prompt_at + 2)
-    assert chosen_text(a) == "ne " && a.prompt_held == false
+    assert rows_seen(mut a)[a.view.at].starts_with("› line 31")
+    mouse_at(mut a, terminal.MOUSE_PRESS, 59, a.view.at + 9)
+    mouse_at(mut a, terminal.MOUSE_PRESS, 4, a.view.at + 2)
+    mouse_at(mut a, terminal.MOUSE_DRAG, 6, a.view.at + 2)
+    assert chosen_text(a) == "ne " && a.view.held == false
 }
 
 test "Ctrl+Z undoes from a popup too, and a late paste takes the place of the selection" {

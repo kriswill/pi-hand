@@ -54,7 +54,7 @@ fn step_back(mut s: tui.TextInputState, redo: bool) -> bool {
 }
 
 /// Whether Ctrl+Z has something to undo here. If not, it stops the client, except on Windows.
-fn can_undo(a: App) -> bool { at_prompt(a) && (a.editor.undo_len() > 0 || (a.just_staged && !a.chat.staged.is_empty())) }
+fn can_undo(a: App) -> bool { at_prompt(a) && (a.editor.undo_len() > 0 || (a.just_staged && !a.chat.staged.is_empty() && !a.menu.choosing())) }
 
 fn undoes(ev: terminal.Event) -> bool { is_chord(ev, 'z', terminal.MOD_CTRL) || is_chord(ev, 'z', terminal.MOD_SUPER) || is_chord(ev, '-', terminal.MOD_CTRL) || is_chord(ev, '_', terminal.MOD_CTRL) }
 
@@ -65,20 +65,20 @@ fn history_key(mut a: App, ev: terminal.Event) -> bool {
     if !redo && !undoes(ev) { return false }
     if !redo && a.just_staged && !a.chat.staged.is_empty() && !a.menu.choosing() {
         unstage_last(mut a)
-        a.undone = a.editor.undo_len() == 0
+        a.view.undone = a.editor.undo_len() == 0
         return true
     }
     if !step_back(mut a.editor, redo) { return true }
-    a.anchor = .None
+    a.view.anchor = .None
     edited(mut a, false)
-    a.undone = !redo && a.editor.undo_len() == 0
+    a.view.undone = !redo && a.editor.undo_len() == 0
     true
 }
 
 /// Ctrl+Z where nothing is left to undo. Pressed once too often, it must not stop the client.
 fn stop_key(mut a: App, kind: u8) -> tui.Action {
     if kind != terminal.KEY_PRESS { return .None }
-    if at_prompt(a) && std.mem.replace(mut a.undone, false) {
+    if at_prompt(a) && std.mem.replace(mut a.view.undone, false) {
         a.chat.hint = "Nothing left to undo · Ctrl+Z again suspends"
         return .Redraw
     }

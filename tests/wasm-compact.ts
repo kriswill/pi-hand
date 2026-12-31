@@ -104,7 +104,7 @@ async function succeeds(terminal: NativeTerminal) {
   await waitFor("Compacting…");
   await until(() => summaries.length === 1, "a summary request");
   await enter(terminal, "HELD");
-  await waitFor("[1 queued here] · held · Pi is compacting");
+  await waitFor(" 1 queued here  · held · Pi is compacting");
   await Bun.sleep(300);
   assert.equal(prompts.length, 2, "the prompt waits");
   release();
@@ -133,10 +133,10 @@ async function recovers(terminal: NativeTerminal) {
   await enter(terminal, "/compact");
   await until(() => summaries.length === 2, "a second summary");
   await enter(terminal, "LATER");
-  await waitFor("[1 queued here] · held · Pi is compacting");
+  await waitFor(" 1 queued here  · held · Pi is compacting");
   keys("Escape");
   await waitFor("Compaction cancelled");
-  await waitFor("[1 queued here] · wait for your next prompt");
+  await waitFor(" 1 queued here  · wait for your next prompt");
   release();
   assert.equal(compactions("recover.jsonl"), 0);
   assert.equal(prompts.length, 2, "the prompt still waits");

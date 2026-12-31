@@ -242,7 +242,7 @@ pub fn App.places_late(a: App) -> bool { !a.chat.partial.is_empty() && !a.pictur
 pub fn place_pictures(mut a: App) {
     if !a.canvas.kitty || a.width == 0 { return }
     if a.sent.is_empty() && a.pictures.is_empty() { return }
-    arrange(mut a, a.width, a.height)
+    let _ = arrange(mut a, a.width, a.height)
     let out = std.bytes.Bytes.new()
     let kept: Vec<Sent> = []
     let seen = spots(a)

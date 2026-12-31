@@ -133,3 +133,13 @@ test "another paste after one that was left is text too" {
         assert a.chat.outbox.is_empty() && a.editor.text() == "one\ntwo" && a.paste_left == !ends
     }
 }
+
+test "a paste that began while nothing had the keys does not go to a question that opens" {
+    let a = ready()?
+    a.waiting.adrift = true
+    let _ = take_piece(mut a, b"secret ", false)
+    asks(mut a, "input", "\"title\":\"Name?\"")?
+    a.readable = true
+    let _ = take_piece(mut a, b"words", true)
+    assert a.answer.is_empty() && a.editor.is_empty() && a.pasting.is_none()
+}

@@ -9,6 +9,7 @@ import {
 import type { JsonObject } from "../src/values.ts";
 import { sections } from "../tui/sections.ts";
 import type { Mark } from "../tui/copy.ts";
+import { codeStays } from "./wasm-code-copies.ts";
 import { callCases } from "./wasm-calls.ts";
 import { colorCases } from "./wasm-colors.ts";
 import { historyCases } from "./wasm-history.ts";
@@ -172,6 +173,7 @@ function copies(count: number) {
   }
 }
 copies(20_000);
+codeStays(12_000);
 console.log(
   `Reading: ${cases.length} replies, commands and colours are alike in both clients.`,
 );

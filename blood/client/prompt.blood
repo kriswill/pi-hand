@@ -27,7 +27,7 @@ fn draw_prompt(mut a: App, mut v: tui.View<Msg>, rows: u16) {
     let wrapped = field.wrap(a.editor.text(), field_room(room))
     let top = prompt_first(a, wrapped, rows.to_u64())
     let more = wrapped.len() > rows.to_u64() && prompt_overflows(a)
-    a.prompt_top = top
+    a.view.top = top
     if frame_rows(a.height) > 1 { border_across(a, mut v, if shell { .Shell } else { .Dim }, true, top) }
     // The cursor stands before the hint, not on its first letter.
     let hint = if !a.chat.ready { "" } else if refuses(a) { "" } else if a.chat.running { " Write to the model; it reads this before its next step" } else if a.chat.compacting() { " Write the next prompt; it is sent after the compaction" } else if a.chat.busy() { "" } else if a.menu.choosing() { " Type to filter" } else if a.chat.commanding() { " Ask anything · / commands · @ files" } else { " Ask anything · / commands · @ files · ? keys" }
@@ -40,7 +40,7 @@ fn draw_prompt(mut a: App, mut v: tui.View<Msg>, rows: u16) {
             let plain = styled(a, ink.plain(.Text))
             draw_rows(mut v, a.editor.text(), wrapped, top, rows.to_u64(), from, to, plain, if a.mono { tui.Style { reverse: true } } else { tui.Style { background: painted(a.palette.selection()), ..plain } })
         } else {
-            draw_text(mut v, "prompt", a.editor, hint, room, rows.to_u64(), mut a.prompt_top)
+            draw_text(mut v, "prompt", a.editor, hint, room, rows.to_u64(), mut a.view.top)
         }
         if more { draw_prompt_bar(a, mut v, wrapped.len(), rows.to_u64(), top) }
     }
@@ -149,10 +149,10 @@ fn columns_of_keys(width: u64) -> u64 { std.num.clamp(width / 31, 1, 3) }
 
 /// The rows of the list of keys, if it is open and the window has room for it.
 fn key_rows(a: App, width: u64, height: u64) -> u64 {
-    if !a.shows_keys || !a.editor.is_empty() || a.menu.active() || beside_chat(a) || a.offered.is_some() { return 0 }
+    if !a.shows_keys || !a.editor.is_empty() || a.menu.active() || beside_chat(a) || a.offered.is_some() || a.waiting.open { return 0 }
     let n = shortcuts(a).len()
     let columns = columns_of_keys(width)
-    std.num.min((n + columns - 1) / columns, less(height, usual_rows(a, height.to_u16()) + working_rows(a, height.to_u16()) + badge_rows(a) + notice_rows(a, height.to_u16()) + foot_rows(height.to_u16()) + 1))
+    std.num.min((n + columns - 1) / columns, less(height, usual_rows(a, height.to_u16()) + passing_rows(a, width.to_u16(), height.to_u16()) + foot_rows(height.to_u16()) + 1))
 }
 
 fn draw_keys(a: App, mut v: tui.View<Msg>, rows: u64) {

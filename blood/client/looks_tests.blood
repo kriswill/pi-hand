@@ -765,7 +765,7 @@ test "a line parts what has opened below the prompt from the status" {
         let seen = seen_at(mut a, 80, 24).split("\n")
         assert seen[22].starts_with("────") && !seen[21].starts_with("────") && seen[23].starts_with("  m ")
         // The mouse still finds the prompt.
-        assert seen[a.prompt_at].starts_with("›")
+        assert seen[a.view.at].starts_with("›")
         let _ = tap(mut a, terminal.KEY_ESCAPE)
     }
     // Every size has its status in the last row, with and without the line.

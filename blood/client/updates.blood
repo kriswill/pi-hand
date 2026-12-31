@@ -19,7 +19,7 @@ fn newer_line(target: str, width: u64) -> str {
 
 /// Only while nothing else goes on, and if there is room.
 fn newer_rows(a: App, width: u16, height: u16) -> u64 {
-    if a.newer.is_empty() || a.chat.working() || !a.chat.ready || a.ended.is_some() || a.menu.active() || beside_chat(a) || height < 12 || width < 14 { 0 } else { 1 }
+    if a.newer.is_empty() || a.chat.working() || !a.chat.ready || a.ended.is_some() || a.menu.active() || beside_chat(a) || a.offered.is_some() || height < 12 || width < 14 { 0 } else { 1 }
 }
 
 fn draw_newer(a: App, mut v: tui.View<Msg>) {

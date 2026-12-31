@@ -22,12 +22,7 @@ const HELD: u8 = 63
 /// Shift, Ctrl and the like by themselves, which some terminals report as keys.
 fn is_modifier(code: u32) -> bool { (code >= 57358 && code <= 57360) || (code >= 57441 && code <= 57454) }
 
-/// Whether keys and clicks are for the prompt itself, perhaps after a popup that they close.
-fn at_prompt(a: App) -> bool { a.chat.asked.is_none() && !a.waiting.open && !a.waiting.adrift && a.offered.is_none() }
-
-fn in_prompt(a: App) -> bool { at_prompt(a) && a.menu.mode != .Popup }
-
-fn anchored(a: App) -> Option<u64> { if a.anchor is .Some(x) && x.rev == a.editor.rev() && x.len == a.editor.text().len() { .Some(x.at) } else { .None } }
+fn anchored(a: App) -> Option<u64> { if a.view.anchor is .Some(x) && x.rev == a.editor.rev() && x.len == a.editor.text().len() { .Some(x.at) } else { .None } }
 
 /// What is selected, if that is anything.
 fn marked(a: App) -> Option<(u64, u64)> { if in_prompt(a) { selected_text(a) } else { .None } }
@@ -39,7 +34,7 @@ fn selected_text(a: App) -> Option<(u64, u64)> {
     if at == caret { .None } else { .Some((std.num.min(at, caret), std.num.max(at, caret))) }
 }
 
-fn anchor_at(mut a: App, at: u64) { a.anchor = .Some(Anchor { at, rev: a.editor.rev(), len: a.editor.text().len() }) }
+fn anchor_at(mut a: App, at: u64) { a.view.anchor = .Some(Anchor { at, rev: a.editor.rev(), len: a.editor.text().len() }) }
 
 /// Blood's field has no way to say where the cursor goes, only keys: first by lines, then by
 /// words, and by letters for the rest.
@@ -108,10 +103,10 @@ fn motion_key(mut a: App, code: u32, held: u8) -> bool {
         // ← and → only end it.
         if code == terminal.KEY_UP || code == terminal.KEY_DOWN { go_row(mut a, back) }
     } else if !far || a.editor.is_empty() || !go(mut a, code, held) {
-        a.anchor = .None
+        a.view.anchor = .None
         return false
     }
-    a.anchor = .None
+    a.view.anchor = .None
     look(mut a, false)
     true
 }
@@ -119,7 +114,7 @@ fn motion_key(mut a: App, code: u32, held: u8) -> bool {
 /// Puts text where the selection is, or the cursor. One step to undo.
 fn put_text(mut a: App, text: str) -> bool {
     let .Some(m) = selected_text(a) else { return a.editor.insert(text) }
-    a.anchor = .None
+    a.view.anchor = .None
     // The same text again is no change for Blood, but the cursor goes behind it.
     if !a.editor.replace_range(m.0, m.1, text) { go_to(mut a.editor, m.1) }
     true
@@ -192,7 +187,7 @@ fn edit_key(mut a: App, ev: terminal.Event) -> bool {
     let held = mods & HELD
     if marked(a) is .Some(m) {
         if code == terminal.KEY_ESCAPE && held == 0 {
-            a.anchor = .None
+            a.view.anchor = .None
             return true
         }
         let cuts = cuts_text(ev)
@@ -203,7 +198,7 @@ fn edit_key(mut a: App, ev: terminal.Event) -> bool {
                 edited(mut a, false)
             }
             // Then Ctrl+C has its usual meaning again.
-            a.anchor = .None
+            a.view.anchor = .None
             return true
         }
     }
@@ -225,32 +220,32 @@ fn letter_under(a: App, col: u64, row: u64) -> (u64, u64) {
     let wrapped = field.wrap(text, field_room(prompt_room(a, a.width)))
     let (_, rows) = prompt_size(a)
     let top = prompt_first(a, wrapped, rows)
-    let i = if row < a.prompt_at { less(top, 1) } else { std.num.min(top + std.num.min(row - a.prompt_at, rows), less(wrapped.len(), 1)) }
+    let i = if row < a.view.at { less(top, 1) } else { std.num.min(top + std.num.min(row - a.view.at, rows), less(wrapped.len(), 1)) }
     field.letter_at(text, wrapped[i], less(col, if in_shell(a) { 0 } else { 2 }))
 }
 
 /// The mouse in the text of the prompt. False if this was for something else.
 fn pick_mouse(mut a: App, kind: u8, button: u8, col: u64, row: u64) -> bool {
-    if kind == terminal.MOUSE_PRESS { a.pick.held = false }
+    if kind == terminal.MOUSE_PRESS { a.view.pick.held = false }
     if !in_prompt(a) || a.editor.is_empty() { return false }
-    if kind == terminal.MOUSE_PRESS && button == 0 && row >= a.prompt_at && row < a.prompt_at + editor_rows(a, a.height) {
+    if kind == terminal.MOUSE_PRESS && button == 0 && row >= a.view.at && row < a.view.at + editor_rows(a, a.height) {
         let (from, to) = letter_under(a, col, row)
-        let p = a.pick
+        let p = a.view.pick
         let clicks = if a.now < p.until && p.col == col && p.row == row { p.clicks % 3 + 1 } else { 1 }
         let text = a.editor.text()
         let of = if clicks == 1 { (from, to) } else if clicks == 2 { field.word_at(text, from) } else { field.line_at(text, from) }
-        a.pick = Pick { held: true, moved: false, col, row, clicks, until: a.now + DOUBLE, from: of.0, to: of.1, rev: a.editor.rev(), len: text.len() }
+        a.view.pick = Pick { held: true, moved: false, col, row, clicks, until: a.now + DOUBLE, from: of.0, to: of.1, rev: a.editor.rev(), len: text.len() }
         go_to(mut a.editor, if clicks == 1 { from } else { of.1 })
-        a.anchor = .None
+        a.view.anchor = .None
         if clicks > 1 { anchor_at(mut a, of.0) }
         look(mut a, false)
         return true
     }
-    if kind != terminal.MOUSE_DRAG || !a.pick.held { return false }
-    let p = a.pick
+    if kind != terminal.MOUSE_DRAG || !a.view.pick.held { return false }
+    let p = a.view.pick
     if p.rev != a.editor.rev() || p.len != a.editor.text().len() { return false }
     if !p.moved && p.col == col && p.row == row { return true }
-    a.pick.moved = true
+    a.view.pick.moved = true
     // The letters at both ends are in it, as where a terminal selects.
     let (from, to) = letter_under(a, col, row)
     let ahead = from >= p.from

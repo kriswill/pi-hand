@@ -49,31 +49,15 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Sessions { saved } => listed(mut a, saved)
         .Providers { found } => offer_providers(mut a, found)
         .Updates { asked, said } => updates_arrived(mut a, asked, said)
-        // Pi stopped waiting too.
         .Alarm => {
             let beat = a.beat_at != 0 && a.now >= a.beat_at
-            let due = (a.deadline != 0 && a.now >= a.deadline) || (a.resting_at != 0 && a.now >= a.resting_at) || (a.copied_until != 0 && a.now >= a.copied_until) || (a.studio_until != 0 && a.now >= a.studio_until) || (a.image_until != 0 && a.now >= a.image_until) || stalled(a)
             if std.mem.replace(mut a.overwritten, false) { a.placed_again = true }
             // Only pictures wait for it. Another frame would write over them again.
-            if !due && !a.resized {
+            if !is_due(a) && !a.resized {
                 a.beating = beat
                 return if beat { .Redraw } else { .None }
             }
-            if a.deadline != 0 && a.now >= a.deadline {
-                if in_studio(a) { a.studio.rest() }
-                a.chat.asked = .None
-                close_question(mut a)
-            }
-            if a.resting_at != 0 && a.now >= a.resting_at {
-                a.resting_at = 0
-                a.placed_again = true
-            }
-            if a.studio_until != 0 && a.now >= a.studio_until { a.studio_until = 0 }
-            if a.now >= a.image_until { a.image_until = 0 }
-            if a.copied_until != 0 && a.now >= a.copied_until {
-                a.copied = .None
-                a.copied_until = 0
-            }
+            expire(mut a)
         }
         .Resumed => {
             ask_gates_again(mut a)
@@ -91,8 +75,8 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Waiting { what } => list_press(mut a, what)
         .Counted => review(mut a, true)
         // The model's question goes out with Enter, like in today's client.
-        // A click on trust can be as early as a key.
-        .Answered { option } => if !a.trusting.is_empty() && !a.gate.opens(a.now) { return .Redraw } else if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
+        // A click can be as early as a key.
+        .Answered { option } => if !beside_chat(a) && !a.gate.opens(a.now) { return .Redraw } else if a.readable && a.chat.asked.is_some() { if beside_chat(a) { a.picked = .Some(option) } else { answer_question(mut a, .Some(option)) } }
         .Picked { item } => if a.menu.mode == .Popup { if a.menu.has(item) { popped(mut a, item) } } else if a.menu.mode == .Files && a.menu.has(item) && !reading(a.finder) { take(mut a, item) }
     }
     if !a.chat.returned.is_empty() {
@@ -187,7 +171,7 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     }
     let next = heard(mut a, ev, rx)
     // The cursor may come back to where it was, but the user has gone on.
-    if !looks_around(a) { a.prompt_look = .None }
+    if !looks_around(a) { a.view.look = .None }
     next
 }
 
@@ -219,26 +203,27 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     // Held, it would close one thing after another, and then the client.
     if ev is .Key { kind, .. } && kind == terminal.KEY_REPEAT && tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) { return .Redraw }
     // The list and the prompt have it for undoing. On Windows nothing stops.
-    if !a.windows && !a.waiting.open && !can_undo(a) && ev is .Key { kind, .. } && tui.matches_chord(tui.chord('z', terminal.MOD_CTRL), ev) {
+    if !a.windows && holder(a) != .Waiting && !can_undo(a) && ev is .Key { kind, .. } && tui.matches_chord(tui.chord('z', terminal.MOD_CTRL), ev) {
         return stop_key(mut a, kind)
     }
     // Whatever is open now, the mouse holds nothing in the prompt any more.
     if ev is .Mouse { kind, .. } && kind == terminal.MOUSE_RELEASE {
-        a.pick.held = false
-        a.prompt_held = false
+        a.view.pick.held = false
+        a.view.held = false
     }
     if beside_chat(a) && scrolled(mut a, ev) { return .Redraw }
     let held = a.waiting.escape_down
     if ev is .Key { code, kind, .. } { heed_held(mut a, code, kind) }
     // The next page of the Studio is on its way.
-    if lingers(a) && (ev is .Key { .. } | .Paste(_) | .Mouse { .. }) { return .Redraw }
-    if a.chat.asked.is_some() {
+    let has = holder(a)
+    if has == .Leaving && (ev is .Key { .. } | .Paste(_) | .Mouse { .. }) { return .Redraw }
+    if has == .Studio || has == .Question {
         if ev is .Key { code, kind, .. } && code == terminal.KEY_ESCAPE && a.trusting.is_empty() {
             // One press acts on one surface.
             if kind == terminal.KEY_REPEAT || held { return .Redraw }
             if kind == terminal.KEY_PRESS && (a.waiting.open || a.queue.total() > 0) { a.waiting.used_escape() }
         }
-        if in_studio(a) { return studio_event(mut a, ev, rx) }
+        if has == .Studio { return studio_event(mut a, ev, rx) }
         return match ev {
             // Ctrl+C is no answer either. The runtime would quit on None.
             .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0, kind) } else { question_key(mut a, code, mods, kind) }
@@ -252,7 +237,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         }
     }
     if ev is .Paste(_) | .Key { .. } { a.touched = a.now }
-    if a.waiting.adrift {
+    if has == .Moved {
         if ev is .Mouse { .. } { return if scrolled(mut a, ev) { .Redraw } else { .None } }
         if ev is .Key { code, kind, .. } && code == terminal.KEY_ESCAPE && kind == terminal.KEY_PRESS && !held {
             a.waiting.adrift = false
@@ -260,7 +245,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         }
         return .Redraw
     }
-    if a.waiting.open {
+    if has == .Waiting {
         match ev {
             .Key { kind, .. } => if kind != terminal.KEY_RELEASE { list_key(mut a, ev) }
             .Paste(span) => if a.waiting.editing { let _ = a.waiting.field.paste(pasted_text(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()])) }
@@ -276,7 +261,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         if takes_pictures(a) { from_clipboard(mut a) }
         return .Redraw
     }
-    if a.offered.is_some() {
+    if has == .Picture {
         if ev is .Key { kind, .. } && kind != terminal.KEY_RELEASE { offer_key(mut a, ev) }
         return .Redraw
     }
@@ -461,7 +446,7 @@ fn press(mut a: App, code: u32) -> tui.Action {
 
 /// A key for the prompt itself.
 fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
-    a.anchor = .None
+    a.view.anchor = .None
     if step_row(mut a.editor, code, mods, prompt_room(a, a.width)) {
         look(mut a, false)
         return .Redraw
@@ -482,7 +467,7 @@ fn typed(mut a: App, code: u32, mods: u8, kind: u8) -> tui.Action {
 fn edited(mut a: App, by_key: bool) {
     a.shows_keys = false
     a.just_staged = false
-    a.undone = false
+    a.view.undone = false
     a.chat.hint = ""
     a.waiting.note = ""
     if a.editor.is_empty() { a.waiting.recalled = .None }

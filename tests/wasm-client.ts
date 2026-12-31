@@ -123,7 +123,7 @@ try {
   terminal.keys("wait", "Enter");
   await terminal.waitFor("esc to interrupt");
   terminal.keys("later", "Enter");
-  await terminal.waitFor("[1 queued] ↑ review");
+  await terminal.waitFor(" 1 queued  ↑ review");
   terminal.keys("Escape");
   await terminal.waitFor("Interrupted");
   await terminal.waitFor("wait for your next prompt · ↑ review");

@@ -40,8 +40,8 @@ fn notice(a: App) -> str {
     if a.now < a.image_until && in_prompt(a) && takes_pictures(a) { "Image on clipboard · ctrl+v attaches it" } else { "" }
 }
 
-/// A small window has it in the status, and so has one with a question, which needs its rows.
-fn notice_rows(a: App, height: u16) -> u64 { if height < 12 || beside_chat(a) || notice(a).is_empty() { 0 } else { 1 } }
+/// A small window has it in the status, and so has a question, which needs its rows.
+fn notice_rows(a: App, height: u16) -> u64 { if height < 12 || beside_chat(a) || a.offered.is_some() || notice(a).is_empty() { 0 } else { 1 } }
 
 fn draw_notice(a: App, mut v: tui.View<Msg>) {
     if notice_rows(a, v.height()) == 0 { return }

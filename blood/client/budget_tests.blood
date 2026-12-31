@@ -1,0 +1,74 @@
+/// Everything on the screen together never needs more rows than the window has. The status is
+/// the last row, or the line about a newer version below it.
+namespace client
+
+/// What the last row says instead, or nothing if it is as it should be.
+fn lost_status(mut a: App, w: u16, h: u16, what: str) -> str {
+    let row = last_row(mut a, w, h)
+    let newer = newer_rows(a, w, h) > 0
+    if (if newer { row.contains("/update") } else { what.split("|").any({ x => row.contains(x) }) }) { "" } else { " ${w}x$h" }
+}
+
+/// Everything that can stand above the prompt for a while.
+fn with_company(mut a: App, which: u64) {
+    if which & 1 != 0 { a.newer = "9.9.9" }
+    if which & 2 != 0 {
+        a.motion = true
+        a.playing = .Some(Playing { number: 7, edit: stage.Edit { model: false, before: 90_000, after: 10_000, window: 200_000 }, since: a.now })
+    }
+    if which & 8 != 0 { stage(mut a, dot("x.png")) }
+    if which & 4 != 0 {
+        a.copied = .Some(Copied { unit: 9999, source: 0, name: "selection" })
+        a.copy_ok = true
+        a.copy_size = 5
+    }
+}
+
+test "the status stays in every window, whatever else is there" {
+    let bad = ""
+    for which in 0..16u64 {
+        for (name, key) in [("keys", "?"), ("commands", "/")] {
+            let a = ready()?
+            with_company(mut a, which)
+            type_in(mut a, key)
+            for h in 12..32u16 { for w in [61u16, 80, 100] {
+                let lost = lost_status(mut a, w, h, "context")
+                if !lost.is_empty() { bad.push("\n$name $which:$lost") }
+            } }
+        }
+        let e = ready()?
+        with_company(mut e, which)
+        type_in(mut e, "/theme")
+        let _ = tap(mut e, terminal.KEY_ENTER)
+        assert e.menu.choosing()
+        for h in 12..32u16 {
+            let lost = lost_status(mut e, 80, h, "context|Copied")
+            if !lost.is_empty() { bad.push("\nfilter $which:$lost") }
+        }
+        let b = listed_two()?
+        b.shows_keys = true
+        with_company(mut b, which)
+        for h in 12..32u16 {
+            let lost = lost_status(mut b, 80, h, "context|Copied")
+            if !lost.is_empty() { bad.push("\nlist $which:$lost") }
+        }
+        for busy in [false, true] {
+            let c = if busy { running()? } else { ready()? }
+            with_company(mut c, which)
+            c.playing = .None
+            asks(mut c, "select", "\"title\":\"pi-hand:question-v1\",\"options\":[\"t\",\"{\\\"text\\\":\\\"Which?\\\",\\\"choices\\\":[\\\"A1\\\",\\\"B2\\\",\\\"C3\\\",\\\"D4\\\",\\\"E5\\\"]}\"]")?
+            for h in 8..32u16 {
+                let lost = lost_status(mut c, 80, h, "The model waits|Copied|Resize")
+                if !lost.is_empty() { bad.push("\nquestion $busy $which:$lost") }
+            }
+            let d = if busy { running()? } else { ready()? }
+            with_company(mut d, which)
+            d.offered = .Some(Offered { path: "/a b.png", raw: "/a b.png", look: false })
+            for h in 8..32u16 {
+                let lost = lost_status(mut d, 80, h, "Nothing is opened|Copied")
+                if !lost.is_empty() { bad.push("\noffer $busy $which:$lost") }
+            }
+        }
+    }
+    assert bad == ""
+}
