@@ -1,5 +1,5 @@
-// Checks blood/ and builds tui/hand.wasm and wasm/. Run it inside the devenv shell. The
-// modules are the same to the byte on every system.
+// Checks blood/ and builds tui/hand.wasm and wasm/. Run it inside the devenv shell. With
+// its clang the modules are the same to the byte on macOS and Linux.
 // --check builds the same way but only compares the result with the checkout.
 // --modules does only that, without tests: the commit hook runs it.
 import { createHash } from "node:crypto";

@@ -222,64 +222,49 @@ jobs:
         if: ${{ !cancelled() }}
         run: bun tests/native-context.ts "$env:RUNNER_TEMP\pi-hand-native.exe"
       # A trial: the same client inside Bun and Node, instead of a program for each platform.
-      - name: Build the client as WebAssembly
-        if: ${{ !cancelled() }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $PSNativeCommandUseErrorActionPreference = $true
-          $env:BLOOD_WASM_LD = Join-Path (Split-Path (Get-Command clang).Source) 'wasm-ld.exe'
-          $out = Join-Path $env:RUNNER_TEMP 'wasm'
-          New-Item -ItemType Directory $out | Out-Null
-          $build = '--release', '--opt', 'z', '--target', 'wasm32-unknown-unknown', '--emit', 'cdylib', '-o'
-          blood build wasm_client.client_open @build "$out\client.wasm"
-          blood build wasm_pictures.pictures_draw @build "$out\pictures.wasm"
-          blood build wasm_sessions.scan_open @build "$out\sessions.wasm"
-          foreach ($name in 'client', 'pictures', 'sessions') {
-            $hashes = "$out\$name.wasm", "wasm\$name.wasm" | ForEach-Object { (Get-FileHash $_).Hash }
-            if ($hashes[0] -ne $hashes[1]) { throw "wasm/$name.wasm is stale, or not the same on Windows: $hashes" }
-          }
+      # With the committed modules. `bun run blood:check` compares those with their sources.
       - name: Hold a conversation in Bun and Node
         if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          bun tests/native-client.ts "wasm:$env:RUNNER_TEMP\wasm"
-          bun tests/native-client.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+          bun tests/native-client.ts wasm
+          bun tests/native-client.ts wasm-node
       - name: Survive a failing Pi in Bun and Node
         if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          bun tests/native-failures.ts "wasm:$env:RUNNER_TEMP\wasm"
-          bun tests/native-failures.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+          bun tests/native-failures.ts wasm
+          bun tests/native-failures.ts wasm-node
       - name: Fork, resume and find files in Bun and Node
         if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          bun tests/native-sessions.ts "wasm:$env:RUNNER_TEMP\wasm"
-          bun tests/native-sessions.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+          bun tests/native-sessions.ts wasm
+          bun tests/native-sessions.ts wasm-node
       - name: Settings, sign-in and resuming in Bun and Node
         if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          bun tests/native-launch.ts "wasm:$env:RUNNER_TEMP\wasm"
-          bun tests/native-launch.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+          bun tests/native-launch.ts wasm
+          bun tests/native-launch.ts wasm-node
       - name: Models, questions, commands and pictures in Bun and Node
         if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          bun tests/native-inputs.ts "wasm:$env:RUNNER_TEMP\wasm"
-          bun tests/native-inputs.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+          bun tests/native-inputs.ts wasm
+          bun tests/native-inputs.ts wasm-node
       - name: Edit the context in Bun and Node
         if: ${{ !cancelled() }}
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $true
-          bun tests/native-context.ts "wasm:$env:RUNNER_TEMP\wasm"
-          bun tests/native-context.ts "wasm-node:$env:RUNNER_TEMP\wasm"
+          bun tests/native-context.ts wasm
+          bun tests/native-context.ts wasm-node
       - name: Drive the client in blootty
         if: ${{ !cancelled() }}
         run: bun tests/native-blootty.ts "$env:RUNNER_TEMP\pi-hand-native.exe"

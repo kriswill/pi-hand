@@ -230,7 +230,7 @@ The native client opens, resumes, forks, clones and renames sessions, takes `--r
 
 ### The client as WebAssembly
 
-A trial: the same client inside the Bun or Node that Pi needs anyway, so that npm would need no package for each platform. The built modules are committed in `wasm/`: they are the same to the byte whichever system builds them. `bun dev/native.ts wasm` starts it in Bun and `wasm-node` in Node, with the options of `pi-hand`. `wasm:FOLDER` takes other modules. It is not in the npm package yet. `dev/wasm-client.ts` takes the place of the native program, with the same environment. It has the terminal, Pi, the files and the clock, and starts a new client after Pi has signed in; three modules without any import decide and draw.
+A trial: the same client inside the Bun or Node that Pi needs anyway, so that npm would need no package for each platform. The built modules are committed in `wasm/`: with the clang of `devenv shell` they are the same to the byte on macOS and Linux. Another version of clang makes other bytes. `bun dev/native.ts wasm` starts it in Bun and `wasm-node` in Node, with the options of `pi-hand`. `wasm:FOLDER` takes other modules. It is not in the npm package yet. `dev/wasm-client.ts` takes the place of the native program, with the same environment. It has the terminal, Pi, the files and the clock, and starts a new client after Pi has signed in; three modules without any import decide and draw.
 
 | Module | Source | Runs |
 | --- | --- | --- |
