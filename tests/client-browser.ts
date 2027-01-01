@@ -29,7 +29,7 @@ async function find() {
   await waitFor("s Summarize");
 }
 await open();
-const pane = await waitFor("Protected");
+const pane = await waitFor("Conversation · never edited");
 assert.doesNotMatch(pane, /Ask anything|for shortcuts/);
 await click("b Hive");
 const heat = await waitFor("Working heat");

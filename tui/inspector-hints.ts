@@ -1,3 +1,4 @@
+import { inLatest, neverEdited } from "../src/context/inventory.ts";
 import type { Entry } from "../src/context/inspector.ts";
 import { visibleWidth } from "@earendil-works/pi-tui";
 import { working } from "./inspector-model.ts";
@@ -45,11 +46,25 @@ export function emptyState(m: InspectorModel) {
   ];
   return [labels[m.state.filter] ?? "No entries", "Tab to change filter"];
 }
+// Whether an entry can be edited, in a word.
+export function standing(e: Entry) {
+  if (e.actions) {
+    return e.actions === "r" ? "Restorable" : "Editable";
+  }
+  switch (e.reason) {
+    case inLatest:
+      return "Not yet";
+    case neverEdited:
+      return "Conversation";
+    default:
+      return "Protected";
+  }
+}
 export const protection = (e: Entry) =>
-  e.reason ? `Protected · ${e.reason}` : "Protected";
+  e.reason ? `${standing(e)} · ${e.reason}` : standing(e);
 function protectedRow(m: InspectorModel, e: Entry, room: number) {
   const why = note(protection(e));
-  const brief = note(e.reason ?? "Protected");
+  const brief = note(e.reason ?? standing(e));
   const last = m.snapshot.undo ? [undo(m.snapshot.redo)] : [];
   const copy = press("y", "y", "Copy original text");
   return fitRow(
@@ -59,7 +74,7 @@ function protectedRow(m: InspectorModel, e: Entry, room: number) {
     [brief, ...last],
     [why],
     [brief],
-    [note("Protected")],
+    [note(standing(e))],
   );
 }
 // The answer to a key that this entry does not take.
@@ -403,7 +418,9 @@ function stateCue(e: Entry) {
   if (e.summary) {
     return "Summary";
   }
-  return e.actions ? "" : "Protected";
+  // Most entries are conversation, and look like it. What can be edited stands out.
+  const word = standing(e);
+  return word === "Conversation" ? "" : word;
 }
 const lead = (m: InspectorModel) =>
   m.state.largest ? " Working ↓ · tokens " : " Newest · Working tokens ";
@@ -460,7 +477,7 @@ export function listCost(e: Entry, width: number) {
   const cost = weight(e);
   // Reserve the full title or twenty cells before repeating the permission.
   const reserve =
-    cue === "Protected" ? 10 + Math.min(20, visibleWidth(e.title)) : 15;
+    e.summary || e.omitted ? 15 : 10 + Math.min(20, visibleWidth(e.title));
   return cue && cost.length + cue.length + reserve <= width
     ? cue + " " + cost
     : cost;

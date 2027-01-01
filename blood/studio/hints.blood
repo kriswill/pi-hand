@@ -9,7 +9,14 @@ fn empty_state(m: Model) -> (str, str) {
     (said, "Tab to change filter")
 }
 
-fn protection(e: Entry) -> str { if e.reason.is_empty() { "Protected" } else { "Protected · ${e.reason}" } }
+/// Whether an entry can be edited, in a word. The two reasons are those of
+/// src/context/inventory.ts.
+fn standing(e: Entry) -> str {
+    if !e.actions.is_empty() { return if e.actions == "r" { "Restorable" } else { "Editable" } }
+    match e.reason { "in the latest turn" => "Not yet", "never edited" => "Conversation", _ => "Protected" }
+}
+
+fn protection(e: Entry) -> str { if e.reason.is_empty() { standing(e) } else { "${standing(e)} · ${e.reason}" } }
 
 /// The answer to a key that this entry does not take.
 fn refusal(e: Entry, key: str) -> str {
@@ -31,10 +38,10 @@ fn joined(parts: Vec<Vec<Control>>) -> Vec<Control> {
 
 fn protected_row(m: Model, e: Entry, room: u64) -> Vec<Control> {
     let why = remark(protection(e))
-    let brief = remark(if e.reason.is_empty() { "Protected" } else { e.reason.clone() })
+    let brief = remark(if e.reason.is_empty() { standing(e) } else { e.reason.clone() })
     let last = last_edit(m)
     let copy = press("y", "y", "Copy original text")
-    fit_row(room, [joined([[why.clone()], last.clone(), [copy.clone()]]), joined([[why.clone()], last.clone()]), joined([[brief.clone()], last.clone()]), [why.clone()], [brief.clone()], [remark("Protected")]])
+    fit_row(room, [joined([[why.clone()], last.clone(), [copy.clone()]]), joined([[why.clone()], last.clone()]), joined([[brief.clone()], last.clone()]), [why.clone()], [brief.clone()], [remark(standing(e))]])
 }
 
 fn image_actions(e: Entry, expanded: bool, room: u64) -> Vec<Control> {
@@ -238,14 +245,20 @@ fn grouped(n: u64) -> str {
 }
 
 fn cost(e: Entry) -> str { match working(e) { .Some(n) => "~${grouped(n)}", .None => "?" } }
-fn cue(e: Entry) -> str { if e.omitted { "Omitted" } else if !e.summary.is_empty() { "Summary" } else if e.actions.is_empty() { "Protected" } else { "" } }
+/// Most entries are conversation, and look like it. What can be edited stands out.
+fn cue(e: Entry) -> str {
+    if e.omitted { return "Omitted" }
+    if !e.summary.is_empty() { return "Summary" }
+    let word = standing(e)
+    if word == "Conversation" { "" } else { word }
+}
 
 fn list_cost(e: Entry, width: u64) -> str {
     if e.role == "Private !!" { return "Local" }
     let state = cue(e)
     let cost = cost(e)
     // The whole title, or twenty cells of it, before the permission is said again.
-    let reserve = if state == "Protected" { 10 + std.num.min(20, label.width(e.title)) } else { 15 }
+    let reserve = if e.omitted || !e.summary.is_empty() { 15 } else { 10 + std.num.min(20, label.width(e.title)) }
     if !state.is_empty() && cost.len() + state.len() + reserve <= width { "$state $cost" } else { cost }
 }
 

@@ -263,7 +263,15 @@ In `bash`, `sh` and `shell` blocks, the client colors leading program names and 
 6. Press `u` to undo the last edit, and `u` again to redo it. `r` restores the selected entry.
 7. Press Esc to close.
 
-**What can be edited:** a Bash command with its output, when it was the only command in its reply, it succeeded, and its turn is finished and not the latest. Also images that you attached to an earlier message. If a message has more than one, each says its place, such as `PNG · 800×600 · 2 of 3`. Every other entry says why it is protected, and `s`, `e` and `d` answer with the same words. Saved history never changes.
+**What can be edited:** each entry says it.
+
+- **Editable:** a Bash command with its output, when it was the only command in its reply, it succeeded, and its turn is finished and not the latest. Also images that you attached to an earlier message. If a message has more than one, each says its place, such as `PNG · 800×600 · 2 of 3`.
+- **Not yet:** a command or an image in the latest turn. After your next message it is editable, or says why not.
+- **Protected:** stays as it is. The line below the panes says why, for example “the command failed”.
+- **Conversation:** messages, replies and other text, never edited. The list shows no label for them.
+- **Restorable:** omitted already, or summarized together with others. Only `r` is left, which brings the original back.
+
+`s`, `e` and `d` answer with the same words where they can do nothing. Saved history never changes.
 
 ### Studio reference
 

@@ -265,7 +265,7 @@ test("latest attached image can lead working List without gaining an action", ()
   const { draw, model } = open(s);
   expect(model.largestMatch?.picture?.mimeType).toBe("image/png");
   expect(model.largestMatch?.actions).toBe("");
-  expect(draw()).toMatch(/Largest match · Image ~[\d,]+ · Protected/);
+  expect(draw()).toMatch(/Largest match · Image ~[\d,]+ · Not yet/);
 });
 test("Hive still orders original heat independently and Logs still uses source bytes", () => {
   const saved = {

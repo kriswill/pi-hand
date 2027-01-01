@@ -119,7 +119,7 @@ async function looks(terminal: NativeTerminal) {
   keys("a draft");
   await waitFor("a draft");
   await open(terminal);
-  await waitFor("Protected");
+  await waitFor("Conversation · never edited");
   await click(terminal, "b Hive");
   await waitFor("Working heat");
   await click(terminal, "b List");
@@ -131,6 +131,7 @@ async function looks(terminal: NativeTerminal) {
   keys("/ORIGINAL_MARK", "Enter");
   await waitFor("Selection hidden");
   keys("j");
+  await waitFor(/Editable ~\d/u);
   await waitFor("s Summarize");
   keys("Escape");
   await waitFor("/ ORIGINAL_MARK", true);
