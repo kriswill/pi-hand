@@ -3,13 +3,14 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
-import { resolvePin, savedTrust } from "./resolve.ts";
+import { printable, resolvePin, savedTrust } from "./resolve.ts";
 import { wasmSetting } from "./schema.ts";
 import { report } from "./show.ts";
 import {
   currentHost,
   explicitPin,
   layeredPin,
+  personalFile,
   pinFlag,
   stateHome,
 } from "./source.ts";
@@ -187,6 +188,36 @@ export async function prepare(
   }
   return settle(rest, config, { platform: process.platform, ...given });
 }
+async function usable(files: Files, where: Places) {
+  const found = await resolvePin(files, access(where));
+  if (found.problem) {
+    // The cause is the path in the message, which the self-test keeps whole.
+    const bad = found.rows.find(({ state }) => state === "invalid");
+    const cause = printable(bad?.path ?? "");
+    throw Error(`${found.problem} Nothing was started.`, { cause });
+  }
+  return found;
+}
+/** For `--self-test`: the user's own settings as a launch reads them, without a
+ * project's. Fails where a launch would stop because of them. */
+export async function ownSettings(
+  given: Start,
+): Promise<{ off?: string; path?: string; ignored?: string | undefined }> {
+  const start = { platform: process.platform, ...given };
+  const skip = skipped([], start);
+  if (skip?.inherited) {
+    throw Error(skip.reason);
+  }
+  if (skip) {
+    return { off: skip.reason };
+  }
+  const files =
+    process.env.PI_HAND_CONFIG === undefined
+      ? { personal: personalFile(currentHost()) }
+      : choose(undefined, start);
+  const { rows } = await usable(files, places());
+  return rows.find(({ state }) => state === "used") ?? {};
+}
 async function settle(
   rest: Array<string>,
   config: string | undefined,
@@ -211,10 +242,7 @@ async function settle(
     process.exitCode = ok ? 0 : 1;
     return undefined;
   }
-  const { problem, layers } = await resolvePin(files, access(where));
-  if (problem) {
-    throw Error(`${problem} Nothing was started.`);
-  }
+  const { layers } = await usable(files, where);
   const pin: Pin = {
     ...("explicit" in files
       ? files

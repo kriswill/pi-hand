@@ -15,6 +15,19 @@ pi-hand --demo
 
 Keep `--ignore-scripts` for npm and Bun installs and upgrades. pi-hand does not require dependency install scripts. For a local install, omit only `-g` and run `npx --no-install pi-hand` in that directory. For global installs, use `pi-hand` instead of `./pi-hand` throughout this guide.
 
+### Check the installation
+
+`pi-hand --self-test` shows a line for each check as soon as it ends:
+
+- **Installation:** the runtime, the version of Pi, Bash, and whether the WebAssembly modules load.
+- **Your settings:** whether your [personal settings file](#settings), or the one chosen with `PI_HAND_CONFIG`, would stop a launch. Names that pi-hand ignores are a warning. The file is only read, its values are never shown, and a project’s file is not looked at.
+- **Pi with a stand-in model:** Pi starts with pi-hand’s extension, runs a Bash command, keeps unusual file names intact, resumes a session without sending anything again, leaves an omitted result out of the next request, and offers no tools with `--no-tools`.
+- **Screen:** today’s client and the one behind `--wasm` each draw their first screen. This needs no terminal.
+
+`✓` passed, `!` is a warning, `✗` failed, and `–` was skipped because it needs a check that failed. The exit code is 1 if a check failed, otherwise 0. The self-test needs no account and no network, and works in a temporary folder that it removes.
+
+It does **not** check your sign-in, real models or providers, your Pi profile and other extensions, or how your terminal shows colors, keys and pictures.
+
 ### JavaScript and experimental releases
 
 `main` ships one JavaScript package for Node and Bun. No platform-specific frontend is required. Compiled builds live on the [experimental native-bun branch](https://github.com/kriswill/pi-hand/tree/native-bun). They are tested on demand, not published alongside every JavaScript release.
@@ -33,6 +46,7 @@ bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 
 The published launcher names Node in its first line, because npm and Bun build their Windows launchers from it. `--setup` changes that line to `#!/bin/sh` in your installed copy. `pi-hand` then starts with Bun, or with Node if Bun is missing. It looks for Bun in `${BUN_INSTALL:-$HOME/.bun}/bin` and `~/.bun/bin`, then on PATH, and after that for Node in the same places. It skips relative folders and folders inside `node_modules`, so a project’s packages cannot supply Bun or Node. Other folders that you put on PATH are trusted.
 
+- **If it ends with `Script not found "pi-hand"`**, Bun’s folder for global commands is not on your PATH. This happens when Bun comes from a package manager, as on Arch, and not from bun.com. Add the folder that Bun names after installing to PATH, then run `bun run pi-hand --setup` again.
 - **After a manual `bun add -g`**, run `bun run pi-hand --setup` again: Bun installs the published file. `pi-hand --update` repeats the setup for you.
 - **After updating from 0.4.2 or earlier with `--update`**, run `bun run pi-hand --setup` once. The old updater does not know this step.
 - Running it twice is harmless. On npm installs, Windows, the ZIP and checkouts it changes nothing.

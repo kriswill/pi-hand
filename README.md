@@ -35,7 +35,7 @@ npm install -g --ignore-scripts @kriswill/pi-hand
 bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
-The second command lets `pi-hand` start without Node. Repeat it after every manual `bun add -g`. [More about Bun installs](docs/CLIENT.md#bun-global-installs).
+The second command lets `pi-hand` start without Node. Repeat it after every manual `bun add -g`. If it ends with `Script not found`, add the folder that Bun names to your PATH and run it again. [More about Bun installs](docs/CLIENT.md#bun-global-installs).
 
 **Windows PowerShell**
 

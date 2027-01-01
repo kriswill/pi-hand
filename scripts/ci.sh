@@ -35,7 +35,7 @@ checkout_smoke() {
   local -a isolated=(env -i HOME="$work/home" PATH="$work/bin" PI_OFFLINE=1 SHELL="$work/bin/bash" LANG=C.UTF-8)
   "${isolated[@]}" bun start --version | grep -F 'pi-hand '
   "${isolated[@]}" bun start --doctor | grep -F 'Checkout Pi (Bun)'
-  "${isolated[@]}" bun start --self-test | grep -F 'session resume without replay, no-tools passed.'
+  "${isolated[@]}" bun start --self-test | grep -E '^13 checks passed in [0-9.]+ s\.$'
 }
 
 task() {

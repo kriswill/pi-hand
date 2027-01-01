@@ -117,7 +117,7 @@ if (!pi) {
     "Install Pi on PATH or set PI_HAND_TEST_BIN to its absolute path.",
   );
 }
-if (!installed) {
+if (!installed && !devPi) {
   console.log(`Testing ${pi}`);
 }
 

@@ -27,7 +27,7 @@ pi-hand.cmd --self-test
 
 The default install follows `latest`. For the separate prerelease channel (which can lag `latest`), use `npm.cmd install -g --ignore-scripts @kriswill/pi-hand@next` **instead**. Both install the same command. `npm.cmd` and `pi-hand.cmd` use Windows command shims so you don't have to change PowerShell's script execution policy.
 
-The self-test uses a temporary profile and a local simulated provider. No login or paid API call is needed. Expect a line ending in `Bash, Unicode, session resume without replay, no-tools passed.`
+The self-test uses a temporary profile and a local simulated provider. No login or paid API call is needed. It shows a line for each check and ends with a line such as `13 checks passed in 3.0 s.` A line with `✗` says what is wrong. [What it checks](CLIENT.md#check-the-installation)
 
 Watch the self-playing demo without a model account:
 
