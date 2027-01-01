@@ -90,6 +90,22 @@ for path in "$only_bun" "$only_node"; do
   start "$path" ph self-test
   start "$path" ph --self-test
 done
+# Tab in a shell, in either runtime. Only saved sessions need Pi.
+saved="$work/agent/sessions/--$(pwd -P | sed 's|^/||; s|/|-|g')--"
+mkdir -p "$saved"
+id=01234567-89ab-7def-8000-0000f1234567
+printf '{"type":"session","id":"%s","cwd":"%s"}\n{"type":"message"}\n{"type":"session_info","name":"Saved title"}\n' "$id" "$PWD" >"$saved/2026-12-19T06-15-18-755Z_$id.jsonl"
+for path in "$only_bun" "$only_node"; do
+  [[ $(start "$path" ph --complete bash wasm re) == resume ]] || fail 'Tab: a command'
+  [[ $(start "$path" PI_CODING_AGENT_DIR="$work/agent" ph --complete zsh resume '') == "f1234567"$'\t''Saved title · '* ]] || fail 'Tab: a session'
+  mv "$pkg/node_modules" "$pkg/hidden"
+  [[ $(start "$path" ph --complete bash wasm re) == resume ]] || fail 'Tab without Pi'
+  [[ -z $(start "$path" ph --complete bash resume '' 2>&1) ]] || fail 'Tab: no sessions without Pi'
+  mv "$pkg/hidden" "$pkg/node_modules"
+  for shell_name in bash zsh fish; do
+    [[ $(start "$path" ph completions "$shell_name") == *"--complete $shell_name "* ]] || fail "completions $shell_name"
+  done
+done
 # Node knows the typed name. Bun knows it only from the shell, and env says nothing.
 [[ $(start "$only_node" ph help) == *$'\n  ph continue '* ]] || fail 'The name in Node'
 [[ $(start "$only_bun" ph help) == *$'\n  pi-hand continue '* ]] || fail 'No name'

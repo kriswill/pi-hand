@@ -1,6 +1,12 @@
 import { cli, managed } from "./resolve.mjs";
 import { settleWords } from "../tui/words.mjs";
 
+// Tab in Git Bash.
+if (process.argv[2] === "--complete") {
+  const { complete } = await import("../tui/complete.mjs");
+  await complete(process.argv.slice(3));
+  process.exit();
+}
 settleWords();
 if (managed) {
   process.env.PI_MANAGED_INSTALL_ROOT = managed;

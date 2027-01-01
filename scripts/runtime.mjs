@@ -57,7 +57,14 @@ export function runtimeFiles(root = process.cwd()) {
 const wasmBundles = ["client", "draw", "providers", "updates", "work"].map(
   (name) => `tui/wasm-${name}`,
 );
-const commonBundles = ["tui/main", "tui/words", "tests/native-rpc"];
+// complete.ts answers Tab without Pi, and loads the next one only for sessions.
+const commonBundles = [
+  "tui/main",
+  "tui/words",
+  "tui/complete",
+  "tui/complete-sessions",
+  "tests/native-rpc",
+];
 const licenses = ["LICENSE.md", "THIRD_PARTY_NOTICES.md"];
 // npm installs this dependency. The Windows ZIP has no installer for it and
 // takes only Pi's libraries from Pi, so it carries the package's runtime files.
@@ -117,6 +124,7 @@ export function layout(target, files) {
       aliases: [],
       bundles: [
         ...commonBundles,
+        "tui/completions",
         "tui/doctor",
         "tui/bun-prefix",
         "tui/bun-launcher",
