@@ -244,7 +244,7 @@ From the release after 0.7.1, the first word after `pi-hand` or `ph` says what t
 | `version`, `-v` | `--version` |
 | `config`, `config show` | `config show`: your settings and where they come from |
 | `help`, `-h`, `--help` | the short page |
-| `help flags` | the list of all options, which `--help` printed before |
+| `help flags` | the options of a launch and some others, as `--help` printed them before. Those that only stand for a command, such as `--icon` and `--setup=herdr`, are not in it |
 
 `resume` without an ID and `login` open their list once, as soon as the client takes commands. A question that comes first, such as whether to trust the folder, waits for your answer. Esc closes the list and leaves you in the new, empty session. If you have already begun to type, paste or attach something, nothing opens, and a line says what to type later. Both start a new session, so they refuse `--continue`, `--session` and `--resume`, and `resume` also `--no-session`.
 

@@ -105,17 +105,19 @@ const styleOf = (text: string, parsed: unknown): Style => ({
   tight: text.trim() === JSON.stringify(parsed),
 });
 
-export type Edit =
-  | {
-      /** The new text, the same one if nothing is missing. */
-      text: string;
-      /** What it adds, to show it. */
-      added: string;
-      /** Whose icon the entry has: the one added here, one that the user's own entry names at
-       * the same place, or another. */
-      icon: "added" | "named" | "other";
-    }
-  | { problem: string };
+export type Edit = {
+  /** The new text, the same one if nothing is missing. */
+  text: string;
+  /** What it adds, to show it. */
+  added: string;
+  /** Whose icon the entry has: the one added here, one that the user's own entry names at
+   * the same place, or another. */
+  icon: "added" | "named" | "other";
+  /** Why there is no new text. */
+  problem?: string;
+};
+/** As long as nothing is known about the file. */
+export const blank: Edit = { text: "", added: entryText, icon: "added" };
 type Objects = { root: object; programs?: object; own?: object };
 
 /** The objects on the way to the entry, as far as they are there. */
@@ -169,15 +171,15 @@ export function addEntry(text: string | undefined): Edit {
   if (text === undefined) {
     const style = { eol: "\n", unit: "  ", tight: false };
     const all = print([["programs", { [key]: entry }]], style, "");
-    return { text: `${all}\n`, added: entryText, icon: "added" };
+    return { ...blank, text: `${all}\n` };
   }
   const parsed = parse(text);
   if (!parsed) {
-    return { problem: "it is not valid JSON" };
+    return { ...blank, problem: "it is not valid JSON" };
   }
   const found = objects(parsed.value);
   if ("problem" in found) {
-    return found;
+    return { ...blank, ...found };
   }
   const { root, programs, own } = found;
   const missing = Object.entries(entry).filter(
@@ -205,5 +207,5 @@ export function addEntry(text: string | undefined): Edit {
   };
   return isDeepStrictEqual(parse(next)?.value, wanted)
     ? { text: next, added: added.join(",\n"), icon }
-    : { problem: "pi-hand cannot add to it safely" };
+    : { ...blank, problem: "pi-hand cannot add to it safely" };
 }

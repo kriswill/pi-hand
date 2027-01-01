@@ -11,102 +11,28 @@ import {
   symlinkSync,
   unlinkSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
 import { layout, runtimeFiles } from "../scripts/runtime.mjs";
 import { candidates } from "../tui/complete.ts";
 import { addEntry, entryText } from "../tui/herdr-programs.ts";
 import { tree } from "./config-fixture.ts";
+import {
+  app,
+  file,
+  home,
+  image,
+  picture,
+  png,
+  read,
+  run,
+  setup,
+  unix,
+  untouched,
+  user,
+} from "./herdr-fixture.ts";
+import type { Tree } from "./herdr-fixture.ts";
 
-const root = resolve(import.meta.dir, "..");
-const unix = test.skipIf(process.platform === "win32");
-// Permission bits do not stop root.
-const user = test.skipIf(
-  process.platform === "win32" || process.getuid?.() === 0,
-);
-const png = join(root, "media/pi-hand-icon-256.png");
-const image = readFileSync(png);
 const inline =
   '{ "name": "pi-hand", "icon": "my-icons/pi-hand.png", "tint": false, "run": ["pi-hand"] }';
-
-type Run = {
-  /** What to type at the question. Without it there is no terminal. */
-  answer?: string;
-  /** What happens while the question is open. */
-  during?: () => void;
-  env?: Record<string, string>;
-};
-type Tree = ReturnType<typeof tree>;
-async function run(
-  t: Tree,
-  args: Array<string>,
-  { answer, during, env = {} }: Run = {},
-) {
-  let said = "";
-  let asked = 0;
-  const child = Bun.spawn([join(root, "pi-hand"), ...args], {
-    cwd: t.at(),
-    env: {
-      PATH: process.env.PATH,
-      HOME: t.at(),
-      PI_CODING_AGENT_DIR: t.at("agent"),
-      TERM: "xterm-256color",
-      ...env,
-    },
-    ...(answer === undefined
-      ? { stdio: ["ignore", "pipe", "pipe"] }
-      : {
-          terminal: {
-            cols: 400,
-            rows: 50,
-            data(terminal: Bun.Terminal, bytes: Uint8Array) {
-              said += Buffer.from(bytes).toString();
-              if (!asked && said.includes("Type yes")) {
-                asked++;
-                during?.();
-                terminal.write(answer);
-              }
-            },
-          },
-        }),
-  });
-  const code = await child.exited;
-  if (answer !== undefined) {
-    child.terminal?.close();
-    return { code, asked, text: said.replaceAll("\r\n", "\n") };
-  }
-  const { stdout, stderr } = child;
-  const out = await new Response(stdout).text();
-  return { code, asked, text: out + (await new Response(stderr).text()) };
-}
-const setup = (t: Tree, more: Run = { answer: "yes\r" }) =>
-  run(t, ["setup", "herdr"], more);
-const app = ".config/herdr-app";
-const file = `${app}/programs.json`;
-const picture = `${app}/my-icons/pi-hand.png`;
-/** With the folder of the app, and with this programs.json in it. */
-async function home(
-  text: string | undefined,
-  check: (t: Tree) => Promise<void>,
-) {
-  const t = tree();
-  try {
-    t.dir(app);
-    if (text !== undefined) {
-      t.write(file, text);
-    }
-    await check(t);
-  } finally {
-    t.remove();
-  }
-}
-const read = (t: Tree, path = file) => readFileSync(t.at(path), "utf8");
-/** Neither the file nor the folder has anything new. */
-function untouched(t: Tree, text: string | undefined) {
-  expect(existsSync(t.at(file)) ? read(t) : undefined).toBe(text);
-  expect(readdirSync(t.at(app))).toEqual(
-    text === undefined ? [] : ["programs.json"],
-  );
-}
 
 unix("icon prints the path of a PNG with 256 pixels, and nothing else", () =>
   home(undefined, async (t) => {
@@ -326,7 +252,7 @@ unix("a complete entry without its picture gets that only", () => {
 
 const added = (text: string) => {
   const edit = addEntry(text);
-  return "text" in edit ? edit.text : edit.problem;
+  return edit.problem ?? edit.text;
 };
 const spread = (unit: string, eol = "\n") =>
   [

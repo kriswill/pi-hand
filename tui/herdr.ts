@@ -2,11 +2,13 @@
 // menu, so this changes its programs.json, after a question. It never starts the app.
 import {
   accessSync,
-  chmodSync,
+  closeSync,
   constants,
   existsSync,
+  fchmodSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -18,8 +20,9 @@ import {
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { isDeepStrictEqual } from "node:util";
 import { field } from "../src/values.ts";
-import { addEntry, entryText, iconPath } from "./herdr-programs.ts";
+import { addEntry, blank, entryText, iconPath } from "./herdr-programs.ts";
 import type { Edit } from "./herdr-programs.ts";
 import { root } from "./layout.ts";
 import { quotePosix, quotePowerShell } from "./platform.ts";
@@ -27,20 +30,20 @@ import { quotePosix, quotePowerShell } from "./platform.ts";
 /** The picture for menus and docks, in every kind of install. */
 export const icon = join(root, "media/pi-hand-icon-256.png");
 
-/** A file, where its links lead, and what was in it. */
-type Spot = { path: string; real: string; bytes?: Buffer };
+/** A file, where its links lead, what was in it and who could read it. */
+type Spot = { path: string; real: string; bytes?: Buffer; mode?: number };
 function look(path: string): Spot {
+  // The other realpathSync takes .. behind a link for the folder that has the link.
+  const { native } = realpathSync;
   if (!lstatSync(path, { throwIfNoEntry: false })) {
     const folder = dirname(path);
-    const real = existsSync(folder) ? realpathSync(folder) : folder;
+    const real = existsSync(folder) ? native(folder) : folder;
     return { path, real: join(real, basename(path)) };
   }
-  const real = realpathSync(path);
-  return { path, real, bytes: readFileSync(real) };
+  const real = native(path);
+  const mode = statSync(real).mode & 0o7777;
+  return { path, real, mode, bytes: readFileSync(real) };
 }
-const same = (a: Spot, b: Spot) =>
-  a.real === b.real &&
-  (a.bytes && b.bytes ? a.bytes.equals(b.bytes) : a.bytes === b.bytes);
 /** Throws if the file cannot be replaced. A file that is read only stays as it is, even if
  * its folder would let us put another one there. */
 function writable({ real, bytes }: Spot) {
@@ -53,26 +56,6 @@ function writable({ real, bytes }: Spot) {
     constants.W_OK | constants.X_OK,
   );
 }
-/** In one step: a reader finds the old file or the new one. */
-function replace(
-  { real, bytes }: Spot,
-  data: Uint8Array | string,
-  ready = () => {},
-) {
-  const next = join(dirname(real), `.${basename(real)}.${process.pid}.tmp`);
-  writeFileSync(next, data, { flag: "wx" });
-  try {
-    if (bytes) {
-      chmodSync(next, statSync(real).mode);
-    }
-    ready();
-    renameSync(next, real);
-  } catch (error) {
-    rmSync(next, { force: true });
-    throw error;
-  }
-}
-
 /** Paths and our own words, without what could act on the terminal. */
 const printable = (text: string) =>
   text.replaceAll(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, "?");
@@ -95,15 +78,27 @@ function copyCommand(target: string) {
     ? `New-Item -ItemType Directory -Force ${folder}; Copy-Item (pi-hand icon) ${quote(target)}`
     : `mkdir -p ${folder} && cp "$(pi-hand icon)" ${quote(target)}`;
 }
-const byHand = (home: string) => [
-  'To do it yourself, add this under "programs" in programs.json:',
-  "",
-  indented(entryText),
-  "",
-  "and copy the icon:",
-  "",
-  indented(copyCommand(join(home, iconPath))),
-];
+/** What is still to do, for a user who does it without us. */
+function byHand({ programs, edit, copy, target }: Plan) {
+  const path = printable(programs.path);
+  const whole = !programs.bytes && !!edit.text;
+  const where = whole
+    ? `make ${path} with this in it:`
+    : edit.added === entryText
+      ? `add this under "programs" in ${path}:`
+      : `add this to your own entry "pi-hand" in ${path}:`;
+  const over = copy?.spot.bytes ? " over the picture that is there" : "";
+  return [
+    "",
+    `To do it yourself${edit.problem ? ", first repair that file. Then" : ""}:`,
+    ...(edit.added
+      ? ["", where, "", indented(whole ? edit.text : edit.added)]
+      : []),
+    ...(target
+      ? ["", `copy the icon${over}:`, "", indented(copyCommand(target))]
+      : []),
+  ];
+}
 function reason(error: unknown, path: string) {
   const code = String(field(error, "code") ?? error);
   const where = printable(String(field(error, "path") ?? path));
@@ -115,57 +110,56 @@ function reason(error: unknown, path: string) {
     : `${where} could not be read or written (${code}).`;
 }
 
+/** A file to write, and what it gets. */
+type Job = { spot: Spot; data: Uint8Array | string };
 type Plan = {
   programs: Spot;
-  edit: Exclude<Edit, { problem: string }>;
-  /** The icon, if it has to be copied. */
-  copy?: { picture: Spot; image: Buffer };
+  edit: Edit;
+  /** Where the icon goes, unless it is there or the user has another. */
+  target?: string;
+  copy?: Job;
+  /** Why none of this is possible. */
+  problem?: string;
 };
-/** The text, if these bytes are text. */
 function decoded(bytes: Buffer) {
   try {
     // A byte order mark stays, and JSON.parse refuses it.
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      bytes,
-    );
+    const options = { fatal: true, ignoreBOM: true };
+    return new TextDecoder("utf-8", options).decode(bytes);
   } catch {
-    return undefined;
+    // No JSON either.
+    return "";
   }
 }
 /** What to change, or why that is not possible. Writes nothing. */
-function planned(home: string): Plan | { problem: string } {
+function planned(home: string): Plan {
   const path = join(home, "programs.json");
   const target = join(home, iconPath);
+  const plan: Plan = { programs: { path, real: path }, edit: blank, target };
   try {
-    const programs = look(path);
-    const text = programs.bytes && decoded(programs.bytes);
-    const edit: Edit =
-      programs.bytes && text === undefined
-        ? { problem: "it is not UTF-8 text" }
-        : addEntry(text);
-    if ("problem" in edit) {
-      return { problem: `${printable(path)}: ${edit.problem}.` };
-    }
-    if (edit.added) {
-      writable(programs);
-    }
-    if (edit.icon === "other") {
-      return { programs, edit };
-    }
-    const image = readFileSync(icon);
-    const picture = look(target);
+    plan.programs = look(path);
+    const { bytes } = plan.programs;
+    plan.edit = addEntry(bytes && decoded(bytes));
+    const { problem, added, icon: whose } = plan.edit;
+    const data = readFileSync(icon);
+    const spot = look(target);
     // If the user's own entry names it, a picture that is there is theirs.
-    if (
-      picture.bytes &&
-      (edit.icon === "named" || picture.bytes.equals(image))
-    ) {
-      return { programs, edit };
+    const kept = spot.bytes && (whose === "named" || spot.bytes.equals(data));
+    if (whose === "other" || kept) {
+      plan.target = undefined;
+    } else {
+      plan.copy = { spot, data };
+      writable(spot);
     }
-    writable(picture);
-    return { programs, edit, copy: { picture, image } };
+    if (problem) {
+      plan.problem = `${printable(path)}: ${problem}.`;
+    } else if (added) {
+      writable(plan.programs);
+    }
   } catch (error) {
-    return { problem: reason(error, path) };
+    plan.problem = reason(error, path);
   }
+  return plan;
 }
 
 /** One of the two files, and where a link leads. */
@@ -180,8 +174,8 @@ function changes({ programs, edit, copy }: Plan) {
   if (copy) {
     lines.push(
       `  Copy the icon ${printable(icon)}`,
-      ...named("to", copy.picture),
-      ...(copy.picture.bytes
+      ...named("to", copy.spot),
+      ...(copy.spot.bytes
         ? ["    A different picture is there. It will be replaced."]
         : []),
       "",
@@ -208,7 +202,7 @@ async function agreed() {
       rl.once("close", () => done(false));
       rl.once("SIGINT", () => done(false));
       rl.question("Type yes to do this, or Enter to cancel: ", (answer) =>
-        done(/^y(?:es)?$/iu.test(answer.trim())),
+        done(["y", "yes"].includes(answer.trim().toLowerCase())),
       );
     });
   } finally {
@@ -216,63 +210,76 @@ async function agreed() {
   }
 }
 
-class Changed extends Error {
-  static is(value: unknown): value is Changed {
-    return (
-      typeof value === "object" &&
-      value !== null &&
-      Object.prototype.isPrototypeOf.call(this.prototype, value)
+/** What takes back one step, and what to say if it cannot. */
+type Undo = [back: () => void, left: string];
+/** Writes a new file next to the old one, which others can read only once it is complete. */
+function written({ spot, data }: Job, undo: Array<Undo>) {
+  const folder = dirname(spot.real);
+  if (mkdirSync(folder, { recursive: true })) {
+    undo.push([() => rmdirSync(folder), `A new folder is left: ${folder}`]);
+  }
+  const next = join(folder, `.${basename(spot.real)}.${process.pid}`);
+  const file = openSync(`${next}.tmp`, "wx", 0o600);
+  const drop = () => rmSync(`${next}.tmp`, { force: true });
+  undo.push([drop, `A temporary file is left: ${next}.tmp`]);
+  try {
+    writeFileSync(file, data);
+    fchmodSync(file, spot.mode ?? 0o666 & ~process.umask());
+  } finally {
+    closeSync(file);
+  }
+  return { ...spot, next: `${next}.tmp`, old: `${next}.old` };
+}
+/** Says what it could not take back. */
+const takeBack = (undo: ReadonlyArray<Undo>) =>
+  undo.toReversed().flatMap(([back, left]) => {
+    try {
+      back();
+      return [];
+    } catch {
+      return [printable(left)];
+    }
+  });
+/** All files or none. Once all are written, only renames are left. The last file is never
+ * missing. One before it goes aside first, so that it can come back without being written. */
+function carryOut(jobs: ReadonlyArray<Job>) {
+  const undo: Array<Undo> = [];
+  const aside: Array<Undo> = [];
+  try {
+    const files = jobs.map((job) => written(job, undo));
+    for (const [at, { real, next, old, bytes }] of files.entries()) {
+      if (bytes && at < files.length - 1) {
+        renameSync(real, old);
+        undo.push([() => renameSync(old, real), `Your old file is now ${old}`]);
+        aside.push([() => rmSync(old), `The old file is left: ${old}`]);
+      }
+      renameSync(next, real);
+      if (!bytes) {
+        undo.push([() => rmSync(real), `A new file is left: ${real}`]);
+      }
+    }
+  } catch (error) {
+    // The first error is the one to show.
+    return { error, left: takeBack(undo) };
+  }
+  return { left: takeBack(aside) };
+}
+function finish(home: string, plan: Plan) {
+  const { programs, edit, copy } = plan;
+  if (!isDeepStrictEqual(planned(home), plan)) {
+    return refuse(
+      "Something has changed in the meantime. Nothing was changed. Try again.",
     );
   }
-}
-function unchanged(...spots: Array<Spot>) {
-  for (const spot of spots) {
-    if (!same(look(spot.path), spot)) {
-      throw new Changed(
-        `${printable(spot.path)} has changed in the meantime. Nothing was changed. Try again.`,
-      );
-    }
-  }
-}
-/** Copies the icon. What comes back takes that back. */
-function place({ picture, image }: NonNullable<Plan["copy"]>) {
-  const folder = dirname(picture.real);
-  const made = !existsSync(folder);
-  mkdirSync(folder, { recursive: true });
-  const undo = () => {
-    if (picture.bytes) {
-      replace({ ...picture, bytes: image }, picture.bytes);
-    } else {
-      rmSync(picture.real, { force: true });
-    }
-    if (made) {
-      rmdirSync(folder);
-    }
-  };
-  try {
-    replace(picture, image);
-  } catch (error) {
-    if (made) {
-      rmdirSync(folder);
-    }
-    throw error;
-  }
-  return undo;
-}
-/** Both files or none. The icon is there before the app can read the entry. */
-function carryOut({ programs, edit, copy }: Plan) {
-  const all = copy ? [programs, copy.picture] : [programs];
-  unchanged(...all);
-  const undo = copy ? place(copy) : () => {};
-  if (!edit.added) {
-    return;
-  }
-  try {
-    replace(programs, edit.text, () => unchanged(programs));
-  } catch (error) {
-    undo();
-    throw error;
-  }
+  const entry = edit.added ? [{ spot: programs, data: edit.text }] : [];
+  const { error, left } = carryOut([...(copy ? [copy] : []), ...entry]);
+  return error
+    ? refuse(
+        `${left.length ? "This failed." : "Nothing was changed."} ${reason(error, home)}`,
+        ...left,
+        ...byHand(plan),
+      )
+    : say("Done. pi-hand is in the + menu of the herdr app.", ...left);
 }
 
 /** Reports by itself. */
@@ -287,37 +294,22 @@ export async function setupHerdr() {
     );
   }
   const plan = planned(home);
-  if ("problem" in plan) {
-    return refuse(`Nothing was changed. ${plan.problem}`, "", ...byHand(home));
-  }
-  if (!plan.edit.added && !plan.copy) {
+  const { programs, edit, copy, problem } = plan;
+  if (!problem && !edit.added && !copy) {
     return say(
-      `pi-hand is already in ${printable(plan.programs.path)}. Nothing was changed.`,
+      `pi-hand is already in ${printable(programs.path)}. Nothing was changed.`,
     );
   }
-  if (!process.stdin.isTTY || !process.stdout.isTTY) {
-    return refuse(
-      "Nothing was changed: the question before that needs a terminal.",
-      "",
-      ...byHand(home),
-    );
+  if (problem || !process.stdin.isTTY || !process.stdout.isTTY) {
+    const why = problem ?? "The question before that needs a terminal.";
+    return refuse(`Nothing was changed. ${why}`, ...byHand(plan));
   }
   say(...changes(plan));
   if (!(await agreed())) {
     return say("Cancelled. Nothing was changed.");
   }
-  try {
-    carryOut(plan);
-  } catch (error) {
-    return refuse(
-      ...(Changed.is(error)
-        ? [error.message]
-        : [
-            `Nothing was changed. ${reason(error, plan.programs.path)}`,
-            "",
-            ...byHand(home),
-          ]),
-    );
-  }
-  return say("Done. pi-hand is in the + menu of the herdr app.");
+  // Ctrl+C has to wait until the files are done. Nothing comes after them, so this stays:
+  // without it, Bun would still act on one that came before.
+  process.on("SIGINT", () => {});
+  return finish(home, plan);
 }
