@@ -134,6 +134,10 @@ const standalone = new Set([
   "--update",
   "--demo",
   "--help",
+  "--completions",
+  "--completions=bash",
+  "--completions=zsh",
+  "--completions=fish",
 ]);
 const local = (rest: ReadonlyArray<string>) =>
   rest.includes("--help") ||

@@ -24,6 +24,7 @@ import { createInterface } from "node:readline";
 import { connect, HandFlagConflict } from "./rpc.ts";
 import type { Options } from "./rpc.ts";
 import { demo, options } from "./options.ts";
+import { completions } from "./completions.ts";
 import { help, mistake } from "./help.ts";
 import { Mistake, words } from "./words.ts";
 import { clean } from "./view.ts";
@@ -252,6 +253,8 @@ if (!given) {
   console.log(`pi-hand ${pkg.version}`);
 } else if (args.length === 1 && args[0] === "--doctor") {
   console.log(doctor());
+} else if (args.length === 1 && args[0]?.startsWith("--completions")) {
+  console.log(completions(args[0]));
 } else if (args.length === 1 && args[0] === "--setup") {
   setup(join(root, "bin/pi-hand.mjs"));
 } else if (args.length === 1 && args[0] === "--update") {

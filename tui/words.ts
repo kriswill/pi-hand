@@ -100,6 +100,12 @@ export const commands: ReadonlyArray<Command> = [
     care: true,
   },
   {
+    name: "completions",
+    about: "Complete with Tab in bash, zsh and fish",
+    to: ["--completions"],
+    care: true,
+  },
+  {
     name: "version",
     short: "-v",
     about: "Print the version",
@@ -114,6 +120,12 @@ export const commands: ReadonlyArray<Command> = [
     to: ["--help"],
     care: true,
   },
+];
+/** The word that can follow `completions`. */
+export const shells = ["bash", "zsh", "fish"];
+const scripts = [
+  "--completions",
+  ...shells.map((shell) => `--completions=${shell}`),
 ];
 /** An install from source has no self-test. */
 export const testsItself = ["ts", "mjs"].some((type) =>
@@ -167,17 +179,19 @@ export const known = new Map<string, boolean>([
     "--setup",
     "--update",
     "--version",
+    ...scripts,
   ].map((name) => [name, false] as const),
 ]);
 const client = new Set(["--wasm", "--no-wasm"]);
 /** Nothing but the choice of a client can stand beside these. */
-const alone = new Set([
+export const alone = new Set([
   "--demo",
   "--doctor",
   "--self-test",
   "--setup",
   "--update",
   "--version",
+  ...scripts,
 ]);
 
 /** What is wrong, and the part of it that is a command to type instead. */
@@ -204,7 +218,7 @@ export function shown(typed: string) {
   return safe.length > 40 ? `${safe.slice(0, 39).join("")}…` : safe.join("");
 }
 
-const find = (word = "") =>
+export const find = (word = "") =>
   commands.find(
     ({ name, short = name, letter = name }) =>
       word === name || word === short || word === letter,
@@ -384,6 +398,13 @@ function preview({ rest, called }: Ask) {
   }
   return ["--wasm", ...expand(inner, { rest: more, called })];
 }
+/** `completions`, and the shell for it. */
+function script(command: Command, { rest, called }: Ask) {
+  const at = rest.findIndex((arg) => shells.includes(arg));
+  const to = at < 0 ? command.to : [`--completions=${rest[at]}`];
+  const more = rest.filter((_, i) => i !== at);
+  return simple({ ...command, to }, { rest: more, called });
+}
 /** `config show` and `help flags`, which have always been more than a word. */
 function longer({ name, to }: Command, { rest, called }: Ask) {
   const own = bare(rest) ?? [];
@@ -438,6 +459,9 @@ function expand(command: Command, ask: Ask): Array<string> {
   }
   if (name === "config" || name === "help") {
     return longer(command, ask);
+  }
+  if (name === "completions") {
+    return script(command, ask);
   }
   if (name === "resume" && next !== undefined && isWord(next)) {
     const { help } = following(more, { called: ask.called, after: name });

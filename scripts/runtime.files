@@ -116,6 +116,9 @@ tui/client-env.ts
 tui/client.ts
 tui/commands.ts
 tui/compaction.ts
+tui/complete-sessions.ts
+tui/complete.ts
+tui/completions.ts
 tui/confirmation.ts
 tui/copy.ts
 tui/dev-handoff.ts

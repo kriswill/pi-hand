@@ -17,6 +17,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 
 const waitForFrontend = () => {};
+// Tab. Whichever runtime this is answers, without a handoff.
+if (process.argv[2] === "--complete") {
+  const { complete } = await import("../tui/complete.mjs");
+  await complete(process.argv.slice(3));
+  process.exit();
+}
 settleWords();
 const file = import.meta.filename;
 const prefix = bunPrefix(file);
@@ -77,6 +83,12 @@ if (binary) {
 if (process.argv.length === 3 && process.argv[2] === "--doctor") {
   const { doctor } = await import("../tui/doctor.mjs");
   console.log(doctor());
+} else if (
+  process.argv.length === 3 &&
+  process.argv[2].startsWith("--completions")
+) {
+  const { completions } = await import("../tui/completions.mjs");
+  console.log(completions(process.argv[2]));
 } else if (process.argv.length === 3 && process.argv[2] === "--setup") {
   const { setup } = await import("../tui/bun-launcher.mjs");
   setup(file);

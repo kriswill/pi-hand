@@ -16,5 +16,7 @@ fi
 # The current folder is someone's project. Its .env and bunfig.toml are not ours.
 # An install from source has no start.ts.
 if [ -f "$root/start.ts" ]; then case "$*" in --self-test | self-test) exec bun --no-env-file --config=/dev/null "$root/start.ts" "$@";; esac; fi
+# Tab asks for candidates, without loading Pi.
+if [ "${1-}" = --complete ]; then exec bun --no-env-file --config=/dev/null "$root/tui/complete.ts" "$@"; fi
 # Bun does not say which link started this.
 PI_HAND_TYPED=${0##*/} exec bun --no-env-file --config=/dev/null "$root/tui/main.ts" "$@"
