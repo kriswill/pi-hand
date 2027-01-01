@@ -45,6 +45,9 @@ const nothing = (name: string, command: string, says: RegExp): Row => ({
 const form = /pictx keep FACTS\npictx run\nCOMMAND/u;
 const control = /control character/u;
 const own = /line of its own/u;
+const first =
+  /must be the first line of the call[^]*pictx keep FACTS\npictx run\nCOMMAND/u;
+const late = `pictx keep ${routes}`;
 const use = /`pictx run` ends the facts of `pictx keep`/u;
 const rows: Array<Row> = [
   ...facts("several lines", routes, line),
@@ -141,6 +144,57 @@ const rows: Array<Row> = [
   nothing("drop with facts", `pictx drop\n${routes}${run}`, own),
   nothing("drop with two markers", `pictx drop${run}${run}`, own),
   nothing("drop with text", "pictx drop 8080\ntouch ran", own),
+  nothing("keep below a comment", `# it's done\n${late}`, first),
+  nothing("keep below a command", `printf HELLO\n${late}`, first),
+  nothing("keep after &&", `cd . && ${late}`, first),
+  nothing("keep after && and a continued line", `cd . && \\\n${late}`, first),
+  nothing("keep after ;", `cd .; ${late}`, first),
+  nothing("keep after |", `printf a | ${late}`, first),
+  nothing("keep after (", `(${late})`, first),
+  nothing("keep after quotes", `printf "it's;\na" 'b"'; ${late}`, first),
+  nothing("keep after an escaped quote", `printf \\'; ${late}`, first),
+  nothing(
+    "keep in a substitution in quotes",
+    `printf "$(cd .; ${late})"`,
+    first,
+  ),
+  nothing("keep after a here-string", `cat <<<a\n${late}`, first),
+  nothing("keep after a shift", `printf $((1<<n))\n${late}`, first),
+  nothing("keep after a quoted <<", `printf '<<EOF'\n${late}`, first),
+  nothing("keep below a command, and a marker", `cd .\n${late}${run}`, first),
+  nothing("drop after &&", "cd . && pictx drop\ntouch ran", first),
+  nothing(
+    "a second keep below the marker",
+    `${late}\npictx run\n${late}`,
+    first,
+  ),
+  nothing("a second keep after a command", `pictx drop\ncd .; ${late}`, first),
+  {
+    name: "blank lines before it",
+    command: `\n \n${late}${run}`,
+    saved: line,
+    ran: true,
+  },
+  {
+    name: "the name in quotes",
+    command: 'grep -rn "pictx keep" docs 2>/dev/null; printf RAN',
+    ran: true,
+  },
+  {
+    name: "the name in a longer pattern",
+    command: 'grep -rnE "pictx drop|pictx keep" docs 2>/dev/null; printf RAN',
+    ran: true,
+  },
+  {
+    name: "the name inside a word",
+    command: "printf %.0s x;printf %.0s my-pictx keep; printf RAN",
+    ran: true,
+  },
+  {
+    name: "a here-document about it",
+    command: "cat > note <<'EOF'\npictx keep FACTS\nEOF\nprintf RAN",
+    ran: true,
+  },
 ];
 const file = join(cwd, "login.ts"),
   ran = join(cwd, "ran");
@@ -170,10 +224,21 @@ async function check(row: Row) {
     assert.match(answer, /No command ran/u);
   }
 }
+/** A refused call is no output, so the same facts in the right form reach the one before. */
+async function retry() {
+  for (const wrong of [`cd . && ${late}`, `${late}\npictx run\n${late}`]) {
+    const { last } = await turn(fresh(), [large("ONE"), wrong, late + run]);
+    assert.ok(result(last, 0).endsWith(`] ${line}`), result(last, 0));
+    assert.match(result(last, 2), /^RAN\n/u);
+  }
+}
 /** Every row, so that one run shows all that are wrong. */
 export async function factsScene() {
   writeFileSync(file, "WHOLE");
   const wrong: Array<string> = [];
+  await retry().catch((error: unknown) => {
+    wrong.push(`retry: ${String(error).slice(0, 200)}`);
+  });
   for (const row of rows) {
     try {
       await check(row);

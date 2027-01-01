@@ -13,12 +13,37 @@ export type FirstLine = {
   /** The command, as it was written. */
   rest: string;
 };
-const nothing = "No command ran and nothing was edited.";
+/** How every answer starts that refuses a whole call. */
+export const nothing = "No command ran and nothing was edited.";
 const use = `${nothing} \`pictx run\` ends the facts of \`pictx keep\`: put it on a line between them and the command.`;
 const own = `${nothing} \`pictx drop\` is a line of its own. The command starts on the line below, or below one line \`pictx run\`.`;
 const unclear = `${nothing} More than one line is exactly \`pictx run\`, so it is unclear where the facts end. The form is:\npictx keep FACTS\npictx run\nCOMMAND`;
+export const late = `${nothing} \`pictx drop\` or \`pictx keep\` must be the first line of the call. The form is:\npictx keep FACTS\npictx run\nCOMMAND`;
 
 export const meansPrevious = (command: string) => start.test(command);
+// Where the shell would take one of the two as a command.
+const asCommand = /(?:^|[\n;&|(])[ \t]*(?=pictx[ \t]+(?:drop|keep)(?![\w-]))/u;
+const document = /(?<!<)<<(?!<)-?[ \t]*[A-Za-z_]/u;
+// What hides such a place: a continued line, an escape, a comment, arithmetic and quotes.
+// Quotes with a command inside, or without their end, leave all that follows as it is: in
+// doubt the call is refused.
+const hidden =
+  /(\\\r?\n)|\\[^]|(?<![^\s;&|()])#[^\n]*|\(\([^()\n]*\)\)|\$'(?:\\[^]|[^'\\])*'|'[^']*'|"(?:\\[^]|[^"\\`$]|\$(?!\())*"|(["'][^]*)/gu;
+/** Whether one of the two stands in this command, which does not start with it. */
+export function meansLate(command: string) {
+  const text = command.replaceAll(
+    hidden,
+    (_all, continued?: string, doubt?: string) =>
+      continued ? " " : (doubt ?? "_"),
+  );
+  const found = asCommand.exec(text);
+  if (!found) {
+    return false;
+  }
+  // A here-document before that line may be writing a text about it, so it stays ordinary.
+  const line = text.lastIndexOf("\n", found.index + found[0].length - 1);
+  return !document.test(text.slice(0, Math.max(line, 0)));
+}
 /** What it asks for, or why nothing runs. */
 export function firstLine(command: string): FirstLine | string {
   const [whole = "", action] = start.exec(command) ?? [];

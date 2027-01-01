@@ -4,6 +4,7 @@ import { expect, test } from "bun:test";
 import {
   commandBelow,
   firstLine,
+  meansLate,
   meansPrevious,
 } from "../src/context/first-line.ts";
 import type { FirstLine } from "../src/context/first-line.ts";
@@ -84,5 +85,29 @@ test("drop has no facts, so the command follows with or without the marker", () 
   }
   for (const other of ["pictx keeper", "pictx drop-it", "pictx list", "ls"]) {
     expect(meansPrevious(other)).toBe(false);
+  }
+});
+test("the name is late only where the shell would take it as a command", () => {
+  for (const command of [
+    "ls\r\n\tpictx keep a",
+    "ls & pictx drop",
+    "ls || pictx drop",
+    String.raw`printf $'it\'s'; pictx keep it's`,
+    "echo a#b'c'; pictx keep a",
+    "echo 'open\npictx keep a",
+    "cat <<EOF; pictx keep a\nx\nEOF",
+    "pictx list; pictx keep a",
+  ]) {
+    expect([command, meansLate(command)]).toEqual([command, true]);
+  }
+  for (const command of [
+    "git commit -m 'a\npictx keep b'",
+    "ls # then; pictx keep a",
+    "echo pictx keep a",
+    "ls; pictx keeper",
+    "ls; pictx list",
+    "cat <<-'EOF' > a\nit's\npictx keep a\nEOF",
+  ]) {
+    expect([command, meansLate(command)]).toEqual([command, false]);
   }
 });

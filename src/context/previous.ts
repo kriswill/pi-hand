@@ -9,7 +9,14 @@ import { noteLine } from "../notes.ts";
 import { size } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { saveEdit } from "./edit-display.ts";
-import { commandBelow, firstLine, meansPrevious } from "./first-line.ts";
+import {
+  commandBelow,
+  firstLine,
+  late,
+  meansLate,
+  meansPrevious,
+  nothing,
+} from "./first-line.ts";
 import type { FirstLine } from "./first-line.ts";
 import { calls, reserved, usesCall } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
@@ -35,7 +42,7 @@ type Gates = {
   changed: (ctx: ExtensionContext) => void;
 };
 const alone =
-  "No command ran and nothing was edited. Other pictx and pi-hand: commands need a call of their own.";
+  nothing + " Other pictx and pi-hand: commands need a call of their own.";
 // Without that line all of it was facts, perhaps against what the model meant.
 const factsOnly = ({ action }: FirstLine) =>
   action === "keep"
@@ -44,14 +51,20 @@ const factsOnly = ({ action }: FirstLine) =>
 
 export function setupPrevious(pi: ExtensionAPI, gates: Gates): Before {
   return (command, call, ctx, signal) => {
-    if (!gates.selective() || !meansPrevious(command)) {
+    if (!gates.selective()) {
       return undefined;
+    }
+    if (!meansPrevious(command)) {
+      return meansLate(command) ? { text: late, isError: true } : undefined;
     }
     const line = firstLine(command);
     if (typeof line === "string") {
       return { text: line, isError: true };
     }
     const { action, rest } = line;
+    if (meansLate(rest)) {
+      return { text: late, isError: true };
+    }
     if (/^\s*(?:pictx(?![\w-])|pi-hand:)/u.test(rest)) {
       return { text: alone, isError: true };
     }
@@ -166,13 +179,18 @@ function lastOutput(view: View, own: number): Pair | string {
       if (!asked) {
         return "its command is not in the context";
       }
-      if (!answersPictx(asked, message.toolCallId)) {
+      if (!refusedCall(message) && !answersPictx(asked, message.toolCallId)) {
         return editable(view, asked.id);
       }
     }
   }
   return "there is no earlier output";
 }
+// Nothing ran in it, so the next try acts on the output before it.
+const refusedCall = (message: Row["message"]) =>
+  message.role === "toolResult" &&
+  message.isError &&
+  message.content.some((p) => p.type === "text" && p.text.startsWith(nothing));
 function answersPictx({ message }: Row, id: string) {
   const command = calls(message).find((c) => c.id === id)?.arguments?.command;
   return (
