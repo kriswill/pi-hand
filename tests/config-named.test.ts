@@ -1,7 +1,7 @@
-// A project's file that somebody names by hand: known by the file, not by its spelling,
+// A project's file that somebody names by hand: known by its typed or its real path,
 // decided once at launch and kept for the session and for the one that resumes it.
 import { afterAll, beforeEach, expect, test } from "bun:test";
-import { linkSync, renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { renameSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { answer } from "../src/config/answer.ts";
 import { prepare } from "../src/config/launch.ts";
 import { clientSettings } from "../src/config/schema.ts";
@@ -74,73 +74,81 @@ test.skipIf(!posix)(
     expect(layers[0]?.path).toBe(t.at("project/first/config.toml"));
   },
 );
-// Some systems do not tell these two names apart. Then they are one file.
-test.skipIf(process.platform !== "linux")(
-  "another file beside the project's is the user's",
+test.skipIf(!posix)(
+  "the user's own file stays theirs when a project links to its folder",
   async () => {
-    t.write("project/.pi-hand/config.toml", "");
-    for (const name of [".pi-hand/Config.toml", ".Pi-Hand/config.toml"]) {
-      t.write(`project/${name}`, off);
-      expect([name, (await start(name)).args]).toEqual([
-        name,
-        ["--hand-read-only"],
-      ]);
-    }
+    const mine = t.write("cfg/pi-hand/config.toml", off);
+    symlinkSync(t.at("cfg/pi-hand"), t.at("project/.pi-hand"));
+    const { args, pin } = await start(mine);
+    expect(args).toEqual(["--hand-read-only"]);
+    expect(resumed(required(pin))).toEqual(["--config", `'${mine}'`]);
+    process.env.PI_HAND_CONFIG = mine;
+    const inherited = await prepare([], { launch, isolated: true });
+    expect(inherited?.args).toEqual(["--hand-read-only"]);
+    const named = explicitPin(mine, "--config", launch);
+    const get = { verb: "get", name: "edits" } as const;
+    expect((await answer(get, named, memory())).text).toBe("off");
   },
 );
+const own = (name: string, platform: string) =>
+  !explicitPin(name, "--config", launch, platform).project;
+test("capital letters count only on Linux", () => {
+  for (const platform of ["linux", "darwin", "win32"]) {
+    const exact = platform === "linux";
+    expect(own(".pi-hand/config.toml", platform)).toBe(false);
+    expect(own(".pi-hand/Config.toml", platform)).toBe(exact);
+    expect(own(".Pi-Hand/config.toml", platform)).toBe(exact);
+    expect(own("x.pi-hand/config.toml", platform)).toBe(true);
+    expect(own(".pi-hand/x/config.toml", platform)).toBe(true);
+    expect(own("config.toml", platform)).toBe(true);
+  }
+});
 test.skipIf(!posix)(
-  "a project's file is one under any name, in the session and when it is resumed",
+  "a project's file is one by the typed or the real path, also when it is resumed",
   async () => {
     t.write("project/kept/config.toml", off);
     symlinkSync("kept", t.at("project/.pi-hand"));
-    linkSync(t.at("project/kept/config.toml"), t.at("project/mine.toml"));
-    t.dir("elsewhere");
-    linkSync(t.at("project/mine.toml"), t.at("elsewhere/mine.toml"));
-    t.dir("linked");
-    rmSync(t.at("linked/.pi-hand"), { force: true });
-    symlinkSync(t.dir("project/other"), t.at("linked/.pi-hand"));
-    t.write("project/other/config.toml", off);
-    for (const name of [
-      ".pi-hand/config.toml",
-      "kept/config.toml",
-      "mine.toml",
-      "../elsewhere/mine.toml",
-      "../linked/.pi-hand/config.toml",
-    ]) {
+    t.write("other/.pi-hand/config.toml", off);
+    symlinkSync(t.at("other/.pi-hand"), t.at("project/alias"));
+    for (const [name, path] of [
+      [".pi-hand/config.toml", "project/.pi-hand/config.toml"],
+      ["alias/config.toml", "other/.pi-hand/config.toml"],
+    ] as const) {
       const { args, pin } = await start(name);
       expect([name, args]).toEqual([name, []]);
-      const [flag, file] = required(resumed(required(pin)));
-      expect(flag).toBe("--config");
-      const again = await start(required(file).slice(1, -1));
-      expect([name, again.args]).toEqual([name, []]);
+      expect(resumed(required(pin))).toEqual(["--config", `'${t.at(path)}'`]);
+      expect((await start(t.at(path))).args).toEqual([]);
       const named = explicitPin(name, "--config", launch);
       const set = { verb: "set", name: "edits", value: "auto" } as const;
       await expect(answer(set, named, memory())).rejects.toThrow(
         "is a project’s file",
       );
     }
-    rmSync(t.at("elsewhere/mine.toml"));
   },
 );
 test.skipIf(!posix)(
-  "the answer of the launch holds when the file or the link is replaced",
+  "only another folder under its path leaves out the command to resume",
   async () => {
     t.write("project/kept/config.toml", off);
     symlinkSync("kept", t.at("project/.pi-hand"));
-    const text = required((await start("kept/config.toml")).pin);
+    const text = required((await start(".pi-hand/config.toml")).pin);
     const pin = readPin(text);
     if ("unread" in pin) {
       throw Error(pin.unread);
     }
+    const command = ["--config", `'${t.at("project/.pi-hand/config.toml")}'`];
     // As an editor saves it: a new file under the old name.
     t.write("project/kept/new", off);
     renameSync(t.at("project/kept/new"), t.at("project/kept/config.toml"));
     expect(await edits(pin)).toBe("auto");
-    expect(resumed(text)).toBeDefined();
+    expect(resumed(text)).toEqual(command);
+    rmSync(t.at("project/kept/config.toml"));
+    expect(resumed(text)).toEqual(command);
+    rmSync(t.at("project/kept"), { recursive: true });
+    expect(resumed(text)).toEqual(command);
     unlinkSync(t.at("project/.pi-hand"));
-    t.write("project/.pi-hand/config.toml", off);
-    expect(await edits(pin)).toBe("auto");
-    // Neither path would open the same settings again.
+    expect(resumed(text)).toEqual(command);
+    t.dir("project/.pi-hand");
     expect(resumed(text)).toBeUndefined();
   },
 );

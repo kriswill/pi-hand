@@ -125,7 +125,7 @@ function pinOf(args: Array<string>) {
   return at < 0 ? undefined : (args[at + 1] ?? "");
 }
 // An explicit file is part of what makes a session reproducible. Print its
-// absolute path, or no hint at all if a terminal could misread it or it opens another file now.
+// absolute path, or no hint at all if a terminal could misread it or it leads elsewhere now.
 function selectedFile(args: Array<string>, windows: boolean) {
   const settled = pinOf(args);
   const pin = settled === undefined ? "{}" : reopening(settled);

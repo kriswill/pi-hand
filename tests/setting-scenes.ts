@@ -20,7 +20,7 @@ type Fixture = {
 };
 type Session = (
   ...args: Array<string>
-) => Promise<{ asked: boolean; kept: boolean }>;
+) => Promise<{ asked: boolean; kept: boolean; printed: string }>;
 const ready = /\? (?:keys|for shortcuts)/u;
 const question = "Model proposal: exclude";
 const marker = "PRIVATE_RESULT";
@@ -77,10 +77,11 @@ async function notRead({ cwd, env }: Box, { model, fixture }: Fixture) {
     await quit(now);
   });
 }
+const ownFile = ({ home, env }: Box) =>
+  required(personalFile({ platform: process.platform, home, env }));
 /** Writes the user's own file, with this for `edits`. */
-function personal({ home, env }: Box) {
-  const { platform } = process;
-  const file = required(personalFile({ platform, home, env }));
+function personal(box: Box) {
+  const file = ownFile(box);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   return (mode: string) =>
     writeFileSync(
@@ -125,7 +126,7 @@ async function idle(box: Box, { model, fixture, requests }: Fixture) {
 }
 const words = (name: string) => `Words from ${name}.`;
 /** The folder behind a link is settled when the session starts. The command that opens it
- * again names the file as the project's, or is left out if that is another one now. */
+ * again names the file as the project's, or is left out if that leads to another folder now. */
 async function relinked(box: Box, lab: Fixture) {
   if (process.platform === "win32") {
     return;
@@ -162,7 +163,7 @@ async function relinked(box: Box, lab: Fixture) {
   for (const start of bothClients(box)) {
     for (const [named, later, printed] of [
       [".pi-hand/config.toml", "second", undefined],
-      ["first/config.toml", "first", `--config'${box.project}'--no-mcp`],
+      [".pi-hand/config.toml", "first", `--config'${box.project}'--no-mcp`],
     ] as const) {
       point("first");
       const args = [...model, "--config", named];
@@ -184,6 +185,20 @@ async function planted(box: Box, session: Session) {
   const { asked, kept } = await session(...args);
   assert.ok(!asked && !kept);
   rmSync(box.project);
+  if (process.platform !== "win32") {
+    await linked(box, session);
+  }
+}
+/** Nor can it take the user's own "off" from them with a link to its folder. */
+async function linked(box: Box, session: Session) {
+  const own = ownFile(box);
+  const folder = dirname(box.project);
+  rmSync(folder, { recursive: true });
+  symlinkSync(dirname(own), folder);
+  const { asked, kept, printed } = await session("--config", own);
+  assert.ok(!asked && kept);
+  assert.equal(printed, `--config'${own}'--no-mcp`);
+  rmSync(folder);
 }
 export function settingScenes(lab: Fixture) {
   const edits = talk(lab);

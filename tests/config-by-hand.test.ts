@@ -12,7 +12,7 @@ const replace = (name: string, value: string) =>
   `change the value that the file has for ${name} under client to this:\n${value}`;
 const row = "telemetry = true";
 const either =
-  "with that header above it if the file has none. In a table written as client = { ... }, put it between the braces, with a comma only between two entries:";
+  "if the file already has telemetry for client, change that to true. If it says something else about client, write telemetry = true beside it in the same way. If not, put these lines at the end:\n[client]";
 // The file, the command, and how the advice ends.
 const table: Array<[string, string, string]> = [
   [

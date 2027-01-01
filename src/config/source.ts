@@ -19,8 +19,8 @@ export const currentHost = (): Host => ({
 export type Explicit = {
   explicit: string;
   via: "--config" | "PI_HAND_CONFIG";
-  /** Set if it is a project's file, whoever selects it: its path in that project. Decided
-   * once at launch, as the file can get another name or be replaced. */
+  /** Set if it is a project's file, whoever selects it: the path that shows it. Decided
+   * once at launch. */
   project?: string;
 };
 // trust says how to save Pi trust, where that is not just a pi command.
@@ -90,52 +90,41 @@ export function repository(dir: string): string | undefined {
   const parent = dirname(dir);
   return parent === dir ? undefined : repository(parent);
 }
-/** With the folder's links followed, so that a later change of one redirects nothing. */
-function settled(path: string) {
+/** The folder of a file with links followed. */
+function realFolder(path: string) {
   try {
-    return join(realpathSync(dirname(path)), basename(path));
+    return realpathSync(dirname(path));
   } catch {
-    return path;
+    return undefined;
   }
 }
-/** Also under two names. The file itself being a link is another matter: readers refuse it. */
-function sameFile(a: string, b: string) {
-  if (settled(a) === settled(b)) {
-    return true;
-  }
-  try {
-    const [x, y] = [
-      lstatSync(a, { bigint: true }),
-      lstatSync(b, { bigint: true }),
-    ];
-    return x.ino !== 0n && x.ino === y.ino && x.dev === y.dev;
-  } catch {
-    return false;
-  }
+/** By its name alone. Only Linux tells capital letters apart. */
+function isProjectFile(path: string, platform: string) {
+  const end = `${basename(dirname(path))}/${basename(path)}`;
+  return (
+    (platform === "linux" ? end : end.toLowerCase()) === ".pi-hand/config.toml"
+  );
 }
-const projectFile = (folder: string) => join(folder, ".pi-hand", "config.toml");
 export function explicitPin(
   value: string,
   via: Explicit["via"],
   launch: string,
+  platform: string = process.platform,
 ): Explicit {
   if (!value.trim() || value.includes("\0")) {
     throw Error(`${via} needs a file path.`);
   }
   const path = resolve(launch, value);
-  const explicit = settled(path);
-  // The real path first: it is the one to print, if it says enough.
-  const project = [
-    dirname(dirname(explicit)),
-    resolve(launch),
-    dirname(dirname(path)),
-  ]
-    .map(projectFile)
-    .find((file) => sameFile(file, explicit));
+  // A later directory link change must not redirect this session.
+  const explicit = join(realFolder(path) ?? dirname(path), basename(path));
+  const project = [explicit, path].find((name) =>
+    isProjectFile(name, platform),
+  );
   return project ? { explicit, via, project } : { explicit, via };
 }
 /** The pin for a command that opens the session again. That launch decides anew, so a
- * project's file goes by the name that shows it. Undefined if that is another file now. */
+ * project's file goes by the path that shows it. Undefined if that leads to another
+ * folder now. */
 export function reopening(pin: string) {
   const value = objectJSON(pin);
   const explicit = field(value, "explicit"),
@@ -143,12 +132,13 @@ export function reopening(pin: string) {
   if (typeof explicit !== "string" || typeof project !== "string") {
     return pin;
   }
-  return sameFile(explicit, project)
+  const then = dirname(explicit);
+  return (realFolder(project) ?? then) === then
     ? JSON.stringify({ ...value, explicit: project })
     : undefined;
 }
 export function layeredPin(folder: string, host = currentHost()): Layered {
-  const project = projectFile(folder);
+  const project = join(folder, ".pi-hand", "config.toml");
   return {
     personal: personalFile(host),
     // A file that appears later must not join a running session.

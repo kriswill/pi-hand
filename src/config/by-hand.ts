@@ -34,7 +34,7 @@ function found(text: string, table: string, key: string) {
 function unknown(table: string, key: string, value: Value) {
   return value === undefined
     ? `To do it by hand, take ${key} out of [${table}].`
-    : `To do it by hand: if the file has ${key} under ${table}, change its value to ${literal(value)}. If not, put this line below [${table}], with that header above it if the file has none. In a table written as ${table} = { ... }, put it between the braces, with a comma only between two entries:\n${key} = ${literal(value)}`;
+    : `To do it by hand: if the file already has ${key} for ${table}, change that to ${literal(value)}. If it says something else about ${table}, write ${key} = ${literal(value)} beside it in the same way. If not, put these lines at the end:\n[${table}]\n${key} = ${literal(value)}`;
 }
 function added(
   text: string,

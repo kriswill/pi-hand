@@ -198,7 +198,7 @@ wasm = true
 ```
 
 - `--wasm` or `--no-wasm` on the command line comes first, then the file, then today’s client. The two options exclude each other.
-- It counts in your personal file and in a file chosen with `--config` or `PI_HAND_CONFIG`. In a project’s `.pi-hand/config.toml`, `[client]` is ignored, however that file was chosen, and pi-hand says so: a project does not choose your client.
+- It counts in your personal file and in a file chosen with `--config` or `PI_HAND_CONFIG`. In a project’s `.pi-hand/config.toml`, `[client]` is ignored, also if you name that file, and pi-hand says so: a project does not choose your client.
 - `--no-session`, `--demo` and a launch with settings off do not read this setting, so they start today’s client unless you add `--wasm`. `bun start` in a checkout ignores the setting too.
 - With `wasm = true`, a session that you started with `--no-wasm` prints a resume command with `--no-wasm`.
 - It does not change the identifier, approvals or what the model sees.
@@ -214,7 +214,7 @@ wasm = true
 
 - **Personal file:** `$XDG_CONFIG_HOME/pi-hand/config.toml`, or `~/.config/pi-hand/config.toml` when that variable is unset or relative. A broken personal file stops the launch before Pi starts, even for sessions that would not use these settings (for example `--hand-read-only`, `--hand-pictx` or `--no-tools`), but not one with a selected file. With `--no-session` it does so unless an option [decides about edits](#set-once-what-would-need-an-option). So does a `~/.config` that pi-hand cannot read. Fix or remove the file, or select a valid one with `--config` or `PI_HAND_CONFIG`.
 - **Project file:** only in the folder where you start pi-hand. Parent folders are not searched. It applies only while the session works in that folder: a session resumed or switched to from another folder runs without it.
-- **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file; for a project’s file it is left out if another file has taken its place. `PI_HAND_CONFIG` set to nothing stops the launch; unset it instead. A selected file needs a saved session, so `--no-session` refuses it. The demo reads no settings, and `--no-session` only `edits` from your personal file.
+- **Selected file:** a relative path starts at the folder where you ran the command. The printed resume command repeats the file; for a project’s file it is left out if the path leads to another folder than at the start. `PI_HAND_CONFIG` set to nothing stops the launch; unset it instead. A selected file needs a saved session, so `--no-session` refuses it. The demo reads no settings, and `--no-session` only `edits` from your personal file.
 - **Merging:** each key overrides separately, except that a `[pictx.reminders]` table replaces **all** inherited reminders. An empty table turns them off.
 - **Safe files only:** personal and selected files must be regular files, not links, that other users cannot change. For personal settings and private state, you must also own the directories from your home (or external configuration or state root) down, and other users must not be able to write to them. With umask 002, check both files and directories. Run `chmod go-w` on the affected file or named directory if it should be private; do not change shared directories. Home Manager makes links; use `--config` with the link’s target. [Windows](WINDOWS.md#settings) has different rules.
 
