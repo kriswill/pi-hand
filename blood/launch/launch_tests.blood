@@ -7,6 +7,13 @@ test "a resumed session keeps its restrictions and no other values" {
     assert repeated(parse(["--tools", "a b"])?, "", false).is_none()
 }
 
+test "what the user typed about feedback and the strategy is repeated" {
+    assert repeated(parse(["--hand-feedback", "--hand-strategy", "selective"])?, "", false) == .Some(["--hand-feedback", "--hand-strategy", "selective"])
+    assert repeated(parse(["--hand-strategy", "passive"])?, "", false) == .Some(["--hand-strategy", "passive"])
+    assert repeated(parse(["--hand-strategy", "adaptive"])?, "", false) == .Some([])
+    assert (try parse(["--hand-strategy", "selective", "--hand-pictx"])).is_err()
+}
+
 test "only a level that Pi knows is passed on for a saved model" {
     assert effort(parse(["--thinking", "high"])?) == "high" && effort(parse(["--thinking", "hihg"])?).is_empty() && effort(parse([])?).is_empty()
 }

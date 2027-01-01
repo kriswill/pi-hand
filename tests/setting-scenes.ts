@@ -83,10 +83,10 @@ const ownFile = ({ home, env }: Box) =>
 function personal(box: Box) {
   const file = ownFile(box);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  return (mode: string) =>
+  return (mode: string, strategy = "passive") =>
     writeFileSync(
       file,
-      `[client]\ntelemetry = true\nfeedback = true\nedits = "${mode}"\n`,
+      `[client]\ntelemetry = true\nfeedback = true\nedits = "${mode}"\nstrategy = "${strategy}"\n`,
       { mode: 0o600 },
     );
 }
@@ -173,6 +173,35 @@ async function relinked(box: Box, lab: Fixture) {
     }
   }
 }
+/** What the model is told, and that the command at the end repeats only what was typed. */
+async function strategies(
+  { requests, messageText }: Fixture,
+  settings: ReturnType<typeof personal>,
+  session: Session,
+) {
+  const judges = () =>
+    messageText(required(requests.at(-1)?.messages[0])).includes(
+      "`pictx keep TEXT`",
+    );
+  settings("auto", "selective");
+  const set = await session();
+  assert.ok(!set.asked && !set.kept && judges());
+  assert.equal(set.printed, "--no-mcp");
+  const passive = await session("--hand-strategy", "passive");
+  assert.ok(!judges());
+  assert.equal(passive.printed, "--no-mcp--hand-strategypassive");
+  settings("auto");
+  const typed = await session(
+    "--hand-strategy",
+    "selective",
+    "--hand-feedback",
+  );
+  assert.ok(judges());
+  assert.equal(
+    typed.printed,
+    "--no-mcp--hand-strategyselective--hand-feedback",
+  );
+}
 /** A cloned project cannot let the model edit without asking, whoever names its file. */
 async function planted(box: Box, session: Session) {
   mkdirSync(dirname(box.project), { recursive: true });
@@ -254,6 +283,7 @@ export function settingScenes(lab: Fixture) {
         assert.ok(!off.asked && off.kept);
         assert.equal(off.printed, "--no-mcp");
         await planted(box, session);
+        await strategies(lab, settings, session);
       }
       if (process.platform !== "win32") {
         await notRead(box, lab);

@@ -25,7 +25,7 @@ In `pi-hand`, **`/status`** opens a local overview of the current Pi model, prov
 
 **Per-call telemetry:** Off by default. With `--hand-telemetry`, `pi --hand` and the standalone terminal give compatible models a transient context, branch usage, price and timing update on every agent call in trusted projects, including after `pictx`. Use `/hand telemetry on` and `/hand telemetry off` for comparisons within a session. A session change or reload resets the override. Plain `pi` does not enable them. Combine with `--hand-feedback` for the Bash fallback and M3e strategies. See [M2c](M2.md#m2c--per-call-telemetry).
 
-**Optional model feedback:** `pi-hand --hand-feedback` or `pi -e . --hand --hand-feedback` adds a short context estimate to the latest pi-hand Bash result in the next model request only when per-call telemetry is inactive. Off by default. No extra system or user message, saved note or change to `/status`. See [M2b scope](M2.md#m2b--optional-model-feedback).
+**Optional model feedback:** `pi-hand --hand-feedback` or `pi -e . --hand --hand-feedback` adds a short context estimate to the pi-hand Bash results in model requests, only when per-call telemetry is inactive. Each note stays the same in later requests. Off by default. No extra system or user message, note in the saved output or change to `/status`. See [M2b scope](M2.md#m2b--optional-model-feedback).
 
 **Manual working context:** `/hand context` lists older Bash pairs. Confirm an exclusion, manual summary, restore or undo to change future requests without deleting original messages. See [M3 controls and recovery](M3.md). This is not a redaction mechanism.
 

@@ -160,6 +160,9 @@ function ordered(rest: ReadonlyArray<string>): Order | undefined {
     }
     return found;
   }
+  if (rest.length === 2 && rest[1] === "strategy") {
+    return { verb: "strategy" };
+  }
   if (rest.length !== 2 || rest[1] !== "show") {
     throw Error("Usage: config show [--config PATH]");
   }

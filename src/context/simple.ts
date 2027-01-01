@@ -22,7 +22,12 @@ export type Access = {
   batches: boolean;
   images: boolean;
   attempts: number;
+  /** The strategy `selective`. */
+  selective?: boolean;
 };
+/** Whether the model can edit the output before with the first line of a command. */
+const acts = (access: Access) =>
+  !!access.selective && access.edit && access.automatic;
 export type Simple = (ctx: ExtensionContext) => Access | undefined;
 
 // Filter before sorting, counting, matching or choosing an example ID.
@@ -131,9 +136,12 @@ export function reference(access: Access, archive = false, image = false) {
   }
   return [
     ...section("Discover", discover),
-    ...(edit ? manage(exports, access.pendingApply) : []),
+    ...(edit ? manage(exports, access.pendingApply, acts(access)) : []),
     "",
     ...rules(access),
+    ...(acts(access)
+      ? ["drop and keep can also be the first line of an ordinary command."]
+      : []),
     "Eligible: successful Bash steps from earlier completed turns.",
     "The step must be the only call of its reply. Text or reasoning",
     "beside it always stays; exclude then hides only the output.",
@@ -150,12 +158,17 @@ function emptyGuide(view: View, access: Access, archive: boolean) {
     "No eligible results yet. Return after a later user turn.",
   ];
 }
-function manage(exports?: boolean, pending?: boolean) {
+function manage(exports?: boolean, pending?: boolean, previous = false) {
+  const before: Array<[string, string]> = [
+    ["drop", "Hide the Bash output just before"],
+    ["keep TEXT", "Replace it with the facts that matter"],
+  ];
   const script: Array<[string, string]> = [
     ["export", "Export eligible results to JSON"],
     ["apply", "Submit the summaries you filled in"],
   ];
   return section("Manage", [
+    ...(previous ? before : []),
     ...(exports ? script : pending ? script.slice(1) : []),
     ["summarize ID TEXT", "Replace a result with a summary"],
     ["exclude ID", "Hide a result from working context"],
@@ -280,6 +293,7 @@ export function simpleAccess(
       !!ctx.model?.input.includes("image") &&
       !!recallDestination(ctx),
     attempts: recall.remaining(ctx),
+    selective: profile.selective(),
   };
 }
 // What the session offers, for the system prompt. A waiting prompt, a declined

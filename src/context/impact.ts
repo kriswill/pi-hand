@@ -211,7 +211,7 @@ function pairMessages(view: View, pair: Pair, decision?: Decision) {
     active.set(pair.id, decision);
   }
   return projectedRows(
-    { ...view, rows, active },
+    { ...view, rows, active, pairs: new Map([[pair.id, pair]]) },
     rows.map((r) => r.message),
   ).map((r) => r.message);
 }

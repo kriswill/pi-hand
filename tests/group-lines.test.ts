@@ -6,6 +6,7 @@ import { getBuiltinModels } from "@earendil-works/pi-ai/providers/all";
 import { expect, test } from "bun:test";
 import { breakEven, groupLines, prices } from "../src/context/group-lines.ts";
 import { discovery } from "../src/context/pictx.ts";
+import type { Access } from "../src/context/simple.ts";
 import {
   decisions,
   kind,
@@ -49,7 +50,7 @@ const step = (id: string, tokens: number, isError = false): Messages => [
 // Cached input costs a tenth of fresh input: sending again counts nine times.
 const tenth = { input: 5, cacheRead: 0.5 };
 const half = { input: 2, cacheRead: 1 };
-const lines = (messages: Messages, may = access, cost = tenth) =>
+const lines = (messages: Messages, may: Access = access, cost = tenth) =>
   groupLines(readView(state(messages)), may, false, () => cost);
 const effect = (
   which: string,
@@ -65,6 +66,16 @@ const command = (...ids: Array<string>) =>
 const twoThen = (...rest: Messages) =>
   lines([user, ...step("a", 1024), ...step("b", 1024), ...rest, stop, user]);
 
+test("under selective the page only says what the group frees", () => {
+  const messages = [user, ...step("a", 1024), ...step("b", 1024), stop, user];
+  const [first, second] = lines(messages);
+  const [selective, same] = lines(messages, { ...access, selective: true });
+  expect(selective).toMatch(
+    /^Omitting the 2 unedited results of 4\.0 KiB or more frees ~\d+ tokens$/u,
+  );
+  expect(first).toStartWith(`${selective} · `);
+  expect(same).toBe(second);
+});
 test("the page says what the group frees, what is sent again and when that breaks even", () => {
   // Frees 11 + 1500 and 11 + 2000. Behind: failed 11 + 20, "FINAL_MARK" 3,
   // "USER_MARK" 3. What stands before the group is not sent again, and the

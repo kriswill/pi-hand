@@ -38,7 +38,7 @@ test("[client] is the user's own: shown with its source, outside the identifier,
   const selected = await report({ explicit, via: "--config" }, memory(), host);
   expect(selected.text).toMatch(/wasm +false +selected/);
   const why =
-    "client. A project file cannot choose the client, telemetry, feedback or edits";
+    "client. A project file cannot choose the client, telemetry, feedback, edits or strategy";
   for (const text of ["[client]\nwasm = false", "client = 1"]) {
     t.write(project, text);
     const store = memory();

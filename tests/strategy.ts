@@ -132,7 +132,8 @@ try {
         required(
           required(requests[count]).messages.find((m) => m.role === "tool"),
         ),
-      ),
+        // The line below it is not part of the output.
+      ).replace(/\n\n\[pi-hand: context ~\d+\/\d+ tokens\]$/u, ""),
     );
     for (const [strategy, expected] of variants) {
       const bodies = await capture(strategy, expected);

@@ -1,5 +1,5 @@
 import { messageText } from "./fixture.ts";
-import { objectJSON } from "../src/values.ts";
+import { field, objectJSON } from "../src/values.ts";
 import { required } from "./required.ts";
 // Exercise the installed Pi CLI and its actual serialized request, not a mock ExtensionAPI.
 import assert from "node:assert/strict";
@@ -128,7 +128,12 @@ async function feedbackProbe(root: string, enabled: boolean) {
   fixture.usage = false;
   const history = await readFile(session, "utf8");
   assert.ok(history.includes("RESULT_MARK"));
-  assert.ok(!history.includes("[pi-hand: context"));
+  // The line for the model stands beside the output, not in it.
+  for (const line of history.trim().split("\n")) {
+    const message = field(objectJSON(line), "message");
+    const content = JSON.stringify(field(message, "content") ?? "");
+    assert.ok(!content.includes("[pi-hand: context"));
+  }
   assert.equal(requests.length, 3);
   return compareFeedback(enabled);
 }
@@ -139,18 +144,17 @@ function compareFeedback(enabled: boolean) {
   const comparable = requests.map(({ messages, tools }, i) => {
     const original = JSON.stringify(messages);
     if (i) {
+      // All of it, with the lines that it had.
       const previous = JSON.stringify(required(requests[i - 1]).messages);
-      const suffix = previous.lastIndexOf(String.raw`\n\n[pi-hand: context`);
-      const prefix = previous.slice(0, suffix < 0 ? -1 : suffix);
       assert.ok(
-        original.startsWith(prefix),
+        original.startsWith(previous.slice(0, -1)),
         `request ${i + 1} changed the earlier serialized prefix`,
       );
     }
     const last = required(messages.at(-1));
     assert.equal(
       original.split("[pi-hand: context").length - 1,
-      Number(enabled && i > 0),
+      enabled ? i : 0,
     );
     if (enabled && i > 0) {
       assert.equal(last.role, "tool");
@@ -176,7 +180,8 @@ function compareFeedback(enabled: boolean) {
       ),
     );
   });
-  assert.ok(overhead.every((n) => n <= 70));
+  // One line for each result, and it stays.
+  assert.ok(overhead.every((n, i) => n <= 70 * i));
   console.log(
     `Feedback ${enabled ? "on" : "off"}: added JSON bytes per request: ${overhead.join(", ")}`,
   );

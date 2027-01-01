@@ -3,6 +3,7 @@ import type { CustomEntry } from "@earendil-works/pi-coding-agent";
 import { kind, replayBash, resetDecision } from "./projection.ts";
 import { imageTarget, replayImage } from "./image-edit.ts";
 import type { ImageEdit } from "./image-edit.ts";
+import type { Target } from "./batch.ts";
 import type { Pair, Row } from "./inventory.ts";
 import { field } from "../values.ts";
 
@@ -14,11 +15,15 @@ function fresh(): Parameters<typeof replayBash>[1] {
 type Inputs = {
   replayOnly: ReadonlySet<string>;
   pairs: ReadonlyMap<string, Pair>;
+  // Also of a turn that is not over: an edit of only the output needs no more than a
+  // result that was there before it.
+  live: (id: string) => Pair | undefined;
   positions: ReadonlyMap<string, number>;
   rows: ReadonlyMap<string, Row>;
   permits: (id: string) => boolean;
 };
-function verifier({ pairs, positions, rows, permits, replayOnly }: Inputs) {
+function verifier(inputs: Inputs) {
+  const { pairs, live, positions, rows, permits, replayOnly } = inputs;
   const state = fresh();
   const images = new Map<string, ImageEdit>();
   function missingRestore(data: unknown) {
@@ -29,33 +34,46 @@ function verifier({ pairs, positions, rows, permits, replayOnly }: Inputs) {
       !(typeof id === "string" && state.active.has(id))
     );
   }
+  // Made right after the output, or what takes such an edit back.
+  function outputOnly(data: unknown) {
+    const before = state.active.get(String(field(data, "id")));
+    return (
+      field(data, "output") === true ||
+      (field(data, "action") === "restore" && before?.output === true)
+    );
+  }
+  function attested(t: Target, only: boolean, end: number) {
+    const p = only ? live(t.id) : pairs.get(t.id);
+    return (
+      p?.digest === t.digest &&
+      permits(p.id) === true &&
+      permits(p.result) === true &&
+      (positions.get(p.result) ?? Infinity) < end
+    );
+  }
+  function image(data: unknown, lastUser: number) {
+    const t = replayImage(data, images);
+    state.undo = undefined;
+    const row = rows.get(t.id);
+    return (
+      !!row &&
+      permits(t.id) === true &&
+      (positions.get(t.id) ?? Infinity) < lastUser &&
+      imageTarget(row, t.index, t.omit)?.digest === t.digest
+    );
+  }
   function verify(entry: CustomEntry, lastUser: number) {
     if (field(entry.data, "v") === 4) {
-      const t = replayImage(entry.data, images);
-      state.undo = undefined;
-      const row = rows.get(t.id);
-      return (
-        !!row &&
-        permits(t.id) === true &&
-        (positions.get(t.id) ?? Infinity) < lastUser &&
-        imageTarget(row, t.index, t.omit)?.digest === t.digest
-      );
+      return image(entry.data, lastUser);
     }
     if (missingRestore(entry.data)) {
       return false;
     }
+    const only = outputOnly(entry.data);
+    const end = only ? (positions.get(entry.id) ?? -1) : lastUser;
     state.undo = replayBash(entry, state);
     const targets = state.undo.v === 1 ? [state.undo] : state.undo.targets;
-    const valid = targets.every((t) => {
-      const p = pairs.get(t.id);
-      return (
-        p?.digest === t.digest &&
-        permits(p.id) === true &&
-        permits(p.result) === true &&
-        (positions.get(p.result) ?? Infinity) < lastUser
-      );
-    });
-    if (!valid) {
+    if (!targets.every((t) => attested(t, only, end))) {
       return false;
     }
     // Only independent single-target transitions can continue. A group

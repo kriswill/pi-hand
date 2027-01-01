@@ -29,6 +29,25 @@ async function applies(name: Name, files: Files, access: Access) {
   const text = typeof value === "string" ? value : value ? "on" : "off";
   return { problem, text, origin };
 }
+/** What `ph strategy` prints: the one in use, where it comes from, and both. */
+async function strategies(files: Files, access: Access) {
+  const { problem, text, origin } = await applies("strategy", files, access);
+  if (problem) {
+    throw Error(problem);
+  }
+  const both = {
+    passive: "The model tidies up between tasks, if it thinks that it pays.",
+    selective:
+      "The model sees the size of a large output and can shorten or drop it at once.",
+  };
+  return [
+    `strategy: ${text} (${origin})`,
+    ...Object.entries(both).map(
+      ([name, about]) =>
+        `${name === text ? "*" : " "} ${name.padEnd(10)} ${about}`,
+    ),
+  ].join("\n");
+}
 function target(files: Files): { path: string; kind: Kind } {
   const path = "explicit" in files ? files.explicit : files.personal;
   if (!path) {
@@ -44,6 +63,9 @@ function target(files: Files): { path: string; kind: Kind } {
 export async function answer(order: Order, files: Files, access: Access) {
   if (order.verb === "show") {
     return report(files, access);
+  }
+  if (order.verb === "strategy") {
+    return { text: await strategies(files, access), ok: true };
   }
   const { verb, name } = order;
   if (verb === "get") {
@@ -67,7 +89,7 @@ async function valid(name: Name, value: string | boolean) {
   }
 }
 async function changed(
-  order: Exclude<Order, { verb: "show" }>,
+  order: Extract<Order, { name: Name }>,
   files: Files,
   access: Access,
 ) {

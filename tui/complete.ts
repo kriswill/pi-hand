@@ -18,6 +18,7 @@ type Found = ReadonlyArray<Candidate> | "files" | "sessions";
 const levels = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
 const strategies = [
   "passive",
+  "selective",
   "instructed",
   "pressure-aware",
   "size-aware",
@@ -96,6 +97,7 @@ const described = ({ name, about }: (typeof offered)[number]) => ({
 const second = new Map<string, ReadonlyArray<Candidate>>([
   ["help", plain(["flags"])],
   ["completions", plain(shells)],
+  ["strategy", plain(strategies.slice(0, 2))],
   ...offered.flatMap(({ name, second: word }) =>
     word ? [[name, [{ value: word.name, about: word.about }]] as const] : [],
   ),

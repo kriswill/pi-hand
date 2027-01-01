@@ -10,6 +10,19 @@ import type {
 
 export const reserved = (command: string) =>
   /^pictx(?![\w-])/.test(command.trimStart());
+// `pictx drop` or `pictx keep TEXT` for the output before, alone or as the first line of
+// an ordinary command.
+export const meansPrevious = (command: string) =>
+  /^pictx (?:drop|keep)(?![\w-])/u.test(command.trimStart());
+export function firstLine(command: string) {
+  const [, action, text = "", rest = ""] =
+    /^\s*pictx (drop|keep)(?:[ \t]+([^\r\n]*?))?[ \t]*(?:\r?\n([^]*))?$/u.exec(
+      command,
+    ) ?? [];
+  return action === "keep" || (action === "drop" && !text)
+    ? { action, text, rest: rest.trim() ? rest : "" }
+    : undefined;
+}
 // The one call of a reply. Text or reasoning may stand beside it, no other call.
 export function onlyCall(message: Row["message"]) {
   const [call, ...more] = calls(message);
@@ -18,7 +31,11 @@ export function onlyCall(message: Row["message"]) {
 export function ordinaryBash(message: Row["message"]) {
   const call = onlyCall(message);
   const cmd = call?.name === "bash" && call.arguments?.command;
-  return typeof cmd === "string" && !!cmd.trim() && !reserved(cmd);
+  if (typeof cmd !== "string") {
+    return false;
+  }
+  const own = reserved(cmd) ? (firstLine(cmd)?.rest ?? "") : cmd;
+  return !!own.trim() && !reserved(own);
 }
 
 type Message = ContextEvent["messages"][number];
@@ -32,6 +49,9 @@ export type Pair = {
   // The reply also has text or reasoning. It is never changed, so an omission
   // replaces its output instead of removing both messages.
   keepsReply: boolean;
+  // Edited with the line before the next command: only its output is replaced, then
+  // and later. An edit that replaces this one has to say so again.
+  outputOnly?: true;
 };
 
 // Preserve provenance before comparing Pi's non-system request copy. Offsets are
@@ -112,7 +132,8 @@ function completedPairs(
     start = i;
   }
   refuse(rows.slice(start + 1), inLatest);
-  return { pairs, reused, reasons };
+  const late = openPairs(rows, reasons, edited, counts);
+  return { pairs, reused, ...late, reasons };
   function refuse(some: Array<Row>, reason: string) {
     for (const { id, message } of some) {
       if (message.role === "toolResult" || calls(message).length) {
@@ -139,6 +160,39 @@ function completedPairs(
       }
     }
   }
+}
+// Those of the latest turn and of turns that did not finish. Only an edit made right after
+// the output applies to them.
+function openPairs(
+  rows: Array<Row>,
+  reasons: Map<string, string>,
+  edited: Set<string>,
+  counts: Map<string, number>,
+) {
+  const open = new Map<string, Pair>();
+  const openReused = new Map<string, Pair>();
+  // Why such an edit is not possible, by reply.
+  const refused = new Map<string, string>();
+  const late = ({ id, message }: Row) =>
+    message.role === "assistant" &&
+    [inLatest, unfinished].includes(reasons.get(id) ?? "");
+  for (const [i, a] of rows.entries()) {
+    const b = rows[i + 1];
+    if (!b || !late(a)) {
+      continue;
+    }
+    const pair = eligiblePair(a, b, edited, counts);
+    if (typeof pair !== "string") {
+      open.set(a.id, pair);
+      continue;
+    }
+    refused.set(a.id, pair);
+    const again = pair === notUnique && eligiblePair(a, b, edited);
+    if (again && typeof again !== "string") {
+      openReused.set(a.id, again);
+    }
+  }
+  return { open, openReused, refused };
 }
 function eligiblePair(
   a: Row,
@@ -173,7 +227,7 @@ function protectedReceipt(details: unknown) {
   }
   return field(details, "piHandShow") === 1 && "an image shown to you";
 }
-const calls = (m: Message) =>
+export const calls = (m: Message) =>
   m.role === "assistant" ? m.content.filter((p) => p.type === "toolCall") : [];
 export const besideCall = (m: Message) =>
   m.role === "assistant" ? m.content.filter((p) => p.type !== "toolCall") : [];

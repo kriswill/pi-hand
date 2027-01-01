@@ -1,7 +1,7 @@
 import { milestones } from "./milestones.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Profile } from "../index.ts";
-import { compactionHint, protections, statusHint } from "../prompt.ts";
+import { compactionHint, judges, protections, statusHint } from "../prompt.ts";
 import { offeredAccess, reference } from "../context/simple.ts";
 import type { Access } from "../context/simple.ts";
 import type { Guide } from "./schema.ts";
@@ -30,7 +30,12 @@ export function renderGuide(config: Guide, access: Access, telemetry = false) {
       : []),
     "Use only listed IDs. Parallel and protected results stay intact.",
     // Only the attached standalone client is guided, and it offers /compact.
-    compactionHint(access.edit, true, access.batches),
+    compactionHint(
+      access.edit,
+      true,
+      access.batches,
+      access.selective && judges(access.edit && access.automatic),
+    ),
     // A pending signal outlives a declined edit, so explain signals either way.
     telemetry ? statusHint(true) : "",
     "Pi keeps session history. " + protections,

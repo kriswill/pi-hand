@@ -21,6 +21,8 @@ import { shellOnly } from "./profile.ts";
 
 import { reserved } from "./context/inventory.ts";
 import type { Helper } from "./context/pictx.ts";
+import type { Previous } from "./context/previous.ts";
+import { withLine } from "./notes.ts";
 
 const defaultTimeout = 120;
 const parameters = Type.Object({
@@ -55,6 +57,8 @@ export type Bash = ToolDefinition<
       >["details"]["piHandReceipt"];
       piHandQuestion?: 1;
       piHandShow?: 1;
+      /** For the model only: see notes.ts. */
+      piHandNote?: string;
     })
   | undefined,
   Row & Parameters<NativeCall>[2]["state"]
@@ -96,6 +100,7 @@ export function registerBash(
   extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
   simple = false,
+  previous?: Previous,
 ) {
   const builtin = createBashToolDefinition(cwd);
   const schema = bashSchema(simple);
@@ -104,7 +109,10 @@ export function registerBash(
     label: "Bash",
     parameters: schema,
     description: simple
-      ? "Bash in the working directory. Independent checks can be separate calls in one turn, each with its own purpose. One script or pipeline gives one combined result and status. Run edits and recall alone."
+      ? "Bash in the working directory. Independent checks can be separate calls in one turn, each with its own purpose. One script or pipeline gives one combined result and status. Run edits and recall alone" +
+        (previous?.offered
+          ? ", except a first line `pictx drop` or `pictx keep TEXT`."
+          : ".")
       : "Run Bash in the working directory. Returns combined output, status and elapsed time. Long output shows both ends and a local file path when saved.",
     promptSnippet: builtin.promptSnippet,
     promptGuidelines: builtin.promptGuidelines,
@@ -131,6 +139,7 @@ export function registerBash(
       extra,
       questions,
       simple,
+      previous,
     ),
   };
   pi.registerTool(tool);
@@ -223,6 +232,28 @@ function interactive(
   }
   return undefined;
 }
+const discover = (
+  command: string,
+  helper: Helper | undefined,
+  id: string,
+  ctx: ExtensionContext,
+  signal?: AbortSignal,
+) =>
+  reserved(command)
+    ? helper?.(command.trimStart(), id, ctx, signal)
+    : undefined;
+/** The result of a command that the shell has run. */
+function finished(
+  { body, details }: ReturnType<typeof receipt>,
+  isError: boolean,
+  note: string | undefined,
+) {
+  return {
+    content: [{ type: "text" as const, text: body }],
+    details: note ? withLine(details, note) : details,
+    isError,
+  };
+}
 function executor(
   pi: BashHost,
   cwd: string,
@@ -232,56 +263,55 @@ function executor(
   extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
   simple = false,
+  previous?: Previous,
 ): Bash["execute"] {
   return async (
     id,
-    { command, description, timeout = defaultTimeout },
+    { command: whole, description, timeout = defaultTimeout },
     signal,
     update,
     ctx,
   ) => {
-    const dev =
+    const before = previous?.before(whole, id, ctx, signal) ?? {
+      command: whole,
+    };
+    if ("text" in before) {
+      const { text, isError } = before;
+      return { content: [{ type: "text", text }], details: undefined, isError };
+    }
+    const { command } = before;
+    const own =
       interactive(command, ctx, questions, timeout, signal) ??
-      developmentCommand(command, extra, ctx, canReload, signal);
-    if (dev) {
-      return dev;
+      developmentCommand(command, extra, ctx, canReload, signal) ??
+      discover(command, helper, id, ctx, signal);
+    if (own) {
+      return own;
     }
-    if (helper && reserved(command)) {
-      return helper(command.trimStart(), id, ctx, signal);
-    }
-    const { tool, output } = shell(pi, cwd);
     const start = performance.now();
-    let status: string;
-    let isError = true;
-    try {
-      const result = await tool.execute(
-        id,
-        { command, timeout },
-        signal,
-        update,
-        ctx,
-      );
-      const code = exitCode(result.structuredContent);
-      status = `Exit code: ${code}`;
-      isError = code !== 0;
-    } catch (error) {
-      status = error instanceof Error ? error.message : String(error);
-    }
-    const { body, details } = receipt(
-      output.finish(signal?.aborted),
-      start,
-      status,
-      { simple, description },
+    const { tool, output } = shell(pi, cwd);
+    const { status, isError } = await ended(() =>
+      tool.execute(id, { command, timeout }, signal, update, ctx),
     );
-    if (!signal?.aborted) {
+    const aborted = signal?.aborted;
+    const shown = receipt(output.finish(aborted), start, status, {
+      simple,
+      description,
+    });
+    if (!aborted) {
       completed?.(id);
     }
-    return {
-      content: [{ type: "text", text: body }],
-      details,
-      isError,
-    };
+    return finished(shown, isError, before.note);
   };
+}
+/** How a command ended, in the words of its receipt. */
+async function ended(run: () => Promise<{ structuredContent?: unknown }>) {
+  try {
+    const code = exitCode((await run()).structuredContent);
+    return { status: `Exit code: ${code}`, isError: code !== 0 };
+  } catch (error) {
+    const status = error instanceof Error ? error.message : String(error);
+    return { status, isError: true };
+  }
 }
 function reload(
   ctx: ExtensionContext,

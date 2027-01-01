@@ -1,7 +1,8 @@
 // The text form of /hand context: its list, and the decision a line asks for.
 import type { Batch } from "./batch.ts";
 import type { Pair } from "./inventory.ts";
-import { pairFor, validSummary } from "./projection.ts";
+import { pairFor } from "./open-pairs.ts";
+import { validSummary } from "./projection.ts";
 import type { Decision, readView } from "./projection.ts";
 import { present } from "../values.ts";
 
@@ -64,7 +65,7 @@ function pairProposal(
       : "Batch member: restore the entire group first.";
   }
   if (op === "summarize") {
-    return summary(id, digest, text);
+    return alike(pair, summary(id, digest, text));
   }
   if (text) {
     return help;
@@ -72,8 +73,13 @@ function pairProposal(
   if (op === "inspect") {
     return `Bash pair ${id} + ${pair.result} · ${pair.bytes} output bytes · ${current?.action ?? "original"}\nDescription: ${pair.description}`;
   }
-  return toggle(view, id, digest, op);
+  return alike(pair, toggle(view, id, digest, op));
 }
+/** What replaces an edit of only the output is one, too. */
+const alike = ({ outputOnly }: Pair, next: Decision | string) =>
+  typeof next === "string" || next.action === "restore" || !outputOnly
+    ? next
+    : { ...next, output: true as const };
 function toggle(
   view: View,
   id: string,

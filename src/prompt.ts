@@ -34,6 +34,8 @@ type ContextHints = {
   review: boolean;
   batches: boolean;
   strategy: unknown;
+  /** What the strategy `selective` tells, if it is on. */
+  judge?: Judge;
 };
 export function forcedPrompt(options: Pick<Options, "forceSystemPrompt">) {
   return options.forceSystemPrompt !== undefined;
@@ -116,12 +118,29 @@ const groupDuty =
 // The text of 0.6.3 and 0.6.4, still right where a group cannot be made.
 const singleDuty =
   "During the work, managing your working context is your job: when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction. ";
+// The strategy `selective`. Only what the output is worth to the work, never prices.
+export const narrowerHint =
+  "Judge every large output when it arrives by what the current work needs; a line below it gives its size. If most of it is noise, continue with a narrower command.";
+const judgeDuty =
+  "Managing your working context, not compaction, is your job. Judge every large output when it arrives by what the current work needs; a line below it gives its size. If most of it is noise, start your next Bash command with the line `pictx keep TEXT` (one line with the facts that still matter) or `pictx drop`, and put a narrower command on the line below. Both act on the Bash output just before, and also work alone. Leave instructions, decisions, open problems and anything you will quote exactly as they are. The original stays in the history; pictx restore ID shows it again. ";
+type Judge = "act" | "advise";
+/** Only where the model's edits apply by themselves can it act. */
+export const judges = (automatic: boolean): Judge =>
+  automatic ? "act" : "advise";
+const duties = { act: judgeDuty, advise: narrowerHint + " " };
 export function compactionHint(
   edit: boolean,
   command: boolean,
   groups: boolean,
+  judge?: Judge | false,
 ) {
-  const duty = edit ? (groups ? groupDuty : singleDuty) : "";
+  const duty = judge
+    ? duties[judge]
+    : edit
+      ? groups
+        ? groupDuty
+        : singleDuty
+      : "";
   const [person, answer] = command
     ? ["the person, with /compact,", "say so and point to /compact"]
     : ["the person", "say so"];
@@ -147,10 +166,11 @@ function currentHint(
   command: boolean,
   telemetry: boolean,
   groups: boolean,
+  judge?: Judge,
 ) {
   return [
     simpleHint(edit),
-    compactionHint(edit, command, groups),
+    compactionHint(edit, command, groups, judge),
     ...(telemetry ? [statusHint(edit)] : []),
   ].join("\n");
 }
@@ -164,6 +184,7 @@ function contextHints(features: ContextHints, requestGuide: boolean) {
           features.command === true,
           features.telemetry === true,
           features.batches && features.review,
+          features.judge,
         );
   }
   let text = `\n${hint}` + editHints(features);
@@ -187,6 +208,8 @@ function contextHints(features: ContextHints, requestGuide: boolean) {
   }
   return text;
 }
+const adviceIn = ({ advice }: { advice?: string }, bash: boolean) =>
+  bash && advice ? "\n" + advice : "";
 // Later extensions may mutate shared options; Pi may also rebuild its prompt
 // between calls. Titles inspect the declaration, guidance the resolved prefix.
 export function composePrompt(
@@ -200,6 +223,8 @@ export function composePrompt(
     questions?: boolean;
     formulas?: Formulas;
     context: () => ContextHints | undefined;
+    /** For the model where it gets no context hints: in an untrusted project. */
+    advice?: string;
   },
 ) {
   options.selectedTools = shellOnly(options.selectedTools);
@@ -218,7 +243,9 @@ export function composePrompt(
         profile.formulas,
       ) +
       (reload && profile.extra ? "\n" + profile.extra : "") +
-      (features ? contextHints(features, profile.requestGuide === true) : "");
+      (features
+        ? contextHints(features, profile.requestGuide === true)
+        : adviceIn(profile, selected()));
   }
   const expected = options.customPrompt;
   const unchanged = () =>
@@ -252,6 +279,9 @@ export function promptHints(profile: Profile, ctx: ExtensionContext) {
     automatic: automatic(),
     review: canReview(pi, ctx),
     batches: profile.batches(),
+    ...(profile.selective()
+      ? { judge: judges(available.edit && automatic()) }
+      : null),
     strategy:
       pictx() && feedback.active() ? pi.getFlag("hand-strategy") : "passive",
   };
@@ -265,13 +295,14 @@ export const developmentHint = `${driverHint}\n${ttyHint}`;
 
 // Generate --hand-pictx variants with the same formatter as composePrompt.
 function accessHints() {
-  const hints = new Set<string>();
+  const hints = new Set(["\n" + narrowerHint]);
   for (const edit of [true, false]) {
     hints.add(simpleHint(edit));
     for (const command of [true, false]) {
       for (const telemetry of [true, false]) {
-        hints.add(currentHint(edit, command, telemetry, true));
-        hints.add(currentHint(edit, command, telemetry, false));
+        const hint = currentHint.bind(null, edit, command, telemetry);
+        hints.add(hint(true)).add(hint(false));
+        hints.add(hint(false, "act")).add(hint(false, "advise"));
       }
     }
   }

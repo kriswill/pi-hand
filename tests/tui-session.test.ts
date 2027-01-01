@@ -437,14 +437,14 @@ test("launch policy preserves restrictions, not session selectors or arbitrary v
     "--no-hand-telemetry",
     "--hand-read-only",
     "--hand-confirm-edits",
+    "--hand-feedback",
     "--tools",
     "'read'",
   ]);
   expect(standaloneArgs(config)).toContain("--standalone-hand-read-only");
   expect(standaloneArgs(config)).not.toContain("--standalone-hand-telemetry");
-  expect(
-    reloadPlan(config, { ...state.data, sessionFile: "live.jsonl" }).args,
-  ).toEqual([
+  const live = { ...state.data, sessionFile: "live.jsonl" };
+  expect(reloadPlan(config, live).args).toEqual([
     "--no-hand-telemetry",
     "--hand-read-only",
     "--hand-confirm-edits",

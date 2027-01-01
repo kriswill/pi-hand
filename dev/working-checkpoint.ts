@@ -328,29 +328,26 @@ async function compact(
   };
 }
 
-// Feedback decorates only the final Bash result, after edit projection. Bind
-// both sides of that exact change; do not trust a matching text suffix.
-const feedback = new WeakMap<
-  object,
-  { before: Messages[number]; after: Messages[number] }
->();
-function recordFeedback(
-  manager: object,
-  before?: Messages[number],
-  after?: Messages[number],
-) {
-  if (before && after) {
-    feedback.set(manager, structuredClone({ before, after }));
-  }
+// Lines for the model decorate Bash results, after edit projection. Bind both
+// sides of each exact change; do not trust a matching text suffix.
+type Change = { at: number; before: Messages[number]; after: Messages[number] };
+const feedback = new WeakMap<object, Array<Change>>();
+function recordFeedback(manager: object, before: Messages, after: Messages) {
+  const changes = before.flatMap((message, at) => {
+    const now = after[at];
+    return now && now !== message ? [{ at, before: message, after: now }] : [];
+  });
+  feedback.set(manager, structuredClone(changes));
 }
 function undecorated(manager: object, messages: Messages) {
-  const change = feedback.get(manager);
+  const changes = feedback.get(manager) ?? [];
   feedback.delete(manager);
-  if (!change) {
-    return messages;
+  const plain = [...messages];
+  for (const { at, before, after } of changes) {
+    check(isDeepStrictEqual(messages[at], after));
+    plain[at] = before;
   }
-  check(isDeepStrictEqual(messages.at(-1), change.after));
-  return [...messages.slice(0, -1), change.before];
+  return plain;
 }
 
 type Gate = (ctx: ExtensionContext) => boolean;

@@ -11,7 +11,9 @@ export const dynamic = [
   "actionable",
 ] as const;
 export type Dynamic = (typeof dynamic)[number];
-export const strategies = ["passive", "instructed", ...dynamic];
+// `selective` works in an ordinary session, the ones behind it only with
+// --hand-feedback and --hand-pictx.
+export const strategies = ["passive", "selective", "instructed", ...dynamic];
 
 type Candidate = { id: string; digest: string; bytes: number };
 export function candidates(ctx: ExtensionContext): Array<Candidate> {

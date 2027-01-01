@@ -30,7 +30,8 @@ ${testsItself ? "  --self-test       Check this installation without an account 
   config get NAME   Print the value that applies in this folder
   config set NAME VALUE, config unset NAME
                     Change your own settings file, or the one of --config. NAME
-                    is guide, introduction, wasm, telemetry, feedback or edits
+                    is guide, introduction, wasm, telemetry, feedback, edits
+                    or strategy
   Trusted UI with default prompt: automatic context edits and separately
   confirmed recall.
   Evidence-first pictx and individual Bash results are on by default.
@@ -49,9 +50,10 @@ ${testsItself ? "  --self-test       Check this installation without an account 
                     (default)
   --hand-feedback   Show estimated context use to the model after Bash
   --no-hand-feedback  Do not, whatever your settings say (default)
-  --hand-strategy NAME  With --hand-feedback and --hand-pictx. NAME is
-                    ${strategies.slice(0, 3).join(", ")},
-                    ${strategies.slice(3, -1).join(", ")} or ${strategies.at(-1)}
+  --hand-strategy NAME  passive, or selective: the model judges each large
+                    output when it arrives. With --hand-feedback and
+                    --hand-pictx also ${strategies.slice(2, 4).join(", ")},
+                    ${strategies.slice(4, -1).join(", ")} or ${strategies.at(-1)}
 First run: /login connects a provider (including Anthropic); /model selects
 a model.
 Without --demo Pi uses your normal configuration. No prompt is sent at

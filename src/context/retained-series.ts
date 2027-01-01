@@ -193,6 +193,7 @@ function source(manager: Manager, access: Access) {
   const events = editTrace({
     replayOnly,
     pairs: verified,
+    live: (id) => view.pairs.get(id) ?? view.open.get(id),
     positions,
     rows,
     permits: (id) => access.permits(id),

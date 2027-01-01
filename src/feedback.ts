@@ -1,6 +1,10 @@
-import { replayFor } from "./context/projection.ts";
+import { uncounted } from "./context/edit-display.ts";
+import { readView, replayFor } from "./context/projection.ts";
 import { candidates, reviewGate } from "./context/strategy.ts";
 import type { Dynamic } from "./context/strategy.ts";
+import { appended, bashText, noteLine, withLine, withNotes } from "./notes.ts";
+import type { Result } from "./notes.ts";
+import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import type {
   ContextEvent,
   ContextUsage,
@@ -8,41 +12,49 @@ import type {
   ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
 
-// Only decorate a fresh, single-text result from our own Bash implementation.
-// The original message and every earlier message stay intact, including on retries.
-export function withFeedback(
-  messages: ContextEvent["messages"],
-  id: string | undefined,
-  usage: () => ContextUsage | undefined,
-  guidance?: (tokens: number, window: number) => string,
-  separateStats = false,
+type Messages = ContextEvent["messages"];
+type Gate = (ctx: ExtensionContext) => boolean;
+/** An output from this size on gets a line with its size. In tokens, as Pi counts them. */
+const large = 1000;
+
+// The context with this result, before the next request. Pi counts it once it is saved.
+export function contextNote(message: Result, usage: ContextUsage | undefined) {
+  return usable(usage)
+    ? noteLine(
+        `context ~${usage.tokens + estimateTokens(message)}/${usage.contextWindow} tokens`,
+      )
+    : undefined;
+}
+export function sizeNote(
+  message: Result,
+  usage: ContextUsage | undefined,
+  // What edits since the last reply took from Pi's count.
+  edited = 0,
 ) {
-  const target = feedbackTarget(messages, id);
-  if (!target) {
-    return;
+  const size = estimateTokens(message);
+  if (size < large || message.isError) {
+    return undefined;
   }
-  const { last, block } = target;
-  const current = usage();
-  if (!usable(current)) {
-    return;
+  const context = usable(usage)
+    ? ` tokens; context ~${Math.max(size, usage.tokens + size + edited)}/${usage.contextWindow} tokens`
+    : " tokens";
+  return noteLine(`this output ~${size}${context}`);
+}
+function editedSince(ctx: ExtensionContext) {
+  try {
+    const manager = ctx.sessionManager;
+    return uncounted(manager, readView(manager));
+  } catch {
+    return undefined;
   }
-  const extra = guidance?.(current.tokens, current.contextWindow);
-  if (separateStats && !extra) {
-    return;
-  }
-  const fields = separateStats
-    ? extra
-    : `context ~${current.tokens}/${current.contextWindow} tokens${extra ? "; " + extra : ""}`;
-  const note = `\n\n[pi-hand: ${fields}]`;
-  const updated = { ...last, content: [{ ...block, text: block.text + note }] };
-  return { messages: [...messages.slice(0, -1), updated] };
 }
 
 export function setupFeedback(
   pi: ExtensionAPI,
   enabled: () => boolean,
   strategy: (ctx: ExtensionContext) => Dynamic | undefined = () => undefined,
-  separateStats: (ctx: ExtensionContext) => boolean = () => false,
+  separateStats: Gate = () => false,
+  sizes: () => boolean = () => false,
 ) {
   pi.registerFlag("hand-feedback", {
     type: "boolean",
@@ -51,65 +63,125 @@ export function setupFeedback(
       "With --hand, show estimated context use to the model after Bash",
   });
   const active = () => enabled() && pi.getFlag("hand-feedback") === true;
-  let gate = reviewGate();
-  let latest: { id: string; guidance?: string } | undefined;
-  const clear = () => {
-    latest = undefined;
-  };
-  pi.on("session_start", () => {
-    clear();
-    gate = reviewGate();
+  const done = completions(pi);
+  function lineFor(message: Result, ctx: ExtensionContext) {
+    const usage = ctx.getContextUsage();
+    const size = sizes() && sizeNote(message, usage, editedSince(ctx));
+    const context = active() && done.last(message.toolCallId);
+    return (
+      size ||
+      (context && !separateStats(ctx) ? contextNote(message, usage) : undefined)
+    );
+  }
+  // The one place where a result can still change before Pi saves it.
+  pi.on("message_end", ({ message }, ctx) => {
+    const line =
+      enabled() &&
+      message.role === "toolResult" &&
+      bashText(message) !== undefined &&
+      done.ran(message.toolCallId) &&
+      lineFor(message, ctx);
+    return line
+      ? { message: { ...message, details: withLine(message.details, line) } }
+      : undefined;
   });
+  const guide = guidance(pi, strategy);
+  pi.on("context", ({ messages }, ctx) => {
+    if (!enabled()) {
+      return undefined;
+    }
+    const noted = withNotes(messages);
+    const last = messages.at(-1);
+    const ours =
+      active() && last?.role === "toolResult" && done.last(last.toolCallId);
+    const extra =
+      ours && bashText(last) !== undefined && guide(ctx, last.toolCallId);
+    if (extra) {
+      noted.splice(-1, 1, guided(last, noted.at(-1), extra));
+    }
+    if (noted.every((message, i) => message === messages[i])) {
+      return undefined;
+    }
+    const { sessionManager: manager } = ctx;
+    replayFor(manager)?.feedback?.(manager, messages, noted);
+    return { messages: noted };
+  });
+  return { active, completed: done.add };
+}
+// What a reminder strategy says goes with one request only: it is not about the result.
+function guided(
+  message: Result,
+  noted: Messages[number] | undefined,
+  extra: string,
+) {
+  const text = bashText(noted) ?? "";
+  return noted !== message && text.endsWith("]")
+    ? {
+        ...message,
+        content: [
+          { type: "text" as const, text: `${text.slice(0, -1)}; ${extra}]` },
+        ],
+      }
+    : appended(message, noteLine(extra));
+}
+function guidance(
+  pi: ExtensionAPI,
+  strategy: (ctx: ExtensionContext) => Dynamic | undefined,
+) {
+  let gate = reviewGate();
+  let given: { id: string; text: string } | undefined;
+  pi.on("session_start", () => {
+    gate = reviewGate();
+    given = undefined;
+  });
+  return (ctx: ExtensionContext, id: string) => {
+    const mode = strategy(ctx);
+    const usage = ctx.getContextUsage();
+    if (!usable(usage) || !mode || !ctx.isProjectTrusted()) {
+      return "";
+    }
+    // Provider retries see the same suggestion without consuming a second slot.
+    if (given?.id !== id) {
+      const { tokens, contextWindow } = usage;
+      given = {
+        id,
+        text: gate(mode, tokens, contextWindow, () => candidates(ctx)),
+      };
+    }
+    return given.text;
+  };
+}
+// The calls of the latest reply that our own Bash has run. Pi can reject a call before it
+// runs, even one with an ID that was there before, so a new reply starts anew.
+function completions(pi: ExtensionAPI) {
+  const ran = new Set<string>();
+  let final: string | undefined;
+  const clear = () => {
+    ran.clear();
+    final = undefined;
+  };
+  pi.on("session_start", clear);
   pi.on("session_tree", clear);
   pi.on("session_compact", clear);
   pi.on("agent_settled", clear);
-  clearOnBatch(pi, () => !!latest, clear);
-  pi.on("context", ({ messages }, ctx) => {
-    const result = latest;
-    if (!result || !active()) {
+  pi.on("message_end", ({ message }) => {
+    if (message.role !== "assistant") {
       return;
     }
-    const decorated = withFeedback(
-      messages,
-      result.id,
-      () => ctx.getContextUsage(),
-      (tokens, window) => {
-        const mode = strategy(ctx);
-        if (!mode || !ctx.isProjectTrusted()) {
-          return "";
-        }
-        // Provider retries see the same suggestion without consuming a second slot.
-        return (result.guidance ??= gate(mode, tokens, window, () =>
-          candidates(ctx),
-        ));
-      },
-      separateStats(ctx),
-    );
-    trackFeedback(ctx.sessionManager, messages, decorated);
-    return decorated;
+    const calls = message.content.filter((part) => part.type === "toolCall");
+    if (calls.length) {
+      clear();
+      final = calls.at(-1)?.id;
+    }
   });
   return {
-    active,
-    completed: (id: string) => {
-      if (active()) {
-        latest = { id };
-      }
+    add: (id: string) => {
+      ran.add(id);
     },
+    ran: (id: string) => ran.has(id),
+    // The note about the context stands under the last result of a reply.
+    last: (id: string) => ran.has(id) && id === final,
   };
-}
-
-function trackFeedback(
-  manager: object,
-  messages: ContextEvent["messages"],
-  decorated: ReturnType<typeof withFeedback>,
-) {
-  if (decorated) {
-    replayFor(manager)?.feedback?.(
-      manager,
-      messages.at(-1),
-      decorated.messages.at(-1),
-    );
-  }
 }
 function usable(
   current?: ContextUsage,
@@ -123,39 +195,4 @@ function usable(
     !Number.isSafeInteger(current.contextWindow) ||
     current.contextWindow <= 0
   );
-}
-function clearOnBatch(
-  pi: ExtensionAPI,
-  pending: () => boolean,
-  clear: () => void,
-) {
-  // Pi can reject the next batch before execute() runs, even for a reused ID.
-  // Retain the prior completion for provider retries without a new tool batch.
-  pi.on("message_end", ({ message }) => {
-    if (
-      pending() &&
-      message.role === "assistant" &&
-      message.content.some((p) => p.type === "toolCall")
-    ) {
-      clear();
-    }
-  });
-}
-
-function feedbackTarget(messages: ContextEvent["messages"], id?: string) {
-  const last = messages.at(-1);
-  if (
-    !id ||
-    last?.role !== "toolResult" ||
-    last.toolCallId !== id ||
-    last.toolName !== "bash" ||
-    last.content.length !== 1
-  ) {
-    return;
-  }
-  const block = last.content[0];
-  if (block?.type !== "text") {
-    return;
-  }
-  return { last, block };
 }

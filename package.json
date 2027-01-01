@@ -62,7 +62,7 @@
     "client": "bun run tests/client.ts && bun run tests/shell.ts",
     "preview": "bun run tests/rpc-preview.ts",
     "context": "bun run tests/context.ts && bun run tests/mixed-replies.ts && bun run tests/reused-wire.ts",
-    "pictx": "bun run tests/pictx.ts",
+    "pictx": "bun run tests/pictx.ts && bun run tests/selective.ts",
     "eval:efficiency": "bun run tests/efficiency.ts",
     "eval:recall": "bun run tests/recall-eval.ts",
     "eval:horizon": "bun run tests/m3e.ts --horizon",

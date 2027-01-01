@@ -8,7 +8,15 @@ import {
   readView,
   projectedRows,
 } from "../src/context/projection.ts";
-import { read, complete, response, allow } from "./retained-fixture.ts";
+import {
+  allow,
+  command,
+  complete,
+  invocation,
+  output,
+  read,
+  response,
+} from "./retained-fixture.ts";
 import { required } from "./required.ts";
 import { retainedSeries } from "../src/context/retained-series.ts";
 
@@ -66,6 +74,40 @@ test("an omitted link has exactly the same serialization as a filtered one under
   const filtered = read(sm, { ...allow, visible: () => false });
   sm.appendCustomEntry(kind, { v: 1, ...one, action: "exclude" });
   expect(JSON.stringify(read(sm))).toBe(JSON.stringify(filtered));
+});
+test("an edit of the output before marks the next reading, also in a turn that is not over", () => {
+  const sm = SessionManager.inMemory();
+  sm.appendMessage(user);
+  const { source: id } = command(sm, "first");
+  sm.appendMessage(invocation("second"));
+  const { digest } = required(readView(sm).open.get(id));
+  const edit = { v: 1, id, digest, action: "exclude", output: true };
+  sm.appendCustomEntry(kind, edit);
+  sm.appendMessage(output("second"));
+  sm.appendMessage(response(50));
+  expect(read(sm).samples.map((s) => s.edit)).toEqual([false, false, true]);
+  sm.appendCustomEntry(kind, { v: 1, id, digest, action: "restore" });
+  expect(read(sm).pending.edit).toBe(true);
+  // What comes later is still verified, and the edit stays one of the output alone.
+  sm.appendCustomEntry(kind, edit);
+  sm.appendMessage(user);
+  sm.appendMessage(response(40));
+  expect(read(sm).samples.at(-1)?.edit).toBe(true);
+  const view = readView(sm);
+  const rows = projectedRows(
+    view,
+    view.rows.map((r) => r.message),
+  );
+  expect(rows.map((r) => r.id)).toContain(id);
+});
+test("only an edit that says so can reach into the latest turn", () => {
+  const sm = SessionManager.inMemory();
+  sm.appendMessage(user);
+  const { source: id } = command(sm, "first");
+  const { digest } = required(readView(sm).open.get(id));
+  sm.appendCustomEntry(kind, { v: 1, id, digest, action: "exclude" });
+  expect(() => readView(sm)).toThrow("invalid or stale context decision");
+  expect(sm.getBranch()).toHaveLength(4);
 });
 test("batch and its verified inverse mark both boundaries; no indication for native retry cleanup", () => {
   const { sm, targets, one } = complete(2);
