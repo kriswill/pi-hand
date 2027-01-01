@@ -8,9 +8,10 @@ import {
   statSync,
 } from "node:fs";
 import { basename, delimiter, isAbsolute, join } from "node:path";
+import { powershell } from "./powershell.ts";
 import { typed } from "./words.ts";
 
-// All three run only a program with an absolute path. A relative one, such as ./pi-hand or
+// All of them run only a program with an absolute path. A relative one, such as ./pi-hand or
 // a relative folder in PATH, can belong to the project that the user is in.
 // Bun would keep a cache of what it loads: Tab writes nothing.
 const quiet = "BUN_RUNTIME_TRANSPILER_CACHE_PATH=0";
@@ -145,6 +146,12 @@ const guide = (short: boolean, called: string) =>
   zsh    ~/.zshrc                    eval "$(${called} completions zsh)"
   fish   ~/.config/fish/config.fish  ${called} completions fish | source
 
+  PowerShell on Windows: notepad $PROFILE
+  pi-hand.cmd completions powershell | Out-String | Invoke-Expression
+
+If Windows does not run scripts, $PROFILE does nothing. This allows your own:
+  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+
 In zsh, completion itself must be on: autoload -Uz compinit && compinit
 It works for pi-hand${short ? ", and for ph if that is not an alias, a function or a\ncompletion of your own" : ""}.
 pi-hand does not change these files.`;
@@ -160,6 +167,7 @@ export function completions(
     ["bash", bash],
     ["zsh", zsh],
     ["fish", fish],
+    ["powershell", () => powershell],
   ]);
   return (
     scripts.get(option.split("=")[1] ?? "")?.(short) ?? guide(short, called)

@@ -240,7 +240,7 @@ From the release after 0.7.1, the first word after `pi-hand` or `ph` says what t
 | `demo`, `doctor`, `self-test`, `update`, `setup` | the option with that name |
 | `setup herdr` | `--setup=herdr`: put pi-hand into the + menu of [the herdr app](#the-herdr-app) |
 | `icon` | `--icon`: print the path of pi-hand’s icon |
-| `completions`, `completions SHELL` | [Tab completion](#tab-completion) for bash, zsh or fish |
+| `completions`, `completions SHELL` | [Tab completion](#tab-completion) for bash, zsh, fish or PowerShell |
 | `version`, `-v` | `--version` |
 | `config`, `config show` | `config show`: your settings and where they come from |
 | `help`, `-h`, `--help` | the short page |
@@ -294,7 +294,13 @@ In `~/.config/fish/config.fish`:
 pi-hand completions fish | source
 ```
 
-After `resume`, Tab offers up to 50 sessions, the latest first. zsh and fish show the title and age of each, bash only the IDs. In bash 3, which macOS brings, file paths after `--config` and `--session` are not completed. Inside double quotes, bash leaves out file names with `$`, `` ` `` or `!`, which would mean something else there.
+In the `$PROFILE` of Windows PowerShell 5.1 or PowerShell 7 on Windows. [How to open it, and what to do if Windows does not run scripts](WINDOWS.md#tab-completion):
+
+```powershell
+pi-hand.cmd completions powershell | Out-String | Invoke-Expression
+```
+
+After `resume`, Tab offers up to 50 sessions, the latest first. zsh, fish and PowerShell show the title and age of each, bash only the IDs. In bash 3, which macOS brings, file paths after `--config` and `--session` are not completed. Inside double quotes, bash leaves out file names with `$`, `` ` `` or `!`, which would mean something else there.
 
 At Tab the shell asks the pi-hand that you typed, so there is nothing to renew after an update. That only reads the saved sessions: no network, no settings, nothing written. It works for a name on PATH or an absolute path, not for `./pi-hand`, which could belong to the project that you are in. If `ph` is another program when the shell starts, or an alias, a function or a completion of your own, only `pi-hand` gets completion.
 

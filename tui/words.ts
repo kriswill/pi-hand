@@ -117,7 +117,7 @@ export const commands: ReadonlyArray<Command> = [
   },
   {
     name: "completions",
-    about: "Complete with Tab in bash, zsh and fish",
+    about: "Complete with Tab in bash, zsh, fish and PowerShell",
     to: ["--completions"],
     care: true,
   },
@@ -138,7 +138,7 @@ export const commands: ReadonlyArray<Command> = [
   },
 ];
 /** The word that can follow `completions`. */
-export const shells = ["bash", "zsh", "fish"];
+export const shells = ["bash", "zsh", "fish", "powershell"];
 const scripts = [
   "--completions",
   ...shells.map((shell) => `--completions=${shell}`),

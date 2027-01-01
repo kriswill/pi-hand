@@ -130,6 +130,31 @@ From the release after 0.7.1, the first word after `pi-hand.cmd`, `ph.cmd` or th
 
 Use `/status` to inspect the session, `/help` for commands, `/resume` to select saved work and `/quit` to exit. A printed PowerShell resume command selects history and keeps `--hand-telemetry`, `--no-hand-telemetry`, `--hand-confirm-edits` and `--hand-read-only` when supplied. In explicit `--hand-pictx` mode it also keeps that flag and its experiment options. Reapply other launch restrictions yourself. `--workspace` file recovery is unavailable on Windows.
 
+### Tab completion
+
+From the release after 0.7.1, Tab and Ctrl+Space complete commands, options and this folder’s saved sessions, for `pi-hand` and `ph`, with or without `.cmd`. It works in Windows PowerShell 5.1 and PowerShell 7. Each has a profile of its own. Open it:
+
+```powershell
+if (!(Test-Path $PROFILE)) { New-Item -Force $PROFILE }
+notepad $PROFILE
+```
+
+Add this line, save the file and open a new terminal:
+
+```powershell
+pi-hand.cmd completions powershell | Out-String | Invoke-Expression
+```
+
+If the new terminal says that running scripts is disabled, Windows does not run your profile. This allows your own scripts, for your account only. pi-hand never changes it for you:
+
+```powershell
+Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+```
+
+With the [ZIP](#other-options), use the full path in that line: `& "$env:LOCALAPPDATA\pi-hand\pi-hand.ps1" completions powershell` instead of `pi-hand.cmd completions powershell`.
+
+After `resume`, the list shows the title and age of each session. After `--config` and `--session`, PowerShell completes files. At Tab only a `pi-hand` or `ph` with an absolute path runs, never one of the project that you are in, and nothing is written. An alias or a function `ph` of your own, or another program with that name, is left alone. cmd.exe has no such completion.
+
 ## Settings
 
 [Settings](CLIENT.md#settings) work as on other systems. On Windows:

@@ -31,6 +31,8 @@ for f in LICENSE.md THIRD_PARTY_NOTICES.md; do
 done
 client=$work/home/pi-hand/windows/start.mjs
 run "$client" --self-test
+# Tab in PowerShell: the words come in a variable.
+[[ $(PI_HAND_WORDS='1 --thinking h' "$node" "$client" --complete powershell) == high ]] || { echo 'No answer to Tab' >&2; exit 1; }
 if run "$app/install.mjs" 2>/dev/null; then echo 'Existing install overwritten'; exit 1; fi
 run "$client" --version
 prefix="$work/managed/bin"

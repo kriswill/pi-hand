@@ -168,6 +168,7 @@ tui/paste.ts
 tui/pi-queue.ts
 tui/platform.ts
 tui/playback.ts
+tui/powershell.ts
 tui/preference.ts
 tui/pressure.ts
 tui/queue-badge.ts
