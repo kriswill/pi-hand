@@ -183,7 +183,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
     let picked = a.picked
     let accent = styled(a, ink.plain(.Accent))
     let faint = styled(a, ink.plain(.Muted))
-    let keys = if stalled(a) { PASTING } else if a.paste_left && questioned(a) { "Paste anything to go on · ${if a.windows { "Esc" } else { "Ctrl+C" }} cancels" } else if a.waiting.escape_down { HELD_ESCAPE } else if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }
+    let keys = if stalled(a) { PASTING } else if a.paste_left && questioned(a) { "Paste anything to go on · ${if a.windows { "Esc" } else { "Ctrl+C" }} ${if first { "quits" } else { "cancels" }}" } else if a.waiting.escape_down { HELD_ESCAPE } else if typing { "Enter submit · Esc cancel" } else if q.sure { "← → choose · Enter select · Esc cancel" } else { "↑↓ choose · Enter select · Esc cancel" }
     if bare {
         v.col(tui.Box { width: .Fill, height: .Fill, padding: tui.Insets.x(1) }) { mut v =>
             v.text_untrusted(title, .{ width: .Fill, wrap: true, bold: true })
@@ -227,7 +227,7 @@ fn draw_question(mut a: App, mut v: tui.View<Msg>, q: chat.Question) {
                 draw_answers(mut a, mut v, q, body, field, picked)
             }
         }
-        if first {
+        if first && !stalled(a) && !a.paste_left {
             v.rich(.{}) { mut v =>
                 for (key, does) in [("↑↓", " choose · "), ("Enter", " select · "), ("Esc", " quit")] {
                     v.span(key, accent)
@@ -260,8 +260,7 @@ fn option(a: App, mut v: tui.View<Msg>, q: chat.Question, i: u64, picked: Option
     let name = q.options[i].clone()
     if !wide {
         v.row(tui.Box {}) { mut v =>
-            // Brackets too: not everybody sees the color.
-            v.rich(.{}) { mut v => v.span(if on { " [ ${terminal.sanitize(name)} ] " } else { "   ${terminal.sanitize(name)}   " }, styled(a, ink.button(on))) }
+            v.rich(.{}) { mut v => v.span("   ${terminal.sanitize(name)}   ", styled(a, ink.button(on))) }
             v.on_click(.Answered { option: i })
         }
         return

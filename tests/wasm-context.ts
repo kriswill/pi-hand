@@ -139,21 +139,25 @@ async function looks(terminal: NativeTerminal) {
 /** Nothing that was meant for something else saves an edit, and a small window is enough. */
 async function declines(terminal: NativeTerminal) {
   const { keys, waitFor, paste, resize } = terminal;
-  keys("d");
-  await waitFor("[ No ]");
   for (const other of [
     () => keys("\u001b[A"),
     () => keys("\u001b[D"),
     () => paste("yes"),
   ]) {
+    keys("d");
+    await waitFor("Omit ‹");
+    // A question takes no keys at first.
+    await Bun.sleep(500);
     keys("\t");
-    await waitFor("[ Yes ]");
     other();
-    await waitFor("[ No ]");
+    keys("Enter");
+    await waitFor("s Summarize");
+    await waitFor("Omit ‹", true);
   }
-  resize(40, 12);
+  keys("d");
   await waitFor("Omit ‹");
-  await waitFor("[ No ]");
+  resize(40, 12);
+  await waitFor("   No   ");
   keys("Enter");
   resize(106, 46);
   await waitFor("s Summarize");
@@ -163,7 +167,7 @@ async function declines(terminal: NativeTerminal) {
   paste("a pasted fact\n");
   await waitFor("a pasted fact");
   keys("Enter");
-  await waitFor("[ No ]");
+  await waitFor("   No   ");
   keys("Enter");
   await waitFor("s Summarize");
 }
