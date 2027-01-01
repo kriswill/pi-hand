@@ -75,7 +75,8 @@ function receipt(
     outputRow(rows.length + 1);
     rows.push(...outputRows(output, room, open, ok));
   }
-  if (open && truncated) {
+  // Also while it is folded: the count above has only the lines that Pi kept.
+  if (truncated) {
     rows.push(...truncation(result, room));
   }
   const status = cancelled ? "Cancelled" : `exit ${exitCode ?? "unknown"}`;

@@ -14,9 +14,11 @@ bun - <<'JS'
   const artifacts = (job, action) => steps(job).filter(s => s.uses?.startsWith(`actions/${action}-artifact@`)).map(s => s.with.name);
   assert.equal(jobs.linux.if, "github.event_name == 'pull_request'");
   const mandatory = step => step.if === undefined && !step["continue-on-error"];
-  assert.equal(steps("linux").length, 3);
+  assert.equal(steps("linux").length, 4);
   assert(steps("linux").every(mandatory));
-  assert.equal(steps("linux").at(-1).run,"bun run ci:pr");
+  assert.equal(steps("linux").at(-2).run,"bun run ci:pr");
+  // The new client, in both programs that can run it.
+  for (const part of ["wasm-client wasm-failures wasm-stop", '"tests/$test.ts" wasm\n', '"tests/$test.ts" wasm-node\n']) assert(steps("linux").at(-1).run.includes(part), part);
   // GitHub runs a smoke test. All other suites run locally with bun run ci.
   assert.deepEqual(Object.keys(jobs).sort(), ["build","consumer","linux","qualification","qualified"]);
   assert(!jobs.consumer["continue-on-error"]);
@@ -114,7 +116,7 @@ cd "$work"
 printf 'echo login\n' > tests/installed-login.sh
 printf 'echo update\n' > tests/installed-update.sh
 printf '#!/bin/sh\nexit 85\n' > bin/npm
-printf '#!/bin/sh\n[ "$1" = tests/packaged-settings.ts ] || exit 86\n' > bin/bun
+printf '#!/bin/sh\ncase "$1" in tests/packaged-settings.ts|tests/packaged-wasm.ts) ;; *) exit 86 ;; esac\n' > bin/bun
 chmod +x bin/*
 original_path=$PATH
 (

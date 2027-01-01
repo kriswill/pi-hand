@@ -130,6 +130,28 @@ test("operator prefixes keep their meaning, output is plain and explicit non-Bas
   }
 });
 
+test("a truncated command result says so, folded or open", () => {
+  theme(false);
+  const chat = new Conversation(() => {});
+  shellResult(chat, {
+    command: "seq 3000",
+    output: Array.from({ length: 2000 }, (_, i) => `${i + 1001}\n`).join(""),
+    exitCode: 0,
+    cancelled: false,
+    truncated: true,
+    fullOutputPath: "/tmp/all.log",
+    excludeFromContext: false,
+  });
+  const shown = () => chat.render(90).map(plain).join("\n");
+  expect(shown()).toContain(
+    " │  … 2000 lines · click to show\n │  Output truncated · /tmp/all.log\n ╰─ exit 0",
+  );
+  chat.toggle();
+  expect(shown()).toContain(
+    " │  3000\n │  Output truncated · /tmp/all.log\n ╰─ exit 0",
+  );
+});
+
 test("external command, subcommand and ID stay distinct from literal escaped output", () => {
   theme(false);
   const chat = new Conversation(() => {});

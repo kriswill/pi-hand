@@ -53,7 +53,8 @@ pub fn ran(r: Ran, width: u64, open: bool) -> Sheet {
         let from = if !long { 0 } else if well { body.len() } else { body.len() - PREVIEW }
         for i in from..body.len() { rows.push(body[i].clone()) }
     }
-    if open && r.truncated { rows.append_move(muted(label.clean("Output truncated · ${if r.whole.is_empty() { "full output unavailable" } else { r.whole }}")).wrap(room)) }
+    // Also while it is folded: the count above has only the lines that Pi kept.
+    if r.truncated { rows.append_move(muted(label.clean("Output truncated · ${if r.whole.is_empty() { "full output unavailable" } else { r.whole }}")).wrap(room)) }
     rows.append_move(ink.Styled.of(if r.cancelled { "Cancelled" } else if r.exit is .Some(n) { "exit $n" } else { "exit unknown" }, if well { .Success } else { .Error }).wrap(room))
     // The user began this, so the rail starts here, and it ends with it.
     out.rows = [ink.Styled.new()]

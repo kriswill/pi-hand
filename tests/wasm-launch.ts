@@ -282,6 +282,8 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
           : /requires an interactive/u,
       ],
       [["--resume", "0123abcd"], 1, /No matching saved session/u],
+      [["--resume"], 1, /^Expected 8–32 hex digits/u],
+      [["--resume", ""], 1, /^Expected 8–32 hex digits/u],
       [["--config", "none.toml"], 1, /file not found\. Nothing was started/u],
       [[], 1, /requires an interactive terminal/u],
       [["--version"], 0, /^pi-hand \d/u],
