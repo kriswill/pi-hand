@@ -292,6 +292,38 @@ test("a mistake says what to type instead", () => {
     expect(message).toContain(error.suggested);
   }
 });
+test("a command that takes no options refuses a settings file, too", () => {
+  const plain = ["self-test", "doctor", "update", "setup", "version", "demo"];
+  for (const name of plain) {
+    for (const file of [
+      "--config a.toml",
+      "--config=a.toml",
+      "--config",
+      "--no-wasm --config",
+      "--config --wasm a.toml",
+    ]) {
+      const typed = `${name} ${file}`;
+      expect([typed, wrong(split(typed)).message]).toEqual([
+        typed,
+        `${name} takes no options: --config. See ph help.`,
+      ]);
+    }
+    const line = [`--${name}`, "--config", "a.toml"];
+    expect(words(line, "ph")).toEqual(line);
+  }
+  expect(wrong(split("w demo --config a.toml")).message).toBe(
+    "demo takes no options: --config. See ph help.",
+  );
+});
+test("-h and -v work after wasm", () => {
+  for (const wasm of ["wasm", "w"]) {
+    expect(words([wasm, "-h"], "ph")).toEqual(["--help"]);
+    expect(words([wasm, "-v"], "ph")).toEqual(["--wasm", "--version"]);
+  }
+  expect(wrong(split("w -v --no-mcp")).message).toBe(
+    "version takes no options: --no-mcp. See ph help.",
+  );
+});
 test("what was typed is shown short and without control characters", () => {
   const nasty = `\u001b[2J\n\u202e\u009b${"é".repeat(99)}`;
   const safe = `?[2J???${"é".repeat(32)}…`;

@@ -264,9 +264,20 @@ function unknown(word: string, called: string) {
       );
 }
 
+const noTest = (called: string) =>
+  new Mistake(
+    `self-test is not part of this install. Try ${called} doctor.`,
+    `${called} doctor`,
+  );
+/** The self-test, where this install has none. */
+const lacking = (arg = "") => !testsItself && /^(?:--)?self-test$/u.test(arg);
+
 type Place = { called: string; after?: string };
 /** What to say about a word or an option that has no place there. */
 function refusal(arg: string, { called, after }: Place) {
+  if (lacking(arg)) {
+    return noTest(called);
+  }
   const see = `${called} help`;
   const command = find(arg);
   if (command && (after === undefined || (after === "wasm" && command.wasm))) {
@@ -367,7 +378,8 @@ function preview({ rest, called }: Ask) {
   if (!inner) {
     throw unknown(next, called);
   }
-  if (!inner.wasm) {
+  // `wasm -h` and `wasm -v` answer, like `--wasm -h` and `--wasm -v`.
+  if (!inner.wasm && isWord(next)) {
     throw refusal(next, { called, after: "wasm" });
   }
   return ["--wasm", ...expand(inner, { rest: more, called })];
@@ -440,19 +452,17 @@ function simple(command: Command, { rest, called }: Ask) {
   if (help) {
     return ["--help"];
   }
-  if (!command.options && options[0]) {
-    throw spare(name, options[0], called);
+  // `following` leaves out the settings file.
+  const file = rest.some((arg) => /^--config(?:=|$)/u.test(arg));
+  const extra = options[0] ?? (file ? "--config" : undefined);
+  if (!command.options && extra) {
+    throw spare(name, extra, called);
   }
   if (to[0]?.startsWith("--open=")) {
     clash(name, options, called);
   }
   return [...to, ...rest];
 }
-const noTest = (called: string) =>
-  new Mistake(
-    `self-test is not part of this install. Try ${called} doctor.`,
-    `${called} doctor`,
-  );
 
 /** Today's options for what the user typed. Throws a `Mistake`. */
 export function words(
@@ -462,7 +472,7 @@ export function words(
   const [first, ...rest] = argv;
   const help = argv.includes("--help");
   const command = find(first);
-  if (!help && !testsItself && /^(?:--)?self-test$/u.test(first ?? "")) {
+  if (!help && lacking(first)) {
     throw noTest(called);
   }
   // The self-test has never looked at what follows.

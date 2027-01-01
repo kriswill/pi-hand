@@ -66,14 +66,56 @@ test.skipIf(process.platform === "win32")(
         expect(text).not.toContain("self-test");
       }
       const none = "self-test is not part of this install. Try ph doctor.\n";
-      for (const typed of ["self-test", "--self-test"]) {
-        expect(await run(t, [typed], { terminal: false })).toEqual({
-          code: 1,
-          text: none,
-        });
+      for (const typed of [
+        "self-test",
+        "--self-test",
+        "--wasm --self-test",
+        "--wasm self-test",
+        "wasm self-test",
+        "--no-mcp self-test",
+        "self-test --config bad.toml",
+      ]) {
+        const said = await run(t, typed.split(" "), { terminal: false });
+        expect([typed, said]).toEqual([typed, { code: 1, text: none }]);
+      }
+      // Only a name here.
+      for (const typed of [
+        "--model self-test",
+        "--wasm --session self-test",
+        "continue --model self-test",
+      ]) {
+        const said = await run(t, typed.split(" "), { terminal: false });
+        expect([typed, said.text]).toEqual([
+          typed,
+          "pi-hand requires an interactive terminal.\n",
+        ]);
       }
       const near = await run(t, ["selftest"], { terminal: false });
       expect(near.text).toBe("Unknown command: selftest. See ph help.\n");
+    } finally {
+      t.remove();
+    }
+  },
+  30_000,
+);
+test.skipIf(process.platform === "win32")(
+  "wasm -h prints the page and wasm -v the version",
+  async () => {
+    const t = tree();
+    try {
+      symlinkSync(join(root, "pi-hand"), t.at("ph"));
+      for (const [short, long] of [
+        ["-h", "help"],
+        ["-v", "version"],
+      ] as const) {
+        const expected = await run(t, [long], { terminal: false });
+        expect(expected.code).toBe(0);
+        for (const wasm of ["wasm", "w"]) {
+          expect(await run(t, [wasm, short], { terminal: false })).toEqual(
+            expected,
+          );
+        }
+      }
     } finally {
       t.remove();
     }
