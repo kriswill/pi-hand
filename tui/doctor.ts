@@ -2,6 +2,7 @@ import { objectJSON, field } from "../src/values.ts";
 import { defaultBunPrefixes } from "./bun-prefix.ts";
 import { devPi } from "./platform.ts";
 import { root } from "./layout.ts";
+import { typed } from "./words.ts";
 import { createHash } from "node:crypto";
 import {
   accessSync,
@@ -153,8 +154,24 @@ export function resumeLauncher(
   short: boolean,
   active = root,
   path = process.env.PATH ?? "",
+  called = typed,
 ) {
+  if (short && called === "ph" && ownShort(active, path)) {
+    return "ph";
+  }
   return short ? shortCommand(mode, active, cwd, path) : undefined;
+}
+// On Windows nobody knows that the user typed it. A relative folder in PATH can hold
+// another one.
+function ownShort(active: string, path: string) {
+  const dirs = path.split(delimiter);
+  const at = dirs.findIndex((dir) => executable(join(dir || ".", "ph")));
+  return (
+    !windows &&
+    at >= 0 &&
+    dirs.slice(0, at + 1).every(isAbsolute) &&
+    starts(join(dirs[at] ?? "", "ph"), active)
+  );
 }
 function shortCommand(mode: string, active: string, cwd: string, path: string) {
   if (mode === "npm" && inventory(active, path).activeFirst) {

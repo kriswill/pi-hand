@@ -253,7 +253,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       // The window can wrap it anywhere, also at a space.
       const screen = terminal.screen().replaceAll(/\s/gu, "");
       const [, id = "", rest] = required(
-        /--resume([0-9a-f]{8})(.*)$/u.exec(screen),
+        /resume([0-9a-f]{8})(.*)$/u.exec(screen),
       );
       session = id;
       const file = join(box.cwd, "trial.toml");
@@ -270,10 +270,18 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
   async refusals(box) {
     await configure(box.agent);
     for (const [args, code, said] of [
-      [["--nope"], 1, /^Unsupported option: --nope\n$/u],
+      [
+        ["--nope"],
+        1,
+        /^Unsupported option: --nope\nSee pi-hand help flags\.\n$/u,
+      ],
       [["--model"], 1, /^Missing value for --model\n$/u],
       [["--hand-settings", "{}"], 1, /is internal/u],
-      [["--approve"], 1, /^Unsupported option: --approve\n$/u],
+      [
+        ["--approve"],
+        1,
+        /^Unsupported option: --approve\nSee pi-hand help flags\.\n$/u,
+      ],
       [
         ["--workspace"],
         1,
@@ -320,7 +328,7 @@ const scenes: Record<string, (box: Box) => Promise<void>> = {
       await quit(terminal);
       // Else the same question comes again.
       const shown = terminal.screen().replaceAll("\n", "");
-      assert.match(shown, /--resume [0-9a-f]{8}.*--no-extensions/u);
+      assert.match(shown, / resume [0-9a-f]{8}.*--no-extensions/u);
     });
   },
 

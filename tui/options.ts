@@ -7,6 +7,7 @@ import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options } from "./rpc.ts";
+import { typed } from "./words.ts";
 
 export const usage = `pi-hand [--demo | Pi session options]
   ph is short for pi-hand.
@@ -41,7 +42,8 @@ First run: /login connects a provider (including Anthropic); /model selects a mo
 Without --demo Pi uses your normal configuration. No prompt is sent at startup.`;
 
 export function options(argv: Array<string>, pin?: string): Options {
-  const { args, workspace, telemetry, short } = parseLaunch(argv, usage);
+  const more = `See ${typed} help flags.`;
+  const { args, workspace, telemetry, short } = parseLaunch(argv, more);
   if (pin) {
     args.push(pinFlag, pin);
   }

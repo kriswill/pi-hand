@@ -144,7 +144,7 @@ try {
   );
   assert.ok(
     hint.endsWith(
-      ` --resume ${id.slice(-8)} --no-mcp --no-extensions --tools 'bash,read'`,
+      ` resume ${id.slice(-8)} --no-mcp --no-extensions --tools 'bash,read'`,
     ),
     hint,
   );

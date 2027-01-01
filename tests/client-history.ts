@@ -42,7 +42,7 @@ try {
   await rm(checkout);
   await rm(legacy);
   // A mismatched first get_state must stop before the resumed session is usable.
-  const resumeKey = required(switched.match(/ --resume ([a-f0-9]{8})\b/))[1];
+  const resumeKey = required(switched.match(/ resume ([a-f0-9]{8})\b/))[1];
   await writeFile(
     join(home, "pi"),
     `#!/usr/bin/env bun
@@ -52,7 +52,7 @@ for await (const line of console) {
 }`,
     { mode: 0o700 },
   );
-  restart(`PATH="$HOME:$PATH" "$CLIENT" --resume ${resumeKey}`);
+  restart(`PATH="$HOME:$PATH" "$CLIENT" resume ${resumeKey}`);
   await waitFor("Resume stopped: Pi opened a different session.");
   await waitFor("EXIT=1");
   console.log(

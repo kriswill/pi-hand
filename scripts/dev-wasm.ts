@@ -48,7 +48,7 @@ function start(
         pin,
         ask,
         extension,
-        command: "bun start --wasm",
+        command: "bun start wasm",
       }),
       PI_HAND_DEV: "1",
     },

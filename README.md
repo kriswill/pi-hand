@@ -49,6 +49,8 @@ Verify the installation with `pi-hand --self-test` (`pi-hand.cmd --self-test` in
 
 Run `pi-hand --demo` (`pi-hand.cmd --demo` in PowerShell) for an offline demo with real Bash commands and scripted replies in a temporary project. No account needed.
 
+From the release after 0.7.1, the first word says what to do: `pi-hand demo`, `pi-hand continue`, `pi-hand resume ID`, `pi-hand update`. `pi-hand help` shows [all commands](docs/CLIENT.md#commands) on one page.
+
 Type `!` to see the shell prompt and its privacy hint before you run anything. Use `!git status` to run Bash now and share the result with your next message, or `!!git status` to keep it out of model context. Pick a shell for one command with `!zsh: pwd` or `!!pwsh: Get-Location`. [Both forms can be saved in the local session.](docs/CLIENT.md#running-bash-yourself)
 
 Run `pi-hand` in a trusted project. Bash can change files. See [updating pi-hand](docs/CLIENT.md#updates). [Installed both?](docs/CLIENT.md#switching-between-npm-and-bun)

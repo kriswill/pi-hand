@@ -141,7 +141,7 @@ fn drive_path(s: str) -> bool {
 /// Opens the session again: by its short ID, or by its file without one.
 pub fn again(command: str, key: str, file: str, windows: bool) -> Option<str> {
     if unsafe_text(file) || (windows && (!drive_path(file) || curly(file))) { return .None }
-    .Some(if key.is_empty() { "$command --session ${quote(file, windows)}" } else { "$command --resume $key" })
+    .Some(if key.is_empty() { "$command --session ${quote(file, windows)}" } else { "$command resume $key" })
 }
 
 /// The line in which Pi says that two copies of pi-hand are loaded. Pi has not started

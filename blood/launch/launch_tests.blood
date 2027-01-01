@@ -20,7 +20,7 @@ test "a path that a shell could misread gets no command" {
     assert again("pi-hand", "", "/a\n/b", false).is_none()
     assert again("pi-hand", "", "\\\\server\\x.jsonl", true).is_none()
     assert again("pi-hand", "", "C:\\it's.jsonl", true) == .Some("pi-hand --session 'C:\\it''s.jsonl'")
-    assert again("pi-hand", "0123abcd", "/x.jsonl", false) == .Some("pi-hand --resume 0123abcd")
+    assert again("pi-hand", "0123abcd", "/x.jsonl", false) == .Some("pi-hand resume 0123abcd")
 }
 
 test "only a second copy of pi-hand counts as a conflict" {

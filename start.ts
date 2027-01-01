@@ -3,6 +3,7 @@
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { pinFlag } from "./src/config/source.ts";
+import { settleWords } from "./tui/words.ts";
 
 const root = import.meta.dir;
 const launch = process.cwd();
@@ -21,7 +22,10 @@ if (
   process.exit(1);
 }
 Reflect.set(globalThis, Symbol.for("pi-hand.dev.source"), import.meta.path);
-if (process.argv.length === 3 && process.argv[2] === "--self-test") {
+if (!settleWords()) {
+  // It says what is wrong.
+  await import("./tui/main.ts");
+} else if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   await import("./tests/native-rpc.ts");
 } else {
   const chosen = await configured();

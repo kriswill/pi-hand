@@ -173,12 +173,12 @@ async function explicit() {
   keys("/quit", "Enter");
   const end = await wait("EXIT=0");
   const hint = required(
-    end.replaceAll("\n", "").match(/--resume .*?trial\.toml'/u),
+    end.replaceAll("\n", "").match(/ resume .*?trial\.toml'/u),
   )[0];
   assert.ok(hint.includes(`--config '${checkout}/trial.toml'`));
   console.log(
     "RESUME",
-    hint.replace(home, "~").replace(/--resume \S+/u, "--resume ID"),
+    hint.replace(home, "~").replace(/ resume \S+/u, " resume ID"),
   );
 }
 // A file that breaks between launch and the first message must cost nothing.

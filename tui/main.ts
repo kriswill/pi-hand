@@ -23,7 +23,9 @@ import { existsSync, statSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { connect, HandFlagConflict } from "./rpc.ts";
 import type { Options } from "./rpc.ts";
-import { demo, options, usage } from "./options.ts";
+import { demo, options } from "./options.ts";
+import { help, mistake } from "./help.ts";
+import { Mistake, words } from "./words.ts";
 import { clean } from "./view.ts";
 import { wire } from "./client.ts";
 import { questionFor } from "../src/config/trust.ts";
@@ -237,11 +239,15 @@ async function confirmIsolation(error: HandFlagConflict) {
 const lostDraft =
   "Reload failed. Unsent text held during reload was not saved or sent. Please re-enter it.";
 const boot = readBoot();
-const given = process.argv.slice(2);
-const args = given.filter((arg) => !isClientFlag(arg));
+// Only for the process that has just started. What it starts has a name of its own.
+delete process.env.PI_HAND_TYPED;
+const given = said();
+const args = (given ?? []).filter((arg) => !isClientFlag(arg));
 // Without --no-wasm, the settings could open this session in the other client.
 let keepToday = false;
-if (args.length === 1 && args[0] === "--version") {
+if (!given) {
+  process.exitCode = 1;
+} else if (args.length === 1 && args[0] === "--version") {
   console.log(`pi-hand ${pkg.version}`);
 } else if (args.length === 1 && args[0] === "--doctor") {
   console.log(doctor());
@@ -260,9 +266,7 @@ if (args.length === 1 && args[0] === "--version") {
     process.exitCode = 1;
   }
 } else if (args.includes("--help")) {
-  console.log(
-    usage + "\nType / for commands, /help for controls or ? for shortcuts.",
-  );
+  console.log(help(args));
 } else {
   const chosen = await settle();
   if (chosen && process.stdin.isTTY && process.stdout.isTTY) {
@@ -272,10 +276,23 @@ if (args.length === 1 && args[0] === "--version") {
     process.exitCode = 1;
   }
 }
+// What the user typed, as options. Undefined if there is a mistake in it.
+function said() {
+  try {
+    return words(process.argv.slice(2));
+  } catch (error) {
+    if (!Mistake.is(error)) {
+      throw error;
+    }
+    // Bun would color all of it.
+    process.stderr.write(`${mistake(error)}\n`);
+    return undefined;
+  }
+}
 // start.ts has already done this for bun start, from the user's own folder.
 async function settle() {
   try {
-    const flag = clientFlag(given);
+    const flag = clientFlag(given ?? []);
     const chosen: Settled | undefined = checkoutLauncher
       ? { args: [...args] }
       : await prepare(args, { launch: process.cwd(), trust: ownTrust() });

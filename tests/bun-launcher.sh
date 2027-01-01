@@ -75,11 +75,25 @@ ln -s "$modules" "$pkg/node_modules"
 [[ $(start "$only_bun" pi-hand --version) == "pi-hand $version" ]]
 # The short name: one setup served both, and both say the same.
 for path in "$only_bun" "$only_node"; do
-  for option in --version --help --doctor --setup; do
-    [[ $(start "$path" ph "$option") == "$(start "$path" pi-hand "$option")" ]] || fail "ph $option"
+  for option in --version '--help flags' --doctor --setup; do
+    read -ra words <<<"$option"
+    [[ $(start "$path" ph "${words[@]}") == "$(start "$path" pi-hand "${words[@]}")" ]] || fail "ph $option"
   done
+  # A command is the same as its option.
+  for pair in version:--version -v:--version doctor:--doctor setup:--setup help:--help -h:--help config:'config show'; do
+    read -ra words <<<"${pair#*:}"
+    [[ $(start "$path" ph "${pair%%:*}") == "$(start "$path" ph "${words[@]}")" ]] || fail "ph $pair"
+  done
+  status=0
+  said=$(start "$path" pi-hand updtae 2>&1) || status=$?
+  [[ $status == 1 && $said == 'Unknown command: updtae. Did you mean "update"?' ]] || fail "$status: $said"
+  start "$path" ph self-test
   start "$path" ph --self-test
 done
+# Node knows the typed name. Bun knows it only from the shell, and env says nothing.
+[[ $(start "$only_node" ph help) == *$'\n  ph continue '* ]] || fail 'The name in Node'
+[[ $(start "$only_bun" ph help) == *$'\n  pi-hand continue '* ]] || fail 'No name'
+[[ $(start "$only_bun" _="$prefix/bin/ph" ph help) == *$'\n  ph continue '* ]] || fail 'The name from the shell'
 # The doctor names another program's ph, only if that comes first, and never runs it.
 mkdir "$work/foreign"
 printf '#!/bin/sh\necho ran >"%s/ran"\n' "$work" >"$work/foreign/ph"

@@ -8,15 +8,28 @@ import { join, resolve } from "node:path";
 import { prepare } from "../src/config/launch.ts";
 import { bunFlags } from "../tui/platform.ts";
 import { trustQuestion } from "../tui/trust.ts";
+import { words } from "../tui/words.ts";
 import { program } from "./client-program.ts";
 import { become, clientEnv, shellCommand } from "../tui/client-env.ts";
 
 const root = resolve(import.meta.dir, "..");
-const [client, ...argv] = process.argv.slice(2);
+const [client, ...typed] = process.argv.slice(2);
+const today = (args: Array<string>) =>
+  become(
+    [process.execPath, ...bunFlags, join(root, "tui/main.ts"), ...args],
+    process.env,
+  );
 
 async function main() {
   if (!client) {
     throw Error("usage: dev/wasm.ts CLIENT [pi-hand options]");
+  }
+  let argv: Array<string>;
+  try {
+    argv = words(typed);
+  } catch {
+    // It says what is wrong.
+    return today(typed);
   }
   const chosen = await prepare(argv, { launch: process.cwd() });
   if (!chosen) {
@@ -28,12 +41,7 @@ async function main() {
     chosen.args.includes("--help") ||
     (chosen.args.length === 1 && first && other.includes(first))
   ) {
-    const entry = join(root, "tui/main.ts");
-    await become(
-      [process.execPath, ...bunFlags, entry, ...chosen.args],
-      process.env,
-    );
-    return;
+    return today(chosen.args);
   }
   await become(
     [...program(client), ...chosen.args],
