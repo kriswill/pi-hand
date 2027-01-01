@@ -297,10 +297,10 @@ if (process.platform === "win32") {
     stopped("\u001a"),
     stopped("\u001b[122;5u"),
     talking(),
-    moving(),
-    killed(),
-    paused(),
-    replaced(),
+    // Blood's own host, which the native program runs in, cannot do these.
+    ...(client.startsWith("wasm")
+      ? [moving(), killed(), paused(), replaced()]
+      : []),
   ]);
   console.log("Ctrl+Z: back to the shell and on again passed.");
 }

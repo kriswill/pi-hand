@@ -1,4 +1,4 @@
-// What `bun start --wasm` builds and starts: see dev-wasm.ts.
+// What `bun start --wasm` and `--native` build and start: see dev-wasm.ts.
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { program } from "../dev/client-program.ts";
@@ -49,15 +49,23 @@ async function broken(...entries: Array<string>) {
   return success ? undefined : logs.map(String).join("\n").slice(0, 1200);
 }
 
-/** What to watch. */
-export const folders = ["blood", "src", "tui", "dev", "scripts"];
+/** One of the two forms of the client. */
+export type Form = {
+  flag: string;
+  /** What to watch. */
+  folders: Array<string>;
+  /** Takes the place of the first build, if it is as new as the sources. */
+  ready: () => string | undefined;
+  /** `blood`: more than TypeScript has changed. Answers what is wrong, or nothing. */
+  build: (out: string, blood: boolean) => Promise<string | undefined>;
+  command: (built: string) => Array<string>;
+};
 /** The committed modules, if they are as new as the sources. */
-export function ready() {
+function ready() {
   const stamp = readFileSync(join(root, modules.stamp), "utf8");
   return fingerprint(modules) === stamp ? join(root, "wasm") : undefined;
 }
-/** `blood`: more than TypeScript has changed. Answers what is wrong, or nothing. */
-export async function build(out: string, blood: boolean) {
+async function build(out: string, blood: boolean) {
   const bun = [process.execPath, "--no-env-file"];
   const script = [...bun, "scripts/blood-build.ts", "--into", out];
   const [client, typescript] = await Promise.all([
@@ -73,4 +81,26 @@ export async function build(out: string, blood: boolean) {
   ]);
   return client ?? typescript;
 }
-export const command = (built: string) => program(`wasm:${built}`);
+export const wasm: Form = {
+  flag: "--wasm",
+  folders: ["blood", "src", "tui", "dev", "scripts"],
+  ready,
+  build,
+  command: (built) => program(`wasm:${built}`),
+};
+export const native: Form = {
+  flag: "--native",
+  folders: ["blood", "src", "dev", "scripts"],
+  ready: () => undefined,
+  async build(out, blood) {
+    const compile = ["blood", "build", "native.main", "-o", out];
+    const [client, typescript] = await Promise.all([
+      blood
+        ? failure(inShell(Bun.which("blood") ?? "", ...compile))
+        : undefined,
+      broken(extension),
+    ]);
+    return client ?? typescript;
+  },
+  command: (built) => program(built),
+};

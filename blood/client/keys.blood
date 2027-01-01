@@ -70,6 +70,8 @@ fn receive(mut a: App, move msg: Msg) -> tui.Action {
         .Reached { names, said } => offer_machines(mut a, names, said)
         .Copied { ok, text, of } => match of { .Some(c) => copied(mut a, ok, text, c), .None => studio_copied(mut a, ok, text) }
         .Loaded { id, look, owner, found } => loaded(mut a, id, look, owner, move found)
+        .Words { id, owner, text } => words_loaded(mut a, id, owner, text)
+        .Peeked { found } => peeked(mut a, found)
         .Drawn { picture } => drawn(mut a, picture)
         .Described { session, short, origin } => described(mut a, session, short, origin)
         .Waiting { what } => list_press(mut a, what)

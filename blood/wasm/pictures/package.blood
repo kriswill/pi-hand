@@ -3,7 +3,7 @@
 Package {
     name: "wasm_pictures"
     version: "0.1.0"
-    caps: [.Env]
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     ffi: Ffi { symbols: ["pictures_draw", "pictures_file"] }
-    deps: [Dep { name: "client", caps: [.Env], allow_ffi: true }]
+    deps: [Dep { name: "client", caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio], allow_ffi: true }]
 }

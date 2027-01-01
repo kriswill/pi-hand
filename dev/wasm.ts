@@ -1,7 +1,7 @@
 // Starts the new client in blood/ on this checkout's Pi and extension:
 //   bun --no-env-file --config=/dev/null dev/wasm.ts CLIENT [pi-hand options]
-// CLIENT is `wasm`, `wasm-node` or `wasm:FOLDER`: see client-program.ts. `bun start --wasm` is
-// the usual way. This one also starts it in Node, and never reloads.
+// CLIENT is `wasm`, `wasm-node`, `wasm:FOLDER` or the native program: see client-program.ts.
+// `bun start --wasm` is the usual way. This one also starts it in Node, and never reloads.
 // Settings, their trust and commands such as --version stay TypeScript, as in the
 // pi-hand script. Everything in the terminal is the client's.
 import { join, resolve } from "node:path";

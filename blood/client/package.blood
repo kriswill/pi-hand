@@ -1,10 +1,13 @@
 /// The terminal client: its state, layout and frames. The modules in blood/wasm are made of it.
+/// With host.blood, image_file.blood, main.blood and native_*.blood it is also a program of its
+/// own, and only that needs the system: see blood/native.
 Package {
     name: "client"
     version: "0.1.0"
-    caps: [.Env]
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     ffi: Ffi {}
     deps: [
+        Dep { name: "checkpoint" }
         Dep { name: "pi" }
         Dep { name: "chat" }
         Dep { name: "queue" }

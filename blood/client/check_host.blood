@@ -1,0 +1,67 @@
+/// `--check-lists` of the native program: what only it reads from files. tests/native-host.ts
+/// compares that with the TypeScript client. All else is asked of blood/wasm/check.
+namespace client
+
+fn check_host() needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.FsSys, std.sys.Process, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError, std.Malformed } {
+    let site = Site.here()?
+    let out = ""
+    for line in std.sys.Stdio.read_all_bytes(std.u64.MAX)?.to_str()?.lines() {
+        let c = std.json.Cursor.new(line)
+        let said: Vec<str> = match string(c, "ask") {
+            "files" => list_files(site, { => false }).names.map { n => n.path.clone() }
+            "sessions" => match project_sessions(site, string(c, "current"), { => false }) {
+                .Some(saved) => saved.map { s => "${s.path}|${s.id}|${s.short}|${s.name}|${s.at}|${s.current}" }
+                .None => ["unreadable"]
+            }
+            "resume" => match try resolve_session(site.sessions_at, site.cwd, string(c, "text")) { .Ok(found) => [found.0, found.1], .Err(e) => [e.why] }
+            "checkpoint" => check_checkpoint(string(c, "root"), strings(c, "ops"))
+            _ => ["unknown"]
+        }
+        out.push("${std.json.encode<Vec<str>>(said)}\n")
+    }
+    std.sys.Stdio.write_out(std.bytes.of_str(out))?
+}
+
+fn allow(path: str, mode: u32) -> bool needs { std.sys.Fs, std.os.Libc } {
+    let .Ok(fd) = try std.sys.Fs.open(path, .Read) else { return false }
+    defer std.sys.Fs.close_quiet(move fd)
+    (try std.os.fchmod(fd.borrow().raw_fd(), mode)).is_ok()
+}
+
+/// Commands, and what else happens to the files between them.
+fn check_checkpoint(root: str, ops: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.os.Libc } {
+    let a = App.new(root, root, false, "")
+    a.workspace = true
+    a.chat.place.id = "s"
+    a.chat.grant = .Some(("s", root.clone()))
+    let code = ""
+    let out: Vec<str> = []
+    for op in ops {
+        let c = std.json.Cursor.new(op)
+        let (path, text) = (join(root, string(c, "path")), string(c, "text"))
+        let done = match string(c, "do") {
+            // In place: the same file, also through a link.
+            "write" => (std.sys.Fs.exists(path) ?? false) && match try std.sys.Fs.open(path, .Truncate) {
+                .Ok(fd) => {
+                    let ok = (try std.sys.Fs.write_all(fd, std.bytes.of_str(text))).is_ok()
+                    std.sys.Fs.close_quiet(move fd)
+                    ok
+                }
+                .Err(_) => false
+            }
+            "replace" => (try std.sys.Fs.lstat(path)).ok() is .Some(s) && s.kind is .File && (try std.sys.Fs.write_atomic(path, std.bytes.of_str(text))).is_ok() && allow(path, 0o644)
+            "remove" => (try std.sys.Fs.remove(path)).is_ok()
+            "link" => (try std.sys.Fs.symlink(join(root, text), path)).is_ok()
+            "chmod" => allow(path, count(c, "mode").to_u32())
+            command => {
+                let arg = if text == "CODE" { code.clone() } else { text }
+                let said = match try checkpoint_says(mut a, root, command, arg) { .Ok(s) => s, .Err(e) => "! ${e.why}" }
+                if (try std.text.rfind(said, "/undo ")).ok() is .Some(at) && command == "diff" && !said.starts_with("!") { code = said[at + 6..].clone() }
+                out.push(said)
+                true
+            }
+        }
+        if !done { out.push("failed") }
+    }
+    out
+}

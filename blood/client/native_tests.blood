@@ -1,0 +1,48 @@
+/// The clipboard of the native program. What needs a terminal is in tests/native-host.ts and
+/// tests/wasm-copying.ts.
+namespace client
+
+test "a clipboard program may leave a process behind that holds the text" {
+    if std.os.windows() { return }
+    provide { std.sys.SystemProcess, std.sys.SystemFs, std.sys.SystemEnv, std.sys.Clock.Live } {
+        // NixOS has nothing in /usr/bin.
+        let path = std.sys.Env.var("PATH") ?? "/usr/bin:/bin"
+        let file = "/tmp/pi-hand-test-${std.sys.Clock.now()}"
+        let script = "cat > $file; (sleep 0.3; echo held >> $file) >/dev/null 2>&1 & exit 0"
+        assert send_to(["PATH=$path"], "/bin/sh", ["-c", script], std.bytes.of_str("text "))
+        let got = ""
+        let end = std.sys.Clock.now() + 5_000_000_000
+        while !got.contains("held") && std.sys.Clock.now() < end { got = std.sys.Fs.read_text(file) ?? "" }
+        let _ = (try std.sys.Fs.remove(file)).is_ok()
+        assert got == "text held\n"
+        assert !send_to([], "/bin/sh", ["-c", "exit 3"], [])
+    }
+}
+
+test "the clipboard's picture on macOS is read from its digits" {
+    assert apple_data("«data PNGf89504E47»\n") == .Some([0x89, 0x50, 0x4e, 0x47])
+    assert apple_data("«data TIFF00»").is_none() && apple_data("«data PNGf8»").is_none() && apple_data("«data PNGfzz»").is_none()
+}
+
+test "only an address gives way to the picture beside it" {
+    for address in ["https://example.com/a.png", " file:///tmp/a.png\n", "data:image/png;base64,AA"] { assert only_address(address) }
+    for text in ["", "see https://example.com", "https://a b", "ftp://example.com", "a,b\nc,d"] { assert !only_address(text) }
+}
+
+test "an image is offered only without text beside it" {
+    assert stamp_of("7\npublic.png\npublic.tiff\n") == "7\npublic.png\npublic.tiff"
+    assert stamp_of("image/png") == "image/png"
+    for kinds in ["", "7", "7\npublic.png\npublic.utf8-plain-text", "image/png\ntext/plain;charset=utf-8", "image/jpeg"] { assert stamp_of(kinds).is_empty() }
+}
+
+test "in herdr and over SSH the clipboard here is not the user's" {
+    let site = Site { cwd: "/", home: "/", sessions_at: "", path: "", git_env: [], env: [], theme_at: "", model_at: "", remote: false, windows_at: "", clipboards: [], providers: [], updates: [] }
+    assert !clipboard_is_far(site)
+    site.env = ["HC_TERMINAL_ID="]
+    assert !clipboard_is_far(site)
+    site.env = ["HC_TERMINAL_ID=t1"]
+    assert clipboard_is_far(site)
+    site.env = []
+    site.remote = true
+    assert clipboard_is_far(site)
+}

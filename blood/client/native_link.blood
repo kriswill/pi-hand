@@ -1,0 +1,198 @@
+/// Owns the Pi process of the native program. The screen never waits for it: records come in
+/// through one channel and commands go out through another.
+namespace client
+
+/// Must stay below the inbox's capacity in main.blood.
+const WAKE: u64 = 256
+const POLL: u64 = 10_000_000
+/// Pi gets this long after its input closes, and as long again after SIGTERM.
+const GRACE: u64 = 3_000_000_000
+const FORCE: u64 = 2_000_000_000
+/// When the caller ends Pi itself, because the link is stuck: on Windows a write waits
+/// for Pi to read it. Longer than the link's own two steps together.
+pub const WATCHDOG: u64 = 6_000_000_000
+const ERROR_TAIL: u64 = 2000
+
+
+fn forward(mut lines: pi.Lines, chunk: [u8], inbox: std.sync.Channel<Msg>, waker: terminal.Waker) -> Option<str> needs { terminal.TermWakeSys } {
+    let .Some(records) = (try lines.feed(chunk)).ok() else { return .Some("Pi sent text that is not UTF-8") }
+    let queued: u64 = 0
+    for line in records {
+        match try pi.parse(line) {
+            .Ok(.Some(f)) => {
+                let sent = inbox.send(.Record { kind: f.kind.clone(), line: f.line.clone() })
+                if sent.is_err() { return .Some("closed") }
+                // Wake the screen before the channel can fill: it drains only when awake.
+                queued += 1
+                if queued % WAKE == 0 { let _ = waker.wake() }
+            }
+            .Ok(.None) => {}
+            .Err(_) => return .Some("Pi sent a malformed record")
+        }
+    }
+    let _ = waker.wake()
+    .None
+}
+
+/// Keeps the end of what Pi wrote to its error output.
+fn listen(mut child: std.sys.IoChild, mut errors: std.bytes.Bytes, wait: u64) {
+    let _ = std.sys.IoChild.read_stderr_within(mut child, mut errors, wait) ?? 0
+    if errors.len() > ERROR_TAIL * 2 {
+        let tail = std.bytes.Bytes.new()
+        tail.push_bytes(errors.view_of()[errors.len() - ERROR_TAIL..errors.len()])
+        errors = tail
+    }
+}
+
+/// Why Pi has ended, in its own words if it had any.
+fn last_words(mut child: std.sys.IoChild, mut errors: std.bytes.Bytes) -> str {
+    listen(mut child, mut errors, POLL)
+    let said = std.text.from_utf8_lossy(errors.view_of())
+    if said.trim().is_empty() { "it exited" } else { said.trim() }
+}
+
+/// Commands Pi has not read yet. Except on Windows, writing never waits.
+struct Pending { bytes: std.bytes.Bytes, at: u64 }
+
+fn write(mut child: std.sys.IoChild, mut p: Pending) -> bool {
+    while p.at < p.bytes.len() {
+        match try std.sys.IoChild.write_some(mut child, p.bytes.view_of()[p.at..p.bytes.len()]) {
+            .Ok(n) => p.at += n
+            .Err(e) => return e.kind is .WouldBlock
+        }
+    }
+    p.bytes.clear()
+    p.at = 0
+    true
+}
+
+/// Wakes the screen when it asked for that. Answers whether it still listens.
+fn ring(alarm: std.sync.Atomic<u64>, inbox: std.sync.Channel<Msg>, waker: terminal.Waker) -> bool needs { std.sys.Clock, terminal.TermWakeSys } {
+    let due = alarm.load(.Acquire)
+    if due == 0 || std.sys.Clock.now() < due { return true }
+    // The screen may have asked for another time by now.
+    let _ = alarm.compare_exchange(due, 0, .AcqRel, .Acquire)
+    if inbox.send(.Alarm).is_err() { return false }
+    let _ = waker.wake()
+    true
+}
+
+/// A wait of POLL that took so long: the whole process had been stopped. The runtime only
+/// draws again then, and does not say so.
+const STOPPED: u64 = 400_000_000
+
+fn wake_after_stop(since: u64, inbox: std.sync.Channel<Msg>, waker: terminal.Waker) needs { std.sys.Clock, terminal.TermWakeSys } {
+    if std.sys.Clock.now() - since < STOPPED { return }
+    let _ = inbox.send(.Resumed)
+    let _ = waker.wake()
+}
+
+/// Waits for Pi's end, and wakes the screen meanwhile. Answers whether Pi has ended.
+fn pi_ends(mut child: std.sys.IoChild, limit: u64, inbox: std.sync.Channel<Msg>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) -> bool needs { std.sys.Clock, terminal.TermWakeSys } {
+    let until = std.sys.Clock.now() + limit
+    loop {
+        let since = std.sys.Clock.now()
+        if (std.sys.IoChild.wait_within(mut child, POLL) ?? .None).is_some() { return true }
+        wake_after_stop(since, inbox, waker)
+        // Pi has to end also when the screen no longer listens.
+        let _ = ring(alarm, inbox, waker)
+        if std.sys.Clock.now() >= until { return false }
+    }
+}
+
+/// Pi has gone, but the screen goes on until the user quits.
+fn stay(inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) needs { std.sys.Clock, terminal.TermWakeSys } {
+    loop {
+        let since = std.sys.Clock.now()
+        if outbox.recv_timeout(POLL) is .Err(.Closed) { return }
+        wake_after_stop(since, inbox, waker)
+        if !ring(alarm, inbox, waker) { return }
+    }
+}
+
+/// Moves records and commands until Pi exits or `outbox` closes. Answers why it ended.
+fn exchange(mut child: std.sys.IoChild, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) -> str needs { std.sys.Clock, terminal.TermWakeSys } {
+    let lines = pi.Lines.new()
+    let errors = std.bytes.Bytes.new()
+    let chunk = std.bytes.Bytes.new()
+    let pending = Pending { bytes: std.bytes.Bytes.new(), at: 0 }
+    let gone = false
+    loop {
+        chunk.clear()
+        let since = std.sys.Clock.now()
+        let got = try std.sys.IoChild.read_stdout_within(mut child, mut chunk, POLL)
+        // Before anything that can wait for the screen.
+        wake_after_stop(since, inbox, waker)
+        match got {
+            .Ok(0) => return last_words(mut child, mut errors)
+            .Ok(_) => if forward(mut lines, chunk.view_of(), inbox, waker) is .Some(why) { return why }
+            .Err(e) => if e.kind is .TimedOut | .WouldBlock {
+                if gone { return last_words(mut child, mut errors) }
+                // What Pi has started can hold its output open. The next read gets the rest.
+                gone = (std.sys.IoChild.wait_within(mut child, 0) ?? .None).is_some()
+            } else { return "its output failed" }
+        }
+        listen(mut child, mut errors, 0)
+        if !ring(alarm, inbox, waker) { return "closed" }
+        let open = loop {
+            match outbox.try_recv() {
+                .Ok(line) => {
+                    pending.bytes.push_str(line)
+                    pending.bytes.push_byte('\n')
+                }
+                .Err(.Empty) => break true
+                .Err(.Closed) => break false
+            }
+        }
+        if !write(mut child, mut pending) { return "it stopped reading" }
+        if !open { return "closed" }
+    }
+}
+
+/// Pi waits for what the user says about trust. None if they quit instead.
+fn await_answer(gate: std.sync.Channel<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, alarm: std.sync.Atomic<u64>) -> Option<str> needs { std.sys.Clock, terminal.TermWakeSys } {
+    while !outbox.is_closed() {
+        if gate.recv_timeout(POLL) is .Ok(answer) { return .Some(answer) }
+        let _ = ring(alarm, inbox, waker)
+    }
+    .None
+}
+
+/// Runs Pi to its end. Closing its input asks it to finish, then SIGTERM does, and
+/// only then is it killed. Sets `pid` while Pi runs and signals `done` at the end.
+pub fn run_pi(program: str, args: Vec<str>, env: Vec<str>, inbox: std.sync.Channel<Msg>, outbox: std.sync.Channel<str>, waker: terminal.Waker, pid: std.sync.Atomic<u64>, alarm: std.sync.Atomic<u64>, asks: bool, gate: std.sync.Channel<str>, done: std.sync.WaitFlag) needs { std.sys.Clock, std.sys.Process, terminal.TermWakeSys } {
+    let own = env.clone()
+    if asks {
+        let .Some(answer) = await_answer(gate, inbox, outbox, waker, alarm) else {
+            done.notify_all()
+            return
+        }
+        own.push("PI_HAND_TRUST=$answer")
+    }
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.env = .Some(move own)
+    let started = try std.sys.spawn_io(command, std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: false,
+    })
+    match started {
+        .Ok(child) => {
+            pid.store(std.sys.IoChild.pid(child).to_u64(), .Release)
+            let reason = exchange(mut child, inbox, outbox, waker, alarm)
+            std.sys.IoChild.close_stdin(mut child)
+            if !pi_ends(mut child, GRACE, inbox, waker, alarm) {
+                let asked = try std.sys.Process.kill(std.sys.IoChild.pid(child).to_u64(), std.os.SIGTERM)
+                if asked.is_err() { reason.push(" (and could not be asked to finish)") }
+                let _ = pi_ends(mut child, FORCE, inbox, waker, alarm)
+            }
+            // Its number may belong to another process once it is gone.
+            pid.store(0, .Release)
+            std.sys.IoChild.abort(move child)
+            let _ = inbox.send(.Ended { reason })
+        }
+        .Err(_) => { let _ = inbox.send(.Ended { reason: "could not start $program" }) }
+    }
+    let _ = waker.wake()
+    stay(inbox, outbox, waker, alarm)
+    done.notify_all()
+}

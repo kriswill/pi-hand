@@ -1,4 +1,4 @@
-// `bun start --wasm`: builds the client in blood/, runs it, and replaces it
+// `bun start --wasm` and `--native`: builds the client in blood/, runs it, and replaces it
 // when its sources or our extension change. The client decides when: see blood/client/dev.blood.
 import { watch, writeSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,7 +9,8 @@ import type { TrustQuestion } from "../src/config/trust.ts";
 import { answerName, repeatAnswer } from "../src/config/trusted.ts";
 import { field, objectJSON } from "../src/values.ts";
 import type { Json } from "../src/values.ts";
-import { build, command, extension, folders, ready } from "./dev-builds.ts";
+import { extension } from "./dev-builds.ts";
+import type { Form } from "./dev-builds.ts";
 
 const root = resolve(import.meta.dir, "..");
 const mark = "\u001epi-hand ";
@@ -32,6 +33,7 @@ type Next = {
   note: string;
 };
 type Settled = {
+  form: Form;
   pin?: string | undefined;
   /** For the first client. The next ones get the answer. */
   ask?: TrustQuestion | undefined;
@@ -39,16 +41,16 @@ type Settled = {
 function start(
   binary: string,
   args: Array<string>,
-  { pin, ask }: Settled,
+  { form, pin, ask }: Settled,
   heard: (message: object) => void,
 ) {
-  const child = Bun.spawn([...command(binary), ...args], {
+  const child = Bun.spawn([...form.command(binary), ...args], {
     env: {
       ...clientEnv({
         pin,
         ask,
         extension,
-        command: "bun start --wasm",
+        command: `bun start ${form.flag}`,
       }),
       PI_HAND_DEV: "1",
     },
@@ -127,6 +129,7 @@ class Builds {
   private blood = false;
   private waiting?: (() => void) | undefined;
   constructor(
+    private readonly form: Form,
     private readonly folder: string,
     /** The last build that worked. */
     private binary: string,
@@ -150,7 +153,7 @@ class Builds {
       ? join(this.folder, `client-${++this.count}`)
       : this.binary;
     this.blood = false;
-    const problem = await build(binary, blood);
+    const problem = await this.form.build(binary, blood);
     if (problem === undefined) {
       // Also for the next build, which may only have TypeScript to look at.
       this.binary = binary;
@@ -187,7 +190,7 @@ class Builds {
     return ready;
   }
   watch() {
-    const watchers = folders.map((dir) =>
+    const watchers = this.form.folders.map((dir) =>
       watch(join(root, dir), { recursive: true }, (_, file) => {
         if (file?.endsWith(".blood") || file?.endsWith(".ts")) {
           this.blood ||= file.endsWith(".blood");
@@ -219,7 +222,7 @@ class Dev {
     private readonly args: Array<string>,
     private readonly settled: Settled,
   ) {
-    this.builds = new Builds(folder, first, (message) => {
+    this.builds = new Builds(settled.form, folder, first, (message) => {
       if (!this.alone) {
         this.client?.tell(message);
       } else if (message.type === "failed") {
@@ -345,15 +348,17 @@ class Dev {
 
 export async function develop(args: Array<string>, settled: Settled) {
   if (process.platform === "win32") {
-    throw Error("bun start --wasm does not reload on Windows yet.");
+    throw Error(
+      `bun start ${settled.form.flag} does not reload on Windows yet.`,
+    );
   }
   const folder = await mkdtemp(join(tmpdir(), "pi-hand-wasm-"));
   try {
-    let first = ready();
+    let first = settled.form.ready();
     if (!first) {
       first = join(folder, "client-0");
       process.stderr.write("Building the client…\n");
-      const problem = await build(first, true);
+      const problem = await settled.form.build(first, true);
       if (problem) {
         throw Error(problem);
       }

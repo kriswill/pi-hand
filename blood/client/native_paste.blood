@@ -1,0 +1,89 @@
+/// What Ctrl+V brings to the native program, and whether an image waits on the clipboard.
+/// Agrees with tui/wasm-picture.ts and tui/wasm-peek.ts.
+namespace client
+
+/// In herdr the user's own clipboard may be at another computer, as over SSH.
+fn clipboard_is_far(site: Site) -> bool { site.remote || site.env.any { v => v.starts_with("HC_TERMINAL_ID=") && v != "HC_TERMINAL_ID=" } }
+
+/// A browser that copies a picture adds its address as text.
+fn only_address(text: str) -> bool {
+    let word = label.trim(text)
+    ["http:", "https:", "file:", "data:"].any({ x => word.starts_with(x) }) && !label.any(word, { c => label.is_space(c) })
+}
+
+/// The text on the clipboard of this computer, or nothing.
+fn clipboard_words(site: Site, stop: () -> bool) -> str needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if clipboard_is_far(site) { return "" }
+    words_there(site, stop) ?? ""
+}
+
+fn words_there(site: Site, stop: () -> bool) -> Option<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    // A Wayland session counts on any system, and then no other clipboard is touched.
+    if site.clipboards.any({ x => x.0 == "wl-copy" }) {
+        let paste = find_program(site.cwd, site.path, "wl-paste")?
+        let kinds = std.text.from_utf8_lossy(output_of(site, stop, paste, ["--list-types"])?.view_of())
+        if !kinds.split("\n").any({ x => x.starts_with("text/plain") }) { return .None }
+        return .Some(std.text.from_utf8_lossy(output_of(site, stop, paste, ["--no-newline", "--type", "text"])?.view_of()))
+    }
+    if std.os.windows() {
+        // Its own output would come in the old code page.
+        let said = powershell(site, stop, "Add-Type -AssemblyName System.Windows.Forms;[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes([Windows.Forms.Clipboard]::GetText()))")?
+        let bytes = (try std.enc.base64_decode_vec_with(std.bytes.of_str(label.trim(std.text.from_utf8_lossy(said.view_of()))), .Standard, .Strict)).ok()?
+        return .Some(std.text.from_utf8_lossy(bytes))
+    }
+    if runs("/usr/bin/pbpaste") {
+        // It writes the text as the locale says.
+        return .Some(std.text.from_utf8_lossy(output_with(in_utf8(site.env), stop, "/usr/bin/pbpaste", [])?.view_of()))
+    }
+    if !site.clipboards.any({ x => x.0 == "xclip" }) { return .None }
+    .Some(std.text.from_utf8_lossy(output_of(site, stop, find_program(site.cwd, site.path, "xclip")?, ["-selection", "clipboard", "-o"])?.view_of()))
+}
+
+/// What Ctrl+V means: the text, or the picture. Programs that copy a table add a picture of it.
+fn pasted_here(site: Site, id: u64, owner: str, pictures: bool, stop: () -> bool) -> Msg needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    let text = clipboard_words(site, stop)
+    let plain = Msg.Words { id, owner: owner.clone(), text: text.clone() }
+    if !pictures || (!label.trim(text).is_empty() && !only_address(text)) {
+        return if text.is_empty() { .Loaded { id, look: false, owner: owner.clone(), found: .Err("There is no text on the clipboard.") } } else { plain }
+    }
+    match try named_picture(site, "", "clipboard", stop) {
+        .Ok(p) => .Loaded { id, look: false, owner: owner.clone(), found: .Ok(p) }
+        .Err(e) => if text.is_empty() { .Loaded { id, look: false, owner: owner.clone(), found: .Err(e.why) } } else { plain }
+    }
+}
+
+/// The kinds of what is there, and a number that grows with every change. Not what it is.
+const PASTEBOARD: str = "ObjC.import(\"AppKit\");const board=$$.NSPasteboard.generalPasteboard;[board.changeCount,...ObjC.deepUnwrap(board.types)].join(\"\\n\");"
+
+/// `kinds` has one on each line. Ctrl+V takes text first, so with text there is no hint.
+fn stamp_of(kinds: str) -> str {
+    let all = kinds.split("\n")
+    let image = all.any { x => x == "image/png" || x == "public.png" || x == "public.tiff" }
+    let text = all.any { x => x.starts_with("text/plain") || x.starts_with("UTF8_STRING") || x.starts_with("public.utf8-plain-text") }
+    if image && !text { label.trim(kinds) } else { "" }
+}
+
+/// One image from the next, as far as the system tells them apart. Empty without one, or if
+/// Ctrl+V would look at another computer. None if nobody could look.
+fn image_stamp(site: Site, stop: () -> bool) -> Option<str> needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    if clipboard_is_far(site) || std.os.windows() { return .Some("") }
+    let (program, args): (str, Vec<str>) = if site.clipboards.any({ x => x.0 == "wl-copy" }) {
+        // Some versions of GNOME let a program look only with a window of its own, which would
+        // take the focus from the terminal.
+        if site.env.any({ v => v.starts_with("XDG_CURRENT_DESKTOP=") && v.lower().contains("gnome") }) { return .Some("") }
+        (find_program(site.cwd, site.path, "wl-paste") ?? "", ["--list-types"])
+    } else if runs("/usr/bin/osascript") {
+        ("/usr/bin/osascript", ["-l", "JavaScript", "-e", PASTEBOARD])
+    } else if site.clipboards.any({ x => x.0 == "xclip" }) {
+        (find_program(site.cwd, site.path, "xclip") ?? "", ["-selection", "clipboard", "-t", "TARGETS", "-o"])
+    } else {
+        ("", [])
+    }
+    if program.is_empty() { return .Some("") }
+    match ended_with(site.env, stop, program, args)? {
+        (.Code(0), said) => .Some(stamp_of(std.text.from_utf8_lossy(said.view_of())))
+        // So these programs say that there is nothing at all.
+        (.Code(1), _) => .Some("")
+        _ => .None
+    }
+}

@@ -24,12 +24,13 @@ Reflect.set(globalThis, Symbol.for("pi-hand.dev.source"), import.meta.path);
 if (process.argv.length === 3 && process.argv[2] === "--self-test") {
   await import("./tests/native-rpc.ts");
 } else {
+  const native = process.argv.includes("--native");
   const chosen = await configured();
-  const wasm = chosen?.wasm;
+  const wasm = native || chosen?.wasm;
   // Today's client plays its own demo below.
   const demo = wasm && chosen?.args.includes("--demo");
   if (chosen && wasm && (demo || !isLocal(chosen.args))) {
-    await startWasm(chosen.args, chosen.pin);
+    await startWasm(chosen.args, chosen.pin, native);
   } else if (chosen) {
     const { args, pin } = chosen;
     if (pin) {
@@ -54,12 +55,12 @@ function isLocal(args: Array<string>) {
     )
   );
 }
-async function startWasm(args: Array<string>, pin?: string) {
+async function startWasm(args: Array<string>, pin?: string, native = false) {
   const { launchWasm } = await import("./tui/wasm-launch.ts");
   try {
     // The demo needs none, and Windows has no live reload yet.
-    if (process.platform !== "win32" && !args.includes("--demo")) {
-      return await reloading(args, pin);
+    if (native || (process.platform !== "win32" && !args.includes("--demo"))) {
+      return await reloading(args, pin, native);
     }
     await launchWasm(args, pin);
   } catch (error) {
@@ -69,10 +70,19 @@ async function startWasm(args: Array<string>, pin?: string) {
     process.exitCode = 1;
   }
 }
-async function reloading(args: Array<string>, pin?: string) {
+async function reloading(
+  args: Array<string>,
+  pin: string | undefined,
+  native: boolean,
+) {
   const { develop } = await import("./scripts/dev-wasm.ts");
+  const forms = await import("./scripts/dev-builds.ts");
   const { trustQuestion } = await import("./tui/trust.ts");
-  await develop(args, { pin, ask: trustQuestion(args) });
+  await develop(args, {
+    form: native ? forms.native : forms.wasm,
+    pin,
+    ask: trustQuestion(args),
+  });
 }
 async function configured() {
   const { clientFlag, isClientFlag, prepare } =
@@ -81,7 +91,7 @@ async function configured() {
   try {
     const wasm = clientFlag(argv);
     const settled = await prepare(
-      argv.filter((arg) => !isClientFlag(arg)),
+      argv.filter((arg) => !isClientFlag(arg) && arg !== "--native"),
       {
         launch,
         checkout: root,

@@ -39,7 +39,10 @@ export const modules: Built = {
       .filter((path) => path.endsWith("/package.blood"))
       .map((path) => path.slice(0, path.lastIndexOf("/")))
       // Programs of their own.
-      .filter((path) => !/^blood\/(?:blootty|screen|wasm\/check)\b/u.test(path))
+      .filter(
+        (path) =>
+          !/^blood\/(?:blootty|native|screen|wasm\/check)\b/u.test(path),
+      )
       .toSorted(),
 };
 const read = (file: string) => readFileSync(join(root, file));
@@ -111,6 +114,11 @@ function buildClient(folder: string) {
   wasm("wasm_pictures.pictures_draw", join(folder, "pictures.wasm"));
   wasm("wasm_sessions.scan_open", join(folder, "sessions.wasm"));
 }
+/** The client as a program of its own. Never committed and never shipped. */
+function buildNative(out: string) {
+  blood(["build", "native.main", "--release", "-o", out]);
+  return out;
+}
 async function suite(
   test: string,
   client: string,
@@ -155,6 +163,8 @@ const shared = ["wasm-client", "wasm-compact", "wasm-failures"].concat(
   "wasm-context",
   "wasm-links",
 );
+/** What only the native program does by itself. */
+const native = ["native-host", "native-checkpoint", "wasm-reload"];
 /** Against today's client, without a terminal. */
 const compared = [
   "pi-frames",
@@ -183,6 +193,8 @@ async function test(work: string) {
     together(shared.concat("wasm-reload"), `wasm:${folder}`, env),
   ]);
   await together(shared, `wasm-node:${folder}`, env);
+  const program = buildNative(join(work, "pi-hand-native"));
+  await together(shared.concat(native), program, env);
 }
 /** Compares what was built with the checkout, and puts it there unless told not to. */
 function settle(

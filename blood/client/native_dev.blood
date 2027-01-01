@@ -1,0 +1,35 @@
+/// Live reload for `bun start --native`: what its parent says. The rest is in dev.blood.
+namespace client
+
+/// The parent gives the new client this when the last one has gone.
+const RELOADED: u8 = 75
+
+/// Passes on what the parent says, until the client ends. Its own thread, because Pi can
+/// have died of the very mistake that the next build repairs.
+fn hear_parent(inbox: std.sync.Channel<Msg>, waker: terminal.Waker, outbox: std.sync.Channel<str>) needs { std.os.Libc, terminal.TermWakeSys } {
+    let said = std.bytes.Bytes.new()
+    let waiting = false
+    while !outbox.is_closed() {
+        let got = try std.sys.read_fd_within(3, "bun start", mut said, EAR, false)
+        match got {
+            .Ok(0) => return
+            .Ok(_) => while (try std.text.find(std.text.from_utf8_lossy(said.view_of()), "\n")).ok() is .Some(_) {
+                let bytes = said.view_of()
+                let end: u64 = 0
+                while bytes[end] != '\n' { end += 1 }
+                let line = std.text.from_utf8_lossy(bytes[..end])
+                let rest = std.bytes.Bytes.new()
+                rest.push_bytes(bytes[end + 1..])
+                said = move rest
+                waiting = true
+                if inbox.send(.Parent { line }).is_err() { return }
+                let _ = waker.wake()
+            }
+            // Now and then, look whether the user has paused.
+            .Err(e) => if e.kind is .TimedOut | .WouldBlock {
+                if waiting && inbox.send(.Alarm).is_err() { return }
+                if waiting { let _ = waker.wake() }
+            } else { return }
+        }
+    }
+}

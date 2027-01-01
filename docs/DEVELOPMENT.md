@@ -225,7 +225,7 @@ The new client opens, resumes, forks, clones and renames sessions, takes `--resu
 
 ### How it runs as WebAssembly
 
-`pi-hand --wasm` and `bun start --wasm` run it inside the Bun or Node that Pi needs anyway, so that npm needs no package for each platform. The branch `feat/rewrite-blood` has the same client as a program of its own, which we do not go on with. The built modules are committed in `wasm/`: with the clang of `devenv shell` they are the same to the byte on macOS and Linux. Another version of clang makes other bytes. The note about color in formulas was chosen by measuring: `bun dev/color-note.ts PROVIDER MODEL` counts how reliably a real model follows it, and takes other wordings as files. `tui/wasm-launch.ts` starts it in a process of its own, which leaves behind what the launcher has loaded. In the npm package the client, its two threads and its two helpers are bundles of their own; `tests/packaged-wasm.ts` runs them there. `tui/wasm-client.ts` has the terminal, Pi, the files and the clock, and starts a new client after Pi has signed in; three modules without any import decide and draw.
+`pi-hand --wasm` and `bun start --wasm` run it inside the Bun or Node that Pi needs anyway, so that npm needs no package for each platform. This branch, `feat/rewrite-blood`, also has the same client as [a program of its own](#the-same-client-as-a-program). The built modules are committed in `wasm/`: with the clang of `devenv shell` they are the same to the byte on macOS and Linux. Another version of clang makes other bytes. The note about color in formulas was chosen by measuring: `bun dev/color-note.ts PROVIDER MODEL` counts how reliably a real model follows it, and takes other wordings as files. `tui/wasm-launch.ts` starts it in a process of its own, which leaves behind what the launcher has loaded. In the npm package the client, its two threads and its two helpers are bundles of their own; `tests/packaged-wasm.ts` runs them there. `tui/wasm-client.ts` has the terminal, Pi, the files and the clock, and starts a new client after Pi has signed in; three modules without any import decide and draw.
 
 | Module | Source | Runs |
 | --- | --- | --- |
@@ -240,6 +240,32 @@ Only what works without detours goes into a module. Anything that needs the syst
 We test Windows on a computer of our own before a push, not on GitHub, whose runners take many times as long. `bun scripts/windows-check.ts BLOOTTY.exe SCREEN.wasm CHECK.wasm` plays all terminal tests there, several at once, in Bun and in Node, and compares both clients: a minute or two with 16 processors. It needs Bun, Node, Git Bash and `bun install`, but no compiler: the three files can be built on another computer. A word at the end picks tests by name, such as `launch` or `wasm-node`. Only checks and tests of the Blood compiler itself need one there; the `Windows client` workflow runs those too, and somebody has to start it by hand. It is not part of release qualification.
 
 Commit `tui/hand.wasm`, `wasm/`, `blood/hand.sha256` and `blood/wasm.sha256` with the source change. If a merge conflicts in them, build again. The unit tests compare those fingerprints, so they catch a forgotten rebuild without Blood. They cannot tell whether a module really came from those sources. `bun run blood:check` can: it builds them again and compares every byte. The commit hook does the same with the staged files, without the tests, when a commit touches `blood/` or a module: a few seconds inside `devenv shell`. Without the compiler it only compares the fingerprints, and says so. GitHub does not build them, to save its time. Never take a module from somebody else’s pull request: build it yourself. `devenv test` checks the toolchain and those files. After `blood update`, enter the shell again, follow `blood guide upgrading`, run `blood pkg update` at the repository root, move the analyzer version and hashes in `devenv.nix` to a release for the same Blood version, rebuild and review Blood’s notices in `THIRD_PARTY_NOTICES.md`. The version and hashes are in `blood-toolchain.json`. The compiler’s own guide for agents is `$BLOOD_SKILL/SKILL.md`.
+
+### The same client as a program
+
+Only the branch `feat/rewrite-blood` has it, and no release does. It shares everything in `blood/client` with the modules, and answers the client’s requests in Blood, where the modules leave them to `tui/wasm-asks.ts`. It still needs Bun or Node, for Pi.
+
+```sh
+bun start --native
+```
+
+This reloads live, like `--wasm`. If a new build ends at once, the one before comes back. To use it in another folder, build it and start it there:
+
+```sh
+devenv shell -- blood build native.main --release -o /tmp/pi-hand-native
+bun --no-env-file --config=/dev/null /path/to/checkout/dev/wasm.ts /tmp/pi-hand-native
+```
+
+To make it easy to bring up to date, it is a layer on `main`: merge `main` into it, and never the other way. What belongs to it alone is in files of its own:
+
+- `blood/native`: the program’s `main`, which alone may take hold of the system.
+- `blood/client/main.blood`: the loop, one run of the client with one Pi, and the command line.
+- `blood/client/host.blood`, `native_link.blood`, `native_copy.blood`, `native_paste.blood`, `image_file.blood`, `native_file.blood` and `native_dev.blood`: files and sessions, Pi, the clipboard, pictures, checkpoints and live reload.
+- `blood/checkpoint` and `blood/files/git.blood`: what the modules have in TypeScript.
+
+If `main` gets a new request in `seam.blood`, `work` or `settle` in `host.blood` must answer it too. `bun run blood:build` plays the terminal tests of the modules with the program as well, and `tests/native-host.ts`, `tests/native-checkpoint.ts` and `tests/wasm-reload.ts` for what only it does.
+
+Blood’s own host runs it, which cannot do all that `tui/wasm-terminal.ts` can. Mouse reports that arrive after Ctrl+Z reach the shell. `kill %1` does not end a stopped client. If another program stops and continues it, the terminal’s keyboard mode stays off.
 
 ## Checks and evaluations
 

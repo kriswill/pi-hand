@@ -1,0 +1,49 @@
+/// What the native program reads from Git by itself. The launcher in tui/ has today's own code for
+/// it: tui/at-files.ts.
+namespace files
+
+/// A name with control, invisible or undecodable characters, or with the quote that a
+/// path with spaces needs, cannot go into the prompt as it is.
+pub fn usable(path: str) -> bool {
+    for c in path.chars() {
+        if c == '"' || c == 0xfffd || c == 0x2028 || c == 0x2029 || label.is_control(c) { return false }
+        if c != 0x200c && c != 0x200d && label.is_format(c) { return false }
+    }
+    true
+}
+
+/// Reads `git ls-files -z -t -s`: "H 100644 HASH 0<tab>path" is tracked, R deleted from
+/// disk, S not checked out and "? path" new. A repository inside this one is a folder
+/// without contents.
+pub fn parse_git(out: str) -> Listing {
+    let found: Vec<str> = []
+    let gone: Vec<str> = []
+    let nested: Vec<str> = []
+    for row in out.split("\0") {
+        let from = if row.starts_with("?") { std.num.min(row.len(), 2) } else { match try row.find("\t") { .Ok(at) => at + 1, .Err(_) => 0 } }
+        let path = row[from..]
+        if row.starts_with("R") { gone.push(path.clone()) }
+        if path.is_empty() || row.starts_with("R") || row.starts_with("S") || !usable(path) { continue }
+        let whole = if row.len() > 9 && row[1..].starts_with(" 160000 ") { "$path/" } else { path.clone() }
+        if whole.ends_with("/") && !nested.contains(whole) { nested.push(whole.clone()) }
+        found.push(whole)
+    }
+    if !gone.is_empty() {
+        gone.sort()
+        found = found.filter { p => (try gone.view_of().binary_search_by({ g => g.cmp(p) })).is_err() }
+    }
+    // Files of one folder follow each other, so most have the same parents as the last.
+    let folders: Vec<str> = []
+    let last = ""
+    for path in found {
+        let end = parent(path)
+        while end > 0 && path[..end] != last {
+            folders.push(path[..end].clone())
+            let above = parent(path[..end])
+            if end == parent(path) { last = path[..end].clone() }
+            end = above
+        }
+    }
+    for f in move folders { found.push(move f) }
+    listed(found, nested)
+}

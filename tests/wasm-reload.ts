@@ -1,5 +1,6 @@
-// `bun start --wasm` in a disposable copy of the checkout: real edits, builds and restarts,
-// against real Pi. Needs the Blood compiler. Run by scripts/blood-build.ts.
+// `bun start --wasm`, or `--native` with a program, in a disposable copy of the checkout: real
+// edits, builds and restarts, against real Pi. Needs the Blood compiler. Run by
+// scripts/blood-build.ts.
 import assert from "node:assert/strict";
 import {
   cpSync,
@@ -19,6 +20,7 @@ import { isolatedEnv } from "../tui/platform.ts";
 import { idle, nativeTerminal, removeFolder } from "./wasm-terminal.ts";
 import { required } from "./required.ts";
 
+const native = !(process.argv[2] ?? "wasm").startsWith("wasm");
 process.env.PI_HAND_TEST_BIN = process.execPath;
 const { configure, fixture, requests, server } = await import("./fixture.ts");
 const root = resolve(import.meta.dir, "..");
@@ -74,7 +76,7 @@ const terminal = await nativeTerminal(
     "--no-env-file",
     "--config=/dev/null",
     "start.ts",
-    "--wasm",
+    native ? "--native" : "--wasm",
     "--provider",
     "localtest",
     "--model",
@@ -197,24 +199,25 @@ try {
 
   step("build repaired");
   // Only TypeScript was new, so there is none before. The next save starts it again.
-  edit(
-    "tui/wasm-client.ts",
-    "try {\n  await main",
-    "try {\n  process.exit(9);\n  await main",
-  );
-  await waitFor("The client ended with code 9", false, 40_000);
-  await Bun.sleep(500);
-  edit("tui/wasm-client.ts", "  process.exit(9);\n", "  oops(;\n");
-  await waitFor("Build failed.", false, 40_000);
-  edit("tui/wasm-client.ts", "  oops(;\n", "");
-  await waitFor("Restarted", false, 40_000);
-  await waitFor("? keys");
-  await waitFor("REPLY TWO");
-
-  step("client died");
+  if (!native) {
+    edit(
+      "tui/wasm-client.ts",
+      "try {\n  await main",
+      "try {\n  process.exit(9);\n  await main",
+    );
+    await waitFor("The client ended with code 9", false, 40_000);
+    await Bun.sleep(500);
+    edit("tui/wasm-client.ts", "  process.exit(9);\n", "  oops(;\n");
+    await waitFor("Build failed.", false, 40_000);
+    edit("tui/wasm-client.ts", "  oops(;\n", "");
+    await waitFor("Restarted", false, 40_000);
+    await waitFor("? keys");
+    await waitFor("REPLY TWO");
+    step("client died");
+  }
   terminal.leave();
   assert.equal(await terminal.exit(8000), 0);
-  assert.match(screen(), /bun start --wasm --resume [0-9a-f]{8}/u);
+  assert.match(screen(), /bun start --(?:wasm|native) --resume [0-9a-f]{8}/u);
   assert.deepEqual(
     readdirSync(temporary).filter((name) => name.startsWith("pi-hand-wasm-")),
     [],
