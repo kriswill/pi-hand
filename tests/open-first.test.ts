@@ -34,9 +34,24 @@ function starting(open: "resume" | "login") {
     expect([type, at]).not.toEqual([type, -1]);
     return String(at + 1);
   };
+  const titles: Array<string> = [];
+  const choose = menu.choose.bind(menu);
+  menu.choose = (title, ...more) => {
+    titles.push(title);
+    return choose(title, ...more);
+  };
   sync.refresh(true);
   return {
     ...all,
+    /** Until then it reads the profile, which must be the one of this test. */
+    async loaded() {
+      while (menu.choosing && titles.at(-1)?.startsWith("Loading")) {
+        await Bun.sleep(5);
+      }
+      expect(titles.at(-1)).toMatch(
+        open === "login" ? /^Sign in with Pi/u : /other saved|^Resume/u,
+      );
+    },
     menu,
     id,
     state: () => events.receive({ ...state, id: id("get_state") }),
@@ -58,7 +73,7 @@ function starting(open: "resume" | "login") {
 }
 
 for (const open of ["resume", "login"] as const) {
-  test(`${open} opens once, as soon as the session is there and a question is answered`, () => {
+  test(`${open} opens once, as soon as the session is there and a question is answered`, async () => {
     const pi = starting(open);
     const { client, events, sent, sync, editor, menu } = pi;
     const { config, dialog } = client;
@@ -86,6 +101,7 @@ for (const open of ["resume", "login"] as const) {
     expect(sent.slice(before)).toEqual([
       { type: "extension_ui_response", id: "q", cancelled: true },
     ]);
+    await pi.loaded();
     menu.dismiss();
     sync.refresh(true);
     client.session.settled?.();
@@ -137,7 +153,7 @@ for (const open of ["resume", "login"] as const) {
     }
   });
 
-  test(`${open} waits until the remembered model is set`, () => {
+  test(`${open} waits until the remembered model is set`, async () => {
     t.write("agent/pi-hand-model.json", '{"provider":"p","id":"m"}');
     try {
       const pi = starting(open);
@@ -160,6 +176,7 @@ for (const open of ["resume", "login"] as const) {
       expect(menu.choosing).toBe(false);
       pi.commands();
       expect(menu.choosing).toBe(true);
+      await pi.loaded();
       menu.dismiss();
       client.session.settled?.();
       expect(menu.choosing).toBe(false);
@@ -168,7 +185,7 @@ for (const open of ["resume", "login"] as const) {
     }
   });
 }
-test("a paste that has ended is no longer under way", () => {
+test("a paste that has ended is no longer under way", async () => {
   const { actions, editor, menu, ...pi } = starting("resume");
   const input = new EventEmitter();
   actions.watchPaste(input);
@@ -180,6 +197,7 @@ test("a paste that has ended is no longer under way", () => {
   pi.commands();
   expect(menu.choosing).toBe(true);
   expect(input.listenerCount("data")).toBe(0);
+  await pi.loaded();
 });
 test("a live reload does not open it again", () => {
   const config = options(["--open=login", "--no-mcp"]);
