@@ -137,6 +137,23 @@ function commands(home: string) {
     events: () => readFileSync(join(receipts, "events.jsonl"), "utf8"),
   };
 }
+// A refused text stops before the fence, in the preview too.
+function refuse(
+  home: string,
+  { cli, events }: Pick<ReturnType<typeof commands>, "cli" | "events">,
+) {
+  const file = join(home, "notes");
+  const notes = readFileSync(file, "utf8");
+  const before = events();
+  writeFileSync(file, notes.replace("--self-test", ""));
+  for (const apply of [false, true]) {
+    const { message } = cli("draft", "", true, apply);
+    assert.match(String(message), /lack pi-hand --self-test/u);
+  }
+  assert.equal(events(), before);
+  writeFileSync(file, notes);
+  assert.equal(cli("status").action, "draft");
+}
 function rehearse(home: string) {
   const { cli, crash, events } = commands(home);
   cli("pr", "outage", true);
@@ -165,6 +182,7 @@ function rehearse(home: string) {
     join(home, "state"),
     JSON.stringify({ ...state(home), published: true }),
   );
+  refuse(home, { cli, events });
   crash("draft", "draft");
   const assets = Array.from({ length: 6 }, (_, i) => `asset${i + 1}`);
   for (const name of assets) {
