@@ -21,7 +21,7 @@ import { shellOnly } from "./profile.ts";
 
 import { reserved } from "./context/inventory.ts";
 import type { Helper } from "./context/pictx.ts";
-import type { Previous } from "./context/previous.ts";
+import type { Before } from "./context/previous.ts";
 import { withLine } from "./notes.ts";
 
 const defaultTimeout = 120;
@@ -100,7 +100,7 @@ export function registerBash(
   extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
   simple = false,
-  previous?: Previous,
+  previous?: Before,
 ) {
   const builtin = createBashToolDefinition(cwd);
   const schema = bashSchema(simple);
@@ -109,10 +109,7 @@ export function registerBash(
     label: "Bash",
     parameters: schema,
     description: simple
-      ? "Bash in the working directory. Independent checks can be separate calls in one turn, each with its own purpose. One script or pipeline gives one combined result and status. Run edits and recall alone" +
-        (previous?.offered
-          ? ", except a first line `pictx drop` or `pictx keep TEXT`."
-          : ".")
+      ? "Bash in the working directory. Independent checks can be separate calls in one turn, each with its own purpose. One script or pipeline gives one combined result and status. Run edits and recall alone."
       : "Run Bash in the working directory. Returns combined output, status and elapsed time. Long output shows both ends and a local file path when saved.",
     promptSnippet: builtin.promptSnippet,
     promptGuidelines: builtin.promptGuidelines,
@@ -143,7 +140,7 @@ export function registerBash(
     ),
   };
   pi.registerTool(tool);
-  return configureTitle(pi, tool, schema);
+  return configure(pi, tool, schema);
 }
 function bashSchema(simple: boolean) {
   return simple
@@ -159,10 +156,16 @@ function bashSchema(simple: boolean) {
       })
     : parameters;
 }
-function configureTitle(pi: BashHost, tool: Bash, schema: BashParameters) {
-  let active = false;
-  return (titles: boolean) => {
-    if (active === titles) {
+const withPrevious = (description: string) =>
+  description.replace(
+    /\.$/u,
+    ", except `pictx drop` and `pictx keep TEXT`: a command can start with them.",
+  );
+/** What can change until the first request: a field for the title, and two actions named. */
+function configure(pi: BashHost, tool: Bash, schema: BashParameters) {
+  let active = { titles: false, previous: false };
+  return (titles: boolean, previous: boolean) => {
+    if (active.titles === titles && active.previous === previous) {
       return;
     }
     // Pi refreshes the entire registry on registration, reactivating every
@@ -170,6 +173,7 @@ function configureTitle(pi: BashHost, tool: Bash, schema: BashParameters) {
     const selected = shellOnly(pi.getActiveTools());
     pi.registerTool({
       ...tool,
+      description: previous ? withPrevious(tool.description) : tool.description,
       parameters: titles
         ? Type.Object({
             ...schema.properties,
@@ -183,7 +187,7 @@ function configureTitle(pi: BashHost, tool: Bash, schema: BashParameters) {
         : schema,
     });
     pi.setActiveTools(selected);
-    active = titles;
+    active = { titles, previous };
   };
 }
 
@@ -263,7 +267,7 @@ function executor(
   extra?: DevCommand,
   questions?: (ctx: ExtensionContext) => boolean,
   simple = false,
-  previous?: Previous,
+  previous?: Before,
 ): Bash["execute"] {
   return async (
     id,
@@ -272,7 +276,7 @@ function executor(
     update,
     ctx,
   ) => {
-    const before = previous?.before(whole, id, ctx, signal) ?? {
+    const before = previous?.(whole, id, ctx, signal) ?? {
       command: whole,
     };
     if ("text" in before) {

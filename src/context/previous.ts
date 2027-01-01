@@ -1,6 +1,6 @@
 // `pictx drop` and `pictx keep TEXT`: under the strategy `selective` the model takes the
 // Bash output just before out of its context, or replaces it with the facts that matter.
-// It is the first line of the next command, which runs as always, or stands alone.
+// It starts the next command, which runs as always, or stands alone: see first-line.ts.
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -9,25 +9,15 @@ import { noteLine } from "../notes.ts";
 import { size } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
 import { saveEdit } from "./edit-display.ts";
-import {
-  calls,
-  firstLine,
-  meansPrevious,
-  reserved,
-  usesCall,
-} from "./inventory.ts";
+import { firstLine, meansPrevious } from "./first-line.ts";
+import type { FirstLine } from "./first-line.ts";
+import { calls, reserved, usesCall } from "./inventory.ts";
 import type { Pair, Row } from "./inventory.ts";
 import { readView, validModelSummary } from "./projection.ts";
 import type { Decision } from "./projection.ts";
 
 type View = ReturnType<typeof readView>;
-type Line = NonNullable<ReturnType<typeof firstLine>>;
-export type Previous = {
-  /** Whether the tool should name the two actions. */
-  offered: boolean;
-  before: Before;
-};
-type Before = (
+export type Before = (
   command: string,
   call: string,
   ctx: ExtensionContext,
@@ -45,9 +35,14 @@ type Gates = {
   changed: (ctx: ExtensionContext) => void;
 };
 const shape =
-  "Nothing ran and nothing was edited. `pictx drop` or `pictx keep TEXT` is the whole first line; the next command starts on the line below.";
+  "No command ran and nothing was edited. `pictx drop` is a line of its own; the next command starts on the line below.";
 const alone =
-  "Nothing ran and nothing was edited. Other pictx and pi-hand: commands need a call of their own.";
+  "No command ran and nothing was edited. Other pictx and pi-hand: commands need a call of their own.";
+// Without that line all of it was facts, perhaps against what the model meant.
+const factsOnly = ({ action }: FirstLine) =>
+  action === "keep"
+    ? "\nNo command ran. To run one, end the facts with a line that is only `--` and put the command below it."
+    : "";
 
 export function setupPrevious(pi: ExtensionAPI, gates: Gates): Before {
   return (command, call, ctx, signal) => {
@@ -68,21 +63,21 @@ export function setupPrevious(pi: ExtensionAPI, gates: Gates): Before {
     if (typeof done !== "string") {
       return rest
         ? { command: rest }
-        : { text: outcome(line, done), isError: false };
+        : { text: outcome(line, done) + factsOnly(line), isError: false };
     }
     const why = `pictx ${action} not applied: ${done}`;
     return rest
       ? { command: rest, note: noteLine(why) }
-      : { text: why, isError: true };
+      : { text: why + factsOnly(line), isError: true };
   };
 }
-const outcome = ({ action }: Line, { id, bytes }: Pair) =>
+const outcome = ({ action }: FirstLine, { id, bytes }: Pair) =>
   `${action === "drop" ? "Dropped the output before" : "Kept only your text of the output before"} (${size(bytes)}). Back with: pictx restore ${id}`;
 // The pair that changed, or why none did.
 function apply(
   pi: ExtensionAPI,
   { acts, declined, changed }: Gates,
-  { action, text }: Line,
+  { action, text }: FirstLine,
   call: string,
   ctx: ExtensionContext,
 ) {
@@ -95,8 +90,11 @@ function apply(
   if (!canPropose(pi, ctx)) {
     return "no edits while a message of the person waits";
   }
+  if (action === "keep" && text.length > 500) {
+    return `the facts have ${text.length} characters, at most 500 fit`;
+  }
   if (action === "keep" && !validModelSummary(text)) {
-    return "TEXT must be one line of 1 to 500 characters";
+    return "the facts need some text, without control characters";
   }
   try {
     const view = readView(ctx.sessionManager);

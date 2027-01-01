@@ -120,14 +120,16 @@ const singleDuty =
   "During the work, managing your working context is your job: when useful, set aside output you no longer need with pictx (no edit is required). That is not compaction. ";
 // The strategy `selective`. Only what the output is worth to the work, never prices.
 export const narrowerHint =
-  "Judge every large output when it arrives by what the current work needs; a line below it gives its size. If most of it is noise, continue with a narrower command.";
+  "Judge every large successful output when it arrives by what the current work needs; a line below it gives its size. If most of it is noise, continue with a narrower command.";
 const judgeDuty =
-  "Managing your working context, not compaction, is your job. Judge every large output when it arrives by what the current work needs; a line below it gives its size. If most of it is noise, start your next Bash command with the line `pictx keep TEXT` (one line with the facts that still matter) or `pictx drop`, and put a narrower command on the line below. Both act on the Bash output just before, and also work alone. Leave instructions, decisions, open problems and anything you will quote exactly as they are. The original stays in the history; pictx restore ID shows it again. ";
+  "Managing your working context, not compaction, is your job. Judge every large successful output when it arrives by what the current work needs; a line below it gives its size. If most of it is noise, start your next Bash command with `pictx keep TEXT` (the facts that still matter, in one or more lines, then a line that is only `--`) or with the line `pictx drop`, and put a narrower command below. Both act on the Bash output just before, and also work alone. When a piece of work is done, run pictx and set aside older output that it no longer needs. Leave instructions, decisions, open problems and anything you will quote exactly as they are. The original stays in the history; pictx restore ID shows it again. ";
 type Judge = "act" | "advise";
 /** Only where the model's edits apply by themselves can it act. */
 export const judges = (automatic: boolean): Judge =>
   automatic ? "act" : "advise";
 const duties = { act: judgeDuty, advise: narrowerHint + " " };
+/** What the strategy tells by itself, where the guide says nothing else. */
+export const judgeAdvice = (judge: Judge) => duties[judge].trimEnd();
 export function compactionHint(
   edit: boolean,
   command: boolean,

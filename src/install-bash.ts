@@ -21,16 +21,18 @@ export function questions(
     pi.getActiveTools().includes("bash")
   );
 }
-/** The first line of a command that is about the output before. */
-function previous(profile: Profile, ctx: ExtensionContext) {
-  const { selective, writes, automatic } = profile;
-  return selective()
-    ? {
-        offered: writes() && automatic() && ctx.isProjectTrusted(),
-        before: profile.previous,
-      }
-    : undefined;
-}
+/** Whether the tool names `pictx drop` and `pictx keep`: only where such an edit applies. */
+export const offersPrevious = (
+  { selective, automatic, advertise }: Profile,
+  ctx: ExtensionContext,
+  // Whether the session has our own prompt.
+  prompted: boolean,
+) =>
+  prompted &&
+  selective() &&
+  automatic() &&
+  advertise(ctx).edit &&
+  ctx.isProjectTrusted();
 export function installBash(
   profile: Profile,
   ctx: ExtensionContext,
@@ -59,6 +61,6 @@ export function installBash(
     profile.extra,
     profile.standalone ? (current) => questions(profile, current) : undefined,
     profile.simple(),
-    previous(profile, ctx),
+    profile.selective() ? profile.previous : undefined,
   );
 }

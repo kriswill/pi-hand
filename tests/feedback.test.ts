@@ -8,6 +8,8 @@ import type {
   ContextEvent,
   ContextUsage,
 } from "@earendil-works/pi-coding-agent";
+import { assistant, result, state, stop } from "./context-fixture.ts";
+import { reminder } from "../src/context/strategy.ts";
 import { setupFeedback } from "../src/feedback.ts";
 import { noteOf } from "../src/notes.ts";
 import { field } from "../src/values.ts";
@@ -185,6 +187,54 @@ test("of several results of a reply, the last one has the context, and each larg
   expect(noteOf(field(save(named("b", 1000), {}), "details"))).toBe(
     "[pi-hand: this output ~1000 tokens]",
   );
+});
+
+test("a reminder is for one batch of calls, also when a call ID comes up again", async () => {
+  const handlers = listeners();
+  const store = state([
+    user,
+    assistant,
+    { ...result, content: [{ type: "text", text: "x".repeat(5000) }] },
+    stop,
+    user,
+  ]);
+  const own = setupFeedback(
+    api({ registerFlag() {}, getFlag: () => true, on: handlers.on }),
+    () => true,
+    () => "pressure-aware",
+  );
+  let tokens = 800;
+  const now = () =>
+    context({
+      sessionManager: store,
+      isProjectTrusted: () => true,
+      getContextUsage: () => ({ tokens, contextWindow: 1000, percent: 80 }),
+    });
+  const reminded = async () =>
+    JSON.stringify([await handlers.project(messages, now())]).includes(
+      reminder,
+    );
+  const batch = () => {
+    handlers.fire("message_end", { message: reply("owned") });
+    own.completed("owned");
+  };
+  batch();
+  // A retry of the same request sees the same.
+  expect([await reminded(), await reminded()]).toEqual([true, true]);
+  batch();
+  expect(await reminded()).toBe(false);
+  // The second and last one of the budget, and what ends it.
+  tokens = 500;
+  batch();
+  expect(await reminded()).toBe(false);
+  tokens = 800;
+  batch();
+  expect(await reminded()).toBe(true);
+  for (const event of ["session_tree", "session_compact", "agent_settled"]) {
+    handlers.fire(event, {});
+    own.completed("owned");
+    expect(await reminded()).toBe(false);
+  }
 });
 
 test("a session file can put nothing else into a request", async () => {

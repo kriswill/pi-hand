@@ -200,11 +200,11 @@ pi-hand strategy selective  # changes your own file, as config set strategy sele
 ```
 
 - **`passive`** is built in. The model tidies up between tasks, if it expects that to pay.
-- **`selective`**: below each successful output of about 1,000 tokens or more, the model reads its size and that of the context, in tokens. It judges what the current work needs of it. If most is noise, it starts its next command with the line `pictx drop`, or `pictx keep TEXT` with the facts that still matter, and tries a narrower command below that line. This works at once, in the middle of a turn. Only the output is replaced; the command stays.
+- **`selective`**: below each successful output of about 1,000 tokens or more, the model reads its size and that of the context, in tokens. It judges what the current work needs of it. If most is noise, it starts its next command with `pictx drop`, or with `pictx keep TEXT` and the facts that still matter, and tries a narrower command below. The facts end at a line that is only `--`; without that line all of it is facts, and no command runs. This works at once, in the middle of a turn. Only the output is replaced; the command stays.
 
-You do not see the line with the size: it is not in the chat, in what you copy or in the saved output. The original stays in the session. `/hand context undo`, the Studio and `pictx restore ID` bring it back, as with other edits.
+You do not see the line with the size: it is not in the chat, in what you copy or in the saved output. The original stays in the session. `/hand context undo`, the Studio and `pictx restore ID` bring it back, as with other edits. pi-hand 0.7.1 and earlier do not know these edits: opened there, such a session can send the original outputs again, and nothing is lost.
 
-If an output cannot be edited, for example because the command failed, its reply had several commands or you have changed it yourself, the model reads why in one line, and its next command still runs. While [edits](#set-once-what-would-need-an-option) are on `confirm` or `off`, in a folder without trust, and where nobody can answer questions, the model gets only the size and the advice to use narrower commands. `--hand-strategy selective` or `--hand-strategy passive` chooses for one launch.
+If an output cannot be edited, for example because the command failed, its reply had several commands or you have changed it yourself, the model reads why in one line, and its next command still runs. While [edits](#set-once-what-would-need-an-option) are on `confirm` or `off`, in a folder without trust, and where nobody can answer questions, the model gets only the size and the advice to use narrower commands. The setting `guide` does not change any of this. `--hand-strategy selective` or `--hand-strategy passive` chooses for one launch.
 
 ### Choose the client
 

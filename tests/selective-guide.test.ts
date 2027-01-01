@@ -43,6 +43,24 @@ test("under selective the guide says what to do with a large output, and no pric
   }
   expect(acts).not.toContain("break-even");
 });
+test("with the guide off or first-call, the strategy still gives its short advice", async () => {
+  const access = {
+    automatic: true,
+    edit: true,
+    batches: true,
+    attempts: 0,
+    images: false,
+  };
+  for (const guide of ["off", "first-call"]) {
+    const config = await parseGuide(`[pictx]\nguide = "${guide}"`);
+    const plain = renderGuide(config, access);
+    const acts = renderGuide(config, { ...access, selective: true });
+    expect(acts).toStartWith(plain + "\n");
+    expect(acts).toContain("`pictx drop`");
+    const less = { ...access, automatic: false, selective: true };
+    expect(renderGuide(config, less)).toBe(`${plain}\n${narrowerHint}`);
+  }
+});
 test("a superseded selective preamble becomes the fixed protections", () => {
   const active = system("Another preamble");
   for (const judge of ["act", "advise"] as const) {

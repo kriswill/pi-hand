@@ -1,11 +1,9 @@
 // The strategy `selective` against the loopback provider: the size of a large output, and
 // what the model can do with it in the same turn. All checks look at the requests that were
 // really sent. Real Pi RPC, each turn in a process of its own, so every turn is a resume.
-import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { estimateTokens } from "@earendil-works/pi-coding-agent";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { omittedOutput } from "../src/context/projection.ts";
 import { branch } from "./branches.ts";
@@ -16,89 +14,29 @@ import {
   user,
 } from "./context-fixture.ts";
 import { png } from "./context-rpc.ts";
-import {
-  configure,
-  fixture,
-  messageText,
-  requests,
-  server,
-} from "./fixture.ts";
+import { fixture, pi, requests } from "./fixture.ts";
 import type { RequestBody } from "./fixture.ts";
 import { rpcTurn } from "./pictx-rpc.ts";
 import { required } from "./required.ts";
-
-const home = await realpath(await mkdtemp(join(tmpdir(), "pi-hand-select-")));
-const agent = join(home, "agent"),
-  cwd = join(home, "project");
-const env = {
-  HOME: home,
-  TMPDIR: home,
-  PATH: process.env.PATH,
-  PI_CODING_AGENT_DIR: agent,
-  PI_OFFLINE: "1",
-};
-const selective = ["--hand-strategy", "selective"];
-const open = (path: string) => SessionManager.open(path, home, cwd);
-let count = 0;
-const fresh = () => join(home, `session-${++count}.jsonl`);
-
-type Call = { command: string; description?: string };
-const call = (command: string): Call => ({ command, description: "Look" });
-/** Large, and told apart by its mark. */
-const large = (mark: string) => `printf '${mark} '; seq 1 1500 | tr '\\n' ' '`;
-async function turn(
-  path: string,
-  commands: Array<string>,
-  flags = selective,
-  message = "Go on.",
-) {
-  const ran = await rpcTurn({
-    cwd,
-    env,
-    path,
-    flags,
-    message,
-    command: commands.map(call),
-  });
-  assert.equal(ran.errors, 0);
-  assert.ok(!ran.notes.some((note) => /unchanged|unavailable/u.test(note)));
-  return ran;
-}
-const operator = (path: string, line: string) =>
-  rpcTurn({
-    cwd,
-    env,
-    path,
-    flags: selective,
-    message: `/hand context ${line}`,
-    approve: true,
-  });
-const results = (body: RequestBody) =>
-  body.messages.filter((m) => m.role === "tool").map(messageText);
-const result = (body: RequestBody, at: number) =>
-  required(results(body).at(at));
-const note =
-  /\n\n\[pi-hand: this output ~(\d+) tokens; context ~(\d+)\/100000 tokens\]$/u;
-/** Nothing that was sent once is different in a later request. */
-function stays(calls: Array<RequestBody>) {
-  for (const [i, body] of calls.entries()) {
-    const next = calls[i + 1]?.messages.slice(0, body.messages.length);
-    if (next) {
-      assert.deepEqual(next, body.messages, `request ${i + 2}`);
-    }
-  }
-}
-function entries(path: string) {
-  return open(path)
-    .getBranch()
-    .flatMap((e) => (e.type === "message" ? [{ id: e.id, m: e.message }] : []));
-}
-const callIds = (path: string) =>
-  entries(path).flatMap(({ id, m }) =>
-    m.role === "assistant" && m.content.some((c) => c.type === "toolCall")
-      ? [id]
-      : [],
-  );
+import {
+  call,
+  callIds,
+  cwd,
+  entries,
+  env,
+  fresh,
+  home,
+  large,
+  note,
+  open,
+  operator,
+  play,
+  result,
+  results,
+  selective,
+  stays,
+  turn,
+} from "./selective-lab.ts";
 
 /** The one line that says why there is no edit, below the usual result. */
 const no = (why: RegExp) =>
@@ -110,6 +48,11 @@ const no = (why: RegExp) =>
 const size = (body: RequestBody) =>
   Math.ceil(JSON.stringify(body.messages).length / 4);
 
+const tools = (bodies: Array<RequestBody>) =>
+  JSON.stringify(required(bodies[0]).tools);
+/** The system prompt of a session with these flags. */
+const said = async (flags: Array<string>) =>
+  JSON.stringify((await turn(fresh(), ["printf A"], flags)).first.messages[0]);
 const scenes: Record<string, () => Promise<void>> = {
   async passive() {
     const commands = [large("ONE"), "printf SMALL", "pictx drop\nprintf NO"];
@@ -184,7 +127,7 @@ const scenes: Record<string, () => Promise<void>> = {
       large("ONE"),
       "pictx drop\nprintf 'NARROW\\n'; printf PART",
       large("TWO"),
-      "pictx keep The port is 8080\nprintf SECOND",
+      "pictx keep The port is 8080\n--\nprintf SECOND",
       large("THREE"),
       "pictx drop",
       large("FOUR"),
@@ -244,11 +187,15 @@ const scenes: Record<string, () => Promise<void>> = {
     const nothing = await turn(fresh(), [drop]);
     assert.match(result(nothing.last, 0), no(/no earlier output/u));
     await check(
-      [large("ONE"), `pictx keep ${"x".repeat(501)}\nprintf RAN`],
-      /500 characters/u,
+      [large("ONE"), `pictx keep ${"x".repeat(501)}\n--\nprintf RAN`],
+      /501 characters, at most 500 fit/u,
       /^ONE /u,
     );
-    await check([large("ONE"), "pictx keep\nprintf RAN"], /500/u, /^ONE /u);
+    await check(
+      [large("ONE"), "pictx keep\n--\nprintf RAN"],
+      /need some text/u,
+      /^ONE /u,
+    );
     // A second edit of the same output, after one that ran alone.
     const { last } = await turn(fresh(), [
       large("ONE"),
@@ -271,9 +218,131 @@ const scenes: Record<string, () => Promise<void>> = {
       "pictx drop && printf RAN",
       "pictx drop\npictx list",
     ]);
-    assert.match(result(joined.calls[2] ?? joined.last, -1), /first line/u);
+    assert.match(
+      result(joined.calls[2] ?? joined.last, -1),
+      /line of its own/u,
+    );
     assert.match(result(joined.calls[2] ?? joined.last, 0), /^ONE /u);
     assert.match(result(joined.last, -1), /call of their own/u);
+  },
+
+  /** What is below `pictx keep` never reaches the shell by accident. */
+  async facts() {
+    const file = join(cwd, "login.ts");
+    const ran = join(cwd, "ran");
+    const routes = "Routes:\n/login => login.ts\ntouch ran";
+    const line = "Routes:; /login => login.ts; touch ran";
+    for (const [body, text, command] of [
+      [routes, line, false],
+      [`"${routes}"`, line, false],
+      [`<<'EOF'\n${routes}\nEOF`, line, false],
+      [`"$(cat <<'EOF'\n${routes}\nEOF\n)"`, line, false],
+      ["port 8080 && touch ran", "port 8080 && touch ran", false],
+      [`"${routes}\n--\ntouch ran"`, `${line}; --; touch ran`, false],
+      [`${routes}\n--\nprintf RAN`, line, true],
+      [`"${routes}"\n--\nprintf RAN`, line, true],
+      [`<<EOF\n${routes}\nEOF\n--\nprintf RAN`, line, true],
+    ] as const) {
+      await writeFile(file, "WHOLE");
+      const { last } = await turn(fresh(), [
+        large("ONE"),
+        `pictx keep ${body}`,
+      ]);
+      assert.equal(await readFile(file, "utf8"), "WHOLE", body);
+      assert.ok(!(await Bun.file(ran).exists()), body);
+      assert.equal(result(last, 0), `[Model summary of Bash output] ${text}`);
+      if (command) {
+        assert.match(result(last, 1), /^RAN\n\n"Look" · Exit code: 0/u);
+      } else {
+        assert.match(
+          result(last, 1),
+          /^Kept only .*\nNo command ran\. .*`--`/u,
+        );
+      }
+    }
+    // Too long and without a command: nothing is edited, and nothing runs.
+    const { last } = await turn(fresh(), [
+      large("ONE"),
+      `pictx keep ${"x\n".repeat(200)}touch ran`,
+    ]);
+    assert.match(result(last, 0), /^ONE /u);
+    assert.match(result(last, 1), /at most 500 fit\nNo command ran\./u);
+    assert.ok(!(await Bun.file(ran).exists()));
+    // And drop, with the same line.
+    const drop = await turn(fresh(), [
+      large("ONE"),
+      "pictx drop\n--\nprintf RAN",
+    ]);
+    assert.equal(result(drop.last, 0), omittedOutput);
+    assert.match(result(drop.last, 1), /^RAN\n/u);
+  },
+
+  /** The tool names the two actions only where they apply. */
+  async offered() {
+    const names = /pictx (?:drop|keep)/u;
+    const acts = await turn(fresh(), ["printf A", "printf B"]);
+    assert.match(tools(acts.calls), names);
+    for (const body of acts.calls) {
+      assert.deepEqual(body.tools, acts.first.tools);
+    }
+    const custom = ["--system-prompt", "EXPLICIT"];
+    for (const more of [custom, ["--hand-confirm-edits"], ["--no-approve"]]) {
+      const { calls } = await turn(
+        fresh(),
+        ["printf A"],
+        [...selective, ...more],
+      );
+      assert.doesNotMatch(tools(calls), names, more[0]);
+    }
+    const own = ["-e", join(import.meta.dir, ".."), "--hand", ...selective];
+    const model = ["--provider", "localtest", "--model", "fixture"];
+    for (const mode of [["-p"], ["--mode", "json"]]) {
+      requests.length = 0;
+      const one = Bun.spawn(
+        [
+          required(pi),
+          ...mode,
+          "--no-extensions",
+          "--no-mcp",
+          "--no-session",
+          ...model,
+          ...own,
+          "Go on.",
+        ],
+        { cwd, env, stdin: "ignore", stdout: "ignore", stderr: "inherit" },
+      );
+      assert.equal(await one.exited, 0);
+      assert.match(tools(requests), /Run edits and recall alone/u);
+      assert.doesNotMatch(JSON.stringify(requests), names, mode.join(" "));
+    }
+    const raw = await rpcTurn({
+      cwd,
+      env,
+      path: fresh(),
+      flags: own,
+      message: "Go on.",
+      stock: true,
+    });
+    assert.match(tools(raw.calls), /Run edits and recall alone/u);
+    assert.doesNotMatch(JSON.stringify(raw.calls), names);
+  },
+
+  /** With each setting of `guide`. */
+  async guides() {
+    const folder = join(home, ".config/pi-hand");
+    await mkdir(folder, { recursive: true });
+    const file = join(folder, "config.toml");
+    for (const guide of ["off", "first-call", "inline"]) {
+      await writeFile(file, `[pictx]\nguide = "${guide}"\n`);
+      const acts = await said(selective);
+      assert.match(acts, /large successful output/u, guide);
+      assert.match(acts, /pictx drop/u, guide);
+      const less = await said([...selective, "--hand-read-only"]);
+      assert.match(less, /large successful output/u, guide);
+      assert.doesNotMatch(less, /pictx drop|pictx keep/u, guide);
+      assert.doesNotMatch(await said([]), /large successful|pictx drop/u);
+    }
+    await rm(file);
   },
 
   /** Results that only a person's action leaves, in a session that goes on. */
@@ -367,10 +436,22 @@ const scenes: Record<string, () => Promise<void>> = {
     const path = fresh();
     const { first } = await turn(path, [large("ONE")]);
     const system = JSON.stringify(first.messages[0]);
-    for (const part of [/pictx drop/u, /pictx keep TEXT/u, /narrower/u]) {
+    for (const part of [
+      /pictx drop/u,
+      /pictx keep TEXT/u,
+      /narrower/u,
+      /large successful output/u,
+      // Older output, too.
+      /When a piece of work is done, run pictx/u,
+      /drop and keep work now/u,
+      /Commands with an ID: [^"]*earlier completed turns/u,
+    ]) {
       assert.match(system, part);
     }
-    assert.doesNotMatch(system, /break-even|one group/u);
+    assert.doesNotMatch(system, /break-even|one group|Eligible: /u);
+    const empty = await turn(fresh(), ["pictx"]);
+    assert.match(result(empty.last, -1), /ID yet[^"]*drop and keep work now/u);
+    assert.doesNotMatch(result(empty.last, -1), /^No eligible results/mu);
     const page = await turn(path, ["pictx"]);
     assert.match(result(page.last, -1), /frees ~\d+ tokens/u);
     assert.doesNotMatch(result(page.last, -1), /break|sent again/u);
@@ -401,7 +482,7 @@ const scenes: Record<string, () => Promise<void>> = {
     const after = await turn(fresh(), [
       one,
       `pictx drop\n${two}`,
-      `pictx keep It is in src/a.ts\n${three}`,
+      `pictx keep It is in src/a.ts\n--\n${three}`,
       `pictx drop\n${end[0]}`,
       required(end[1]),
     ]);
@@ -412,20 +493,4 @@ const scenes: Record<string, () => Promise<void>> = {
   },
 };
 
-const only = process.argv[2];
-try {
-  await mkdir(agent);
-  await mkdir(cwd);
-  await configure(agent);
-  await writeFile(join(agent, "trust.json"), JSON.stringify({ [cwd]: true }));
-  fixture.usage = true;
-  for (const [name, scene] of Object.entries(scenes)) {
-    if (!only || only === name) {
-      await scene();
-      console.log(`selective: ${name} passed`);
-    }
-  }
-} finally {
-  await server.stop(true);
-  await rm(home, { recursive: true, force: true });
-}
+await play(scenes, process.argv[2]);

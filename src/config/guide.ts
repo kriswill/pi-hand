@@ -1,7 +1,13 @@
 import { milestones } from "./milestones.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { Profile } from "../index.ts";
-import { compactionHint, judges, protections, statusHint } from "../prompt.ts";
+import {
+  compactionHint,
+  judgeAdvice,
+  judges,
+  protections,
+  statusHint,
+} from "../prompt.ts";
 import { offeredAccess, reference } from "../context/simple.ts";
 import type { Access } from "../context/simple.ts";
 import type { Guide } from "./schema.ts";
@@ -12,13 +18,13 @@ export const opening =
   "Manage your working context so you can stay focused without losing evidence. At the start of a fresh session, make your first tool call Bash with exactly `pictx`, alone. Read its guidance before other work. Later, use it when useful. A resumed, reloaded, forked or compacted session with earlier work is not fresh. Working context is a view of this branch; Pi keeps session history. " +
   protections;
 export function renderGuide(config: Guide, access: Access, telemetry = false) {
-  if (config.guide === "off") {
-    return protections;
-  }
+  const judge = access.selective && judges(access.edit && access.automatic);
   // Never substitute the inline reference: a session without edits gets no
-  // startup instruction, only the fixed protections.
-  if (config.guide === "first-call") {
-    return access.edit ? opening : protections;
+  // startup instruction, only the fixed protections. The strategy is a choice of its own.
+  if (config.guide !== "inline") {
+    const text =
+      config.guide === "first-call" && access.edit ? opening : protections;
+    return judge ? `${text}\n${judgeAdvice(judge)}` : text;
   }
   return [
     "pictx · Working context",
@@ -30,12 +36,7 @@ export function renderGuide(config: Guide, access: Access, telemetry = false) {
       : []),
     "Use only listed IDs. Parallel and protected results stay intact.",
     // Only the attached standalone client is guided, and it offers /compact.
-    compactionHint(
-      access.edit,
-      true,
-      access.batches,
-      access.selective && judges(access.edit && access.automatic),
-    ),
+    compactionHint(access.edit, true, access.batches, judge),
     // A pending signal outlives a declined edit, so explain signals either way.
     telemetry ? statusHint(true) : "",
     "Pi keeps session history. " + protections,

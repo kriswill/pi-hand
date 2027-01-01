@@ -23,7 +23,7 @@ import { setupMetrics } from "./metrics.ts";
 import { setupPresentation } from "./presentation.ts";
 import type { DevCommand } from "./bash.ts";
 import type { registerBash } from "./bash.ts";
-import { installBash, questions } from "./install-bash.ts";
+import { installBash, offersPrevious, questions } from "./install-bash.ts";
 import type {
   ExtensionAPI,
   ExtensionContext,
@@ -358,16 +358,27 @@ function startSessions(profile: Profile) {
     const bash =
       tools.length && pi.getAllTools().find((tool) => tool.name === "bash");
     state.installed = !!bash && bash.sourceInfo.source === "builtin";
-    state.configureTitles = undefined;
+    state.configureBash = undefined;
     if (state.installed) {
-      state.configureTitles = installBash(profile, ctx, compact, canReload);
+      state.configureBash = installBash(profile, ctx, compact, canReload);
     }
     pi.setActiveTools(tools);
     publishWorkspace(pi, ctx, tools, state.installed);
   });
 }
+function configureBash(
+  profile: Profile,
+  ctx: ExtensionContext,
+  { title, proactive }: ReturnType<typeof composePrompt>,
+) {
+  const { state, titles } = profile;
+  state.configureBash?.(
+    titles?.(ctx, title) ?? false,
+    offersPrevious(profile, ctx, proactive),
+  );
+}
 function configurePrompt(profile: Profile) {
-  const { pi, enabled, state, standalone, titles } = profile;
+  const { pi, enabled, state, standalone } = profile;
   const canReload = reloadGuard(profile);
   pi.on("before_agent_start", (event, ctx) => {
     if (!enabled()) {
@@ -395,9 +406,7 @@ function configurePrompt(profile: Profile) {
       state.guidance = (current) =>
         resolved(current) ? prompt.mode : undefined;
     }
-    if (state.configureTitles && titles) {
-      state.configureTitles(titles(ctx, prompt.title));
-    }
+    configureBash(profile, ctx, prompt);
   });
 }
 function registerHand({
@@ -466,7 +475,7 @@ type ProfileState = {
   settings?: () => string;
   guided?: (ctx: ExtensionContext) => boolean;
   installed: boolean;
-  configureTitles?: ReturnType<typeof registerBash>;
+  configureBash?: ReturnType<typeof registerBash>;
   policy?: (ctx: ExtensionContext) => boolean;
   guidance?: (ctx: ExtensionContext) => Dynamic | undefined;
 };

@@ -26,7 +26,7 @@ export type Access = {
   selective?: boolean;
 };
 /** Whether the model can edit the output before with the first line of a command. */
-const acts = (access: Access) =>
+export const acts = (access: Access) =>
   !!access.selective && access.edit && access.automatic;
 export type Simple = (ctx: ExtensionContext) => Access | undefined;
 
@@ -140,9 +140,12 @@ export function reference(access: Access, archive = false, image = false) {
     "",
     ...rules(access),
     ...(acts(access)
-      ? ["drop and keep can also be the first line of an ordinary command."]
-      : []),
-    "Eligible: successful Bash steps from earlier completed turns.",
+      ? [
+          "drop and keep work now, also at the start of an ordinary command.",
+          "The facts of keep end at a line that is only `--`.",
+          "Commands with an ID: successful Bash steps from earlier completed turns.",
+        ]
+      : ["Eligible: successful Bash steps from earlier completed turns."]),
     "The step must be the only call of its reply. Text or reasoning",
     "beside it always stays; exclude then hides only the output.",
   ];
@@ -155,7 +158,9 @@ function emptyGuide(view: View, access: Access, archive: boolean) {
       ? "Reduce working context while preserving historical evidence."
       : "Browse earlier Bash results. Historical evidence is preserved.",
     ...reference(access, archive, access.images && hasImages(view)),
-    "No eligible results yet. Return after a later user turn.",
+    acts(access)
+      ? "No results for commands with an ID yet: they open after a later user turn. drop and keep work now."
+      : "No eligible results yet. Return after a later user turn.",
   ];
 }
 function manage(exports?: boolean, pending?: boolean, previous = false) {

@@ -45,7 +45,7 @@ export function lockedDetail(view: View, id: string) {
   const entry = locked(view).find((e) => e.id === id);
   return entry && `${describe(entry)} (untrusted description)`;
 }
-export function lockedLines(view: View, edit: boolean) {
+export function lockedLines(view: View, edit: boolean, now = false) {
   const all = locked(view).filter((e) => e.bytes >= large);
   const latest = all.filter((e) => e.reason === inLatest);
   const earlier = all
@@ -53,6 +53,9 @@ export function lockedLines(view: View, edit: boolean) {
     .sort((a, b) => b.bytes - a.bytes);
   const shown = earlier.slice(0, 3);
   const total = latest.reduce((n, e) => n + e.bytes, 0);
+  const open = now
+    ? " · by ID after the next user message, the newest now with pictx drop or keep"
+    : " · eligible ones open after the next user message";
   return [
     ...(shown.length
       ? [
@@ -62,7 +65,7 @@ export function lockedLines(view: View, edit: boolean) {
       : []),
     ...(latest.length
       ? [
-          `Latest turn: ${latest.length} large ${latest.length === 1 ? "result" : "results"}, ${size(total)}${edit ? " · eligible ones open after the next user message" : ""}`,
+          `Latest turn: ${latest.length} large ${latest.length === 1 ? "result" : "results"}, ${size(total)}${edit ? open : ""}`,
         ]
       : []),
   ];

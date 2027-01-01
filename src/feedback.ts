@@ -63,7 +63,8 @@ export function setupFeedback(
       "With --hand, show estimated context use to the model after Bash",
   });
   const active = () => enabled() && pi.getFlag("hand-feedback") === true;
-  const done = completions(pi);
+  const guide = guidance(pi, strategy);
+  const done = completions(pi, guide.clear);
   function lineFor(message: Result, ctx: ExtensionContext) {
     const usage = ctx.getContextUsage();
     const size = sizes() && sizeNote(message, usage, editedSince(ctx));
@@ -85,7 +86,6 @@ export function setupFeedback(
       ? { message: { ...message, details: withLine(message.details, line) } }
       : undefined;
   });
-  const guide = guidance(pi, strategy);
   pi.on("context", ({ messages }, ctx) => {
     if (!enabled()) {
       return undefined;
@@ -94,8 +94,7 @@ export function setupFeedback(
     const last = messages.at(-1);
     const ours =
       active() && last?.role === "toolResult" && done.last(last.toolCallId);
-    const extra =
-      ours && bashText(last) !== undefined && guide(ctx, last.toolCallId);
+    const extra = ours && bashText(last) !== undefined && guide.text(ctx);
     if (extra) {
       noted.splice(-1, 1, guided(last, noted.at(-1), extra));
     }
@@ -129,36 +128,38 @@ function guidance(
   strategy: (ctx: ExtensionContext) => Dynamic | undefined,
 ) {
   let gate = reviewGate();
-  let given: { id: string; text: string } | undefined;
+  // For the latest batch of calls. Its IDs do not tell: a provider can use one again.
+  let given: string | undefined;
   pi.on("session_start", () => {
     gate = reviewGate();
-    given = undefined;
   });
-  return (ctx: ExtensionContext, id: string) => {
+  function text(ctx: ExtensionContext) {
     const mode = strategy(ctx);
     const usage = ctx.getContextUsage();
     if (!usable(usage) || !mode || !ctx.isProjectTrusted()) {
       return "";
     }
     // Provider retries see the same suggestion without consuming a second slot.
-    if (given?.id !== id) {
-      const { tokens, contextWindow } = usage;
-      given = {
-        id,
-        text: gate(mode, tokens, contextWindow, () => candidates(ctx)),
-      };
-    }
-    return given.text;
+    const { tokens, contextWindow } = usage;
+    given ??= gate(mode, tokens, contextWindow, () => candidates(ctx));
+    return given;
+  }
+  return {
+    text,
+    clear: () => {
+      given = undefined;
+    },
   };
 }
 // The calls of the latest reply that our own Bash has run. Pi can reject a call before it
 // runs, even one with an ID that was there before, so a new reply starts anew.
-function completions(pi: ExtensionAPI) {
+function completions(pi: ExtensionAPI, cleared: () => void) {
   const ran = new Set<string>();
   let final: string | undefined;
   const clear = () => {
     ran.clear();
     final = undefined;
+    cleared();
   };
   pi.on("session_start", clear);
   pi.on("session_tree", clear);

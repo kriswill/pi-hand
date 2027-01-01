@@ -1,4 +1,4 @@
-import { detail, evidence, page } from "./simple.ts";
+import { acts, detail, evidence, page } from "./simple.ts";
 import type { Access, Simple } from "./simple.ts";
 import { present } from "../values.ts";
 import { canPropose } from "./capabilities.ts";
@@ -253,7 +253,7 @@ function simpleMetadata(
             (freed) => prices(ctx.model, manager, freed),
             sent,
           ),
-          ...lockedLines(view, access.edit),
+          ...lockedLines(view, access.edit, acts(access)),
         ];
     return result([text, ...extra].join("\n"));
   }

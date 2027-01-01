@@ -240,7 +240,7 @@ async function judges(terminal: NativeTerminal) {
     mark("FIRST"),
     "pictx drop\nprintf NARROW",
     mark("SECOND"),
-    "pictx keep The port is 8080\nprintf PART",
+    "pictx keep The port is 8080\n--\nprintf PART",
   ].map((command) => ({ description: "Look", command }));
   await say(terminal, "search");
   const { sequence } = fixture;

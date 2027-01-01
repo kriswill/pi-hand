@@ -193,6 +193,11 @@ try {
       [actionable, n === 4096 ? [4, 7] : [0, 4]],
     ]);
   }
+  // A provider can use one call ID again and again: still one reminder, not one each.
+  fixture.callId = "same";
+  const four = await run(fork(), pressure, [71_000, 72_000, 73_000, 74_000]);
+  fixture.callId = undefined;
+  assert.deepEqual(four.triggered, [0]);
   const tiny = join(home, "small.jsonl");
   assert.deepEqual((await run(tiny, pressure, [71_000])).triggered, []);
   assert.deepEqual((await run(tiny, pressure, [71_000])).triggered, []);

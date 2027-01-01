@@ -1,6 +1,7 @@
 import { questionResult } from "../question.ts";
 import { field, present } from "../values.ts";
 import { purpose } from "../intent.ts";
+import { firstLine } from "./first-line.ts";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -10,19 +11,6 @@ import type {
 
 export const reserved = (command: string) =>
   /^pictx(?![\w-])/.test(command.trimStart());
-// `pictx drop` or `pictx keep TEXT` for the output before, alone or as the first line of
-// an ordinary command.
-export const meansPrevious = (command: string) =>
-  /^pictx (?:drop|keep)(?![\w-])/u.test(command.trimStart());
-export function firstLine(command: string) {
-  const [, action, text = "", rest = ""] =
-    /^\s*pictx (drop|keep)(?:[ \t]+([^\r\n]*?))?[ \t]*(?:\r?\n([^]*))?$/u.exec(
-      command,
-    ) ?? [];
-  return action === "keep" || (action === "drop" && !text)
-    ? { action, text, rest: rest.trim() ? rest : "" }
-    : undefined;
-}
 // The one call of a reply. Text or reasoning may stand beside it, no other call.
 export function onlyCall(message: Row["message"]) {
   const [call, ...more] = calls(message);
