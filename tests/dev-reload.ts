@@ -294,9 +294,18 @@ try {
   assert.match(JSON.stringify(restricted.messages[0]), /Development mode/);
   assert.doesNotMatch(JSON.stringify(restricted.messages[0]), /pi-hand:reload/);
   assert.equal(restricted.tools?.length ?? 0, 0);
+  // A pull with new pins must not end a session that is open.
+  const manifest = join(copy, "package.json");
+  const pins = await readFile(manifest, "utf8");
+  await writeFile(
+    manifest,
+    pins.replace(/"typebox": "\d[^"]*"/u, '"typebox": "99.0.0"'),
+  );
+  assert.notEqual(await readFile(manifest, "utf8"), pins);
   submit("/reload");
   await wait("Manual reload");
   await restored();
+  await writeFile(manifest, pins);
   submit("/hand");
   await wait("pi-hand on · tools: none");
   submit("/quit");
