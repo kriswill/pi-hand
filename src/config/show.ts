@@ -6,7 +6,7 @@ import { currentHost } from "./source.ts";
 import type { Files, Host } from "./source.ts";
 import { printable, resolvePin } from "./resolve.ts";
 import type { Access, Row } from "./resolve.ts";
-import { merge, wasmSetting } from "./schema.ts";
+import { clientSettings, merge } from "./schema.ts";
 import type { Guide, Origin } from "./schema.ts";
 
 function sources(rows: Array<Row>) {
@@ -22,17 +22,22 @@ function levels(reminders: Guide["reminders"], origin: Origin) {
   }
   return origin === "built in" ? "none" : "none (empty table)";
 }
+type Value = [string, string, Origin];
 function values(
   { config, origins }: ReturnType<typeof merge>,
-  { wasm, origin }: ReturnType<typeof wasmSetting>,
+  client: ReturnType<typeof clientSettings>,
 ) {
   const { guide, introduction, reminders } = config;
   const size = `${introduction.length} characters`;
-  const rows: Array<[string, string, Origin]> = [
+  const rows: Array<Value> = [
     ["guide", guide, origins.guide],
     ["introduction", size, origins.introduction],
     ["reminders", levels(reminders, origins.reminders), origins.reminders],
-    ["wasm", String(wasm), origin],
+    ...Object.entries(client).map(([key, { value, origin }]): Value => [
+      key,
+      String(value),
+      origin,
+    ]),
   ];
   return rows.map(
     ([key, text, from]) => `  ${key.padEnd(13)} ${text.padEnd(24)} ${from}`,
@@ -60,7 +65,7 @@ export async function report(pin: Files, access: Access, host = currentHost()) {
   const outcome = effective
     ? [
         `Effective settings · ${effective.revision}`,
-        ...values(effective, wasmSetting(layers)),
+        ...values(effective, clientSettings(layers)),
         "",
         ...(pending
           ? ["The next session asks before using the project file."]

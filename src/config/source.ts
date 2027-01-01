@@ -3,6 +3,7 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, posix, resolve, win32 } from "node:path";
+import type { Changed } from "./flags.ts";
 import { field, objectJSON } from "../values.ts";
 
 export type Host = {
@@ -18,6 +19,9 @@ export const currentHost = (): Host => ({
 export type Explicit = {
   explicit: string;
   via: "--config" | "PI_HAND_CONFIG";
+  /** Set if it is a project's file, whoever selects it: the path that shows it. Decided
+   * once at launch. */
+  project?: string;
 };
 // trust says how to save Pi trust, where that is not just a pi command.
 export type Layered = { personal?: string; project?: string; trust?: string };
@@ -28,7 +32,7 @@ export type Files = Explicit | Layered;
 // these out again: Bun may have read a project's .env for the pi on PATH.
 export type Places = { state?: string; agent: string };
 // A later run rereads these files but never selects others.
-export type Pin = (Files & Places) | Unread;
+export type Pin = ((Files & Places) | Unread) & Changed;
 
 // Drive-absolute or a real UNC share. Rooted (\x), drive-relative (C:x) and
 // device paths depend on process state, so they cannot identify a user folder.
@@ -86,21 +90,52 @@ export function repository(dir: string): string | undefined {
   const parent = dirname(dir);
   return parent === dir ? undefined : repository(parent);
 }
+/** The folder of a file with links followed. */
+function realFolder(path: string) {
+  try {
+    return realpathSync(dirname(path));
+  } catch {
+    return undefined;
+  }
+}
+/** By its name alone. Only Linux tells capital letters apart. */
+function isProjectFile(path: string, platform: string) {
+  const end = `${basename(dirname(path))}/${basename(path)}`;
+  return (
+    (platform === "linux" ? end : end.toLowerCase()) === ".pi-hand/config.toml"
+  );
+}
 export function explicitPin(
   value: string,
   via: Explicit["via"],
   launch: string,
+  platform: string = process.platform,
 ): Explicit {
   if (!value.trim() || value.includes("\0")) {
     throw Error(`${via} needs a file path.`);
   }
   const path = resolve(launch, value);
-  try {
-    // A later directory link change must not redirect this session.
-    return { explicit: join(realpathSync(dirname(path)), basename(path)), via };
-  } catch {
-    return { explicit: path, via };
+  // A later directory link change must not redirect this session.
+  const explicit = join(realFolder(path) ?? dirname(path), basename(path));
+  const project = [explicit, path].find((name) =>
+    isProjectFile(name, platform),
+  );
+  return project ? { explicit, via, project } : { explicit, via };
+}
+/** The pin for a command that opens the session again. That launch decides anew, so a
+ * project's file goes by the path that shows it. Undefined if that leads to another
+ * folder now. */
+export function reopening(pin: string) {
+  const value = objectJSON(pin);
+  const explicit = field(value, "explicit"),
+    project = field(value, "project");
+  if (typeof explicit !== "string" || typeof project !== "string") {
+    return pin;
   }
+  const then = dirname(explicit);
+  return (realFolder(project) ?? then) === then
+    ? JSON.stringify({ ...value, explicit: project })
+    : undefined;
 }
 export function layeredPin(folder: string, host = currentHost()): Layered {
   const project = join(folder, ".pi-hand", "config.toml");
@@ -117,7 +152,8 @@ const isPath = (value: unknown): value is string =>
 export function readPin(text: string): Pin {
   const value = objectJSON(text);
   const unread = field(value, "unread");
-  if (typeof unread === "string" && Object.keys(value).length === 1) {
+  const { typed: _, ...others } = { typed: undefined, ...value };
+  if (typeof unread === "string" && Object.keys(others).length === 1) {
     return { unread };
   }
   const state = field(value, "state"),
@@ -154,10 +190,9 @@ function readFiles(value: object): Files {
   if (
     explicit &&
     !personal &&
-    !project &&
     (via === "--config" || via === "PI_HAND_CONFIG")
   ) {
-    return { explicit, via };
+    return project ? { explicit, via, project } : { explicit, via };
   }
   throw Error("Invalid pinned configuration.");
 }

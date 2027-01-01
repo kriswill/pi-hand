@@ -3,7 +3,12 @@
 // writes nothing and reads no settings. Nothing of Pi is imported here: only saved sessions
 // need it, and tui/complete-sessions.ts has those.
 import { writeSync } from "node:fs";
-import { alone, find, known, offered, shells, words } from "./words.ts";
+import {
+  following as settingsAfter,
+  named,
+  verbs,
+} from "../src/config/names.ts";
+import { alone, bare, find, known, offered, shells, words } from "./words.ts";
 
 export type Candidate = { value: string; about?: string };
 /** Files are completed by the shell, saved sessions by the other file. */
@@ -45,6 +50,9 @@ const rivals = [
   ["--config", ...alone],
   ["--wasm", "--no-wasm"],
   ["--hand-telemetry", "--no-hand-telemetry"],
+  ["--hand-feedback", "--no-hand-feedback"],
+  ["--hand-auto-edits", "--hand-confirm-edits"],
+  ["--hand-auto-edits", "--hand-read-only"],
 ];
 /** Whether a launch would take this line. */
 function fits(line: ReadonlyArray<string>) {
@@ -56,6 +64,11 @@ function fits(line: ReadonlyArray<string>) {
   }
 }
 function options(before: ReadonlyArray<string>) {
+  if (unfinished(before)) {
+    return before.some((arg) => /^--config(?:=|$)/u.test(arg))
+      ? []
+      : ["--config"];
+  }
   const given = words(before).map((arg) =>
     arg.replace(/^(--config)=.*$/su, "$1"),
   );
@@ -81,13 +94,17 @@ const described = ({ name, about }: (typeof offered)[number]) => ({
   about,
 });
 const second = new Map<string, ReadonlyArray<Candidate>>([
-  ["config", plain(["show"])],
   ["help", plain(["flags"])],
   ["completions", plain(shells)],
   ...offered.flatMap(({ name, second: word }) =>
     word ? [[name, [{ value: word.name, about: word.about }]] as const] : [],
   ),
 ]);
+/** After `config` comes a line that may need more words, which a launch would refuse. */
+function unfinished(before: ReadonlyArray<string>) {
+  const own = before[0] === "config" ? bare(before) : undefined;
+  return own && (own.length === 1 || named(own)) ? own : undefined;
+}
 /** Words that can follow a command and belong to it. */
 function following(before: ReadonlyArray<string>): Found {
   const [first = "", inner] = before.map((word) => find(word)?.name);
@@ -125,7 +142,8 @@ function waiting(before: ReadonlyArray<string>) {
 /** All that can stand at the cursor. The last word is the one there, which may be empty. */
 export function candidates(typed: ReadonlyArray<string>): Found {
   const before = typed.slice(0, -1);
-  if (!fits(before)) {
+  const setting = unfinished(before);
+  if (!setting && !fits(before)) {
     // Nothing helps after a mistake.
     return [];
   }
@@ -135,6 +153,9 @@ export function candidates(typed: ReadonlyArray<string>): Found {
   }
   if (typed.at(-1)?.startsWith("-")) {
     return plain(options(before));
+  }
+  if (setting) {
+    return setting.length === 1 ? verbs : plain(settingsAfter(setting));
   }
   return before.length ? following(before) : offered.map(described);
 }

@@ -40,9 +40,9 @@ export async function unknownKeys(name: string, path: string, pin: Files) {
       async (send) => {
         const first = await send("Check the quay.");
         const next = await send("Continue.");
-        const told = first.notes.filter((n) => !/told here/u.test(n));
-        assert.deepEqual(told, [`Ignored in ${path}: client.wam.`], extra);
-        assert.equal(first.notes.length, name === "selected" ? 2 : 1);
+        // Nothing in the file is for the model, so nothing is said about that.
+        const told = [`Ignored in ${path}: client.wam.`];
+        assert.deepEqual(first.notes, told, extra);
         assert.deepEqual(next.notes, []);
         assert.doesNotMatch(JSON.stringify(next.calls), /client\.wam/u);
       },

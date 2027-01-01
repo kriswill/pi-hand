@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import type { RpcSessionState } from "@earendil-works/pi-coding-agent";
-import { pinFlag } from "../src/config/source.ts";
+import { readChanged } from "../src/config/flags.ts";
+import { pinFlag, reopening } from "../src/config/source.ts";
 import { strategies } from "../src/context/strategy.ts";
 import type { Options } from "./rpc.ts";
 import { noModel } from "./login.ts";
@@ -118,12 +119,20 @@ export function parseLaunch(argv: Array<string>, usage: string) {
   };
 }
 
-// An explicit file is part of what makes a session reproducible. Print its
-// absolute path, or no hint at all if a terminal could misread it.
-function selectedFile(args: Array<string>, windows: boolean) {
+/** What the launcher settled. */
+function pinOf(args: Array<string>) {
   const at = args.indexOf(pinFlag);
-  const file =
-    at < 0 ? undefined : field(objectJSON(args[at + 1] ?? ""), "explicit");
+  return at < 0 ? undefined : (args[at + 1] ?? "");
+}
+// An explicit file is part of what makes a session reproducible. Print its
+// absolute path, or no hint at all if a terminal could misread it or it leads elsewhere now.
+function selectedFile(args: Array<string>, windows: boolean) {
+  const settled = pinOf(args);
+  const pin = settled === undefined ? "{}" : reopening(settled);
+  if (pin === undefined) {
+    return undefined;
+  }
+  const file = field(objectJSON(pin), "explicit");
   if (typeof file !== "string") {
     return [];
   }
@@ -154,12 +163,15 @@ export function resumeFlags(
   if (!selected) {
     return undefined;
   }
-  const result = telemetryFlag(config);
+  // The settings say it again next time. What the user typed, only this command does.
+  const { added, typed: alsoTyped } = readChanged(pinOf(config.args));
+  const result = telemetryFlag(config).filter((flag) => !added.includes(flag));
   result.push(...selected);
   for (const { policy, tokens } of forwarded(config.args)) {
     if (
-      policy.resume !== "always" &&
-      !(experiment && policy.resume === "experiment")
+      added.includes(tokens[0] ?? "") ||
+      (policy.resume !== "always" &&
+        !(experiment && policy.resume === "experiment"))
     ) {
       continue;
     }
@@ -178,7 +190,7 @@ export function resumeFlags(
     }
     result.push("--tools", `'${list}'`);
   }
-  return result;
+  return [...result, ...alsoTyped];
 }
 
 export function standaloneArgs(config: Options) {
