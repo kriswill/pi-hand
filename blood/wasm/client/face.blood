@@ -127,18 +127,19 @@ fn paint(mut f: Face) {
 }
 
 /// What the terminal has answered that it can do, as `terminal.Host.apply` switches it on.
+/// Without the mouse in pixels (2): herdr can count them by another size of a cell than it
+/// tells, and then a click misses. Rows and columns are all that the client needs.
 fn modes(mut f: Face) {
-    let want = f.rt.modes.want & (255u8 ^ f.rt.modes.preexisting)
+    let want = f.rt.modes.want & 253u8 & (255u8 ^ f.rt.modes.preexisting)
     f.rt.modes.want = 0
     if want == 0 { return }
     let on = std.bytes.Bytes.new()
     if want & 1 != 0 { on.push_str("\x1b[>${f.rt.modes.kitty}u\x1b[?u") }
-    if want & 2 != 0 { on.push_str("\x1b[?1016h\x1b[?1016$$p") }
     if want & 4 != 0 { on.push_str("\x1b[?2031h") }
     if want & 8 != 0 { on.push_str("\x1b]11;?\x1b\\") }
     if want & 16 != 0 { on.push_str("\x1b[?2027h") }
-    f.rt.modes.on |= want & 23
-    f.rt.modes.tried |= want & 23
+    f.rt.modes.on |= want & 21
+    f.rt.modes.tried |= want & 21
     say(mut f, .Modes, on.view_of())
 }
 

@@ -116,7 +116,11 @@ fn answered(mut a: App) {
     if !a.chat.commanding() {
         a.opening = false
         a.from_studio = false
-        if !in_studio(a) { a.studio.rest() }
+        if !in_studio(a) {
+            // Still waiting for a page of the history, and nobody has said why.
+            if a.studio.trip.is_some() && !history_over(a) { tell(mut a, HISTORY_FAILED) }
+            a.studio.rest()
+        }
     }
     if !a.chat.left.is_empty() {
         let owner = std.mem.take(mut a.chat.left)
@@ -179,6 +183,9 @@ pub fn on_event(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
 fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
     a.beating = false
     a.chat.now = a.now
+    // First of all, because some keys never get to the question.
+    if ev is .Paste(_) { back_to_no(mut a) }
+    if ev is .Key { code, kind, .. } && kind != terminal.KEY_RELEASE && !is_modifier(code) && code != terminal.KEY_ENTER && code != terminal.KEY_TAB && code != terminal.KEY_RIGHT { back_to_no(mut a) }
     if is_line_feed(ev, rx) { return on_event(mut a, .Key { code: 'j', mods: terminal.MOD_CTRL, kind: terminal.KEY_PRESS }, []) }
     if ev is .Resize { cols, rows, width, height, .. } {
         // Some terminals say here how large they are in pixels.
@@ -226,7 +233,7 @@ fn heard(mut a: App, ev: terminal.Event, rx: [u8]) -> tui.Action {
         if has == .Studio { return studio_event(mut a, ev, rx) }
         return match ev {
             // Ctrl+C is no answer either. The runtime would quit on None.
-            .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0, kind) } else { question_key(mut a, code, mods, kind) }
+            .Key { code, mods, kind, .. } => if kind == terminal.KEY_RELEASE || is_modifier(code) { .Redraw } else if tui.matches_chord(tui.chord('c', terminal.MOD_CTRL), ev) && !a.windows { question_key(mut a, terminal.KEY_ESCAPE, 0, kind) } else { question_key(mut a, code, mods, kind) }
             .Paste(span) => {
                 if a.readable && (match a.chat.asked { .Some(q) => takes_text(q), .None => false }) {
                     let _ = a.answer.paste(if a.chat.asked is .Some(q) && q.kind == .Page { pasted_text(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) } else { pasted_line(rx[span.off.to_u64()..span.off.to_u64() + span.len.to_u64()]) })

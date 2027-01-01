@@ -136,6 +136,37 @@ async function looks(terminal: NativeTerminal) {
   keys("Escape");
   await waitFor("/ ORIGINAL_MARK", true);
 }
+/** Nothing that was meant for something else saves an edit, and a small window is enough. */
+async function declines(terminal: NativeTerminal) {
+  const { keys, waitFor, paste, resize } = terminal;
+  keys("d");
+  await waitFor("[ No ]");
+  for (const other of [
+    () => keys("\u001b[A"),
+    () => keys("\u001b[D"),
+    () => paste("yes"),
+  ]) {
+    keys("\t");
+    await waitFor("[ Yes ]");
+    other();
+    await waitFor("[ No ]");
+  }
+  resize(40, 12);
+  await waitFor("Omit ‹");
+  await waitFor("[ No ]");
+  keys("Enter");
+  resize(106, 46);
+  await waitFor("s Summarize");
+  // A pasted line ends with a break.
+  await terminal.press("e", "Enter reviews");
+  await Bun.sleep(500);
+  paste("a pasted fact\n");
+  await waitFor("a pasted fact");
+  keys("Enter");
+  await waitFor("[ No ]");
+  keys("Enter");
+  await waitFor("s Summarize");
+}
 async function omits(terminal: NativeTerminal) {
   const { keys, waitFor } = terminal;
   const before = requests.length;
@@ -194,6 +225,7 @@ const scenes: Record<string, () => Promise<void>> = {
   async edit() {
     await during(join(home, "edit.jsonl"), async (terminal) => {
       await looks(terminal);
+      await declines(terminal);
       await omits(terminal);
       await summarizes(terminal);
     });

@@ -143,7 +143,8 @@ test "a key, a paste and Ctrl+Z reach what is open, and only that" {
     for (what, key, arrow, paste, undo) in [
         ("prompt", "prompt", "", "prompt", "prompt")
         ("input", "answer", "", "answer", "stop")
-        ("confirm", "typed", "picked", "", "stop")
+        // It starts at No, and only → and Tab lead away from there.
+        ("confirm", "", "", "", "stop")
         ("select", "typed", "picked", "", "stop")
         ("model", "", "picked", "", "stop")
         ("studio", "", "studio", "", "stop")

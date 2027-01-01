@@ -129,8 +129,14 @@ test "another paste after one that was left is text too" {
         a.now += STALLED
         part_in(mut a, "\x03")
         a.editor.set_text("")
-        if ends { paste_in(mut a, b"\x1b[200~one\rtwo") } else { part_in(mut a, "\x1b[200~one\rtwo") }
-        assert a.chat.outbox.is_empty() && a.editor.text() == "one\ntwo" && a.paste_left == !ends
+        if ends {
+            paste_in(mut a, b"\x1b[200~one\rtwo")
+        } else {
+            for piece in ["\x1b[200~one", "\r", "two"] { part_in(mut a, piece) }
+            assert a.pasting.is_some() && a.editor.is_empty()
+            paste_in(mut a, b"")
+        }
+        assert a.chat.outbox.is_empty() && a.editor.text() == "one\ntwo" && !a.paste_left
     }
 }
 

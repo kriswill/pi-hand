@@ -16,10 +16,17 @@ fn in_studio(a: App) -> bool { match a.chat.asked { .Some(q) => q.kind == .Studi
 fn lingers(a: App) -> bool { a.studio_until > a.now && a.chat.asked.is_none() && a.chat.commanding() }
 const LINGER: u64 = 400_000_000
 
+/// Our extension can say by itself that the history has closed.
+fn history_over(a: App) -> bool {
+    let n = a.chat.entries.len()
+    n > 0 && a.chat.entries[n - 1] is .Note { text, .. } && (text == HISTORY_LEFT || text == HISTORY_FAILED)
+}
+
 /// `kept`: from a key or a click, so the draft stays where it is.
 fn open_studio(mut a: App, kept: bool) {
     if a.menu.choosing() || a.chat.asked.is_some() || a.ended.is_some() { return }
     a.menu.close()
+    if !kept { remember(mut a, "/context") }
     let .Some(w) = a.chat.wire("/hand context review") else {
         if a.chat.hint.starts_with("Unsupported") { a.chat.hint = "Context Studio needs pi-hand’s extension, and Pi has not loaded it." }
         return

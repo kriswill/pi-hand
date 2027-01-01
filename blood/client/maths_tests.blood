@@ -692,3 +692,22 @@ test "a list that has closed, in whatever way, means nothing for the next" {
         }
     }
 }
+
+test "a formula that was under the line about a copy comes back with the next frame" {
+    let a = drawing()?
+    for i in 0..16u64 { say(mut a, "assistant", "reply $i")? }
+    say(mut a, "assistant", "$$$$x+y=z$$$$")?
+    let _ = shown_at(mut a, 60, 20)
+    for _ in 0..4 { place_pictures(mut a) }
+    assert a.shows_pictures()
+    a.copied = .Some(Copied { unit: 0, source: 0, name: "md" })
+    a.copy_ok = true
+    a.copied_until = a.now + RECEIPT
+    place_pictures(mut a)
+    assert !a.shows_pictures() && seen_at(mut a, 60, 20).contains("✓ Copied md")
+    a.now = a.copied_until
+    let _ = update(mut a, .Alarm)
+    // Nothing else would wake the client.
+    place_pictures(mut a)
+    assert a.shows_pictures() && !seen_at(mut a, 60, 20).contains("Copied")
+}

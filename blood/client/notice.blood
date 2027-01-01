@@ -43,6 +43,9 @@ fn notice(a: App) -> str {
 /// A small window has it in the status, and so has a question, which needs its rows.
 fn notice_rows(a: App, height: u16) -> u64 { if height < 12 || beside_chat(a) || a.offered.is_some() || notice(a).is_empty() { 0 } else { 1 } }
 
+/// The rows of the conversation that it leaves.
+fn uncovered(a: App) -> i64 { a.rows - if a.noticed { 1 } else { 0 } }
+
 fn draw_notice(a: App, mut v: tui.View<Msg>) {
     if notice_rows(a, v.height()) == 0 { return }
     let text = label.shorten(label.one_line(notice(a)), std.num.max(less(a.width.to_u64(), 1), 1))

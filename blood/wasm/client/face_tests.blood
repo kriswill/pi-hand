@@ -182,6 +182,19 @@ test "Escape leaves the question about trust, and no key after it answers" {
     assert f.out.is_empty()
 }
 
+test "the mouse is never asked for pixels, and a click counts columns and rows" {
+    let f = opened()?
+    let _ = taken(mut f, .Modes)
+    step(mut f, 1_100_000_000, KEYS, b"\x1b[?1016;2$y\x1b[48;24;80;432;720t\x1b[?2027;2$y")
+    assert taken(mut f, .Modes) == "\x1b[?2027h"
+    step(mut f, 1_200_000_000, KEYS, b"hello")
+    // On the h, after the mark of the prompt.
+    let row = f.rt.capture_text().split("\n").find_index({ line => line.contains("hello") }) ?? 0
+    step(mut f, 1_300_000_000, KEYS, std.bytes.of_str("\x1b[<0;3;${row + 1}M\x1b[<0;3;${row + 1}m"))
+    step(mut f, 1_400_000_000, KEYS, b"X")
+    assert f.app.editor.text() == "Xhello"
+}
+
 test "after a stop the terminal's modes go on again" {
     let f = opened()?
     let _ = taken(mut f, .Modes)

@@ -11,6 +11,12 @@ fn entry_line(id: str, more: str) -> str { "{\"id\":\"$id\",\"role\":\"Bash\",\"
 
 /// The Studio is open, from F7.
 fn with_studio() -> App fails { pi.FrameError } {
+    let (a, _) = with_command()?
+    move a
+}
+
+/// And the command that opened it, which still runs.
+fn with_command() -> (App, str) fails { pi.FrameError } {
     let a = ready()?
     a.width = 100
     a.height = 40
@@ -18,9 +24,10 @@ fn with_studio() -> App fails { pi.FrameError } {
     keys(mut a, "draft")
     let _ = on_event(mut a, key(F7), [])
     assert sends(a, "\"message\":\"/standalone-hand context review\"") && a.editor.text() == "draft" && status(a) == .Some("Opening Context Studio…")
+    let id = string(std.json.Cursor.new(a.chat.outbox[a.chat.outbox.len() - 1]), "id")
     a.chat.outbox.clear()
     studio_page(mut a, "p1", [HEAD, entry_line("a", ""), entry_line("b", "")])?
-    move a
+    (move a, id)
 }
 
 test "F7 opens the Studio over the draft, and Escape closes it" {
@@ -88,6 +95,22 @@ test "a page that is not understood is given back" {
     a.chat.outbox.clear()
     studio_page(mut a, "p2", ["{\"page\":\"history\",\"token\":\"h\"}"])?
     assert !in_studio(a) && sends(a, "\"id\":\"p2\",\"cancelled\":true") && a.chat.entries.any({ e => e == .Note { text: HISTORY_FAILED, error: false } })
+}
+
+test "a history that never comes says so, and only once" {
+    for said in ["", HISTORY_FAILED, HISTORY_LEFT] {
+        let (a, id) = with_command()?
+        let t = tui.TestApp.new<Msg>(100, 40)
+        let _ = frame(mut a, mut t)
+        keys(mut a, "H")
+        assert a.studio.trip.is_some()
+        if !said.is_empty() { a.chat.entries.push(.Note { text: said.clone(), error: false }) }
+        reply(mut a, id, "prompt", "{\"disposition\":\"handled\"}")?
+        assert a.studio.trip.is_none()
+        let notes: u64 = 0
+        for e in a.chat.entries { if e is .Note { text, .. } && (text == HISTORY_FAILED || text == HISTORY_LEFT) { notes += 1 } }
+        assert notes == 1
+    }
 }
 
 test "a draft of the model is waited for, until it is there or cancelled" {
