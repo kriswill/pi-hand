@@ -1,30 +1,23 @@
-# Commands and Tab
+# Short commands and Tab completion
 
-The first word after `pi-hand` says what to do. Tab completes it in your shell.
+Start pi-hand with fewer keys, and let Tab fill in commands, options and saved sessions.
 
-## Turn it on
+From the release after 0.7.1, npm and Bun installs include `ph`, short for `pi-hand`.
 
-From the release after 0.7.1, the commands work at once, and `ph` is short for `pi-hand`.
+## Short commands
 
-Tab needs one line in the settings of your shell. `pi-hand completions` shows the line for bash, zsh, fish and PowerShell.
+- `ph continue`: resume the latest session in this folder.
+- `ph resume`: choose a saved session.
+- `ph login`: open the sign-in menu in a new session.
+- `ph help`: show all commands on one page.
+- `ph help flags`: list the options, such as `--model ID`.
 
-## Use it
+Inside pi-hand, type `/` for commands or `?` on an empty line for shortcuts.
 
-| Type | What it does |
-| --- | --- |
-| `ph help` | shows all commands on one page |
-| `ph continue` | goes on with the latest session |
-| `ph resume` | lists saved sessions to pick from |
-| `ph login` | connects a provider |
-| `ph resume` and a space, then Tab | completes the ID of a session |
-| `ph help flags` | lists the options, such as `--model ID` |
+## Enable Tab completion
 
-In a session, type `/` for its commands and `?` for the keys.
+1. Run `pi-hand completions`.
+2. Add the line for your shell to its settings and open a new shell.
+3. Type `ph resume`, a space and Tab to see saved sessions.
 
-## More
-
-- [Back to the README](../../README.md)
-- [All commands](../CLIENT.md#commands): and how options go with them
-- [Tab completion](../CLIENT.md#tab-completion): the line for each shell
-- [Tab in PowerShell](../WINDOWS.md#tab-completion): opening `$PROFILE`
-- [Commands in a session](../CLIENT.md#command-discovery)
+[Shell setup](../CLIENT.md#tab-completion) · [PowerShell profile](../WINDOWS.md#tab-completion) · [Commands and options](../CLIENT.md#commands) · [Back to Features](../../README.md#features)

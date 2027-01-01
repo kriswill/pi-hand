@@ -1,36 +1,32 @@
 # Settings
 
-Set once what you would type at every start.
+Save startup options instead of typing them every time you run `pi-hand`.
 
-## Turn it on
+Run `pi-hand config show` in your shell to see which settings apply and where they come from. No settings file is required.
 
-pi-hand works without settings. Yours are in `~/.config/pi-hand/config.toml`, on Windows in `%APPDATA%\pi-hand\config.toml`.
+## Require approval for context edits
 
-## Use it
+For one launch, run `pi-hand --hand-confirm-edits`.
 
-`pi-hand config show` lists your settings and where each one comes from.
-
-From the release after 0.7.1, you can change them without opening the file:
+From the release after 0.7.1, you can save this preference and check it:
 
 ```sh
 pi-hand config set edits confirm
 pi-hand config get edits
-pi-hand config unset edits
 ```
 
-| Name | Values | What it does |
-| --- | --- | --- |
-| `edits` | `auto`, `confirm`, `off` | [context changes](context.md) by the model |
-| `wasm` | `on`, `off` | starts the [fast client](fast-client.md) |
-| `telemetry` | `on`, `off` | sends the model [counters](counters.md) |
-| `feedback` | `on`, `off` | shows the model its context use after a command |
+Look for `confirm`. On your next launch, pi-hand will ask before applying the model’s [context edits](context.md). This doesn’t control file changes.
 
-A change counts from the next start. An option that you type wins for that start.
+To block model context edits, set `edits` to `off`. To remove your preference, run `pi-hand config unset edits`. The built-in default is `auto`.
 
-## More
+## Other startup options
 
-- [Back to the README](../../README.md)
-- [All settings](../CLIENT.md#settings): the file, and what the model is told
-- [Change a setting](../CLIENT.md#change-a-setting): every name and value
-- [Which file applies](../CLIENT.md#which-file-applies): a project’s own settings
-- [Windows](../WINDOWS.md#settings)
+Replace `NAME` in `pi-hand config set NAME on` with a switch below. Use `off` to disable it:
+
+- `wasm`: try the [next client](next-client.md).
+- `telemetry`: send [counters](counters.md) to compatible models in trusted projects.
+- `feedback`: when telemetry is inactive, add a context estimate to eligible Bash results.
+
+A command-line flag overrides the saved value for that launch.
+
+[Settings files](../CLIENT.md#which-file-applies) · [All settings](../CLIENT.md#change-a-setting) · [Windows](../WINDOWS.md#settings) · [Back to Features](../../README.md#features)

@@ -1,26 +1,23 @@
-# herdr
+# Launch pi-hand from herdr
 
-Start pi-hand from the + menu of the herdr app, with its own icon.
+Add pi-hand to the herdr app’s **+** menu.
 
-## Turn it on
+## Set it up
 
-From the release after 0.7.1, run this on the computer where the herdr app runs. Start the app once before.
+From the release after 0.7.1, open herdr at least once. Then run this in a terminal on the same computer:
 
 ```sh
 pi-hand setup herdr
 ```
 
-It shows what it will change. Type `yes` to go on.
+Review the changes. Type `yes` to apply them or press Enter to cancel.
 
 ## Use it
 
-- **Start pi-hand:** open the + menu in herdr and choose pi-hand.
-- **Use the icon elsewhere:** `pi-hand icon` prints where the picture is.
-- **Take it out again:** remove `pi-hand` from `programs.json` in `~/.config/herdr-app`.
+Open the **+** menu in herdr and choose pi-hand. Not there? Check that the app can find the `pi-hand` command.
 
-If pi-hand is not in the menu, check that the app can find the command `pi-hand`.
+## Undo setup
 
-## More
+Open the `programs.json` shown during setup. Remove only the entry or fields setup added. Keep any settings you already had.
 
-- [Back to the README](../../README.md)
-- [The herdr app](../CLIENT.md#the-herdr-app): which files change, and doing it by hand
+[Files and manual setup](../CLIENT.md#the-herdr-app) · [Back to Features](../../README.md#features)

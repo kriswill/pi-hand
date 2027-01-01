@@ -1,34 +1,25 @@
 # Waiting prompts
 
-Write the next prompt while the model works. It waits, and you can still change it.
+Queue a follow-up while the model works. You can change it while it’s still waiting.
 
-## Turn it on
+On by default.
 
-It is always on.
+## Send now or later
 
-## Use it
+- **Enter** steers the current run.
+- **Alt+Enter** queues a follow-up for after the run. On Windows and WSL, use **Ctrl+Q**.
 
-While the model works:
+A count such as `[3 queued] ↑ review` shows what waits.
 
-| Key | What it does |
-| --- | --- |
-| Enter | sends your prompt into the current run |
-| Alt+Enter, or Ctrl+Q on Windows and WSL | sends it after the run |
-| ↑ in an empty editor | takes waiting prompts back, to review them |
-| Esc | stops the run; prompts then wait until you send the next one |
+## Change what waits
 
-If only one prompt waits, ↑ puts it back into the editor. Otherwise a list opens:
+Press ↑ with an empty prompt. A single prompt of yours returns **unsent**; send it again when ready. Otherwise a list opens:
 
-| Key in the list | What it does |
-| --- | --- |
-| Enter | edit the prompt |
-| Delete | remove it |
-| Alt+↑ and Alt+↓ | move it |
-| Ctrl+Z | undo |
-| Esc | close the list and keep the changes |
+- ↑/↓ selects a prompt.
+- Enter edits, Enter again saves, Esc cancels the edit.
+- Delete removes a prompt.
+- Alt+↑/↓ reorders within a group; steering prompts come first.
+- Ctrl+Z undoes a list change.
+- Esc closes the list. Read its hint: prompts may resume immediately. After a stop, they wait for your next message.
 
-## More
-
-- [Back to the README](../../README.md)
-- [Waiting prompts](../CLIENT.md#waiting-prompts): pictures, and when prompts are held
-- [Windows](../WINDOWS.md#follow-ups-and-new-lines): Ctrl+Q and new lines
+[When queued prompts resume](../CLIENT.md#waiting-prompts) · [Windows keys](../WINDOWS.md#follow-ups-and-new-lines) · [Back to Features](../../README.md#features)

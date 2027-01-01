@@ -1,30 +1,23 @@
 # Command results
 
-Each command that the model runs is one line: what it was for, and how it ended. The command and its output unfold below it.
+See why the model ran a command and how it ended.
 
-## Turn it on
+On by default. Click a command’s description to inspect the command and output, or press Ctrl+O to expand or collapse all results.
 
-It is on by default, and there is no setting for it.
-
-## Use it
-
-| You see | It means |
+| Symbol | Meaning |
 | --- | --- |
-| `$` | not finished yet |
-| `✓` | succeeded |
-| `⊘` | failed or was refused |
-| `■` | interrupted |
+| `$` | Waiting for a result |
+| `✓` | Succeeded |
+| `⊘` | Failed or was refused |
+| `■` | Interrupted |
 
-- **Open one result:** click its line.
-- **Open or close all:** Ctrl+O.
-- **Copy the command or the output:** open the result and click `⧉`.
-- **Stop a run:** Esc.
+Click `⧉` beside the command or output to [copy it](copy.md). Press Esc to stop the run.
 
-While the model works, the status line shows the time and the tokens of this turn: `↑` is new to the model, `cached` is what the provider had kept, and `↓` came from the model.
+When there’s room, the status line shows elapsed time and reported tokens for this turn:
 
-## More
+- `↑`: fresh input
+- `cached`: input read from cache
+- `written`: input added to cache
+- `↓`: output
 
-- [Back to the README](../../README.md)
-- [How results are made](../M3.md#default-evidence-view-and-bash-results): one result for each command, and what the model sees
-- [Colors in commands](../CLIENT.md#syntax-highlighting): and copying
-- [All keys](../CLIENT.md#controls)
+[Run your own commands](shell.md) · [How scripts and pipelines are grouped](../M3.md#default-evidence-view-and-bash-results) · [Back to Features](../../README.md#features)

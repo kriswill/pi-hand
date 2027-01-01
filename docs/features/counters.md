@@ -1,32 +1,22 @@
-# Counters
+# Context counters for the model
 
-Show the model its own context use, tokens, cost and time with each request. It can then see when to set old output aside.
+Give the model an estimate of how much context it’s using, plus token counts, cost and timing. This doesn’t grant permission to edit context.
+
+**Just checking your usage?** `/status` shows session totals. `/hand stats` breaks down the last call, the run and the current branch. Neither requires sending counters to the model.
 
 ## Turn it on
 
-It is off by default. This turns it on for one start:
+Off by default. Run this in a trusted project with a compatible model:
 
 ```sh
 pi-hand --hand-telemetry
 ```
 
-It works in projects that you trust, with compatible models. Requests can cost more, because Claude models can reuse less of the earlier conversation.
+With Claude, updates may reduce cache reuse and increase cost. This was simulated, not measured.
 
-## Use it
+## Check or change it in a session
 
-| Type in a session | What it does |
-| --- | --- |
-| `/hand telemetry` | says whether the model gets the counters |
-| `/hand telemetry on` | turns them on for this session |
-| `/hand telemetry off` | turns them off for this session |
-| `/status` | shows context, tokens and cost to you |
-| `/hand stats` | shows you the last call, the run and the branch |
+- `/hand telemetry`: check whether counters are active, off or unavailable.
+- `/hand telemetry on` or `/hand telemetry off`: override the startup setting until you switch sessions or reload.
 
-The last two work without the counters.
-
-## More
-
-- [Back to the README](../../README.md)
-- [Counters for each request](../M2.md#m2c--per-call-telemetry): what is sent, and the cost
-- [Signals](../M2.md#context-signals): when the model is told to review
-- [Set it once](../CLIENT.md#set-once-what-would-need-an-option): from the release after 0.7.1
+[Context edits](context.md) · [Save a default](settings.md) · [Context alerts](../M2.md#context-signals) · [What is sent](../M2.md#m2c--per-call-telemetry) · [Back to Features](../../README.md#features)

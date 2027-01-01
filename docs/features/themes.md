@@ -1,30 +1,22 @@
-# Themes
+# Colors and motion
 
-Choose light or dark, a highlight color, and whether things move.
+Choose a light or dark theme, change the highlight color or reduce animation.
 
-## Turn it on
+## In pi-hand
 
-pi-hand follows your terminal’s light or dark colors by default. `/theme` changes that, and your choice is saved.
+- `/theme`: open the menu.
+- `/theme light` or `/theme dark`: use a fixed theme.
+- `/theme system`: follow the terminal (default).
+- `/theme violet`: choose a preset highlight.
+- `/theme #3f5eaa`: set a custom highlight.
 
-## Use it
+pi-hand saves your choice outside the demo.
 
-| Type in a session | What it does |
-| --- | --- |
-| `/theme` | opens the menu |
-| `/theme light`, `/theme dark` | always uses that one |
-| `/theme system` | follows the terminal again |
-| `/theme violet` | sets the highlight; also tangerine, blue, teal, green and rose |
-| `/theme #3f5eaa` | sets a color of your own |
+## In Bash
 
-For less motion or no color, start pi-hand like this in Bash:
+Start pi-hand with one of these:
 
-```sh
-PI_HAND_REDUCED_MOTION=1 pi-hand
-NO_COLOR=1 pi-hand
-```
+- `PI_HAND_REDUCED_MOTION=1 pi-hand`: reduce motion but keep colors.
+- `NO_COLOR=1 pi-hand`: turn off pi-hand’s text colors and motion.
 
-## More
-
-- [Back to the README](../../README.md)
-- [Theme and highlight](../CLIENT.md#theme-and-highlight): more ways to write a color, and where it is saved
-- [Activity and motion](../CLIENT.md#activity-and-motion): what moves, and when
+[Highlight colors](../CLIENT.md#theme-and-highlight) · [Activity and motion](../CLIENT.md#activity-and-motion) · [Back to Features](../../README.md#features)

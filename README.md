@@ -5,61 +5,63 @@
 [![CI](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kriswill/pi-hand/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE.md)
 
-A coding terminal for [Pi](https://pi.dev/). **Long command output leaves the model’s context when it is no longer needed, and stays in your history.**
+pi-hand is a terminal for the [Pi](https://pi.dev/) coding agent. **Keep old build logs in your history without sending them to the model on every turn.**
 
-![pi-hand finds a layout failure, repairs it, sets 300 old measurements aside and passes all checks.](https://raw.githubusercontent.com/kriswill/pi-hand/main/media/demo.gif)
+[Install](#install) · [Try it offline](#start) · [Features](#features) · [Website](https://pi-hand.dev/)
+
+![Scripted demo: pi-hand repairs a footer, leaves 300 old measurements out of the next request and passes three layout checks.](https://raw.githubusercontent.com/kriswill/pi-hand/main/media/demo.gif)
 
 ## Install
 
-With npm, on Node.js 24:
+Pi is included. Choose one installer. Both need Bash.
+
+**npm**, with Node.js 24 ([on Windows](docs/WINDOWS.md), also Git Bash):
 
 ```sh
 npm install -g --ignore-scripts @kriswill/pi-hand
 ```
 
-Or with Bun, on Linux and macOS:
+**Bun** 1.5.0 or later, on Linux or macOS. Run this from your home folder:
 
 ```sh
 bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
 ```
 
-On Windows, use npm and [Git Bash](docs/WINDOWS.md). [Updates, checks and problems](docs/features/install.md)
+[Updates and help with installing](docs/features/install.md)
+
+**Already using Pi?** To keep its own interface, [install the extension](docs/EXTENSION.md) instead and run `pi --hand`.
 
 ## Start
 
-```sh
-pi-hand --demo   # offline, no account needed
-pi-hand          # in a project you trust: the model can change files
-```
+**Try it offline:** `pi-hand --demo` plays a scripted repair. No account needed. Type `/quit` to leave.
 
-The first time, type `/login` to connect a provider and `/model` to choose a model.
+**In your project:** run `pi-hand` in a folder you trust. The model can change files there.
+
+Already use Pi? pi-hand uses your Pi profile. If not, sign in with `/login` in a new session, then choose a model with `/model`.
 
 ## Features
 
-- [Command results](docs/features/command-results.md): every command has a purpose, an outcome and one line that unfolds.
-- [Working context](docs/features/context.md): the model sets old output aside. You can look, undo, or be asked first.
-- [Sessions](docs/features/sessions.md): continue, resume, fork and compact.
-- [Waiting prompts](docs/features/waiting-prompts.md): write the next prompt while the model works.
-- [Your own commands](docs/features/shell.md): `!git status` runs now, and the model sees the result or does not.
-- [Files and pictures](docs/features/files.md): `@` finds a file, and pictures show in the terminal.
-- [Copy](docs/features/copy.md): a reply, a code block or a table, without the decoration.
-- [Commands and Tab](docs/features/commands.md): `ph resume`, `ph help`, and completion in your shell.
-- [Settings](docs/features/settings.md): set once what you would type at every start.
-- [Themes](docs/features/themes.md): colors and motion.
-- [Counters](docs/features/counters.md): show the model its own context use. Off by default.
-- [Fast client](docs/features/fast-client.md): a preview that needs less memory.
-- [herdr](docs/features/herdr.md): pi-hand in the + menu of the herdr app.
-- [Inside Pi](docs/EXTENSION.md): the same tools as an extension, in Pi’s own interface.
+- [Context edits](docs/features/context.md): the model can leave old command results out of its next requests. Review or undo that in `/context`, or start with `--hand-confirm-edits` to be asked first.
+- [Command results](docs/features/command-results.md): see what each command was for and how it ended. Ctrl+O shows the output.
+- [Shell commands](docs/features/shell.md): `!git status` shows the model the result with your next message. `!!git status` does not.
+- [Waiting prompts](docs/features/waiting-prompts.md): write the next prompts while the model works, and edit, reorder or cancel them.
+- [Files and pictures](docs/features/files.md): insert a path with `@`, attach a picture with `/image`.
+- [Sessions](docs/features/sessions.md): reopen a conversation, or branch off from an earlier prompt.
+- [Copy](docs/features/copy.md): get a reply as Markdown, or only the code.
 
-Everything in detail: [terminal guide](docs/CLIENT.md) · [website](https://pi-hand.dev/) · [context controls](docs/M3.md) · [changes](docs/CHANGELOG.md)
+**Options:** [save startup options](docs/features/settings.md) · [change colors or reduce motion](docs/features/themes.md) · [context counters for the model](docs/features/counters.md) · [preview of the next client](docs/features/next-client.md)
+
+**From the release after 0.7.1:** [short commands and Tab completion](docs/features/commands.md) · [the + menu of herdr](docs/features/herdr.md)
+
+[Terminal guide](docs/CLIENT.md) · [Changelog](docs/CHANGELOG.md)
 
 ## Development
 
-`bun install --frozen-lockfile --ignore-scripts`, then `bun start`. [Development guide](docs/DEVELOPMENT.md) · [Specification](docs/SPEC.md) · [Plan](docs/PLAN.md)
+[Development guide](docs/DEVELOPMENT.md) · [Specification](docs/SPEC.md) · [Plan](docs/PLAN.md)
 
 ## Acknowledgements
 
-Inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand) and built on [Pi](https://github.com/earendil-works/pi), with AI assistance. Independent of both projects, with no endorsement implied.
+pi-hand is an independent project, inspired by [Microsoft FreeHand](https://github.com/microsoft/FreeHand) and built on [Pi](https://github.com/earendil-works/pi) with AI assistance. No endorsement is implied.
 
 ## License
 

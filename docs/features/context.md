@@ -1,33 +1,19 @@
-# Working context
+# Context edits
 
-The model sets aside command output that it no longer needs, so later requests are smaller. Your history keeps everything.
+Omit old command results from future model requests without deleting them from your conversation. This doesn’t undo file changes or erase secrets.
 
-## Turn it on
+## Who decides?
 
-It is on by default in projects that you trust. To change that for one start:
+In trusted projects with Bash and the default prompt, the model can edit its context without asking. To change that, start pi-hand from your shell with one of these commands:
 
-- `pi-hand --hand-confirm-edits` asks you before each change.
-- `pi-hand --hand-read-only` stops the model from changing its context.
+- `pi-hand --hand-confirm-edits` requires approval for model edits.
+- `pi-hand --hand-read-only` blocks new model edits and requests for excerpts of omitted results. You can still edit context yourself.
 
-## Use it
+## Try it
 
-Open the Context Studio with `/context` or F7 when the model is idle. It lists what the model gets.
+1. When the model is idle and no prompts are queued, type `/context` or press F7 to open **Context Studio**.
+2. Use ↑/↓ to select an older Bash result marked **Editable**. The latest turn is protected. Press Enter to inspect it and Esc to return.
+3. Press `d` to omit the result or `e` to replace the output with your summary. Review the change, use ←/→ to select **Yes** and press Enter.
+4. Press `u` to undo the last edit, or `r` to restore a selected original. Esc closes the list.
 
-| Key | What it does |
-| --- | --- |
-| `z` | largest entry first |
-| Enter | read the whole entry |
-| `d` | leave the entry out |
-| `e` | write a summary in place of the output |
-| `s` | let the model write that summary; asks first |
-| `r` | bring the original back |
-| `u` | undo the last change |
-
-
-## More
-
-- [Back to the README](../../README.md)
-- [Context Studio](../CLIENT.md#review-working-context): all keys, and what can be edited
-- [Edits by the model](../M3.md#model-edits-and-optional-confirmation): the rules
-- [Set it once](../CLIENT.md#set-once-what-would-need-an-option): from the release after 0.7.1
-- [Compact](../CLIENT.md#compact-the-conversation): summarize the whole conversation
+[Keys and editable entries](../CLIENT.md#review-working-context) · [Set a default](settings.md) · [Back to Features](../../README.md#features)

@@ -1,38 +1,43 @@
-# Install, update and check
+# Install, check and update pi-hand
 
-pi-hand comes as one package. Install it with npm or with Bun, not both.
+Install the standalone terminal with npm or Bun. Pi is included. Already installed? [Update pi-hand](#update) or [troubleshoot the installation](#troubleshooting).
 
-## Turn it on
+## Install
 
-| With | You need | Command |
-| --- | --- | --- |
-| npm | Node.js 24 | `npm install -g --ignore-scripts @kriswill/pi-hand` |
-| Bun | Linux or macOS, no Node.js | `bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup` |
+Choose one installer. Both need Bash. Keep `--ignore-scripts`: pi-hand doesn’t need dependency install scripts.
 
-On Windows, type `npm.cmd` and `pi-hand.cmd` in PowerShell.
+**npm** requires Node.js 24. On Windows, pi-hand needs Git Bash.
 
-`--ignore-scripts` keeps the packages that come along from running programs during the install. pi-hand needs none of them.
+```sh
+npm install -g --ignore-scripts @kriswill/pi-hand
+```
 
-## Use it
+In [Windows PowerShell](../WINDOWS.md), use this instead and replace `pi-hand` with `pi-hand.cmd` below:
 
-- **Check it:** `pi-hand --self-test`. It needs no account and no network.
-- **Look for an update:** `/update` in a session. It installs nothing.
-- **Update:** close all sessions, then `pi-hand --update`. Type `yes` to install.
-- **Update by hand:** run the install command again.
-- **See which copy runs:** `pi-hand --doctor`.
-- **Change from npm to Bun:** `npm uninstall -g @kriswill/pi-hand`, then install with Bun.
-- **Change from Bun to npm:** `bun remove -g @kriswill/pi-hand`, then install with npm.
+```powershell
+npm.cmd install -g --ignore-scripts @kriswill/pi-hand
+```
 
-Your sessions and settings stay when you change.
+**Bun 1.5.0 or later** works on Linux and macOS without Node.js. Run both commands from **your home folder** so Bun doesn’t pick a project’s own `pi-hand`.
 
-**If the install stops with `EEXIST`:** From the release after 0.7.1, pi-hand also installs the short command `ph`. Something else already has that name. Find out what it is, remove it if you do not need it, and try again. Do not use `--force`: it replaces what is there.
+```sh
+bun add -g --ignore-scripts @kriswill/pi-hand && bun run pi-hand --setup
+```
 
-## More
+## Check the installation
 
-- [Back to the README](../../README.md)
-- [Updates](../CLIENT.md#updates): system-wide installs, and turning the check off
-- [The self-test](../CLIENT.md#check-the-installation): what it checks
-- [Bun installs](../CLIENT.md#bun-global-installs): `Script not found` and other folders
-- [npm and Bun](../CLIENT.md#switching-between-npm-and-bun): two copies at once
-- [The name `ph`](../CLIENT.md#the-short-name-ph): more about `EEXIST`
-- [Windows](../WINDOWS.md): every step in PowerShell
+Run `pi-hand --self-test`. It needs no account or network. Then try `pi-hand --demo`. Type `/quit` to exit.
+
+## Update
+
+In pi-hand, `/update` checks for updates without installing them. To install one, close all sessions and run `pi-hand --update` in your shell. Check the version and destination before typing `yes`.
+
+Updating manually? Repeat the install command above, including `--setup` for Bun.
+
+## Troubleshooting
+
+- **Wrong copy?** `pi-hand --doctor` shows which one runs. [Switch installers](../CLIENT.md#switching-between-npm-and-bun) without losing saved sessions.
+- **`Script not found`?** [Add Bun’s global bin folder to your PATH](../CLIENT.md#bun-global-installs).
+- **`EEXIST`?** Check which name is taken. From the release after 0.7.1 it may be [`ph`](../CLIENT.md#the-short-name-ph), short for `pi-hand`. Don’t use `--force`: it overwrites the existing file.
+
+[What the self-test checks](../CLIENT.md#check-the-installation) · [Update options](../CLIENT.md#updates) · [Back to Install](../../README.md#install)

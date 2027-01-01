@@ -1,29 +1,22 @@
 # Sessions
 
-pi-hand saves your conversations for each project folder. You can go on with one later, or try another way in a copy.
+Resume a saved conversation in the same project folder, or try a different approach from an earlier prompt.
 
-## Turn it on
+On by default. Run `pi-hand --no-session` for an unsaved session.
 
-It is on by default. `pi-hand --no-session` starts one that is not saved.
+## In your shell
 
-## Use it
+- `pi-hand --continue`: resume the latest session.
+- `pi-hand --resume ID`: reopen a saved session by ID.
 
-| To | Type |
-| --- | --- |
-| go on with the latest session | `pi-hand --continue` |
-| open a certain one | `pi-hand --resume ID`; pi-hand prints this line when you quit |
-| pick from a list | `/resume` |
-| copy the conversation, whole or up to a prompt | `/fork` |
-| shorten a long conversation to a summary | `/compact`, or `/compact keep the test results` |
-| start a new one, or name this one | `/new`, `/rename TITLE` |
+If pi-hand prints a resume command on exit, reuse it in the same project folder.
 
-A fork copies the conversation, not your files.
+## Inside pi-hand
 
-From the release after 0.7.1, `pi-hand continue` and `pi-hand resume` work too.
+- `/resume`: choose a saved conversation.
+- `/fork`: copy all of it or stop just before a prompt you choose. Forks share your project files.
+- `/new`: start a conversation.
+- `/rename TITLE`: name this one.
+- `/compact`: ask the model to summarize earlier messages. This may cost money.
 
-## More
-
-- [Back to the README](../../README.md)
-- [The list of sessions](../CLIENT.md#project-sessions-and-file-recovery): filter and preview
-- [Forks](../CLIENT.md#forks): names, and what comes back to the editor
-- [Compact](../CLIENT.md#compact-the-conversation): cancel it, and what it costs
+[Short commands and Tab completion](commands.md) · [Browse sessions](../CLIENT.md#project-sessions-and-file-recovery) · [Forks](../CLIENT.md#forks) · [Compaction costs](../CLIENT.md#compact-the-conversation) · [Back to Features](../../README.md#features)
